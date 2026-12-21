@@ -52,6 +52,7 @@ const nodeCrypto = require("crypto");
 const est = require("./est_client.js");
 const C = require("./acme_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_enrollment_codes");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -91,7 +92,7 @@ function send(url, body, extra) {
 
 function certOf(r) {
   log.debug("Entering certOf().");
-  assert.strictEqual(r.status, 200, "issued: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "issued: " + r.status + " " +
                      String(r.body).slice(0, 200));
   const parsed = est.parseCertsOnly(est.base64Body(r.body));
   log.debug("Leaving certOf().");
@@ -110,7 +111,8 @@ async function refusedBy(realm, code, act) {
 function refusal(what, r, code) {
   log.debug("Entering refusal(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 200));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 200));
     assert.ok(r.rose >= 1, code + " rows: " + r.rose + " (" + r.status +
               " " + r.text.slice(0, 200) + ")");
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.text), "a code was sent");
@@ -163,7 +165,8 @@ async function door(realm, E, alice) {
   check("A5. an /admin-api/est body that fails validation is refused 400 " +
         "(STS-EST-0031, or the request schema's STS-API-0009 first)",
         function () {
-    assert.strictEqual(bad.answer.status, 400, K.shown(bad.answer));
+    assert.strictEqual(bad.answer.status, HttpStatus.BAD_REQUEST, K.shown(bad
+      .answer));
     assert.ok(bad.rose >= 1 || api9 >= 1, "0031 rows " + bad.rose +
               ", API-0009 rows " + api9);
   });
@@ -254,7 +257,7 @@ async function serverKeyOff(realm, E, alice) {
   }
   check("F1. an anonymous /serverkeygen is asked for a credential (401), " +
         "and the switch is not named to it (#36)", function () {
-    assert.strictEqual(anonymous.answer.status, 401,
+    assert.strictEqual(anonymous.answer.status, HttpStatus.UNAUTHORIZED,
                        anonymous.answer.status + " " +
                        String(anonymous.answer.body).slice(0, 200));
     assert.strictEqual(anonymous.rose, 0, "STS-EST-0005 rows: " +
@@ -262,7 +265,8 @@ async function serverKeyOff(realm, E, alice) {
   });
   check("F2. an authenticated person is then refused by the switch, 501 " +
         "(STS-EST-0005)", function () {
-    assert.strictEqual(known.status, 501, known.status + " " +
+    assert.strictEqual(known.status, HttpStatus.NOT_IMPLEMENTED, known.status +
+                       " " +
                        known.text.slice(0, 200));
     assert.ok(known.rose >= 1, "STS-EST-0005 rows: " + known.rose);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(known.text), "a code was sent");
@@ -314,14 +318,14 @@ async function acme(realm, alice) {
   const key = C.generateAccountKey("ES256");
   const made = await client.newAccount(key, { kid: eab.kid,
     hmacKey: eab.hmacKey });
-  assert.strictEqual(made.status, 201, made.text);
+  assert.strictEqual(made.status, HttpStatus.CREATED, made.text);
   const ids = [{ type: "permanent-identifier",
                  value: "urn:sts:person:" + alice[0] }];
   const ca = await client.newOrder(key, made.location, ids,
                                    { profile: "issuing-ca" });
   check("E1. a newOrder naming a CA profile is refused invalidProfile, " +
         "saying it is never issued over an enrollment protocol", function () {
-    assert.strictEqual(ca.status, 400, ca.text);
+    assert.strictEqual(ca.status, HttpStatus.BAD_REQUEST, ca.text);
     assert.strictEqual(ca.body.type,
                        "urn:ietf:params:acme:error:invalidProfile");
     assert.ok(/never issued over an enrollment protocol/.test(
@@ -331,7 +335,7 @@ async function acme(realm, alice) {
     { replaces: "aYhba4dGQEHhs3uEe6CuLN4ByNQ.AIdlQyE" });
   check("E2. a newOrder replacing a certificate never issued is refused " +
         "malformed, naming RFC 9773's rule", function () {
-    assert.strictEqual(replaces.status, 400, replaces.text);
+    assert.strictEqual(replaces.status, HttpStatus.BAD_REQUEST, replaces.text);
     assert.ok(/replaces/.test(replaces.body.detail), replaces.text);
   });
   log.debug("Leaving acme().");

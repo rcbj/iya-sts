@@ -61,6 +61,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 const PORTAL_SIGNIN = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -166,7 +167,7 @@ async function formPost(url, fields, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -270,7 +271,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -360,7 +361,8 @@ async function theDeviceGrant(realm) {
   const codes = started.json || {};
   check(realm + ": the device endpoint issues codes to the client created " +
         "through /admin-api", function () {
-    assert.strictEqual(started.status, 200, started.text.slice(0, 300));
+    assert.strictEqual(started.status, HttpStatus.OK, started.text.slice(0,
+      300));
     assert.ok(codes.device_code && codes.user_code, started.text);
     assert.strictEqual(codes.verification_uri, rb + "/portal/device");
   });
@@ -369,7 +371,8 @@ async function theDeviceGrant(realm) {
     device_code: codes.device_code });
   check(realm + ": before approval the token endpoint answers " +
         "authorization_pending", function () {
-    assert.strictEqual(pending.status, 400, pending.text.slice(0, 300));
+    assert.strictEqual(pending.status, HttpStatus.BAD_REQUEST, pending.text
+      .slice(0, 300));
     assert.strictEqual(pending.json && pending.json.error,
                        "authorization_pending", pending.text.slice(0, 300));
   });
@@ -378,7 +381,8 @@ async function theDeviceGrant(realm) {
   const approved = await portal.act("/portal/device",
     { action: "approve", user_code: codes.user_code });
   check(realm + ": the person approves on the portal", function () {
-    assert.ok(approved.status === 200 && approved.json && approved.json.ok,
+    assert.ok(approved.status === HttpStatus.OK && approved.json && approved
+      .json.ok,
               String(approved.text).slice(0, 300));
   });
   let t = null;
@@ -387,13 +391,13 @@ async function theDeviceGrant(realm) {
     t = await formPost(rb + "/oauth2/token", {
       grant_type: DEVICE_GRANT, client_id: DEVICE_APP,
       device_code: codes.device_code });
-    if (t.status === 200 || !(t.json && /pending|slow_down/.test(
+    if (t.status === HttpStatus.OK || !(t.json && /pending|slow_down/.test(
       String(t.json.error)))) {
       break;
     }
   }
   check(realm + ": the device is issued tokens for that client", function () {
-    assert.strictEqual(t.status, 200, t.text.slice(0, 300));
+    assert.strictEqual(t.status, HttpStatus.OK, t.text.slice(0, 300));
     assert.ok(t.json.access_token, t.text.slice(0, 300));
     assert.strictEqual(claimsOf(t.json.access_token).client_id, DEVICE_APP);
   });
@@ -403,7 +407,8 @@ async function theDeviceGrant(realm) {
   const recorded = await newRowWith(realm, "STS-OAUTH-0692", before);
   check(realm + ": a client whose oauthGrantType leaves the device grant " +
         "out is refused unauthorized_client (STS-OAUTH-0692)", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.strictEqual(refused.json && refused.json.error,
                        "unauthorized_client", refused.text.slice(0, 300));
     assert.ok(recorded, "no audit row carries STS-OAUTH-0692");
@@ -419,7 +424,8 @@ async function signInToCode(realm, b, r) {
     { action: "login", username: PERSON, password: PASSWORD }, b.jar);
   assert.ok(r.answer.view, "the sign-in screen: " + r.answer.status + " " +
             JSON.stringify(r.answer.json));
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     r = await b.go("GET", r.location);
   }
@@ -457,7 +463,8 @@ async function parPerClient(realm) {
   check(realm + ": with the attribute TRUE a plain authorization request " +
         "is refused here, invalid_request, never redirected (STS-OAUTH-0419)",
         function () {
-    assert.strictEqual(r.status, 400, r.status + " " + r.location);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+      .location);
     assert.ok(/invalid_request/.test(r.text), r.text.slice(0, 300));
     assert.ok(recorded, "no audit row carries STS-OAUTH-0419");
   });
@@ -466,7 +473,8 @@ async function parPerClient(realm) {
                                 basicFor(PAR_APP));
   check(realm + ": the same request pushed to /oauth2/par is accepted",
         function () {
-    assert.strictEqual(pushed.status, 201, pushed.text.slice(0, 300));
+    assert.strictEqual(pushed.status, HttpStatus.CREATED, pushed.text.slice(0,
+      300));
     assert.ok(/^urn:ietf:params:oauth:request_uri:/.test(
       pushed.json.request_uri), pushed.text.slice(0, 300));
   });
@@ -483,7 +491,7 @@ async function parPerClient(realm) {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     code_verifier: p.verifier }, basicFor(PAR_APP));
   check(realm + ": and the code is redeemed", function () {
-    assert.strictEqual(token.status, 200, token.text.slice(0, 300));
+    assert.strictEqual(token.status, HttpStatus.OK, token.text.slice(0, 300));
     assert.ok(token.json.access_token && token.json.id_token,
               token.text.slice(0, 300));
   });
@@ -542,7 +550,8 @@ async function tokenBearingTypes() {
                               "/.well-known/openid-configuration");
   check("product: the realm's metadata advertises no response type that " +
         "issues an access token", function () {
-    assert.strictEqual(metadata.status, 200, metadata.text.slice(0, 200));
+    assert.strictEqual(metadata.status, HttpStatus.OK, metadata.text.slice(0,
+      200));
     const types = metadata.json.response_types_supported || [];
     assert.ok(types.length > 0, JSON.stringify(types));
     types.forEach(function (one) {
@@ -571,7 +580,8 @@ async function tokenBearingTypes() {
     check("product, nobody signed in: response_type=" + type + " is " +
           "refused on a page, unsupported_response_type, its link to the " +
           "client carrying the error (STS-OAUTH-0163)", function () {
-      assert.strictEqual(r.status, 400, r.status + " " + r.location);
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+        .location);
       assert.ok(/unsupported_response_type/.test(r.text),
                 r.text.slice(0, 300));
       assertRefusalAtClient(link.replace(/&amp;/g, "&"));
@@ -583,7 +593,8 @@ async function tokenBearingTypes() {
     check("product, signed in: response_type=" + type + " is redirected " +
           "to the client as unsupported_response_type, with no token",
           function () {
-      assert.ok(r.status === 302 || r.status === 303,
+      assert.ok(r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER,
                 r.status + " " + r.text.slice(0, 300));
       assertRefusalAtClient(r.location);
       assert.ok(recorded, "no audit row carries STS-OAUTH-0163");
@@ -593,7 +604,7 @@ async function tokenBearingTypes() {
   const devStrict = !!(report.json && report.json.enabled);
   check("development: the realm reports RFC 9700 mode " +
         (devStrict ? "ON (set for the whole service)" : "off"), function () {
-    assert.strictEqual(report.status, 200, report.text.slice(0, 200));
+    assert.strictEqual(report.status, HttpStatus.OK, report.text.slice(0, 200));
   });
   r = await browser().go("GET", "/realm/" + DEV + "/oauth2/authorize?" +
     form({ response_type: "id_token token", client_id: TOKEN_TYPES_APP,

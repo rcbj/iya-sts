@@ -115,11 +115,12 @@ const TICKET_STATES = Object.freeze(['issued', 'presented', 'needs-info',
 
 // The lifetime a claim outlives the value it guards by, for clocks that
 // disagree (GNAP's figure).
-const CLAIM_SKEW_S = 120;
+import UmaProperties = require('./properties');
+const CLAIM_SKEW_S = UmaProperties.CLAIM_SKEW_S;
 
 // How many dead rows one write prunes at most: bounded, so a backlog is
 // cleaned over several writes rather than in one.
-const PRUNE_BUDGET = 64;
+const PRUNE_BUDGET = UmaProperties.PRUNE_BUDGET;
 
 // The index keys. A resource is filed under its owner and its resource
 // server; an RPT under each resource, each owner and its requesting party.

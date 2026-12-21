@@ -14,6 +14,7 @@
 // A LOCAL HELPER (MANIFEST.js's LOCAL_HELPERS).
 
 const bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 const log = bunyan.createLogger({ name: "ssf_roles",
                                   level: process.env.LOG_LEVEL || "info" });
 
@@ -50,7 +51,7 @@ function succeeded(r) {
     return true;
   }
   const body = (r && (r.json || r.body)) || {};
-  const ok = !!(r && r.status === 200 && body.ok !== false);
+  const ok = !!(r && r.status === HttpStatus.OK && body.ok !== false);
   log.debug("Leaving succeeded(). " + ok);
   return ok;
 }

@@ -47,6 +47,7 @@ const names = require("./random_username.js");
 
 const log = require("bunyan").createLogger({ name: "vc_suites_kit",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 const root = String(process.env.OID4VCI_ISSUER_URL ||
@@ -88,7 +89,7 @@ async function call(method, url, options) {
 async function ok(url, json, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, { json: json });
-  assert.ok(r.status === 200 || r.status === 201,
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED,
     what + ": " + r.status + " " + r.text.slice(0, 300));
   log.info("  " + what);
   log.debug("Leaving ok().");
@@ -116,7 +117,7 @@ async function setUp(prefix) {
     grant_types: ["client_credentials"],
     token_endpoint_auth_method: "client_secret_post",
     client_name: "W3C VC test suites" } });
-  assert.strictEqual(reg.status, 201, "registration: " +
+  assert.strictEqual(reg.status, HttpStatus.CREATED, "registration: " +
                      reg.text.slice(0, 300));
   for (const scope of ["vc-api:issue", "vc-api:verify"]) {
     await ok(realmBase + "/admin-api/applications/add",
@@ -128,10 +129,11 @@ async function setUp(prefix) {
     grant_type: "client_credentials", client_id: reg.json.client_id,
     client_secret: reg.json.client_secret,
     scope: "vc-api:issue vc-api:verify" } });
-  assert.strictEqual(token.status, 200, "token: " + token.text.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, "token: " + token.text
+    .slice(0, 300));
   const issuers = await call("GET", realmBase + "/vc-api/issuers",
     { headers: { Authorization: "Bearer " + token.json.access_token } });
-  assert.strictEqual(issuers.status, 200, "the issuer list: " +
+  assert.strictEqual(issuers.status, HttpStatus.OK, "the issuer list: " +
                      issuers.text.slice(0, 300));
   const byName = {};
   issuers.json.issuers.forEach(function (one) {

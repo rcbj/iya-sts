@@ -75,6 +75,7 @@
   "cellHeading": "Celda <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>Esta celda no respondió.</strong> {error} Sus miembros pueden estar en ejecución; el canal entre celdas no pudo preguntarles.",
   "cellNotClustered": "Respondió en {ms}ms; no está en clúster (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Respondió en {ms}ms, pero ejecuta la compilación <code>{build}</code>, no la de esta, así que no se muestra su resumen de clúster: el modelo de resumen de esta compilación no es el de aquella. Se volverá a mostrar cuando ambas celdas ejecuten la misma compilación.",
   "cellSummary": "Modo {mode}; respondió en {ms}ms. Las horas son las del reloj de la base de datos de esa celda, relativas a cuándo respondió.",
   "labelCellRunning": "Miembros en ejecución de la celda {cell}",
   "labelCellGone": "Salieron o caducaron en la celda {cell}",

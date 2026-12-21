@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "来自合作方的信号",
   "title.tls-connection": "TLS 连接",
   "title.csp-reports": "CSP 报告",
+  "title.account-review": "帐户复核",
   "title.pki-trust": "PKI 信任",
   "title.tls-trust": "客户端证书信任库",
   "title.token-lifetimes": "令牌有效期",
@@ -163,5 +164,7 @@
   "title.devices-new": "注册设备",
   "title.attribute-sources-new": "添加属性来源",
   "title.secret-destinations-new": "添加密钥推送目标",
-  "title.policies-new": "新建策略"
+  "title.policies-new": "新建策略",
+  "title.ssf-overview": "共享信号概览",
+  "title.ssf-stream": "共享信号流"
 }

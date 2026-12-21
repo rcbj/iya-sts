@@ -9,14 +9,14 @@
 // POST-QUANTUM ALGORITHMS IN OPENID4VP AND THE JOSE CREDENTIAL FORMATS, AND
 // THE WALLET COMPATIBILITY MODE (#657), in process, against the real stack.
 //
-// Every one of the eleven post-quantum and composite JWS algorithms
+// Every one of the twelve post-quantum and composite JWS algorithms
 // (ML-DSA-44/65/87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s and the six
 // composite ML-DSA ones), each through every door #657 opened:
 //
 //   1. oid4vp.x509SigningAlgorithm: an x509_hash Request Object signed with
 //      it, by the key of the Verifier's certificate in `x5c` — checked as a
 //      wallet does, against the leaf's SubjectPublicKeyInfo under the
-//      vendored X.509 reading (`pqc_x509.js`), not the signer's;
+//      X.509 reading in `pqc_x509.js` (own since #363), not the signer's;
 //   2. oid4vp.requestObjectSigningAlgorithm: a pre-registered Request
 //      Object signed with it, by the key /oauth2/jwks publishes under the
 //      header's `kid`; and for one algorithm the decentralized_identifier
@@ -30,7 +30,7 @@
 //      accepted at the bar door; a Key Binding JWT and a VP JWT by an
 //      ML-DSA-44 holder;
 //   4. oid4vc.walletCompatibility: the issuer's and the Verifier's metadata
-//      name none of the eleven, a credential, an x509 and a pre-registered
+//      name none of the twelve, a credential, an x509 and a pre-registered
 //      Request Object are refused (STS-VC-0152), a foreign credential, a
 //      KB-JWT and a proof of possession signed with one are refused
 //      (STS-VC-0153), and the classical algorithms still work.
@@ -48,6 +48,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'oid4vc_pq_algorithms',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -76,12 +77,11 @@ function childMain() {
     const nodeCrypto = require('crypto');
     const pki = require(ROOT + '/common/pki');
     const pqcX509 = require(ROOT + '/common/crypto_impl/pqc_x509');
-    const x509 = require(ROOT + '/common/crypto_impl/x509');
     const vcDid = require(ROOT + '/oid4vc/vc_did');
     const PQ = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'SLH-DSA-SHA2-128s',
                 'SLH-DSA-SHAKE-128s', 'ML-DSA-44-ES256', 'ML-DSA-65-ES256',
-                'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519', 'ML-DSA-65-Ed25519',
-                'ML-DSA-87-Ed448'];
+                'ML-DSA-65-ES384', 'ML-DSA-87-ES384', 'ML-DSA-44-Ed25519',
+                'ML-DSA-65-Ed25519', 'ML-DSA-87-Ed448'];
     const touched = ['oid4vp.x509SigningAlgorithm',
                      'oid4vp.requestObjectSigningAlgorithm',
                      'oid4vp.clientIdPrefix', 'oid4vp.signInClientIdPrefix',
@@ -117,23 +117,16 @@ function childMain() {
         .toBER(false));
     }
 
-    // A composite's JOSE signature in X.509's form: the ECDSA half is R||S
-    // in JOSE and a DER Ecdsa-Sig-Value in X.509 (pq_key_certification.js).
+    // A composite's JOSE signature in X.509's form: the same bytes since
+    // #2545, because draft -07 writes the ECDSA half as RFC 10073's DER
+    // (pq_key_certification.js).
     function x509SignatureOf(alg, signature) {
-      const cfg = m.pqJose.COMPOSITES[alg];
-      if (!cfg || m.pqJose.TRAD[cfg.trad].kind !== 'ec') {
-        return Buffer.from(signature);
-      }
-      const tradLength = m.pqJose.TRAD[cfg.trad].sigLen;
-      const mlPart = signature.subarray(0, signature.length - tradLength);
-      const tradPart = signature.subarray(signature.length - tradLength);
-      return Buffer.concat([mlPart,
-                            Buffer.from(x509.ecdsaRawToDer(tradPart))]);
+      return Buffer.from(signature);
     }
 
     // A JWS checked as a WALLET checks it: its signature over the signing
-    // input, against a SubjectPublicKeyInfo, under the vendored X.509
-    // reading — the other implementation in this tree.
+    // input, against a SubjectPublicKeyInfo, under pqc_x509.js (own since
+    // #363) — the other implementation in this tree.
     async function pqJwsVerifies(jws, alg, spki) {
       const parts = String(jws).split('.');
       const decoded = pqcX509.decodeSpki(spki);
@@ -144,7 +137,8 @@ function childMain() {
         return !!(await pqcX509.verify(decoded.alg,
           x509SignatureOf(alg, Buffer.from(parts[2], 'base64url')),
           Buffer.from(parts[0] + '.' + parts[1], 'ascii'), decoded.pub));
-      } catch (e) {
+      } catch {
+        // A signature that does not verify is the answer, not an error.
         return false;
       }
     }
@@ -166,7 +160,7 @@ function childMain() {
       });
       const begun = await w.verificationStart(
         'by=reference&client_id_prefix=x509_hash');
-      if (begun.status !== 302) {
+      if (begun.status !== HttpStatus.FOUND) {
         x509Results.push(alg + ': start ' + begun.status + ' ' +
                          JSON.stringify(begun.json).slice(0, 200));
         continue;
@@ -187,8 +181,8 @@ function childMain() {
         ' client_id=' + claims.client_id));
     }
     note(x509Results.every(function (r) { return /: ok$/.test(r); }) &&
-         x509Results.length === 11,
-         '1a. an x509_hash Request Object signed with each of the eleven ' +
+         x509Results.length === PQ.length,
+         '1a. an x509_hash Request Object signed with each of the twelve ' +
          'post-quantum algorithms verifies against the key of the ' +
          'certificate it carries in x5c, read as X.509, and its Client ' +
          'Identifier is that certificate\'s hash', x509Results.join('; '));
@@ -248,7 +242,7 @@ function childMain() {
         m.config.setOverride('oid4vp.requestObjectSigningAlgorithm', alg);
       });
       const begun = await w.verificationStart('by=reference');
-      if (begun.status !== 302) {
+      if (begun.status !== HttpStatus.FOUND) {
         roResults.push(alg + ': start ' + begun.status + ' ' +
                        JSON.stringify(begun.json).slice(0, 200));
         continue;
@@ -273,9 +267,9 @@ function childMain() {
       roResults.push(alg + ': ' + (ok ? 'ok' : 'FAILED ' + why));
     }
     note(roResults.every(function (r) { return /: ok$/.test(r); }) &&
-         roResults.length === 11,
+         roResults.length === PQ.length,
          '2a. a pre-registered Request Object signed with each of the ' +
-         'eleven verifies against the key /oauth2/jwks publishes under its ' +
+         'twelve verifies against the key /oauth2/jwks publishes under its ' +
          'kid', roResults.join('; '));
 
     await w.inRealm(function () {
@@ -284,7 +278,8 @@ function childMain() {
     });
     const byDid = await w.verificationStart(
       'by=reference&client_id_prefix=decentralized_identifier');
-    const didRo = byDid.status === 302 ? await requestObjectOf(byDid) : '';
+    const didRo = byDid.status === HttpStatus.FOUND ?
+      await requestObjectOf(byDid) : '';
     const didDoc = await w.inRealm(function () {
       return vcDid.stsDidDocument(w.fakeReq(''));
     });
@@ -307,7 +302,8 @@ function childMain() {
 
     const attested = await w.verificationStart(
       'by=reference&client_id_prefix=verifier_attestation');
-    const attRo = attested.status === 302 ? await requestObjectOf(attested) :
+    const attRo = attested.status === HttpStatus.FOUND ?
+      await requestObjectOf(attested) :
       '';
     const attestation = attRo ? w.decode(headerOf(attRo).jwt) : {};
     const cnf = attestation.cnf && attestation.cnf.jwk;
@@ -343,16 +339,17 @@ function childMain() {
       m.config.setOverride('oid4vp.requestObjectSigningAlgorithm', 'ES256');
     });
     const classical = await w.verificationStart('by=reference');
-    const classicalRo = classical.status === 302 ?
+    const classicalRo = classical.status === HttpStatus.FOUND ?
       await requestObjectOf(classical) : '';
     await w.inRealm(function () {
       m.config.clearOverride('oid4vp.requestObjectSigningAlgorithm');
     });
     const dflt = await w.verificationStart('by=reference');
-    const dfltRo = dflt.status === 302 ? await requestObjectOf(dflt) : '';
+    const dfltRo = dflt.status === HttpStatus.FOUND ?
+      await requestObjectOf(dflt) : '';
     note(headerOf(classicalRo).alg === 'ES256' &&
-         headerOf(dfltRo).alg === 'RS256',
-         '2f. a classical algorithm is signed as before, and RS256 is the ' +
+         headerOf(dfltRo).alg === 'ES384',
+         '2f. a classical algorithm is signed as before, and ES384 is the ' +
          'default', headerOf(classicalRo).alg + ' ' + headerOf(dfltRo).alg);
 
     // ==================================================================
@@ -373,7 +370,7 @@ function childMain() {
         bytes: bytes }), listKey, {
         algorithm: listAlg,
         header: { alg: listAlg, typ: 'statuslist+jwt' } });
-      res.writeHead(200,
+      res.writeHead(HttpStatus.OK,
         { 'content-type': 'application/statuslist+jwt' }).end(token);
     });
     await new Promise(function (r) {
@@ -424,7 +421,7 @@ function childMain() {
       // `+` in a query is a space: dc+sd-jwt is encoded.
       const begun = await w.verificationStart('by=reference&format=' +
                                               encodeURIComponent(format));
-      if (begun.status !== 302) {
+      if (begun.status !== HttpStatus.FOUND) {
         return { status: begun.status, text: JSON.stringify(begun.json) };
       }
       const ro = w.decode(await requestObjectOf(begun));
@@ -446,7 +443,7 @@ function childMain() {
       issuers.push(await foreignIssuer(PQ[i], i));
     }
     note(issuers.every(function (one) { return !!one.certPem; }),
-         '3a. a certificate over each of the eleven foreign keys',
+         '3a. a certificate over each of the twelve foreign keys',
          issuers.filter(function (one) { return !one.certPem; })
            .map(function (one) {
              return one.alg + ' ' + JSON.stringify(one.made.errors);
@@ -470,7 +467,8 @@ function childMain() {
       });
       sdResults.push(issuer.alg + ': ' + sd.status +
         (served > before ? ' (list fetched)' : ' (list NOT fetched)') +
-        (sd.status === 200 ? '' : ' ' + String(sd.text).slice(0, 160)));
+        (sd.status === HttpStatus.OK ? '' : ' ' + String(sd.text).slice(0,
+          160)));
       await w.inRealm(function () {
         m.config.setOverride('oid4vp.requireStatusReference', 'own-only');
       });
@@ -481,13 +479,14 @@ function childMain() {
         m.config.clearOverride('oid4vp.requireStatusReference');
       });
       jwtResults.push(issuer.alg + ': ' + jv.status +
-        (jv.status === 200 ? '' : ' ' + String(jv.text).slice(0, 160)));
+        (jv.status === HttpStatus.OK ? '' : ' ' + String(jv.text).slice(0,
+          160)));
     }
     note(sdResults.every(function (r) {
       return /: 200 \(list fetched\)$/.test(r);
     }),
          '3b. a dc+sd-jwt credential from a trusted issuer with each of the ' +
-         'eleven keys is accepted, its Token Status List fetched and ' +
+         'twelve keys is accepted, its Token Status List fetched and ' +
          'verified against the same post-quantum key', sdResults.join('; '));
     note(jwtResults.every(function (r) { return /: 200$/.test(r); }),
          '3c. and a jwt_vc_json credential from each of them',
@@ -509,7 +508,7 @@ function childMain() {
     await w.inRealm(function () {
       m.config.clearOverride('oid4vp.requireStatusReference');
     });
-    note(kbPq.status === 200 && vpPq.status === 200,
+    note(kbPq.status === HttpStatus.OK && vpPq.status === HttpStatus.OK,
          '3d. an ML-DSA-44 holder\'s Key Binding JWT and VP JWT are ' +
          'accepted', kbPq.status + ' ' + vpPq.status + ' ' +
          String(kbPq.text).slice(0, 120));
@@ -563,8 +562,10 @@ function childMain() {
     const x509Off = await w.verificationStart(
       'by=reference&client_id_prefix=x509_hash');
     const roOff = await w.verificationStart('by=reference');
-    note(x509Off.status === 500 && x509Off.json.code === 'STS-VC-0152' &&
-         roOff.status === 500 && roOff.json.code === 'STS-VC-0152',
+    note(x509Off.status === HttpStatus.INTERNAL_SERVER_ERROR && x509Off.json
+      .code === 'STS-VC-0152' &&
+         roOff.status === HttpStatus.INTERNAL_SERVER_ERROR && roOff.json
+           .code === 'STS-VC-0152',
          '4b. an x509 and a pre-registered Request Object named for ' +
          'ML-DSA-65 are refused, STS-VC-0152, and nothing is signed in ' +
          'their place', JSON.stringify([x509Off.json, roOff.json])
@@ -581,7 +582,7 @@ function childMain() {
         return w.presentSdJwt(sdJwt(issuers[1], holder.jwk, ''), holder,
                               nonce, aud);
       });
-    note(foreignOff.status === 400 &&
+    note(foreignOff.status === HttpStatus.BAD_REQUEST &&
          /wallet compatibility mode/.test(String(foreignOff.text)),
          '4c. a trusted foreign issuer\'s ML-DSA-65 credential is refused',
          foreignOff.status + ' ' + String(foreignOff.text).slice(0, 200));
@@ -601,7 +602,7 @@ function childMain() {
       function (nonce, aud) {
         return w.presentSdJwt(kbOff.credential, pqHolder, nonce, aud);
       }) : { status: 0, text: kbOff.error };
-    note(kbRefused.status === 400 &&
+    note(kbRefused.status === HttpStatus.BAD_REQUEST &&
          /KB-JWT is signed with ML-DSA-44/.test(String(kbRefused.text)),
          '4d. this realm\'s own credential bound to an ML-DSA-44 key is ' +
          'refused when its KB-JWT is signed with it',
@@ -609,7 +610,7 @@ function childMain() {
 
     const proofOff = await w.issue('pq-holder', pqHolder);
     note(!proofOff.credential && proofOff.response &&
-         proofOff.response.status === 400 &&
+         proofOff.response.status === HttpStatus.BAD_REQUEST &&
          /wallet compatibility/.test(String(proofOff.response.text)),
          '4e. an OpenID4VCI proof of possession signed with ML-DSA-44 is ' +
          'refused', proofOff.error);
@@ -619,7 +620,7 @@ function childMain() {
     });
     const credOff = await w.issue('pq-holder', holder);
     note(!credOff.credential && credOff.response &&
-         credOff.response.status === 400 &&
+         credOff.response.status === HttpStatus.BAD_REQUEST &&
          credOff.response.json.error === 'credential_request_denied',
          '4f. a credential named for ML-DSA-65 is refused, ' +
          'credential_request_denied, STS-VC-0152', credOff.error);
@@ -633,7 +634,7 @@ function childMain() {
         return w.presentSdJwt(credOk.credential, holder, nonce, aud);
       }) : { status: 0, text: credOk.error };
     note(credOk.credential && headerOf(credOk.credential).alg === 'ES256' &&
-         okAnswer.status === 200,
+         okAnswer.status === HttpStatus.OK,
          '4g. and a classical credential is issued and accepted as before',
          okAnswer.status + ' ' + String(okAnswer.text).slice(0, 160));
 
@@ -654,7 +655,7 @@ async function run(t) {
 
 module.exports = {
   name: 'oid4vc_pq_algorithms',
-  describe: 'the eleven post-quantum JWS algorithms in OpenID4VP Request ' +
+  describe: 'the twelve post-quantum JWS algorithms in OpenID4VP Request ' +
             'Objects (x509 and the other prefixes), trusted foreign ' +
             'issuers, their status lists and holder proofs, and the wallet ' +
             'compatibility mode (#657)',

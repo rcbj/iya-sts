@@ -351,7 +351,8 @@ function pemToBase64(pem) {
 // changes and the question is asked on every signature. Bounded, because the
 // pairs change whenever a key is rotated or a branch rebuilt.
 // ---------------------------------------------------------------------------
-const MATCH_CACHE_LIMIT = 512;
+const CommonProperties = require('./properties');
+const MATCH_CACHE_LIMIT = CommonProperties.MATCH_CACHE_LIMIT;
 const matched = new Map();
 // The certificates a mismatch has already been reported for, so a busy token
 // endpoint logs it once rather than once per token. A Map for `remember()`.
@@ -432,9 +433,8 @@ function holdsKey(pki, record, signer) {
     // of one, and a post-quantum certificate is never that old, so a throw
     // here is an unreadable certificate and the answer is no.
     try {
-      held = pki.thumbprintOf(crypto.parseCertificate(
-        record.certificatePem).publicKey.export({ type: 'spki',
-                                                  format: 'pem' }));
+      held = pki.thumbprintOf(crypto.exportSpkiPem(crypto.parseCertificate(
+        record.certificatePem).publicKey));
     } catch (e) {
       log.debug("Caught in holdsKey(): " + ((e && e.message) || e));
       held = '';

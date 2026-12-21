@@ -31,6 +31,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -79,7 +80,7 @@ async function test() {
   const realm = await kit.throwawayRealm(cells, REALM);
   const made = await kit.createPerson(realm.a, PERSON, PASSWORD, "");
   check("the person is created at cell A, homed there", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
     assert.ok(made.body && made.body.dn, "no dn: " + made.raw.slice(0, 300));
   });
   const dn = String(made.body.dn);
@@ -88,7 +89,7 @@ async function test() {
   const atB = await kit.api(realm.b, "GET", "/users?user=" +
                             encodeURIComponent(PERSON));
   check("cell B's directory does not hold them", function () {
-    assert.strictEqual(atB.status, 200, atB.raw.slice(0, 300));
+    assert.strictEqual(atB.status, HttpStatus.OK, atB.raw.slice(0, 300));
     // `ldap` is absent for a name the cell has never seen at all.
     assert.ok(!(atB.body && atB.body.ldap && atB.body.ldap.found),
               atB.raw.slice(0, 300));

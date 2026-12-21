@@ -46,17 +46,18 @@ import CsvCell = require('../common/csv_cell');
 
 const log = bunyan.createLogger({ name: 'sts-report-formats' });
 
-const PAGE_W = 612;
-const PAGE_H = 792;
-const MARGIN = 36;
-const ROW_H = 14;
+import ReportProperties = require('./properties');
+const PAGE_W = ReportProperties.PAGE_W;
+const PAGE_H = ReportProperties.PAGE_H;
+const MARGIN = ReportProperties.MARGIN;
+const ROW_H = ReportProperties.ROW_H;
 // Lines of table data on a page: forty single-line rows, as before #993.
-const LINES_PER_PAGE = 40;
+const LINES_PER_PAGE = ReportProperties.LINES_PER_PAGE;
 // The most WinAnsi bytes a cell draws (#993); past this it is cut.
-const CELL_BYTES = 256;
+const CELL_BYTES = ReportProperties.CELL_BYTES;
 // Helvetica's average advance, as a fraction of the size. The layout is
 // a character count, not a measurement: the file carries no font metrics.
-const AVERAGE_ADVANCE = 0.5;
+const AVERAGE_ADVANCE = ReportProperties.AVERAGE_ADVANCE;
 
 interface Chrome {
   title: string;

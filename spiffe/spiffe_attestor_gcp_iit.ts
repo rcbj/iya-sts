@@ -55,7 +55,8 @@ const DEFAULT_TEMPLATE = '/{{ .PluginName }}/{{ .ProjectID }}/' +
  */
 const COMPUTE_PACKAGE = '@google-cloud/compute';
 // go-jose's jwt.DefaultLeeway.
-const LEEWAY_SECONDS = 60;
+import SpiffeProperties = require('./properties');
+const LEEWAY_SECONDS = SpiffeProperties.LEEWAY_SECONDS;
 
 interface GcpIitDeps {
   log: typeof log;
@@ -214,8 +215,10 @@ class GcpIitAttestor {
                         '');
     // The key file is READ HERE, checked and read through one descriptor
     // (#2247), and its JSON handed to the client as `credentials`, so the
-    // SDK never opens the path after the check. A file that is not JSON (a
-    // legacy P12 key) can only be handed over by name, after the path check.
+    // SDK never opens the path after the check. A file that is not JSON
+    // used to be handed over by name (`keyFilename`), and the SDK opened
+    // that path later (ASVS 15.4.2). It is refused instead. A PKCS#12 key
+    // is converted to the JSON key the client library takes.
     let options: any = {};
     if (file) {
       const outbound = require('../common/outbound_tls');
@@ -226,14 +229,18 @@ class GcpIitAttestor {
       } catch (e) {
         log.debug("Caught in GcpIitAttestor.instance(): " +
                   ((e && e.message) || e));
-        // Not JSON: the SDK reads it by name, as before.
         parsed = null;
       }
-      if (parsed && typeof parsed === 'object') {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         options = { credentials: parsed };
       } else {
-        outbound.assertNamedFile(file);
-        options = { keyFilename: file };
+        log.warn(errorCodes.tag('STS-SPIFFE-0156') +
+          'gcp_iit: spiffe.gcpIitServiceAccountFile is not a JSON ' +
+          'service-account key, so it was not opened by path.');
+        const refused: any = new Error(
+          'spiffe.gcpIitServiceAccountFile is not a JSON service-account key');
+        refused.code = 'STS-SPIFFE-0156';
+        throw refused;
       }
     }
     const client = new sdk.InstancesClient(options);
@@ -329,8 +336,12 @@ class GcpIitAttestor {
     let failure = 'no certificate verifies it';
     for (let i = 0; i < candidates.length && !claims; i++) {
       try {
+        // Google's own RS256 keys are 2048 bits and nobody can choose
+        // another, a WebAuthn platform key's case: held to RFC 7518's 2048,
+        // not keys.peerRsaMinBits (#2479, `crypto.js`'s rfcRsaFloor).
         claims = stsCrypto.verifyJws(token, candidates[i], {
-          algorithms: ['RS256'], clockTolerance: LEEWAY_SECONDS });
+          algorithms: ['RS256'], clockTolerance: LEEWAY_SECONDS,
+          rfcRsaFloor: true });
       } catch (e) {
         log.debug("Caught in GcpIitAttestor.attest(): " +
                   ((e && e.message) || e));
@@ -404,7 +415,9 @@ class GcpIitAttestor {
       } catch (e) {
         log.debug("Caught in GcpIitAttestor.attest(): " +
                   ((e && e.message) || e));
-        throw this.refuse(call, 'STS-SPIFFE-0099', status.INTERNAL,
+        const code = e && e.code === 'STS-SPIFFE-0156'
+          ? 'STS-SPIFFE-0156' : 'STS-SPIFFE-0099';
+        throw this.refuse(call, code, status.INTERNAL,
           'failed to fetch instance metadata: ' + e.message);
       }
       const labelKeys = this.csv('spiffe.gcpIitAllowedLabelKeys');

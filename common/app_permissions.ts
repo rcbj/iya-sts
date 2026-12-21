@@ -698,7 +698,7 @@ class AppPermissions {
    * @returns the `{ nodes, edges }` graph
    */
   graph(rows?) {
-    const { log, applications } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AppPermissions.graph().");
     const source = rows || self.register().grants;
@@ -896,7 +896,7 @@ class AppPermissions {
    *   and the counts
    */
   clusters(reg?) {
-    const { log, applications } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AppPermissions.clusters().");
     const all = reg || self.register();

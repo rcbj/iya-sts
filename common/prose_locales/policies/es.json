@@ -928,8 +928,8 @@
     "text": "Rotar automáticamente las contraseñas de las cuentas de servicio"
   },
   "serviceAccount.FIELDS.rotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DESACTIVADO DE FORMA PREDETERMINADA. Activado, el trabajo service-accounts.rotate da a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. No se puede activar mientras este dominio no tenga ningún destino de envío."
+    "en": "ccac4335de2dc1b8",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA, para que un dominio que no tiene dónde enviar no afirme que la rotación está configurada. El trabajo horario service-accounts.rotate sigue dando a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo, esté esto activado o no: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. Este interruptor no se puede activar mientras este dominio no tenga ningún destino de envío. Borre el destino de una cuenta para dejar de rotarla."
   },
   "serviceAccount.FIELDS.rotationIntervalDays.unit": {
     "en": "ab51004e9d71a485",
@@ -1028,8 +1028,8 @@
     "text": "grant_type=password en el endpoint de token (RFC 6749 sección 4.3), cuando el dominio permite esa concesión. Desactivado, la contraseña correcta de una cuenta de servicio se rechaza ahí igual que una incorrecta."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationEnabled.what": {
-    "en": "a6bb42bcd609d4c9",
-    "text": "DESACTIVADO DE FORMA PREDETERMINADA. Activado, el trabajo service-accounts.rotate da a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. No se puede activar mientras este dominio no tenga ningún destino de envío."
+    "en": "ccac4335de2dc1b8",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA, para que un dominio que no tiene dónde enviar no afirme que la rotación está configurada. El trabajo horario service-accounts.rotate sigue dando a cada cuenta de servicio que indica un destino de envío una contraseña nueva generada en cada intervalo, esté esto activado o no: se envía PRIMERO al destino, su hash se confirma solo después de que el envío tenga éxito, y la contraseña anterior se conserva durante el solapamiento indicado abajo. Un envío fallido no cambia nada. Este interruptor no se puede activar mientras este dominio no tenga ningún destino de envío. Borre el destino de una cuenta para dejar de rotarla."
   },
   "serviceAccount.SCHEMA.attributes.stsSvcAcctRotationIntervalDays.what": {
     "en": "11902b0df4f4b877",
@@ -1120,8 +1120,8 @@
     "text": "las contraseñas rotan cada {{days}} días, y la anterior sigue funcionando durante {{minutes}} minutos"
   },
   "serviceAccount.sentences.noRotation": {
-    "en": "4ff442ba6a6ee158",
-    "text": "las contraseñas no rotan automáticamente"
+    "en": "f7967e98086b6a17",
+    "text": "una cuenta que indica un destino de envío rota cada {{days}} días, y la anterior sigue funcionando durante {{minutes}} minutos"
   },
   "serviceAccount.sentences.owner": {
     "en": "d9eff26803e4db69",
@@ -1819,6 +1819,10 @@
     "en": "7bda04372c270eb4",
     "text": "TRUE cuando una persona puede cambiar sus propios valores de un atributo personalizado en el portal de usuario. Implica stsAttributePortalVisible. FALSE, o ausente, de forma predeterminada."
   },
+  "attributes.SCHEMA.attributes.stsAttributeMasked.what": {
+    "en": "cd5f2ac5eec14aa0",
+    "text": "TRUE cuando la consola y el portal de usuario muestran un valor de un atributo personalizado enmascarado, con un botón Mostrar, hasta que alguien pide verlo (ASVS 5.0.0 14.2.6). Solo presentación: cada API devuelve el valor completo. FALSE, o ausente, de forma predeterminada."
+  },
   "attributes.SCHEMA.attributes.stsAttributePolicyPrecedence.what": {
     "en": "aae577af9c4de4d2",
     "text": "Qué política de atributos con nombre se aplica cuando la persona y sus grupos nombran varias: la más baja, de 1 a 1000."
@@ -2032,8 +2036,8 @@
     "text": "Cifrado del correo: qué se ofrece"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, subido (este dominio no emite ninguno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, pegado en el paso (la pestaña OpenPGP y S/MIME del portal puede emitir uno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
   },
   "postLogin.FIELDS.mailKeepClassical.unit": {
     "en": "ab51004e9d71a485",
@@ -2112,8 +2116,8 @@
     "text": "Reemisión PIV: qué se emite"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que un perfil con rekey no pide nada a nadie."
+    "en": "62cd10d46f6184a6",
+    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave de sujeto poscuántica (ML-DSA o SLH-DSA) en una ranura de firma (9a, 9c o 9e), atestiguada por la tarjeta. No se pide nada para una ranura cuya clave de sujeto ya es poscuántica. No se pide nada para la ranura 9d: su clave es un KEM, y un KEM no puede firmar la solicitud de certificado de esta inscripción."
   },
   "postLogin.SCHEMA.objectClasses.stsPostLoginPolicy.what": {
     "en": "b1a01fe693170513",
@@ -2168,8 +2172,8 @@
     "text": "Una persona cuyo correo no se cifra en absoluto (stsMailEncryption none o ausente). leave: no se le pide. invite: se le pide que registre una clave poscuántica y siempre puede omitirlo. require: se le pide, y solo puede omitirlo hasta que pase el plazo concedido."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, subido (este dominio no emite ninguno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
+    "en": "0ea2a72f3b4cdde8",
+    "text": "Qué ofrece el paso. either: una clave OpenPGP y un certificado S/MIME, primero el tipo que la persona usa ahora. openpgp: solo una clave OpenPGP según RFC 9980. smime: solo un certificado S/MIME ML-KEM, pegado en el paso (la pestaña OpenPGP y S/MIME del portal puede emitir uno). Un tipo que el dominio no puede aceptar nunca se ofrece, y no se pide nada a nadie donde no se puede ninguno."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",
@@ -2200,8 +2204,8 @@
     "text": "Cuántos días antes de caducar corresponde renovar un certificado de ranura PIV, cuando pivTrigger es expiring o both."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que un perfil con rekey no pide nada a nadie."
+    "en": "62cd10d46f6184a6",
+    "text": "Sobre qué es el certificado nuevo. reissue: un certificado nuevo sobre una clave que la tarjeta vuelve a generar en la misma ranura, firmado por la CA emisora EST del dominio. rekey: una clave de sujeto poscuántica (ML-DSA o SLH-DSA) en una ranura de firma (9a, 9c o 9e), atestiguada por la tarjeta. No se pide nada para una ranura cuya clave de sujeto ya es poscuántica. No se pide nada para la ranura 9d: su clave es un KEM, y un KEM no puede firmar la solicitud de certificado de esta inscripción."
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPrecedence.what": {
     "en": "2b5b2ba409912c7d",
@@ -2328,8 +2332,8 @@
     "text": "un certificado corresponde cuando lo firmó una CA clásica y la CA emisora EST de este dominio es poscuántica, o {{days}} día(s) antes de caducar"
   },
   "postLogin.sentences.pivTargetRekey": {
-    "en": "812934151a1711bd",
-    "text": "se pide una clave poscuántica en la tarjeta, que hoy ninguna tarjeta PIV puede generar, así que no se pide nada a nadie"
+    "en": "1729d6e2ba6859bb",
+    "text": "se pide una clave de sujeto poscuántica en cada ranura de firma cuya clave sigue siendo clásica; no se pide nada para la ranura 9d, porque una clave de gestión de claves es un KEM y un KEM no puede firmar la solicitud de certificado de esta inscripción"
   },
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",

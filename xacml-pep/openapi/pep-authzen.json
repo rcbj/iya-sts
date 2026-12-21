@@ -545,6 +545,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "No Content-Type, or one that is not application/json, after admission and before the body is read (STS-AUTHZEN-0117; AuthZEN 1.0 section 10.1, RFC 9110 section 15.5.16).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -635,6 +645,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "No Content-Type, or one that is not application/json, after admission and before the body is read (STS-AUTHZEN-0117; AuthZEN 1.0 section 10.1, RFC 9110 section 15.5.16).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

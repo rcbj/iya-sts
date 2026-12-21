@@ -1025,6 +1025,19 @@ and would have chosen whose settings applied — `0046`. The endpoint's door (th
 home cell, the risk assessment) reads an opened copy too, or an encrypted
 UsernameToken was assessed as nobody's.
 
+**A READING LOGS NOTHING; THE REFUSAL IS LOGGED ONCE, WHERE IT IS FINAL**
+(#2594). A request is read up to four times — prepared and answered, each
+over the message as it arrived and over the opened copy — and each reading
+used to log its own refusal, so an accepted sign-then-encrypt request
+logged `0045` for its reading over the ciphertext and one refusal was logged
+up to five times. `refused()` now puts the line on its answer
+(`logLine`), and `noteSignatureRefusal()` writes it from `handleRst()` (or
+`requesterCredential()`) when the request is refused for it. When the
+reading over the ciphertext fails its digests and the opened one verifies
+and is then refused past them (`0046`–`0052`), that later refusal is the one
+answered. Neither changes what is accepted. Keep a new refusal on this path
+off the log at the reading; the HTTP status stays 500, as every Fault's.
+
 **A MAP MISMATCH STOPS PROCESSING AND RETURNS THE FAULT.** An empty request
 map, a clear match, a miss, or a decrypt that fails is `STS-WSTRUST-0075`,
 `wsse:FailedCheck` — WS-Security 1.1 section 12's code, in the wsse
@@ -1203,8 +1216,7 @@ its attributes, so an id added there would break it** — and has
 signature right after the token. The algorithm is
 `documentSettings.signatureOptions()`'s, the one SAML signs with. An
 expression that matches nothing, one selecting `wsse:Security` itself, no
-certificate (a post-quantum XML signer has no certificate profile) or a
-signer that throws is `0086`, `wst:RequestFailed`, in the clear, and the
+certificate or a signer that throws is `0086`, `wst:RequestFailed`, in the clear, and the
 token is not sent. Faults are never signed.
 
 **THE ORDER** (`wstrustResponseProtectionOrder`):
@@ -1473,3 +1485,42 @@ header asked for a forwardable ticket, or a forwarded TGT, nobody signed for.
 is true, `false` or `0` false, and an absent `Forwardable` is true. Until
 then `<wst:Delegatable>1</wst:Delegatable>` read as false and
 `<wst:Forwardable>0</wst:Forwardable>` as true.
+
+## POST-QUANTUM ON EVERY LEG (#2601, 2026-12-10)
+
+**Nothing here turns post-quantum by a setting; a KEY does.** A person's or
+an application's message-signing certificate may be ML-DSA
+(`tls_client_certificates.js`' `MESSAGE_SIGNING_KEY_ALGS`; a `tls-client`
+certificate still may not, `STS-PKI-0169`), and the request signature is
+verified by the same `crypto.js` path as RSA and EC. An application's
+decryption key may be ML-KEM (`pki.APPLICATION_ENCRYPTION_KEY_ALGS`; any other
+holder's encryption key may not, `STS-PKI-0192`). A response is signed with
+the realm's XML signer whatever its algorithm: `prepareWsSecurityMessageSignature()`
+takes a post-quantum, non-stateful `SIG_METHODS` entry and signs through
+`pqSignBytes()`; **the old "a post-quantum signer has no certificate" `0086`
+is gone** because `hybrid-groups` gives that signer one. A response recipient
+whose certificate is ML-KEM is encapsulated to by `crypto.encryptElement()`.
+
+**`ws_encryption.ts`' `recipientHandles()` reads a `dsig11:DEREncodedKeyValue`**
+as a `pk:` handle (`crypto.wssKeyValueHandle()`, raw or SPKI), because that is
+how the debugger's engine names an ML-KEM recipient, and
+`wssCertificateHandles()` gives an ML-KEM certificate the same handle.
+
+**The WSDL still advertises only classical suites**: WS-SecurityPolicy has no
+post-quantum suite, and `wstrust_metadata.acceptsCiphertext` still asks about
+the realm's RSA key. A post-quantum client is configured out of band.
+**An ML-DSA requester certificate is never an encryption recipient** — it
+cannot encrypt — so a post-quantum requester's answer is encrypted to
+`wstrustEncryptionCertificate` or a `responseRecipientXPath` recipient.
+`tests/wstrust_saml_pqc.js` covers every leg.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`WsTrustProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

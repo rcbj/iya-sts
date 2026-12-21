@@ -36,6 +36,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const registry = require("./sts_applications.js");
 const paths = require("./module_paths");
+const HttpStatus = require('../../common/http_status');
 // The DEBUGGER's post-quantum engine, used to SIGN what the mock then verifies
 // with its own — see signerFor(). Loaded through module_paths so its requires
 // resolve from a checkout and from the tests image alike.
@@ -69,15 +70,16 @@ function signerFor(alg) {
     log.debug("Leaving signerFor(). HMAC.");
     return { kind: "hmac", hash: hashes[size] };
   }
+  // RSA at 3072: product holds a new peer key to keys.peerRsaMinBits (#2479).
   if (/^RS(256|384|512)$/.test(alg)) {
     log.debug("Leaving signerFor(). RSASSA-PKCS1.");
     return { kind: "rsa", hash: hashes[size], gen: ["rsa",
-             { modulusLength: 2048 }], options: {} };
+             { modulusLength: 3072 }], options: {} };
   }
   if (/^PS(256|384|512)$/.test(alg)) {
     log.debug("Leaving signerFor(). RSASSA-PSS.");
     return { kind: "rsa", hash: hashes[size], gen: ["rsa",
-             { modulusLength: 2048 }],
+             { modulusLength: 3072 }],
              options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
                         saltLength: Number(size) / 8 } };
   }
@@ -435,6 +437,13 @@ async function everyAdvertisedProofAlgorithmWorks() {
   // authorization code with PKCE. It was an open RFC 7591 registration and
   // the password grant as "alice" — three things a product-mode service
   // refuses — and none of them is what this section is about.
+  //
+  // ITS SCOPE IS THE CONFIGURATION'S (#2583): a product-mode issuer issues a
+  // configuration only to a token that authorizes it, and `openid` alone
+  // authorizes none. The client declares it, because product holds every
+  // scope to the client's declaration.
+  var configScope = String(configs[configId].scope || "");
+  assert.ok(configScope, "configuration " + configId + " names no scope.");
   var base = registry.baseOf(stsBase);
   var client = { client_id: "jws-proof-client",
                  client_secret: "jws-proof-" +
@@ -448,13 +457,14 @@ async function everyAdvertisedProofAlgorithmWorks() {
     protocols: ["oauth2", "oidc", "oid4vci"],
     fields: { oauthClientId: client.client_id, oauthRedirectUri: [redirect],
               oauthTokenEndpointAuthMethod: "client_secret_post",
-              oauthClientSecret: client.client_secret },
+              oauthClientSecret: client.client_secret,
+              oauthAllowedScope: ["openid", configScope] },
     why: "the client this section's proofs are made for"
   });
   await registry.ensurePerson(base, person, password);
   var granted = await registry.authorizationCode(base, {
     clientId: client.client_id, redirectUri: redirect, username: person,
-    password: password, scope: "openid" });
+    password: password, scope: "openid " + configScope });
   var tokenResponse = await (await stsFetch(stsBase + "/oauth2/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -508,7 +518,7 @@ async function everyAdvertisedProofAlgorithmWorks() {
         proof: { proof_type: "jwt", jwt: proof } })
     });
     var body = await response.text();
-    assert.strictEqual(response.status, 200,
+    assert.strictEqual(response.status, HttpStatus.OK,
       alg + ": a proof of possession signed with an ADVERTISED algorithm must " +
       "be accepted. This is the exact failure found on 2026-08-28, when the " +
       "issuer advertised eleven and accepted two. Got " + response.status +
@@ -535,7 +545,7 @@ async function everyAdvertisedProofAlgorithmWorks() {
     body: JSON.stringify({ credential_configuration_id: configId,
       proof: { proof_type: "jwt", jwt: mismatched } })
   });
-  assert.notStrictEqual(refused.status, 200,
+  assert.notStrictEqual(refused.status, HttpStatus.OK,
     "a proof signed by a key OTHER than the one in its own header must be " +
     "refused; accepting it would make the proof prove nothing at all.");
 

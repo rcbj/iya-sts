@@ -67,6 +67,8 @@
   "notRecorded": "hindi naitala",
   "issuedOnItTitle": "Bawat credential na na-issue sa ilalim ng session na ito",
   "issuedOnIt": "na-issue dito",
+  "auditRows": "mga hilera ng audit",
+  "auditRowsTitle": "Bawat hilera ng audit na naitala habang hawak ng browser na ito ang sesyong ito",
   "ticketTableTitle": "Bawat Kerberos ticket na ginawa ng KDC na ito. Walang link bawat session: walang dalang identifier ang ticket na hinahawakan ng serbisyong ito.",
   "ticketTable": "ang ticket table",
   "grantListTitle": "Ang mga grant na hawak ng authorization server na ito, kasama ang mga token na na-issue ng bawat isa",

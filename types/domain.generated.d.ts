@@ -103,6 +103,7 @@ declare namespace IyaDomain {
     singleValued?: boolean;
     portalVisible?: boolean;
     portalEditable?: boolean;
+    masked?: boolean;
     policyPrecedence?: number;
     policy?: string;
   }
@@ -280,6 +281,7 @@ declare namespace IyaDomain {
     certificateHostName?: string[];
     idaVerification?: string;
     claimSourceTokens?: string;
+    localizedClaims?: string;
   }
 
   /**
@@ -323,6 +325,8 @@ declare namespace IyaDomain {
     entryDN?: string;
     stsEntryUuidAlias?: string[];
     memberOf?: string[];
+    memberOfRole?: string[];
+    backLinkVersion?: string;
   }
 
   /**
@@ -348,6 +352,7 @@ declare namespace IyaDomain {
     userinfoUrl?: string;
     emailsUrl?: string;
     jwks?: string;
+    accessTokenAudience?: string;
     trustAnchor?: string;
     signingCertificate?: string;
     responseMode?: string;
@@ -371,6 +376,8 @@ declare namespace IyaDomain {
     webFinger?: string;
     discovery?: string;
     fapi?: string;
+    fapiSigningAlg?: string;
+    dpopAlg?: string;
     initiateLogin?: string;
     binding?: string;
     signRequest?: string;
@@ -378,6 +385,7 @@ declare namespace IyaDomain {
     subjectClaim?: string;
     attributeMap?: string[];
     autocreateUsers?: string;
+    selfRegistration?: string;
     updateUserAttributes?: string;
     provisionGroups?: string;
     provisionCap?: string;
@@ -657,6 +665,8 @@ declare namespace IyaDomain {
     logoUri?: string;
     policyUri?: string;
     tosUri?: string;
+    localizedClientMetadata?: string[];
+    localizedDescription?: string[];
     tokenExchangeRefreshToken?: string;
   }
 
@@ -777,6 +787,10 @@ declare namespace IyaDomain {
     authzenCallbackUri?: string[];
     pepApplication?: string;
     mailVerified?: string;
+    registrationStatus?: string;
+    registrationApprovedAt?: string;
+    registrationConsent?: string[];
+    deletionRequestedAt?: string;
     mailEncryption?: string;
     audSub?: string[];
   }
@@ -954,6 +968,7 @@ declare namespace IyaDomain {
     rotationLastAttempt?: string;
     ownerProtected?: boolean;
     serviceAccountPolicy?: string;
+    rotationTarget?: string;
   }
 
   /**
@@ -1236,6 +1251,7 @@ declare namespace IyaDomain {
     lastSeen?: string;
     syncToken?: string;
     policyCount?: number;
+    policyRevision?: number;
     decisions?: number;
     allowed?: number;
     refused?: number;
@@ -1287,6 +1303,17 @@ declare namespace IyaDomain {
     orphanedAt?: string;
     pepRoute?: string;
     role?: string;
+    revision?: number;
+    revisionDigest?: string;
+  }
+
+  /**
+   * A realm's XACML policy repository as a whole: the revision its policies
+   * last reached (#2352).
+   */
+  interface XacmlPolicyRepository {
+    revision?: number;
+    digest?: string;
   }
 
   interface Concepts {
@@ -1334,5 +1361,6 @@ declare namespace IyaDomain {
     XacmlPep: XacmlPep;
     XacmlPepCluster: XacmlPepCluster;
     XacmlPolicy: XacmlPolicy;
+    XacmlPolicyRepository: XacmlPolicyRepository;
   }
 }

@@ -36,17 +36,18 @@
 //     private key; over HTTP the evidence for that is the absence of a string.
 //
 // The fifth thing is the encoder, and it is deliberately NOT re-asserted here:
-// `common/crypto_impl/x509.js` is the parent project's own file, held to roughly
-// 240 certificates against OpenSSL over there. What this file checks is that
-// the FORM reaches it — that a box ticked on the page is an extension in the
-// certificate — which is this repository's half of the seam.
+// `common/crypto_impl/x509.js` is this service's own since #1280 (it began as
+// the parent's encoder). The parent's `tests/pki_x509.js` still holds that
+// encoder's suite, roughly 240 certificates against OpenSSL, over there.
+// What this file checks is that the FORM reaches it — that a box ticked on
+// the page is an extension in the certificate — which is this repository's
+// half of the seam.
 // ===========================================================================
 
 // Deleted rather than set, for the reason `config_realm_layer.js` gives: this
 // file must not inherit a CONFIG_FILE from whatever launched the run.
 delete process.env.CONFIG_FILE;
 
-const nodeCrypto = require('crypto');
 const authoring = require('../common/pki_authoring');
 const pki = require('../common/pki');
 const x509 = require('../common/crypto_impl/x509');

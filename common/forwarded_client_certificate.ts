@@ -76,14 +76,17 @@ import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import clientAddress = require('./client_address');
 import CertificateTrust = require('./certificate_trust');
+// The mode. A LEAF: registers nothing, requires only `config`.
+import mode = require('./mode');
 
 type Json = any;
 
 const CERT_HEADER = 'client-cert';
 const CHAIN_HEADER = 'client-cert-chain';
-const MAX_HEADER = 32768;
+import CommonProperties = require('./properties');
+const MAX_HEADER = CommonProperties.MAX_HEADER;
 const MAX_CHAIN = 8;
-const RECORD_EVERY_MS = 60000;
+const RECORD_EVERY_MS = CommonProperties.RECORD_EVERY_MS;
 const BYTE_SEQUENCE = /^:([A-Za-z0-9+/]+={0,2}):$/;
 const PINS_SETTING = 'tls.trustedProxyCertificates';
 
@@ -102,6 +105,9 @@ interface ForwardedClientCertificateDeps {
   anchors: (socket: Json) => Json[];
   // #212's curve guard: why a certificate's key is refused, or ''.
   curveProblem: (cert: Json) => string;
+  // #3070: the 224-bit hash a certificate is signed over where that is
+  // refused (product), or ''.
+  weakHash: (der: Buffer) => string;
 }
 
 /**
@@ -110,6 +116,9 @@ interface ForwardedClientCertificateDeps {
  */
 class ForwardedClientCertificate {
   private lastRecorded = 0;
+  // Once per process, not once a minute: an edge pinned as an RFC 9440
+  // proxy is a configuration, and it does not change per request (#1342).
+  private edgePinNoted = false;
   private lastHalfConfigured = 0;
   private rangesText = '';
   private ranges: Json = null;
@@ -151,6 +160,10 @@ class ForwardedClientCertificate {
         const tlsServer = require('../tls/tls_server');
         return typeof tlsServer.refusedCurveKey === 'function'
           ? String(tlsServer.refusedCurveKey(cert) || '') : '';
+      },
+      weakHash: function (der: Buffer): string {
+        return mode.usesBrokenAlgorithms() ? ''
+          : stsCrypto.certificate224BitSignature(der);
       }
     };
   }
@@ -386,6 +399,59 @@ class ForwardedClientCertificate {
     return { leaf: leaf, chain: ders };
   }
 
+  // -------------------------------------------------------------------------
+  // A SIGNATURE OVER A 224-BIT HASH IS NOT RELIED ON IN PRODUCT (#3070), as
+  // at a handshake (`tls/tls_server.js`, `demoteWeakHashChain()`). Asked
+  // before the path is built, because the path is built with pkijs, which
+  // has no row for SHA-224 and throws "Unsupported signature algorithm": the
+  // certificate was refused already, in both modes, for a reason nobody
+  // chose. In product the refusal is this one, and names the hash. A
+  // self-signed certificate above the leaf is skipped, as the handshake's
+  // rule skips its anchor: its own signature is not what anything relies on.
+  // `certificateSelfSigned()` and not node's `checkIssued()`, which is a
+  // path function only the door calls (tests/certificate_trust_callers.js).
+  // -------------------------------------------------------------------------
+  /**
+   * Why a forwarded certificate or chain is refused for a signature over a
+   * 224-bit hash, or ''.
+   *
+   * @param parsed - `parse()`'s answer
+   * @returns the reason, or ''
+   */
+  weakHashProblem(parsed: Json): string {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.weakHashProblem().");
+    const ders: Buffer[] = [parsed.leaf].concat(parsed.chain || []);
+    for (let i = 0; i < ders.length; i++) {
+      const hash = this.deps.weakHash(ders[i]);
+      if (!hash) {
+        continue;
+      }
+      let selfIssued = false;
+      try {
+        selfIssued = i > 0 &&
+          c.certificateSelfSigned(c.parseCertificate(ders[i])) === true;
+      } catch (e) {
+        log.debug("Caught in ForwardedClientCertificate.weakHashProblem(): " +
+                  ((e && e.message) || e));
+        selfIssued = false;
+      }
+      // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a
+      // warning, as at a handshake.
+      if (!selfIssued &&
+          !c.admit224BitClientSignature(ders[i], hash,
+                                        'a forwarded certificate')) {
+        log.debug("Leaving ForwardedClientCertificate.weakHashProblem(). " +
+                  hash + " at " + i + ".");
+        return (i ? 'the certificate at depth ' + i : 'its leaf') +
+          ' is signed over ' + hash + ', a 224-bit hash this service ' +
+          'does not rely on in product mode';
+      }
+    }
+    log.debug("Leaving ForwardedClientCertificate.weakHashProblem().");
+    return '';
+  }
+
   /**
    * Verifies what the proxy forwarded as the listener it reached verifies a
    * handshake's certificate (the #2012 review): the path to THAT listener's
@@ -417,6 +483,10 @@ class ForwardedClientCertificate {
       log.debug("Leaving ForwardedClientCertificate.verify(). " + why);
       return { ok: false, why: why };
     };
+    const weak = this.weakHashProblem(parsed);
+    if (weak) {
+      return refuse(weak);
+    }
     const built = await trust.path('tls-client', parsed.leaf, parsed.chain,
       anchors, { now: this.deps.now() });
     if (!built.ok) {
@@ -545,6 +615,42 @@ class ForwardedClientCertificate {
       }
     };
     helpers.log.debug("Leaving ForwardedClientCertificate.viewOf().");
+    return ForwardedClientCertificate.proxyOf(socket, own);
+  }
+
+  /**
+   * A view that answers no client certificate (#1342). Installed on a
+   * request whose peer is in `global.edgeProxies`, so an edge's own
+   * handshake certificate is not a viewer's. Not marked as a forwarded
+   * certificate: nothing was presented.
+   *
+   * @param socket - the real socket
+   * @returns the view
+   */
+  static emptyView(socket: Json): Json {
+    helpers.log.debug("Entering ForwardedClientCertificate.emptyView().");
+    const own: Json = {
+      authorized: false,
+      getPeerCertificate: function (): Json {
+        return {};
+      },
+      getPeerX509Certificate: function (): undefined {
+        return undefined;
+      },
+      isSessionReused: function (): boolean {
+        return false;
+      }
+    };
+    helpers.log.debug("Leaving ForwardedClientCertificate.emptyView().");
+    return ForwardedClientCertificate.proxyOf(socket, own);
+  }
+
+  // The Proxy both views share. Methods on `own` shadow the socket; every
+  // other read is the real socket, and a function is bound to it so `this`
+  // stays the socket (remoteAddress, the TLS details a door still needs).
+  private static proxyOf(socket: Json, own: Json): Json {
+    helpers.log.debug("Entering ForwardedClientCertificate.proxyOf().");
+    helpers.log.debug("Leaving ForwardedClientCertificate.proxyOf().");
     return new Proxy(socket, {
       get: function (target: Json, name: string | symbol): Json {
         if (typeof name === 'string' &&
@@ -591,6 +697,26 @@ class ForwardedClientCertificate {
   }
 
   /**
+   * Records, once per process, that an edge range was also pinned as an
+   * RFC 9440 proxy (#1342). Distinct from STS-TLS-0072 and STS-TLS-0076.
+   */
+  private recordEdgePinned(): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.recordEdgePinned().");
+    if (this.edgePinNoted) {
+      log.debug("Leaving ForwardedClientCertificate.recordEdgePinned(). " +
+                "Already noted.");
+      return;
+    }
+    this.edgePinNoted = true;
+    log.error(codes.tag('STS-TLS-0096') + 'forwarded_client_certificate: ' +
+              'an address in global.edgeProxies is also pinned as an RFC ' +
+              '9440 trusted proxy. A forwarded certificate from that peer ' +
+              'is not adopted.');
+    log.debug("Leaving ForwardedClientCertificate.recordEdgePinned().");
+  }
+
+  /**
    * The middleware `common/app.js` installs (header).
    *
    * @returns `(req, res, next)`
@@ -607,6 +733,38 @@ class ForwardedClientCertificate {
       const headers = (req && req.headers) || {};
       const sent = headers[CERT_HEADER] !== undefined ||
                    headers[CHAIN_HEADER] !== undefined;
+      // AN EDGE IS NEVER THE PINNED PROXY (#1342), including a mis-pin that
+      // would have matched both pins. Checked before a view is installed,
+      // so fromTrustedProxy still sees the real socket certificate. The
+      // empty-certificate view is a later middleware.
+      let edge = false;
+      try {
+        edge = !!(req && self.deps.clientAddress.peerInEdgeProxies(req));
+      } catch (e) {
+        // A peer that cannot be classified is not adopted as a proxy.
+        log.debug("Caught in forwardedClientCertificate(): " +
+                  ((e && e.message) || e));
+        edge = false;
+      }
+      if (edge) {
+        delete headers[CERT_HEADER];
+        delete headers[CHAIN_HEADER];
+        let wouldTrust = false;
+        try {
+          wouldTrust = self.fromTrustedProxy(req);
+        } catch (e) {
+          log.debug("Caught in forwardedClientCertificate(): " +
+                    ((e && e.message) || e));
+          wouldTrust = false;
+        }
+        if (wouldTrust) {
+          self.recordEdgePinned();
+        } else if (sent) {
+          self.recordUntrusted(req);
+        }
+        next();
+        return;
+      }
       let trusted = false;
       try {
         trusted = self.fromTrustedProxy(req);
@@ -693,6 +851,7 @@ export = {
   pinOf: ForwardedClientCertificate.pinOf,
   writeRule: ForwardedClientCertificate.writeRule,
   viewOf: ForwardedClientCertificate.viewOf,
+  emptyView: ForwardedClientCertificate.emptyView,
   installInstance: (instance: ForwardedClientCertificate): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),

@@ -126,13 +126,14 @@ const JOB = 'mail.credential-expiry';
 /** How often it runs, in every realm. */
 const EVERY_MS = 60 * 60 * 1000;
 /** How many days back a reminder's due day is still looked for. */
-const LOOKBACK_DAYS = 30;
+import CommonProperties = require('./properties');
+const LOOKBACK_DAYS = CommonProperties.LOOKBACK_DAYS;
 /** The most people one run mails; the rest are at the next run. */
-const MAILS_PER_RUN = 1000;
+const MAILS_PER_RUN = CommonProperties.MAILS_PER_RUN;
 /** The most people one run's backfill reads. */
 const BACKFILL_PER_RUN = 5000;
 /** The rows a process holds of the store. */
-const HELD = 5000;
+const HELD = CommonProperties.HELD;
 /** The store row holding the backfill's cursor and done mark. */
 const BACKFILL_KEY = '$backfill$';
 
@@ -164,6 +165,46 @@ interface DueRow {
   notAfter: number;
   told: number[];
   next: string;
+  // When the certificate was filed, ms: what tells this filing from a
+  // removal or a filing again of the same certificate (`mergeDue()`).
+  since: number;
+}
+
+// ---------------------------------------------------------------------------
+// A CERTIFICATE NO LONGER HELD LEAVES A MARK, NOT A TOMBSTONE (#2787). The
+// key is the person and the certificate, so a certificate taken off an
+// entry and put back uses it again, and a key that has left a tombstone is
+// refused at the save: the row was dropped and the person never reminded.
+// With neither, the reminder job on another node, holding the row as it
+// was, would write it back and remind about a certificate that is gone. So
+// a removal is written as `{ gone, since, notAfter }`, filed under no index,
+// and of two copies the LATER filing or removal stands. The mark goes when
+// the certificate would have expired.
+//
+// Of one filing, the copy told at more steps stands, so a step is not told
+// twice. Both run on every row a flush merges or writes, so neither has an
+// Entering/Leaving pair (a hot path).
+// ---------------------------------------------------------------------------
+function sinceOf(row: Json): number {
+  return (row && Number(row.since)) || 0;
+}
+
+function mergeDue(mine: Json, theirs: Json): Json {
+  if (!mine || !theirs) {
+    return mine || theirs;
+  }
+  if ('cursor' in mine || 'cursor' in theirs) {
+    // The backfill's own row: done is never undone.
+    return theirs.done === true ? theirs : mine;
+  }
+  if (sinceOf(mine) !== sinceOf(theirs)) {
+    return sinceOf(mine) > sinceOf(theirs) ? mine : theirs;
+  }
+  if (mine.gone || theirs.gone) {
+    return mine.gone ? mine : theirs;
+  }
+  return (theirs.told || []).length > (mine.told || []).length
+    ? theirs : mine;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +215,10 @@ interface DueRow {
 const due = realms.map({
   persist: 'credential_expiry.due',
   onDemand: { maxEntries: HELD },
-  tombstone: true,
+  mergeRow: mergeDue,
+  // And another process's row into the copy held here: one read before a
+  // removal made here would otherwise be put back over it.
+  mergeOnApply: true,
   indexBy: function (row: Json): string[] {
     const out: string[] = [];
     if (row && row.subject) {
@@ -517,11 +561,8 @@ class CredentialExpiry {
       await store.warm(keys.concat(gone));
     }
     let removed = 0;
-    gone.forEach(function (key: string): void {
-      if (store.has(key)) {
-        store.delete(key);
-        removed += 1;
-      }
+    gone.forEach((key: string): void => {
+      removed += this.drop(key) ? 1 : 0;
     });
     const steps = this.steps();
     const nowMs = now();
@@ -529,11 +570,16 @@ class CredentialExpiry {
     keys.forEach(function (key: string): void {
       const one = keep[key];
       const held = store.get(key);
-      const told = held && Number(held.notAfter) === one.notAfter &&
-        Array.isArray(held.told) ? held.told.slice(0) : [];
+      // The same filing still: not one marked gone, nor one whose expiry
+      // moved, which starts its steps again.
+      const same = !!held && !held.gone &&
+        Number(held.notAfter) === one.notAfter;
+      const told = same && Array.isArray(held.told) ? held.told.slice(0)
+                                                    : [];
       const row: DueRow = { subject: subject, username: username,
         kind: one.kind, label: one.label, notAfter: one.notAfter,
-        told: told, next: '' };
+        told: told, next: '',
+        since: same ? sinceOf(held) : Math.max(nowMs, sinceOf(held) + 1) };
       row.next = CredentialExpiry.nextOf(row, steps, nowMs);
       if (!held || JSON.stringify(held) !== JSON.stringify(row)) {
         store.set(key, row);
@@ -543,6 +589,37 @@ class CredentialExpiry {
     log.debug("Leaving CredentialExpiry.file(). " + filed + " filed, " +
               removed + " removed.");
     return { filed: filed, removed: removed };
+  }
+
+  // Marks one row gone (`mergeDue()`'s header). False when there is none, or
+  // it is marked already.
+  private drop(key: string): boolean {
+    const { log, store, now } = this.deps;
+    log.debug("Entering CredentialExpiry.drop().");
+    const held = store.get(key);
+    if (!held || held.gone) {
+      log.debug("Leaving CredentialExpiry.drop(). Not held.");
+      return false;
+    }
+    store.set(key, { gone: true, notAfter: held.notAfter,
+                     since: Math.max(now(), sinceOf(held) + 1) });
+    log.debug("Leaving CredentialExpiry.drop().");
+    return true;
+  }
+
+  // Writes back a row the job read earlier in its run, unless the
+  // certificate was removed, or removed and filed again, since.
+  private keep(key: string, read: Json, row: Json): boolean {
+    const { log, store } = this.deps;
+    log.debug("Entering CredentialExpiry.keep().");
+    const held = store.get(key);
+    if (!held || held.gone || sinceOf(held) !== sinceOf(read)) {
+      log.debug("Leaving CredentialExpiry.keep(). Changed since.");
+      return false;
+    }
+    store.set(key, row);
+    log.debug("Leaving CredentialExpiry.keep().");
+    return true;
   }
 
   /**
@@ -560,11 +637,8 @@ class CredentialExpiry {
     }
     let removed = 0;
     ((await store.lookupEntriesAsync('p:' + subject)) || [])
-      .forEach(function (e: Json): void {
-        if (store.has(e.key)) {
-          store.delete(e.key);
-          removed += 1;
-        }
+      .forEach((e: Json): void => {
+        removed += this.drop(String(e.key)) ? 1 : 0;
       });
     log.debug("Leaving CredentialExpiry.forget(). " + removed);
     return removed;
@@ -836,7 +910,7 @@ class CredentialExpiry {
    * @returns a promise of `{ ok, backfilled, due, mailed, told, held }`
    */
   async remindAsync(): Promise<Json> {
-    const { log, store, now } = this.deps;
+    const { log, now } = this.deps;
     log.debug("Entering CredentialExpiry.remindAsync().");
     const uses = this.deps.mailUses();
     if (!uses.expiryRemindersOn()) {
@@ -850,7 +924,7 @@ class CredentialExpiry {
     const rows = await this.dueRows(nowMs);
     const byPerson: Record<string, Json[]> = {};
     let moved = 0;
-    rows.forEach(function (e: Json): void {
+    rows.forEach((e: Json): void => {
       const row: DueRow = e.value;
       const step = CredentialExpiry.stepNow(row, steps, nowMs);
       if (step === null) {
@@ -858,8 +932,8 @@ class CredentialExpiry {
         // is left): filed again under its next due day, or none.
         const next = CredentialExpiry.nextOf(row, steps, nowMs);
         if (next !== row.next) {
-          store.set(e.key, Object.assign({}, row, { next: next }));
-          moved += 1;
+          moved += this.keep(e.key, row,
+            Object.assign({}, row, { next: next })) ? 1 : 0;
         }
         return;
       }
@@ -890,7 +964,7 @@ class CredentialExpiry {
         mailed += 1;
       }
       const toldKeys = Array.isArray(answer.told) ? answer.told : [];
-      items.forEach(function (i: Json): void {
+      items.forEach((i: Json): void => {
         if (toldKeys.indexOf(i.key) < 0) {
           return;
         }
@@ -898,7 +972,7 @@ class CredentialExpiry {
           told: (Array.isArray(i.row.told) ? i.row.told : [])
             .concat([i.step]) });
         row.next = CredentialExpiry.nextOf(row, steps, nowMs);
-        store.set(i.key, row);
+        this.keep(i.key, i.row, row);
         told += 1;
       });
       if (answer.again && !answer.ok) {

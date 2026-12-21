@@ -31,6 +31,10 @@ export interface AccountCaller {
   // The SIGN-ON session the token was issued on, '' where the token registry
   // no longer holds which (it is capped).
   sessionId: string;
+  // The access token's `jti`. The transaction registry resolves the
+  // sign-on session from it (`sessionIdOfJti`); access tokens do not
+  // carry `sid` (#2447).
+  jti: string;
   // What a portal page read off its session, in that session's shape:
   // `id` (the sign-on session's), `user` (`username`, `sub`, `name`,
   // `email`), `risk` (`assessmentId`, `level`), `expires`, and
@@ -73,6 +77,10 @@ export interface AccountContext {
   // (#722): `{ sessionsEnded, failed, sentence }`, the sentence in their
   // language and empty when none ended.
   endFactorSessions(username: string, factor: any, what: string): any;
+  // The scopes a transaction create must challenge for this operation:
+  // `['account:manage']` when it is in the table, null when it is not.
+  // Called at the request, never while the table is being built (#2447).
+  operationScopes(operationId: string): string[] | null;
 }
 
 // ONE OPERATION, which is both a route and a row of the OpenAPI document.
@@ -95,6 +103,13 @@ export interface AccountOperationRow {
   // line on the device grant). Each is protected and declared like
   // `account:manage`; a token holding only one is refused everywhere else.
   scopes?: string[];
+  // A POST the gate still counts as a read (#2447): `account:read` reaches
+  // it, and the handler challenges the scope the body names. Create is the
+  // one operation that sets this.
+  acceptsReadScope?: boolean;
+  // A POST that does not count against `account.writesPerSubject` (#2447).
+  // Status is the one operation that sets this. Absent still counts.
+  readsOnly?: boolean;
   // The portal page or form this operation is the door of — rule 7's twin:
   // `GET /portal/keys`, `POST /portal/keys`. The runtime sends a form to the
   // operation that mirrors it.

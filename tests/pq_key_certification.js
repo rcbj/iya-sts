@@ -29,8 +29,9 @@
 //   B. THE WIRING. Warming a realm's keys certifies them, in that realm, and
 //      in no other.
 //   C. THE CROSSING IS A CHECK. A signature made by `pq_jose.js` verifies
-//      under the VENDORED X.509 reading against the public key read back out
-//      of the certificate. That is the independence `common/crypto_impl/CLAUDE.md`
+//      under the X.509 reading (`pqc_x509.js`, own since #363) against the
+//      public key read back out of the certificate. That is the independence
+//      `common/crypto_impl/CLAUDE.md`
 //      insists on being USED: two readings that disagree now fail here, where
 //      before a certificate simply did not exist to disagree with. And the one
 //      translation — the ECDSA half's 0x04 — is shown to matter.
@@ -107,22 +108,15 @@ function spkiOf(certificatePem) {
   return new Uint8Array(cert.subjectPublicKeyInfo.toSchema().toBER(false));
 }
 
-// A composite's JOSE signature in X.509's form: the ECDSA half is R||S in JOSE
-// and a DER Ecdsa-Sig-Value in X.509. The EdDSA halves are the same octets.
+// A composite's JOSE signature in X.509's form — THE SAME BYTES since #2545.
+// Draft -03 wrote an ECDSA half as R||S, and this function used to rewrite it
+// as the DER Ecdsa-Sig-Value X.509 has; draft -07, which the realm's keys
+// follow since then, writes the DER itself (RFC 10073's encodings), so a
+// signature that needed rewriting here would now be the defect.
 function x509SignatureOf(pqJose, alg, signature) {
-  log.debug("Entering x509SignatureOf().");
-  const x509 = require('../common/crypto_impl/x509');
-  const cfg = pqJose.COMPOSITES[alg];
-  if (!cfg || pqJose.TRAD[cfg.trad].kind !== 'ec') {
-    log.debug("Leaving x509SignatureOf().");
-    return Buffer.from(signature);
-  }
-  const tradLength = pqJose.TRAD[cfg.trad].sigLen;
-  const mlPart = signature.subarray(0, signature.length - tradLength);
-  const tradPart = signature.subarray(signature.length - tradLength);
+  log.debug("Entering x509SignatureOf(). " + alg);
   log.debug("Leaving x509SignatureOf().");
-  return Buffer.concat([mlPart,
-                        Buffer.from(x509.ecdsaRawToDer(tradPart))]);
+  return Buffer.from(signature);
 }
 
 async function waitFor(predicate, ms) {
@@ -145,6 +139,24 @@ function pqCertificatesIn(pki, pqJose, realmId) {
   return pki.certificatesFor(realmId, 'jose').filter(function (one) {
     return pqJose.PQ_ALGS.indexOf(one.slot) >= 0;
   });
+}
+
+// The certificates over the CURRENT post-quantum keys. A next generation
+// has a certificate of its own, in its own slot, and is not one of these
+// (#1392).
+function currentPqCerts(pki, pqJose, realmId, keys) {
+  log.debug("Entering currentPqCerts().");
+  const kids = {};
+  ((keys && keys.pqKeys) || []).forEach(function (one) {
+    if (one.publicJwk && one.publicJwk.kid) {
+      kids[one.publicJwk.kid] = true;
+    }
+  });
+  const out = pqCertificatesIn(pki, pqJose, realmId).filter(function (one) {
+    return !!kids[one.kid];
+  });
+  log.debug("Leaving currentPqCerts(). " + out.length + ".");
+  return out;
 }
 
 async function inProcess(t) {
@@ -231,11 +243,14 @@ async function inProcess(t) {
           'an id nobody created would hand back the DEFAULT realm\'s, which ' +
           'is the trap tests/pki_hierarchy.js records');
   await helpers.warmPqKeys(REALM_A);
+  await helpers.ensureNextGenerations(REALM_A);
   const arrived = await waitFor(function () {
-    return pqCertificatesIn(pki, pqJose, REALM_A).length ===
+    const live = helpers.stsKeysFor.of(REALM_A);
+    return currentPqCerts(pki, pqJose, REALM_A, live).length ===
            pqJose.PQ_ALGS.length;
   }, 30000);
-  const underA = pqCertificatesIn(pki, pqJose, REALM_A);
+  const liveKeys = helpers.stsKeysFor.of(REALM_A);
+  const underA = currentPqCerts(pki, pqJose, REALM_A, liveKeys);
   t.check(arrived, 'ALL ELEVEN post-quantum keys are certified under ' +
           REALM_A + '\'s JOSE Issuing CA once they are made, with nobody ' +
           'asking', underA.length + ' of ' + pqJose.PQ_ALGS.length);
@@ -244,7 +259,7 @@ async function inProcess(t) {
           'goes to the realm the keys are for');
 
   const jwkByAlg = {};
-  (keys.pqKeys || []).forEach(function (one) {
+  (liveKeys.pqKeys || []).forEach(function (one) {
     jwkByAlg[one.alg] = one;
   });
   let chained = 0;
@@ -334,25 +349,42 @@ async function inProcess(t) {
           'makes the certificate true rather than merely well formed',
           crossFailures.join('; '));
 
-  // The translation matters: the JOSE bytes of an ECDSA composite, written
-  // into a certificate as they are, name a key no X.509 verifier accepts.
+  // Since #2545 a realm's ECDSA composite is a draft -07 key, whose JOSE
+  // `pub` IS the X.509 form (0x04 || x || y): its bytes, written into a
+  // certificate as they are, verify the signature. A draft -03 key's `pub`
+  // is x || y, and for that one the translation still matters: the same
+  // point WITHOUT the 0x04 names a key no X.509 verifier accepts, and
+  // `pqSubjectPublicKeyPem()` adds it.
   const ecAlg = 'ML-DSA-44-ES256';
   const ecId = pki.PQ_JOSE_IN_X509[ecAlg].id;
   const joseBytes = Buffer.from(jwkByAlg[ecAlg].publicJwk.pub, 'base64url');
+  const ecSignature = pqJose.sign(ecAlg, jwkByAlg[ecAlg].privateKey,
+                                  message);
+  const mlPub = 1312;
+  const asIs = await pqcX509.verify(ecId, ecSignature, message, joseBytes);
+  t.check(asIs && joseBytes.length === mlPub + 65 &&
+          joseBytes[mlPub] === 0x04,
+          'a draft -07 key\'s JOSE bytes are the X.509 bytes: ' +
+          '0x04 || x || y, and the signature verifies against them ' +
+          'unchanged');
+  const xyOnly = Buffer.concat([joseBytes.subarray(0, mlPub),
+                                joseBytes.subarray(mlPub + 1)]);
   let untranslated = false;
   try {
-    untranslated = await pqcX509.verify(ecId,
-      x509SignatureOf(pqJose, ecAlg,
-                      pqJose.sign(ecAlg, jwkByAlg[ecAlg].privateKey, message)),
-      message, joseBytes);
+    untranslated = await pqcX509.verify(ecId, ecSignature, message, xyOnly);
   } catch (e) {
     log.debug("Caught in inProcess(): " + ((e && e.message) || e));
     untranslated = false;
   }
-  t.check(!untranslated,
-          'and WITHOUT the 0x04 the same signature does not verify — which ' +
-          'is why the one translation is written out rather than left to the ' +
-          'encoder to guess');
+  const translated = pqcX509.decodeSpki(new Uint8Array(Buffer.from(
+    pki.pqSubjectPublicKeyPem(ecAlg, { kty: 'AKP', alg: ecAlg,
+      pub: xyOnly.toString('base64url') })
+      .replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')));
+  t.check(!untranslated && translated &&
+          Buffer.from(translated.pub).equals(joseBytes),
+          'and a draft -03 key\'s x || y does not verify WITHOUT the 0x04, ' +
+          'which pqSubjectPublicKeyPem() adds — the one translation, ' +
+          'written out rather than left to the encoder to guess');
 
   // -------------------------------------------------------------------------
   t.log.info('=== D. realm isolation: the Intermediate is the boundary ===');
@@ -389,7 +421,7 @@ async function inProcess(t) {
   t.log.info('=== E. public halves only, idempotent, superseded, renewable ' +
              '===');
   // -------------------------------------------------------------------------
-  const publicOnly = (keys.pqKeys || []).map(function (one) {
+  const publicOnly = (liveKeys.pqKeys || []).map(function (one) {
     const entry = { alg: one.alg, publicJwk: one.publicJwk };
     Object.defineProperty(entry, 'privateKey', {
       get: function () {
@@ -398,9 +430,10 @@ async function inProcess(t) {
     });
     return entry;
   });
-  const serialsBefore = underA.map(function (one) {
-    return one.slot + '=' + one.serialHex;
-  }).sort().join(',');
+  const serialsBefore = pqCertificatesIn(pki, pqJose, REALM_A).map(
+    function (one) {
+      return one.kid + '=' + one.serialHex;
+    }).sort().join(',');
   const again = await pki.certifyPqKeys(REALM_A, publicOnly);
   t.check(again.ok, 'certifying reads the PUBLIC half alone — every private ' +
           'key getter here throws, and nothing threw',
@@ -412,7 +445,7 @@ async function inProcess(t) {
           JSON.stringify({ unchanged: again.unchanged,
                            certified: again.certified }));
   t.equal(pqCertificatesIn(pki, pqJose, REALM_A).map(function (one) {
-    return one.slot + '=' + one.serialHex;
+    return one.kid + '=' + one.serialHex;
   }).sort().join(','), serialsBefore,
           'every serial is the one issued before');
 
@@ -449,23 +482,25 @@ async function inProcess(t) {
   const afterRenewal = pqCertificatesIn(pki, pqJose, REALM_A);
   const sameKeyNewCert = afterRenewal.filter(function (one) {
     const was = beforeRenewal.filter(function (b) {
-      return b.slot === one.slot;
+      return b.kid && b.kid === one.kid;
     })[0];
     return was && was.serialHex !== one.serialHex &&
            was.subjectKeyFingerprint === one.subjectKeyFingerprint;
   });
-  t.equal(sameKeyNewCert.length, pqJose.PQ_ALGS.length,
-          'each with a NEW certificate over the SAME key — a renewal, so ' +
-          'nothing verifying against the JWKS stops verifying');
+  t.equal(sameKeyNewCert.length, beforeRenewal.length,
+          'each post-quantum certificate, the current key and its next ' +
+          'generation, is a NEW certificate over the SAME key');
 
   const refused = await pki.certifyPqKeys(REALM_A, [{
     alg: 'ML-DSA-44-ES256',
     publicJwk: { kty: 'AKP', alg: 'ML-DSA-44-ES256',
-                 pub: Buffer.alloc(1312 + 65, 4).toString('base64url') }
+                 pub: Buffer.alloc(1312 + 66, 4).toString('base64url') }
   }]);
+  // 66 is neither -07's 0x04 || x || y (65) nor -03's x || y (64).
   t.check(!refused.ok && /x \|\| y/.test((refused.failed || []).join(' ')),
-          'an ECDSA half that is not the JOSE x || y length is REFUSED by ' +
-          'name rather than guessed at', JSON.stringify(refused.failed));
+          'an ECDSA half of neither JOSE length (0x04 || x || y, or -03\'s ' +
+          'x || y) is REFUSED by name rather than guessed at',
+          JSON.stringify(refused.failed));
 
   const withSet = await pki.certifyKeySet(REALM_A, keys);
   t.check(withSet.ok,

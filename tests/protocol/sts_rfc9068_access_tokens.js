@@ -50,6 +50,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_rfc9068_access_tokens");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const ID = "r9-client";
@@ -133,7 +134,7 @@ async function clientCredentials() {
   log.debug("Entering clientCredentials().");
   log.info("=== a-e. client_credentials ===");
   const r = await token({ grant_type: "client_credentials" });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const d = claimsOf(r.json.access_token);
   const c = d.payload;
   check("a. section 2.1: the header is typ at+jwt with a signing alg",
@@ -178,7 +179,7 @@ async function password() {
                           password: PASSWORD, scope: "openid profile" });
   check("f. the password grant issued an access token and an ID Token",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(r.json.access_token && r.json.id_token);
   });
   const c = claimsOf(r.json.access_token).payload;
@@ -193,7 +194,7 @@ async function password() {
   const u = await bearer("/oauth2/userinfo", r.json.access_token);
   check("h. UserInfo accepts it and answers the profile claims",
         function () {
-    assert.strictEqual(u.status, 200, K.shown(u));
+    assert.strictEqual(u.status, HttpStatus.OK, K.shown(u));
     assert.ok(/^urn:uuid:/.test(u.json.sub), u.text);
     assert.strictEqual(u.json.sub, c.sub);
     assert.strictEqual(u.json.preferred_username, PERSON);
@@ -203,14 +204,15 @@ async function password() {
   });
   check("j. section 4 step 1: an ID Token signed by the same key is " +
         "refused at UserInfo for its header (STS-OAUTH-0247)", function () {
-    assert.strictEqual(id.answer.status, 401, K.shown(id.answer));
+    assert.strictEqual(id.answer.status, HttpStatus.UNAUTHORIZED, K.shown(id
+      .answer));
     assert.ok(/at\+jwt/.test(id.answer.text), id.answer.text);
     assert.ok(id.rose >= 1, "STS-OAUTH-0247 rows: " + id.rose);
   });
   const admin = await bearer("/admin-api/status", r.json.id_token);
   check("k. and at /admin-api, whose gate verifies with the same key",
         function () {
-    assert.strictEqual(admin.status, 401, K.shown(admin));
+    assert.strictEqual(admin.status, HttpStatus.UNAUTHORIZED, K.shown(admin));
     assert.ok(/at\+jwt/.test(admin.text), admin.text);
   });
   log.debug("Leaving password().");
@@ -222,7 +224,7 @@ async function audiences() {
   const p = await token({ grant_type: "password", username: PERSON,
                           password: PASSWORD, scope: "openid",
                           resource: PARTNER });
-  assert.strictEqual(p.status, 200, K.shown(p));
+  assert.strictEqual(p.status, HttpStatus.OK, K.shown(p));
   const pc = claimsOf(p.json.access_token).payload;
   check("l. resource=partner: aud is the partner, openid is left off the " +
         "access token and the ID Token is still issued", function () {
@@ -235,7 +237,8 @@ async function audiences() {
   });
   check("m. and UserInfo refuses it for its audience (STS-OAUTH-0114): a " +
         "URL ending in /resource is not this resource server", function () {
-    assert.strictEqual(ui.answer.status, 401, K.shown(ui.answer));
+    assert.strictEqual(ui.answer.status, HttpStatus.UNAUTHORIZED, K.shown(ui
+      .answer));
     assert.ok(/aud/.test(ui.answer.text), ui.answer.text);
     assert.ok(ui.rose >= 1, "STS-OAUTH-0114 rows: " + ui.rose);
   });
@@ -244,7 +247,7 @@ async function audiences() {
   check("n. openid profile r9-api-a: aud is r9-api-a alone, no OpenID " +
         "Connect scope on it or in the response, and an ID Token",
         function () {
-    assert.strictEqual(n.status, 200, K.shown(n));
+    assert.strictEqual(n.status, HttpStatus.OK, K.shown(n));
     const c = claimsOf(n.json.access_token).payload;
     assert.strictEqual(c.aud, "r9-api-a", JSON.stringify(c));
     assert.ok(!("scope" in c), JSON.stringify(c));
@@ -256,7 +259,7 @@ async function audiences() {
   check("n-ii. client_credentials for r9-api-a carries the client's " +
         "realm-wide role and its r9-api-a role as reader (#93, #310)",
         function () {
-    assert.strictEqual(cc.status, 200, K.shown(cc));
+    assert.strictEqual(cc.status, HttpStatus.OK, K.shown(cc));
     const c = claimsOf(cc.json.access_token).payload;
     assert.strictEqual(c.aud, "r9-api-a");
     assert.deepStrictEqual(c.roles, ["r9-batch", "reader"],
@@ -275,7 +278,8 @@ async function refusals() {
   });
   check("o. two applications in one scope: invalid_scope (STS-OAUTH-0244)",
         function () {
-    assert.strictEqual(o.answer.status, 400, K.shown(o.answer));
+    assert.strictEqual(o.answer.status, HttpStatus.BAD_REQUEST, K.shown(o
+      .answer));
     assert.strictEqual(o.answer.json.error, "invalid_scope");
     assert.strictEqual(o.rose, 1, "STS-OAUTH-0244 rows: " + o.rose);
   });
@@ -285,7 +289,8 @@ async function refusals() {
   });
   check("p. resource=X with a scope naming r9-api-a: invalid_scope " +
         "(STS-OAUTH-0245)", function () {
-    assert.strictEqual(p.answer.status, 400, K.shown(p.answer));
+    assert.strictEqual(p.answer.status, HttpStatus.BAD_REQUEST, K.shown(p
+      .answer));
     assert.strictEqual(p.answer.json.error, "invalid_scope");
     assert.strictEqual(p.rose, 1, "STS-OAUTH-0245 rows: " + p.rose);
   });
@@ -296,14 +301,15 @@ async function refusals() {
   });
   check("q. two resources and a scope tied to neither: invalid_target " +
         "(STS-OAUTH-0246)", function () {
-    assert.strictEqual(q.answer.status, 400, K.shown(q.answer));
+    assert.strictEqual(q.answer.status, HttpStatus.BAD_REQUEST, K.shown(q
+      .answer));
     assert.strictEqual(q.answer.json.error, "invalid_target");
     assert.strictEqual(q.rose, 1, "STS-OAUTH-0246 rows: " + q.rose);
   });
   const r = await token("grant_type=client_credentials" + two);
   check("r. two resources and no scope: issued, addressed to both",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     const aud = claimsOf(r.json.access_token).payload.aud;
     assert.ok(Array.isArray(aud) && aud.length === 2, JSON.stringify(aud));
   });

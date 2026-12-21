@@ -49,6 +49,7 @@ const { usernameFor } = require("./random_username.js");
 const testPeer = require("./test_peer.js");
 const ssfRoles = require("./ssf_roles.js");
 const serviceFacts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -117,7 +118,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -181,7 +182,8 @@ function receiver(token) {
       const r = await send("POST", "/ssf/poll",
                            { stream_id: id, returnImmediately: true,
                              maxEvents: 100 });
-      assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0,
+        300));
       const sets = r.json.sets || {};
       const jtis = Object.keys(sets);
       if (jtis.length) {
@@ -247,9 +249,11 @@ function typeOf(set) {
 // issuer, addressed to the stream's aud, with the state and a txn — and the
 // header the receiver asked for, which the peer refuses a push without.
 // Answers how many checks ran; none, saying so, in a run with no peer.
-// In a product stack the push is refused instead (STS-SSF-0158: product
-// dials no private address, and the peer is on one), and that refusal is
-// what is asserted, as sts_backchannel_logout.js's product realm does.
+// In a product stack the push is refused instead (STS-SSF-0158, with a
+// security.outboundAllowedHosts that names the peer and admits no internal
+// address, and the peer on a private address), and that refusal is what is
+// asserted, as sts_backchannel_logout.js's product realm does. The default
+// `private,loopback` would dial the peer.
 // ---------------------------------------------------------------------------
 async function pushToTheTestPeer(issuer) {
   log.debug("Entering pushToTheTestPeer().");
@@ -280,22 +284,42 @@ async function pushToTheTestPeer(issuer) {
   const stream = r.json && r.json.stream_id;
   check("7b. a push stream to the test peer's https endpoint is created, " +
         "addressed to the receiver", function () {
-    assert.ok(r.status === 200 || r.status === 201, r.text.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED, r
+      .text.slice(0, 300));
     assert.strictEqual(r.json.delivery.method, PUSH, r.text.slice(0, 300));
     assert.strictEqual(r.json.aud, CAROL, r.text.slice(0, 300));
   });
+  const product = await serviceFacts.isProduct(realmApi);
+  if (product) {
+    // WITH A LIST THAT ADMITS NO INTERNAL ADDRESS, PRODUCT DOES NOT DIAL A
+    // PRIVATE ONE (#1492, #2587, ASVS 5.0.0 1.3.6), and every test stack
+    // keeps the peer on one, so what is asserted there is the refusal
+    // (rcbj, 2026-11-10; sts_backchannel_logout.js's product realm makes
+    // the same argument): the push lands on the stream's dead-letter queue
+    // under STS-SSF-0158 and nothing reaches the peer. The list names the
+    // peer, so the refusal is for its address and not its name. The
+    // default `private,loopback` would dial it.
+    //
+    // SET BEFORE THE VERIFICATION REQUEST, whose SET is the push (#2481).
+    // It was set after it, and the push raced it: while a product stack's
+    // outbound list was empty the peer was refused as unlisted under the
+    // same code, which hid the order, and once the stacks named
+    // `test-peer` the verification went out before the block landed.
+    const peerHost = new URL(testPeer.url()).hostname;
+    await ok(realmApi + "/config/set",
+             { key: "security.outboundAllowedHosts",
+               value: require("net").isIP(peerHost) ? "unlisted.invalid" :
+                 peerHost },
+             "named the peer and admitted no internal address for the " +
+             "product push");
+  }
   const since = await testPeer.mark(view.tenant);
   r = await carol.send("POST", "/ssf/verify", { stream_id: stream,
                                                 state: "push-state" });
   check("7b. a verification request answers 204", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
-  if (await serviceFacts.isProduct(realmApi)) {
-    // PRODUCT DOES NOT DIAL A PRIVATE ADDRESS (#1492, ASVS 5.0.0 1.3.6), and
-    // every test stack keeps the peer on one, so what is asserted there is
-    // the refusal (rcbj, 2026-11-10; sts_backchannel_logout.js's product
-    // realm makes the same argument): the push lands on the stream's
-    // dead-letter queue under STS-SSF-0158 and nothing reaches the peer.
+  if (product) {
     let letter = null;
     for (let i = 0; i < 60 && !letter; i += 1) {
       const d = await call("GET", realmApi + "/ssf/dead-letters?dlstream=" +
@@ -322,10 +346,13 @@ async function pushToTheTestPeer(issuer) {
     r = await carol.send("DELETE", "/ssf/stream?stream_id=" +
                                    encodeURIComponent(stream));
     check("7b. carol deletes her push stream", function () {
-      assert.strictEqual(r.status, 204, r.text);
+      assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
     });
     await ok(realmApi + "/config/reset", { key: "ssf.pushCaFile" },
              "reset ssf.pushCaFile");
+    await ok(realmApi + "/config/reset",
+             { key: "security.outboundAllowedHosts" },
+             "reset security.outboundAllowedHosts");
     log.debug("Leaving pushToTheTestPeer(). Product refused the push.");
     return 4;
   }
@@ -340,7 +367,8 @@ async function pushToTheTestPeer(issuer) {
     assert.ok(arrived, "nothing reached the peer; it saw " +
               JSON.stringify(seen.seen || []).slice(0, 600));
     assert.strictEqual(arrived.ok, true, JSON.stringify(arrived));
-    assert.strictEqual(arrived.status, 202, JSON.stringify(arrived));
+    assert.strictEqual(arrived.status, HttpStatus.ACCEPTED, JSON
+      .stringify(arrived));
   });
   check("7b. what arrived is explicitly typed secevent+jwt, signed by a key " +
         "at the realm's jwks_uri, from the realm's issuer, to the stream's " +
@@ -356,7 +384,7 @@ async function pushToTheTestPeer(issuer) {
   r = await carol.send("DELETE", "/ssf/stream?stream_id=" +
                                  encodeURIComponent(stream));
   check("7b. carol deletes her push stream", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   // RESTORED WITH `reset` (tests/CLAUDE.md), though the realm is this
   // job's own: a setting left overridden is another job's starting state.
@@ -392,7 +420,7 @@ async function test() {
                             REALM);
   check("THE INSERTED-PATH FORM (section 7.2) answers for a realm's issuer, " +
         "and the document names exactly that issuer", function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.ok(/\/realm\/[^/]+$/.test(r.json.issuer) &&
                     r.json.issuer.slice(-REALM.length) === REALM, r.text);
         });
@@ -409,13 +437,13 @@ async function test() {
         });
   r = await call("GET", realmBase + "/.well-known/ssf-configuration");
   check("and the realm's own copy agrees on the issuer", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.strictEqual(r.json.issuer, issuer);
   });
   r = await call("GET", base + "/.well-known/ssf-configuration/realm/" +
                         "no-such-" + REALM);
   check("a path no transmitter's issuer has is a 404", function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 200));
   });
 
   log.info("=== 2. aud is Transmitter-Supplied ===");
@@ -423,7 +451,7 @@ async function test() {
     events_requested: [ACCOUNT_DISABLED, VERIFICATION, UPDATED] });
   check("a stream created with no aud is addressed to the receiver's own " +
         "client_id", function () {
-          assert.strictEqual(r.status, 201, r.text);
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
           assert.strictEqual(r.json.aud, ALICE);
           assert.strictEqual(r.json.iss, issuer);
         });
@@ -438,13 +466,13 @@ async function test() {
                  { Authorization: "Bearer " + (await tokenFor(ALICE)) });
   check("and a poll of exactly that URL, with no stream_id in the body, is " +
         "answered", function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
         });
   r = await alice.send("POST", "/ssf/stream", { delivery: { method: POLL },
                                                 aud: [ALICE_WEB] });
   check("one naming an ssfReceiverId of the receiver's application is " +
         "accepted as named", function () {
-          assert.strictEqual(r.status, 201, r.text);
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
           assert.deepStrictEqual(r.json.aud, [ALICE_WEB]);
         });
   const aliceSecond = r.json.stream_id;
@@ -452,18 +480,18 @@ async function test() {
                                                 aud: BOB });
   check("ONE NAMING ANOTHER RECEIVER IS REFUSED — it was taken as sent " +
         "until #144", function () {
-          assert.strictEqual(r.status, 400, r.text);
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
           assert.ok(/not associated/.test(r.text), r.text);
         });
   r = await alice.send("PATCH", "/ssf/stream", { stream_id: aliceStream,
                                                  aud: ALICE_WEB });
   check("a PATCH changing aud is refused (section 8.1.1.3)", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
   });
 
   log.info("=== 1. ownership ===");
   r = await bob.send("POST", "/ssf/stream", { delivery: { method: POLL } });
-  assert.strictEqual(r.status, 201, r.text);
+  assert.strictEqual(r.status, HttpStatus.CREATED, r.text);
   const bobStream = r.json.stream_id;
   const q = "?stream_id=" + encodeURIComponent(aliceStream);
   const attempts = [
@@ -505,7 +533,7 @@ async function test() {
   r = await alice.send("GET", "/ssf/stream" + q);
   check("the stream is untouched: alice still reads it, enabled, as it was",
         function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
           assert.strictEqual(r.json.aud, ALICE);
         });
   r = await alice.send("GET", "/ssf/status" + q);
@@ -515,7 +543,7 @@ async function test() {
   r = await bob.send("GET", "/ssf/stream");
   check("A LIST IS THE CALLER'S OWN STREAMS — every stream in the realm, " +
         "this service's own included, until #144", function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
           assert.deepStrictEqual(r.json.map(function (one) {
             return one.stream_id;
           }), [bobStream]);
@@ -532,7 +560,8 @@ async function test() {
   check("THIS SERVICE'S OWN RECEIVER STREAM CANNOT BE READ over " +
         "/ssf/stream — its authorization_header was readable by any ssf.read " +
         "token", function () {
-          assert.strictEqual(r.status, 404, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0,
+            200));
         });
 
   log.info("=== 3. the subject grammar ===");
@@ -546,28 +575,28 @@ async function test() {
   r = await add({ format: "iss_sub", iss: issuer, sub: "someone" });
   check("an iss_sub subject is added (RFC 9493's registered name)",
         function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
         });
   r = await add({ format: "issuer_subject_id", iss: issuer, sub: "someone" });
   check("the drafts' issuer_subject_id is refused", function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
   });
   r = await add({ user: { format: "iss_sub", iss: issuer, sub: "someone" },
                   session: { format: "opaque", id: "s" } });
   check("a complex subject without \"format\": \"complex\" is refused",
         function () {
-          assert.strictEqual(r.status, 400, r.text);
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
         });
   r = await add({ format: "complex",
     user: { format: "iss_sub", iss: issuer, sub: "someone" },
     application: { format: "opaque", id: "app" } });
   check("one with it, carrying the seventh member (application), is added",
         function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
         });
   r = await add({ format: "ip-addresses", "ip-addresses": ["192.0.2.1"] });
   check("section 3.5's ip-addresses format is added", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
 
   log.info("=== 5. verification ===");
@@ -575,7 +604,7 @@ async function test() {
   r = await alice.send("POST", "/ssf/verify", { stream_id: aliceStream,
                                                 state: "conf-state" });
   check("a verification request answers 204 (section 8.1.4.2)", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   let got = await drainUntil(alice, aliceStream, function (list) {
     return hasType(list, VERIFICATION);
@@ -599,7 +628,7 @@ async function test() {
                                                 status: "paused",
                                                 reason: "conformance" });
   check("the stream is paused", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.status, "paused");
   });
   await ok(realmApi + "/risc/emit", { type: "account-disabled",
@@ -623,7 +652,7 @@ async function test() {
   });
   check("enabling it hands out stream-updated (status enabled) and then the " +
         "account-disabled held while it was paused", function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
           const types = got.map(typeOf);
           assert.ok(types.indexOf(UPDATED) >= 0 &&
                     types.indexOf(ACCOUNT_DISABLED) >= 0,
@@ -638,7 +667,7 @@ async function test() {
 
   r = await alice.send("DELETE", "/ssf/stream" + q);
   check("alice deletes her own stream", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
 
   // The floor: the 29 checks every run makes, and whatever section 7 said it

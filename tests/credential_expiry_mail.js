@@ -361,7 +361,7 @@ async function steps(t, fixture) {
                   fixture.attrs.stsenrolledcertificate }, after: {} });
       let left = 0;
       expiry.store.forEach(function (value, k) {
-        if (k.charAt(0) !== '$') {
+        if (k.charAt(0) !== '$' && !value.gone) {
           left += 1;
         }
       });

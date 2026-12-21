@@ -42,6 +42,12 @@
 //     link asking again every few seconds (`poll()`), which was a `<meta>`
 //     refresh; and an answer that ENDS an emailed factor's page (`end`),
 //     drawn as the end page the server drew.
+//   * A TRANSACTION IDENTIFIER (#2447), only when the index marks that
+//     act. The sign-in screens' operations are unmarked, so `send()` stays
+//     today's request. A marked act creates an identifier first and sends
+//     it as `Iya-Transaction-ID`. Create itself is unmarked, so it does
+//     not recurse. The screens do not call the probes.
+//
 //   * THE BROWSER FINGERPRINT (#62 P6), only where the view says the realm
 //     asks for one: `/authn/fingerprint.js` loaded beside this script — the
 //     library is not a `web_` module and cannot be bundled into one — and
@@ -76,6 +82,8 @@ import AuthnPages = require('./web_authn_pages');
 // THE WALLET'S PAGES RUN (#574): the start, the poll, the Digital
 // Credentials API call — `/authn/wallet.js` until then.
 import WebVcSignin = require('../oid4vc/web_vc_signin');
+import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -136,6 +144,14 @@ const STEP_ACTS: Json = {
   '/authn/roles': {
     choose: { op: 'roles', body: function (f: Json): Json {
       return { roles: [].concat(f.roles || []).map(String) };
+    } } },
+  // THE TERMS STEP (#1395): Accept, or Decline.
+  '/authn/terms': {
+    accept: { op: 'terms', body: function (): Json {
+      return { accept: true };
+    } },
+    decline: { op: 'terms', body: function (): Json {
+      return { accept: false };
     } } },
   // THE POST-LOGIN ACTIVITY (#1096): Register, and Skip.
   '/authn/post-login': {
@@ -216,6 +232,16 @@ class AuthnSurface extends WebSurface {
   private pollTimer: Json;
   // The wallet sign-in's pages' runtime (#574).
   private walletFlow: Json;
+  // A certificate continuation the fragment carried (#1342), stripped
+  // before any act body is built. A transfer wins over a navigation token.
+  private certcont: string;
+  private certxfer: string;
+  private certHandoff: string;
+  // Discovery, only when native or social registration is effectively on.
+  private registrationOffer: Json;
+  // The sign-up link's token (#1395, email-first step 2), taken off the
+  // address bar as soon as it is read and kept only in memory.
+  private signupToken: string;
 
   /**
    * Makes the runtime.
@@ -237,6 +263,11 @@ class AuthnSurface extends WebSurface {
     this.notice = '';
     this.pollTimer = null;
     this.walletFlow = new WebVcSignin.Flow(this);
+    this.certcont = '';
+    this.certxfer = '';
+    this.certHandoff = '';
+    this.registrationOffer = null;
+    this.signupToken = '';
   }
 
   /**
@@ -376,7 +407,7 @@ class AuthnSurface extends WebSurface {
     try {
       const state = JSON.parse(text);
       return state && typeof state === 'object' && state.view ? state : null;
-    } catch (e) {
+    } catch {
       // Not JSON: the page says it could not be drawn.
       return null;
     }
@@ -400,11 +431,21 @@ class AuthnSurface extends WebSurface {
    * @returns nothing
    */
   async route(): Promise<void> {
-    if (!this.embeddedHere()) {
-      await super.route();
+    this.keepCertificateReturn();
+    const path = this.surfacePath(this.env.location.pathname) || '';
+    if (path === '/authn/login' || path === '/authn/register') {
+      await this.loadRegistrationOffer();
+    }
+    if (path === '/authn/register') {
+      this.keepSignupToken();
+      await this.routeRegister();
       return;
     }
-    const path = this.surfacePath(this.env.location.pathname) || '';
+    if (!this.embeddedHere()) {
+      await super.route();
+      await this.offerCertificateReturn();
+      return;
+    }
     const page: Json = this.find(path);
     const query = this.pageQuery();
     const state = AuthnSurface.embeddedState(this.env);
@@ -423,6 +464,230 @@ class AuthnSurface extends WebSurface {
     this.lastAnswer = state;
     this.view = { page: page, query: query, json: state.view };
     this.drawView();
+    await this.offerCertificateReturn();
+  }
+
+  /**
+   * Reads discovery. A failure, or both doors off, leaves the sign-in
+   * page unchanged. This module is the browser bundle and logs nothing.
+   *
+   * @returns nothing
+   */
+  async loadRegistrationOffer(): Promise<void> {
+    this.registrationOffer = null;
+    try {
+      const answer = await this.publicJson('GET',
+        '/authn-api/register/discovery');
+      const json = answer && answer.json;
+      if (answer && answer.status === HttpStatus.OK && json &&
+          (json.nativeRegistration === true ||
+           json.socialRegistration === true)) {
+        this.registrationOffer = json;
+      }
+    } catch (e) {
+      // Discovery is optional on the sign-in page. A failure draws the
+      // page that already existed, with no Register link.
+      void e;
+      this.registrationOffer = null;
+    }
+  }
+
+  /**
+   * The registration shell. Discovery stays free of the CSRF token. The
+   * status answer carries it, and the next POST reads lastAnswer.
+   *
+   * @returns nothing
+   */
+  async routeRegister(): Promise<void> {
+    const query = this.pageQuery();
+    this.t = await this.i18n.load({ uiLocales: query.ui_locales });
+    const page = this.find('/authn/register');
+    const discovery = this.registrationOffer ||
+      AuthnSurface.registrationClosed();
+    let ceremonyStatus = '';
+    try {
+      const status = await this.publicJson('GET',
+        '/authn-api/register/status');
+      if (status && status.status === HttpStatus.OK && status.json) {
+        this.lastAnswer = status.json;
+        ceremonyStatus = String(status.json.status || '');
+      }
+    } catch (e) {
+      // Without a status the page still draws. A later POST is refused
+      // by the binding, which is the same as an empty token.
+      void e;
+    }
+    this.view = {
+      page: page,
+      query: query,
+      json: Object.assign({}, discovery, {
+        ceremonyStatus: ceremonyStatus,
+        signupStep: this.signupToken ? 2 : 1
+      })
+    };
+    this.drawView();
+  }
+
+  /**
+   * Reads a sign-up link's `token` from the fragment and takes it off the
+   * address bar, so it is in no history entry and no later page's
+   * address (#1395, email-first). It is kept only in memory.
+   */
+  private keepSignupToken(): void {
+    const loc = this.env.location;
+    const hash = String((loc && loc.hash) || '').replace(/^#/, '');
+    if (!hash) {
+      return;
+    }
+    const params = new URLSearchParams(hash);
+    const token = params.get('token');
+    if (!token) {
+      return;
+    }
+    this.signupToken = String(token);
+    params.delete('token');
+    const rest = params.toString();
+    const next = String(loc.pathname || '') + String(loc.search || '') +
+      (rest ? '#' + rest : '');
+    if (this.env.history && this.env.history.replaceState) {
+      this.env.history.replaceState(null, '', next);
+    }
+    loc.hash = rest ? '#' + rest : '';
+  }
+
+  /**
+   * Discovery with every door off. The same shape the service returns
+   * when the master is off, and no csrf field.
+   *
+   * @returns the closed document
+   */
+  static registrationClosed(): Json {
+    return {
+      enabled: false,
+      nativeRegistration: false,
+      socialRegistration: false,
+      identityLinking: false,
+      emailVerificationRequired: false,
+      additionalSteps: false,
+      terms: { required: false },
+      privacy: { required: false },
+      marketingOffered: false,
+      requiredAttributes: [],
+      allowedEmailDomains: [],
+      providers: []
+    };
+  }
+
+  /**
+   * A registration form. Native fields go to the native create. A
+   * provider button starts that provider. Success with a location leaves
+   * this origin. Success without one draws the status again.
+   *
+   * @param fields - the form
+   * @returns nothing
+   */
+  async registerAct(fields: Json): Promise<void> {
+    const typed = this.registrationInputs();
+    const provider = String((fields && fields.provider) || '');
+    let answer: Json = null;
+    if (provider) {
+      answer = await this.sendProtected(
+        '/authn-api/register/social/start',
+        this.consentOf(typed, { provider: provider,
+          username: typed.username, sn: typed.sn,
+          givenName: typed.givenName, cn: typed.cn, mail: typed.mail }),
+        { operationId: 'postAuthnRegisterSocialStart', type: 'api' });
+    } else if (this.signupToken) {
+      // STEP 2: the link's token, and the name and password chosen now.
+      // The address is the link's; the form has no box for it.
+      answer = await this.sendProtected('/authn-api/register/native',
+        this.consentOf(typed, {
+          token: this.signupToken,
+          username: typed.username,
+          password: typed.password,
+          sn: typed.sn,
+          givenName: typed.givenName,
+          cn: typed.cn
+        }),
+        { operationId: 'postAuthnRegisterNative', type: 'api' });
+    } else {
+      // STEP 1: the address only. The answer is the same for every one.
+      answer = await this.sendProtected('/authn-api/register/start',
+        { mail: typed.startMail },
+        { operationId: 'postAuthnRegisterStart', type: 'api' });
+      const said = answer && answer.json;
+      if (said && said.ok === true) {
+        this.flash = { message: String(said.message || '') };
+        await this.route();
+        return;
+      }
+    }
+    const json = answer && answer.json;
+    if (json && json.location) {
+      await this.goTo(String(json.location));
+      return;
+    }
+    if (json && json.ok === true) {
+      this.signupToken = '';
+      await this.route();
+      return;
+    }
+    this.flash = { error: this.said(json || {}) };
+    await this.route();
+  }
+
+  /**
+   * Adds the boxes the person ticked to a registration body: the native
+   * create and a provider start both carry them.
+   *
+   * @param typed - registrationInputs()
+   * @param body - the body so far
+   * @returns the body
+   */
+  consentOf(typed: Json, body: Json): Json {
+    if (typed.termsVersion) {
+      body.termsVersion = typed.termsVersion;
+    }
+    if (typed.privacyVersion) {
+      body.privacyVersion = typed.privacyVersion;
+    }
+    if (typed.marketing) {
+      body.marketing = true;
+    }
+    return body;
+  }
+
+  /**
+   * The registration form's inputs, read from the document so a provider
+   * button in its own form still sends the names the person typed.
+   *
+   * @returns the fields, empty when the document has none
+   */
+  registrationInputs(): Json {
+    const doc = this.env && this.env.document;
+    const read = function (id: string): string {
+      const el = doc && doc.getElementById && doc.getElementById(id);
+      return el && el.value ? String(el.value) : '';
+    };
+    const box = doc && doc.getElementById &&
+      doc.getElementById('reg-marketing');
+    // A consent box sends its value, the version, only when ticked.
+    const ticked = function (id: string): string {
+      const el = doc && doc.getElementById && doc.getElementById(id);
+      return el && el.checked && el.value ? String(el.value) : '';
+    };
+    return {
+      username: read('reg-username'),
+      password: read('reg-password'),
+      sn: read('reg-sn'),
+      givenName: read('reg-given'),
+      cn: read('reg-cn'),
+      mail: read('reg-mail'),
+      startMail: read('reg-start-mail'),
+      termsVersion: ticked('reg-terms'),
+      privacyVersion: ticked('reg-privacy'),
+      marketing: !!(box && box.checked)
+    };
   }
 
   /**
@@ -576,8 +841,183 @@ class AuthnSurface extends WebSurface {
   pageQuery(): Json {
     const query = WebPage.queryOf(this.env.location.search);
     const hash = String(this.env.location.hash || '').replace(/^#/, '');
-    return this.stepsHidden() && hash
+    const merged = this.stepsHidden() && hash
       ? Object.assign(query, WebPage.queryOf('?' + hash)) : query;
+    // A certificate return is a confirmation, never an act field (#1342).
+    delete merged.certcont;
+    delete merged.certxfer;
+    delete merged.h;
+    return merged;
+  }
+
+  /**
+   * Saves `certcont`, `certxfer` and `h` from the fragment and takes them
+   * off the address before a page query is read (#1342).
+   */
+  private keepCertificateReturn(): void {
+    const loc = this.env.location;
+    if (!loc) {
+      return;
+    }
+    const hash = String(loc.hash || '').replace(/^#/, '');
+    if (!hash) {
+      return;
+    }
+    const params = new URLSearchParams(hash);
+    const cont = params.get('certcont');
+    const xfer = params.get('certxfer');
+    const id = params.get('h');
+    if (cont) {
+      this.certcont = String(cont);
+    }
+    if (xfer) {
+      this.certxfer = String(xfer);
+    }
+    if ((cont || xfer) && id) {
+      this.certHandoff = String(id);
+    }
+    if (!cont && !xfer) {
+      return;
+    }
+    params.delete('certcont');
+    params.delete('certxfer');
+    params.delete('h');
+    const rest = params.toString();
+    const next = String(loc.pathname || '') + String(loc.search || '') +
+      (rest ? '#' + rest : '');
+    if (this.env.history && this.env.history.replaceState) {
+      this.env.history.replaceState(null, '', next);
+    }
+    loc.hash = rest ? '#' + rest : '';
+  }
+
+  /**
+   * After the page is drawn: a saved transfer asks who the certificate was,
+   * and a navigation token is filled only when no transfer was saved.
+   */
+  private async offerCertificateReturn(): Promise<void> {
+    if (this.certxfer && this.certHandoff) {
+      this.hideCertificate('kc-certificate-nav');
+      await this.confirmTransfer();
+      return;
+    }
+    if (this.certcont && this.certHandoff) {
+      this.hideCertificate('kc-certificate');
+      const named = this.view && this.view.json &&
+        this.view.json.certificate && this.view.json.certificate.name;
+      this.showContinueAs(String(named || ''));
+      return;
+    }
+    const token = this.lastAnswer && this.lastAnswer.navigationToken;
+    const input = this.env.document && this.env.document.getElementById
+      ? this.env.document.getElementById('navigation-token') : null;
+    if (token && input) {
+      input.value = String(token);
+    }
+  }
+
+  /**
+   * Hides a certificate control so the confirmation is the only click.
+   *
+   * @param id - the element
+   */
+  private hideCertificate(id: string): void {
+    const doc = this.env.document;
+    const el = doc && doc.getElementById ? doc.getElementById(id) : null;
+    if (el && el.style) {
+      el.style.display = 'none';
+    }
+  }
+
+  /**
+   * Asks the public host who the direct-name certificate signed in, and
+   * draws the confirmation. Writes nothing on the handoff.
+   */
+  private async confirmTransfer(): Promise<void> {
+    const res = await this.env.fetch(this.url('/authn/certificate/holder?h=' +
+      encodeURIComponent(this.certHandoff)), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Accept': 'application/json',
+                 'Content-Type': 'application/json',
+                 'X-CSRF-Token': String((this.lastAnswer &&
+                   this.lastAnswer.csrf) || '') },
+      body: JSON.stringify({ continuation: this.certxfer }) });
+    const json = await res.json().catch(function () {
+      return null;
+    });
+    if (json && json.name) {
+      this.showContinueAs(String(json.name));
+    }
+  }
+
+  /**
+   * The confirmation button. One click posts the continuation; nothing is
+   * redeemed while the page is drawing.
+   *
+   * @param name - the holder, for the button's sentence
+   */
+  private showContinueAs(name: string): void {
+    const doc = this.env.document;
+    if (!doc || !doc.createElement || !doc.getElementById) {
+      return;
+    }
+    let box = doc.getElementById('kc-certificate-confirm');
+    if (!box) {
+      box = doc.createElement('div');
+      box.id = 'kc-certificate-confirm';
+      const host = doc.getElementById('kc-certificate') ||
+        doc.getElementById('kc-certificate-nav');
+      const parent = host && host.parentNode ? host.parentNode
+        : doc.body;
+      if (parent && parent.appendChild) {
+        parent.appendChild(box);
+      }
+    }
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.id = 'kc-certificate-accept';
+    button.textContent = this.t.text('authn.options.certificateButton',
+      { name: String(name || '') });
+    const self = this;
+    button.addEventListener('click', function () {
+      self.acceptCertificateReturn();
+    });
+    if (box.appendChild) {
+      box.appendChild(button);
+    }
+  }
+
+  /**
+   * Posts the saved continuation. A 303 is the caller's redirect; a transfer
+   * that answers JSON goes to this realm's front door.
+   */
+  private async acceptCertificateReturn(): Promise<void> {
+    const which = this.certxfer ? 'certxfer' : 'certcont';
+    const continuation = this.certxfer || this.certcont;
+    const res = await this.env.fetch(this.url(
+      '/authn/certificate/accept?h=' +
+      encodeURIComponent(this.certHandoff)), {
+      method: 'POST', credentials: 'same-origin', redirect: 'manual',
+      headers: { 'Accept': 'application/json',
+                 'Content-Type': 'application/json',
+                 'X-CSRF-Token': String((this.lastAnswer &&
+                   this.lastAnswer.csrf) || '') },
+      body: JSON.stringify({ continuation: continuation }) });
+    const loc = res.headers && res.headers.get
+      ? res.headers.get('Location') : '';
+    if ((res.status === HttpStatus.SEE_OTHER || res
+      .type === 'opaqueredirect') && loc &&
+        this.env.location && this.env.location.assign) {
+      this.env.location.assign(loc);
+      return;
+    }
+    const json = await res.json().catch(function () {
+      return null;
+    });
+    if (json && json.ok && which === 'certxfer' && this.env.location &&
+        this.env.location.assign) {
+      this.env.location.assign(this.url('/'));
+    }
   }
 
   /**
@@ -598,26 +1038,220 @@ class AuthnSurface extends WebSurface {
   }
 
   /**
-   * Sends an act: JSON, with the page's CSRF token.
+   * Sends an act: JSON, with the page's CSRF token. A call the index
+   * marks as redeeming an identifier asks for one first (#2447). Until
+   * that index is loaded, and for every operation it does not mark, the
+   * call is today's request.
    *
    * @param path - the operation's path, its `{id}` filled
    * @param body - the act's fields
    * @returns `{ status, json }`
    */
   async send(path: string, body: Json): Promise<Json> {
+    await this.ensureTransactions();
+    const spec = this.transactionSpec(path);
+    if (spec) {
+      return this.sendProtected(path, body, spec);
+    }
+    return this.dispatch(path, body);
+  }
+
+  /**
+   * One POST, JSON, with the page's CSRF token. A transaction identifier,
+   * when one is passed, is sent with it. Create and status are unmarked,
+   * so they come through here and do not ask for another identifier.
+   *
+   * @param path - the operation's path, its `{id}` filled
+   * @param body - the act's fields
+   * @param transactionId - the identifier, or nothing
+   * @returns `{ status, json }`
+   */
+  async dispatch(path: string, body: Json,
+                 transactionId?: string): Promise<Json> {
     const csrf = String((this.lastAnswer && this.lastAnswer.csrf) || '');
     const hidden = this.stepsHidden() ? WebPage.stepToHeaders(path)
       : { path: path, headers: {} };
+    const headers: Json = Object.assign({
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrf
+    }, hidden.headers);
+    if (transactionId) {
+      headers['Iya-Transaction-ID'] = transactionId;
+    }
     const res = await this.env.fetch(this.url(hidden.path), {
       method: 'POST', credentials: 'same-origin',
-      headers: Object.assign({ 'Accept': 'application/json',
-                               'Content-Type': 'application/json',
-                               'X-CSRF-Token': csrf }, hidden.headers),
+      headers: headers,
       body: JSON.stringify(body) });
     const json = await res.json().catch(function () {
+      // A body that is not JSON is the same as none.
       return null;
     });
     return { status: res.status, json: json };
+  }
+
+  /**
+   * The sign-in path: no scheme, host, query or hash, and without this
+   * realm's prefix. Index paths keep `{id}`; a call has already filled it.
+   *
+   * @param target - the path or absolute URL
+   * @returns the path
+   */
+  authnPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the index says this POST redeems, or null. A template `{id}`
+   * matches one path segment. An empty map means the index was read and
+   * nothing is protected.
+   *
+   * @param path - the call's path
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(path: string): Json {
+    if (!this.transactionByCall) {
+      return null;
+    }
+    const clean = this.authnPath(path);
+    const direct = this.transactionByCall['POST ' + clean];
+    if (direct) {
+      return direct;
+    }
+    const keys = Object.keys(this.transactionByCall);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key.indexOf('POST ') !== 0) {
+        continue;
+      }
+      const template = key.slice(5);
+      if (template.indexOf('{') < 0) {
+        continue;
+      }
+      const pattern = '^' + template.replace(/\{[A-Za-z0-9_]+\}/g,
+        '[^/]+') + '$';
+      if (new RegExp(pattern).test(clean)) {
+        return this.transactionByCall[key];
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Reads which operations redeem an identifier, once. Through
+   * `publicJson`, so `send` cannot recurse. A failure leaves the map
+   * unset and the act goes on unmarked; the next act tries again.
+   *
+   * @returns nothing
+   */
+  async ensureTransactions(): Promise<void> {
+    if (this.transactionByCall) {
+      return;
+    }
+    let rows = this.indexRows;
+    if (!rows) {
+      let index: Json = null;
+      try {
+        index = await this.publicJson('GET', '/authn-api');
+      } catch {
+        // The index did not come back. The act goes on unmarked, and
+        // the next act tries again.
+        return;
+      }
+      if (!index || index.status !== HttpStatus.OK || !index.json) {
+        return;
+      }
+      rows = index.json.operations || [];
+      this.indexRows = rows;
+    }
+    const txns: Json = {};
+    (rows || []).forEach(function (op: Json): void {
+      const kind = op.transaction && op.transaction.type;
+      if (kind === 'api' || kind === 'navigation') {
+        txns[String(op.method || '').toUpperCase() + ' ' +
+          String(op.path || '')] = {
+            operationId: op.operationId, type: kind
+          };
+      }
+    });
+    this.transactionByCall = txns;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back. A
+   * failure here is null.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<Json> {
+    try {
+      const answer = await this.dispatch('/authn-api/transactions/status',
+        { statusHandle: handle });
+      return answer && answer.status === HttpStatus.OK && answer.json &&
+        answer.json.ok === true ? answer.json : null;
+    } catch {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+  }
+
+  /**
+   * One protected sign-in call (#2447). Creates an identifier, sends it
+   * on that one call, and returns `{ status, json }` as `send` always
+   * has. The screens do not call a protected operation.
+   *
+   * @param path - the operation's path
+   * @param body - the act's fields
+   * @param spec - `{ operationId, type }`
+   * @returns `{ status, json }`
+   */
+  async sendProtected(path: string, body: Json, spec: Json): Promise<Json> {
+    const created = await this.dispatch('/authn-api/transactions', {
+      operation: spec.operationId, type: spec.type
+    });
+    const issued = created && created.json;
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return created;
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let answer: Json = null;
+      try {
+        answer = await this.dispatch(path, body, transactionId);
+      } catch {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        const lost = WebTransactions.lost(await this.askStatus(handle));
+        return { status: lost.status, json: await lost.json() };
+      }
+      const err = answer && answer.json && answer.json.error
+        ? String(answer.json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        await this.askStatus(handle);
+      }
+      return answer;
+    }
+    const lost = WebTransactions.lost(null);
+    return { status: lost.status, json: await lost.json() };
   }
 
   /**
@@ -638,6 +1272,9 @@ class AuthnSurface extends WebSurface {
 
   // The index's operations, once; the wallet's runtime reads them too.
   indexRows: Json[] | null = null;
+  // Which calls redeem an identifier (#2447). Null until the index has
+  // been read; an empty object means it was read and nothing is protected.
+  transactionByCall: Json = null;
 
   /**
    * Reads the API's index, once.
@@ -649,7 +1286,7 @@ class AuthnSurface extends WebSurface {
       return true;
     }
     const index = await this.publicJson('GET', '/authn-api');
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     this.indexRows = index.json.operations || [];
@@ -703,6 +1340,10 @@ class AuthnSurface extends WebSurface {
     }
     if (path === ACCOUNTS_PATH) {
       await this.accountsAct(fields);
+      return;
+    }
+    if (path === '/authn/register') {
+      await this.registerAct(fields);
       return;
     }
     if (STEP_ACTS[path]) {
@@ -911,6 +1552,14 @@ class AuthnSurface extends WebSurface {
    * @returns nothing
    */
   drawView(): void {
+    const offer = this.registrationOffer;
+    if (offer && this.view && this.view.json &&
+        (offer.nativeRegistration || offer.socialRegistration)) {
+      this.view.json.registration = {
+        native: offer.nativeRegistration === true,
+        social: offer.socialRegistration === true
+      };
+    }
     if (this.view && this.view.json && this.view.json.state === 'end') {
       this.flash = null;
     }
@@ -1237,7 +1886,8 @@ class AuthnSurface extends WebSurface {
     const answer = await this.publicJson('GET',
       row.operation(this.view.query));
     const json = answer.json || {};
-    if (answer.status === 200 && json.view && json.view.state === 'wait') {
+    if (answer.status === HttpStatus.OK && json.view && json.view
+      .state === 'wait') {
       const self = this;
       this.pollTimer = this.env.window.setTimeout(function () {
         self.poll();
@@ -1370,7 +2020,7 @@ class AuthnSurface extends WebSurface {
         publicKey: AuthnSurface.requestOptions(armed),
         mediation: 'conditional', signal: controller.signal }, false);
       credential = a ? WebWebAuthn.asserted(a) : null;
-    } catch (e) {
+    } catch {
       // An aborted or declined autofill is the page going on as a form.
       credential = null;
     }
@@ -1439,6 +2089,15 @@ class AuthnSurface extends WebSurface {
     this.fingerprintLoaded = true;
     const el = this.env.document.createElement('script');
     el.src = this.url(FINGERPRINT_SCRIPT);
+    // THE SHELL'S NONCE, so it loads under a policy that names scripts by
+    // hash and nonce rather than 'self' (ASVS 5.0.0 3.4.3, #2402).
+    const doc = this.env.document;
+    const nonced = doc.querySelector ? doc.querySelector('script[nonce]')
+                                     : null;
+    const nonce = nonced ? String(nonced.nonce || '') : '';
+    if (nonce) {
+      el.nonce = nonce;
+    }
     this.env.document.head.appendChild(el);
   }
 }

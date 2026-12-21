@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "Ett meddelande köades, skickades, fångades, blev en dead letter eller avvisades (ett hastighetstak, en avanmälan, ingen adress), och e-postkanalens egna handlingar: ett nytt försök, ett testmeddelande, en sparad mall. En rad namnger mottagaren och kategorin, aldrig innehållet."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Transaktioner"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "En transaktion skapades, inlöstes, avgjordes, återkallades, pensionerades eller nekades. Raden namnger hashen av identifieraren och, när en finns, inlösenidentifieraren. Den bär varken identifieraren eller statushandtaget."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "En autentiseringsuppgift godtogs"
@@ -391,6 +399,10 @@
     "en": "d17d27c22826e4ce",
     "text": "En sfärs signeringsnycklar roterades i en NÖDSITUATION: certifikat återkallade för keyCompromise, sessioner avslutade"
   },
+  "audit.actions.keys.next-replaced.label": {
+    "en": "d80348434231de63",
+    "text": "Nästa signeringsnyckel för en sfär ersattes efter att dess certifikat återkallades"
+  },
   "audit.actions.application.secret-expiring.label": {
     "en": "cb6de4ce226bc1a6",
     "text": "En applikations klienthemlighet går snart ut"
@@ -406,6 +418,10 @@
   "audit.actions.pki.ca.renew.label": {
     "en": "8ad540ec7802f59f",
     "text": "En certifikatutfärdares certifikat förnyades över sin egen nyckel"
+  },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "En ersatt nyckel för en certifikatutfärdare förstördes i HSM:en"
   },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
@@ -735,6 +751,62 @@
     "en": "9afa273a898e8879",
     "text": "En användare importerades från en LDIF-fil"
   },
+  "audit.actions.registration.create.label": {
+    "en": "f1fe435531d46e5d",
+    "text": "A person registered themselves"
+  },
+  "audit.actions.registration.collision.label": {
+    "en": "63ef3aeee392ce7b",
+    "text": "A registration collided with an existing person"
+  },
+  "audit.actions.registration.refuse.label": {
+    "en": "738ea93c8dc512f6",
+    "text": "A registration was refused"
+  },
+  "audit.actions.registration.verify.label": {
+    "en": "4299d4bece520497",
+    "text": "A registration's mail proof advanced its status"
+  },
+  "audit.actions.registration.approve.label": {
+    "en": "e3141e58991f1af2",
+    "text": "An administrator approved a registration"
+  },
+  "audit.actions.registration.reject.label": {
+    "en": "97ea2c2677227b88",
+    "text": "An administrator rejected a registration"
+  },
+  "audit.actions.registration.expire.label": {
+    "en": "d986bbb23189bb45",
+    "text": "An incomplete registration expired"
+  },
+  "audit.actions.registration.delete-request.label": {
+    "en": "3608cc3f9565f665",
+    "text": "A person asked for their account to be deleted"
+  },
+  "audit.actions.registration.delete.label": {
+    "en": "69602f0405d6d512",
+    "text": "A registration was deleted after its retention"
+  },
+  "audit.actions.registration.link.label": {
+    "en": "ece785a7196752f7",
+    "text": "A registration linked a provider subject"
+  },
+  "audit.actions.registration.unlink.label": {
+    "en": "660c48e321b00fb2",
+    "text": "A registration link or mechanism was removed"
+  },
+  "audit.actions.registration.export.label": {
+    "en": "eeb4e0f9f6fb1f5b",
+    "text": "A person exported their registration record"
+  },
+  "audit.actions.registration.consent.label": {
+    "en": "aaea936a9ccad194",
+    "text": "A registration recorded consent"
+  },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "29f3b9d2c11ba8ab",
+    "text": "Visa trycktes på ett maskerat värde i någons post i konsolen"
+  },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
     "text": "En person flyttades till en annan cell"
@@ -786,6 +858,18 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "En bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "En bunden anslutning avslutades med en Unbind"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "En bunden anslutning stängdes utan Unbind"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf-uppgraderingen tog bort ett värde som en post hade skrivit för sig själv och som dess grupp inte listade"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -870,6 +954,10 @@
   "audit.actions.admin.pseudonym.set.label": {
     "en": "eee8659e029f0eb1",
     "text": "En administratör ändrade en persons inloggningsnamn"
+  },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "En administratör ändrade språket för en persons anspråk"
   },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
@@ -1130,6 +1218,30 @@
   "audit.actions.spiffe.call.refuse.label": {
     "en": "40d52233dda92cda",
     "text": "Ett anrop till SPIRE Server API avvisades på grund av vem som anropade"
+  },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "Villkorsstyrd åtkomst fattade beslut om en utfärdande"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "En administratör sparade en princip för villkorsstyrd åtkomst"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "En administratör tog bort en princip för villkorsstyrd åtkomst"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "En administratör importerade principer för villkorsstyrd åtkomst"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "En administratör simulerade ett beslut om villkorsstyrd åtkomst"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "En administratör hävde en persons begränsningar och signaler för villkorsstyrd åtkomst"
   },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
@@ -1507,6 +1619,14 @@
     "en": "4295a073b7d58b79",
     "text": "Databasens klientcertifikat lästes om och ändrades"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "En åtgärd rullades tillbaka och dess skrivningar ångrades"
+  },
+  "audit.actions.persistence.remote-compensation.label": {
+    "en": "74e4d0256804800d",
+    "text": "En ändring hos en annan part som inte registrerats ångrades eller gavs upp"
+  },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
     "text": "En persons aud_sub-inställning ändrades av en administratör"
@@ -1759,6 +1879,10 @@
     "en": "7f9ec638380e53d7",
     "text": "En persons keytab skapades från ett lösenord som fanns till hands"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "En persons exporterade keytab ersattes av nya nycklar"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "En död leverans av en Logout Token via bakkanalen prövades igen"
@@ -1806,6 +1930,10 @@
   "audit.actions.oauth2.grant-revoked.label": {
     "en": "822d13c8d94685a0",
     "text": "Ett Grant Management-beviljande återkallades"
+  },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "Token som bar en borttagen behörighet återkallades"
   },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
@@ -2030,6 +2158,10 @@
   "audit.actions.scim-client.queue.label": {
     "en": "91401140d4bddd06",
     "text": "En dead letter för en utgående SCIM-klient prövades igen eller rensades"
+  },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "En utgående SCIM-klient höll en administratör eller en rollgrupp utanför, eller slutade hålla den utanför"
   },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
@@ -2423,6 +2555,18 @@
     "en": "8e93f6c58f12f275",
     "text": "En persons konto aktiverades"
   },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "Vilande och inaktiverade konton togs bort av det valfria jobbet"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "En persons bevis för identitetsverifiering togs bort efter sin lagringstid"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "Jobbet för lagring av bevis för identitetsverifiering kördes"
+  },
   "audit.actions.enrollment.hostname.add.label": {
     "en": "d87645d47198c4be",
     "text": "Ett värdnamn registrerades på en post för certifikatregistrering"
@@ -2602,5 +2746,53 @@
   "audit.actions.xacml.pep.cluster.proxy.clear.label": {
     "en": "c2812e5d21fb6dd4",
     "text": "Konfigurationen för omvänd proxy för ett kluster av fjärr-PEP:er togs bort"
+  },
+  "audit.actions.transaction.created.label": {
+    "en": "a6d346814f0a2379",
+    "text": "En transaktionsidentifierare skapades"
+  },
+  "audit.actions.transaction.redeemed.label": {
+    "en": "e2756b0111041f81",
+    "text": "En transaktionsidentifierare inlöstes"
+  },
+  "audit.actions.transaction.completed.label": {
+    "en": "a6c39d5795ae818c",
+    "text": "En inlöst transaktion slutfördes"
+  },
+  "audit.actions.transaction.failed.label": {
+    "en": "00bcc0360ae1bae8",
+    "text": "En inlöst transaktion misslyckades"
+  },
+  "audit.actions.transaction.revoked.label": {
+    "en": "d3e0aeb921902d4d",
+    "text": "En transaktionsidentifierare återkallades innan den användes"
+  },
+  "audit.actions.transaction.replay.label": {
+    "en": "4287ea47258cdade",
+    "text": "En transaktionsidentifierare presenterades igen efter att den använts"
+  },
+  "audit.actions.transaction.context.label": {
+    "en": "44450eea8676642f",
+    "text": "En transaktionsidentifierare presenterades för en annan operation"
+  },
+  "audit.actions.transaction.unavailable.label": {
+    "en": "a65b3fe92c594971",
+    "text": "Transaktionsregistret kunde inte tillfrågas"
+  },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "En markerad åtgärd kördes utan transaktionsidentifierare"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "En transaktionsidentifierare som registret inte har presenterades"
+  },
+  "audit.actions.transaction.expired.label": {
+    "en": "24305b365fe7cdaf",
+    "text": "Utfärdade transaktionsidentifierare passerade sin livslängd"
+  },
+  "audit.actions.transaction.retired.label": {
+    "en": "e317ed536519e341",
+    "text": "Väntande transaktionsinlösen pensionerades"
   }
 }

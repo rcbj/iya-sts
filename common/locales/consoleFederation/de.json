@@ -284,5 +284,8 @@
   "labelClientSecret": "Client-Geheimnis",
   "buttonAddProvider": "Hinzufügen",
   "providerDocs": "die Dokumentation des Anbieters",
-  "providerRealmOff": "In diesem Bereich sind Anbieter für Verbraucher und soziale Netze aus, daher lehnt diese Beziehung jede Anmeldung ab, bis <code>federation.consumerProviders</code> eingeschaltet ist."
+  "providerRealmOff": "In diesem Bereich sind Anbieter für Verbraucher und soziale Netze aus, daher lehnt diese Beziehung jede Anmeldung ab, bis <code>federation.consumerProviders</code> eingeschaltet ist.",
+  "grandfatheredIntro": "Diese RSA-Schlüssel haben weniger als 2048 Bit und wurden vor 1.2.0 registriert (erfasst {at}). Sie prüfen XML-Signaturen weiterhin bis einschließlich 1.2.x und werden ab 1.3.0 abgelehnt. Bitten Sie den Partner um einen Schlüssel mit mindestens 2048 Bit, oder behalten Sie einen, indem Sie den angezeigten Wert zu <code>saml.xmlSignatureRsaExemptKeys</code> hinzufügen.",
+  "grandfatheredRow": "<strong>{partners}</strong>: ein RSA-Schlüssel mit {bits} Bit. Fügen Sie <code>{value}</code> zu <code>saml.xmlSignatureRsaExemptKeys</code> hinzu, um ihn nach 1.2.x zu behalten.",
+  "grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> ist aus, daher werden diese Schlüssel jetzt abgelehnt."
 }

@@ -96,7 +96,7 @@ namespace IyaSts.Persistence;
 //     triggers — #618's design for `sts_ldap_counts`, for #618's reason
 //     (SCHEMA_ROUTINES below) — so a count is a read of a few rows.
 // -------------------------------------------------------------------------
-@table(#{name: "sts_ldap_entries", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 16, text: "PRIMARY KEY (realm, dn_key)"}], driver: #{order: 0}, indexes: #[#{name: "sts_ldap_entries_realm", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_realm ON sts_ldap_entries (realm)", driver: #{order: 1}}, #{name: "sts_ldap_entries_parent", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_parent ON sts_ldap_entries (realm, parent_key, dn_key)", driver: #{order: 2, afterColumns: true}}, #{name: "sts_ldap_entries_rdn", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_rdn ON sts_ldap_entries (realm, parent_key, rdn_value)", driver: #{order: 3, afterColumns: true}}, #{name: "sts_ldap_entries_uid_trgm", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_uid_trgm ON sts_ldap_entries USING gin (rdn_value gin_trgm_ops) WITH (fastupdate = off) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 4, afterColumns: true, extension: "pg_trgm"}}, #{name: "sts_ldap_entries_created", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_created ON sts_ldap_entries (realm, parent_key, created_at) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 5, afterColumns: true}}, #{name: "sts_ldap_entries_modified", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_modified ON sts_ldap_entries (realm, parent_key, modified_at) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 6, afterColumns: true}}, #{name: "sts_ldap_entries_names", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_names ON sts_ldap_entries USING gin (name_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 7, afterColumns: true}}, #{name: "sts_ldap_entries_mails", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_mails ON sts_ldap_entries USING gin (mail_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 8, afterColumns: true}}, #{name: "sts_ldap_entries_uuids", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_uuids ON sts_ldap_entries USING gin (uuid_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 9, afterColumns: true}}, #{name: "sts_ldap_entries_values", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_values ON sts_ldap_entries USING gin (value_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 10, afterColumns: true}}, #{name: "sts_ldap_entries_asked_names", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USING gin ((jsonb_path_query_array(attr_names, '$[*] ? (@ == \"federationlink\" || @ == \"hobapublickey\" || @ == \"memberof\" || @ == \"oauthconsent\" || @ == \"pwdaccountlockedtime\" || @ == \"stsacmeeabkey\" || @ == \"stsandroidattestedcredential\" || @ == \"stsassertionissuer\" || @ == \"stsassertionkeypair\" || @ == \"stsbackupcodes\" || @ == \"stscertificatehostname\" || @ == \"stsclaimsourcetokens\" || @ == \"stsdefaultdelegationsemantics\" || @ == \"stsdelegationsemantics\" || @ == \"stsdeviceandroidkey\" || @ == \"stsdevicekey\" || @ == \"stsenrolledcertificate\" || @ == \"stsenrolledprivatekey\" || @ == \"stskrb5keyinfo\" || @ == \"stskrb5keys\" || @ == \"stsmailfactor\" || @ == \"stsmayact\" || @ == \"stsnotdelegated\" || @ == \"stssamlassertionissuer\" || @ == \"stssamlassertionkeypair\" || @ == \"stsscepchallenge\" || @ == \"stsselfissuedsubject\" || @ == \"stsserviceaccount\" || @ == \"ststotpcredential\" || @ == \"stswebauthncredential\" || @ == \"stswebauthnuserhandle\")'))) WITH (fastupdate = off) WHERE attr_names ?| ARRAY['federationlink', 'hobapublickey', 'memberof', 'oauthconsent', 'pwdaccountlockedtime', 'stsacmeeabkey', 'stsandroidattestedcredential', 'stsassertionissuer', 'stsassertionkeypair', 'stsbackupcodes', 'stscertificatehostname', 'stsclaimsourcetokens', 'stsdefaultdelegationsemantics', 'stsdelegationsemantics', 'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate', 'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stsmailfactor', 'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer', 'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject', 'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential', 'stswebauthnuserhandle']", driver: #{order: 11, afterColumns: true}}, #{name: "sts_ldap_entries_group_classes", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_group_classes ON sts_ldap_entries USING gin (class_keys) WITH (fastupdate = off) WHERE class_keys <> '[]'::jsonb", driver: #{order: 12, afterColumns: true}}, #{name: "sts_ldap_entries_dek_keys", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_dek_keys ON sts_ldap_entries USING gin (dek_keys)", driver: #{order: 13, afterColumns: true}}, #{name: "sts_ldap_entries_dek_unknown", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_dek_unknown ON sts_ldap_entries (realm, dn_key) WHERE dek_keys IS NULL", driver: #{order: 14, afterColumns: true}}]})
+@table(#{name: "sts_ldap_entries", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 16, text: "PRIMARY KEY (realm, dn_key)"}], driver: #{order: 0}, indexes: #[#{name: "sts_ldap_entries_realm", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_realm ON sts_ldap_entries (realm)", driver: #{order: 1}}, #{name: "sts_ldap_entries_parent", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_parent ON sts_ldap_entries (realm, parent_key, dn_key)", driver: #{order: 2, afterColumns: true}}, #{name: "sts_ldap_entries_rdn", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_rdn ON sts_ldap_entries (realm, parent_key, rdn_value)", driver: #{order: 3, afterColumns: true}}, #{name: "sts_ldap_entries_uid_trgm", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_uid_trgm ON sts_ldap_entries USING gin (rdn_value gin_trgm_ops) WITH (fastupdate = off) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 4, afterColumns: true, extension: "pg_trgm"}}, #{name: "sts_ldap_entries_created", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_created ON sts_ldap_entries (realm, parent_key, created_at) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 5, afterColumns: true}}, #{name: "sts_ldap_entries_modified", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_modified ON sts_ldap_entries (realm, parent_key, modified_at) WHERE parent_key LIKE 'ou=users,%'", driver: #{order: 6, afterColumns: true}}, #{name: "sts_ldap_entries_names", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_names ON sts_ldap_entries USING gin (name_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 7, afterColumns: true}}, #{name: "sts_ldap_entries_mails", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_mails ON sts_ldap_entries USING gin (mail_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 8, afterColumns: true}}, #{name: "sts_ldap_entries_uuids", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_uuids ON sts_ldap_entries USING gin (uuid_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 9, afterColumns: true}}, #{name: "sts_ldap_entries_values", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_values ON sts_ldap_entries USING gin (value_keys jsonb_path_ops) WITH (fastupdate = off)", driver: #{order: 10, afterColumns: true}}, #{name: "sts_ldap_entries_asked_names", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USING gin ((jsonb_path_query_array(attr_names, '$[*] ? (@ == \"federationlink\" || @ == \"hobapublickey\" || @ == \"memberof\" || @ == \"oauthconsent\" || @ == \"pwdaccountlockedtime\" || @ == \"stsacmeeabkey\" || @ == \"stsandroidattestedcredential\" || @ == \"stsassertionissuer\" || @ == \"stsassertionkeypair\" || @ == \"stsbackupcodes\" || @ == \"stscertificatehostname\" || @ == \"stsclaimsourcetokens\" || @ == \"stsdefaultdelegationsemantics\" || @ == \"stsdelegationsemantics\" || @ == \"stsdeviceandroidkey\" || @ == \"stsdevicekey\" || @ == \"stsenrolledcertificate\" || @ == \"stsenrolledprivatekey\" || @ == \"stskrb5keyinfo\" || @ == \"stskrb5keys\" || @ == \"stslocalizedclaims\" || @ == \"stsmailfactor\" || @ == \"stsmayact\" || @ == \"stsnotdelegated\" || @ == \"stssamlassertionissuer\" || @ == \"stssamlassertionkeypair\" || @ == \"stsscepchallenge\" || @ == \"stsselfissuedsubject\" || @ == \"stsserviceaccount\" || @ == \"ststotpcredential\" || @ == \"stswebauthncredential\" || @ == \"stswebauthnuserhandle\")'))) WITH (fastupdate = off) WHERE attr_names ?| ARRAY['federationlink', 'hobapublickey', 'memberof', 'oauthconsent', 'pwdaccountlockedtime', 'stsacmeeabkey', 'stsandroidattestedcredential', 'stsassertionissuer', 'stsassertionkeypair', 'stsbackupcodes', 'stscertificatehostname', 'stsclaimsourcetokens', 'stsdefaultdelegationsemantics', 'stsdelegationsemantics', 'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate', 'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stslocalizedclaims', 'stsmailfactor', 'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer', 'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject', 'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential', 'stswebauthnuserhandle']", driver: #{order: 11, afterColumns: true}}, #{name: "sts_ldap_entries_group_classes", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_group_classes ON sts_ldap_entries USING gin (class_keys) WITH (fastupdate = off) WHERE class_keys <> '[]'::jsonb", driver: #{order: 12, afterColumns: true}}, #{name: "sts_ldap_entries_dek_keys", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_dek_keys ON sts_ldap_entries USING gin (dek_keys)", driver: #{order: 13, afterColumns: true}}, #{name: "sts_ldap_entries_dek_unknown", text: "CREATE INDEX IF NOT EXISTS sts_ldap_entries_dek_unknown ON sts_ldap_entries (realm, dn_key) WHERE dek_keys IS NULL", driver: #{order: 14, afterColumns: true}}]})
 model StsLdapEntries {
   @column(#{sql: "text", clauses: "NOT NULL", required: true, primaryKey: true})
   realm: string;
@@ -489,6 +489,12 @@ model StsChanges {
   key: string;
   @column(#{sql: "timestamptz", clauses: "NOT NULL DEFAULT now()", required: true})
   at: utcDateTime;
+  // THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35): an
+  // origin-local counter, the same on every row one transaction recorded,
+  // NULL on a row written outside one. A COMMIT whose answer was lost is
+  // resolved by reading it back (`persistence_postgres.js`).
+  @column(#{sql: "bigint", added: true})
+  txn?: int64;
 }
 
 // -------------------------------------------------------------------------
@@ -1313,6 +1319,75 @@ model StsAudit {
   body: string;
 }
 
+// WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+// One row per realm `sts_realms` has held, written only by the owner's
+// trigger on that table (`sts_audit_realm_note()`) with the server's clock:
+// `gone_at` is when the realm was deleted, renamed away or first marked
+// retiring, and NULL while it is live. `sts_audit_purge_realm()` deletes a
+// realm's audit rows only once this says it went more than thirty days
+// ago, so a removal the application role makes is one it cannot backdate.
+// That role may read the table and nothing more (the schema script revokes
+// the rest), and the driver never creates it (`ownerOnly`): made by that
+// role, it would be that role's to write. A store without it purges no
+// realm, and `/admin/mode` says so.
+@table(#{name: "sts_audit_realm_gone", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 2, text: "PRIMARY KEY (realm)"}], driver: #{order: 95, ownerOnly: true}})
+model StsAuditRealmGone {
+  @column(#{sql: "text", clauses: "NOT NULL", required: true, primaryKey: true})
+  realm: string;
+  @column(#{sql: "bigint"})
+  gone_at?: int64;
+}
+
+// THE TRANSACTION REGISTRY (#2447). One row per identifier, keyed by the
+// SHA-256 of the identifier (`id_hash`) and of the status secret
+// (`status_hash`). Redemption moves ISSUED to REDEEMED in one conditional
+// UPDATE on the writer. A minted row would arrive through the change log,
+// and two cells could both accept one identifier inside that lag. Nothing
+// stored is the identifier or the status secret. Times are milliseconds of
+// the database clock. The argument the schema script carries is in
+// `models/persistence/schema.template.sql`.
+@table(#{name: "sts_transactions", head: "CREATE TABLE IF NOT EXISTS", constraints: #[#{at: 19, text: "PRIMARY KEY (id_hash)"}, #{at: 19, text: "UNIQUE (status_hash)"}], driver: #{order: 89}, indexes: #[#{name: "sts_transactions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at)", driver: #{order: 90}}, #{name: "sts_transactions_finished", text: "CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at)", driver: #{order: 91}}, #{name: "sts_transactions_pending", text: "CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at)", driver: #{order: 92}}, #{name: "sts_transactions_live", text: "CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at)", driver: #{order: 93}}, #{name: "sts_transactions_tombstoned", text: "CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at)", driver: #{order: 94}}]})
+model StsTransactions {
+  @column(#{sql: "text", clauses: "NOT NULL", required: true, primaryKey: true})
+  id_hash: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  status_hash: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  type: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  realm: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  client_id: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  subject: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  session_id: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  operation: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  resource: string;
+  @column(#{sql: "text", clauses: "NOT NULL", required: true})
+  redemption: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  outcome: string;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  redemption_id: string;
+  @column(#{sql: "bigint", clauses: "NOT NULL", required: true})
+  created_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL", required: true})
+  expires_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  redeemed_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  finished_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  revoked_at: int64;
+  @column(#{sql: "bigint", clauses: "NOT NULL DEFAULT 0", required: true})
+  tombstoned_at: int64;
+  @column(#{sql: "text", clauses: "NOT NULL DEFAULT ''", required: true})
+  origin: string;
+}
+
 // What version of the above is on disk. One row, and nothing reads it yet —
 // it is here so that a future change has something to look at other than the
 // shape of the tables.
@@ -1324,5 +1399,5 @@ model StsSchema {
   applied_at: utcDateTime;
 }
 
-@schema(#{version: 33})
+@schema(#{version: 35})
 model PostgresSchema {}

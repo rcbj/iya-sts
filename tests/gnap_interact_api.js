@@ -13,7 +13,7 @@
 //      bundle, the card, the `<noscript>`, no form — with a policy that
 //      keeps `frame-ancestors`, and mint the `sts_session` arrival cookie.
 //      The bundle is served.
-//   2. THE INDEX lists the four operations and the page or control each
+//   2. THE INDEX lists the page operations and the page or control each
 //      mirrors.
 //   3. THE PROTOCOL'S ANSWERS ARE UNCHANGED: a start link answers its 303
 //      to the approval page and works once; a spent or unknown link is a
@@ -42,6 +42,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'gnap_interact_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -151,8 +152,8 @@ function childMain() {
         body: typeof body === 'string' ? body : JSON.stringify(body) });
     };
     const isShell = function (r) {
-      return r.text.indexOf('<script src="/gnap/interaction.js" defer>' +
-                            '</script>') > 0 &&
+      return r.text.indexOf('<script src="/gnap/interaction.js" defer ' +
+                            'integrity="') > 0 &&
         r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
         r.text.indexOf('<noscript>') > 0 && !/<form/.test(r.text);
     };
@@ -170,12 +171,12 @@ function childMain() {
     const codeJar = {};
     let r = await get(codeJar, '/gnap/code');
     const csp = String(r.headers['content-security-policy'] || '');
-    note(r.status === 200 && isShell(r) && !stateOf(r) &&
+    note(r.status === HttpStatus.OK && isShell(r) && !stateOf(r) &&
          /no-store/.test(String(r.headers['cache-control'])),
          '1a. /gnap/code answers the shell: the bundle, the card, the ' +
          'notice, and no form', r.status + ' ' + r.text.slice(0, 600));
     note(/frame-ancestors 'none'/.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) &&
          /connect-src 'self'/.test(csp) && !/unsafe-inline/.test(csp),
          '1b. its policy keeps frame-ancestors and allows script and API ' +
          'from \'self\' only', csp);
@@ -183,14 +184,15 @@ function childMain() {
          '1c. and it mints the arrival cookie for a browser without one',
          JSON.stringify(Object.keys(codeJar)));
     r = await get({}, '/gnap/interaction.js');
-    note(r.status === 200 && /javascript/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /javascript/.test(r
+      .headers['content-type']) &&
          r.text.length > 1000 && r.text.indexOf('was not built') < 0,
          '1d. the bundle is served, built', r.status + ' ' + r.text.length);
 
     // --- 2. the index --------------------------------------------------------
     r = await get({}, '/gnap-api');
     const ops = (r.json && r.json.operations) || [];
-    note(r.status === 200 && ['GET /gnap/code', 'POST /gnap/code',
+    note(r.status === HttpStatus.OK && ['GET /gnap/code', 'POST /gnap/code',
       'GET /gnap/approve/{id}', 'POST /gnap/approve/{id}']
       .every(function (m) {
         return ops.filter(function (op) {
@@ -205,23 +207,24 @@ function childMain() {
     const one = made(undefined, true);
     const jar = {};
     r = await get(jar, '/gnap/interact/' + one.rid);
-    note(r.status === 303 && r.headers.location === one.approve &&
+    note(r.status === HttpStatus.SEE_OTHER && r.headers.location === one
+      .approve &&
          /no-store/.test(String(r.headers['cache-control'])),
          '3a. a start link answers its 303 to the approval page, as before',
          r.status + ' ' + r.headers.location);
     r = await get(jar, '/gnap/interact/' + one.rid);
     const spent = stateOf(r);
-    note(r.status === 400 && isShell(r) && spent &&
+    note(r.status === HttpStatus.BAD_REQUEST && isShell(r) && spent &&
          spent.view.kind === 'problem' && codeFree(r.text),
          '3b. it works once: again, a 400 page — the shell carrying the ' +
          'refusal, and no error code in it', r.status + ' ' +
          JSON.stringify(spent));
     r = await get(jar, '/gnap/interact/nosuchlinkatall');
-    note(r.status === 400 && stateOf(r) &&
+    note(r.status === HttpStatus.BAD_REQUEST && stateOf(r) &&
          stateOf(r).view.kind === 'problem',
          '3c. an unknown link is the same 400 page', r.status);
     r = await get(jar, one.approve);
-    note(r.status === 303 && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(
+    note(r.status === HttpStatus.SEE_OTHER && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(
       r.headers.location),
          '3d. the approval page sends a browser with no session to the ' +
          'sign-in screen', r.status + ' ' + r.headers.location);
@@ -230,7 +233,8 @@ function childMain() {
     // A cancelled sign-in on another grant: the finish is enacted.
     const cancelled = made();
     r = await get({}, cancelled.approve + '?authn_error=access_denied');
-    const back = r.status === 303 ? new URL(r.headers.location) : null;
+    const back = r.status === HttpStatus.SEE_OTHER ? new URL(r.headers
+      .location) : null;
     const cancelHash = back ? grants.interactionHash(
       cancelled.grant.interaction.finish.nonce,
       cancelled.grant.interaction.serverNonce,
@@ -244,7 +248,7 @@ function childMain() {
 
     // --- 4. the view ---------------------------------------------------------
     r = await get({}, one.api);
-    note(r.status === 200 && r.json && r.json.next === 'page' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.next === 'page' &&
          r.json.location === one.approve,
          '4a. with no session the view sends the browser back to the page',
          r.status + ' ' + r.text.slice(0, 300));
@@ -255,13 +259,14 @@ function childMain() {
          '4b. the sign-in returns to the approval page',
          signedIn.next + ' ' + signedIn.location);
     r = await get(jar, one.approve);
-    note(r.status === 200 && isShell(r) && !stateOf(r),
+    note(r.status === HttpStatus.OK && isShell(r) && !stateOf(r),
          '4c. signed in, the approval page is the shell, which fetches its ' +
          'view', r.status + ' ' + r.text.slice(0, 300));
     r = await get(jar, one.api);
     const view = r.json && r.json.view;
     const csrf = r.json && r.json.csrf;
-    note(r.status === 200 && view && view.kind === 'approve' &&
+    const shown = r.json && r.json.view.shown;
+    note(r.status === HttpStatus.OK && view && view.kind === 'approve' &&
          view.username === 'gia-alice' && view.client.identifier === CLIENT &&
          view.client.nameDeclared === true && !view.client.logo &&
          view.tokens[0].rights.map(function (x) {
@@ -286,7 +291,8 @@ function childMain() {
     r = await get(jar, one.api);
     const ownLanguage = r.json && r.json.preferredLanguage;
     const newGaps = GnapModel.gaps().slice(gapsBefore);
-    note(r.status === 200 && ownLanguage && ownLanguage.value === 'fr' &&
+    note(r.status === HttpStatus.OK && ownLanguage && ownLanguage
+      .value === 'fr' &&
          typeof ownLanguage.populated === 'boolean' && newGaps.length === 0,
          '4e. a person\'s own language is answered as { value, populated }, ' +
          'and the answer is its model\'s',
@@ -308,8 +314,10 @@ function childMain() {
     const otherOrigin = r;
     r = await send(jar, one.api, { action: 'allow' }, { csrf: 'nottoken' });
     const badToken = r;
-    note(notJson.status === 415 && noOrigin.status === 403 &&
-         otherOrigin.status === 403 && badToken.status === 403 &&
+    note(notJson.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && noOrigin
+      .status === HttpStatus.FORBIDDEN &&
+         otherOrigin.status === HttpStatus.FORBIDDEN && badToken
+           .status === HttpStatus.FORBIDDEN &&
          [notJson, noOrigin, otherOrigin, badToken].every(function (x) {
            return x.json && x.json.ok === false && codeFree(x.text);
          }) && store.getGrant(one.grant.id).interaction.decided === false,
@@ -323,21 +331,87 @@ function childMain() {
     const unknownField = r;
     r = await send(jar, one.api, { action: 'allow', lim_t0r0_amount: ['1',
       { x: 1 }] }, { csrf: csrf });
-    note(unknownField.status === 400 && r.status === 400 &&
+    note(unknownField.status === HttpStatus.BAD_REQUEST && r
+      .status === HttpStatus.BAD_REQUEST &&
          codeFree(unknownField.text) && codeFree(r.text) &&
          store.getGrant(one.grant.id).interaction.decided === false,
          '5b. a field the act does not take, and a limit control it does ' +
          'not draw, are refused', unknownField.status + ' ' + r.status);
 
+    // --- 5c, 5d. changed while the claim is awaited --------------------------
+    const spend = store.spend;
+    const changedInTheClaim = function (grant) {
+      const was = grant.request;
+      store.spend = function (kind, value, lifetimeS, code) {
+        const now = store.getGrant(grant.id);
+        now.request = Object.assign({}, was, { tokens: [{ label: '',
+          bearer: false, access: [{ type: 'gia-type',
+                                    actions: ['delete'] }] }] });
+        return spend(kind, value, lifetimeS, code);
+      };
+      return function () {
+        store.spend = spend;
+        store.getGrant(grant.id).request = was;
+      };
+    };
+    let restore = changedInTheClaim(one.grant);
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                   shown: shown }, { csrf: csrf });
+    restore();
+    note(r.status === HttpStatus.CONFLICT && codeFree(r.text) &&
+         !store.getGrant(one.grant.id).decision,
+         '5c. a request changed while the answer was being claimed is ' +
+         'refused and not decided', r.status + ' ' + r.text.slice(0, 300));
+    const before = made();
+    const consent = require(ROOT_DIR + '/common/consent');
+    consent.record('gia-alice', CLIENT,
+      before.grant.request.tokens[0].access.map(function (right) {
+        return grants.digestTokenOf(right);
+      }), 'gia-alice');
+    restore = changedInTheClaim(before.grant);
+    r = await get(jar, before.approve);
+    restore();
+    const undecided = !store.getGrant(before.grant.id).decision;
+    const again = await get(jar, before.approve);
+    consent.forget('gia-alice', 'gia-alice');
+    note(r.status === HttpStatus.SEE_OTHER && undecided &&
+         String(r.headers.location).endsWith(before.approve) &&
+         String(again.headers.location).indexOf(FINISH) === 0,
+         '5d. nor does a remembered approval answer one: the page is asked ' +
+         'for again, and the claim is given back', r.status + ' ' +
+         r.headers.location + ' ' + again.headers.location);
+
+    const replaced = made(null);
+    r = await get(jar, replaced.api);
+    const replacedCsrf = r.json && r.json.csrf;
+    store.spend = function () {
+      setTimeout(function () {
+        const now = store.getGrant(replaced.grant.id);
+        now.interaction = Object.assign({}, now.interaction,
+                                        { approvalId: store.handle(18) });
+      }, 100);
+      return Promise.resolve({ ok: false, reason: 'used',
+                               errorCode: 'STS-GNAP-0717' });
+    };
+    r = await send(jar, replaced.api, { action: 'deny' },
+                   { csrf: replacedCsrf });
+    store.spend = spend;
+    note(r.status === HttpStatus.BAD_REQUEST && /changed after/.test(r.text) &&
+         !store.getGrant(replaced.grant.id).decision,
+         '5e. a No that a modification beat is told that the request ' +
+         'changed', r.status + ' ' + r.text.slice(0, 300));
+
     // --- 6. the answer -------------------------------------------------------
-    r = await send(jar, one.api, { action: 'allow', right: 't0r1' },
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                     shown: shown },
                    { csrf: csrf });
     const to = r.json && r.json.location ? new URL(r.json.location) : null;
     const after = store.getGrant(one.grant.id);
     const expected = to ? grants.interactionHash(
       one.grant.interaction.finish.nonce, one.grant.interaction.serverNonce,
       to.searchParams.get('interact_ref'), ORIGIN + '/gnap') : '';
-    note(r.status === 200 && r.json.ok && r.json.next === 'redirect' && to &&
+    note(r.status === HttpStatus.OK && r.json.ok && r.json
+      .next === 'redirect' && to &&
          to.origin + to.pathname === FINISH &&
          to.searchParams.get('hash') === expected &&
          to.searchParams.get('interact_ref') ===
@@ -351,9 +425,10 @@ function childMain() {
     note(kept.indexOf('gia-type') >= 0 &&
          kept.indexOf('gia-ref-' + SUFFIX) < 0,
          '6b. only the right left ticked is approved', kept.slice(0, 400));
-    r = await send(jar, one.api, { action: 'allow', right: 't0r1' },
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                     shown: shown },
                    { csrf: csrf });
-    note(r.status === 400 && r.json && r.json.ok === false &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false &&
          r.json.view && r.json.view.kind === 'problem' && codeFree(r.text),
          '6c. a second answer is refused, with a view the page draws',
          r.status + ' ' + r.text.slice(0, 300));
@@ -361,14 +436,15 @@ function childMain() {
     r = await get(jar, quiet.api);
     const quietCsrf = r.json && r.json.csrf;
     r = await send(jar, quiet.api, { action: 'deny' }, { csrf: quietCsrf });
-    note(r.status === 200 && r.json.next === 'done' &&
+    note(r.status === HttpStatus.OK && r.json.next === 'done' &&
          r.json.view.kind === 'done' && r.json.view.approved === false &&
          r.json.view.pushed === null && !r.json.location,
          '6d. Deny with no finish method answers the done view',
          r.status + ' ' + r.text.slice(0, 300));
     const quietCancel = made(null);
     r = await get({}, quietCancel.approve + '?authn_error=access_denied');
-    note(r.status === 200 && stateOf(r) && stateOf(r).view.kind === 'done' &&
+    note(r.status === HttpStatus.OK && stateOf(r) && stateOf(r).view
+      .kind === 'done' &&
          stateOf(r).view.approved === false,
          '6e. a cancelled sign-in with no finish is the shell carrying the ' +
          'done view', r.status + ' ' + r.text.slice(0, 300));
@@ -377,24 +453,27 @@ function childMain() {
     const coded = made(undefined, true);
     r = await get(codeJar, '/gnap-api/code');
     const codeCsrf = r.json && r.json.csrf;
-    note(r.status === 200 && r.json.view.kind === 'code' && !!codeCsrf,
+    note(r.status === HttpStatus.OK && r.json.view.kind === 'code' &&
+         !!codeCsrf,
          '7a. the code page\'s view carries its csrf', r.text.slice(0, 200));
     const typed = coded.code.slice(0, 3).toLowerCase() + '-' +
                   coded.code.slice(3);
     r = await send(codeJar, '/gnap-api/code', { code: typed },
                    { csrf: codeCsrf });
-    note(r.status === 200 && r.json.next === 'page' &&
+    note(r.status === HttpStatus.OK && r.json.next === 'page' &&
          r.json.location === coded.approve &&
          store.getGrant(coded.grant.id).interaction.started === 'user_code',
          '7b. a code typed in either case, with a dash, names the approval ' +
          'page and starts the interaction', r.status + ' ' + r.text);
     r = await send(codeJar, '/gnap-api/code', { code: coded.code },
                    { csrf: codeCsrf });
-    note(r.status === 400 && r.json.ok === false && codeFree(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && r.json.ok === false &&
+         codeFree(r.text),
          '7c. and it is spent: a second time it is refused',
          r.status + ' ' + r.text);
     r = await send(codeJar, '/gnap-api/code', { code: coded.code });
-    note(r.status === 403, '7d. the code act is bound as every act is',
+    note(r.status === HttpStatus.FORBIDDEN,
+         '7d. the code act is bound as every act is',
          r.status);
 
     // --- 8. the old form posts -----------------------------------------------
@@ -405,8 +484,11 @@ function childMain() {
     r = await screen.call({ port: port, jar: jar, method: 'POST',
       path: quietCancel.approve, headers: { 'content-type':
         'application/x-www-form-urlencoded' }, body: 'action=allow' });
-    note(oldCode === 404 && r.status === 404,
-         '8. POST /gnap/code and POST /gnap/approve/{id} are gone',
+    // 405, not 404, since #2320 (ASVS 5.0.0 4.1.4): both paths are still
+    // routed for GET, so a POST to either is a method the route does not
+    // serve, answered with Allow (common/method_refusal.ts).
+    note(oldCode === 405 && r.status === HttpStatus.METHOD_NOT_ALLOWED,
+         '8. POST /gnap/code and POST /gnap/approve/{id} are gone (405)',
          oldCode + ' ' + r.status);
 
     // --- 9. the compiled renderer draws the view -----------------------------
@@ -429,6 +511,12 @@ function childMain() {
          /as it describes itself/.test(drawn),
          '9. the compiled renderer draws the approval page from the view ' +
          'the API answered', drawn.slice(0, 400));
+    const bearerView = JSON.parse(JSON.stringify(view));
+    bearerView.tokens[0].bearer = true;
+    note(!/usable by whoever holds it/.test(drawn) &&
+         /usable by whoever holds it/.test(
+           Pages.render(one.approve, bearerView, { t: t, query: {} })),
+         '9b. and says that a token is a bearer token, labelled or not');
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
@@ -458,7 +546,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   GIA_ROOT: ROOT, GIA_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

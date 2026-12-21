@@ -90,6 +90,8 @@
 const bunyan = require('bunyan');
 const tls = require('tls');
 const errorCodes = require('../common/error_codes');
+// What each operation asks of the store, counted at this door (#1590 P0).
+const storeMetrics = require('./store_metrics');
 
 const log = bunyan.createLogger({ name: 'sts-knex-store' });
 
@@ -116,8 +118,9 @@ const KNEX_LOG = {
 // How long a connection may take to be made, and a pool slot to be waited
 // for, where a caller says nothing: `pg-pool`'s `connectionTimeoutMillis`
 // as this service set it.
-const CONNECT_TIMEOUT_MS = 5000;
-const IDLE_TIMEOUT_MS = 30000;
+const PersistenceProperties = require('./properties');
+const CONNECT_TIMEOUT_MS = PersistenceProperties.CONNECT_TIMEOUT_MS;
+const IDLE_TIMEOUT_MS = PersistenceProperties.IDLE_TIMEOUT_MS;
 
 // The text of Knex's own "no pool slot came free in time" error
 // (`KnexTimeoutError`), which `timedOutWaiting()` recognises.
@@ -331,12 +334,18 @@ class StoreClient {
   /**
    * @param pool - the StorePool it came from
    * @param connection - the dialect's connection Knex acquired
+   * @param [scope] - the operation it was asked for in
+   *   (`store_metrics.js`), or null
    */
-  constructor(pool, connection) {
+  constructor(pool, connection, scope) {
     log.debug("Entering StoreClient.constructor().");
     this.pool = pool;
     this.connection = connection;
     this.released = false;
+    // COUNTED AGAINST THE OPERATION THAT ASKED FOR IT (#1590 P0), not the
+    // one running when a statement is sent: another may run between awaits.
+    this.scope = scope || null;
+    this.lentAt = Date.now();
     log.debug("Leaving StoreClient.constructor().");
   }
 
@@ -350,6 +359,7 @@ class StoreClient {
   query(text, values) {
     log.debug("Entering StoreClient.query().");
     const pool = this.pool;
+    storeMetrics.statement(this.scope, text);
     log.debug("Leaving StoreClient.query().");
     return runOn(pool.engine, this.connection, text, values)
       .catch(function (err) {
@@ -397,6 +407,7 @@ class StoreClient {
       return;
     }
     this.released = true;
+    storeMetrics.returned(this.scope, Date.now() - this.lentAt);
     this.pool.giveBack(this.connection, err);
     log.debug("Leaving StoreClient.release().");
   }
@@ -452,7 +463,7 @@ class StoreConnection {
     log.debug("Entering StoreConnection.connect().");
     const self = this;
     log.debug("Leaving StoreConnection.connect().");
-    return Promise.resolve().then(function () {
+    return this.pool.withLoginRetry(function () {
       return self.pool.knex.client.acquireRawConnection();
     }).then(function (connection) {
       if (self.ended) {
@@ -556,6 +567,9 @@ class StorePool {
     // borrower's (`guardClient()`), not the pool's idle report.
     this.held = new Set();
     this.max = Number(opts.max) > 0 ? Number(opts.max) : 4;
+    // WHAT A REFUSED LOGIN ASKS BEFORE ITS ONE RETRY (#2412): null until
+    // `setLoginRecovery()`.
+    this.loginRecovery = null;
     // THE STATEMENT BOUND (#2220): 0, none, until `boundStatements()`.
     this.statementMs = 0;
     // How long a caller waits for a free connection (#2220,
@@ -693,6 +707,59 @@ class StorePool {
     log.debug("Leaving StorePool.useSettings().");
   }
 
+  // -------------------------------------------------------------------------
+  // A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE (#2412, ASVS 5.0.0
+  // 13.3.4). The service rotates its own database password: the new one is
+  // pushed to the secret store FIRST and the role changed after, so a
+  // process that has not read it yet is refused on its next NEW connection
+  // (open ones keep their sessions). `persistence.js` installs the recovery
+  // — read the password again, and hand a changed one to this pool through
+  // `setConnectionString()` — and a dial the database refused for its login
+  // asks it, then tries ONCE more if the connection string moved meanwhile.
+  // The caller never sees the window. A string that did not move is the
+  // refusal it was (a wrong password stays wrong), and the retry is never
+  // asked twice for one dial.
+  // -------------------------------------------------------------------------
+  /**
+   * Installs what a refused login asks before its one retry.
+   *
+   * @param fn - `fn(err)`, a promise that settles once the password has been
+   *   read again; null to remove it
+   */
+  setLoginRecovery(fn) {
+    log.debug("Entering StorePool.setLoginRecovery().");
+    this.loginRecovery = typeof fn === 'function' ? fn : null;
+    log.debug("Leaving StorePool.setLoginRecovery().");
+  }
+
+  // One dial, and where the database refused its login, the recovery and
+  // one more dial — only when the connection string moved.
+  withLoginRetry(dial) {
+    log.debug("Entering StorePool.withLoginRetry().");
+    const self = this;
+    const before = String(this.settings.connectionString || '');
+    log.debug("Leaving StorePool.withLoginRetry().");
+    return Promise.resolve().then(dial).catch(function (err) {
+      if (!self.loginRecovery || !isLoginRefusal(err)) {
+        throw err;
+      }
+      return Promise.resolve().then(function () {
+        return self.loginRecovery(err);
+      }).catch(function (e) {
+        log.debug("Caught in StorePool.withLoginRetry(): " +
+                  ((e && e.message) || e));
+      }).then(function () {
+        if (String(self.settings.connectionString || '') === before) {
+          throw err;
+        }
+        log.info('persistence: the database refused a login with the ' +
+                 'password held; it was read again and has changed, so the ' +
+                 'connection is made once more with the new one.');
+        return dial();
+      });
+    });
+  }
+
   /**
    * Calls `fn(err)` whenever making a pooled connection fails — the way a
    * refused password shows itself (#2220).
@@ -745,7 +812,9 @@ class StorePool {
     log.debug("Entering StorePool.acquire().");
     const self = this;
     log.debug("Leaving StorePool.acquire().");
-    return this.knex.client.acquireConnection().then(function (connection) {
+    return this.withLoginRetry(function () {
+      return self.knex.client.acquireConnection();
+    }).then(function (connection) {
       self.held.add(connection);
       // A connection never bound is under no bound: nothing to set until
       // `boundStatements()` asks for one.
@@ -840,9 +909,12 @@ class StorePool {
   connect() {
     log.debug("Entering StorePool.connect().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.connect().");
     return this.acquire().then(function (connection) {
-      return new StoreClient(self, connection);
+      storeMetrics.lent(scope, Date.now() - askedAt);
+      return new StoreClient(self, connection, scope);
     });
   }
 
@@ -857,15 +929,22 @@ class StorePool {
   query(text, values) {
     log.debug("Entering StorePool.query().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.query().");
     return this.acquire().then(function (connection) {
+      const lentAt = Date.now();
+      storeMetrics.lent(scope, lentAt - askedAt);
+      storeMetrics.autocommit(scope);
       return Promise.resolve().then(function () {
         return runOn(self.engine, connection, text, values);
       }).then(function (result) {
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection);
         return result;
       }, function (err) {
         noteCancelled(self, err);
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection, err);
         throw err;
       });
@@ -916,6 +995,21 @@ class StorePool {
     log.debug("Leaving StorePool.end().");
     return this.knex.destroy();
   }
+}
+
+/**
+ * Says whether a connection error is the database refusing the login:
+ * PostgreSQL's 28P01 (password) or 28000 (authorization), MariaDB's 1045.
+ *
+ * @param err - the error
+ * @returns true for a refused login
+ */
+function isLoginRefusal(err) {
+  log.debug("Entering isLoginRefusal().");
+  const code = String((err && err.code) || '');
+  log.debug("Leaving isLoginRefusal().");
+  return code === '28P01' || code === '28000' ||
+         code === 'ER_ACCESS_DENIED_ERROR' || Number(err && err.errno) === 1045;
 }
 
 /**
@@ -1082,6 +1176,7 @@ module.exports = {
   postableSsl: postableSsl,
   restoredSsl: restoredSsl,
   timedOutWaiting: timedOutWaiting,
+  isLoginRefusal: isLoginRefusal,
   engineOf: engineOf,
   MARIADB_SESSION: MARIADB_SESSION
 };

@@ -170,8 +170,12 @@ function checkTheThreeLists(t) {
   t.check(JSON.stringify(quotedIn(helper, 'env')) === JSON.stringify(envs),
           'startup-secrets.js delivers exactly the settings ' +
           'delivered_secrets.ts accepts', JSON.stringify(envs));
+  // The start-up fields: ADMIN_FIELDS, and the database login's write token
+  // (#2412), which the seeder writes as DATABASE_FIELD.
+  const databaseField = /const DATABASE_FIELD = '([^']+)'/.exec(seeder);
   const seederFields = quotedIn(seeder.slice(seeder.indexOf('ADMIN_FIELDS')),
-                                'field');
+                                'field')
+    .concat(databaseField ? [databaseField[1]] : []).sort();
   t.check(JSON.stringify(quotedIn(helper, 'field')) ===
           JSON.stringify(seederFields),
           'startup-secrets.js reads exactly the fields seed.js writes',

@@ -35,6 +35,7 @@ const assert = require("assert");
 const https = require("https");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -173,7 +174,7 @@ function container(serial, key) {
 async function allowHotp() {
   log.debug("Entering allowHotp().");
   const got = await send("GET", "/admin-api/policies");
-  assert.strictEqual(got.status, 200, String(got.raw).slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, String(got.raw).slice(0, 300));
   const authn = got.json && got.json.authn;
   assert.ok(authn && authn.defaults, "the policies answer had no defaults");
   const wasStored = !!(authn.profile && authn.profile.stored);
@@ -188,7 +189,8 @@ async function allowHotp() {
   }
   const saved = await send("POST", "/admin-api/policies/save-authn-policy",
     { json: Object.assign({}, previous, { hotpSecondFactor: true }) });
-  const ok = saved.status >= 200 && saved.status < 300 && saved.json &&
+  const ok = saved.status >= HttpStatus.OK && saved
+    .status < HttpStatus.MULTIPLE_CHOICES && saved.json &&
              saved.json.ok !== false;
   log.debug("Leaving allowHotp().");
   return {
@@ -207,7 +209,8 @@ async function restoreHotp(saved) {
     res = await send("POST", "/admin-api/policies/save-authn-policy",
                      { json: saved.previous });
   }
-  assert.ok(res.status >= 200 && res.status < 300 && res.json &&
+  assert.ok(res.status >= HttpStatus.OK && res
+    .status < HttpStatus.MULTIPLE_CHOICES && res.json &&
             res.json.ok !== false,
             "the authentication policy could not be put back: " +
             res.status + " " + String(res.raw).slice(0, 300));
@@ -233,7 +236,8 @@ async function test() {
         assert.ok(paths.indexOf(OPERATION + p) >= 0,
                   OPERATION + p + " is not in the document");
       });
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   log.info("=== b. the import ===");
@@ -245,9 +249,10 @@ async function test() {
   check("the wrong key imports nothing, the right one imports the token, " +
         "and no answer carries the secret, the key or an error code",
         function () {
-    assert.strictEqual(wrong.status, 400, wrong.raw.slice(0, 300));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.raw.slice(0,
+      300));
     assert.strictEqual(wrong.json.ok, false);
-    assert.strictEqual(right.status, 200, right.raw.slice(0, 400));
+    assert.strictEqual(right.status, HttpStatus.OK, right.raw.slice(0, 400));
     assert.strictEqual(right.json.imported.length, 1, right.raw);
     assert.strictEqual(right.json.imported[0].status, "unassigned");
     assert.strictEqual(right.json.protection, "pre-shared");
@@ -283,7 +288,8 @@ async function test() {
       username: person, invent: false,
       attributes: { cn: "OATH " + person, sn: person, givenName: "OATH",
                     mail: person + "@oath-tokens.example.net" } } });
-    assert.ok(created.status === 200 || created.status === 201,
+    assert.ok(created.status === HttpStatus.OK || created
+      .status === HttpStatus.CREATED,
               "creating " + person + " answered " + created.status + " " +
               created.raw.slice(0, 300));
     const assigned = await send("POST", OPERATION + "/assign-oath",
@@ -299,16 +305,20 @@ async function test() {
     check("the token is listed unassigned, assigned to the person, and " +
           "refused a second assignment and a removal while assigned; an " +
           "unknown token is 404", function () {
-      assert.strictEqual(listed.status, 200, listed.raw.slice(0, 300));
+      assert.strictEqual(listed.status, HttpStatus.OK, listed.raw.slice(0,
+        300));
       assert.ok(listed.json.tokens.some(function (r) {
         return r.key === tokenKey && r.status === "unassigned";
       }), listed.raw.slice(0, 400));
-      assert.strictEqual(assigned.status, 200, assigned.raw.slice(0, 400));
+      assert.strictEqual(assigned.status, HttpStatus.OK, assigned.raw.slice(0,
+        400));
       assert.strictEqual(assigned.json.token.holder, person);
-      assert.strictEqual(again.status, 409, again.raw.slice(0, 300));
-      assert.strictEqual(removeAssigned.status, 409,
+      assert.strictEqual(again.status, HttpStatus.CONFLICT, again.raw.slice(0,
+        300));
+      assert.strictEqual(removeAssigned.status, HttpStatus.CONFLICT,
                          removeAssigned.raw.slice(0, 300));
-      assert.strictEqual(unknown.status, 404, unknown.raw.slice(0, 300));
+      assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND, unknown.raw
+        .slice(0, 300));
       assert.ok(after.json.tokens.some(function (r) {
         return r.key === tokenKey && r.status === "assigned" &&
                r.holder === person;
@@ -324,14 +334,15 @@ async function test() {
       { json: { key: tokenKey } });
     check("reporting its hardware token lost retires it, and the retired " +
           "row is removed", function () {
-      assert.strictEqual(lost.status, 200, lost.raw.slice(0, 400));
+      assert.strictEqual(lost.status, HttpStatus.OK, lost.raw.slice(0, 400));
       assert.ok((lost.json.retired || []).some(function (r) {
         return r.kind === "hotp" && r.ref === tokenKey;
       }), lost.raw.slice(0, 400));
       assert.ok(retired.json.tokens.some(function (r) {
         return r.key === tokenKey;
       }), retired.raw.slice(0, 400));
-      assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+      assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+        300));
     });
     if (hotpPolicy && hotpPolicy.ok) {
       await restoreHotp(hotpPolicy);
@@ -415,7 +426,8 @@ function b64url(buf) {
 async function mustDo(method, path, json, what) {
   log.debug("Entering mustDo(). " + what);
   const res = await send(method, path, { json: json });
-  assert.ok(res.status >= 200 && res.status < 300 && res.json &&
+  assert.ok(res.status >= HttpStatus.OK && res
+    .status < HttpStatus.MULTIPLE_CHOICES && res.json &&
             res.json.ok !== false,
             what + ": " + res.status + " " + String(res.raw).slice(0, 300));
   log.debug("Leaving mustDo().");
@@ -436,7 +448,7 @@ async function toTheCodeStep() {
   // 400 (STS-OAUTH-0569) in run 45189343764.
   const shell = await fetch(rb + "/portal", { redirect: "manual" });
   await shell.text();
-  assert.strictEqual(shell.status, 200,
+  assert.strictEqual(shell.status, HttpStatus.OK,
                      "the realm's portal shell answered " + shell.status);
   const verifier = b64url(nodeCrypto.randomBytes(32));
   const authorize = rb + "/oauth2/authorize?" + new URLSearchParams({

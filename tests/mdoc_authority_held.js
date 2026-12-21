@@ -24,7 +24,12 @@
 //   1. a key set with no mdoc rows of its own, whose claim is lost, gets
 //      the sibling's IACA and document signer promptly, and mints nothing;
 //   2. concurrent first requests in one process ask the claim ONCE and
-//      share one authority.
+//      share one authority;
+//   3. a post-quantum pair minted by a process whose view of the set LAGS
+//      the held one (the single-node and mariadb runs of
+//      tests/protocol/sts_oid4vp_mdoc_pq.js) is still offered to the
+//      siblings: joined to the held blob, at its generation, as an
+//      enrichment the front process takes.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -58,12 +63,14 @@ async function withStubs(stubs, fn) {
     priv: keystore.credentialSignerPrivateFor,
     remember: keystore.remember,
     publish: keystore.publishShared,
+    join: keystore.joinCredentialSigners,
     claim: claims.claim
   };
   keystore.credentialSignersHeldFor = stubs.held;
   keystore.credentialSignerPrivateFor = stubs.priv;
   keystore.remember = stubs.remember;
   keystore.publishShared = stubs.publish;
+  keystore.joinCredentialSigners = stubs.join || saved.join;
   claims.claim = stubs.claim;
   try {
     const out = await fn();
@@ -74,6 +81,7 @@ async function withStubs(stubs, fn) {
     keystore.credentialSignerPrivateFor = saved.priv;
     keystore.remember = saved.remember;
     keystore.publishShared = saved.publish;
+    keystore.joinCredentialSigners = saved.join;
     claims.claim = saved.claim;
   }
 }
@@ -110,6 +118,10 @@ async function lostClaimFindsSibling(t) {
       written = written + 1;
     },
     publish: function () {
+      written = written + 1;
+      return true;
+    },
+    join: function () {
       written = written + 1;
       return true;
     },
@@ -188,10 +200,78 @@ async function concurrentShareOneMint(t) {
   log.debug("Leaving concurrentShareOneMint().");
 }
 
+async function laggingViewStillShares(t) {
+  log.debug("Entering laggingViewStillShares().");
+  const realms = require('../common/realms');
+  const helpers = require('../common/helpers');
+  const realm = REALM + '-3';
+  realms.create({ id: realm, name: 'mdoc lagging view' });
+  const savedClaim = claims.claim;
+  claims.claim = async function () {
+    return { ok: true, reason: '' };
+  };
+  let made = null;
+  try {
+    made = await fresh().ensure(helpers.stsKeysFor.of(realm), ISSUER,
+                                'ML-DSA-65');
+  } finally {
+    claims.claim = savedClaim;
+  }
+  // THIS PROCESS'S VIEW: the set as it was, at generation 0, carrying the
+  // pair just minted. THE HELD COPY: a sibling's generation 1 of the same
+  // set, from before the pair. A whole-set offer of the view is refused.
+  const live = helpers.stsKeysFor.of(realm);
+  const slots = ['mdoc-iaca-pq', 'mdoc-ds-ml-dsa-65'];
+  const held = JSON.parse(JSON.stringify(keystore.serialise(live)));
+  held.generations = Object.assign({}, held.generations || {},
+                                   { generation:
+                                     keystore.generationOf(held) + 1 });
+  held.credentialSigners = (held.credentialSigners || [])
+    .filter(function (one) {
+      return slots.indexOf(one.slot) < 0;
+    });
+  keystore.adoptShared(realm, held);
+  const offers = [];
+  keystore.setKeyPublisher(function (id, blob) {
+    if (id === realm) {
+      offers.push(blob);
+    }
+  });
+  let joined = false;
+  try {
+    joined = keystore.joinCredentialSigners(realm, live, slots);
+  } finally {
+    keystore.setKeyPublisher(null);
+  }
+  const last = offers[offers.length - 1] || null;
+  const offered = ((last && last.credentialSigners) || [])
+    .map(function (one) {
+      return one.slot;
+    });
+  t.check(!!made && joined && offered.indexOf(slots[0]) >= 0 &&
+          offered.indexOf(slots[1]) >= 0,
+          '3a. the ML-DSA-87 IACA and the ML-DSA-65 document signer of a ' +
+          'lagging view are still offered to the siblings',
+          JSON.stringify(offered));
+  t.check(!!last && last.certB64 === held.certB64 &&
+          keystore.generationOf(last) === keystore.generationOf(held) &&
+          keystore.enriches(last, held),
+          '3b. on the held set, at its generation: an enrichment the front ' +
+          'process takes', last ? keystore.generationOf(last) + '' : 'none');
+  const shared = (keystore.credentialSignersHeldFor(realm) || [])
+    .filter(function (one) {
+      return one.slot === slots[0];
+    })[0];
+  t.check(!!shared && !!made && shared.certPem === made.iacaPem,
+          '3c. and the IACA is what this process now holds for the realm');
+  log.debug("Leaving laggingViewStillShares().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await lostClaimFindsSibling(t);
   await concurrentShareOneMint(t);
+  await laggingViewStillShares(t);
   log.debug("Leaving run().");
 }
 

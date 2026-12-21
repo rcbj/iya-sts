@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Kerberos principals from the answer of `GET
  * /admin-api/kerberos/principals`: this realm's KDC principals, people and
@@ -112,7 +110,16 @@ class KerberosPrincipalsPage {
                     : t.html('consoleKerberosPrincipals.clearDev');
     };
     const serviceRows = json.services.map(function (row) {
+      // #2668: an application that lists the SPN holds its key, and is
+      // named under the principal.
+      const onApplication = row.application &&
+        row.application !== row.principal
+        ? '<div class="sub">' +
+          kit.esc(t.text('consoleKerberosPrincipals.onApplication',
+                         { application: row.application })) + '</div>'
+        : '';
       return '<tr><td><code>' + kit.esc(row.principal) + '</code>' +
+        onApplication +
         (row.held ? '' : '<div class="state-invalid">' +
           kit.esc(t.text('consoleKerberosPrincipals.keyMissing')) +
           '</div>') + '</td>' +
@@ -152,9 +159,14 @@ class KerberosPrincipalsPage {
           kit.esc(t.text('consoleKerberosPrincipals.onPassword',
                          { at: row.derivedOn })) :
          '') +
-        '</td><td>' + (row.current ? t.html('consoleKerberosPrincipals.yes')
+        // #2618: keys that match the password but sit below
+        // krb5.s2kIterations are drawn as not current, with their reason.
+        '</td><td>' + (row.current && row.iterationsCurrent !== false
+          ? t.html('consoleKerberosPrincipals.yes')
           : '<span class="state-invalid" title="' +
-            kit.esc(t.text('consoleKerberosPrincipals.notCurrentTitle')) +
+            kit.esc(t.text(row.current
+              ? 'consoleKerberosPrincipals.outdatedCountTitle'
+              : 'consoleKerberosPrincipals.notCurrentTitle')) +
             '">' + t.html('consoleKerberosPrincipals.no') + '</span>') +
         '</td>' +
         '<td>' + retainedCell(row.retained) + '</td>' +
@@ -328,7 +340,8 @@ class KerberosPrincipalsPage {
           kit.note(t.html('consoleKerberosPrincipals.create1') +
                     '<code>@' + kit.esc(json.realm) + '</code>' +
                     t.html('consoleKerberosPrincipals.create2',
-                           { kvno: String(json.startingKvno) })) +
+                           { kvno: String(json.startingKvno) }) + ' ' +
+                    t.html('consoleKerberosPrincipals.create3')) +
           '<form method="post" action="/admin/kerberos/principals">' +
           '<input type="hidden" name="action" value="create-service">' +
           '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +

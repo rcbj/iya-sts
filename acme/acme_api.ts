@@ -47,6 +47,7 @@
 // Types a row of actions by its own actions' operations (#1579).
 import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, parseBody } = helpers;
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
@@ -135,7 +136,7 @@ class AcmeApi {
     log.debug("Entering AcmeApi.sendJson(). status=" + status);
     const rows = res.locals && res.locals.protocolEndpoints;
     let out = body;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       out = Object.assign({}, body, { protocolEndpoints: rows });
     }
@@ -274,18 +275,6 @@ const slot = new InstanceSlot<AcmeApi>(
   () => new AcmeApi(AcmeApi.defaultDeps()),
   AcmeApi.wire,
   helpers.log);
-
-const KIND = { type: 'string', enum: ['person', 'application'],
-               description: 'Whether the entry is a person (ou=users) or an ' +
-                            'application (ou=applications).' };
-const IDENTIFIER = { type: 'string', minLength: 1, maxLength: 256,
-                     description: 'The username of a person, or the ' +
-                                  'identifier of an application, in this ' +
-                                  'realm.' };
-const OBJECT = function (description) {
-  return { type: 'object', additionalProperties: true,
-           description: description };
-};
 
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();

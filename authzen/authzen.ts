@@ -17,6 +17,7 @@
 //   POST /access/v1/access-requests
 //   GET  /access/v1/access-requests/schema
 //   GET  /access/v1/access-requests/catalogs/:evaluation[/entitlements]
+//   GET  /access/v1/access-requests/catalogs/:evaluation/entitlement-scopes
 //   GET  /access/v1/access-requests/:id
 //   POST|DELETE /access/v1/access-requests/:id/cancel
 //                                 the Access Request and Approval Profile's
@@ -55,6 +56,7 @@
 // ===========================================================================
 
 import helpers = require('../common/helpers');
+import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 import catalogue = require('./authzen_catalogue');
 import map = require('./authzen_map');
@@ -63,6 +65,7 @@ import search = require('./authzen_search');
 import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -579,7 +582,8 @@ class AuthzenSurface {
       return failed(500, 'STS-AUTHZEN-0028',
                     'The PDP could not evaluate the request.');
     }
-    const out: ItemResult = { status: 200, decision: outcome.decision };
+    const out: ItemResult = { status: HttpStatus.OK, decision: outcome
+      .decision };
     if (config.value('authzen.returnReasons') === true) {
       out.context = map.reasons(outcome);
     }
@@ -788,7 +792,7 @@ class AuthzenSurface {
                                                            : 'Deny') });
     // The code goes with the result for the caller's record, never into the
     // answer (`common/error_codes.js`: recorded, never sent).
-    const out: ItemResult = { status: 200, decision: answer.decision,
+    const out: ItemResult = { status: HttpStatus.OK, decision: answer.decision,
                               code: answer.code || undefined };
     // `context.issuance` (the Token Issuance Profile's envelope) is the
     // answer's, not an explanation, so it is sent whatever
@@ -1012,7 +1016,7 @@ class AuthzenSurface {
    */
   runSearch(kind: string, given: unknown, caller: any, options: any): any {
     const self = this;
-    const { log, config, audit, errorCodes } = this.deps;
+    const { log, config, audit } = this.deps;
     log.debug("Entering AuthzenSurface.runSearch(). " + kind);
     const opts = options || {};
     const failed = function (status: number, code: string,
@@ -1141,7 +1145,7 @@ class AuthzenSurface {
     });
     log.debug("Leaving AuthzenSurface.runSearch(). " + permitted.length +
               " permitted.");
-    return { status: 200, body: out };
+    return { status: HttpStatus.OK, body: out };
   }
 
   /**
@@ -1281,17 +1285,37 @@ class AuthzenSurface {
     // included: section 9.2.3 has a PEP refuse a document whose
     // `policy_decision_point` is not the one it built the URL from.
     const base = String(helpers.baseUrlOf(req, 'authzen') || '');
+    // EVERY DECISION ENDPOINT MOVES TO THE DIRECT NAME WHEN ITS CALLER MUST
+    // PRESENT A CERTIFICATE (#1342, #2478). A CDN that ends TLS on the
+    // public name never forwards the viewer's certificate, so under `mtls`
+    // (the default) and `mtls+bearer` — which binds the token to the
+    // certificate and so needs one on the connection as well — a PEP that
+    // followed a public URL would be refused at every one of them. The
+    // single, batch and three search endpoints are one door
+    // (`authenticate()` asks the same question at each), so they move
+    // together; moving one and not the others was #2478's defect. A
+    // `bearer` caller presents no certificate and needs no door that asks
+    // for one, so it stays on the public name the CDN serves.
+    // `policy_decision_point` is the identifier, not an endpoint, and stays
+    // the public base: section 9.2.3 has a PEP compare it with the URL it
+    // fetched the document from.
+    const asked = String(
+      self.deps.config.value('authzen.callerAuthentication') || '');
+    const direct = String(self.deps.config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const evalBase = (asked !== 'bearer' && direct) ?
+      direct + realms.currentPrefix() : base;
     const out: any = {
       policy_decision_point: base,
-      access_evaluation_endpoint: base + EVALUATION_PATH
+      access_evaluation_endpoint: evalBase + EVALUATION_PATH
     };
     if (self.batchEnabled()) {
-      out.access_evaluations_endpoint = base + EVALUATIONS_PATH;
+      out.access_evaluations_endpoint = evalBase + EVALUATIONS_PATH;
     }
     if (self.searchEnabled()) {
-      out.search_subject_endpoint = base + SEARCH_PATH + 'subject';
-      out.search_resource_endpoint = base + SEARCH_PATH + 'resource';
-      out.search_action_endpoint = base + SEARCH_PATH + 'action';
+      out.search_subject_endpoint = evalBase + SEARCH_PATH + 'subject';
+      out.search_resource_endpoint = evalBase + SEARCH_PATH + 'resource';
+      out.search_action_endpoint = evalBase + SEARCH_PATH + 'action';
     }
     // The Obligations Profile's member (its section 6), while it is on.
     if (self.deps.config.value('authzen.obligationsProfile') !== false) {
@@ -1405,7 +1429,8 @@ class AuthzenSurface {
       return;
     }
     const document = await self.metadataAsync(req);
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(authzenModel.held('metadata', document,
                                               METADATA_PATH), null, 2));
     log.debug("Leaving AuthzenSurface.sendMetadata().");
@@ -1454,7 +1479,7 @@ class AuthzenSurface {
   static itemRefused(item: unknown): ItemResult {
     log.debug("Entering AuthzenSurface.itemRefused().");
     const refusal = authzenModel.item('evaluations', 'evaluations', item) ||
-      { status: 400, code: 'STS-AUTHZEN-0001', message: '' };
+      { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0001', message: '' };
     log.debug("Leaving AuthzenSurface.itemRefused().");
     return { status: refusal.status, decision: false, code: refusal.code,
              error: { status: refusal.status, message: refusal.message } };
@@ -1582,7 +1607,7 @@ class AuthzenSurface {
                                : { decision: one.decision });
         }
       });
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(authzenModel.held('evaluations-response',
            { evaluations: out }, EVALUATIONS_PATH)));
@@ -1609,7 +1634,7 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.sendBatchOne(). Refused.");
       return;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(authzenModel.held('evaluation-response',
          one.context ? { decision: one.decision, context: one.context }
@@ -1666,7 +1691,7 @@ class AuthzenSurface {
         if (result.context) {
           answer.context = result.context;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(authzenModel.held('evaluation-response',
                                                   answer, EVALUATION_PATH)));
@@ -1757,7 +1782,7 @@ class AuthzenSurface {
           log.debug('Leaving POST ' + path + '. ' + result.code);
           return;
         }
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(authzenModel.held('search-response',
              result.body, path)));
@@ -1796,12 +1821,13 @@ class AuthzenSurface {
                                                      : 'Not admitted.'));
       return caller;
     };
-    app.post(REQUESTS, function (req, res) {
+    app.post(REQUESTS, function (req: Req, res: Res, next: any):
+      Promise<void> | undefined {
       log.debug('Entering POST ' + REQUESTS + '.');
       const caller = requestsOpen(req, res, 'POST ' + REQUESTS);
       if (!caller) {
         log.debug('Leaving POST ' + REQUESTS + '. Refused.');
-        return;
+        return undefined;
       }
       // SECTION 10.1'S MUST, as `notJson()` holds it for the evaluation,
       // batch and search endpoints (#936), in the profile's own error
@@ -1813,13 +1839,32 @@ class AuthzenSurface {
                    'carry Content-Type: application/json (AuthZEN 1.0 ' +
                    'section 10.1).');
         log.debug('Leaving POST ' + REQUESTS + '. Not JSON.');
-        return;
+        return undefined;
       }
-      ar.submit(req, res, caller, AuthzenSurface.bodyOf(req),
-                function (who: any, application: string): any {
-                  return self.deps.caller.applicationOf(who, application);
-                });
+      // AN ACTOR ASSERTION (#2022) is verified and spent first, which is
+      // asynchronous; the submission itself is not. A throw goes down
+      // Express's error path rather than leaving the request unanswered.
+      const body = AuthzenSurface.bodyOf(req);
+      const answered = ar.actorAssertionOf(req, caller, body)
+        .then(function (read: any): void {
+          if (read.problem) {
+            // error-code: none — actorAssertionOf()'s own code.
+            ar.problem(res, read.status, '', read.code, read.problem);
+            return;
+          }
+          ar.submit(req, res, read.caller, body,
+                    function (who: any, application: string): any {
+                      return self.deps.caller.applicationOf(who,
+                                                            application);
+                    });
+        })
+        .catch(function (e: any) {
+          log.debug('Caught in POST ' + REQUESTS + ': ' +
+                    ((e && e.message) || e));
+          next(e);
+        });
       log.debug('Leaving POST ' + REQUESTS + '.');
+      return answered;
     });
     // THE SUBMISSION SCHEMA (#1204), registered before `/:id` so Express
     // does not read "schema" as a task id. Public, as the metadata is:
@@ -1844,9 +1889,10 @@ class AuthzenSurface {
         return;
       }
       const url = ar.baseOf(req) + accessRequests.SCHEMA_PATH;
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
-         .send(JSON.stringify(ar.submissionSchema(url, ar.catalogsOn())));
+         .send(JSON.stringify(ar.submissionSchema(url, ar.catalogsOn(),
+                                                  ar.catalogScopesOn())));
       log.debug('Leaving GET ' + accessRequests.SCHEMA_PATH + '.');
     });
     // THE CATALOG COMPANION (#1204): a denial's Catalogs Document and its
@@ -1884,6 +1930,23 @@ class AuthzenSurface {
                       scopeOf);
       log.debug('Leaving GET ' + CATALOGS + '/:evaluation/entitlements.');
     });
+    // THE DEPENDENT CATALOG (#2022, the CATALOG companion's scope_params):
+    // the items under the entitlement the PEP chose, the same door.
+    app.get(CATALOGS + '/:evaluation/entitlement-scopes', function (req, res) {
+      log.debug('Entering GET ' + CATALOGS +
+                '/:evaluation/entitlement-scopes.');
+      const caller = requestsOpen(req, res, 'GET ' + CATALOGS +
+                                  ' entitlement-scopes');
+      if (!caller) {
+        log.debug('Leaving GET ' + CATALOGS +
+                  '/:evaluation/entitlement-scopes. Refused.');
+        return;
+      }
+      ar.catalogItems(req, res, caller, String(req.params.evaluation || ''),
+                      scopeOf, true);
+      log.debug('Leaving GET ' + CATALOGS +
+                '/:evaluation/entitlement-scopes.');
+    });
     app.get(REQUESTS + '/:id', function (req, res) {
       log.debug('Entering GET ' + REQUESTS + '/:id.');
       const caller = requestsOpen(req, res, 'GET ' + REQUESTS + '/:id');
@@ -1895,16 +1958,25 @@ class AuthzenSurface {
       log.debug('Leaving GET ' + REQUESTS + '/:id.');
     });
     // POST, AND DELETE AS ITS EQUIVALENT (the profile's cancellation).
-    const cancelled = function (req: Req, res: Res): void {
+    const cancelled = function (req: Req, res: Res, next: any):
+      Promise<void> | undefined {
       log.debug('Entering ' + req.method + ' ' + REQUESTS + '/:id/cancel.');
       const caller = requestsOpen(req, res, 'cancel');
       if (!caller) {
         log.debug('Leaving the cancellation. Refused.');
-        return;
+        return undefined;
       }
-      ar.cancel(res, caller, String(req.params.id || ''),
-                AuthzenSurface.bodyOf(req));
+      // ASYNCHRONOUS since #1590 (the decision claim): a throw goes down
+      // Express's error path rather than leaving the request unanswered.
+      const answered = ar.cancel(res, caller, String(req.params.id || ''),
+                                 AuthzenSurface.bodyOf(req))
+        .catch(function (e: any) {
+          log.debug('Caught in the cancellation: ' +
+                    ((e && e.message) || e));
+          next(e);
+        });
       log.debug('Leaving the cancellation.');
+      return answered;
     };
     app.post(REQUESTS + '/:id/cancel', cancelled);
     app.delete(REQUESTS + '/:id/cancel', cancelled);

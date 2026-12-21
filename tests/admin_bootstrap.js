@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'admin_bootstrap',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -115,6 +116,7 @@ function childMain() {
     if (process.env.AB_PART === 'configured') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
 
       // WHAT THE PROCESS PRINTED WHILE THE BOOTSTRAP RAN. bunyan writes to
       // stdout, so this is the whole of what an operator would find in
@@ -169,6 +171,7 @@ function childMain() {
     if (process.env.AB_PART === 'hashed') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       const ran = inDefault(function () {
         return credentials.bootstrap({ username: 'admin' });
       });
@@ -195,6 +198,7 @@ function childMain() {
     if (process.env.AB_PART === 'refused') {
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       let printed = '';
       const realWrite = process.stdout.write.bind(process.stdout);
       process.stdout.write = function (chunk) {
@@ -280,6 +284,7 @@ function childMain() {
                               exists: fs.existsSync(devFile) }));
         config.setOverride('global.mode', 'product');
         config.setOverride('authn.allowOptionalSecondFactor', 'true');
+        config.setOverride('authn.allowOptionalAttestedHardware', 'true');
         bootDir = freshDir();
         const dir = bootDir;
         const file = passwordFile(dir);
@@ -291,7 +296,7 @@ function childMain() {
         try {
           mode = fs.statSync(file).mode & 0o777;
           prefix = fs.readFileSync(file, 'utf8').indexOf('admin:') === 0;
-        } catch (e) {
+        } catch {
           // The assertion reports mode -1 when the file is not there.
           mode = -1;
         }
@@ -318,7 +323,7 @@ function childMain() {
         try {
           defaultText = fs.readFileSync(file, 'utf8');
           realmText = fs.readFileSync(realmFile, 'utf8');
-        } catch (e) {
+        } catch {
           // The assertion reports what was read; '' when a file is absent.
           defaultText = defaultText || '';
         }
@@ -336,6 +341,7 @@ function childMain() {
       }
       config.setOverride('global.mode', 'product');
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
       const made = inDefault(function () {
         ldapServer.createUser('someone-ab', { invent: false, attributes: {
           cn: 'someone-ab', givenName: 'Some', sn: 'One',
@@ -550,6 +556,7 @@ function childMain() {
     // ======================================================================
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     const strong = 'Bootstrap-Strong-Pass-9!';
     const set = inDefault(function () {
       return credentials.setPassword('admin', strong, { generated: true });
@@ -669,7 +676,8 @@ function childMain() {
     // rcbj asked of the tests for the time being. The set-up step is a page
     // of the sign-in surface since #572, its Ignore an act on `/authn-api`.
     r = await screen.ignoreOffer({ port: port, jar: {} }, r);
-    note((r.status === 302 || r.status === 303) && !!cookieOf(r) &&
+    note((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
+          !!cookieOf(r) &&
          /\/oauth2\/authorize/.test(String(r.headers.location || '')) &&
          !inDefault(function () {
            return credentials.passwordResetRequired('admin');
@@ -680,7 +688,8 @@ function childMain() {
     // token to send a change with either.
     const spent = await screen.open({ port: port, jar: {},
                                       at: changeLocation });
-    note(spent.status === 400 && !spent.view, '7e. the step is spent',
+    note(spent.status === HttpStatus.BAD_REQUEST && !spent.view,
+         '7e. the step is spent',
          spent.status);
 
     // Product: the policy decides what a new password may be.
@@ -695,6 +704,7 @@ function childMain() {
     // so the URI is registered the way the refusal itself says to.
     config.setOverride('global.mode', 'product');
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     config.setOverride('oauth2.redirectUris', ['https://rp.ab.example/cb']);
     inDefault(function () {
       credentials.setPassword('admin', strong, { generated: true });
@@ -740,7 +750,10 @@ function inAChild(t, part, extra) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', AB_ROOT: ROOT, AB_OUT: out,
                            AB_PART: part,

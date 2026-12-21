@@ -46,6 +46,7 @@ const est = require("./est_client.js");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -106,7 +107,7 @@ async function ok(url, payload, what) {
     log.debug("Caught in ok(): " + ((e && e.message) || e));
     json = null;
   }
-  assert.ok(r.status === 200 && json && json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && json && json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -117,7 +118,8 @@ async function read(where) {
   log.debug("Entering read(). " + where);
   const r = await fetch(api + where);
   const text = await r.text();
-  assert.strictEqual(r.status, 200, "GET " + where + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + where + " answered " + r
+    .status +
                      " " + text.slice(0, 300));
   log.debug("Leaving read().");
   return JSON.parse(text);
@@ -310,7 +312,7 @@ async function enroll(c, der) {
     body: est.requestBody(der),
     headers: { "Content-Type": "application/pkcs10" } });
   let deviceId = "";
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     const certificate = new crypto.X509Certificate(est.parseCertsOnly(
       est.base64Body(r.body)).certificates[0]);
     deviceId = String(certificate.subjectAltName)
@@ -354,7 +356,8 @@ async function test() {
   const anonymous = await c.send({ method: "GET", url: EST + "/device/nonce",
                                    basic: null });
   check("no credential: 401 with the Basic challenge", function () {
-    assert.strictEqual(anonymous.status, 401, String(anonymous.body));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED,
+                       String(anonymous.body));
     assert.ok(/^Basic/.test(String(anonymous.headers["www-authenticate"])));
   });
 
@@ -363,7 +366,7 @@ async function test() {
   const setCookie = String([].concat(first.headers["set-cookie"] || [])[0]);
   check("200, " + FRESH + ", a 32-octet nonce, an expiry and the " +
         "sts_est_nonce cookie", function () {
-    assert.strictEqual(first.status, 200, JSON.stringify(first.body));
+    assert.strictEqual(first.status, HttpStatus.OK, JSON.stringify(first.body));
     assert.strictEqual(String(first.headers["content-type"]), FRESH);
     assert.ok(/^[A-Za-z0-9_-]{43}$/.test(first.body.nonce), first.body.nonce);
     assert.strictEqual(Buffer.from(first.body.nonce, "base64url").length, 32);
@@ -386,7 +389,7 @@ async function test() {
   const issued = await enroll(c, await deviceCsr(pair, freshStatement));
   const freshKey = issued.deviceId ? await keyOf(issued.deviceId) : null;
   check("issued, the key attested and its freshness FRESH", function () {
-    assert.strictEqual(issued.status, 200, issued.body.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.body.slice(0, 300));
     assert.ok(freshKey, "no key on device " + issued.deviceId);
     assert.strictEqual(freshKey.attestation.level, "attested",
                        JSON.stringify(freshKey.attestation));
@@ -398,11 +401,11 @@ async function test() {
   const urn = "urn:sts:device:" + issued.deviceId;
   const replay = await enroll(c, await deviceCsr(pair, freshStatement,
                                                  [urn]));
-  const replayedKey = replay.status === 200
+  const replayedKey = replay.status === HttpStatus.OK
     ? await keyOf(issued.deviceId) : null;
   check("development certifies the replay with freshness UNPROVEN",
         function () {
-    assert.strictEqual(replay.status, 200, replay.body.slice(0, 300));
+    assert.strictEqual(replay.status, HttpStatus.OK, replay.body.slice(0, 300));
     assert.strictEqual(replayedKey.attestation.freshness.status, "unproven",
                        JSON.stringify(replayedKey.attestation));
     assert.ok(/no such challenge/.test(replayedKey.attestation.freshness
@@ -425,13 +428,16 @@ async function test() {
   check("len 48 is honoured; another media type 400, an undefined member " +
         "400, a reqTypeInfo 503; a label that reads no attestation answers " +
         "the empty nonce", function () {
-    assert.strictEqual(posted.status, 200, String(posted.body));
+    assert.strictEqual(posted.status, HttpStatus.OK, String(posted.body));
     assert.strictEqual(Buffer.from(json(posted).nonce, "base64url").length,
                        48);
-    assert.strictEqual(wrongType.status, 400, String(wrongType.body));
-    assert.strictEqual(extraMember.status, 400, String(extraMember.body));
-    assert.strictEqual(typed.status, 503, String(typed.body));
-    assert.strictEqual(notNeeded.status, 200);
+    assert.strictEqual(wrongType.status, HttpStatus.BAD_REQUEST,
+                       String(wrongType.body));
+    assert.strictEqual(extraMember.status, HttpStatus.BAD_REQUEST,
+                       String(extraMember.body));
+    assert.strictEqual(typed.status, HttpStatus.SERVICE_UNAVAILABLE,
+                       String(typed.body));
+    assert.strictEqual(notNeeded.status, HttpStatus.OK);
     assert.strictEqual(notNeeded.body.nonce, "");
   });
 
@@ -456,10 +462,12 @@ async function test() {
   }
   check("product refuses the replayed statement (403) and issues over a " +
         "fresh one", function () {
-    assert.strictEqual(refused.status, 403, refused.body.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.body
+      .slice(0, 300));
     assert.ok(/made for this request/.test(refused.body),
               refused.body.slice(0, 300));
-    assert.strictEqual(accepted.status, 200, accepted.body.slice(0, 300));
+    assert.strictEqual(accepted.status, HttpStatus.OK, accepted.body.slice(0,
+      300));
     assert.strictEqual(acceptedKey.attestation.freshness.status, "fresh",
                        JSON.stringify(acceptedKey && acceptedKey.attestation));
   });

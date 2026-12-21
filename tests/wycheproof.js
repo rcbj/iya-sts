@@ -1272,6 +1272,24 @@ async function jweRsaRun(c, t) {
 // ---------------------------------------------------------------------------
 // THE JOSE FILES.
 // ---------------------------------------------------------------------------
+// rsaJwkBits() is a hot path: the product profile of each RSA vector.
+function rsaJwkBits(n) {
+  const raw = Buffer.from(String(n || ''), 'base64url');
+  if (!raw.length) {
+    return 0;
+  }
+  let spare = 0;
+  const high = raw[0];
+  if (high === 0) {
+    spare = 8;
+  } else {
+    for (let i = 7; i >= 0 && (high & (1 << i)) === 0; i--) {
+      spare += 1;
+    }
+  }
+  return raw.length * 8 - spare;
+}
+
 // publicPart() is a hot path.
 function publicPart(jwk) {
   const out = Object.assign({}, jwk);
@@ -1320,6 +1338,26 @@ function joseSigProfile(c, t) {
   const skip = joseSkip(c, t);
   if (skip) {
     return skip;
+  }
+  // keys.peerRsaMinBits holds a new peer RSA key to its floor (#2479;
+  // ASVS 5.0.0 11.2.3): 3072 by default in product, 2048 in development.
+  // A corpus vector the file calls valid is the door's profile when the
+  // modulus is under that floor: expect reject. The floor is read from
+  // the setting, as the doors read it, not inferred from the mode.
+  if (c.key && c.key.kty === 'RSA') {
+    const floor = Math.max(2048, Math.floor(Number(
+      require('../common/config').value('keys.peerRsaMinBits'))) || 0);
+    const bits = rsaJwkBits(c.key.n);
+    // Under 2048 is RFC 7518's own floor, not this setting's: development
+    // accepts it (key_too_short, rejects1024bitRsaKey below) and product
+    // refuses it whatever the setting says.
+    const underRfc = bits > 0 && bits < 2048 &&
+      require('../common/mode').usesBrokenAlgorithms();
+    if (bits > 0 && bits < floor && !underRfc) {
+      return { expect: 'reject', why: 'keys.peerRsaMinBits holds a new ' +
+        'peer RSA key to ' + floor + ' bits (NIST SP 800-57); the corpus ' +
+        'calls this signature ' + String(t.result || '') };
+    }
   }
   const comment = String(t.comment || '');
   if (/^InvalidCharacterInserted/.test(comment)) {
@@ -1441,16 +1479,22 @@ async function runFile(t, file, apps, totals) {
           accepted = false;
         }
         let good;
-        if (want.expect === 'accept') {
-          good = accepted;
-        } else if (want.expect === 'reject') {
-          good = !accepted;
-        } else if (want.expect === 'no-document') {
-          good = !accepted;
-        } else if (want.expect === 'either') {
-          good = true;
-        } else {
-          good = false;
+        switch (want.expect) {
+          case 'accept':
+            good = accepted;
+            break;
+          case 'reject':
+            good = !accepted;
+            break;
+          case 'no-document':
+            good = !accepted;
+            break;
+          case 'either':
+            good = true;
+            break;
+          default:
+            good = false;
+            break;
         }
         if (want.why && want.expect !== 'either') {
           count.profile++;
@@ -1517,7 +1561,7 @@ function inAProductChild(t) {
   });
   const run = require('child_process').spawnSync(process.execPath,
     [__filename], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true',
+      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true',
                                   STS_CRYPTO_ALLOW_CBC_JWE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true',
                                   STS_WYCHEPROOF_DIR: VECTORS,
                                   STS_WYCHEPROOF_ONLY: PRODUCT_FILES }, {

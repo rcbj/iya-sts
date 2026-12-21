@@ -46,6 +46,7 @@ const kit = require('./webauthn_attestation_kit');
 
 const log = require('bunyan').createLogger({ name: 'attestation_revocation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const DATASET = 'android.attestation-status';
 const FORMAT = 'android-attestation-status-json';
@@ -206,7 +207,7 @@ module.exports = {
         federationHttp: function () {
           return { fetchPublished: function (url, opts) {
             asked.push({ url: url, opts: opts });
-            return Promise.resolve({ ok: true, status: 200,
+            return Promise.resolve({ ok: true, status: HttpStatus.OK,
               body: Buffer.from(list({ dd: { status: 'REVOKED' } })) });
           } };
         } }));
@@ -227,7 +228,7 @@ module.exports = {
         datasets.RiskDatasets.defaultDeps(), {
           federationHttp: function () {
             return { fetchPublished: function () {
-              return Promise.resolve({ ok: true, status: 200,
+              return Promise.resolve({ ok: true, status: HttpStatus.OK,
                                        body: Buffer.from(body) });
             } };
           } }));

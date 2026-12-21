@@ -50,6 +50,7 @@ const kit = require('./wallet_kit');
 const log = require('bunyan').createLogger({
   name: 'mfa_mechanism_enforcement',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -261,7 +262,7 @@ function childMain() {
     await add('mfa-keys-only', 'securityKey');
     const danaWho = w.browser();
     const asked = await passwordStep(danaWho, 'mfa-dana', 'mfa-keys-only');
-    note(!!dana && asked.status === 200 && asked.view &&
+    note(!!dana && asked.status === HttpStatus.OK && asked.view &&
          asked.view.page === 'totp' && !!asked.id &&
          !w.sessionOf(danaWho),
          'D. somebody who holds only an authenticator app is asked for ITS ' +
@@ -272,7 +273,7 @@ function childMain() {
     const proved = provedAnswer.next === 'mfa'
       ? await openStep(danaWho, provedAnswer) : provedAnswer;
     const setup = (proved.view && proved.view.setup) || {};
-    note(provedAnswer.step === 'enrol' && proved.status === 200 &&
+    note(provedAnswer.step === 'enrol' && proved.status === HttpStatus.OK &&
          setup.offered && setup.offered.webauthn && !setup.offered.totp &&
          setup.proved === true && !w.sessionOf(danaWho),
          'D. and then offered a passkey to set up — only what the ' +
@@ -280,7 +281,7 @@ function childMain() {
     const chosenAnswer = await stepAct(danaWho, proved, 'setup/webauthn');
     const chosen = chosenAnswer.next === 'mfa'
       ? await openStep(danaWho, chosenAnswer) : chosenAnswer;
-    note(chosenAnswer.step === 'webauthn' && chosen.status === 200 &&
+    note(chosenAnswer.step === 'webauthn' && chosen.status === HttpStatus.OK &&
          chosen.view && chosen.view.webauthn &&
          chosen.view.webauthn.mode === 'create',
          'D. the set-up screen lets the proved person through to the ' +
@@ -299,7 +300,7 @@ function childMain() {
     const enrol = await passwordStep(erinWho, 'mfa-erin', 'mfa-apps-only');
     const offeredE = (enrol.view && enrol.view.setup &&
                       enrol.view.setup.offered) || {};
-    note(enrol.status === 200 && offeredE.totp === true &&
+    note(enrol.status === HttpStatus.OK && offeredE.totp === true &&
          offeredE.webauthn === false,
          'E. a second factor required of somebody who holds none offers ' +
          'only what the application allows: an authenticator app, no ' +
@@ -329,7 +330,7 @@ function childMain() {
       '&client_id=mfa-oauth&scope=openid&state=s1&nonce=n1' +
       '&redirect_uri=' + encodeURIComponent('https://rp.mfa.example/cb');
     const reprompt = await w.request('GET', authorize, { browser: fayWho });
-    note(reprompt.status === 302 &&
+    note(reprompt.status === HttpStatus.FOUND &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(reprompt.headers.location)) &&
          reprompt.code === 'STS-OAUTH-0952',
          'F. an authorization request on an authenticator-app session, for ' +
@@ -338,7 +339,7 @@ function childMain() {
          reprompt.code);
     const passive = await w.request('GET', authorize + '&prompt=none',
                                     { browser: fayWho });
-    note(passive.status === 302 &&
+    note(passive.status === HttpStatus.FOUND &&
          /^https:\/\/rp\.mfa\.example\/cb\?.*error=login_required/
            .test(String(passive.headers.location)) &&
          passive.code === 'STS-OAUTH-0953',
@@ -351,7 +352,7 @@ function childMain() {
     await passwordStep(gusWho, 'mfa-gus', '');
     const oneFactorCode = await w.request('GET', authorize,
                                           { browser: gusWho });
-    note(oneFactorCode.status === 302 &&
+    note(oneFactorCode.status === HttpStatus.FOUND &&
          /^https:\/\/rp\.mfa\.example\/cb\?.*code=/
            .test(String(oneFactorCode.headers.location)),
          'F. a session on a password alone is issued to: the list says ' +
@@ -366,7 +367,7 @@ function childMain() {
       '&wtrealm=' + encodeURIComponent('urn:mfa:wsfed') +
       '&wreply=' + encodeURIComponent('https://rp.mfa.example/wsfed');
     const wsfed = await w.request('GET', signIn, { browser: fayWho });
-    note(wsfed.status === 303 &&
+    note(wsfed.status === HttpStatus.SEE_OTHER &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(wsfed.headers.location)) &&
          wsfed.code === 'STS-WSFED-0022',
          'G. a WS-Federation sign-in on an authenticator-app session is sent ' +
@@ -374,7 +375,7 @@ function childMain() {
          ' ' + wsfed.code);
     const back = await w.request('GET', signIn + '&sts_mechanism_retry=1',
                                  { browser: fayWho });
-    note(back.status === 403 && back.code === 'STS-WSFED-0023',
+    note(back.status === HttpStatus.FORBIDDEN && back.code === 'STS-WSFED-0023',
          'G. and refused when it comes back from that trip still unmet',
          back.status + ' ' + back.code);
 

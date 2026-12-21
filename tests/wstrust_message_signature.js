@@ -60,6 +60,10 @@
 //      (J9). I1 and I6: the answer announces its ciphertext in its
 //      security header, and a recipient expression selects only what the
 //      accepted signature covers (0081).
+//   K. one log line per outcome (#2594): no refusal logged for a reading a
+//      later one supersedes, one line for a refusal however many readings
+//      it took, and a refusal past the digests answered over a 0045 from
+//      the reading over the ciphertext.
 //
 // IN A CHILD PROCESS, for `wstrust_client_certificate.js`'s reason: it loads
 // the stack and builds a certificate authority, both process state `run.js`
@@ -72,6 +76,7 @@ const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const http = require('http');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_MESSAGE_SIGNATURE_CHILD';
@@ -155,23 +160,28 @@ function keyInfoFor(form, certPem, pkiModule) {
   log.debug("Entering keyInfoFor(). " + form);
   const x509 = new nodeCrypto.X509Certificate(certPem);
   let inner = '<wsse:Reference URI="#x509" ValueType="' + X509V3 + '"/>';
-  if (form === 'thumbprint') {
-    inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
-      '" EncodingType="' + BASE64 + '">' +
-      nodeCrypto.createHash('sha1').update(x509.raw).digest('base64') +
-      '</wsse:KeyIdentifier>';
-  } else if (form === 'ski') {
-    const hex = pkiModule.pathFactsOf(pkiModule.certificateFromDer(x509.raw))
-      .keyIdentifier;
-    inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
-      BASE64 + '">' + Buffer.from(hex, 'hex').toString('base64') +
-      '</wsse:KeyIdentifier>';
-  } else if (form === 'issuer-serial') {
-    inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
-      '<ds:X509IssuerSerial><ds:X509IssuerName>' +
-      x509.issuer.split('\n').join(',') + '</ds:X509IssuerName>' +
-      '<ds:X509SerialNumber>' + BigInt('0x' + x509.serialNumber).toString() +
-      '</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>';
+  switch (form) {
+    case 'thumbprint':
+      inner = '<wsse:KeyIdentifier ValueType="' + THUMBPRINT +
+        '" EncodingType="' + BASE64 + '">' +
+        nodeCrypto.createHash('sha1').update(x509.raw).digest('base64') +
+        '</wsse:KeyIdentifier>';
+      break;
+    case 'ski': {
+      const hex = pkiModule.pathFactsOf(pkiModule.certificateFromDer(x509.raw))
+        .keyIdentifier;
+      inner = '<wsse:KeyIdentifier ValueType="' + SKI + '" EncodingType="' +
+        BASE64 + '">' + Buffer.from(hex, 'hex').toString('base64') +
+        '</wsse:KeyIdentifier>';
+      break;
+    }
+    case 'issuer-serial':
+      inner = '<ds:X509Data xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
+        '<ds:X509IssuerSerial><ds:X509IssuerName>' +
+        x509.issuer.split('\n').join(',') + '</ds:X509IssuerName>' +
+        '<ds:X509SerialNumber>' + BigInt('0x' + x509.serialNumber).toString() +
+        '</ds:X509SerialNumber></ds:X509IssuerSerial></ds:X509Data>';
+      break;
   }
   log.debug("Leaving keyInfoFor().");
   return '<ds:KeyInfo><wsse:SecurityTokenReference>' + inner +
@@ -271,7 +281,7 @@ async function childBody() {
   const issueFor = async function (key, spec, realmId) {
     log.debug("Entering issueFor(). " + key);
     const r = await tlsClient.issue(realmId, Object.assign(
-      { label: key, keyAlg: 'rsa-2048', purpose: 'message-signing' }, spec));
+      { label: key, keyAlg: 'rsa-3072', purpose: 'message-signing' }, spec));
     t.check(r.ok, 'precondition: a certificate for ' + key,
             JSON.stringify(r.errors || ''));
     issued[key] = r.ok ? { certPem: r.issued.certificatePem,
@@ -332,7 +342,8 @@ async function childBody() {
   const failed = function (r, code, fault) {
     log.debug("Entering failed().");
     log.debug("Leaving failed().");
-    return r.status === 500 && r.errorCode === code && !r.signIn &&
+    return r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+      .errorCode === code && !r.signIn &&
       new RegExp('wst:' + (fault || 'FailedAuthentication'))
         .test(String(r.body));
   };
@@ -341,7 +352,7 @@ async function childBody() {
   // A. ISSUED SIGNING CERTIFICATES, IN PRODUCT
   // -------------------------------------------------------------------------
   let r = await ask('product', sign('alice'));
-  t.check(r.status === 200 && />wmsalice</.test(r.body) &&
+  t.check(r.status === HttpStatus.OK && />wmsalice</.test(r.body) &&
           /ac:classes:X509</.test(r.body),
           'A1. product: a signature by a person\'s message-signing ' +
           'certificate authenticates them; the SAML 2.0 assertion says X509',
@@ -351,24 +362,26 @@ async function childBody() {
           'A2. the session it starts is the person\'s, with amr swk',
           brief(r));
   r = await ask('product', sign('alice', { tokenType: SAML11_TYPE }));
-  t.check(r.status === 200 && /AuthenticationMethod="urn:oasis:names:tc:SAML:1.0:am:X509-PKI"/.test(r.body),
+  t.check(r.status === HttpStatus.OK &&
+          /AuthenticationMethod="urn:oasis:names:tc:SAML:1.0:am:X509-PKI"/.test(r.body),
           'A3. a SAML 1.1 assertion says X509-PKI', brief(r));
   r = await ask('product', sign('alice', { tokenType: JWT_TYPE }));
   let claims = claimsOf(r.body);
-  t.check(r.status === 200 && claims &&
+  t.check(r.status === HttpStatus.OK && claims &&
           JSON.stringify(claims.amr) === '["swk"]' &&
           String(claims.sub) === String(helpers.subjectForName('wmsalice')),
           'A4. a JWT carries amr ["swk"] and the person\'s urn:uuid: subject',
           JSON.stringify(claims));
   for (const form of ['thumbprint', 'issuer-serial', 'ski']) {
     r = await ask('product', sign('alice2', { form: form }));
-    t.check(r.status === 200 && />wmsalice</.test(r.body),
+    t.check(r.status === HttpStatus.OK && />wmsalice</.test(r.body),
             'A5. the certificate named by ' + form + ', not carried, is ' +
             'found among the realm\'s issued ones', brief(r));
   }
   r = await ask('product', sign('svc', { tokenType: JWT_TYPE }));
   claims = claimsOf(r.body);
-  t.check(r.status === 200 && claims && claims.client_id === 'wmssvc' &&
+  t.check(r.status === HttpStatus.OK && claims && claims
+    .client_id === 'wmssvc' &&
           /wmssvc$/.test(String(claims.sub)) && !r.signIn,
           'A6. an application\'s signing certificate is the application: ' +
           'its own token and no session', brief(r));
@@ -378,7 +391,8 @@ async function childBody() {
   // -------------------------------------------------------------------------
   const once = sign('alice');
   r = await ask('product', once);
-  t.check(r.status === 200, 'B1. precondition: a signed request accepted',
+  t.check(r.status === HttpStatus.OK,
+          'B1. precondition: a signed request accepted',
           brief(r));
   r = await ask('product', once);
   t.check(failed(r, 'STS-WSTRUST-0050'),
@@ -482,8 +496,10 @@ async function childBody() {
           'E5. a disabled person\'s signature is STS-WSTRUST-0052', brief(r));
 
   const outsideCa = require(ROOT + '/tests/tools/pep-credential.js');
+  // Product holds a new certificate to 3072. This leaf is a partner's,
+  // stored on the person, and the signature is checked against it.
   const outside = await outsideCa.mint({ subject: 'CN=wmsdave,O=Outside',
-                                         crlBase: '' });
+                                         crlBase: '', keyAlg: 'rsa-3072' });
   const dave = { certPem: outside.leaf.pem, keyPem: outside.leaf.privateKeyPem };
   r = await ask('product', signedRst(xmldsig, pki, dave));
   t.check(failed(r, 'STS-WSTRUST-0043') && !/>wmsdave</.test(r.body),
@@ -500,7 +516,7 @@ async function childBody() {
   } finally {
     config.clearOverride('pki.revocationRequireDistributionPoint');
   }
-  t.check(r.status === 200 && />wmsdave</.test(r.body),
+  t.check(r.status === HttpStatus.OK && />wmsdave</.test(r.body),
           'E7. stored in wmsdave\'s userCertificate, it authenticates wmsdave',
           brief(r));
   config.setOverride('pki.revocationRequireDistributionPoint', 'on');
@@ -532,7 +548,7 @@ async function childBody() {
       '</wsse:UsernameToken>';
   };
   r = await ask('development', sign('alice', { security: token('wmsalice') }));
-  t.check(r.status === 200 && />wmsalice</.test(r.body) &&
+  t.check(r.status === HttpStatus.OK && />wmsalice</.test(r.body) &&
           /ac:classes:X509</.test(r.body),
           'F1. a UsernameToken naming the signer beside the signature: the ' +
           'signature authenticates', brief(r));
@@ -547,7 +563,7 @@ async function childBody() {
   r = await ask('development', sign('alice', { after: function (xml) {
     return xml.replace(BACK, BACK + '/');
   } }));
-  t.check(r.status === 200 && />wmsalice</.test(r.body),
+  t.check(r.status === HttpStatus.OK && />wmsalice</.test(r.body),
           'G1. development believes the certificate: an altered Body is ' +
           'issued for its holder', brief(r));
   r = await ask('development', sign('alice', { inner:
@@ -555,7 +571,7 @@ async function childBody() {
     '"urn:oasis:names:tc:SAML:2.0:assertion" ID="_wms" Version="2.0">' +
     '<saml:Subject><saml:NameID>wmsbob</saml:NameID></saml:Subject>' +
     '</saml:Assertion></wst14:ActAs>' }));
-  t.check(r.status === 200 && />wmsbob</.test(r.body) && !r.signIn,
+  t.check(r.status === HttpStatus.OK && />wmsbob</.test(r.body) && !r.signIn,
           'G2. a signed ActAs is a token about its subject, and signs nobody ' +
           'in', brief(r));
 
@@ -656,7 +672,8 @@ async function childBody() {
     X509V3 + '" EncodingType="' + BASE64 + '">' + String(issued.bob.certPem)
       .replace(/-----[^-]+-----/g, '').replace(/\s+/g, '') +
     '</wsse:BinarySecurityToken></x:Other>' }));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0081' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0081' &&
           /InvalidRequest/.test(String(r.body)) &&
           !/EncryptedData/.test(String(r.body)),
           'I6. a certificate in a header no signature covers is ' +
@@ -678,7 +695,8 @@ async function childBody() {
   for (const form of ['thumbprint', 'issuer-serial', 'ski']) {
     for (const m of ['development', 'product']) {
       r = await ask(m, sign('alice', { form: form }));
-      t.check(r.status >= 400 && r.errorCode === 'STS-WSTRUST-0076' &&
+      t.check(r.status >= HttpStatus.BAD_REQUEST && r
+        .errorCode === 'STS-WSTRUST-0076' &&
               /InvalidRequest/.test(String(r.body)) &&
               !/EncryptedData/.test(String(r.body)),
               'I3. ' + m + ': a signature that names the certificate by ' +
@@ -686,7 +704,8 @@ async function childBody() {
     }
   }
   r = await ask('product', sign('alice'));
-  t.check(r.status >= 400 && r.errorCode === 'STS-WSTRUST-0077' &&
+  t.check(r.status >= HttpStatus.BAD_REQUEST && r
+    .errorCode === 'STS-WSTRUST-0077' &&
           /RequestFailed/.test(String(r.body)) &&
           !/EncryptedData/.test(String(r.body)),
           'I4. product: the issued message-signing certificate is found ' +
@@ -699,7 +718,8 @@ async function childBody() {
       '</wsse:BinarySecurityToken>'
   });
   r = await ask('development', jwtOnly);
-  t.check(r.status >= 400 && r.errorCode === 'STS-WSTRUST-0076' &&
+  t.check(r.status >= HttpStatus.BAD_REQUEST && r
+    .errorCode === 'STS-WSTRUST-0076' &&
           /InvalidRequest/.test(String(r.body)) &&
           !/EncryptedData/.test(String(r.body)),
           'I5. development: a JWT BinarySecurityToken the signature does ' +
@@ -709,7 +729,8 @@ async function childBody() {
   // credential, and a JWT this realm did not issue is refused
   // (STS-WSTRUST-0026) before the response is sealed.
   r = await ask('product', jwtOnly);
-  t.check(r.status >= 400 && r.errorCode === 'STS-WSTRUST-0026' &&
+  t.check(r.status >= HttpStatus.BAD_REQUEST && r
+    .errorCode === 'STS-WSTRUST-0026' &&
           /FailedAuthentication/.test(String(r.body)) &&
           !/EncryptedData/.test(String(r.body)),
           'I5. product: the same request is STS-WSTRUST-0026 before the ' +
@@ -833,7 +854,7 @@ async function childBody() {
   const issuedTo = function (res, name) {
     log.debug("Entering issuedTo().");
     log.debug("Leaving issuedTo().");
-    return res.status === 200 && new RegExp('>' + name + '<')
+    return res.status === HttpStatus.OK && new RegExp('>' + name + '<')
       .test(String(res.body));
   };
 
@@ -906,7 +927,8 @@ async function childBody() {
           brief(r));
   r = await ask('development', envelope({ header: toHeader,
                                           security: tokenOf('wmsbob') }));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0075' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0075' &&
           /FailedCheck/.test(String(r.body)),
           'J5. the same header in the clear is STS-WSTRUST-0075 while the ' +
           'application requires it', brief(r));
@@ -923,7 +945,8 @@ async function childBody() {
   t.check(accept(''), 'precondition: wmsback accepts only mapped ciphertext');
   r = await ask('development', encryptOne(envelope({ header: toHeader,
     security: tokenOf('wmsbob') }), WSA, 'To', true));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0080' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0080' &&
           /InvalidRequest/.test(String(r.body)),
           'J8. arbitrary ciphertext off and no map: STS-WSTRUST-0080',
           brief(r));
@@ -935,7 +958,8 @@ async function childBody() {
           'J8. off, an encrypted header the map names is opened', brief(r));
   r = await ask('development', encryptOne(envelope({ header: toHeader,
     security: tokenOf('wmsbob') }), WSSE, 'UsernameToken', false));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0080' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0080' &&
           /UsernameToken/.test(String(r.body)),
           'J8. off, an encrypted element the map does not name is ' +
           'STS-WSTRUST-0080', brief(r));
@@ -952,7 +976,8 @@ async function childBody() {
     security: tokenOf('wmsbob') }).replace('<s:Header>',
       '<s:Header xmlns:wsa="urn:decoy">'), 'urn:decoy', 'To', false);
   r = await ask('development', decoy);
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0075',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0075',
           'J9. a decoy in a namespace the request binds to `wsa` does not ' +
           'satisfy //wsa:To, and the real header in the clear is ' +
           'STS-WSTRUST-0075', brief(r));
@@ -980,10 +1005,100 @@ async function childBody() {
                     return open + head.split('').reverse().join('');
                   });
   r = await ask('development', envelope({ security: broken }));
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0075' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0075' &&
           /FailedCheck/.test(String(r.body)) && !r.signIn,
           'J7. a ciphertext that will not open is STS-WSTRUST-0075',
           brief(r));
+
+  // -------------------------------------------------------------------------
+  // K. ONE LOG LINE PER OUTCOME (#2594)
+  //
+  // A request is read more than once: prepared, then answered, and — with
+  // ciphertext in it — over the message as it arrived and over an opened
+  // copy. Each reading used to log its own refusal, so an accepted request
+  // signed before its Body was encrypted logged STS-WSTRUST-0045 ("altered
+  // after it was signed") twice, and one refused request logged its line
+  // once per reading. The WsTrust here is the test's own, over a logger
+  // that records every info line.
+  // -------------------------------------------------------------------------
+  const lines = [];
+  const baseDeps = wstrustModule.WsTrust.defaultDeps();
+  const realLog = baseDeps.log;
+  const spyLog = new Proxy(realLog, {
+    get: function (target, prop) {
+      if (prop === 'info') {
+        return function () {
+          const args = Array.prototype.slice.call(arguments);
+          if (args.length) {
+            lines.push(args.map(String).join(' '));
+          }
+          return target.info.apply(target, args);
+        };
+      }
+      const value = target[prop];
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  const spied = new wstrustModule.WsTrust(
+    Object.assign({}, baseDeps, { log: spyLog }));
+  const askSpied = async function (xml) {
+    log.debug("Entering askSpied().");
+    lines.length = 0;
+    config.setOverride('global.mode', 'product');
+    try {
+      const req = {};
+      const doc = new xmldom.DOMParser().parseFromString(xml, 'text/xml');
+      await spied.prepareMessageSignature(req, doc);
+      const answer = await spied.handleRst(xml, 'application/soap+xml', {
+        base: BASE,
+        connection: { socket: null, revocation: null,
+                      signature: req.stsMessageSignature || null } });
+      log.debug("Leaving askSpied().");
+      return answer;
+    } finally {
+      config.clearOverride('global.mode');
+    }
+  };
+  const tagged = function (code) {
+    log.debug("Entering tagged(). " + code);
+    log.debug("Leaving tagged().");
+    return lines.filter(function (line) {
+      return line.indexOf('[' + code + ']') === 0;
+    });
+  };
+  // Signed, then the Body encrypted with the key in the EncryptedData's own
+  // KeyInfo: the signature stands first in the header, so the reading over
+  // the message as it arrived is taken first and fails its digests.
+  const signedThenSealed = encryptBody(true)(sign('alice'));
+  r = await askSpied(signedThenSealed);
+  t.check(issuedTo(r, 'wmsalice') && tagged('STS-WSTRUST-0045').length === 0,
+          'K1. an accepted request signed before its Body was encrypted ' +
+          'logs no STS-WSTRUST-0045 for its reading over the ciphertext',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(signedThenSealed);
+  t.check(failed(r, 'STS-WSTRUST-0050') &&
+          tagged('STS-WSTRUST-0050').length === 1 &&
+          tagged('STS-WSTRUST-0045').length === 0,
+          'K2. the same request again is answered and logged once as the ' +
+          'replay the opened reading found, not as the ciphertext\'s 0045',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(sign('alice', { after: function (xml) {
+    return xml.replace('Context="urn:uuid:', 'Context="urn:uuid:0');
+  } }));
+  t.check(failed(r, 'STS-WSTRUST-0045') &&
+          tagged('STS-WSTRUST-0045').length === 1,
+          'K3. a refused request in the clear logs its refusal once, not ' +
+          'once for the prepare step and once for the answer',
+          brief(r) + ' ' + JSON.stringify(lines));
+  r = await askSpied(encryptBody(true)(sign('alice', { after:
+    function (xml) {
+      return xml.replace('Context="urn:uuid:', 'Context="urn:uuid:0');
+    } })));
+  t.check(failed(r, 'STS-WSTRUST-0045') &&
+          tagged('STS-WSTRUST-0045').length === 1,
+          'K4. an encrypted request altered after signing is refused ' +
+          'STS-WSTRUST-0045 and logs it once, though it was read four times',
+          brief(r) + ' ' + JSON.stringify(lines));
   accept('');
 
   // -------------------------------------------------------------------------
@@ -1018,11 +1133,12 @@ async function childBody() {
     };
     const over = sign('alice');
     let got = await post(over);
-    t.check(got.status === 200 && />wmsalice</.test(got.body),
+    t.check(got.status === HttpStatus.OK && />wmsalice</.test(got.body),
             'H1. over HTTP, the endpoint issues for a signed request',
             got.status + ' ' + got.body.slice(0, 500));
     got = await post(over);
-    t.check(got.status === 500 && /FailedAuthentication/.test(got.body),
+    t.check(got.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+            /FailedAuthentication/.test(got.body),
             'H2. and refuses the same request sent again',
             got.status + ' ' + got.body.slice(0, 500));
   } finally {

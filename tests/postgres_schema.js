@@ -210,7 +210,9 @@ function checkTheRoutinesAgree(t, sql) {
   // driver's: they are SECURITY DEFINER, and the point is that they run as
   // the role that ran this file — a driver that made them would make them
   // as the role they protect the table from. checkTheAuditLog() holds them.
-  const OWNER_ONLY = /^CREATE OR REPLACE FUNCTION sts_audit_(retain|purge_realm)\(/;
+  // So are the trigger on `sts_realms` that records when a realm went, and
+  // its function (#2585): what it writes is beyond the driver's role.
+  const OWNER_ONLY = /^CREATE OR REPLACE (FUNCTION sts_audit_(retain|purge_realm|floor_age_ms|realm_note)\(|TRIGGER sts_realms_audit_gone )/;
   const fromScript = all.filter(function (statement) {
     return /^CREATE (OR REPLACE |CONSTRAINT )*(FUNCTION|TRIGGER)/i
       .test(statement) && !OWNER_ONLY.test(statement);
@@ -448,13 +450,14 @@ function checkTheVersionAgrees(t, sql) {
 // (#882) adds the ninth, `sts_sessions_started`.
 function checkTheSessionIndex(t, sql) {
   log.debug("Entering checkTheSessionIndex().");
-  t.equal(driver.SCHEMA_VERSION, 33,
-          'the driver\'s schema version is 33 (#350, #754, the uid ' +
+  t.equal(driver.SCHEMA_VERSION, 35,
+          'the driver\'s schema version is 35 (#350, #754, the uid ' +
           'trigram index, #820\'s on-demand index and its sort_at, #956, ' +
           '#1024\'s asked-names rebuild, #1028\'s date B-trees, #1045\'s ' +
           'report pieces, #677\'s lock rows, #1290\'s key pair names, ' +
           '#882\'s newest-first session index, #1616\'s append-only ' +
-          'audit log)');
+          'audit log, #1328\'s localized claims, #1590\'s ' +
+          'sts_changes.txn)');
   // #820: the on-demand stores' index, in the driver and in the script,
   // and (version 25) the partial index `minted.newest` walks.
   ['sts_minted_index', 'sts_minted_index_key',
@@ -613,9 +616,9 @@ function checkTheReleaseUpgrade(t, sql) {
   });
   t.equal(version.length, 1,
           'schema.sql writes one sts_schema version row');
-  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (33 since #1616,
-  // recorded by upgrade-1.1.0.sql), and upgrade-1.0.0.sql takes a store to
-  // 1.1.0 and no further.
+  // RELEASE 1.1.0'S VERSION, 32: schema.sql has moved on (35 since #1590,
+  // recorded by upgrade-1.1.0.sql since #2662), and upgrade-1.0.0.sql takes
+  // a store to 1.1.0 and no further.
   t.check(version.length === 1 && body.some(function (statement) {
     return normalize(statement) === normalize(
       'INSERT INTO sts_schema (version) VALUES (32) ON CONFLICT (version) ' +
@@ -686,12 +689,30 @@ function checkTheScopeUpgrade(t) {
   const created = (code.match(/^CREATE (?:TABLE IF NOT EXISTS|INDEX IF NOT EXISTS|OR REPLACE FUNCTION) \w+/mg) || [])
     .map(function (one) { return one.split(/\s+/).pop(); });
   t.equal(created.join(','),
-          'sts_audit,sts_audit_at,sts_audit_retain,sts_audit_purge_realm',
-          'upgrade-1.1.0.sql creates the audit table, its index and its two ' +
-          'functions, and nothing else');
-  t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
-          /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code),
-          'and alters or drops nothing, and records schema version 33');
+          'sts_audit,sts_audit_at,sts_audit_floor_age_ms,' +
+          'sts_audit_realm_gone,sts_audit_realm_note,sts_audit_retain,' +
+          'sts_audit_purge_realm,sts_transactions,sts_transactions_expiry,' +
+          'sts_transactions_finished,sts_transactions_pending,' +
+          'sts_transactions_live,sts_transactions_tombstoned,' +
+          'sts_ldap_entries_asked_names',
+          'upgrade-1.1.0.sql creates the audit table, its index, the age ' +
+          'floor (#2403), the realm removal table and its trigger ' +
+          'function (#2585) and its two functions, the transaction ' +
+          'registry and its five indexes (#2482), and the asked-names ' +
+          'index (#2662), and nothing else');
+  // The one DROP is the asked-names index's, rebuilt (#2662).
+  const drops = code.match(/\bDROP\s+\w+(\s+IF EXISTS)?\s+\w+/ig) || [];
+  // The one ALTER adds `sts_changes.txn` (#1590 P5, version 35).
+  const alters = code.match(/\bALTER\s[^;]*;/ig) || [];
+  t.check(alters.join(' ') ===
+            'ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn bigint;' &&
+          drops.join(',') ===
+            'DROP INDEX IF EXISTS sts_ldap_entries_asked_names' &&
+          /INSERT INTO sts_schema \(version\) VALUES \(33\)/.test(code) &&
+          /INSERT INTO sts_schema \(version\) VALUES \(35\)/.test(code),
+          'and alters only to add sts_changes.txn, drops only the ' +
+          'asked-names index it rebuilds, and records schema versions 33 ' +
+          'and 35', alters.join(' ') + ' | ' + drops.join(','));
   t.check(/WHERE version >= 32/.test(code),
           'upgrade-1.1.0.sql refuses a store older than release 1.1.0');
   t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'oauth2\.undeclaredClientScopes', '\{"raw": "legacy"\}'::jsonb\s+WHERE EXISTS \(SELECT 1 FROM sts_ldap_entries\s+WHERE parent_key LIKE 'ou=applications,%'\)\s+ON CONFLICT \(key\) DO NOTHING/
@@ -701,7 +722,196 @@ function checkTheScopeUpgrade(t) {
   t.check(/INSERT INTO sts_changes \(origin, kind\)\s+SELECT 'upgrade-1\.1\.0', 'appconfig' WHERE EXISTS \(SELECT 1 FROM written\)/
             .test(code),
           'the write records a change-log row, and only when it wrote');
+  // #2479: an upgraded store keeps the 2048-bit peer RSA floor it had.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'keys\.peerRsaMinBits', '\{"raw": "2048"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'keys.peerRsaMinBits gets {"raw": "2048"} only where no row is ' +
+          'stored (#2479)');
+  const floorAt = text.indexOf("key: 'keys.peerRsaMinBits'");
+  t.check(floorAt >= 0 && /strongerInProduct\(3072, 2048\)/.test(
+            text.slice(floorAt, floorAt + 600)),
+          'keys.peerRsaMinBits defaults to 3072 in product and 2048 in ' +
+          'development');
+  // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
+  // empty list dials none, so an upgraded store is given the MARKER
+  // security.outboundEmptyMeansAny where no row is stored — never a `*`
+  // list, which as a runtime override would replace a narrower list set in
+  // the environment or an appconfig file. A new store is built by
+  // schema.sql, which writes neither. The four change-log rows are the
+  // scope step, the peer floor, the marker and transactions.enforce
+  // (#2491).
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'security\.outboundEmptyMeansAny', '\{"raw": "true"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'the default realm gets the marker {"raw": "true"} only where ' +
+          'no row is stored (#2481)');
+  // Statements only: a comment or a psql \\echo may name the list.
+  const body = code.split('\n').filter(function (line) {
+    return !/^\s*(--|\\echo)/.test(line);
+  }).join('\n');
+  t.check(!/security\.outboundAllowedHosts/.test(body) &&
+          !/sts_realms AS r/.test(body) &&
+          (code.match(/SELECT 'upgrade-1\.1\.0', '(appconfig|realms)' WHERE EXISTS \(SELECT 1 FROM written\)/g) || []).length === 5,
+          'no statement writes the outbound list itself, in the default ' +
+          'realm or a realm, and each of the five writes has a change-log ' +
+          'row only when it wrote (#1589, #2479, #2481, #2491, #2529)');
+  const fresh = fs.readFileSync(path.join(ROOT, 'postgres', 'schema.sql'),
+                                'utf8');
+  t.check(!/security\.outbound(AllowedHosts|EmptyMeansAny)/.test(fresh),
+          'a new store (schema.sql) stores no outbound list and no marker, ' +
+          'so an empty list keeps its strict reading');
+  // #2491: an upgraded store keeps warn, where product's default is on.
+  t.check(/INSERT INTO sts_appconfig \(key, value\)\s+SELECT 'transactions\.enforce', '\{"raw": "warn"\}'::jsonb\s+ON CONFLICT \(key\) DO NOTHING/
+            .test(code),
+          'transactions.enforce gets {"raw": "warn"} only where no row is ' +
+          'stored (#2491)');
+  const enforceAt = text.indexOf("key: 'transactions.enforce'");
+  t.check(enforceAt >= 0 && /dflt: strongerInProduct\('on', 'warn'\)/.test(
+            text.slice(enforceAt, enforceAt + 400)),
+          'transactions.enforce defaults to on in product, warn in ' +
+          'development (#2491)');
+  // #2529: an upgraded store keeps the ten signing algorithms 1.1.x used,
+  // and never pki.keyAlgorithm, which is read only at a CA build.
+  const KEPT_ALGS = { 'oauth2.accessTokenSigningAlg': 'default',
+                      'oauth2.signedMetadataAlgorithm': 'RS256',
+                      'wstrust.jwtAlgorithm': 'RS256',
+                      'ssf.signingAlgorithm': 'RS256',
+                      'pki.policyExportAlgorithm': 'RS256',
+                      'oid4vci.credentialSigningAlgorithm': 'RS256',
+                      'oid4vp.requestObjectSigningAlgorithm': 'RS256',
+                      'oidfed.signingAlg': 'ES256',
+                      'did.personKeyAlgorithm': 'ES256',
+                      'krb5.pkinitKdcKeyAlgorithm': 'ec-p256' };
+  const keptAt = code.indexOf('WITH kept (key, raw) AS (VALUES');
+  const keptStep = keptAt >= 0 ? code.slice(keptAt, code.indexOf(
+    'ON CONFLICT (key) DO NOTHING', keptAt) + 30) : '';
+  const notKept = Object.keys(KEPT_ALGS).filter(function (key) {
+    return keptStep.indexOf("('" + key + "', '" + KEPT_ALGS[key] + "')") < 0;
+  });
+  t.check(keptStep !== '' && notKept.length === 0 &&
+          keptStep.indexOf('pki.keyAlgorithm') < 0 &&
+          /ON CONFLICT \(key\) DO NOTHING$/.test(keptStep.trim()),
+          'each 1.1.x signing algorithm is kept only where no row is ' +
+          'stored, and pki.keyAlgorithm is not (#2529)', notKept.join(', '));
+  // SSF's SETs stayed RS256 (the CAEP Interoperability Profile requires it),
+  // so its kept row stores what is now its default anyway — harmless, and
+  // the one exception here.
+  const STAYED = { 'ssf.signingAlgorithm': 'RS256' };
+  t.check(Object.keys(KEPT_ALGS).every(function (key) {
+    // The row runs from its key to the next row's (a row's enumValues can
+    // outrun a fixed window).
+    const at = text.indexOf("key: '" + key + "'");
+    const next = text.indexOf("key: '", at + 6);
+    const wanted = STAYED[key] ? new RegExp("dflt: '" + STAYED[key] + "'")
+      : /dflt: '(ES384|ec-p384)'/;
+    return at >= 0 && wanted.test(
+      text.slice(at, next < 0 ? undefined : next));
+  }), 'each of those settings defaults to ES384 (ec-p384) on a new ' +
+      'install, SSF\'s RS256 apart (#2529)');
   log.debug("Leaving checkTheScopeUpgrade().");
+}
+
+// THE TRANSACTION REGISTRY ON AN UPGRADED STORE (#2482). A 1.1.x store has
+// no `sts_transactions`, and until #2482 upgrade-1.1.0.sql did not build it,
+// so a least-privileged 1.2.0 role could not open the store. Every statement
+// schema.sql runs for the table is in the upgrade, the same text.
+function checkTheTransactionUpgrade(t, sql) {
+  log.debug("Entering checkTheTransactionUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
+  const ours = function (text) {
+    return scriptStatements(text).filter(function (statement) {
+      return /\bsts_transactions\b/.test(statement);
+    });
+  };
+  const fromSchema = ours(sql);
+  const fromUpgrade = ours(upgrade);
+  t.check(fromSchema.length === 6,
+          'schema.sql builds sts_transactions and five indexes',
+          fromSchema.join('\n'));
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'upgrade-1.1.0.sql builds sts_transactions with schema.sql\'s ' +
+          'statements, in the same order');
+  t.check(/GRANT SELECT, INSERT, UPDATE, DELETE ON sts_transactions\s+TO :"sts_app_role"/
+            .test(upgrade),
+          'and grants the application role its four verbs on it');
+  t.check(upgrade.indexOf('CREATE TABLE IF NOT EXISTS sts_transactions') <
+            upgrade.indexOf('INSERT INTO sts_schema (version) VALUES (33)'),
+          'before it records the version');
+  log.debug("Leaving checkTheTransactionUpgrade().");
+}
+
+// THE ASKED-NAMES INDEX ON AN UPGRADED STORE (#1328, #2662). Schema version
+// 34 rebuilt `sts_ldap_entries_asked_names` with `stslocalizedclaims`, and
+// the driver's step for it is advisory, which the application role never
+// takes. Until #2662 upgrade-1.1.0.sql stopped at 33 and left a 1.1.x
+// store's index without the name. The script now rebuilds it with
+// schema.sql's statement, gated on the names the driver's step looks for,
+// and records the driver's SCHEMA_VERSION.
+function checkTheAskedNamesUpgrade(t, sql) {
+  log.debug("Entering checkTheAskedNamesUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
+  const asked = function (text) {
+    return scriptStatements(text).filter(function (statement) {
+      return /^CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names\b/
+        .test(statement);
+    });
+  };
+  const fromSchema = asked(sql);
+  const fromUpgrade = asked(upgrade);
+  const fromDriver = driver.SCHEMA_OBJECTS.filter(function (object) {
+    return object.name === 'sts_ldap_entries_asked_names';
+  }).map(function (object) { return normalize(object.statement); });
+  t.check(fromSchema.length === 1 &&
+          fromSchema[0].indexOf('stslocalizedclaims') >= 0,
+          'schema.sql builds the asked-names index with stslocalizedclaims');
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'upgrade-1.1.0.sql rebuilds the asked-names index with ' +
+          'schema.sql\'s statement (#2662)');
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromDriver),
+          'and that statement is the driver\'s');
+  // Every name the driver's advisory step looks for is in the gate, so
+  // the script rebuilds exactly the indexes the driver would.
+  const step = (driver.SCHEMA_UPGRADES || []).filter(function (one) {
+    return one.name === 'sts_ldap_entries_asked_names_v31';
+  })[0];
+  const looked = step
+    ? (step.when.match(/position\('(\w+)' in/g) || []).map(function (one) {
+      return one.replace(/^position\('/, '').replace(/' in$/, '');
+    }) : [];
+  const gateAt = upgrade.indexOf('AS asked_names_owed');
+  const gate = gateAt >= 0
+    ? upgrade.slice(upgrade.lastIndexOf('SELECT (NOT EXISTS', gateAt),
+                    gateAt) : '';
+  t.check(looked.length > 0 && looked.indexOf('stslocalizedclaims') >= 0 &&
+          looked.every(function (name) {
+            return gate.indexOf("position('" + name + "' in indexdef) > 0") >=
+              0;
+          }),
+          'the rebuild is gated on every name the driver\'s advisory step ' +
+          'looks for', looked.join(', '));
+  const rebuild = upgrade.indexOf('\\if :asked_names_owed');
+  const drop = upgrade.indexOf(
+    'DROP INDEX IF EXISTS sts_ldap_entries_asked_names;', rebuild);
+  const create = upgrade.indexOf(
+    'CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names', rebuild);
+  const done = upgrade.indexOf('\\endif', rebuild);
+  t.check(rebuild >= 0 && drop > rebuild && create > drop && done > create,
+          'only an index that lacks a name is dropped and built again');
+  const recorded = upgrade.match(
+    /INSERT INTO sts_schema \(version\) VALUES \((\d+)\)/g) || [];
+  const last = recorded.length
+    ? Number(/\((\d+)\)/.exec(recorded[recorded.length - 1])[1]) : 0;
+  t.equal(last, driver.SCHEMA_VERSION,
+          'upgrade-1.1.0.sql records the driver\'s SCHEMA_VERSION last');
+  t.check(upgrade.lastIndexOf('INSERT INTO sts_schema') > create,
+          'after the index is rebuilt');
+  t.check(/Release 1\.1\.x is schema version 32; 1\.2\.0 is (\d+)\./
+            .test(upgrade) &&
+          Number(/1\.2\.0 is (\d+)\./.exec(upgrade)[1]) ===
+            driver.SCHEMA_VERSION,
+          'and its header names that version');
+  log.debug("Leaving checkTheAskedNamesUpgrade().");
 }
 
 // THE APPEND-ONLY AUDIT LOG (#1616, schema version 33; ASVS 5.0.0 16.4.2).
@@ -741,12 +951,36 @@ function checkTheAuditLog(t, sql) {
           /retiring_at IS NULL/.test(purge),
           'the purge runs as its owner and refuses the default realm and a ' +
           'live one');
+  // THE AGE FLOOR (#2403): neither function deletes a row younger than
+  // sts_audit_floor_age_ms(), thirty days, whatever the role passes or
+  // writes into sts_realms.
+  const floorOf = function (text) {
+    const m = /CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms\(\)[^;]*\$\$;/
+      .exec(text);
+    return m ? m[0].replace(/\s+/g, ' ') : '';
+  };
+  t.check(/SELECT 2592000000::bigint/.test(floorOf(sql)) &&
+          /AND a\.at < cutoff/.test(retain) &&
+          /DELETE FROM sts_audit a WHERE a\.realm = p_realm AND a\.at < cutoff/
+            .test(purge) &&
+          /sts_audit_floor_age_ms\(\)/.test(retain) &&
+          /sts_audit_floor_age_ms\(\)/.test(purge),
+          'both delete only rows older than the thirty-day floor (#2403)',
+          floorOf(sql) + ' | ' + purge.slice(0, 300));
+  t.check(at(/^REVOKE ALL ON FUNCTION sts_audit_floor_age_ms\(\) FROM PUBLIC/) >
+            0 &&
+          at(/^CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms/) <
+            at(/^CREATE OR REPLACE FUNCTION sts_audit_retain/),
+          'the floor is created before the functions that read it, and ' +
+          'nobody else may call it');
   const upgrade = fs.readFileSync(
     path.join(ROOT, 'postgres', 'upgrade-1.1.0.sql'), 'utf8');
   t.equal(fn(upgrade, 'sts_audit_retain'), retain,
           'upgrade-1.1.0.sql\'s retention function is schema.sql\'s');
   t.equal(fn(upgrade, 'sts_audit_purge_realm'), purge,
           'and its purge is schema.sql\'s');
+  t.equal(floorOf(upgrade), floorOf(sql),
+          'and its age floor is schema.sql\'s');
   const tableOf = function (text) {
     const m = /CREATE TABLE IF NOT EXISTS sts_audit \([\s\S]*?\n\);/.exec(text);
     return m ? m[0].replace(/\s+/g, ' ') : '';
@@ -756,7 +990,84 @@ function checkTheAuditLog(t, sql) {
   t.check(/REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit FROM :"sts_app_role"/
             .test(upgrade),
           'and it takes the same verbs away from the application role');
+  checkTheRealmRemoval(t, sql, all, at, fn, upgrade);
   log.debug("Leaving checkTheAuditLog().");
+}
+
+// WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+// The purge used to believe `sts_realms`, which the application role writes:
+// it could mark a live realm retiring, or delete its row, and erase the
+// realm's log past thirty days at once. Now the owner's trigger on
+// `sts_realms` writes `sts_audit_realm_gone` with `clock_timestamp()`, the
+// role may only read that table, and the purge deletes nothing until it says
+// the realm went more than the floor's age ago. Every SECURITY DEFINER
+// function's fixed path names `pg_temp` last, or the role (which keeps
+// TEMPORARY) could shadow a table the purge reads. upgrade-1.1.0.sql carries
+// the same statements. `tests/audit_realm_gone.js` runs them against a real
+// server.
+function checkTheRealmRemoval(t, sql, all, at, fn, upgrade) {
+  log.debug("Entering checkTheRealmRemoval().");
+  const pathAt = function (text) {
+    return text.indexOf('SET search_path TO :"sts_schema", public, pg_temp;');
+  };
+  const firstDefiner = function (text) {
+    return text.search(/CREATE OR REPLACE FUNCTION sts_audit_\w+\([^)]*\)\s+RETURNS \w+ LANGUAGE plpgsql SECURITY DEFINER/);
+  };
+  t.check(pathAt(sql) > 0 && pathAt(sql) < firstDefiner(sql) &&
+          pathAt(upgrade) > 0 && pathAt(upgrade) < firstDefiner(upgrade),
+          'R1. pg_temp is last on the path every audit function captures, ' +
+          'in both scripts');
+  const table = 'CREATE TABLE IF NOT EXISTS sts_audit_realm_gone ( realm ' +
+    'text NOT NULL, gone_at bigint, PRIMARY KEY (realm) )';
+  const declared = (driver.SCHEMA_OBJECTS || []).filter(function (one) {
+    return one.name === 'sts_audit_realm_gone';
+  })[0];
+  t.check(all.indexOf(table) >= 0 && statementsIn(upgrade).indexOf(table) >=
+            0 && !!declared && normalize(declared.statement) === table &&
+            declared.ownerOnly === true,
+          'R2. the removal table is the model\'s, in both scripts, and the ' +
+          'driver never creates it', declared && declared.statement);
+  const note = fn(sql, 'sts_audit_realm_note');
+  t.check(/RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT/
+            .test(note) &&
+          /now_ms bigint := \(extract\(epoch FROM clock_timestamp\(\)\) \* 1000\)::bigint/
+            .test(note) &&
+          /IF TG_OP = 'DELETE' THEN INSERT INTO sts_audit_realm_gone AS g \(realm, gone_at\) VALUES \(OLD\.id, now_ms\) ON CONFLICT \(realm\) DO UPDATE SET gone_at = COALESCE\(g\.gone_at, EXCLUDED\.gone_at\)/
+            .test(note) &&
+          /OLD\.id IS DISTINCT FROM NEW\.id/.test(note) &&
+          /IF NEW\.retiring_at IS NOT NULL THEN mark := now_ms;/.test(note) &&
+          /CASE WHEN EXCLUDED\.gone_at IS NULL THEN NULL ELSE COALESCE\(g\.gone_at, EXCLUDED\.gone_at\) END/
+            .test(note),
+          'R3. the trigger function runs as its owner on the server\'s ' +
+          'clock, keeps the earliest time, and clears it for a live realm',
+          note.slice(0, 300));
+  const trigger = 'CREATE OR REPLACE TRIGGER sts_realms_audit_gone AFTER ' +
+    'INSERT OR UPDATE OR DELETE ON sts_realms FOR EACH ROW EXECUTE ' +
+    'FUNCTION sts_audit_realm_note()';
+  t.check(at(/^CREATE OR REPLACE TRIGGER sts_realms_audit_gone /) >
+            at(/^CREATE OR REPLACE FUNCTION sts_audit_realm_note\(/) &&
+          all.indexOf(trigger) >= 0 &&
+          statementsIn(upgrade).indexOf(trigger) >= 0,
+          'R4. every row written to sts_realms fires it, in both scripts');
+  const purge = fn(sql, 'sts_audit_purge_realm');
+  t.check(/IF NOT EXISTS \(SELECT 1 FROM sts_audit_realm_gone g WHERE g\.realm = p_realm AND g\.gone_at < cutoff\) THEN RETURN 0;/
+            .test(purge) && /retiring_at IS NULL/.test(purge),
+          'R5. the purge waits for a removal the database recorded more ' +
+          'than the floor\'s age ago', purge.slice(0, 400));
+  t.equal(fn(upgrade, 'sts_audit_realm_note'), note,
+          'R6. upgrade-1.1.0.sql\'s trigger function is schema.sql\'s');
+  const grantAll = at(/^GRANT SELECT, INSERT, UPDATE, DELETE\s+ON ALL TABLES/);
+  const revoke = at(/^REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit_realm_gone FROM :"sts_app_role"$/);
+  t.check(grantAll >= 0 && revoke > grantAll &&
+          at(/^REVOKE ALL ON FUNCTION sts_audit_realm_note\(\) FROM PUBLIC$/)
+            > 0 &&
+          /REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER\s+ON sts_audit_realm_gone FROM :"sts_app_role"/
+            .test(upgrade) &&
+          /GRANT SELECT ON sts_audit_realm_gone TO :"sts_app_role"/
+            .test(upgrade),
+          'R7. the application role may only read the removal table, in ' +
+          'both scripts, after the table-wide grant');
+  log.debug("Leaving checkTheRealmRemoval().");
 }
 
 // Schema 23 (2026-10-20, `/portal/delegate`): the uid trigram index, a GIN
@@ -956,20 +1267,20 @@ function checkTheServerSettingsAgree(t) {
   log.debug("Leaving checkTheServerSettingsAgree().");
 }
 
-// AND THE QUICK START IS PRINTED, WHOLE, IN docs/v1.2.0/getting-started.md
+// AND THE QUICK START IS PRINTED, WHOLE, IN docs/v1.2.x/getting-started.md
 // (#633), for a reader with no checkout. The copy had drifted from nothing
 // until the file gained the settings above, and a reader who pastes the page
 // gets the page, so the first yaml block there is held to the file, its two
 // SPDX lines aside.
 function checkTheQuickStartPageAgrees(t) {
   log.debug("Entering checkTheQuickStartPageAgrees().");
-  const page = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.0',
+  const page = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
                                          'getting-started.md'), 'utf8');
   const block = /```yaml\n([\s\S]*?)```/.exec(page);
   const file = fs.readFileSync(OTHER_COMPOSE[0], 'utf8')
     .split('\n').slice(2).join('\n');
   t.check(!!block && block[1] === file,
-          'docs/v1.2.0/getting-started.md prints docker-compose-quick.yml ' +
+          'docs/v1.2.x/getting-started.md prints docker-compose-quick.yml ' +
           'as it is');
   log.debug("Leaving checkTheQuickStartPageAgrees().");
 }
@@ -986,6 +1297,8 @@ function run(t) {
   checkTheSessionIndex(t, sql);
   checkTheReleaseUpgrade(t, sql);
   checkTheScopeUpgrade(t);
+  checkTheTransactionUpgrade(t, sql);
+  checkTheAskedNamesUpgrade(t, sql);
   checkTheAuditLog(t, sql);
   checkTheUidTrigramIndex(t, sql);
   checkThePrivilegeIsNarrow(t, sql);

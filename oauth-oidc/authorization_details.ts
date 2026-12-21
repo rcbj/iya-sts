@@ -162,7 +162,8 @@ const COMMON_STRINGS = ['identifier'];
 // edited definition is a different entry and nothing has to be invalidated; the
 // bound only stops a process that has seen a great many from holding them all.
 const definitionCache = new Map();
-const MAX_CACHED_DEFINITIONS = 512;
+import OauthOidcProperties = require('./properties');
+const MAX_CACHED_DEFINITIONS = OauthOidcProperties.MAX_CACHED_DEFINITIONS;
 
 // Described to `/admin/caches` (#74, rule 3ap). A row names the type and how
 // long its definition is; the definition and its compiled schema stay here.
@@ -1224,7 +1225,8 @@ class AuthorizationDetails {
    *
    * @param details - the validated details (null or empty asks nothing)
    * @param facts - `stage` (one of `xacml_request.js`'s FGA_STAGES),
-   *   `clientId`, `subject` ({ id, kind }), `grantType`
+   *   `clientId`, `subject` ({ id, kind }), `grantType`, and `dryRun` for
+   *   a token decided again (no audit row per detail)
    * @returns null when nothing is refused, or `{ outcome, description,
    *   type, application }` marked with its STS-FGA code
    */
@@ -1256,7 +1258,8 @@ class AuthorizationDetails {
         realm: String(realms.currentId() || ''),
         clientId: String(asked.clientId || ''),
         subject: asked.subject || {},
-        grantType: String(asked.grantType || '')
+        grantType: String(asked.grantType || ''),
+        dryRun: asked.dryRun === true
       }) || { outcome: 'failure', code: 'STS-FGA-0015', why: '' };
       if (answer.outcome === 'permit') {
         continue;
@@ -1583,12 +1586,16 @@ class AuthorizationDetails {
    * values as strings for the screen to escape.
    *
    * @param details - the details
+   * @param options - `clientId`, the client that asked, preferred when a
+   *   type is declared more than once (#1329)
    * @returns the rows
    */
-  describe(details: Json[]): Json[] {
-    const { log } = this.deps;
+  describe(details: Json[], options?: Json): Json[] {
+    const { log, applications } = this.deps;
     log.debug("Entering AuthorizationDetails.describe().");
     const declared = this.declaredTypes();
+    const clientId = options && options.clientId
+      ? String(options.clientId) : '';
     const rows = (details || []).map(function (detail) {
       const definition = ownMembers.read(declared, detail.type) || null;
       const members = Object.keys(detail).filter(function (key) {
@@ -1599,9 +1606,17 @@ class AuthorizationDetails {
                  value: typeof value === 'string' ? value :
                         JSON.stringify(value) };
       });
-      return {
+      // #1329: the declaring application's translation of the type, and
+      // its untagged description where the preferred declarer wrote one.
+      // The definition's own description stays the fallback.
+      const preferred = [clientId].concat(
+        Array.isArray(detail && detail.locations) ? detail.locations : []);
+      const presentation = applications.typePresentation(
+        String(detail && detail.type || ''), preferred);
+      const row: Json = {
         type: detail.type,
-        description: definition ? definition.description : '',
+        description: (presentation && presentation.description) ||
+          (definition ? definition.description : ''),
         resource: definition ? definition.identifier : '',
         resourceName: definition ? definition.name : '',
         audience: definition
@@ -1610,6 +1625,11 @@ class AuthorizationDetails {
           : '',
         members: members
       };
+      if (presentation && presentation.descriptions &&
+          presentation.descriptions.length) {
+        row.descriptions = presentation.descriptions;
+      }
+      return row;
     });
     log.debug("Leaving AuthorizationDetails.describe(). " + rows.length +
               " row(s).");

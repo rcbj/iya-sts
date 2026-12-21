@@ -102,7 +102,6 @@ require('./common/delivered_secrets').load();
 
 const http = require('http');
 const http2 = require('http2');
-const https = require('https');
 const app = require('./common/app');
 // `warmPqKeys` joins the three destructured names for one call in announce()
 // below; `realms` for the id of the realm it warms. Both modules are already
@@ -259,11 +258,14 @@ function announce() {
   // process — the front process, and the scheduler's leader when it is one
   // (#355). Logged under STS-CORE-0141 / 0142 and carried on from.
   faultBoundary.installProcessHandlers('front process', log);
+  // THE SECURE HEAP AND THE CORE-DUMP LIMIT (ASVS 11.7.2), said once: on,
+  // and how large, or a warning with its code. Never stops the start.
+  require('./common/memory_protection').announce();
   // ---------------------------------------------------------------------
   // THE DEFAULT REALM'S POST-QUANTUM KEYS, WARMED ONCE THE PORT IS OPEN.
   //
   // `helpers.js` watches `realms.onChange(… 'create')` and warms a realm's
-  // eleven post-quantum keys as it is made — which was `5d9b51b`'s whole
+  // twelve post-quantum keys as it is made — which was `5d9b51b`'s whole
   // point, that a realm should not pay for its keys inside the first request
   // that needs them. **THE DEFAULT REALM IS NEVER CREATED**: it exists
   // implicitly, so it never fired that watcher and kept the lazy behaviour
@@ -280,7 +282,7 @@ function announce() {
   //
   // IT IS HERE AND NOT AT REQUIRE TIME, so that the parent project's
   // in-process Kerberos jobs, this repository's own `npm test` and
-  // `node env/generate_defaults.js` never pay for eleven key generations they
+  // `node env/generate_defaults.js` never pay for twelve key generations they
   // will not use. A process that has bound a socket is a SERVICE, and a
   // service is exactly the thing that will be asked for a JWKS.
   //
@@ -762,8 +764,9 @@ const credentials = require('./common/credentials');
 // that the protocol stack has already loaded, so this is a cache hit that
 // registers no route.
 const adminRbac = require('./admin-ui/admin_rbac');
-// The keystore, for the product-mode key material. A LEAF (rule 3).
-const keystore = require('./common/keystore');
+// The keystore. A LEAF (rule 3). Nothing here calls it by name any more;
+// the require stays so that the order modules load in does not change.
+require('./common/keystore');
 // The startup steps, shared with a request worker. See that file.
 const serviceState = require('./common/service_state');
 // The PROXY protocol v2 reader, a LIBRARY (rule 3): installed on the main
@@ -932,7 +935,18 @@ serviceState.start({
         // bootstrap administrator and an empty roster is logged under
         // STS-ADMIN-0798 rather than discovered by being refused.
         adminRbac.reportClosedConsole();
-        return credentials.bootstrap({ username: bootstrapUsername });
+        // THE SERVICE'S OWN DATABASE LOGIN, ROTATED AS A SERVICE ACCOUNT
+        // (#2412, ASVS 5.0.0 13.3.4): its destination, profile and account
+        // made or brought up to date, once for the cluster under this
+        // claim, after the administrators who own it exist. Never fatal:
+        // what cannot be done is logged and the console says why.
+        return Promise.resolve(credentials.bootstrap({
+          username: bootstrapUsername })).then(function (done) {
+          return require('./common/database_login').provision('startup')
+            .then(function () {
+              return done;
+            });
+        });
       });
     });
   }).then(function () {
@@ -1059,6 +1073,22 @@ serviceState.start({
     if (mailProblem) {
       // error-code: none — the problem's own STS-MAIL code leads the message
       log.fatal(mailProblem + ' The service is NOT STARTING.');
+      process.exit(1);
+    }
+    // A PRODUCT REALM WITH NOWHERE TO SEND ITS AUDIT LOG DOES NOT START
+    // (ASVS 5.0.0 16.4.3, #2510). Asked here, beside the mail channel's
+    // check: the destinations are minted rows, restored above, and nothing
+    // has taken the scheduler's lease, started a cluster job or bound a
+    // port yet, so a refused start leaves nothing held behind it. It was in
+    // bind(), after the scheduler had started. Development, a product realm
+    // with auditExport.allowNone, and every realm while the local database
+    // counts as the target (auditExport.localDatabase, the default, #2572)
+    // answer ''.
+    const auditProblem = require('./common/audit_export').startupProblem();
+    if (auditProblem) {
+      // error-code: none — the problem's own STS-AUDIT-0025 leads the
+      // message
+      log.fatal(auditProblem + ' The service is NOT STARTING.');
       process.exit(1);
     }
     const pooled = earlyPool

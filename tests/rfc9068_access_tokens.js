@@ -42,6 +42,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'rfc9068_access_tokens',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -373,12 +374,13 @@ function childMain() {
 
     // 3a. client_credentials: the header and the seven REQUIRED claims.
     let r = await token({ grant_type: 'client_credentials' });
-    if (r.status === 200 && r.json.access_token) {
+    if (r.status === HttpStatus.OK && r.json.access_token) {
       const head = part(r.json.access_token, 0);
       const claims = part(r.json.access_token, 1);
-      note(head.typ === 'at+jwt' && head.alg === 'RS256',
+      // ES384, oauth2.accessTokenSigningAlg's default since #2529.
+      note(head.typ === 'at+jwt' && head.alg === 'ES384',
            '3a. section 2.1: the access token\'s header is typ at+jwt, alg ' +
-           'RS256', JSON.stringify(head));
+           'ES384 (the setting\'s default)', JSON.stringify(head));
       note(['iss', 'exp', 'aud', 'sub', 'client_id', 'iat', 'jti']
              .every(function (k) { return claims[k] !== undefined; }),
            '3b. section 2.2: iss, exp, aud, sub, client_id, iat and jti are ' +
@@ -414,7 +416,7 @@ function childMain() {
                       password: 'anything', scope: 'openid profile' });
     const access = r.json && r.json.access_token;
     const idToken = r.json && r.json.id_token;
-    note(r.status === 200 && access && idToken,
+    note(r.status === HttpStatus.OK && access && idToken,
          '3f. the password grant issued an access token and an ID Token',
          r.status + ' ' + r.text.slice(0, 200));
     if (access) {
@@ -433,7 +435,7 @@ function childMain() {
       r = await request(port, 'GET', '/oauth2/userinfo',
                         { headers: { authorization: 'Bearer ' + access } });
       // The person's `urn:uuid:<entryUUID>` since 2026-09-14.
-      note(r.status === 200 && r.json.sub ===
+      note(r.status === HttpStatus.OK && r.json.sub ===
              require(ROOT + '/common/helpers').subjectForName('r9-alice') &&
            /^urn:uuid:/.test(r.json.sub) &&
            r.json.preferred_username === 'r9-alice',
@@ -442,7 +444,7 @@ function childMain() {
       r = await request(port, 'GET', '/oauth2/userinfo',
                         { headers: { authorization: 'Bearer ' + access,
                                      host: 'localhost:' + port } });
-      note(r.status === 401 && /iss claim/.test(r.text),
+      note(r.status === HttpStatus.UNAUTHORIZED && /iss claim/.test(r.text),
            '3i. section 4 step 3: the same token presented under another ' +
            'host name is refused for its issuer',
            r.status + ' ' + r.text.slice(0, 200));
@@ -450,13 +452,13 @@ function childMain() {
     if (idToken) {
       r = await request(port, 'GET', '/oauth2/userinfo',
                         { headers: { authorization: 'Bearer ' + idToken } });
-      note(r.status === 401 && /at\+jwt/.test(r.text),
+      note(r.status === HttpStatus.UNAUTHORIZED && /at\+jwt/.test(r.text),
            '3j. section 4 step 1: an ID Token signed by the same key is ' +
            'refused at UserInfo for its header',
            r.status + ' ' + r.text.slice(0, 200));
       r = await request(port, 'GET', '/admin-api/status',
                         { headers: { authorization: 'Bearer ' + idToken } });
-      note(r.status === 401 && /at\+jwt/.test(r.text),
+      note(r.status === HttpStatus.UNAUTHORIZED && /at\+jwt/.test(r.text),
            '3k. and at /admin-api, whose gate verifies with the same key',
            r.status + ' ' + r.text.slice(0, 200));
     }
@@ -465,7 +467,7 @@ function childMain() {
     r = await token({ grant_type: 'password', username: 'r9-alice',
                       password: 'anything', scope: 'openid',
                       resource: 'https://api.partner.example/resource' });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const claims = part(r.json.access_token, 1);
       note(claims.aud === 'https://api.partner.example/resource' &&
            !('scope' in claims) && r.json.id_token,
@@ -474,7 +476,7 @@ function childMain() {
            JSON.stringify(claims));
       const u = await request(port, 'GET', '/oauth2/userinfo',
         { headers: { authorization: 'Bearer ' + r.json.access_token } });
-      note(u.status === 401 && /aud/.test(u.text),
+      note(u.status === HttpStatus.UNAUTHORIZED && /aud/.test(u.text),
            '3m. and UserInfo refuses it — a URL ending in /resource is no ' +
            'longer read as this resource server',
            u.status + ' ' + u.text.slice(0, 200));
@@ -487,7 +489,7 @@ function childMain() {
     r = await token({ grant_type: 'password', username: 'r9-alice',
                       password: 'anything',
                       scope: 'openid profile r9-api-a' });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const claims = part(r.json.access_token, 1);
       note(claims.aud === 'r9-api-a' && !('scope' in claims) &&
            r.json.id_token && !/openid/.test(r.json.scope || ''),
@@ -502,7 +504,7 @@ function childMain() {
     // 3n-ii. client_credentials for r9-api-a: the application's role as
     // `reader` beside the realm-wide one (#93, #310).
     r = await token({ grant_type: 'client_credentials', scope: 'r9-api-a' });
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const claims = part(r.json.access_token, 1);
       note(claims.aud === 'r9-api-a' && Array.isArray(claims.roles) &&
            claims.roles.join(',') === 'r9-batch,reader' &&
@@ -518,12 +520,14 @@ function childMain() {
     // 3o-3r. The token endpoint's refusals.
     r = await token({ grant_type: 'client_credentials',
                       scope: 'r9-api-a r9-api-b' });
-    note(r.status === 400 && r.json.error === 'invalid_scope',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_scope',
          '3o. two applications in one scope: invalid_scope',
          r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials', scope: 'r9-api-a',
                       resource: 'https://x.example/' });
-    note(r.status === 400 && r.json.error === 'invalid_scope',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_scope',
          '3p. resource=X with a scope naming r9-api-a: invalid_scope',
          r.status + ' ' + r.text.slice(0, 200));
     r = await request(port, 'POST', '/oauth2/token', { raw:
@@ -531,7 +535,8 @@ function childMain() {
       '&grant_type=client_credentials&scope=read' +
       '&resource=' + encodeURIComponent('https://a.example/') +
       '&resource=' + encodeURIComponent('https://b.example/') });
-    note(r.status === 400 && r.json.error === 'invalid_target',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_target',
          '3q. two resources and a scope tied to neither: invalid_target',
          r.status + ' ' + r.text.slice(0, 200));
     r = await request(port, 'POST', '/oauth2/token', { raw:
@@ -539,7 +544,7 @@ function childMain() {
       '&grant_type=client_credentials' +
       '&resource=' + encodeURIComponent('https://a.example/') +
       '&resource=' + encodeURIComponent('https://b.example/') });
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          Array.isArray(part(r.json.access_token, 1).aud) &&
          part(r.json.access_token, 1).aud.length === 2,
          '3r. two resources and no scope: issued, addressed to both',
@@ -569,7 +574,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', R9_ROOT: ROOT, R9_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

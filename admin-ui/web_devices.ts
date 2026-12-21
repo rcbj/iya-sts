@@ -737,7 +737,24 @@ class DevicesPage {
                                                          : 'pending');
     const html = t.html('consoleDevices.registrationHtml.adminDeviceNote', {
       state: which, armedAt: String(state.armedAt || '') });
-    return which === 'pending' ? kit.warn(html) : kit.note(html);
+    // THE AUTO-ARM WINDOW (ASVS 5.0.0 8.4.2), off unless
+    // `armAfterDays` is above 0: while the requirement is pending, a second
+    // warning says when it arms by itself, with the time left, or that the
+    // next administrator's sign-in starts the clock. An older server's
+    // answer carries no `armAfterDays`, and draws nothing more.
+    const days = Number(state.armAfterDays) || 0;
+    if (which !== 'pending' || days <= 0) {
+      return which === 'pending' ? kit.warn(html) : kit.note(html);
+    }
+    const left = Math.max(0, Number(state.armsInSeconds) || 0);
+    const windowHtml = t.html(
+      'consoleDevices.registrationHtml.adminDeviceWindow',
+      { started: state.armsAt ? 'yes' : 'no', days: days,
+        armsAt: String(state.armsAt || ''),
+        leftDays: Math.floor(left / 86400),
+        leftHours: Math.floor((left % 86400) / 3600),
+        setting: String(state.windowSetting || '') });
+    return kit.warn(html) + kit.warn(windowHtml);
   }
 
   // Called by `web_pages.ts` like registrationHtml(), and for the same

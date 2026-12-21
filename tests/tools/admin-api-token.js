@@ -40,6 +40,11 @@ const trust = require('./trust.js');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'admin-api-token',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 async function request(url, options, body) {
   log.debug("Entering request().");
@@ -84,7 +89,7 @@ async function secretFor(base) {
   }
   // The list and a filter below: the operation takes no `identifier` (#1476).
   const reply = await request(base + '/admin-api/applications');
-  if (reply.status !== 200) {
+  if (reply.status !== HttpStatus.OK) {
     log.debug("Leaving secretFor().");
     return '';
   }
@@ -145,7 +150,7 @@ async function mint(base, secret, options) {
         Buffer.from('sts-api-client:' + secret).toString('base64')
     }
   }, form);
-  if (reply.status !== 200) {
+  if (reply.status !== HttpStatus.OK) {
     throw new Error('the token endpoint answered ' + reply.status + ' ' +
                     reply.text.slice(0, 300));
   }

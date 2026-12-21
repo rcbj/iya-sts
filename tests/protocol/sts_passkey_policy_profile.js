@@ -73,6 +73,7 @@ const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
 const fixtures = require("./oauth_fixtures.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -305,7 +306,8 @@ async function saves() {
   });
   check("B1. a save naming one row is refused, naming a row it left out " +
         "(STS-AUTHN-0309)", function () {
-    assert.strictEqual(missing.r.status, 400, missing.r.raw.slice(0, 300));
+    assert.strictEqual(missing.r.status, HttpStatus.BAD_REQUEST, missing.r.raw
+      .slice(0, 300));
     assert.ok(/securityKeyResidentKey/.test(errorsOf(missing.r)),
               errorsOf(missing.r));
     assert.ok(missing.recorded > 0, "no STS-AUTHN-0309 row");
@@ -318,7 +320,8 @@ async function saves() {
   check("B2. a resident key that is not one of WebAuthn's three is " +
         "refused at the request schema, naming them (STS-API-0009)",
         function () {
-    assert.strictEqual(bad.r.status, 400, bad.r.raw.slice(0, 300));
+    assert.strictEqual(bad.r.status, HttpStatus.BAD_REQUEST, bad.r.raw.slice(0,
+      300));
     assert.ok(/discouraged\W+preferred\W+required/.test(errorsOf(bad.r)),
               errorsOf(bad.r));
     assert.ok(bad.recorded > 0, "no STS-API-0009 row");
@@ -335,9 +338,10 @@ async function saves() {
     });
   check("B3. a profile name that is not one is refused (STS-API-0009), " +
         "and a named profile with no holder is kept (#1235)", function () {
-    assert.strictEqual(other.r.status, 400, other.r.raw.slice(0, 300));
+    assert.strictEqual(other.r.status, HttpStatus.BAD_REQUEST, other.r.raw
+      .slice(0, 300));
     assert.ok(other.recorded > 0, "no STS-API-0009 row");
-    assert.strictEqual(named.status, 200, named.raw.slice(0, 300));
+    assert.strictEqual(named.status, HttpStatus.OK, named.raw.slice(0, 300));
     assert.ok(namedList.indexOf("admins") >= 0, JSON.stringify(namedList));
   });
   const cleared = await K.call(realm, "POST", "/policies/reset-passkey-policy",
@@ -348,7 +352,8 @@ async function saves() {
   });
   check("B4. the profile nothing names is removed again by its reset",
         function () {
-    assert.strictEqual(cleared.status, 200, cleared.raw.slice(0, 300));
+    assert.strictEqual(cleared.status, HttpStatus.OK, cleared.raw.slice(0,
+      300));
     assert.ok(left.indexOf("admins") < 0, JSON.stringify(left));
   });
   log.debug("Leaving saves().");
@@ -402,7 +407,7 @@ async function door() {
         function () {
     assert.strictEqual(screenOff.view.usernameless === true, false,
                        JSON.stringify(screenOff.view).slice(0, 300));
-    assert.ok(armedOff.status >= 400, armedOff.status + " " +
+    assert.ok(armedOff.status >= HttpStatus.BAD_REQUEST, armedOff.status + " " +
               JSON.stringify(armedOff.json || {}).slice(0, 300));
     assert.ok(/allowUsernameless/.test(JSON.stringify(armedOff.json || {})),
               JSON.stringify(armedOff.json || {}).slice(0, 300));
@@ -414,7 +419,7 @@ async function door() {
                                                    screenOn.opened);
   check("D2. usernameless ON: offered — the door arms a ceremony",
         function () {
-    assert.strictEqual(armedOn.status, 200, armedOn.status + " " +
+    assert.strictEqual(armedOn.status, HttpStatus.OK, armedOn.status + " " +
                        JSON.stringify(armedOn.json || {}).slice(0, 300));
     assert.ok(armedOn.json && armedOn.json.challenge,
               JSON.stringify(armedOn.json || {}).slice(0, 300));
@@ -432,7 +437,8 @@ async function synced() {
   const first = await K.enrol(client, early);
   check("E1. #528: allowed by default — a synced passkey registers",
         function () {
-    assert.strictEqual(first.done.status, 200, first.done.status + " " +
+    assert.strictEqual(first.done.status, HttpStatus.OK, first.done.status +
+                       " " +
                        JSON.stringify(first.done.json).slice(0, 300));
   });
   await K.mustSavePolicy(realm, { backupEligibility: "disallow" });
@@ -452,13 +458,13 @@ async function synced() {
         "(STS-AUTHN-0312) and the synced key registered before at sign-in " +
         "(STS-AUTHN-0313), each saying why; a device-bound key registers",
         function () {
-    assert.ok(at.r.status >= 400, at.r.raw.slice(0, 300));
+    assert.ok(at.r.status >= HttpStatus.BAD_REQUEST, at.r.raw.slice(0, 300));
     assert.ok(/device-bound/.test(at.r.raw), at.r.raw.slice(0, 300));
     assert.ok(at.recorded > 0, "no STS-AUTHN-0312 row");
     assert.notStrictEqual(later.r.next, "redirect", later.r.raw);
     assert.ok(/device-bound/.test(later.r.raw), later.r.raw.slice(0, 300));
     assert.ok(later.recorded > 0, "no STS-AUTHN-0313 row");
-    assert.strictEqual(bound.done.status, 200,
+    assert.strictEqual(bound.done.status, HttpStatus.OK,
                        JSON.stringify(bound.done.json).slice(0, 300));
   });
   const bad = await refusedWith(realm, "STS-API-0009", function () {
@@ -466,7 +472,8 @@ async function synced() {
   });
   check("E3. a value that is neither allow nor disallow is refused, by the " +
         "request schema (STS-API-0009)", function () {
-    assert.strictEqual(bad.r.status, 400, bad.r.raw.slice(0, 300));
+    assert.strictEqual(bad.r.status, HttpStatus.BAD_REQUEST, bad.r.raw.slice(0,
+      300));
     assert.ok(bad.recorded > 0, "no STS-API-0009 row");
   });
   log.debug("Leaving synced().");
@@ -495,7 +502,7 @@ async function pinLength() {
         "reporting a minimum PIN of 4 registers", function () {
     assert.strictEqual(off.pending.options.minPinLength, undefined,
                        JSON.stringify(off.pending.options));
-    assert.strictEqual(off.done.status, 200,
+    assert.strictEqual(off.done.status, HttpStatus.OK,
                        JSON.stringify(off.done.json).slice(0, 300));
     assert.ok(aliceRow, "no row for the key");
   });
@@ -509,7 +516,7 @@ async function pinLength() {
         "reporting 8 registers", function () {
     assert.strictEqual(bobDone.pending.options.minPinLength, true,
                        JSON.stringify(bobDone.pending.options));
-    assert.strictEqual(bobDone.done.status, 200,
+    assert.strictEqual(bobDone.done.status, HttpStatus.OK,
                        JSON.stringify(bobDone.done.json).slice(0, 300));
     assert.ok(bobRow, "no row for the key");
   });
@@ -522,7 +529,8 @@ async function pinLength() {
   const carolKeys = await K.keysOf(realm, carolName);
   check("F3. one reporting 4 is refused (STS-AUTHN-0314), saying why, and " +
         "nothing is written", function () {
-    assert.ok(carol.r.status >= 400, carol.r.raw.slice(0, 300));
+    assert.ok(carol.r.status >= HttpStatus.BAD_REQUEST, carol.r.raw.slice(0,
+      300));
     assert.ok(/requires at least 6/.test(carol.r.raw), carol.r.raw);
     assert.ok(carol.recorded > 0, "no STS-AUTHN-0314 row");
     assert.strictEqual(carolKeys.length, 0, JSON.stringify(carolKeys));
@@ -531,7 +539,7 @@ async function pinLength() {
   const dave = await enrolAs(daveName, pinAuthenticator(null));
   const daveKeys = await K.keysOf(realm, daveName);
   check("F4. and one that reports nothing is refused too", function () {
-    assert.ok(dave.done.status >= 400,
+    assert.ok(dave.done.status >= HttpStatus.BAD_REQUEST,
               JSON.stringify(dave.done.json).slice(0, 300));
     assert.ok(/did not report its minimum PIN length/.test(
       JSON.stringify(dave.done.json)), JSON.stringify(dave.done.json));
@@ -544,7 +552,7 @@ async function pinLength() {
   const erinDone = await enrolAs(erinName, erin);
   check("F5. pinLengthOnlyIfSupported on: a key that reports nothing " +
         "registers", function () {
-    assert.strictEqual(erinDone.done.status, 200,
+    assert.strictEqual(erinDone.done.status, HttpStatus.OK,
                        JSON.stringify(erinDone.done.json).slice(0, 300));
   });
 
@@ -582,7 +590,7 @@ async function pinLength() {
                                 "security-key");
   check("F8. off again (reset): every key signs in and nothing is asked",
         function () {
-    assert.strictEqual(reset.status, 200, reset.raw.slice(0, 300));
+    assert.strictEqual(reset.status, HttpStatus.OK, reset.raw.slice(0, 300));
     assert.ok(K.redirected(aliceBack), K.said(aliceBack).slice(0, 300));
     assert.strictEqual(asked.minPinLength, undefined, JSON.stringify(asked));
   });
@@ -593,9 +601,11 @@ async function pinLength() {
   const edge = await K.savePolicy(realm, { enforcePinLength: true,
                                            minPinLength: 63 });
   check("F9. the minimum is held to 4..63", function () {
-    assert.strictEqual(low.status, 400, low.raw.slice(0, 300));
-    assert.strictEqual(high.status, 400, high.raw.slice(0, 300));
-    assert.strictEqual(edge.status, 200, edge.raw.slice(0, 300));
+    assert.strictEqual(low.status, HttpStatus.BAD_REQUEST, low.raw.slice(0,
+      300));
+    assert.strictEqual(high.status, HttpStatus.BAD_REQUEST, high.raw.slice(0,
+      300));
+    assert.strictEqual(edge.status, HttpStatus.OK, edge.raw.slice(0, 300));
   });
   log.debug("Leaving pinLength().");
 }
@@ -644,12 +654,15 @@ async function hints() {
   check("G3. client-device on \"Use a security key\" (cross-platform) is " +
         "refused with the reason (STS-AUTHN-0309); a hint twice, or one " +
         "that is not a hint, is refused", function () {
-    assert.strictEqual(contra.r.status, 400, contra.r.raw.slice(0, 300));
+    assert.strictEqual(contra.r.status, HttpStatus.BAD_REQUEST, contra.r.raw
+      .slice(0, 300));
     assert.ok(/client-device contradicts.*cross-platform/.test(
       errorsOf(contra.r)), errorsOf(contra.r));
     assert.ok(contra.recorded > 0, "no STS-AUTHN-0309 row");
-    assert.strictEqual(twice.status, 400, twice.raw.slice(0, 300));
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.raw.slice(0,
+      300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
   });
   log.debug("Leaving hints().");
 }
@@ -664,11 +677,11 @@ async function passkeyOnlyClient(realm, id, mechanisms) {
       mechanisms: mechanisms,
       secondFactors: ["password", "securityKey", "totp", "recoveryCode"],
       precedence: 50 + mechanisms.length });
-  assert.strictEqual(saved.status, 200, saved.raw.slice(0, 300));
+  assert.strictEqual(saved.status, HttpStatus.OK, saved.raw.slice(0, 300));
   await fixtures.publicClient(realm.api, id, [K.REDIRECT]);
   const pointed = await K.call(realm, "POST", "/applications/set",
     { application: id, attribute: "appAuthnPolicy", value: "p-" + id });
-  assert.strictEqual(pointed.status, 200, pointed.raw.slice(0, 300));
+  assert.strictEqual(pointed.status, HttpStatus.OK, pointed.raw.slice(0, 300));
   log.debug("Leaving passkeyOnlyClient().");
 }
 
@@ -689,7 +702,8 @@ async function requireUsernameless() {
                                           requireUsernameless: true });
   check("H2. a save requiring a usernameless sign-in that does not allow " +
         "one is refused", function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
     assert.ok(/requireUsernameless/.test(errorsOf(bad)), errorsOf(bad));
   });
   await K.mustSavePolicy(realm, { allowUsernameless: true,
@@ -714,7 +728,8 @@ async function requireUsernameless() {
   check("H4. a sign-in naming a person is refused (STS-AUTHN-0333), and an " +
         "application allowing a password too keeps its username field",
         function () {
-    assert.strictEqual(posted.r.status, 400, posted.r.raw.slice(0, 300));
+    assert.strictEqual(posted.r.status, HttpStatus.BAD_REQUEST, posted.r.raw
+      .slice(0, 300));
     assert.strictEqual(posted.r.next, "refused", posted.r.raw.slice(0, 300));
     assert.ok(posted.recorded > 0, "no STS-AUTHN-0333 row");
     assert.strictEqual(mixed.view.usernameless, false,

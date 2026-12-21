@@ -21,8 +21,8 @@
 //      assertion's attribute still carry the whole list.
 //   C. /oauth2/groups answers the list as a signed JWT for the access
 //      token's subject, as that token would have carried it below the cap:
-//      the whole list for a client released every group, only the released
-//      ones for a client whose settings filter some; no token, a forged one,
+//      the whole list for a client released every group, and in the form a
+//      client's own settings ask for (its DNs); no token, a forged one,
 //      and a token with no overage reference (a small list, or a client with
 //      the claim off) are 401.
 //   D. 0 turns the cap off; a typed claim of the same name is never cut; a
@@ -37,6 +37,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'group_claims_cap',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -115,11 +116,8 @@ function childMain() {
       const out = [];
       for (let i = 0; i < count; i++) {
         const cn = name + '-group-' + String(i).padStart(4, '0');
-        // Every odd group names the person only through their own memberOf:
-        // a client with appGroupsClaimFromMemberOf FALSE is released the
-        // even half alone.
         out.push({ dn: 'cn=' + cn + ',ou=groups,dc=example,dc=com', cn: cn,
-                   via: i % 2 ? [] : ['member'] });
+                   via: ['member'] });
       }
       return out;
     };
@@ -148,7 +146,11 @@ function childMain() {
                                 oauthRedirectUri: 'https://' + id +
                                   '.example/cb' }, fields) });
     };
-    client('gc-filtered', { appGroupsClaimFromMemberOf: 'FALSE' });
+    // A client whose own settings shape the claim: the groups' whole DNs
+    // (appGroupsClaimValue). It used to release only the groups that list
+    // the person (appGroupsClaimFromMemberOf FALSE), which every client is
+    // since #1622.
+    client('gc-filtered', { appGroupsClaimValue: 'dn' });
     client('gc-off', { appGroupsClaim: 'FALSE' });
     const grant = async function (who, clientId) {
       const got = await request(port, 'POST', '/oauth2/token', {
@@ -197,7 +199,7 @@ function childMain() {
          large.access_token && large.access_token.length);
     const ui = await request(port, 'GET', '/oauth2/userinfo',
       { headers: { authorization: 'Bearer ' + large.access_token } });
-    note(ui.status === 200 && Array.isArray(ui.json.groups) &&
+    note(ui.status === HttpStatus.OK && Array.isArray(ui.json.groups) &&
          ui.json.groups.length === 400,
          'B3. UserInfo, a response body, still carries the whole list',
          ui.status + ' ' + ui.text.slice(0, 200));
@@ -212,8 +214,9 @@ function childMain() {
     // --- C. The source ------------------------------------------------------
     const source = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + large.access_token } });
-    const answered = source.status === 200 ? claimsOf(source.text) : {};
-    note(source.status === 200 &&
+    const answered = source.status === HttpStatus.OK ? claimsOf(source.text) :
+      {};
+    note(source.status === HttpStatus.OK &&
          /application\/jwt/.test(String(source.headers['content-type'])) &&
          /no-store/.test(String(source.headers['cache-control'])) &&
          Array.isArray(answered.groups) && answered.groups.length === 400 &&
@@ -223,19 +226,20 @@ function childMain() {
          'subject as a signed JWT: iss, sub, aud, iat, exp',
          source.status + ' ' + source.text.slice(0, 200));
     const bare = await request(port, 'GET', '/oauth2/groups');
-    note(bare.status === 401 &&
+    note(bare.status === HttpStatus.UNAUTHORIZED &&
          /Bearer|DPoP/.test(String(bare.headers['www-authenticate'] || '')),
          'C2. with no token it is 401 with a challenge', bare.status);
     const forged = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + small.access_token
         .split('.').slice(0, 2).join('.') + '.AAAA' } });
-    note(forged.status === 401, 'C3. a token whose signature does not ' +
+    note(forged.status === HttpStatus.UNAUTHORIZED,
+         'C3. a token whose signature does not ' +
          'verify is 401', forged.status);
     note(!/STS-[A-Z]+-\d{4}/.test(bare.text + forged.text),
          'C4. and no error code is sent');
     const unreferenced = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + small.access_token } });
-    note(unreferenced.status === 401 &&
+    note(unreferenced.status === HttpStatus.UNAUTHORIZED &&
          /invalid_token/.test(unreferenced.text) &&
          /no reference/.test(unreferenced.text),
          'C5. a valid token that carries no overage reference is refused ' +
@@ -245,15 +249,15 @@ function childMain() {
       ? claimsOf(filtered.access_token) : {};
     const filteredAnswer = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + filtered.access_token } });
-    const filteredGroups = filteredAnswer.status === 200
+    const filteredGroups = filteredAnswer.status === HttpStatus.OK
       ? (claimsOf(filteredAnswer.text).groups || []) : [];
     note(/\/oauth2\/groups$/.test(reference(filteredAt)) &&
-         filteredGroups.length === 200 &&
-         filteredGroups.every(function (cn) {
-           return Number(cn.slice(-4)) % 2 === 0;
+         filteredGroups.length === 400 &&
+         filteredGroups.every(function (dn) {
+           return /^cn=.+,ou=groups,dc=example,dc=com$/.test(dn);
          }),
-         'C6. a client whose settings release only some groups is answered ' +
-         'only those, as its token would have carried them',
+         'C6. a client whose settings shape the claim (DNs) is answered ' +
+         'in that shape, as its token would have carried it',
          filteredAnswer.status + ' ' + filteredGroups.length + ' ' +
          JSON.stringify(filteredGroups.slice(0, 3)));
     const off = await grant(LARGE, 'gc-off');
@@ -261,7 +265,8 @@ function childMain() {
     const offAnswer = await request(port, 'GET', '/oauth2/groups',
       { headers: { authorization: 'Bearer ' + off.access_token } });
     note(off.access_token && offAt.groups === undefined &&
-         offAt._claim_names === undefined && offAnswer.status === 401,
+         offAt._claim_names === undefined && offAnswer
+           .status === HttpStatus.UNAUTHORIZED,
          'C7. a client with the groups claim off carries no reference and ' +
          'cannot use the endpoint', offAnswer.status + ' ' + offAnswer.text);
 
@@ -329,7 +334,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   GC_ROOT: ROOT, GC_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

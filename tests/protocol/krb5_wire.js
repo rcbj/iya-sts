@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 //
 // ===========================================================================
-// tests/vendored/krb5_wire.js — A KERBEROS CLIENT OVER THE NETWORK, FOR A JOB
+// tests/protocol/krb5_wire.js — A KERBEROS CLIENT OVER THE NETWORK, FOR A JOB
 // THAT HAS TO TALK TO THE KDC THE WAY A REAL CLIENT DOES.
 //
 // **THIS IS NOT A TEST.** It is the client half `sts_kerberos_spnego.js`
 // drives: the AS exchange, the TGS exchange and an AP-REQ wrapped for SPNEGO,
 // over EITHER of the two transports a client can reach this KDC by from
 // outside — raw TCP (RFC 4120 section 7.2.2) and MS-KKDCP (`POST /KdcProxy`).
-// A LOCAL HELPER (tests/vendored/MANIFEST.js's LOCAL_HELPERS), owned here.
+// A LOCAL HELPER (tests/protocol/MANIFEST.js's LOCAL_HELPERS), owned here.
 //
 // ---------------------------------------------------------------------------
 // WHY NOT `krb5_drive.js`, WHICH ALREADY DOES AN AS EXCHANGE.
@@ -20,13 +20,14 @@
 // key was derived at — is inside what it discards. It speaks only MS-KKDCP.
 // And it throws on a KRB-ERROR, where half of what the job asserts IS a
 // KRB-ERROR: a refusal read as an exception cannot be asserted on by code.
-// It is not edited here (the owner's rule for this job), so this file is
-// the second client rather than a change to the first.
+// Those three are why this file is the second client rather than a change
+// to the first. `krb5_drive.js` is maintained here (#430); a parent sync
+// does not own it.
 //
 // ---------------------------------------------------------------------------
 // WHY THE SERVICE'S OWN CODEC, AND WHAT THAT DOES NOT PROVE.
 //
-// The ASN.1 and RFC 3961 code is the service's vendored codec, loaded from
+// The ASN.1 and RFC 3961 code is the service's own codec, loaded from
 // the tree the job runs in (`../../kerberos/`, which is `/usr/src/sts/kerberos`
 // in the tests image) — `tests/CLAUDE.md` records the same decision for every
 // in-process Kerberos job: hand-rolling a second DER encoder to test the first
@@ -49,9 +50,11 @@ const path = require("path");
 // exceptions the code style asks for.
 const log = require("bunyan").createLogger({ name: "krb5_wire",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
-// THE SERVICE'S VENDORED CODEC, from the tree this file sits in. A path
-// rather than `module_paths.mockStsModule()`, because that function's search
+// THE SERVICE'S OWN CODEC since #1280 (2026-11-02) — not a vendored parent
+// copy — from the tree this file sits in. A path, rather than
+// `module_paths.mockStsModule()`, because that function's search
 // order is the PARENT project's (a submodule named `sts/`, then a sibling
 // checkout), and here the codec is two directories up in every place this job
 // runs: a checkout of this repository and the tests image alike.
@@ -61,7 +64,7 @@ function codec(name) {
   return require(path.join(__dirname, "..", "..", "kerberos", name));
 }
 
-const prim = codec("krb5_primitives.js");
+const kbytes = codec("krb5_bytes.js");
 const asn1 = codec("krb5_asn1.js");
 const msgs = codec("krb5_messages.js");
 const kcrypto = codec("krb5_crypto.js");
@@ -179,12 +182,12 @@ async function sendProxy(baseUrl, bytes) {
     body: body
   });
   const raw = Buffer.from(await r.arrayBuffer());
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     log.debug("Leaving sendProxy(). HTTP " + r.status);
     throw new Error("POST " + baseUrl + "/KdcProxy answered " + r.status +
                     ": " + raw.toString("utf8").slice(0, 300));
   }
-  const outer = asn1.readTlv(prim.toBytes(raw), 0);
+  const outer = asn1.readTlv(kbytes.toBytes(raw), 0);
   const fields = asn1.readTaggedSequence(outer.value);
   const unwrapped = asn1.decOctetString(fields[0]);
   log.debug("Leaving sendProxy().");
@@ -248,7 +251,9 @@ function errorSummary(error) {
 // that changes between the two round trips of an exchange. `etypes` replaces
 // ETYPES for a job that offers something else — only rc4-hmac, for #182's
 // product refusal.
-function asRequest(realm, username, padata, nonce, etypes) {
+// `nameType` (optional) sends the name as that type, one component —
+// NT-ENTERPRISE (10) for `kinit -E` (#2705).
+function asRequest(realm, username, padata, nonce, etypes, nameType) {
   log.debug("Entering asRequest().");
   const now = Date.now();
   log.debug("Leaving asRequest().");
@@ -260,7 +265,8 @@ function asRequest(realm, username, padata, nonce, etypes) {
       kdcOptions: [msgs.KDC_OPTION.FORWARDABLE, msgs.KDC_OPTION.RENEWABLE],
       // A service-shaped name (`host/ws1.example.com`) is several
       // components — the armor TGT for FAST is a HOST's (#173).
-      cname: String(username).indexOf("/") !== -1
+      cname: nameType ? { type: nameType, name: [username] }
+        : String(username).indexOf("/") !== -1
         ? { type: 3, name: String(username).split("/") }
         : { type: msgs.NAME_TYPE.PRINCIPAL, name: [username] },
       realm: realm,
@@ -294,6 +300,8 @@ function asRequest(realm, username, padata, nonce, etypes) {
 // password: the etype chosen is the first one the KDC offered that a key is
 // given for, and no string-to-key runs at all, which is what `kinit -k` does.
 // `opts.etypes` is the list OFFERED, in place of ETYPES (#182).
+// `opts.nameType` sends the client name as that type, NT-ENTERPRISE (10)
+// for `kinit -E` (#2705).
 // ---------------------------------------------------------------------------
 async function asExchange(transport, realm, username, opts) {
   log.debug("Entering asExchange(). " + username + "@" + realm + " over " +
@@ -305,7 +313,7 @@ async function asExchange(transport, realm, username, opts) {
   const offered = options.etypes || ETYPES;
   const bare = msgs.readKdcResponse(
     await transport.send(asRequest(realm, username, [], randomNonce(),
-                                   offered)));
+                                   offered, options.nameType)));
   out.first = bare.kind === "KRB-ERROR"
     ? { kind: bare.kind, error: errorSummary(bare.error) }
     : { kind: bare.kind };
@@ -355,7 +363,7 @@ async function asExchange(transport, realm, username, opts) {
   const key = options.key ? options.key
     : given ? Uint8Array.from(given[chosen.etype])
     : await profile.stringToKey(
-      String(options.password), prim.utf8(chosen.salt || (realm + username)),
+      String(options.password), kbytes.utf8(chosen.salt || (realm + username)),
       chosen.s2kparams);
   const stamp = msgs.encPaEncTsEnc(
     new Date(Date.now() + Number(options.stampOffsetMs || 0)), 0);
@@ -369,7 +377,8 @@ async function asExchange(transport, realm, username, opts) {
   }];
   const nonce = randomNonce();
   const reply = msgs.readKdcResponse(
-    await transport.send(asRequest(realm, username, padata, nonce, offered)));
+    await transport.send(asRequest(realm, username, padata, nonce, offered,
+                                   options.nameType)));
   if (reply.kind === "KRB-ERROR") {
     out.second = { kind: reply.kind, error: errorSummary(reply.error) };
     log.debug("Leaving asExchange(). Refused: " + out.second.error.toString());
@@ -489,9 +498,10 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
   });
   // #186: padata beyond the PA-TGS-REQ — PA-FOR-USER, PA-S4U-X509-USER
   // (which has to name this request's nonce, so it may be a function of it),
-  // PA-PAC-OPTIONS.
+  // PA-PAC-OPTIONS. #2704: the function is handed the Authenticator's subkey
+  // too (null when none), which is what keys PA-S4U-X509-USER when present.
   const extra = typeof options.padata === "function"
-    ? await options.padata(nonce) : (options.padata || []);
+    ? await options.padata(nonce, subkey) : (options.padata || []);
   const request = msgs.encKdcReq({
     msgType: msgs.MSG_TYPE.TGS_REQ,
     padata: [{ type: msgs.PA_TYPE.TGS_REQ, value: apReq }].concat(extra),
@@ -529,7 +539,9 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
     authtime: part.authtime,
     renewTill: part.renewTill,
     // #186: what the reply's padata carried (PA-S4U-X509-USER's answer).
-    replyPadata: rep.padata || []
+    replyPadata: rep.padata || [],
+    // #2704: the Authenticator's subkey, to check that answer with.
+    subkey: subkey
   };
 }
 
@@ -540,11 +552,13 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
 // session key's etype; PA-S4U-X509-USER's is the TGT session key's own
 // checksum at key usage 26 over the S4UUserID's DER.
 // ---------------------------------------------------------------------------
-async function paForUser(tgt, userName, userRealm) {
+// `nameType` (optional): NT-ENTERPRISE (10) names the user by UPN (#2705).
+async function paForUser(tgt, userName, userRealm, nameType) {
   log.debug("Entering paForUser(). " + userName + "@" + userRealm);
-  const name = { type: msgs.NAME_TYPE.PRINCIPAL, name: [userName] };
-  const bytes = prim.concat([Uint8Array.from([name.type & 0xff, 0, 0, 0]),
-    prim.utf8(userName), prim.utf8(userRealm), prim.utf8("Kerberos")]);
+  const name = { type: nameType || msgs.NAME_TYPE.PRINCIPAL,
+                 name: [userName] };
+  const bytes = kbytes.concat([Uint8Array.from([name.type & 0xff, 0, 0, 0]),
+    kbytes.utf8(userName), kbytes.utf8(userRealm), kbytes.utf8("Kerberos")]);
   const arcfour = kcrypto.etypeById(23);
   const checksum = await arcfour.checksum(tgt.sessionKey, 17, bytes);
   log.debug("Leaving paForUser().");
@@ -554,21 +568,27 @@ async function paForUser(tgt, userName, userRealm) {
     authPackage: "Kerberos" }) };
 }
 
-// `user`: { nonce, name (optional), realm, certificate (DER, optional),
-// replyKeyUsage (optional) }. `corrupt` flips the checksum's first byte.
-async function paS4uX509User(tgt, user, corrupt) {
+// `user`: { nonce, name (optional), nameType (optional, NT-ENTERPRISE for a
+// UPN, #2705), realm, certificate (DER, optional), replyKeyUsage
+// (optional) }. `corrupt` flips the checksum's first byte.
+// `key` ({ etype, key }, optional) keys the checksum in place of the TGT's
+// session key: [MS-SFU] 2.2.2 says the Authenticator's subkey when the
+// TGS-REQ carries one (#2704), which is what MIT's `kvno -U` does.
+async function paS4uX509User(tgt, user, corrupt, key) {
   log.debug("Entering paS4uX509User().");
   const userId = asn1.encTaggedSequence([
     { tag: 0, value: asn1.encInteger(user.nonce) },
     { tag: 1, value: user.name ? msgs.encPrincipalName(
-      { type: msgs.NAME_TYPE.PRINCIPAL, name: [user.name] }) : null },
+      { type: user.nameType || msgs.NAME_TYPE.PRINCIPAL,
+        name: [user.name] }) : null },
     { tag: 2, value: asn1.encGeneralString(user.realm) },
     { tag: 3, value: user.certificate
       ? asn1.encOctetString(user.certificate) : null },
     { tag: 4, value: user.replyKeyUsage ? asn1.encFlags([2]) : null }
   ]);
-  const profile = kcrypto.etypeById(tgt.etype);
-  const checksum = await profile.checksum(tgt.sessionKey, 26, userId);
+  const profile = kcrypto.etypeById(key ? key.etype : tgt.etype);
+  const checksum = await profile.checksum(key ? key.key : tgt.sessionKey, 26,
+                                          userId);
   if (corrupt) {
     checksum[0] ^= 0xff;
   }
@@ -577,6 +597,37 @@ async function paS4uX509User(tgt, user, corrupt) {
     { tag: 0, value: userId },
     { tag: 1, value: msgs.encChecksum({ type: profile.checksumType,
                                         checksum: checksum }) }]) };
+}
+
+// THE REPLY'S PA-S4U-X509-USER, CHECKED AS A CLIENT CHECKS IT (#2704): MIT's
+// verify_s4u2self_reply() verifies its checksum under the SAME key the
+// request's was made with — the subkey when one was sent — at key usage 27
+// when the reply's S4UUserID carries KERB_S4U_OPTIONS_use_reply_key_usage
+// (bit 2), 26 otherwise. Answers { present, verifies, usage, name,
+// realm }: the user the reply names (#2705: the canonical one).
+async function s4uReplyVerifies(result, key) {
+  log.debug("Entering s4uReplyVerifies().");
+  const pa = (result.replyPadata || []).filter(function (one) {
+    return one.type === msgs.PA_TYPE.S4U_X509_USER;
+  })[0];
+  if (!pa) {
+    log.debug("Leaving s4uReplyVerifies(). No PA-S4U-X509-USER.");
+    return { present: false, verifies: false, usage: null, name: "",
+             realm: "" };
+  }
+  const outer = asn1.readTaggedSequence(asn1.readTlv(pa.value, 0).value);
+  const userId = asn1.readTaggedSequence(outer[0].value);
+  const options = userId[4]
+    ? asn1.bitsFromFlags(asn1.decFlags(userId[4])) : [];
+  const usage = options.indexOf(2) >= 0 ? 27 : 26;
+  const cksum = msgs.readChecksum(outer[1]);
+  const verifies = await kcrypto.etypeById(key.etype).verifyChecksum(
+    key.key, usage, outer[0].raw, cksum.checksum);
+  const named = userId[1] ? msgs.readPrincipalName(userId[1]) : null;
+  log.debug("Leaving s4uReplyVerifies(). " + verifies);
+  return { present: true, verifies: !!verifies, usage: usage,
+           name: named ? named.name.join("/") : "",
+           realm: asn1.decGeneralString(userId[2]) };
 }
 
 // PA-PAC-OPTIONS with the resource-based constrained delegation bit
@@ -744,13 +795,13 @@ async function readNegotiate(header, ticket, built) {
 // `kerberos/krb5_fast.ts` and `krb5_fast_codec.ts` with the PRF in
 // `common/crypto.js`; none of those is used here. The DER below is written
 // out from RFC 6113 section 5.4, RFC 6560 section 4 and RFC 7751/8129 on the
-// vendored codec's tag-length-value primitives, and the pseudo-random
+// service codec's tag-length-value primitives, and the pseudo-random
 // function and KRB-FX-CF2 from RFC 3961 section 5.1, RFC 3962 section 4, RFC
 // 8009 section 5 and RFC 6113 section 5.1 — n-fold as the RFC describes it
 // (rotate thirteen bits per copy, add with end-around carry) over BigInt,
 // rather than MIT's byte loop the service uses. So an assembly mistake the
 // KDC makes cannot make this client agree with it. What IS shared is the
-// vendored codec's encodings of the RFC 4120 structures, as for the rest of
+// service codec's encodings of the RFC 4120 structures, as for the rest of
 // this file.
 // ===========================================================================
 const nodeCrypto = require("crypto");
@@ -1106,7 +1157,7 @@ async function fastAsExchange(transport, realm, username, armor, inner,
 async function stringToKey(password, salt, etype) {
   log.debug("Entering stringToKey().");
   const key = await kcrypto.etypeById(etype || 18).stringToKey(
-    String(password), prim.utf8(String(salt)), null);
+    String(password), kbytes.utf8(String(salt)), null);
   log.debug("Leaving stringToKey().");
   return key;
 }
@@ -1256,6 +1307,7 @@ module.exports = {
   // #186: S4U.
   paForUser: paForUser,
   paS4uX509User: paS4uX509User,
+  s4uReplyVerifies: s4uReplyVerifies,
   paPacOptionsRbcd: paPacOptionsRbcd,
   apRequest: apRequest,
   negTokenInit: negTokenInit,

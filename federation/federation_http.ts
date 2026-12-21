@@ -67,10 +67,21 @@
 // status code is the whole answer, the body is drained and discarded — and
 // what goes out is a token saying one of that client's own sessions ended.
 // The request-forwarder risk is what is left, and it is bounded the way the
-// RFC 9728 import bounds it: in product mode the name is resolved ONCE, every
-// address it resolves to is checked against the internal ranges below, and
-// the connection is pinned to the address that was checked
-// (`mode.dialsInternalAddresses()`). It keeps every other rule here — the kill
+// RFC 9728 import bounds it: in product mode the name is resolved ONCE and
+// the connection is pinned to the address that was checked. A private,
+// loopback, link-local or reserved address is dialled only when
+// `security.outboundAllowedHosts` admits it — by a group, a CIDR or the
+// address (#2587, `mode.listsInternalAddresses()`); the product default
+// admits `private` and `loopback`. A public IP address or a domain name is
+// dialled only when the list names it (`outboundListPermits()`). A
+// `*` entry names host names and every internal address, and does not
+// name a public IP. A cloud
+// metadata address is not dialled. No host is diallable unlisted by every
+// caller for being a configured download: the hosts of
+// `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` were
+// until #2619, and now each setting admits its own host for its own
+// download only (`vetHost()`'s `ownDownload`). It keeps every other rule
+// here — the kill
 // switch, https with the certificate verified (#171), no redirect, the
 // body cap, a timeout — and it reads its URL off a record by an attribute
 // name from its OWN list, `SENDABLE`, never from `DIALLABLE`.
@@ -153,8 +164,11 @@ import url = require('url');
 import dns = require('dns');
 import net = require('net');
 import config = require('./../common/config');
-// Whether an internal address may be dialled: development yes, product no.
-// A LEAF that requires only `config`.
+// Whether an internal address is judged by the list
+// (`listsInternalAddresses()`, product), whether one is dialled unjudged and
+// unpinned (`dialsInternalAddresses()`, development), and whether a literal
+// public IP is pinned (`blocksPublicIpEndpoints()`).
+// A leaf that requires only `config`.
 import mode = require('./../common/mode');
 import helpers = require('./../common/helpers');
 import InstanceSlot = require('./../common/instance_slot');
@@ -166,6 +180,10 @@ import version = require('./../common/version');
 import OutboundTls = require('./../common/outbound_tls');
 // The shared agent, deadline and connect timeout (#2220).
 import OutboundLimits = require('./../common/outbound_limits');
+// The cloud metadata names and addresses (#2480). A leaf.
+import CloudMetadata = require('./../common/cloud_metadata');
+import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 const { URL } = url;
 
@@ -229,28 +247,83 @@ const SENDABLE = ['oauthBackchannelLogoutUri',
 // mean to publish. The documentation ranges are included because nothing
 // legitimate lives there. A NAT64 prefix is included because it embeds an IPv4
 // address that may be any of the above.
+//
+// SINCE #2587 THE RANGES ARE FILED IN FOUR GROUPS, which
+// `security.outboundAllowedHosts` names by word, and INTERNAL is their
+// union, the same ranges as before:
+//
+//   * `private` — RFC 1918, IPv6 unique-local (fc00::/7) and RFC 6598's
+//     shared address space (100.64.0.0/10). RFC 6598 is here rather than
+//     in `reserved` because that is how it is used: a carrier's or a
+//     cloud's internal network, and the overlay networks (Tailscale among
+//     them) that number their hosts from it.
+//   * `loopback` — 127.0.0.0/8 and ::1.
+//   * `link-local` — 169.254.0.0/16 and fe80::/10. The cloud metadata
+//     addresses live here, and are refused in product whatever the list
+//     says (`CloudMetadata`).
+//   * `reserved` — everything else: "this network", the documentation and
+//     benchmarking ranges, IETF protocol assignments, multicast, the
+//     reserved 240.0.0.0/4, ::, NAT64's 64:ff9b::/96 and the discard-only
+//     100::/64.
 // ---------------------------------------------------------------------------
-const INTERNAL = (function () {
+const GROUP_RANGES: { [group: string]: Array<[string, number]> } = {
+  private: [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16],
+            ['100.64.0.0', 10], ['fc00::', 7]],
+  loopback: [['127.0.0.0', 8], ['::1', 128]],
+  'link-local': [['169.254.0.0', 16], ['fe80::', 10]],
+  reserved: [['0.0.0.0', 8], ['192.0.0.0', 24], ['192.0.2.0', 24],
+             ['198.18.0.0', 15], ['198.51.100.0', 24],
+             ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+             ['::', 128], ['64:ff9b::', 96], ['100::', 64],
+             ['2001:db8::', 32], ['ff00::', 8]]
+};
+
+// The group names, in the order a sentence lists them.
+const GROUPS = Object.freeze(['private', 'loopback', 'link-local',
+                              'reserved']);
+
+// One BlockList per group, and INTERNAL, their union.
+const GROUP_LISTS: { [group: string]: net.BlockList } = {};
+const INTERNAL = new net.BlockList();
+GROUPS.forEach(function (group) {
   const list = new net.BlockList();
-  [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
-   ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24],
-   ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
-   ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4],
-   ['240.0.0.0', 4]].forEach(function (row) {
-    list.addSubnet(row[0] as string, row[1] as number, 'ipv4');
+  GROUP_RANGES[group].forEach(function (row) {
+    const family = row[0].indexOf(':') >= 0 ? 'ipv6' : 'ipv4';
+    list.addSubnet(row[0], row[1], family);
+    INTERNAL.addSubnet(row[0], row[1], family);
   });
-  [['::', 128], ['::1', 128], ['64:ff9b::', 96], ['100::', 64],
-   ['2001:db8::', 32], ['fc00::', 7], ['fe80::', 10],
-   ['ff00::', 8]].forEach(function (row) {
-    list.addSubnet(row[0] as string, row[1] as number, 'ipv6');
-  });
-  return list;
-})();
+  GROUP_LISTS[group] = list;
+});
+
+// ONE ENTRY OF `security.outboundAllowedHosts`, READ (#2587). `kind` is
+// `any` (`*`), `group`, `cidr`, `ip`, `suffix` (a leading dot), `name` or
+// `problem`; `internal` says whether it names internal addresses (a
+// group, or an IP or CIDR inside the internal ranges), which is what the
+// 1.1.x marker asks.
+interface HostEntry {
+  kind: string;
+  value: string;
+  family?: number;
+  length?: number;
+  internal: boolean;
+  why?: string;
+}
+
+// The list as `outboundListPermits()` asks it: built once per distinct
+// value (`hostList()`).
+interface HostList {
+  any: boolean;
+  names: string[];
+  suffixes: string[];
+  ips: string[];
+  groups: string[];
+  cidrs: net.BlockList;
+}
 
 // What `vetHost()` answers: an address to pin the connection to (empty in
 // development, where nothing is pinned), or the reason it may not be dialled.
-// `kind` is `internal` or `unresolved` on a refusal, so each caller can name
-// the refusal with a code of its own.
+// `kind` is `internal`, `public-ip`, `metadata` or `unresolved` on a refusal,
+// so each caller can name the refusal with a code of its own.
 interface VettedHost {
   ok: boolean;
   address: string;
@@ -261,8 +334,8 @@ interface VettedHost {
 
 // What `deliverForm()` answers. It never rejects. `kind` names the failure
 // for a caller that codes it in its own vocabulary: `outbound-off`, `url`,
-// `internal`, `unresolved`, `redirect`, `status`, `timeout`, `network`,
-// `build`, `attribute` — or '' on success.
+// `internal`, `public-ip`, `metadata`, `unresolved`, `redirect`, `status`,
+// `timeout`, `network`, `build`, `attribute` — or '' on success.
 interface DeliveryResult {
   ok: boolean;
   status: number;
@@ -320,7 +393,13 @@ interface FederationHttpDeps {
   dns?: typeof dns;
   net?: typeof net;
   mode?: { dialsInternalAddresses(): boolean;
-          skipsOutboundTlsVerification(): boolean };
+          skipsOutboundTlsVerification(): boolean;
+          // Absent means false: a stub that implements only
+          // `dialsInternalAddresses()` does not start refusing a public IP.
+          blocksPublicIpEndpoints?(): boolean;
+          // Absent means `!dialsInternalAddresses()`: wherever an internal
+          // address is not dialled unjudged, the list judges it (#2587).
+          listsInternalAddresses?(): boolean };
 }
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
@@ -348,8 +427,16 @@ const OUTBOUND_TRANSPORT = {
  *
  * Every request is held to the kill switch (`federation.outbound`), the
  * transport policy, a body cap and a timeout, follows no redirect and, in
- * product mode, refuses an internal address with the connection pinned to the
- * one checked.
+ * product mode, pins the connection to the address that was checked. A
+ * private, loopback, link-local or reserved address is dialled in product
+ * only when `security.outboundAllowedHosts` admits it, by a group, a CIDR
+ * or the address; the default admits `private` and `loopback`. A public
+ * IP address or a domain name is dialled only when the list names it. A
+ * `*` entry names host names and every internal address, and does not
+ * name a public IP. A cloud metadata address is not dialled in product.
+ * The three risk downloads each admit their own URL setting's host for
+ * that download only (#2619, `ownDownload`); any other caller to that host
+ * needs the list.
  */
 class FederationHttp {
 
@@ -593,33 +680,33 @@ class FederationHttp {
   }
 
   // -------------------------------------------------------------------------
-  // WHY AN ADDRESS MAY NOT BE DIALLED IN PRODUCT MODE, or ''. An IPv4-mapped
-  // IPv6 address is judged as the IPv4 address inside it, whichever of its
-  // two spellings arrived, because `::ffff:127.0.0.1` reaches loopback
-  // exactly as `127.0.0.1` does. Moved from the RFC 9728 import, unchanged.
+  // WHICH ADDRESSES COUNT AS INTERNAL, or ''. An IPv4-mapped IPv6 address
+  // is judged as the IPv4 address inside it, whichever of its two spellings
+  // arrived, because `::ffff:127.0.0.1` reaches loopback exactly as
+  // `127.0.0.1` does. Product dials one only when
+  // `security.outboundAllowedHosts` admits it (#2587). The ranges are
+  // unchanged from the RFC 9728 import.
   // -------------------------------------------------------------------------
   /**
-   * Says why an IP address may not be dialled in product mode: a loopback,
-   * private, link-local or reserved address, an IPv4-mapped IPv6 address judged
-   * as the IPv4 inside it.
+   * Classifies an IP address as loopback, private, link-local or reserved.
+   * An IPv4-mapped IPv6 address is judged as the IPv4 inside it.
    *
    * @param address - the IP address
-   * @returns the problem, or the empty string when it may be dialled
+   * @returns the problem, or the empty string when the address is public
    */
   internalAddressProblem(address: unknown): string {
     const { log } = this.deps;
     const netModule = this.deps.net || net;
     log.debug("Entering FederationHttp.internalAddressProblem(). address=" +
               address);
-    let text = String(address || '').replace(/^\[|\]$/g, '');
-    const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(text);
-    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(text);
-    if (mappedDotted) {
-      text = mappedDotted[1];
-    } else if (mappedHex) {
-      const high = parseInt(mappedHex[1], 16);
-      const low = parseInt(mappedHex[2], 16);
-      text = [high >> 8, high & 255, low >> 8, low & 255].join('.');
+    let text = String(address || '').replace(/^\[|\]$/g, '')
+      .replace(/%.*$/, '');
+    // Mapped in any spelling, SIIT-translated and IPv4-compatible (#2480):
+    // `CloudMetadata.ipv4Inside()`. NAT64 and 6to4 are left to the ranges
+    // (`64:ff9b::/96` is internal as a whole; 6to4 is judged as IPv6).
+    const inside = CloudMetadata.ipv4Inside(text, false);
+    if (inside) {
+      text = inside;
     }
     const family = netModule.isIP(text);
     if (!family) {
@@ -635,35 +722,655 @@ class FederationHttp {
       : '';
   }
 
+  /**
+   * Tells whether a host is a cloud metadata name or address.
+   *
+   * The list, its sources and every spelling it understands (bracketed, a
+   * zone id, a trailing dot, the IPv4 address inside an IPv6 one, the IPv4
+   * shorthands) are `common/cloud_metadata.ts`'s, which audit export reads
+   * too (#2480).
+   *
+   * @param host - the host name or address
+   * @returns true for a cloud metadata host
+   */
+  metadataHost(host: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.metadataHost().");
+    const metadata = CloudMetadata.isMetadata(host);
+    log.debug("Leaving FederationHttp.metadataHost(). " + metadata);
+    return metadata;
+  }
+
+  // -------------------------------------------------------------------------
+  // ONE SPELLING OF A HOST, FOR COMPARISON (#2481). An IPv6 address has many
+  // spellings — `2001:DB8:0:0::1`, `[2001:db8::1]`, `2001:db8::0:1` — and
+  // the URL a request is built from always arrives in ONE of them, the
+  // WHATWG URL parser's compressed lower-case form, without the brackets
+  // (`new URL()`'s hostname, unbracketed here). An entry an operator wrote
+  // in another spelling never matched it, so the list refused an address
+  // it names. Each entry and each host is put into that form before they
+  // are compared: an IPv6 address through the same parser, an IPv4-mapped
+  // one (`::ffff:808:808`) as the IPv4 address inside it, which is what it
+  // reaches; a trailing dot is dropped from a name. Anything that does not
+  // parse is left as written, lower case, so it can only match itself.
+  // -------------------------------------------------------------------------
+  /**
+   * The spelling a host or list entry is compared in: lower case, no
+   * trailing dot, an IPv6 address compressed as the WHATWG URL parser
+   * writes it (no brackets), and an IPv4-mapped address as its IPv4.
+   *
+   * @param raw - a host, a bracketed IPv6 address or a list entry
+   * @returns the comparable spelling
+   */
+  static canonicalHost(raw: unknown): string {
+    helpers.log.debug("Entering FederationHttp.canonicalHost().");
+    let text = String(raw || '').trim().toLowerCase();
+    const bracketed = /^\[(.*)\]$/.exec(text);
+    if (bracketed) {
+      text = bracketed[1];
+    }
+    if (text.indexOf(':') < 0 || text.charAt(0) === '.') {
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). Not IPv6.");
+      return text.replace(/\.$/, '');
+    }
+    try {
+      const parsed = new URL('http://[' + text + ']/').hostname
+        .replace(/^\[|\]$/g, '');
+      const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(parsed);
+      if (mapped) {
+        const high = parseInt(mapped[1], 16);
+        const low = parseInt(mapped[2], 16);
+        helpers.log.debug("Leaving FederationHttp.canonicalHost(). " +
+                          "IPv4-mapped.");
+        return [high >> 8, high & 255, low >> 8, low & 255].join('.');
+      }
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). IPv6.");
+      return parsed;
+    } catch (e) {
+      helpers.log.debug("Caught in FederationHttp.canonicalHost(): " +
+                        ((e && e.message) || e));
+      // Not an address the parser takes: compared as written, so it
+      // matches only itself.
+      helpers.log.debug("Leaving FederationHttp.canonicalHost(). As " +
+                        "written.");
+      return text;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // ONE ENTRY OF THE LIST, READ (#2587). The list names hosts as it always
+  // did — `*`, an exact name, a leading dot for a domain, an exact IP — and
+  // now internal destinations too: a group word (`private`, `loopback`,
+  // `link-local`, `reserved`; never a host name, which a word of one label
+  // could otherwise be), or a CIDR (`10.20.0.0/16`, `fd00:1::/48`). An
+  // IPv4-mapped address or prefix is its IPv4; a CIDR's host bits are
+  // ignored, as node's BlockList ignores them. What is not one of those is
+  // a `problem`: refused when written (`writeRule()`, STS-FED-0257) and,
+  // where a value set elsewhere still holds it, matching nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Reads one `security.outboundAllowedHosts` entry.
+   *
+   * @param raw - the entry as written
+   * @returns its kind, its canonical value, and whether it names internal
+   *   addresses; `kind` `problem` with `why` for an entry that is malformed
+   */
+  static parseEntry(raw: unknown): HostEntry {
+    helpers.log.debug("Entering FederationHttp.parseEntry().");
+    const text = String(raw === undefined || raw === null ? '' : raw).trim()
+      .toLowerCase();
+    const problem = function (why: string): HostEntry {
+      helpers.log.debug("Entering problem().");
+      helpers.log.debug("Leaving problem().");
+      return { kind: 'problem', value: text, internal: false, why: why };
+    };
+    if (text === '*') {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). Any.");
+      return { kind: 'any', value: '*', internal: true };
+    }
+    if (GROUPS.indexOf(text) >= 0) {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). A group.");
+      return { kind: 'group', value: text, internal: true };
+    }
+    if (/\s/.test(text)) {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). Spaces.");
+      return problem('holds a space; entries are separated by commas');
+    }
+    if (text.indexOf('://') >= 0) {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). A URL.");
+      return problem('is a URL; write its host');
+    }
+    const slash = text.indexOf('/');
+    if (slash >= 0) {
+      const prefix = FederationHttp.canonicalHost(text.slice(0, slash));
+      const family = net.isIP(prefix);
+      const bits = text.slice(slash + 1);
+      const length = /^\d{1,3}$/.test(bits) ? Number(bits) : -1;
+      if (!family || length < 0 || length > (family === 4 ? 32 : 128)) {
+        helpers.log.debug("Leaving FederationHttp.parseEntry(). Not a " +
+                          "CIDR.");
+        return problem('is not a CIDR: an IPv4 or IPv6 address, a slash ' +
+                       'and a prefix length (10.0.0.0/8, fd00::/8)');
+      }
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). A CIDR.");
+      return { kind: 'cidr', value: prefix + '/' + length, family: family,
+               length: length,
+               internal: INTERNAL.check(prefix,
+                                        family === 4 ? 'ipv4' : 'ipv6') };
+    }
+    const host = FederationHttp.canonicalHost(text);
+    const family = net.isIP(host);
+    if (family) {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). An address.");
+      return { kind: 'ip', value: host, family: family,
+               internal: INTERNAL.check(host,
+                                        family === 4 ? 'ipv4' : 'ipv6') };
+    }
+    if (text.charAt(0) === '*') {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). A wildcard.");
+      return problem('is a wildcard; * alone is every host name, and a ' +
+                     'domain is written with a leading dot, .example.com');
+    }
+    if (/[:@?#[\]]/.test(host)) {
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). Not a host.");
+      return problem('is not a host name, a domain, an IP address, a CIDR ' +
+                     'or a group (' + GROUPS.join(', ') + '); a port is ' +
+                     'not part of an entry');
+    }
+    if (host.charAt(0) === '.' || (text !== '' && host === '')) {
+      if (host.length < 2 || host.charAt(1) === '.') {
+        helpers.log.debug("Leaving FederationHttp.parseEntry(). An empty " +
+                          "domain.");
+        return problem('is not a domain: a leading dot and a DNS name');
+      }
+      helpers.log.debug("Leaving FederationHttp.parseEntry(). A domain.");
+      return { kind: 'suffix', value: host, internal: false };
+    }
+    helpers.log.debug("Leaving FederationHttp.parseEntry(). A name.");
+    return { kind: 'name', value: host, internal: false };
+  }
+
+  /**
+   * The rule `config.addWriteRule()` asks of every write of
+   * `security.outboundAllowedHosts`: each entry one
+   * `parseEntry()` reads, else refused (STS-FED-0257) naming the first that
+   * is not.
+   *
+   * @param key - the setting written
+   * @param parsed - its value, parsed
+   * @returns `{ problem, code }` for a refusal, or null
+   */
+  static writeRule(key: string, parsed: unknown): { problem: string,
+                                                    code: string } | null {
+    helpers.log.debug("Entering FederationHttp.writeRule(). " + key);
+    if (key !== 'security.outboundAllowedHosts') {
+      helpers.log.debug("Leaving FederationHttp.writeRule(). Not ours.");
+      return null;
+    }
+    const bad = ([] as unknown[]).concat(parsed || []).join(',').split(',')
+      .map(FederationHttp.parseEntry)
+      .filter(function (one: HostEntry): boolean {
+        return one.kind === 'problem' && one.value !== '';
+      })[0];
+    helpers.log.debug("Leaving FederationHttp.writeRule(). " +
+                      (bad ? 'Refused.' : 'Taken.'));
+    return bad ? {
+      problem: 'security.outboundAllowedHosts is refused: "' +
+        bad.value.slice(0, 80) + '" ' + bad.why + '.',
+      code: 'STS-FED-0257' } : null;
+  }
+
+  /**
+   * The entries of `security.outboundAllowedHosts` in the ambient realm,
+   * each in `canonicalHost()`'s spelling, as the 1.1.x marker reads them.
+   *
+   * @returns the entries; `*` kept as `*`, a leading dot kept, a group as
+   *   its word, a CIDR as `address/length`
+   */
+  allowedHostEntries(): string[] {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.allowedHostEntries().");
+    const written = ([] as string[]).concat(
+      this.deps.config.value('security.outboundAllowedHosts') || [])
+      .join(',').split(',').map(FederationHttp.parseEntry)
+      .filter(function (one: HostEntry): boolean {
+        return one.value !== '';
+      });
+    const out = written.map(function (one: HostEntry): string {
+      return one.value;
+    });
+    if (!this.emptyMeansAny()) {
+      log.debug("Leaving FederationHttp.allowedHostEntries(). " +
+                out.length);
+      return out;
+    }
+    // THE 1.1.x READING (#2481, #2587). A list that names no host — no
+    // `*`, no name or domain, no public address — is read as `*`: what an
+    // empty list meant to 1.1.x, and what a list holding only the product
+    // default's groups is to an install that wrote nothing. A list that
+    // names hosts and no internal destination admits every internal group,
+    // as every build before #2587 dialled an internal address unlisted.
+    const namesHost = written.some(function (one: HostEntry): boolean {
+      return one.kind === 'any' || (one.kind !== 'problem' && !one.internal);
+    });
+    const namesInternal = written.some(function (one: HostEntry): boolean {
+      return one.kind !== 'problem' && one.internal;
+    });
+    if (!namesHost) {
+      this.sayEmptyMeansAny('names no host, so it is read as *, any host ' +
+                            'name and every internal address');
+      log.debug("Leaving FederationHttp.allowedHostEntries(). Read as * on " +
+                "an install upgraded from 1.1.x.");
+      return out.concat(['*']);
+    }
+    if (!namesInternal) {
+      this.sayEmptyMeansAny('names no internal destination, so it admits ' +
+                            'every one (' + GROUPS.join(', ') + ')');
+      log.debug("Leaving FederationHttp.allowedHostEntries(). Every group " +
+                "added on an install upgraded from 1.1.x.");
+      return out.concat(GROUPS);
+    }
+    log.debug("Leaving FederationHttp.allowedHostEntries(). " + out.length +
+              ", as written.");
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE LIST, BUILT ONCE PER VALUE (#2587), keyed by the effective entries
+  // as one string (#2481's arrangement for the parse it kept until #2619): a
+  // realm reads its own value, a change is a new key the moment it is
+  // readable, and the map is this instance's only, written by this
+  // process's one thread, and bounded.
+  // -------------------------------------------------------------------------
+  private readonly listsByValue = new Map<string, HostList>();
+  private static readonly LISTS_HELD = 64;
+
+  /**
+   * The ambient realm's `security.outboundAllowedHosts`, read.
+   *
+   * @returns the names, domains, addresses, groups and CIDRs it names
+   */
+  hostList(): HostList {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.hostList().");
+    const entries = this.allowedHostEntries();
+    const cacheKey = entries.join(',');
+    const held = this.listsByValue.get(cacheKey);
+    if (held) {
+      log.debug("Leaving FederationHttp.hostList(). Held.");
+      return held;
+    }
+    const list: HostList = { any: false, names: [], suffixes: [], ips: [],
+                             groups: [], cidrs: new net.BlockList() };
+    entries.map(FederationHttp.parseEntry).forEach(function (one) {
+      switch (one.kind) {
+        case 'any':
+          list.any = true;
+          break;
+        case 'group':
+          list.groups.push(one.value);
+          break;
+        case 'cidr': {
+          const slash = one.value.lastIndexOf('/');
+          list.cidrs.addSubnet(one.value.slice(0, slash), one.length || 0,
+                               one.family === 6 ? 'ipv6' : 'ipv4');
+          break;
+        }
+        case 'ip':
+          list.ips.push(one.value);
+          break;
+        case 'suffix':
+          list.suffixes.push(one.value);
+          break;
+        case 'name':
+          list.names.push(one.value);
+          break;
+      }
+    });
+    this.listsByValue.set(cacheKey, list);
+    while (this.listsByValue.size > FederationHttp.LISTS_HELD) {
+      this.listsByValue.delete(this.listsByValue.keys().next().value);
+    }
+    log.debug("Leaving FederationHttp.hostList(). Built.");
+    return list;
+  }
+
+  /**
+   * Says whether the list admits an IP address: an exact entry or a CIDR
+   * holding it, and, for an internal address, `*` or the group it is in.
+   * An IPv4-mapped address is judged as its IPv4.
+   *
+   * @param address - the IP address
+   * @param list - the list, `hostList()` when absent
+   * @returns true when admitted
+   */
+  admitsAddress(address: unknown, list?: HostList): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.admitsAddress().");
+    let text = FederationHttp.canonicalHost(address).replace(/%.*$/, '');
+    const inside = CloudMetadata.ipv4Inside(text, false);
+    if (inside) {
+      text = inside;
+    }
+    const family = net.isIP(text);
+    if (!family) {
+      log.debug("Leaving FederationHttp.admitsAddress(). Not an address.");
+      return false;
+    }
+    const kind = family === 4 ? 'ipv4' : 'ipv6';
+    const held = list || this.hostList();
+    const internal = INTERNAL.check(text, kind);
+    const admitted = held.ips.indexOf(text) >= 0 ||
+      held.cidrs.check(text, kind) ||
+      (internal && (held.any || held.groups.some(function (group) {
+        return GROUP_LISTS[group].check(text, kind);
+      })));
+    log.debug("Leaving FederationHttp.admitsAddress(). " + admitted);
+    return admitted;
+  }
+
+  // -------------------------------------------------------------------------
+  // WHO JUDGES AN INTERNAL ADDRESS (#2587). In product the list does
+  // (`mode.listsInternalAddresses()`), whoever named the address: a caller,
+  // a published document or an administrator. Development judges none.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether `security.outboundAllowedHosts` decides which internal addresses
+   * are dialled: product.
+   *
+   * @returns true when the list judges an internal address
+   */
+  listJudgesInternal(): boolean {
+    const { log } = this.deps;
+    const modeModule = this.deps.mode || mode;
+    log.debug("Entering FederationHttp.listJudgesInternal().");
+    const lists = typeof modeModule.listsInternalAddresses === 'function' ?
+      !!modeModule.listsInternalAddresses() :
+      !modeModule.dialsInternalAddresses();
+    log.debug("Leaving FederationHttp.listJudgesInternal(). " + lists);
+    return lists;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE 1.1.x MARKER (#2481, #2587). 1.1.x read an empty
+  // `security.outboundAllowedHosts` as any public host and dialled an
+  // address an administrator configured without asking the list; 1.2.0
+  // reads an empty list as none, and asks the list of every internal
+  // address in product. The upgrade scripts store
+  // `security.outboundEmptyMeansAny` true rather than a list: a stored list
+  // would be a runtime override, the first level `config.js` resolves, and
+  // would replace a narrower list the install took from the environment or
+  // an appconfig file. The marker changes only how the EFFECTIVE list — the
+  // list after every level, a realm's own included — is read
+  // (`allowedHostEntries()`): one that names no host is `*`, and one that
+  // names hosts and no internal destination admits every group. A list that
+  // names both is used exactly as written. A new install stores no marker
+  // and keeps the strict reading.
+  //
+  // Said once per realm per process, as a state rather than an event,
+  // under `STS-FED-0254`. The set is this instance's, touched only by this
+  // process's one thread, and bounded; a realm forgotten past the bound may
+  // be said again, which costs one more line.
+  // -------------------------------------------------------------------------
+  private readonly emptyMeansAnySaid = new Set<string>();
+  private static readonly EMPTY_MEANS_ANY_HELD = 256;
+
+  /**
+   * Whether the 1.1.x reading applies in the ambient realm:
+   * `security.outboundEmptyMeansAny`, which only the 1.1.x upgrade scripts
+   * store.
+   *
+   * @returns true when the marker is set
+   */
+  private emptyMeansAny(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.emptyMeansAny().");
+    const set = this.deps.config.value('security.outboundEmptyMeansAny') ===
+      true;
+    log.debug("Leaving FederationHttp.emptyMeansAny(). " + set);
+    return set;
+  }
+
+  /**
+   * Warns, once per realm, that the 1.1.x reading changed the list.
+   *
+   * @param what - what the list names, and how it is read
+   */
+  private sayEmptyMeansAny(what: string): void {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering FederationHttp.sayEmptyMeansAny().");
+    // Required lazily: realms.js reaches helpers, which reaches this module.
+    const realm = String(require('./../common/realms').currentId() ||
+                         'default');
+    if (!this.emptyMeansAnySaid.has(realm)) {
+      this.emptyMeansAnySaid.add(realm);
+      while (this.emptyMeansAnySaid.size >
+             FederationHttp.EMPTY_MEANS_ANY_HELD) {
+        this.emptyMeansAnySaid.delete(
+          this.emptyMeansAnySaid.values().next().value as string);
+      }
+      log.warn(errorCodes.tag('STS-FED-0254') + 'outbound: realm "' +
+               realm + '": security.outboundEmptyMeansAny is on (this ' +
+               'install was upgraded from 1.1.x) and ' +
+               'security.outboundAllowedHosts ' + what + ', as release ' +
+               '1.1.x read it. To tighten it, set ' +
+               'security.outboundAllowedHosts to the hosts and internal ' +
+               'destinations this service dials, or turn ' +
+               'security.outboundEmptyMeansAny off so that the list is read ' +
+               'as written. Said once.');
+    }
+    log.debug("Leaving FederationHttp.sayEmptyMeansAny().");
+  }
+
+  /**
+   * Says whether `security.outboundAllowedHosts` permits a host (#2474,
+   * #2587).
+   *
+   * A private, loopback, link-local or reserved address is permitted in
+   * product only when the list admits it — its group, a CIDR holding it,
+   * the address itself, or `*` — and in development without being
+   * listed. A public IP address is permitted only by an exact entry or a
+   * CIDR holding it: `*` and a leading dot do not name one. A domain name
+   * is permitted by `*`, an exact entry or a leading-dot suffix; what it
+   * resolves to is `vetHost()`'s question. No host is permitted here for
+   * being a configured download URL's (#2619): the hosts of
+   * `devices.androidStatusUrl`, `risk.mdsUrl` and `risk.breachApiUrl` are
+   * admitted by `vetHost()`'s `ownDownload`, for their own download only,
+   * and this answers for the list alone. A cloud
+   * metadata host is not special here; `vetHost()` refuses one in product
+   * before it asks. An IPv6 host and entry are compared in
+   * `canonicalHost()`'s spelling.
+   *
+   * @param hostname - the host name or IP literal
+   * @returns `{ ok, kind, why }`. `kind` says why (#2481): `private` or
+   *   `listed` when permitted, `internal`, `public-ip` or
+   *   `unlisted` when not; `why` is the refusal's sentence, or ''
+   */
+  outboundListPermits(hostname: unknown):
+      { ok: boolean, kind: string, why: string } {
+    const { log } = this.deps;
+    const netModule = this.deps.net || net;
+    log.debug("Entering FederationHttp.outboundListPermits().");
+    const host = FederationHttp.canonicalHost(hostname);
+    const address = netModule.isIP(host) !== 0;
+    if (address && this.internalAddressProblem(host) !== '') {
+      if (!this.listJudgesInternal() || this.admitsAddress(host)) {
+        log.debug("Leaving FederationHttp.outboundListPermits(). Private.");
+        return { ok: true, kind: 'private', why: '' };
+      }
+      log.debug("Leaving FederationHttp.outboundListPermits(). An internal " +
+                "address the list does not admit.");
+      return { ok: false, kind: 'internal',
+               why: FederationHttp.unadmittedWhy(host) };
+    }
+    const list = this.hostList();
+    if (address) {
+      if (this.admitsAddress(host, list)) {
+        log.debug("Leaving FederationHttp.outboundListPermits(). A listed " +
+                  "public IP.");
+        return { ok: true, kind: 'listed', why: '' };
+      }
+      log.debug("Leaving FederationHttp.outboundListPermits(). Public IP.");
+      return { ok: false, kind: 'public-ip',
+               why: '"' + host + '" is a public IP address and is not in ' +
+                    'security.outboundAllowedHosts. A * entry does not ' +
+                    'name a public IP address; write the address itself, ' +
+                    'or a CIDR holding it.' };
+    }
+    const onList = list.any || list.names.indexOf(host) >= 0 ||
+      list.suffixes.some(function (one) {
+        return host.endsWith(one);
+      });
+    if (onList) {
+      log.debug("Leaving FederationHttp.outboundListPermits(). Listed.");
+      return { ok: true, kind: 'listed', why: '' };
+    }
+    log.debug("Leaving FederationHttp.outboundListPermits(). Not listed.");
+    return { ok: false, kind: 'unlisted',
+             why: '"' + host + '" is not in security.outboundAllowedHosts.' };
+  }
+
+  /**
+   * The sentence refusing internal addresses the list does not admit.
+   *
+   * @param addresses - the addresses, comma separated
+   * @param host - the name they were resolved from, or ''
+   * @returns the sentence
+   */
+  static unadmittedWhy(addresses: string, host: string = ''): string {
+    helpers.log.debug("Entering FederationHttp.unadmittedWhy().");
+    helpers.log.debug("Leaving FederationHttp.unadmittedWhy().");
+    return (host ? '"' + host + '" resolves to ' + addresses + ', '
+                 : '"' + addresses + '" is ') +
+      'a loopback, private, link-local or reserved address that ' +
+      'security.outboundAllowedHosts does not admit. Add its group (' +
+      GROUPS.join(', ') + '), a CIDR holding it or the address itself to ' +
+      'dial it.';
+  }
+
   // -------------------------------------------------------------------------
   // RESOLVE ONCE, AND SAY WHICH ADDRESS THE CONNECTION MAY USE.
   //
-  // `security.outboundAllowedHosts`, where it is set, is asked FIRST AND IN
-  // BOTH MODES (#1526, #1550; #1577): the setting says an influenced request
-  // may reach only those hosts, and `revocation_status.js`'s `hostAllowed()`
-  // has always applied it in both. Until #1577 the development return below
-  // came first, so a list an operator set was ignored there.
+  // `security.outboundAllowedHosts` is asked IN BOTH MODES (#1526, #1550,
+  // #1577, #2474). A public IP address or a domain name is refused unless
+  // the list names it. `*` allows any host name and every internal address,
+  // and does not name a public IP. Product defaults the list to `private,
+  // loopback`; development defaults it to `*`. In product a private,
+  // loopback, link-local or reserved address — a literal, or any address a
+  // name resolves to — is dialled only when the list admits it (#2587); in
+  // development without being listed. The three risk downloads each admit
+  // their own URL setting's host for their own call (`ownDownload`, #2619),
+  // and nothing else. `federation.outbound` is the caller's check, before
+  // this, and is not
+  // skipped.
   //
-  // Then, in development (`mode.dialsInternalAddresses()`), the name is
-  // resolved by the connection itself and nothing is pinned, so a listed
-  // internal host is still dialled. In product every address the name
-  // resolves to is checked and the first is what the request connects to —
-  // resolving twice is how a name that answered a public address to the
-  // check answers a private one to the connection. Never rejects.
+  // In product a cloud metadata name or address is refused BEFORE the list,
+  // so an empty default does not change that refusal into a list miss.
+  // Development (private
+  // addresses allowed, and this predicate false) then returns unpinned,
+  // including a metadata name the list allowed. Product pins every address
+  // it dials. EVERY address a name resolves to is judged, and one internal
+  // address the list does not admit refuses the name, so the address the
+  // connection is pinned to is always one that was admitted. A listed
+  // public IP is pinned. A host name the list allowed that resolves to a
+  // public address is dialled and pinned.
+  //
+  // An address an administrator configured — a federation partner's back
+  // channel, a mail relay, a database, a PEP — is judged exactly as one a
+  // caller or a published document named (#2587): the list is the one
+  // place an operator says which internal addresses this service may dial.
+  //
+  // A mode stub that implements only `dialsInternalAddresses()` false is
+  // product as far as internal addresses go (the list judges them), and a
+  // missing `blocksPublicIpEndpoints` is false rather than inferred from
+  // the other predicate. Never rejects.
   // -------------------------------------------------------------------------
+  // THE THREE DOWNLOADS WHOSE URL SETTING IS THEIR OWN ENTRY (#2619). Each
+  // admits its own host for its own call (`vetHost()`'s `ownDownload`):
+  // Android's attestation status list (`common/attestation_revocation.ts`
+  // through `risk/risk_datasets.ts`), FIDO's MDS3 BLOB and the Pwned
+  // Passwords range API (`common/breached_passwords.ts`). Until #2619 their
+  // hosts were dialled by every caller whether or not the list named them;
+  // now no host is exempt, and an install whose written list does not name
+  // them keeps its downloads. Clearing a URL turns its download off, which
+  // is how its admission is removed. A new row here is a new exemption from
+  // the list and needs the argument made in `federation/CLAUDE.md` first.
+  static readonly OWN_DOWNLOAD_SETTINGS: readonly string[] = Object.freeze([
+    'devices.androidStatusUrl', 'risk.mdsUrl', 'risk.breachApiUrl']);
+
+  /**
+   * The host a risk download's own URL setting names, in the ambient realm,
+   * lower case and without a trailing dot; `''` for a setting that is not
+   * one of `OWN_DOWNLOAD_SETTINGS`, is empty, or holds no URL. Read at each
+   * call, so a changed or cleared URL takes effect at the next download.
+   *
+   * @param setting - the URL setting the caller names
+   * @returns the host, or `''`
+   */
+  ownDownloadHost(setting: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.ownDownloadHost(). " + setting);
+    const key = String(setting || '');
+    if (FederationHttp.OWN_DOWNLOAD_SETTINGS.indexOf(key) < 0) {
+      log.debug("Leaving FederationHttp.ownDownloadHost(). Not one.");
+      return '';
+    }
+    const raw = String(this.deps.config.value(key) || '').trim();
+    if (!raw) {
+      log.debug("Leaving FederationHttp.ownDownloadHost(). Empty.");
+      return '';
+    }
+    let host = '';
+    try {
+      host = new URL(raw).hostname.toLowerCase().replace(/\.$/, '');
+    } catch (e) {
+      // A value that is no URL admits nothing; the download itself then
+      // fails on `urlProblem()` with its own code.
+      log.debug("Caught in FederationHttp.ownDownloadHost(): " +
+                ((e && e.message) || e));
+      host = '';
+    }
+    log.debug("Leaving FederationHttp.ownDownloadHost(). " + host);
+    return host;
+  }
+
   /**
    * Resolves a host once and says which address the connection may use.
    *
-   * A host `security.outboundAllowedHosts` leaves out is refused in either
-   * mode. Otherwise, in development nothing is checked or pinned; in product
-   * every address the name resolves to is checked and the first is pinned.
-   * Never rejects.
+   * A public IP address or a domain name is refused unless
+   * `security.outboundAllowedHosts` names it, in either mode. `*` names
+   * host names and every internal address. In
+   * development an internal address needs no entry, and nothing further is
+   * checked or pinned. In product an internal address — a literal, or any
+   * address a name resolves to — is dialled and pinned only when the list
+   * admits it, a listed public IP is pinned, and a cloud metadata address is
+   * refused. Never rejects.
+   *
+   * `options.implicitSuffixes` (#2481) are a cloud provider's own service
+   * domains, permitted without an entry for that provider's SDK only
+   * (`common/cloud_agent.ts`): a leading-dot entry names a suffix, any
+   * other one host.
+   *
+   * `options.ownDownload` (#2619) names the URL setting a risk download
+   * dials — one of `OWN_DOWNLOAD_SETTINGS` — and permits that setting's
+   * own host, read in the ambient realm, without an entry, for that one
+   * call. Only the three downloads pass it; it is never worked out from
+   * the URL being vetted.
+   *
+   * `options.chainNamed` (#3009) says the host is one a VERIFIED chain
+   * names for its own revocation, and `revocation_status.js` passes it
+   * only for a verdict its caller asked to admit them (the FIDO MDS3
+   * import). A host name, never an IP literal; the rest still applies.
    *
    * @param hostname - the host name or IP literal
-   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind, why
-   *   }` with `kind` `internal` or `unresolved`
+   * @param options - `{ implicitSuffixes, ownDownload, chainNamed }`
+   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
+   *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
-  vetHost(hostname: unknown): Promise<VettedHost> {
+  vetHost(hostname: unknown,
+          options?: { implicitSuffixes?: readonly string[];
+                      ownDownload?: string; chainNamed?: boolean }):
+      Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
     const netModule = this.deps.net || net;
@@ -671,43 +1378,118 @@ class FederationHttp {
     const modeModule = this.deps.mode || mode;
     log.debug("Entering FederationHttp.vetHost(). hostname=" + hostname);
     const host = String(hostname || '').replace(/^\[|\]$/g, '');
-    // THE HOSTS THIS SERVICE MAY DIAL, where the operator names them (#1526,
-    // ASVS 5.0.0 13.2.4), in either mode. Empty allows any host the mode
-    // otherwise allows, as before.
-    const allowed: string[] = [].concat(
-      this.deps.config.value('security.outboundAllowedHosts') || [])
-      .join(',').split(',').map(function (one: string) {
-        return one.trim().toLowerCase();
-      }).filter(Boolean);
-    const named = host.toLowerCase();
-    if (allowed.length && !allowed.some(function (one) {
-      return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
-    })) {
-      log.debug("Leaving FederationHttp.vetHost(). Not on the list.");
+    const allowPrivate = modeModule.dialsInternalAddresses();
+    // Product: the list judges every internal address (#2587).
+    const listJudges = self.listJudgesInternal();
+    const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
+      'function' && !!modeModule.blocksPublicIpEndpoints();
+    // BEFORE THE LIST, IN PRODUCT ONLY. An empty product default would
+    // otherwise refuse a metadata name as a list miss. Development still
+    // returns unpinned below, including a metadata name `*` allows.
+    if (blockPublic && self.metadataHost(host)) {
+      log.debug("Leaving FederationHttp.vetHost(). Metadata.");
       return Promise.resolve({ ok: false, address: '', family: 0,
-        kind: 'internal',
-        why: '"' + host + '" is not in security.outboundAllowedHosts.' });
+        kind: 'metadata',
+        why: '"' + host + '" is a cloud metadata address. This service ' +
+             'is running as a product (global.mode=product), so an ' +
+             'outbound request may not reach it.' });
     }
-    if (modeModule.dialsInternalAddresses()) {
-      log.debug("Leaving FederationHttp.vetHost(). Development: not pinned.");
+    const permit = self.outboundListPermits(host);
+    // A CLOUD PROVIDER'S OWN DOMAINS (#2481, `common/cloud_agent.ts`): a
+    // host name under one of `implicitSuffixes` is permitted unlisted. Only
+    // that provider's SDK passes them, and only from the call that uses the
+    // provider an operator configured; a name, never an IP literal, and the
+    // metadata refusal above and the pin below still apply.
+    const implicit = !permit.ok && permit.kind === 'unlisted' &&
+      netModule.isIP(host) === 0 &&
+      ((options && options.implicitSuffixes) || []).some(function (one) {
+        const suffix = String(one).toLowerCase();
+        const name = host.toLowerCase().replace(/\.$/, '');
+        return suffix.charAt(0) === '.' ? name.endsWith(suffix) :
+          name === suffix;
+      });
+    // A RISK DOWNLOAD'S OWN HOST (#2619, rcbj's option A): the URL setting
+    // the caller names is that download's entry, for that download only. A
+    // host name, never an IP literal; and everything below — the metadata
+    // refusal above, each resolved address judged against the list in
+    // product, the pin — still applies, so a configured URL resolving to a
+    // private address is refused until the list admits that address.
+    const own = !permit.ok && !implicit && permit.kind === 'unlisted' &&
+      netModule.isIP(host) === 0 && !!options && !!options.ownDownload &&
+      self.ownDownloadHost(options.ownDownload) ===
+        host.toLowerCase().replace(/\.$/, '');
+    // A VERIFIED CHAIN'S OWN REVOCATION HOST (#3009): a host name the
+    // certificates of a chain that already verified give as a CRL or OCSP
+    // address, for that one verdict. The metadata refusal above, each
+    // resolved address judged in product, and the pin below still apply.
+    const chained = !permit.ok && !implicit && !own &&
+      permit.kind === 'unlisted' && netModule.isIP(host) === 0 &&
+      !!options && options.chainNamed === true;
+    if (!permit.ok && !implicit && !own && !chained) {
+      log.debug("Leaving FederationHttp.vetHost(). Not permitted.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+        // The refusal's kind from the permit's own (#2481), never read off
+        // its sentence: a public IP keeps `public-ip`, and a host the list
+        // does not name keeps `internal`, the kind callers coded it with.
+        kind: permit.kind === 'public-ip' ? 'public-ip' : 'internal',
+        why: permit.why });
+    }
+    if (allowPrivate && !blockPublic) {
+      log.debug("Leaving FederationHttp.vetHost(). Not pinned.");
       return Promise.resolve({ ok: true, address: '', family: 0 });
     }
+    const internalWhy = function (bad: string[]): string {
+      log.debug("Entering internalWhy().");
+      const why = '"' + host + '" resolves to ' +
+        (bad.length ? bad.join('; ') : 'no address') +
+        '. This service is running as a product ' +
+        '(global.mode=product), so an outbound request may ' +
+        'not reach an address inside this service\'s own ' +
+        'network.';
+      log.debug("Leaving internalWhy().");
+      return why;
+    };
     const judge = function (addresses): VettedHost {
       log.debug("Entering judge().");
-      const bad = addresses.map(function (one) {
-        return self.internalAddressProblem(one.address);
-      }).filter(function (one) { return !!one; });
-      if (bad.length || !addresses.length) {
-        log.debug("Leaving judge(). Refused.");
-        return { ok: false, address: '', family: 0,
-                 kind: bad.length ? 'internal' : 'unresolved',
-                 why: '"' + host + '" resolves to ' +
-                      (bad.length ? bad.join('; ') : 'no address') +
-                      '. This service is running as a product ' +
-                      '(global.mode=product), so an outbound request may ' +
-                      'not reach an address inside this service\'s own ' +
-                      'network.' };
+      if (!addresses.length) {
+        log.debug("Leaving judge(). Unresolved.");
+        return { ok: false, address: '', family: 0, kind: 'unresolved',
+                 why: internalWhy([]) };
       }
+      if (addresses.some(function (one) {
+        return self.metadataHost(one.address);
+      })) {
+        log.debug("Leaving judge(). Metadata.");
+        return { ok: false, address: '', family: 0, kind: 'metadata',
+                 why: '"' + host + '" resolves to a cloud metadata ' +
+                      'address. This service is running as a product ' +
+                      '(global.mode=product), so an outbound request may ' +
+                      'not reach it.' };
+      }
+      if (listJudges) {
+        // EVERY ADDRESS, not the first (#2587): a name that resolves to an
+        // admitted address and one that is not refuses, so no answer of a
+        // later lookup can be one nobody judged.
+        const unadmitted = addresses.filter(function (one) {
+          return self.internalAddressProblem(one.address) !== '' &&
+            !self.admitsAddress(one.address);
+        }).map(function (one) {
+          return String(one.address);
+        });
+        if (unadmitted.length) {
+          log.debug("Leaving judge(). An internal address the list does " +
+                    "not admit.");
+          return { ok: false, address: '', family: 0, kind: 'internal',
+                   why: FederationHttp.unadmittedWhy(unadmitted.join(', '),
+                     host === unadmitted[0] ? '' : host) };
+        }
+      }
+      // AN UNLISTED PUBLIC IP NEVER REACHES HERE: `permit`, asked once
+      // above, refused it, and the list is not asked a second time (#2481) —
+      // a second reading, after the lookup, could only disagree with the
+      // first if the setting changed in between, and the request is judged
+      // by the value it started under. An exact entry, which is what let a
+      // public IP through, is pinned below like every other address.
       log.debug("Leaving judge(). ok.");
       return { ok: true, address: addresses[0].address,
                family: addresses[0].family };
@@ -731,6 +1513,128 @@ class FederationHttp {
         resolve(judge(addresses || []));
       });
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // A HOST AN OPERATOR EXEMPTED FROM THE ADDRESS RULES, STILL KEPT OFF THE
+  // CLOUD METADATA SERVICE (#2480).
+  //
+  // `pki.revocationInternalHosts` names hosts whose revocation addresses are
+  // dialled although they are private, and until #2480 such a host skipped
+  // `vetHost()` entirely: nothing asked whether it was, or resolved to, a
+  // metadata address, and nothing pinned the connection, so a name in a
+  // listed domain could answer 169.254.170.2 at connect time. The exemption
+  // is from the PRIVATE-address rule and the host list, never from this one.
+  //
+  // So in product (wherever `vetHost()` refuses a metadata address) the host
+  // is refused when it is a metadata name or address, resolved once, refused
+  // when any address it resolves to is one, and otherwise answered PINNED to
+  // the first address, which is the address that was checked. Development
+  // answers unpinned and checks nothing, exactly as `vetHost()` does there.
+  // Never rejects.
+  // -------------------------------------------------------------------------
+  /**
+   * Vets a host an operator exempted from the private-address rule: refuses
+   * a cloud metadata name or address, by name and by what it resolves to,
+   * and pins the connection to the address checked. In development nothing
+   * is checked or pinned. Never rejects.
+   *
+   * @param hostname - the host name or IP literal
+   * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
+   *   why }` with `kind` `metadata` or `unresolved`
+   */
+  vetExemptHost(hostname: unknown): Promise<VettedHost> {
+    const { log } = this.deps;
+    const self = this;
+    const netModule = this.deps.net || net;
+    const dnsModule = this.deps.dns || dns;
+    const modeModule = this.deps.mode || mode;
+    log.debug("Entering FederationHttp.vetExemptHost(). hostname=" +
+              hostname);
+    const host = String(hostname || '').replace(/^\[|\]$/g, '');
+    const blockPublic = typeof modeModule.blocksPublicIpEndpoints ===
+      'function' && !!modeModule.blocksPublicIpEndpoints();
+    if (modeModule.dialsInternalAddresses() && !blockPublic) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Not pinned.");
+      return Promise.resolve({ ok: true, address: '', family: 0 });
+    }
+    const metadataWhy = function (resolved: boolean): string {
+      log.debug("Entering metadataWhy().");
+      log.debug("Leaving metadataWhy().");
+      return '"' + host + '" ' + (resolved ? 'resolves to' : 'is') +
+        ' a cloud metadata address. This service is running as a product ' +
+        '(global.mode=product), so an outbound request may not reach it, ' +
+        'whatever list names the host.';
+    };
+    const judge = function (addresses): VettedHost {
+      log.debug("Entering judge().");
+      if (!addresses.length) {
+        log.debug("Leaving judge(). Unresolved.");
+        return { ok: false, address: '', family: 0, kind: 'unresolved',
+                 why: '"' + host + '" resolves to no address.' };
+      }
+      if (addresses.some(function (one) {
+        return self.metadataHost(one.address);
+      })) {
+        log.debug("Leaving judge(). Metadata.");
+        return { ok: false, address: '', family: 0, kind: 'metadata',
+                 why: metadataWhy(true) };
+      }
+      log.debug("Leaving judge(). ok.");
+      return { ok: true, address: addresses[0].address,
+               family: addresses[0].family };
+    };
+    if (self.metadataHost(host)) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). Metadata.");
+      return Promise.resolve({ ok: false, address: '', family: 0,
+                               kind: 'metadata', why: metadataWhy(false) });
+    }
+    const literal = netModule.isIP(host);
+    if (literal) {
+      log.debug("Leaving FederationHttp.vetExemptHost(). A literal.");
+      return Promise.resolve(judge([{ address: host, family: literal }]));
+    }
+    log.debug("Leaving FederationHttp.vetExemptHost(). Resolving.");
+    return new Promise<VettedHost>(function (resolve) {
+      dnsModule.lookup(host, { all: true }, function (error, addresses) {
+        if (error) {
+          log.debug("Caught in FederationHttp.vetExemptHost(): " +
+                    ((error && error.message) || error));
+          resolve({ ok: false, address: '', family: 0, kind: 'unresolved',
+                    why: '"' + host + '" could not be resolved: ' +
+                         error.message });
+          return;
+        }
+        resolve(judge(addresses || []));
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // NO WRITE AT ANOTHER PARTY WHILE A UNIT IS OPEN (#1590; rcbj,
+  // 2026-12-16). A request whose method is not GET or HEAD is a write unless
+  // its caller says what it is instead: `exchange` is a sentence for a POST
+  // that ASKS — a token, a claim, a decision — and leaves nothing at the
+  // partner this service would have to take back if it rolled back. A read
+  // inside a request's unit is allowed: the unit is in memory and holds no
+  // store transaction while it is open (`persistence/CLAUDE.md`).
+  // `tests/outbound_calls.js` lists every caller and its reason.
+  // -------------------------------------------------------------------------
+  private static writeInsideUnit(raw: string, options: any): string {
+    const log = helpers.log;
+    const method = String(options.method || 'GET').toUpperCase();
+    log.debug("Entering FederationHttp.writeInsideUnit(). " + method);
+    const reads = method === 'GET' || method === 'HEAD' || !!options.exchange;
+    let host = '';
+    try {
+      host = new URL(String(raw)).host;
+    } catch (e) {
+      log.debug("Caught in FederationHttp.writeInsideUnit(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving FederationHttp.writeInsideUnit().");
+    return reads ? '' : writeScope.insideUnit('a ' + method + ' to ' +
+                                              (host || 'a partner'));
   }
 
   // -------------------------------------------------------------------------
@@ -827,6 +1731,12 @@ class FederationHttp {
       return refused('attribute', 'this service will not send to a URL ' +
                      'from "' + attribute + '"');
     }
+    const open = writeScope.insideUnit('a delivery to the ' + attribute +
+                                       ' of ' + id);
+    if (open) {
+      log.debug("Leaving FederationHttp.deliver(). Inside a unit.");
+      return refused('in-unit', open);
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.deliver(). Outbound is off.");
       return refused('outbound-off', 'federation.outbound is off, so this ' +
@@ -903,7 +1813,8 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const cacheControl = String(response.headers['cache-control'] ||
                                         '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               // Header point 3: a redirect is not followed. The token would
               // go wherever the Location pointed.
               response.destroy();
@@ -933,7 +1844,8 @@ class FederationHttp {
             });
             const finish = function () {
               log.debug("Entering finish().");
-              const ok = status >= 200 && status < 300;
+              const ok = status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES;
               const extra: any = {};
               if (opts.keepBody) {
                 extra.body = Buffer.concat(kept).toString('utf8');
@@ -1044,6 +1956,12 @@ class FederationHttp {
       return refused('attribute', 'this service will not send to a URL ' +
                      'from "' + attribute + '"');
     }
+    const open = writeScope.insideUnit('a command to the ' + attribute +
+                                       ' of ' + id);
+    if (open) {
+      log.debug("Leaving FederationHttp.streamEvents(). Inside a unit.");
+      return refused('in-unit', open);
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.streamEvents(). Outbound is off.");
       return refused('outbound-off', 'federation.outbound is off, so this ' +
@@ -1127,14 +2045,15 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const contentType = String(response.headers['content-type'] ||
                                        '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               response.destroy();
               done({ ok: false, status: status, kind: 'redirect',
                      why: 'it answered ' + status + ' with a redirect, ' +
                           'which is not followed' });
               return;
             }
-            const streaming = status === 200 &&
+            const streaming = status === HttpStatus.OK &&
               /^text\/event-stream/i.test(contentType);
             if (!streaming) {
               // Read whole and capped: an error answer, or a JSON one.
@@ -1150,7 +2069,8 @@ class FederationHttp {
               });
               const finish = function () {
                 log.debug("Entering finish().");
-                const ok = status >= 200 && status < 300;
+                const ok = status >= HttpStatus.OK &&
+                  status < HttpStatus.MULTIPLE_CHOICES;
                 done({ ok: ok, status: status, kind: ok ? '' : 'status',
                        contentType: contentType,
                        body: Buffer.concat(kept).toString('utf8'),
@@ -1328,8 +2248,11 @@ class FederationHttp {
    * with the connection pinned, body cap, timeout, no redirect. Never rejects.
    *
    * @param raw - the URL
-   * @param options - `accept`, `timeoutMs`, `maxBytes`, and for a request with
-   *   a body `method`, `headers`, `body` and `contentType`
+   * @param options - `accept`, `timeoutMs`, `maxBytes`, for a request with
+   *   a body `method`, `headers`, `body` and `contentType`, `exchange`
+   *   (`writeInsideUnit()`), and for one of
+   *   the three risk downloads only `ownDownload`, its URL setting
+   *   (`vetHost()`, #2619)
    * @returns a promise of `{ ok, status, body, contentType, kind, why, url }`
    */
   fetchPublished(raw: string, options?: { accept?: string;
@@ -1338,7 +2261,9 @@ class FederationHttp {
                                           method?: string;
                                           headers?: Record<string, string>;
                                           body?: string;
-                                          contentType?: string }):
+                                          contentType?: string;
+                                          exchange?: string;
+                                          ownDownload?: string }):
       Promise<{ ok: boolean; status: number; body: Buffer;
                 contentType: string; kind: string; why: string;
                 url: string }> {
@@ -1354,6 +2279,11 @@ class FederationHttp {
                                contentType: '', kind: kind, why: why,
                                url: String(raw || '') });
     };
+    const open = FederationHttp.writeInsideUnit(raw, opts);
+    if (open) {
+      log.debug("Leaving FederationHttp.fetchPublished(). Inside a unit.");
+      return refused('in-unit', open);
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.fetchPublished(). Outbound is off.");
       return refused('outbound-off', 'federation.outbound is off, so this ' +
@@ -1384,7 +2314,9 @@ class FederationHttp {
                                           : this.maxBodyBytes();
     const transport = secure ? this.deps.https : this.deps.http;
     log.debug("Leaving FederationHttp.fetchPublished(). Vetting the host.");
-    return this.vetHost(target.hostname).then(function (vetted) {
+    return this.vetHost(target.hostname,
+      opts.ownDownload ? { ownDownload: opts.ownDownload } : undefined)
+      .then(function (vetted) {
       if (!vetted.ok) {
         return { ok: false, status: 0, body: empty, contentType: '',
                  kind: vetted.kind || 'internal', why: vetted.why || '',
@@ -1433,7 +2365,8 @@ class FederationHttp {
             const status = response.statusCode || 0;
             const contentType = String(response.headers['content-type'] ||
                                        '');
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               response.destroy();
               done({ ok: false, status: status, kind: 'redirect',
                      why: 'it answered ' + status + ' redirecting to "' +
@@ -1455,7 +2388,8 @@ class FederationHttp {
               chunks.push(chunk);
             });
             response.on('end', function () {
-              const ok = status >= 200 && status < 300;
+              const ok = status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES;
               done({ ok: ok, status: status, body: Buffer.concat(chunks),
                      contentType: contentType, headers: response.headers,
                      kind: ok ? '' : 'status',
@@ -1536,7 +2470,8 @@ class FederationHttp {
       try {
         request = transport.request(requestOptions, function (response) {
           const status = response.statusCode || 0;
-          if (status >= 300 && status < 400) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST) {
             response.destroy();
             done({ ok: false, status: status, kind: 'redirect',
                    headers: response.headers,
@@ -1559,7 +2494,8 @@ class FederationHttp {
             chunks.push(chunk);
           });
           response.on('end', function () {
-            const ok = status >= 200 && status < 300;
+            const ok = status >= HttpStatus.OK &&
+              status < HttpStatus.MULTIPLE_CHOICES;
             done({ ok: ok, status: status, body: Buffer.concat(chunks),
                    headers: response.headers, kind: ok ? '' : 'status',
                    why: ok ? '' : 'it answered ' + status });
@@ -1617,9 +2553,13 @@ class FederationHttp {
   // constant SPIRE itself dials, which an administrator may point elsewhere
   // (for an air-gapped mirror, or a test); the agent attesting names none of
   // them. That is `fetchJson()`'s argument, not `fetchPublished()`'s, and so
-  // this function does what `fetchJson()` does about addresses: NOTHING. A
-  // Kubernetes API server lives on an internal address as a rule, and
-  // refusing internal addresses here would refuse the one place it lives.
+  // this function does what `fetchJson()` does about PRIVATE addresses:
+  // nothing. A Kubernetes API server lives on an internal address as a rule,
+  // and refusing internal addresses here would refuse the one place it
+  // lives. Since #2481 (rcbj: every outbound call checks the list) both are
+  // held to `security.outboundAllowedHosts`, refuse a cloud metadata
+  // address in product, and pin the connection (`vetHost()`); since #2587
+  // the list also names the internal addresses, `private` by default.
   //
   // Everything else holds: the kill switch, the transport policy
   // (`tlsFor()`, #171), no redirect, the body cap, the
@@ -1657,20 +2597,27 @@ class FederationHttp {
    *   against instead of the default roots), `timeoutMs`, `signedArtifact`
    *   (plain http for a document whose own signature the caller verifies),
    *   `cert` and `key` (a client certificate), `chainOnly`, `skipVerify`
-   *   (development only) and `loopbackPlainHttp`
+   *   (development only), `loopbackPlainHttp` and `exchange`
+   *   (`writeInsideUnit()`)
    * @returns a promise of `{ ok, status, body, headers, kind, why, url }`
    */
   requestConfigured(raw: string, options?: {
     method?: string; headers?: Record<string, string>; body?: Buffer | string;
     ca?: string; timeoutMs?: number; signedArtifact?: boolean;
     cert?: string; key?: string; chainOnly?: boolean; skipVerify?: boolean;
-    loopbackPlainHttp?: boolean }):
+    loopbackPlainHttp?: boolean; exchange?: string }):
       Promise<{ ok: boolean; status: number; body: Buffer; headers: any;
                 kind: string; why: string; url: string }> {
     const { log } = this.deps;
     const opts = options || {};
     log.debug("Entering FederationHttp.requestConfigured().");
     const empty = Buffer.alloc(0);
+    const open = FederationHttp.writeInsideUnit(raw, opts);
+    if (open) {
+      log.debug("Leaving FederationHttp.requestConfigured(). Inside a unit.");
+      return Promise.resolve({ ok: false, status: 0, body: empty,
+        headers: {}, kind: 'in-unit', url: String(raw || ''), why: open });
+    }
     if (!this.outboundAllowed()) {
       log.debug("Leaving FederationHttp.requestConfigured(). Outbound off.");
       return Promise.resolve({ ok: false, status: 0, body: empty,
@@ -1750,10 +2697,25 @@ class FederationHttp {
     }
     const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs)
                                                  : this.timeoutMs();
-    log.debug("Leaving FederationHttp.requestConfigured().");
-    return this.exchange(secure ? this.deps.https : this.deps.http,
-                         requestOptions, body, this.maxBodyBytes(),
-                         timeoutMs, String(raw));
+    log.debug("Leaving FederationHttp.requestConfigured(). Vetting.");
+    // HELD TO `security.outboundAllowedHosts` (#2481): the list, the product
+    // metadata refusal and the pin. A private address is diallable when the
+    // list admits it (#2587), as the header above argues: a Kubernetes API
+    // server and a kubelet live on one.
+    return this.vetHost(target.hostname)
+      .then((vetted: VettedHost) => {
+        if (!vetted.ok) {
+          return { ok: false, status: 0, body: empty, headers: {},
+                   kind: vetted.kind || 'internal', url: String(raw || ''),
+                   why: vetted.why || 'its host was refused' };
+        }
+        if (vetted.address) {
+          requestOptions.lookup = this.pinnedLookup(vetted);
+        }
+        return this.exchange(secure ? this.deps.https : this.deps.http,
+                             requestOptions, body, this.maxBodyBytes(),
+                             timeoutMs, String(raw));
+      });
   }
 
   // -------------------------------------------------------------------------
@@ -1821,9 +2783,13 @@ class FederationHttp {
   //      empty list refuses every agent, which is stricter than SPIRE, whose
   //      empty list allows any name;
   //   2. the kill switch;
-  //   3. in product mode every address the name resolves to is checked
-  //      against the internal ranges and the connection is pinned to the one
-  //      checked (`vetHost()`), as the RFC 9728 import does;
+  //   3. `vetHost()`: a public IP or a domain name the list leaves out is
+  //      refused (an empty list still dials a private address; `*` names
+  //      host names and is the development default; product defaults the
+  //      list to empty), then in product the connection is pinned, a cloud
+  //      metadata address is refused, a listed public IP is pinned, and a
+  //      private address is dialled only when
+  //      `security.outboundAllowedHosts` admits it;
   //   4. no redirect, 64 bytes of body (SPIRE reads 64), a 10-second timeout
   //      (SPIRE's);
   //   5. nothing is sent but the request line and a User-Agent, and what
@@ -1840,9 +2806,11 @@ class FederationHttp {
    * attesting agent named, after the caller matched the host name against the
    * allowed patterns.
    *
-   * Kill switch, internal-address refusal in product mode with the connection
-   * pinned, no redirect, 64 bytes of body and a 10-second timeout. Never
-   * rejects.
+   * Kill switch, then vetHost(): an unlisted public IP or domain name is
+   * refused, then in product the connection is pinned, a cloud metadata
+   * address is refused, and a private address is dialled only when
+   * security.outboundAllowedHosts admits it. No redirect, 64 bytes of body and
+   * a 10-second timeout. Never rejects.
    *
    * @param hostname - the host the agent named
    * @param port - the port it serves on
@@ -2119,7 +3087,32 @@ class FederationHttp {
 
     const cap = this.maxBodyBytes();
     const transport = secure ? this.deps.https : this.deps.http;
-    log.debug("Leaving FederationHttp.dial().");
+    log.debug("Leaving FederationHttp.dial(). Vetting the host.");
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list). An administrator configured this address; a
+    // private one is diallable when the list admits it (#2587), and the
+    // product metadata refusal and the pin apply.
+    return this.vetHost(target.hostname)
+      .then((vetted: VettedHost): Promise<FetchResult> | FetchResult => {
+        if (!vetted.ok) {
+          return { ok: false, status: 0, json: null, text: '', url: raw,
+                   errorCode: 'STS-FED-0255',
+                   why: attribute + ' cannot be dialled: ' +
+                        (vetted.why || 'its host was refused') };
+        }
+        return this.dialVetted(raw, target, secure, policy, method, headers,
+                               body, opts, cap, transport, vetted);
+      });
+  }
+
+  // The request `dial()` vetted, to the address `vetHost()` answered.
+  private dialVetted(raw: string, target: URL, secure: boolean, policy: any,
+                     method: string, headers: any, body: string,
+                     opts: FetchOptions, cap: number, transport: any,
+                     vetted: VettedHost): Promise<FetchResult> {
+    const { log } = this.deps;
+    log.debug("Entering FederationHttp.dialVetted().");
+    log.debug("Leaving FederationHttp.dialVetted().");
     return new Promise<FetchResult>((resolve) => {
       const done = function (result) {
         log.debug("Entering done().");
@@ -2159,11 +3152,15 @@ class FederationHttp {
             requestOptions.key = String(opts.clientCertificate.key);
           }
         }
+        if (vetted.address) {
+          requestOptions.lookup = this.pinnedLookup(vetted);
+        }
         OutboundLimits.useAgent(requestOptions, secure);
         request = transport.request(requestOptions, function (response) {
           const status = response.statusCode || 0;
           const location = response.headers.location;
-          if (status >= 300 && status < 400 && location) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST && location) {
             // See the header, point 3. The socket is destroyed rather than
             // read: there is nothing here worth having.
             response.destroy();
@@ -2213,13 +3210,16 @@ class FederationHttp {
               // whether it needed JSON.
               json = null;
             }
-            done({ ok: status >= 200 && status < 300, status: status,
+            done({ ok: status >= HttpStatus.OK &&
+                 status < HttpStatus.MULTIPLE_CHOICES, status: status,
                    json: json,
                    text: text,
                    headers: response.headers,
-                   errorCode: status >= 200 && status < 300 ? ''
+                   errorCode: status >= HttpStatus.OK &&
+                     status < HttpStatus.MULTIPLE_CHOICES ? ''
                      : 'STS-FED-0051',
-                   why: status >= 200 && status < 300 ? ''
+                   why: status >= HttpStatus.OK &&
+                     status < HttpStatus.MULTIPLE_CHOICES ? ''
                      : 'it answered ' + status +
                        (json && json.error ? ' ' + json.error : '') });
           });
@@ -2296,6 +3296,13 @@ const slot = new InstanceSlot<FederationHttp>(
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 
+// AN ENTRY OF `security.outboundAllowedHosts` THAT READS AS NOTHING IS
+// REFUSED WHEN IT IS WRITTEN (#2587, STS-FED-0257), at every door
+// (`config.checkOverride()`). A value already stored is not re-judged
+// (`checkStoredOverride()`), so a store holding one starts as it did, and
+// the entry matches nothing.
+config.addWriteRule(FederationHttp.writeRule);
+
 /**
  * This service's outbound HTTP requests: a federation relationship's
  * back-channel, deliveries to registered addresses, and the bounded fetches
@@ -2325,9 +3332,25 @@ export = {
    */
   internalAddressProblem: slot.forward('internalAddressProblem'),
   /**
+   * Forwards to `FederationHttp.outboundListPermits()`.
+   */
+  outboundListPermits: slot.forward('outboundListPermits'),
+  /**
+   * Forwards to `FederationHttp.admitsAddress()`.
+   */
+  admitsAddress: slot.forward('admitsAddress'),
+  /**
+   * The groups `security.outboundAllowedHosts` names internal ranges by.
+   */
+  ADDRESS_GROUPS: GROUPS,
+  /**
    * Forwards to `FederationHttp.vetHost()`.
    */
   vetHost: slot.forward('vetHost'),
+  /**
+   * Forwards to `FederationHttp.vetExemptHost()`.
+   */
+  vetExemptHost: slot.forward('vetExemptHost'),
   /**
    * Forwards to `FederationHttp.pinnedLookup()`.
    */

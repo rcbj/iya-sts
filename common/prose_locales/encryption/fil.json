@@ -128,12 +128,12 @@
     "text": "Sinumang may hawak nito ay makakagawa, makakabago at makakabura ng mga account sa remote identity provider. Naka-seal at rest kapag nagpe-persist ang mga key at ITINATAGO sa bawat reader, gaya ng credential ng isang secret destination: binubuksan lang para sa request na gumagamit nito."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Ang mga assertion signing key pair na ini-issue ng `/admin/pki` sa isang TAO — `stsAssertionPrivateKey` (2026-09-11) at, para sa RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "Ang private half ng isang assertion signing key pair na in-issue ng MAS LUMANG bersyon sa isang TAO — `stsAssertionPrivateKey` at, para sa RFC 7522, `stsSamlAssertionPrivateKey`. Mula #3036, ibinibigay nang isang beses ang key pair ng isang tao at hindi iniimbak ang private half nito"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Parehong mekanismo ng sa application sa itaas at sadyang hindi bago, na may isang pagkakaiba na katotohanan tungkol sa dalawang may hawak: BINUBUKSAN ang private key ng application para sa reader na dumaan sa `applications.js`, at walang gumuguhit ng entry ng isang tao sa pamamagitan ng module na magbubukas ng kanya — kaya iniaabot ito nang ISANG BESES, ng kilos na gumagawa nito, at ciphertext saanman pagkatapos. Ang alternatibo ay isang console page na nagpi-print ng private key ng tao sa bawat pagbisita."
+    "en": "872f5df65ed47dd8",
+    "text": "Kaparehong mekanismo ng sa application sa itaas. Walang nagbubukas nito para gamitin: ang mga pinto lamang ng pag-issue at pag-revoke, para malaman kung aling key pair ang may-ari ng isang value upang ito ay maitago o maitapon. Iniiwan sa lugar ang kopya sa halip na burahin sa pag-upgrade, ayon sa desisyon ng may-ari sa #3036, at sumasama ito sa key pair nito."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",
@@ -192,8 +192,8 @@
     "text": "Nasa clear lang kung saan walang hawak na durable na key-encryption key ang process — development mode, o isang product-mode realm sa development container — dahil ang pag-seal sa ilalim ng ephemeral na key ay mag-iiwan ng credential na walang mabubuksan pagkatapos ng restart. Kapag may durable na key, naka-seal ang tatlo: tingnan ang mga row nila sa itaas."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Ang labing-isang post-quantum key bawat realm, ang TLS server certificate, at ang mga SPIFFE authority"
+    "en": "a361dd5841f3a5f5",
+    "text": "Ang mga post-quantum key bawat realm, ang TLS server certificate, at ang mga SPIFFE authority"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",
@@ -236,12 +236,16 @@
     "text": "IISA ANG KEY-ENCRYPTION KEY PARA SA SERBISYONG ITO, HINDI ISA BAWAT TRUST REALM, AT MAY ISANG DATA ENCRYPTION KEY BAWAT REALM BAWAT DATA CLASS (#391). Walang data encryption key na pinaghahatian ng mga realm, kaya ang value ng isang realm ay hindi kailanman naka-seal sa ilalim ng key ng mga value ng ibang realm. Pero bawat data encryption key ay naka-wrap sa ilalim ng iisang key-encryption key, kaya HINDI independiyenteng hangganan ang realm at rest: sinumang makakabasa ng key na iyon ay makaka-unwrap ng mga data key ng bawat realm, at ang pag-rotate nito ay muling nagwa-wrap ng sa bawat realm nang sabay-sabay."
   },
   "encryption.notes.storage": {
-    "en": "d32a3c6122f1dbc4",
-    "text": "LAHAT NG WALA SA TABLE SA ITAAS AY PLAINTEXT SA STORE — ang mga directory entry, ang mga group, ang mga application, ang mga realm at ang mga setting, at sa development mode halos lahat ng ito. Credential at private key lang ang sine-seal ng serbisyong ito at wala nang iba, nang sadya: ang column-level encryption ay nag-iiwan ng plaintext sa write-ahead log, sa mga temporary file kapag umaapaw ang sort, sa isang pg_dump, sa mga replica at sa mga query log, kaya ang layer na sumasaklaw sa buong store ay nasa ILALIM ng database sa halip na sa loob nito. Ang layer na iyon ay sa operator — LUKS o isang encrypted na ZFS dataset sa ilalim ng PGDATA, isang cloud disk na may customer-managed key, o isa sa mga PostgreSQL fork na may TDE, dahil walang ganito ang community build. Ang docs/v1.2.0/encryption-at-rest.md ang paliwanag ng repository na ito sa mga opsyon."
+    "en": "dfdf2347542c87cf",
+    "text": "LAHAT NG WALA SA TABLE SA ITAAS AY PLAINTEXT SA STORE — ang mga directory entry, ang mga group, ang mga application, ang mga realm at ang mga setting, at sa development mode halos lahat ng ito. Credential at private key lang ang sine-seal ng serbisyong ito at wala nang iba, nang sadya: ang column-level encryption ay nag-iiwan ng plaintext sa write-ahead log, sa mga temporary file kapag umaapaw ang sort, sa isang pg_dump, sa mga replica at sa mga query log, kaya ang layer na sumasaklaw sa buong store ay nasa ILALIM ng database sa halip na sa loob nito. Ang layer na iyon ay sa operator — LUKS o isang encrypted na ZFS dataset sa ilalim ng PGDATA, isang cloud disk na may customer-managed key, o isa sa mga PostgreSQL fork na may TDE, dahil walang ganito ang community build. Ang docs/v1.2.x/encryption-at-rest.md ang paliwanag ng repository na ito sa mga opsyon."
   },
   "encryption.notes.keyResidency": {
     "en": "612d0883b63631fd",
     "text": "AT HINDI DAPAT NAKATIRA ANG KEY SA DISK NA PINOPROTEKTAHAN NITO. Ang key file sa parehong hindi naka-encrypt na volume ng store ay nag-aabot ng dalawang kalahati sa sinumang kukuha ng volume; ayos iyon para sa development stack at iyan ang dahilan kung bakit default ang `file` provider, at hindi iyon isang deployment. Pumipili ng secret store ang keys.kekProvider sa halip."
+  },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "ANO ANG NASA MEMORYA, SA PROSESONG GUMUHIT NG PAHINANG ITO (ASVS 11.7.2). Ang mga private key na binabasa ng OpenSSL ay hawak sa secure heap nito kapag naka-on ito; ang key-encryption key at bawat data key ay hawak bilang KeyObject, hindi kailanman bilang teksto; ang data key na hindi nagamit nang keys.dataKeyIdleS ay inaalis at ina-unwrap muli sa susunod na gamit nito; at naka-off ang mga core dump. Nananatili ang key-encryption key sa prosesong ito habang buhay nito maliban kung nasa isang key management service o HSM ito, at ang key sa memorya ay pinakakawalan, hindi binubura, kapag inalis: binabawasan nito ang laman ng isang snapshot ng memorya, hindi nito inaalis ang mga key doon."
   },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",

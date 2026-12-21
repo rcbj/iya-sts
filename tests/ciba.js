@@ -33,6 +33,7 @@ const stsCrypto = require('../common/crypto');
 const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const ciba = require('../oauth-oidc/ciba');
+const HttpStatus = require('../common/http_status');
 require('../oauth-oidc/oauth2');
 
 const log = require('bunyan').createLogger({ name: 'ciba',
@@ -47,7 +48,7 @@ function instance(clock, sent, answers) {
       deliverJson: function (record, attribute, body, headers) {
         sent.push({ uri: record[attribute], body: body, headers: headers });
         const answer = answers.length ? answers.shift() :
-          { ok: true, status: 204 };
+          { ok: true, status: HttpStatus.NO_CONTENT };
         return Promise.resolve(answer);
       }
     }
@@ -128,13 +129,13 @@ async function body(t) {
   t.check(first === 'pending' && fast.state === 'slow_down' &&
           fast.record.interval === 10,
           '2d. pending, then slow_down with the interval grown by five');
-  t.check(!c.answer(made.record.id, 'ciba-mallory', true).ok,
+  t.check(!(await c.answer(made.record.id, 'ciba-mallory', true)).ok,
           '2e. only the hinted person answers');
-  const approved = c.answer(made.record.id, 'ciba-alice', true,
+  const approved = await c.answer(made.record.id, 'ciba-alice', true,
     { acr: 'mfa', amr: ['pwd', 'otp'], authTime: 12345 });
   t.check(approved.ok && approved.record.state === 'approved' &&
           approved.record.approval.acr === 'mfa' &&
-          !c.answer(made.record.id, 'ciba-alice', false).ok,
+          !(await c.answer(made.record.id, 'ciba-alice', false)).ok,
           '2f. approved, with what the session proved, and once');
   t.check(c.poll(made.record.id, 'ciba-client').state === 'approved' &&
           await c.redeem(approved.record) &&
@@ -161,7 +162,8 @@ async function body(t) {
   const ping = c.create({ clientId: 'ciba-ping', username: 'ciba-alice',
     scope: 'openid', mode: 'ping', notificationToken: 'nt-ping',
     notificationEndpoint: 'https://rp.test/notify' });
-  answers.push({ ok: false, status: 503, kind: 'status',
+  answers.push({ ok: false, status: HttpStatus.SERVICE_UNAVAILABLE, kind:
+               'status',
                  why: 'it answered 503' });
   await c.answerAndNotify(ping.record.id, 'ciba-alice', true, {});
   await new Promise(function (resolve) { setImmediate(resolve); });
@@ -179,7 +181,7 @@ async function body(t) {
   const doomed = c.create({ clientId: 'ciba-ping', username: 'ciba-alice',
     scope: 'openid', mode: 'ping', notificationToken: 'nt-2',
     notificationEndpoint: 'https://rp.test/notify' });
-  answers.push({ ok: false, status: 400, kind: 'status',
+  answers.push({ ok: false, status: HttpStatus.BAD_REQUEST, kind: 'status',
                  why: 'it answered 400' });
   await c.answerAndNotify(doomed.record.id, 'ciba-alice', false, {});
   await new Promise(function (resolve) { setImmediate(resolve); });

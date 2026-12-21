@@ -44,9 +44,10 @@
 // (`admin_stats.isRevoked()`, which every OAuth door and every GNAP JWT
 // revocation writes, and which is global across cells) says the jti is
 // revoked, or — for a GNAP token — when the grant engine's own record of it
-// says revoked (a revocation the register forgot at `oauth2.maxRevokedJtis`
-// is still on the record, and GNAP's introspection reads both). A token past
-// its `exp` is INVALID too, and its index is free again. So `/oauth2/revoke`,
+// says revoked (GNAP's introspection reads both; since #2372 the register
+// never forgets an unexpired revocation at `oauth2.maxRevokedJtis`). A token
+// past its `exp` is INVALID too, and its index is free again. So
+// `/oauth2/revoke`,
 // a GNAP manage-URI DELETE, a rotation, a grant revoked by anybody,
 // `/admin/tokens` and a global sign-out all reach the list without a line of
 // their own.
@@ -83,10 +84,13 @@
 // must stay synchronous — and it answers null where there IS a table, so a
 // token is never minted on an index nobody else was asked about.
 //
-// **THE SIGNER is the realm's RS256 key under the `access-token` use case** —
-// the key a GNAP JWT and every OAuth access token not given another algorithm
-// is signed with, so a resource server resolves one key for the token and its
-// list (section 11.3), from the /oauth2/jwks it already reads.
+// **THE SIGNER is the realm's key under the `access-token` use case**, for
+// the algorithm `oauth2.accessTokenStatusListSigningAlg` names (#2694): RS256
+// by default, the key a GNAP JWT and every OAuth access token not given
+// another algorithm was signed with, so a resource server resolves one key
+// for the token and its list (section 11.3), from the /oauth2/jwks it
+// already reads. Any other choice is a key in that same document, and the
+// token names its alg and published kid.
 //
 // **CACHE-CONTROL** is `max-age` equal to the `ttl`, as `vc_status.ts` argues:
 // the draft puts the caching instruction in the token (section 8.2), and a
@@ -113,6 +117,7 @@ import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import clusterClaims = require('../cluster/cluster_claims');
 import codec = require('../oid4vc/vc_status_codec');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -129,7 +134,8 @@ type RouteApp = typeof app;
 // even with no block wasted. 2^24 is 16,384 blocks and room for ~13M. The
 // list a relying party fetches carries only the INVALID bits set, so it
 // stays small compressed; uncompressed it is 2 MiB per realm.
-const LIST_SIZE = 16777216;
+import OauthOidcProperties = require('./properties');
+const LIST_SIZE = OauthOidcProperties.LIST_SIZE;
 // One bit: VALID or INVALID (section 4.1 permits 1, 2, 4 or 8).
 const BITS = 1;
 /**
@@ -165,8 +171,8 @@ const CWT_TYPE = 'application/statuslist+cwt';
 const KINDS = ['oauth', 'gnap'];
 
 // A claim outlives the token by the skew the other single-use values allow.
-const CLAIM_SKEW_MS = 60 * 1000;
-const ALLOCATION_ATTEMPTS = 32;
+const CLAIM_SKEW_MS = OauthOidcProperties.CLAIM_SKEW_MS;
+const ALLOCATION_ATTEMPTS = OauthOidcProperties.ALLOCATION_ATTEMPTS;
 
 // ---------------------------------------------------------------------------
 // INDEXES ARE HANDED OUT FROM A LEASED BLOCK (2026-10-21, #820). Every access
@@ -251,9 +257,9 @@ const ALLOCATION_ATTEMPTS = 32;
 //
 // `allocateInProcess()`, a process with no shared claims table, is unchanged.
 // ---------------------------------------------------------------------------
-const BLOCK_SIZE = 1024;
-const BLOCK_USE_MS = 5 * 60 * 1000;
-const BLOCK_ATTEMPTS = 32;
+const BLOCK_SIZE = OauthOidcProperties.BLOCK_SIZE;
+const BLOCK_USE_MS = OauthOidcProperties.BLOCK_USE_MS;
+const BLOCK_ATTEMPTS = OauthOidcProperties.BLOCK_ATTEMPTS;
 const BLOCK_SCOPE = 'oauth2.access-token-status-block';
 const REAP_JOB = 'oauth2.access-token-block-reap';
 // Not set until register() has succeeded. A half-built scheduler must not
@@ -362,6 +368,8 @@ function noteInvalidChange(realmId: string): void {
 
 const invalid = realms.map({
   persist: 'access_token_status.invalid',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked access token stays revoked',
   expiresAt: realms.expiryField('expiresAt', 1),
   // THE TWO ACCESSORS A STORED ROW COMES IN THROUGH (a start's restore and
   // another process's apply). A local `set` does not come here;
@@ -392,7 +400,7 @@ const invalid = realms.map({
 // it is half-way to its ttl. PER PROCESS; a few rows per realm. The bytes
 // are the packed list's own buffer (#885), so a rebuild is a new signature.
 const signedLists = new Map<string, any>();
-const MAX_SIGNED = 1024;
+const MAX_SIGNED = OauthOidcProperties.MAX_SIGNED;
 
 const entriesCount = cacheRegistry.register({
   name: 'oauth2.access-token-status',
@@ -1272,7 +1280,7 @@ class AccessTokenStatus {
 
   private async leaseBlockNow(realmId: string,
                               expiresAt: number): Promise<StatusLease> {
-    const { log, clusterClaims, errorCodes, config, now } = this.deps;
+    const { log, clusterClaims, config, now } = this.deps;
     log.debug("Entering AccessTokenStatus.leaseBlockNow().");
     const t = now();
     // The longest a token handed out from it may live: this one, and the
@@ -1610,15 +1618,33 @@ class AccessTokenStatus {
     helpers.log.debug("Leaving AccessTokenStatus.fillInvalid(). " + written);
   }
 
-  // The key the list is signed with: see the header.
+  // THE ALGORITHM THE LIST IS SIGNED WITH (#2694): the setting, through
+  // the access token's rule — a choice the realm may not sign with (RS256
+  // under `keys.pqcOnly`, a post-quantum one while keys.postQuantumSigning
+  // is off) is the realm's default instead, said once (STS-KEYS-0178). The
+  // default, RS256, is therefore exactly what was signed before: RS256,
+  // unless `keys.pqcOnly` had the realm sign post-quantum (#1368).
+  private signingAlg(): string {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessTokenStatus.signingAlg().");
+    const alg = helpers.usableSigningAlg(String(
+      config.value('oauth2.accessTokenStatusListSigningAlg') || 'RS256'));
+    log.debug("Leaving AccessTokenStatus.signingAlg(). " + alg + ".");
+    return alg;
+  }
+
+  // The key the list is signed with: see the header. The header names the
+  // alg and the PUBLISHED kid of exactly this key, which is in /oauth2/jwks.
   private async signerAsync(): Promise<{ alg: string; key: any; kid: string;
                                          headerKid: string }> {
     const { log, STS, signingKeyForAsync, publishedKidFor } = this.deps;
     log.debug("Entering AccessTokenStatus.signerAsync().");
-    // RS256, unless `keys.pqcOnly` has the realm sign post-quantum (#1368).
-    const alg = stsCrypto.signaturePolicy.underPqcOnly('RS256');
+    const alg = this.signingAlg();
     const signer = await signingKeyForAsync(alg, 'access-token');
-    if (signer.kid === STS.kid) {
+    // The realm's own RSA key keeps the call it always had, for RS256 only:
+    // the same key signs every RS and PS algorithm, and a PS256 choice must
+    // still say PS256.
+    if (signer.kid === STS.kid && alg === 'RS256') {
       log.debug("Leaving AccessTokenStatus.signerAsync(). The realm key.");
       return { alg: 'RS256', key: STS.privateKey, kid: STS.kid,
                headerKid: publishedKidFor(STS.kid) };
@@ -1662,7 +1688,10 @@ class AccessTokenStatus {
   private reuse(form: string, packed: PackedList): any {
     const { log, realms, now } = this.deps;
     log.debug("Entering AccessTokenStatus.reuse(). " + form);
-    const key = realms.currentId() + '|' + form;
+    // THE ALGORITHM IS PART OF THE KEY (#2694): a list signed RS256 a moment
+    // before the setting moved is the same bits and a different token, and
+    // without this it would be served until its half-life.
+    const key = realms.currentId() + '|' + form + '|' + this.signingAlg();
     const held = signedLists.get(key);
     if (held && held.compressed === packed.compressed &&
         now() - held.signedAt < held.ttlMs / 2) {
@@ -1888,7 +1917,8 @@ class AccessTokenStatus {
               ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
       errorCodes.mark(res, 'STS-OAUTH-0818');
-      res.status(500).type('text/plain').send('The access-token status ' +
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The access-token status ' +
                                               'list could not be built.\n');
     }
     log.debug("Leaving AccessTokenStatus.failed().");
@@ -1901,7 +1931,8 @@ class AccessTokenStatus {
     log.debug("Entering AccessTokenStatus.historical().");
     if (req.query && req.query.time !== undefined) {
       errorCodes.mark(res, 'STS-OAUTH-0819');
-      res.status(501).type('text/plain').send('This authorization server ' +
+      res.status(HttpStatus.NOT_IMPLEMENTED).type('text/plain')
+        .send('This authorization server ' +
         'keeps no historical access-token status lists ' +
         '(draft-ietf-oauth-status-list section 8.4).\n');
       log.debug("Leaving AccessTokenStatus.historical(). Refused.");
@@ -1936,7 +1967,7 @@ class AccessTokenStatus {
          accept.indexOf(CWT_TYPE) < accept.indexOf(JWT_TYPE));
       const work: Promise<any> = cwt ? self.listCwt(req) : self.listJwt(req);
       work.then(function (token: any) {
-        res.status(200).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1949,7 +1980,7 @@ class AccessTokenStatus {
     });
     app.get(AGGREGATION_PATH, function (req, res) {
       log.debug('Entering GET ' + AGGREGATION_PATH + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
         .set('Cache-Control', 'max-age=' + self.ttlSeconds())
         .send(JSON.stringify({
           status_lists: [self.listUri(baseUrlOf(req))] }));

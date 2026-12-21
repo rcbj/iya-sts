@@ -12,10 +12,11 @@
 // realm; `common/branding.ts` is what it describes. Four tabs, in the order
 // a reader asks:
 //
-//   * COLOURS — the four colours, each an `<input type="color">` with its hex
-//     beside it, the tones derived from them, and the contrast of the text,
-//     the links and the button text against WCAG 2.2 AA (4.5:1). One Save,
-//     `action=save`, the four colours judged together (D3 refuses below AA).
+//   * COLOURS — eight colours, the light palette and the dark palette
+//     (#1324), each an `<input type="color">` with its hex beside it, the
+//     tones derived from each palette, and the contrast of the text, the
+//     links and the button text against WCAG 2.2 AA (4.5:1). One Save,
+//     `action=save`, each palette judged against its own card.
 //   * LAYOUT AND LOGO — the layout (a closed set), the display name, the
 //     logo's alternative text and link, saved together; then the stored
 //     logo, an upload (`action=logo`, a multipart form the runtime sends as
@@ -24,7 +25,9 @@
 //   * PREVIEW (D5) — a GET form to the realm's `/web/branding/preview` with
 //     `target="_blank"`. It is not a console path, so the runtime leaves it
 //     to the browser, which opens the preview in a new tab with the values
-//     in the form: pending values, seen before anything is saved.
+//     in the form: pending values, seen before anything is saved. A colour
+//     scheme forces the light or the dark palette; empty follows the
+//     browser.
 //
 // EVERY ADDRESS IS DRAWN ROOT-RELATIVE: `view.preview` and `logo.url`, never
 // the view's `previewUrl` and `logo.src`. The runtime puts the whole drawing
@@ -62,6 +65,21 @@ const COLOURS = [
   { name: 'page', key: 'branding.pageColor' },
   { name: 'card', key: 'branding.cardColor' },
   { name: 'text', key: 'branding.textColor' }
+];
+
+// The dark palette (#1324). `id` has no hyphen: the page's colour-input
+// check is `id="sia-[a-z]+"`. The preview names them `darkAccent` and so
+// on, which is what `Branding.previewValues()` reads. The fallbacks are
+// the defaults, for a view drawn before `dark` was on the answer.
+const DARK_COLOURS = [
+  { id: 'darkaccent', view: 'accent', key: 'branding.darkAccentColor',
+    query: 'darkAccent', label: 'darkAccent', fallback: '#8b93e6' },
+  { id: 'darkpage', view: 'page', key: 'branding.darkPageColor',
+    query: 'darkPage', label: 'darkPage', fallback: '#121218' },
+  { id: 'darkcard', view: 'card', key: 'branding.darkCardColor',
+    query: 'darkCard', label: 'darkCard', fallback: '#1e1e2a' },
+  { id: 'darktext', view: 'text', key: 'branding.darkTextColor',
+    query: 'darkText', label: 'darkText', fallback: '#e8e8f2' }
 ];
 
 // The derived tones, in the view's `derived` member.
@@ -136,7 +154,76 @@ class SignInAppearancePage {
   }
 
   /**
-   * The Colours tab.
+   * The contrast rows of one palette.
+   *
+   * @param t - the translator
+   * @param key - the catalog prefix
+   * @param contrast - the view's `contrast`
+   * @returns the rows
+   */
+  static contrastRows(t: Json, key: string, contrast: Json): string {
+    const required = Number(contrast.required) || 4.5;
+    return CONTRASTS.map(function (name) {
+      const ratio = Number(contrast[name]);
+      const passes = ratio >= required;
+      return '<tr><td>' + t.html(key + 'contrast.' + name) + '</td><td>' +
+        esc(isFinite(ratio) ? ratio.toFixed(2) + ':1' : '') + '</td><td>' +
+        '<span class="' + (passes ? 'state-valid' : 'state-invalid') + '">' +
+        t.html(key + (passes ? 'contrast.pass' : 'contrast.fail')) +
+        '</span></td></tr>';
+    }).join('');
+  }
+
+  /**
+   * The derived-tone rows of one palette.
+   *
+   * @param t - the translator
+   * @param key - the catalog prefix
+   * @param derived - the view's `derived`
+   * @returns the rows
+   */
+  static toneRows(t: Json, key: string, derived: Json): string {
+    return DERIVED.map(function (name) {
+      const value = SignInAppearancePage.hex(derived[name], '#000000');
+      const label = t.text(key + 'derived.' + name);
+      return '<tr><td>' + esc(label) + '</td><td>' +
+        SignInAppearancePage.swatch(value, label) + ' <code>' + esc(value) +
+        '</code></td></tr>';
+    }).join('');
+  }
+
+  /**
+   * One palette's contrast table, then its derived tones, each framed.
+   *
+   * @param t - the translator
+   * @param key - the catalog prefix
+   * @param contrastHeading - the contrast heading's message key
+   * @param derivedHeading - the derived heading's message key
+   * @param derivedLead - the derived lead, or '' for none
+   * @param contrast - the view's `contrast`
+   * @param derived - the view's `derived`
+   * @returns the two frames
+   */
+  static paletteFacts(t: Json, key: string, contrastHeading: string,
+                      derivedHeading: string, derivedLead: string,
+                      contrast: Json, derived: Json): string {
+    return kit.frame('<h3>' + t.html(contrastHeading) + '</h3>' +
+      '<table><thead><tr><th>' + t.html(key + 'contrast.thPair') +
+      '</th><th>' + t.html(key + 'contrast.thRatio') + '</th><th>' +
+      t.html(key + 'contrast.thVerdict') + '</th></tr></thead><tbody>' +
+      SignInAppearancePage.contrastRows(t, key, contrast) +
+      '</tbody></table>') +
+      kit.frame('<h3>' + t.html(derivedHeading) + '</h3>' +
+      (derivedLead ? kit.note(t.html(derivedLead)) : '') +
+      '<table><thead><tr><th>' + t.html(key + 'derived.thName') +
+      '</th><th>' + t.html(key + 'derived.thColour') + '</th></tr>' +
+      '</thead><tbody>' + SignInAppearancePage.toneRows(t, key, derived) +
+      '</tbody></table>');
+  }
+
+  /**
+   * The Colours tab: both palettes in one form, then each palette's
+   * contrast and derived tones.
    *
    * @param t - the translator
    * @param v - the view
@@ -146,29 +233,19 @@ class SignInAppearancePage {
   static colours(t: Json, v: Json, off: string): string {
     const key = 'consoleSignInAppearance.';
     const colours = v.colours || {};
-    const derived = v.derived || {};
-    const contrast = v.contrast || {};
-    const required = Number(contrast.required) || 4.5;
+    const dark = (v.dark && v.dark.colours) || {};
     const rows = COLOURS.map(function (one) {
       return SignInAppearancePage.colourRow(t, 'sia-' + one.name, one.key,
         key + 'colour.' + one.name, key + 'colour.' + one.name + 'Hint',
         SignInAppearancePage.hex(colours[one.name], '#000000'), off);
     }).join('');
-    const tones = DERIVED.map(function (name) {
-      const value = SignInAppearancePage.hex(derived[name], '#000000');
-      const label = t.text(key + 'derived.' + name);
-      return '<tr><td>' + esc(label) + '</td><td>' +
-        SignInAppearancePage.swatch(value, label) + ' <code>' + esc(value) +
-        '</code></td></tr>';
-    }).join('');
-    const checks = CONTRASTS.map(function (name) {
-      const ratio = Number(contrast[name]);
-      const passes = ratio >= required;
-      return '<tr><td>' + t.html(key + 'contrast.' + name) + '</td><td>' +
-        esc(isFinite(ratio) ? ratio.toFixed(2) + ':1' : '') + '</td><td>' +
-        '<span class="' + (passes ? 'state-valid' : 'state-invalid') + '">' +
-        t.html(key + (passes ? 'contrast.pass' : 'contrast.fail')) +
-        '</span></td></tr>';
+    // The same form, so one Save sends both palettes and the core judges
+    // each against its own card. A second submit would be a fourth write
+    // button, which a reader must not gain.
+    const darkRows = DARK_COLOURS.map(function (one) {
+      return SignInAppearancePage.colourRow(t, 'sia-' + one.id, one.key,
+        key + 'colour.' + one.label, key + 'colour.' + one.label + 'Hint',
+        SignInAppearancePage.hex(dark[one.view], one.fallback), off);
     }).join('');
     // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab's
     // content after its heading, each h3 block a frame inside it.
@@ -177,18 +254,17 @@ class SignInAppearancePage {
       kit.frame(kit.note(t.html(key + 'colours.lead')) +
       '<form method="post" action="' + PAGE + '" id="sia-colours">' +
       '<input type="hidden" name="action" value="save">' + rows +
+      '<h3>' + t.html(key + 'colours.darkHeading') + '</h3>' +
+      kit.note(t.html(key + 'colours.darkLead')) + darkRows +
       '<div class="formrow"><button type="submit"' + off + '>' +
       t.html(key + 'colours.save') + '</button></div></form>' +
-      kit.frame('<h3>' + t.html(key + 'contrast.heading') + '</h3>' +
-      '<table><thead><tr><th>' + t.html(key + 'contrast.thPair') +
-      '</th><th>' + t.html(key + 'contrast.thRatio') + '</th><th>' +
-      t.html(key + 'contrast.thVerdict') + '</th></tr></thead><tbody>' +
-      checks + '</tbody></table>') +
-      kit.frame('<h3>' + t.html(key + 'derived.heading') + '</h3>' +
-      kit.note(t.html(key + 'derived.lead')) +
-      '<table><thead><tr><th>' + t.html(key + 'derived.thName') +
-      '</th><th>' + t.html(key + 'derived.thColour') + '</th></tr>' +
-      '</thead><tbody>' + tones + '</tbody></table>'));
+      SignInAppearancePage.paletteFacts(t, key, key + 'contrast.heading',
+        key + 'derived.heading', key + 'derived.lead', v.contrast || {},
+        v.derived || {}) +
+      SignInAppearancePage.paletteFacts(t, key,
+        key + 'contrast.darkHeading', key + 'derived.darkHeading', '',
+        (v.dark && v.dark.contrast) || {},
+        (v.dark && v.dark.derived) || {}));
   }
 
   /**
@@ -324,6 +400,7 @@ class SignInAppearancePage {
   static preview(t: Json, v: Json): string {
     const key = 'consoleSignInAppearance.';
     const colours = v.colours || {};
+    const dark = (v.dark && v.dark.colours) || {};
     const layouts = Array.isArray(v.layouts) && v.layouts.length
       ? v.layouts : ['centered', 'split', 'banner'];
     const target = String(v.preview || '/web/branding/preview');
@@ -332,12 +409,17 @@ class SignInAppearancePage {
         one.name, key + 'colour.' + one.name, '',
         SignInAppearancePage.hex(colours[one.name], '#000000'), '');
     }).join('');
+    const darkRows = DARK_COLOURS.map(function (one) {
+      return SignInAppearancePage.colourRow(t, 'sia-pv-' + one.id, one.query,
+        key + 'colour.' + one.label, '',
+        SignInAppearancePage.hex(dark[one.view], one.fallback), '');
+    }).join('');
     return '<h2 id="preview" data-tab="preview">' +
       t.html(key + 'preview.heading') + '</h2>' +
       // FRAMED (`secframe`, rcbj 2026-11-16): the tab's content.
       kit.frame(kit.note(t.html(key + 'preview.lead')) +
       '<form method="get" action="' + esc(target) + '" target="_blank" ' +
-      'id="sia-preview">' + rows +
+      'id="sia-preview">' + rows + darkRows +
       '<div class="formrow"><label for="sia-pv-layout">' +
       t.html(key + 'preview.layout') + '</label> <select id="sia-pv-layout" ' +
       'name="layout">' + layouts.map(function (name: string) {
@@ -345,6 +427,12 @@ class SignInAppearancePage {
           (name === v.layout ? ' selected' : '') + '>' + esc(name) +
           '</option>';
       }).join('') + '</select></div>' +
+      '<div class="formrow"><label for="sia-pv-scheme">' +
+      t.html(key + 'preview.scheme') + '</label> <select id="sia-pv-scheme" ' +
+      'name="scheme"><option value="">' +
+      t.html(key + 'preview.schemeAuto') + '</option><option value="light">' +
+      t.html(key + 'preview.schemeLight') + '</option><option value="dark">' +
+      t.html(key + 'preview.schemeDark') + '</option></select></div>' +
       '<div class="formrow"><button type="submit">' +
       t.html(key + 'preview.open') + '</button></div></form>');
   }

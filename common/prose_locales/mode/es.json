@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Un token que no se verifica contra la clave de firma de este dominio, o que este dominio revocó, se rechaza con invalid_token (HTTP 401) antes de emitir nada."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "El endpoint de credenciales emite solo una configuración que el token de acceso autoriza"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Una credential_configuration_id que ofrece este emisor se emite con cualquier token de acceso, porque un token de otro servidor de autorización se lee sin verificar y su scope nombra los scopes de ese servidor."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "El scope del token debe contener el scope de la configuración, o sus authorization_details una entrada openid_credential para esa credential_configuration_id; de lo contrario la solicitud se rechaza con unknown_credential_configuration (HTTP 400, STS-VC-0188) y no se emite nada (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Se rechaza un Security Event Token recibido cuya firma no se verifica"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Se rechaza. Una llave de acceso se añade en /portal/keys detrás de una sesión, mediante un enlace de activación o por un operador."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Un inicio de sesión sin contraseña no revela si el nombre escrito tiene una llave de acceso"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "A un nombre sin llave de acceso se le ofrece la ceremonia de registro, de modo que la pantalla muestra qué nombres tienen una, y una llave de acceso fallida se rechaza indicando la comprobación que falló."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Cada nombre recibe una ceremonia de aserción: las llaves de acceso de su titular, o identificadores de credencial derivados del nombre que ningún autenticador tiene. Una respuesta fallida se rechaza con la misma frase en ambos casos, y la comprobación que falló se registra en el registro y en el registro de auditoría."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Un sujeto autoemitido did:web solo inicia sesión con una clave fijada cuando se inscribió"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Un registro de confianza con quarantined desactivado no refiere a nadie y no acepta nada (STS-KRB-0229 dice por qué) mientras krb5.requireSidFilteringInProduct esté activado, que es el valor predeterminado. Desactivar ese ajuste en el dominio es el operador aceptando los SID del socio."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "La clave Kerberos de una persona derivada con menos iteraciones de las que pide krb5.s2kIterations se rechaza tras un periodo de gracia"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Se usa cada clave almacenada, sea cual sea el recuento con que se creó."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Desde krb5.s2kIterationsGraceDays (90 por defecto) después de que el dominio ejecutara 1.2.0 por primera vez, un AS-REQ que se respondería con esa clave AES-SHA2 se rechaza con KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, y se indica a la persona que inicie sesión una vez en la web, lo que deriva la clave de nuevo. Las claves AES-SHA1 que conserva krb5.allowSha1Enctypes siguen en 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Una persona que tiene o debe tener un segundo factor no obtiene un ticket Kerberos solo con una contraseña"
@@ -320,8 +356,8 @@
     "text": "Un documento obtenido de una URL se importa con una advertencia cuando su `resource` no coincide con la URL well-known de la que procede (sección 3.3) o no es https, y la URL puede resolverse a loopback o a una dirección privada."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "Ambos casos se rechazan, y no se contacta una URL que se resuelva a una dirección loopback, privada, de enlace local o reservada — el nombre se resuelve una vez y la conexión se fija a la dirección comprobada. Un documento mal formado se rechaza en ambos modos."
+    "en": "521e1874a6929cd3",
+    "text": "Ambos se rechazan. Una dirección privada, de bucle invertido, de enlace local o reservada se contacta, y la conexión se fija a la dirección comprobada, solo cuando security.outboundAllowedHosts la admite, como admite de forma predeterminada las privadas y las de bucle invertido. Una dirección IP pública literal no se contacta. Una dirección de metadatos de la nube no se contacta. Un documento mal formado se rechaza en ambos modos."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "mail.transport `default` es el transporte de CAPTURA: cada mensaje se guarda con su cuerpo y se muestra en Supervisión → Correo en lugar de enviarse, salvo que se configure un transporte real. Un enlace enviado por correo se construye sobre global.publicBaseUrl, o sobre el host y el puerto configurados de la escucha cuando está vacío — nunca sobre la solicitud."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` es `off`, y `capture` se rechaza al escribirse y al arrancar (STS-MAIL-0003), porque un enlace de restablecimiento de contraseña capturado es una credencial en la consola. Un transporte configurado que no se puede construir impide que arranque el servicio (STS-MAIL-0002). Un enlace solo se envía por correo cuando global.publicBaseUrl está definido (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` es el transporte cuyos ajustes están configurados, y `off` cuando no lo está ninguno o lo está más de uno (STS-MAIL-0248). Además, `capture` se rechaza al escribirse y al arrancar (STS-MAIL-0003), porque un enlace de restablecimiento de contraseña capturado es una credencial en la consola. Un transporte indicado que no se puede construir impide que arranque el servicio (STS-MAIL-0002); uno configurado que `default` encontró se registra en su lugar (STS-MAIL-0249). Un enlace solo se envía por correo cuando global.publicBaseUrl está definido (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "Las finalizaciones push de GNAP, las entregas push de SSF, los canales posteriores de la federación y los avisos a PEP de XACML respetan sus ajustes …SkipTlsVerification (verificación desactivada, con advertencia en cada solicitud) y sus ajustes …AllowHttp (http simple a cualquier host). También se respeta spiffe.k8sSkipKubeletVerification de SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "Todo ajuste …SkipTlsVerification, y spiffe.k8sSkipKubeletVerification, se IGNORA — registrado una vez con su código — y se rechaza al escribirse mediante /admin y /admin-api (STS-CORE-0103); a una CA privada se llega mediante el …CaFile de la familia con la verificación activada. El http simple se rechaza para SSF, la federación y XACML diga lo que diga …AllowHttp, y se permite para una finalización push de GNAP solo hacia una dirección loopback (RFC 9635 sección 2.5.2.1) — lo que las reglas de direcciones salientes rechazan, de modo que no se entrega ningún push por http simple (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Todo ajuste …SkipTlsVerification, y spiffe.k8sSkipKubeletVerification, se IGNORA — registrado una vez con su código — y se rechaza al escribirse mediante /admin y /admin-api (STS-CORE-0103); a una CA privada se llega mediante el …CaFile de la familia con la verificación activada. El http simple se rechaza para SSF, la federación y XACML diga lo que diga …AllowHttp, y se permite para una finalización push de GNAP solo hacia una dirección loopback (RFC 9635 sección 2.5.2.1). Ese push hacia el bucle se entrega cuando security.outboundAllowedHosts admite las direcciones de bucle invertido, como hace de forma predeterminada, y en caso contrario lo rechazan las reglas de direcciones salientes (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "No se usa ningún algoritmo roto: SHA-1 en una firma, o transporte de claves RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 firma toda firma XML con SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (o el saml2KeyTransportAlgorithm de una aplicación) envuelve la clave de una aserción cifrada con RSAES-PKCS1-v1_5, saml.allowSha1Signatures activado acepta SHA-1 en una firma que este servicio verifica, pki.signatureAlgorithm sha1-rsa o sha1-ecdsa (o un formulario de construcción que nombre cualquiera de ellos) hace que una autoridad de certificación firme con SHA-1, se desenvuelve un elemento XML cifrado para este servicio con rsa-1_5, y scim.digestMd5 activado ofrece y acepta MD5 en el HTTP Digest de SCIM. Todos están desactivados salvo que se definan."
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm rsa-sha1 firma toda firma XML con SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (o el saml2KeyTransportAlgorithm de una aplicación) envuelve la clave de una aserción cifrada con RSAES-PKCS1-v1_5, saml.allowSha1Signatures activado acepta SHA-1 en una firma que este servicio verifica, pki.signatureAlgorithm sha1-rsa o sha1-ecdsa (o un formulario de construcción que nombre cualquiera de ellos) hace que una autoridad de certificación firme con SHA-1, se desenvuelve un elemento XML cifrado para este servicio con rsa-1_5, y scim.digestMd5 activado ofrece y acepta MD5 en el HTTP Digest de SCIM. Todos están desactivados salvo que se definan. Una firma XML o una DigestMethod en RIPEMD-160, SHA-224 o SHA3-224 se acepta y se registra como débil. Una cadena de certificados de cliente TLS con una firma SHA-224 o SHA3-224 se verifica."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "Cada valor débil se IGNORA donde se lee (registrado una vez, STS-CORE-0106) y se rechaza al escribirse (STS-CORE-0103, y STS-REG-0193 en una aplicación): el XML se firma con el rsa-sha256 predeterminado, las claves se envuelven con rsa-oaep (y con rsa-oaep-mgf1p solo con crypto.allowLegacyHashes activado), una firma SHA-1 se rechaza, una construcción de CA o un par de claves que nombre SHA-1 se rechaza (STS-PKI-0191) y uno heredado de una rama construida en desarrollo se sustituye por el predeterminado de la clave, y un EncryptedKey rsa-1_5 se rechaza antes de desenvolverse (STS-KEYS-0070) — XML Encryption 1.1 sección 6.1.2. scim.digestMd5 es irrelevante, ya que el modo producto no ofrece Digest en absoluto (STS-SCIM-0056). Los valores más fuertes de cada ajuste siguen disponibles. RSA1_5 de JOSE se rechaza en ambos modos."
+    "en": "c0cfc4877a41d476",
+    "text": "Cada valor débil se IGNORA donde se lee (registrado una vez, STS-CORE-0106) y se rechaza al escribirse (STS-CORE-0103, y STS-REG-0193 en una aplicación): el XML se firma con el rsa-sha256 predeterminado, las claves se envuelven con rsa-oaep (y con rsa-oaep-mgf1p solo con crypto.allowLegacyHashes activado), una firma SHA-1 se rechaza, una construcción de CA o un par de claves que nombre SHA-1 se rechaza (STS-PKI-0191) y uno heredado de una rama construida en desarrollo se sustituye por el predeterminado de la clave, y un EncryptedKey rsa-1_5 se rechaza antes de desenvolverse (STS-KEYS-0070) — XML Encryption 1.1 sección 6.1.2. scim.digestMd5 es irrelevante, ya que el modo producto no ofrece Digest en absoluto (STS-SCIM-0056). Los valores más fuertes de cada ajuste siguen disponibles. RSA1_5 de JOSE se rechaza en ambos modos. Una firma XML o una DigestMethod en RIPEMD-160, SHA-224 o SHA3-224 se rechaza (STS-KEYS-0275) a menos que saml.acceptedSignatureAlgorithms o saml.acceptedDigestAlgorithms la nombre; entonces se acepta y se registra una advertencia una vez (STS-KEYS-0276). Una cadena de certificados de cliente TLS con una firma SHA-224 o SHA3-224 se trata como no verificada (STS-TLS-0104), y un X509-SVID así se rechaza (STS-SPIFFE-0160), salvo que tls.acceptSha224ClientCertificates esté activado, en cuyo caso cada uno se acepta y se registra una vez como débil (STS-TLS-0105)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "Una clave RSA de menos de 2048 bits (RFC 7518 sección 3.3, RFC 8230 sección 5 para COSE) y una clave HMAC más corta que la salida de su hash (RFC 7518 sección 3.2) — un client_secret corto con client_secret_jwt — siguen verificándose, de modo que puede ejercitarse un cliente que tenga una. MÁS DÉBIL QUE LA ESPECIFICACIÓN: ambos son obligatorios (MUST)."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "Ambas se rechazan en la comprobación de firma, en el verificador compartido, en verifyJws() y (RSA) para una clave WebAuthn. Un client_secret generado tiene 48 bytes aleatorios de forma predeterminada (oauth2.registeredSecretBytes), lo bastante para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA inferior a 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyos key_ops no incluyen \"verify\", y un segmento que no es base64url canónico."
+    "en": "8f5a025a69b5ee60",
+    "text": "Ambos se rechazan en la comprobación de la firma, en el verificador compartido, en verifyJws() y (RSA) para una clave de WebAuthn. También se rechaza una nueva clave RSA de un tercero por debajo de keys.peerRsaMinBits (3072 por defecto, NIST SP 800-57); una clave de WebAuthn y las claves propias de este servicio se mantienen en 2048, y una clave de al menos 2048 bits ya registrada sigue verificando mientras keys.peerRsaHonourGrandfathered esté activado. Un client_secret emitido tiene por defecto 48 bytes aleatorios (oauth2.registeredSecretBytes), longitud suficiente para HS512. En AMBOS modos se rechazan una clave HMAC vacía, un exponente RSA menor que 3 o par (una falsificación, no una clave débil), un módulo RSA con la huella de ROCA (CVE-2017-15361), un JWK cuyo use no es \"sig\" o cuyo key_ops no incluye \"verify\", y un segmento que no es base64url canónico."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "Solo verifican P-256, P-384, P-521, brainpoolP256r1 y mayores, y secp256k1 donde keys.acceptedSigningAlgorithms o keys.signingAlgorithms nombra ES256K; cualquier otra curva se rechaza (STS-KEYS-0077) y un certificado sobre una de ellas no se registra."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Una firma XML solo se verifica con una clave RSA de al menos saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Sin mínimo (saml.xmlSignatureMinRsaBits es 0), así que se puede probar un socio con una clave de 1024 bits."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Una clave RSA de menos de 3072 bits se rechaza (STS-KEYS-0255) y un certificado con una no se registra (STS-KEYS-0256), salvo que su resumen esté en saml.xmlSignatureRsaExemptKeys. Una clave registrada antes de 1.2.0 sigue verificando durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; cada una se indica abajo."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "Un cliente que no declara tipos de concesión solo puede usar authorization_code y refresh_token, salvo que oauth2.allowUndeclaredGrants esté activado (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Un cliente que no enumera modos de respuesta usa solo los que necesitan sus tipos de respuesta"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada puede usar cualquier modo de respuesta que ofrezca el servidor."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Un cliente cuyo oauthResponseMode no enumera nada queda limitado en el endpoint de autorización a los modos que derivan sus tipos de respuesta (code si no declara ninguno), como se escribe la lista de un cliente nuevo, salvo que oauth2.emptyResponseModesMeanAny esté activado (STS-OAUTH-1016). Nada de lo almacenado cambia."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Ninguna cuenta lleva un nombre de administrador predeterminado"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "Están desactivados salvo que crypto.allowLegacyHashes esté activado. TOTP sigue siendo HMAC-SHA-1 de forma predeterminada, por compatibilidad con las aplicaciones de autenticación, y PKINIT conserva el paChecksum SHA-1 que define RFC 4556."
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "Una conexión TLS saliente solo ofrece suites con secreto perfecto hacia adelante"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "Con outboundTls.defaultProfile en auto, una conexión que ninguna regla asigna ofrece la lista propia de Node.js, que incluye intercambio de claves RSA y suites CBC para TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "Con outboundTls.defaultProfile en auto, una conexión que ninguna regla asigna usa el perfil integrado forward-secret: TLS 1.2 o 1.3, las suites de TLS 1.3 y las cuatro suites de TLS 1.2 ECDHE AES-GCM, con los grupos híbridos ML-KEM primero. A un socio que no habla nada más se le llega asignándolo a un perfil más amplio en outboundTls.rules."
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Todos necesitan un segundo factor, diga lo que diga la política, salvo que authn.allowOptionalSecondFactor esté activado."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "Se exige a todos un factor de hardware resistente al phishing"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "La política de autenticación decide y, de forma predeterminada, no se exige un factor de hardware."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "La política de autenticación decide, como en desarrollo, mientras authn.allowOptionalAttestedHardware esté activado, el valor predeterminado. Desactivado, un inicio de sesión en el navegador necesita una clave de acceso, una llave de seguridad o una tarjeta inteligente sobre la que la persona actúa. No se pregunta a la federación, al administrador integrado ni a una sesión de programa."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Borrar un segundo factor exige declarar una prueba de identidad"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "Un parámetro de token repetido se rechaza, el token de cierre de sesión de un socio debe tener el tipo logout+jwt salvo que federation.allowUntypedLogoutToken esté activo, las direcciones reenviadas requieren global.trustedProxies, y el texto de un error interno queda en el registro."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "Una solicitud SAML, WS-Federation o de federación da cada parámetro una sola vez"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "Un parámetro repetido en la cadena de consulta o en el cuerpo, o dado en ambos, se fusiona: el cuerpo prevalece sobre la consulta, y cuenta el último de un campo de formulario repetido."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "Se rechaza con HTTP 400 (STS-CORE-0173): en la página de error del protocolo en un punto de conexión que la tenga, como invalid_request en el punto de conexión de cierre de sesión por canal posterior, y como texto sin formato en cualquier otra ruta bajo /saml2, /saml11 y /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "Cada evento es una fila sellada de sts_audit, donde el rol de base de datos del servicio puede añadir y leer filas y nada más; las filas antiguas salen solo mediante la función de retención del propietario de la tabla, que conserva al menos 1000 en cada dominio. Donde el rol puede modificar la tabla — es su propietario o tiene UPDATE, DELETE o TRUNCATE sobre ella — esto se informa como no cumplido (STS-AUDIT-0019) y el servicio sigue funcionando."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "El registro de auditoría tiene un destino: la base de datos propia de este servicio o un destino fuera de él"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "No se indica nada cuando no hay ningún destino de exportación de auditoría habilitado."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "El registro de auditoría que este servicio guarda en su propio almacén cuenta como destino mientras auditExport.localDatabase esté activado, el valor predeterminado; solo un almacén postgres o MariaDB lo conserva tras un reinicio. Con ese ajuste desactivado, un dominio cuya exportación de auditoría está desactivada, o que no tiene ningún destino habilitado, no se inicia salvo que auditExport.allowNone esté activado. Con esa exención la carencia se informa como no cumplida aquí, en la página Exportación de auditoría y en GET /admin-api/audit-export (withoutDestination), y se registra una vez por proceso (STS-AUDIT-0017)."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Los archivos llegan cifrados al analizador"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "Solo se ofrece o acepta AES-GCM, y se usa cuando un cliente no nombra enc, salvo que crypto.allowCbcJwe esté activado."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "La criptografía se ejecuta en implementaciones validadas"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "Se pueden usar las KDF de HPKE TurboSHAKE128 y TurboSHAKE256, que se ejecutan en JavaScript porque OpenSSL no tiene ninguna. Ningún alg de JWE que ofrece este servicio las nombra."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "Se rechazan antes de que ningún secreto las alcance (STS-KEYS-0281). Toda KDF de HPKE que nombra aquí un alg de JWE es HKDF o SHAKE256 sobre OpenSSL, así que nada más cambia."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "ACTIVADO (devices.requireCompliantDeviceForAdmin=auto): la regla device-required-admin de la política de emisión rechaza, en el endpoint de tokens, todo token de la consola y todo token admin:* de una persona que no provenga de un dispositivo registrado conforme propio (STS-DEVICE-0054). Se ACTIVA por dominio la primera vez que un administrador de la consola recibe uno desde un dispositivo conforme, y hasta entonces se admite a todo administrador, así que una instalación sin dispositivo conforme nunca queda bloqueada; una vez activado sigue activado, y un programa (la credencial de gestión del despliegue) es el camino de vuelta. Directorio > Dispositivos indica si este dominio está activado."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Retirar un rol, una pertenencia o un permiso revoca los tokens pendientes que lo llevan"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "DESACTIVADO (oauth2.revokeOnAuthorizationChange=auto): un token conserva aquello con lo que se emitió hasta que caduca, y el token-claims-change de CAEP es la única reacción. Establezca oauth2.revokeOnAuthorizationChange=on para revocar aquí."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ACTIVADO (oauth2.revokeOnAuthorizationChange=auto): un rol o una pertenencia a un rol retirados a una persona, una persona que sale de un grupo, un permiso delegado revocado, un permiso eliminado de su recurso o un ámbito permitido eliminado revocan de inmediato los tokens de acceso y de actualización afectados, encontrados mediante el índice del registro de tokens, de modo que la introspección, la actualización y los propios servidores de recursos de este servicio los rechazan. Un token de acceso JWT que un tercero valida solo por su firma no se alcanza; la señal CAEP se sigue enviando."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

@@ -60,7 +60,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       // No CONFIG_FILE resolvable here — a node caller rather than a bundle.
       // A missing log level must not stop the module loading.
       return "info";
@@ -235,22 +235,27 @@ var ALGS = {
   'ML-DSA-44-ES256': { alg: 'ML-DSA-44-ES256', family: 'pq',
                  pqName: 'ML-DSA-44-ES256',
                  pqSpec: 'I-D.jose-pq-composite-sigs', req: 'Optional',
-                 spec: 'draft-ietf-jose-pq-composite-sigs-03',
+                 spec: 'draft-ietf-jose-pq-composite-sigs-07',
                  label: 'ML-DSA-44-ES256 — composite PQ/T (draft)' },
   'ML-DSA-65-ES256': { alg: 'ML-DSA-65-ES256', family: 'pq',
                  pqName: 'ML-DSA-65-ES256',
                  pqSpec: 'I-D.jose-pq-composite-sigs', req: 'Optional',
-                 spec: 'draft-ietf-jose-pq-composite-sigs-03',
+                 spec: 'draft-ietf-jose-pq-composite-sigs-07',
                  label: 'ML-DSA-65-ES256 — composite PQ/T (draft)' },
+  'ML-DSA-65-ES384': { alg: 'ML-DSA-65-ES384', family: 'pq',
+                 pqName: 'ML-DSA-65-ES384',
+                 pqSpec: 'I-D.jose-pq-composite-sigs', req: 'Optional',
+                 spec: 'draft-ietf-jose-pq-composite-sigs-07',
+                 label: 'ML-DSA-65-ES384 — composite PQ/T (draft)' },
   'ML-DSA-87-ES384': { alg: 'ML-DSA-87-ES384', family: 'pq',
                  pqName: 'ML-DSA-87-ES384',
                  pqSpec: 'I-D.jose-pq-composite-sigs', req: 'Optional',
-                 spec: 'draft-ietf-jose-pq-composite-sigs-03',
+                 spec: 'draft-ietf-jose-pq-composite-sigs-07',
                  label: 'ML-DSA-87-ES384 — composite PQ/T (draft)' },
   'ML-DSA-44-Ed25519': { alg: 'ML-DSA-44-Ed25519', family: 'pq',
                  pqName: 'ML-DSA-44-Ed25519',
                  pqSpec: 'I-D.jose-pq-composite-sigs', req: 'Optional',
-                 spec: 'draft-ietf-jose-pq-composite-sigs-03',
+                 spec: 'draft-ietf-jose-pq-composite-sigs-07',
                  label: 'ML-DSA-44-Ed25519 — composite PQ/T (draft)' },
   'ML-DSA-65-Ed25519': { alg: 'ML-DSA-65-Ed25519', family: 'pq',
                  pqName: 'ML-DSA-65-Ed25519',
@@ -995,29 +1000,35 @@ function publicJwk(algId, publicKey, kid) {
   log.debug("Entering publicJwk(). alg=" + algId);
   var spec = algSpec(algId);
   var jwk;
-  if (spec.family === 'rsa') {
-    var pub = forge.pki.publicKeyFromPem(publicKey);
-    jwk = {
-      kty: 'RSA',
-      n: bytesToB64u(bigToBytes(BigInt(pub.n.toString()),
-                                Math.ceil(pub.n.bitLength() / 8))),
-      e: bytesToB64u(bigToBytes(BigInt(pub.e.toString()),
-                                Math.ceil(pub.e.bitLength() / 8)))
-    };
-  } else if (spec.family === 'okp') {
-    jwk = { kty: 'OKP', crv: spec.crv, x: bytesToB64u(publicKey) };
-  } else if (spec.family === 'ec') {
-    var pt = spec.curve.ProjectivePoint.fromHex(
-        bytesLib.bytesToHex(publicKey)).toAffine();
-    jwk = { kty: 'EC', crv: spec.crv,
-            x: bytesToB64u(bigToBytes(pt.x, spec.fieldBytes)),
-            y: bytesToB64u(bigToBytes(pt.y, spec.fieldBytes)) };
-  } else if (spec.family === 'hmac') {
-    jwk = { kty: 'oct', k: bytesToB64u(publicKey) };
-  } else if (spec.family === 'pq') {
-    jwk = pqc.akpPublicJwk(spec.alg, publicKey);
-  } else {
-    throw new Error('No JWK representation for alg=' + algId + '.');
+  switch (spec.family) {
+    case 'rsa':
+      var pub = forge.pki.publicKeyFromPem(publicKey);
+      jwk = {
+        kty: 'RSA',
+        n: bytesToB64u(bigToBytes(BigInt(pub.n.toString()),
+                                  Math.ceil(pub.n.bitLength() / 8))),
+        e: bytesToB64u(bigToBytes(BigInt(pub.e.toString()),
+                                  Math.ceil(pub.e.bitLength() / 8)))
+      };
+      break;
+    case 'okp':
+      jwk = { kty: 'OKP', crv: spec.crv, x: bytesToB64u(publicKey) };
+      break;
+    case 'ec':
+      var pt = spec.curve.ProjectivePoint.fromHex(
+          bytesLib.bytesToHex(publicKey)).toAffine();
+      jwk = { kty: 'EC', crv: spec.crv,
+              x: bytesToB64u(bigToBytes(pt.x, spec.fieldBytes)),
+              y: bytesToB64u(bigToBytes(pt.y, spec.fieldBytes)) };
+      break;
+    case 'hmac':
+      jwk = { kty: 'oct', k: bytesToB64u(publicKey) };
+      break;
+    case 'pq':
+      jwk = pqc.akpPublicJwk(spec.alg, publicKey);
+      break;
+    default:
+      throw new Error('No JWK representation for alg=' + algId + '.');
   }
   jwk.alg = spec.alg;
   jwk.use = 'sig';
@@ -1690,6 +1701,8 @@ function keyLengthHint(input, header) {
       log.debug("Leaving keyLengthHint(). From a PEM.");
       return spkiPublicBits(pem);
     } catch (e) {
+      // An unreadable PEM has no length to hint.
+      log.debug("Caught in keyLengthHint(): " + ((e && e.message) || e));
       log.debug("Leaving keyLengthHint(). PEM unreadable.");
       return null;
     }

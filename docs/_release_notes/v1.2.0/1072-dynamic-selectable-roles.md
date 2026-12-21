@@ -1,7 +1,8 @@
 ---
-title: "dynamic selectable roles"
+title: "Dynamic selectable roles"
 kind: added
 issue: 1072
+pr: 1956
 ---
 
 A role can be **dynamic selectable**: nobody is a member of it, and a person

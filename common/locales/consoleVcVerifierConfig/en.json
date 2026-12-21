@@ -68,5 +68,13 @@
   "accepted": "accepted",
   "refused": "refused",
   "byValue": "by value",
-  "byReference": "by reference"
+  "byReference": "by reference",
+  "handoffHeading": "Hand it to a wallet",
+  "handoffNote": "Scan the QR code with a wallet on another device, or copy the <code>openid4vp://</code> URI into one. The wallet fetches the signed request and answers this verification.",
+  "handoffQrLabel": "QR code of the openid4vp:// request URI",
+  "handoffNoQr": "This URI is too long for a QR code; copy it instead, or start again with Request set to reference, which gives a short URI.",
+  "handoffUriLabel": "Request URI",
+  "handoffWalletLink": "Open in a wallet on this device",
+  "handoffState": "State:",
+  "handoffOutcome": "The outcome appears under Open verifications below once the wallet answers; refresh the page to see it."
 }

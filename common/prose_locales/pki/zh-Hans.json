@@ -12,8 +12,8 @@
     "text": "由中间 CA 签名，是唯一签署本服务所分发内容的一层。pathLen 为 0——它签署叶证书而不再签署任何 CA，这使得“应用证书不能用来铸造另一张证书”成为编码本身的属性，而不是依赖于本服务的自觉。"
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "本领域用来签署 JWT 的密钥——RS256 背后的 RSA 密钥、四条 ECDSA 曲线、两条 Edwards 曲线，以及生成后的十一把后量子密钥。客户端对照 /oauth2/jwks 验证的就是它们。"
+    "en": "d57d5f044edebd0e",
+    "text": "本领域用来签署 JWT 的密钥——RS256 背后的 RSA 密钥、四条 ECDSA 曲线、两条 Edwards 曲线，以及生成后的十二把后量子密钥。客户端对照 /oauth2/jwks 验证的就是它们。"
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

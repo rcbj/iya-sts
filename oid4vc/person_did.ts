@@ -95,6 +95,7 @@ import siop = require('./siop');
 import Sentence = require('../common/sentence');
 import cellLocator = require('../common/cell_locator');
 import cells = require('../common/cells');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -113,7 +114,8 @@ const CUSTODIES = Object.freeze(['wallet', 'realm', 'download']);
 // `/users` row). The index is cell-tier: an unstamped id names no cell.
 const RID_TEXT = '[A-Za-z0-9_-]{22}(?:[A-Za-z0-9_-]{12})?';
 const RID = new RegExp('^' + RID_TEXT + '$');
-const RID_BITS = 128;
+import Oid4vcProperties = require('./properties');
+const RID_BITS = Oid4vcProperties.RID_BITS;
 
 // A wallet act's marker on the self-issued round trip: create the DID, the
 // change's authorization (by a key of the current version), or the new key.
@@ -124,14 +126,14 @@ const PERSON_DID = new RegExp('^did:web:[^?#]*:users:(' + RID_TEXT + ')$');
 
 // How long an authorization by the current key waits for the new key's
 // proof: two self-issued round trips, each at most `oid4vp.signInTtlS`.
-const PENDING_TTL_S = 600;
+const PENDING_TTL_S = Oid4vcProperties.PENDING_TTL_S;
 
 // Bounds that keep one entry's value finite. A version is never rewritten,
 // so a DID whose history is full takes no more changes (STS-VC-0176); a
 // deactivated DID keeps its value (its address answers 410 for good), so a
 // person may hold at most MAX_RECORDS values, active or not.
-const MAX_VERSIONS = 50;
-const MAX_RECORDS = 25;
+const MAX_VERSIONS = Oid4vcProperties.MAX_VERSIONS;
+const MAX_RECORDS = Oid4vcProperties.MAX_RECORDS;
 
 // The `by` a wallet act writes, which is the self-issued enrolment's.
 const SELF_BY = 'self (SIOPv2)';
@@ -344,9 +346,26 @@ class PersonDid {
       publishing: config.value('did.personPublishing') === true,
       custody: CUSTODIES.indexOf(custody) >= 0 ? custody : 'wallet',
       maxPerPerson: Number(config.value('did.personMaxPerPerson')),
-      keyAlgorithm: String(config.value('did.personKeyAlgorithm') ||
-                           'ES256')
+      keyAlgorithm: this.keyAlgorithm()
     };
+  }
+
+  // THE ALGORITHM OF A KEY THE REALM GENERATES (#2694): the setting, or
+  // ES384 — its default — where it names a post-quantum algorithm this
+  // realm may not sign with now (keys.postQuantumSigning off), said once
+  // (STS-KEYS-0178, `helpers.usableSigningAlg()`), the access token's rule.
+  // A value no longer offered is ES384 too.
+  private keyAlgorithm(): string {
+    const { log, config, stsCrypto } = this.deps;
+    log.debug("Entering PersonDid.keyAlgorithm().");
+    const asked = String(config.value('did.personKeyAlgorithm') || 'ES384');
+    const offered = stsCrypto.SIGNING_JWK_PAIR_ALGS
+      .concat(stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS);
+    const alg = offered.indexOf(asked) < 0 ||
+      (stsCrypto.isPqJwsAlg(asked) &&
+       helpers.usableSigningAlg(asked) !== asked) ? 'ES384' : asked;
+    log.debug("Leaving PersonDid.keyAlgorithm(). " + alg);
+    return alg;
   }
 
   /**
@@ -470,7 +489,9 @@ class PersonDid {
     const id = stsCrypto.jwkThumbprint(pub);
     const out: Json = { id: id, publicKeyJwk: Object.assign({}, pub) };
     if (alg) {
-      out.publicKeyJwk.alg = String(alg).slice(0, 16);
+      // Bounded, and long enough for a composite's name (#2694):
+      // `ML-DSA-65-Ed25519` is seventeen characters.
+      out.publicKeyJwk.alg = String(alg).slice(0, 32);
     }
     log.debug("Leaving PersonDid.keyEntry(). " + id);
     return out;
@@ -860,7 +881,8 @@ class PersonDid {
     const found = this.lookup(rid);
     if (!found) {
       log.debug("Leaving PersonDid.served(). Unknown.");
-      return { status: 404, code: 'STS-VC-0161', type: 'application/json',
+      return { status: HttpStatus.NOT_FOUND, code: 'STS-VC-0161', type:
+        'application/json',
                body: { error: 'not_found', error_description: 'This ' +
                        'realm publishes no DID at this address.' } };
     }
@@ -868,7 +890,8 @@ class PersonDid {
                                : 'gone';
     if (state !== 'active') {
       log.debug("Leaving PersonDid.served(). Gone: " + state);
-      return { status: 410, code: 'STS-VC-0162', type: 'application/json',
+      return { status: HttpStatus.GONE, code: 'STS-VC-0162', type:
+        'application/json',
                body: { id: found.did, deactivated: true } };
     }
     const q = query || {};
@@ -878,7 +901,8 @@ class PersonDid {
                                                      : undefined });
     if (chosen.error) {
       log.debug("Leaving PersonDid.served(). " + chosen.error);
-      return { status: chosen.error === 'notFound' ? 404 : 400,
+      return { status: chosen.error === 'notFound' ? HttpStatus.NOT_FOUND :
+        HttpStatus.BAD_REQUEST,
                code: 'STS-VC-0163', type: 'application/json',
                body: { error: chosen.error === 'notFound' ? 'not_found'
                                                           : 'invalid_request',
@@ -892,7 +916,7 @@ class PersonDid {
     delete body['@context'];
     log.debug("Leaving PersonDid.served(). Version " +
               chosen.version.versionId + ".");
-    return { status: 200, type: 'application/did+json', body: body };
+    return { status: HttpStatus.OK, type: 'application/did+json', body: body };
   }
 
   // -------------------------------------------------------------------------
@@ -948,7 +972,7 @@ class PersonDid {
       .then(function (home: string) {
         if (!home || home === cellId()) {
           // Nobody has them: the person is gone, and the DID with them.
-          return { status: 410, code: 'STS-VC-0162',
+          return { status: HttpStatus.GONE, code: 'STS-VC-0162',
                    type: 'application/json',
                    body: { id: found.did, deactivated: true } };
         }
@@ -965,7 +989,7 @@ class PersonDid {
         log.warn(self.deps.errorCodes.tag('STS-VC-0177') + 'person-did: ' +
                  'the DID document of a person homed in another cell could ' +
                  'not be fetched from it: ' + ((err && err.message) || err));
-        return { status: 503, code: 'STS-VC-0177',
+        return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-VC-0177',
                  type: 'application/json',
                  body: { error: 'temporarily_unavailable',
                          error_description: 'The DID document could not ' +
@@ -1615,9 +1639,13 @@ class PersonDid {
     const current = this.current(found.record);
     const alg = String((current.keys[0] && current.keys[0].publicKeyJwk.alg) ||
                        this.settings().keyAlgorithm);
+    // The key's own algorithm where the realm may still make it, a
+    // post-quantum one included (#2694); otherwise the setting's.
+    const makes = stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 ||
+      (stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 &&
+       helpers.usableSigningAlg(alg) === alg);
     const pair = stsCrypto.generateSigningJwkPair(
-      stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0
-        ? alg : this.settings().keyAlgorithm);
+      makes ? alg : this.settings().keyAlgorithm);
     const key = this.keyEntry(pair.publicJwk, pair.alg);
     const kept = seal(JSON.stringify(pair.privateJwk));
     if (!kept) {

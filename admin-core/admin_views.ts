@@ -101,6 +101,7 @@
 import helpers = require('../common/helpers');
 import configDump = require('./config_dump');
 import CreateForms = require('./create_forms');
+import AdminCoreProperties = require('./properties');
 // The policy references a group may make (#1235, rule 3cx): a leaf.
 import PolicySelection = require('../common/policy_selection');
 import DomainClasses = require('../common/domain_classes');
@@ -166,6 +167,7 @@ import keystore = require('../common/keystore');
 // nothing.
 import pki = require('../common/pki');
 import stsCrypto = require('../common/crypto');
+import xmlRsaGrandfathered = require('../common/xml_rsa_grandfathered');
 import appPermissions = require('../common/app_permissions');
 import consent = require('../common/consent');
 import roles = require('../common/roles');
@@ -357,17 +359,17 @@ const CHOOSER_HITS = WebKit.CHOOSER_HITS;
 /**
  * Rows per page when the query names none.
  */
-const DEFAULT_PER_PAGE = 50;
+const DEFAULT_PER_PAGE = AdminCoreProperties.DEFAULT_PER_PAGE;
 // A person's two lists of authentications on Directory → Users — How they
 // authenticated on the Overview tab and the Authentication attempts tab —
 // default to ten rows a page (rcbj, #1844, 2026-11-16).
-const USER_EVENTS_PER_PAGE = 10;
+const USER_EVENTS_PER_PAGE = AdminCoreProperties.USER_EVENTS_PER_PAGE;
 // HOW MANY OPEN VERIFICATIONS THE VERIFIER REQUEST TAB AND `GET
 // /admin-api/verifications` LIST (#587). A transaction lives for
 // oid4vp.presentationRequestTtlS and the store is bounded by
 // oid4vp.maxTransactions, so this is a page of the newest, not the store;
 // `total` says how many there are, and any one is `?state=` away.
-const VERIFICATIONS_SHOWN = 25;
+const VERIFICATIONS_SHOWN = AdminCoreProperties.VERIFICATIONS_SHOWN;
 
 // Rows per page for EVERY list on /admin/delegation, which is the one page here
 // that carries seven of them at once.
@@ -389,7 +391,7 @@ const VERIFICATIONS_SHOWN = 25;
 /**
  * Rows per page for every list on `/admin/delegation`.
  */
-const DELEGATION_PER_PAGE = 10;
+const DELEGATION_PER_PAGE = AdminCoreProperties.DELEGATION_PER_PAGE;
 
 // How many rows of a list a page will draw. A cap is needed — 5,000 token rows
 // is a page no browser enjoys — and what it hid is always stated underneath,
@@ -404,7 +406,7 @@ const DELEGATION_PER_PAGE = 10;
 /**
  * The most rows of a list a page draws.
  */
-const MAX_ROWS = 300;
+const MAX_ROWS = AdminCoreProperties.MAX_ROWS;
 
 // The credential choice, as four radios. A RADIO GROUP rather than a select for
 // once, because each option needs a paragraph beside it: what an operator is
@@ -531,7 +533,8 @@ const NOT_A_VIEW = ['format', 'notice', 'error'];
 /**
  * Rows per page for a list whose row is itself a table.
  */
-const DEFAULT_BLOCKS_PER_PAGE = 5;
+const DEFAULT_BLOCKS_PER_PAGE =
+  AdminCoreProperties.DEFAULT_BLOCKS_PER_PAGE;
 
 // Rows per page for every TABLE on a person's Sessions & tokens tab (rcbj,
 // 2026-11-16): a session's tokens, the tokens on ended sessions, the tokens
@@ -542,7 +545,8 @@ const DEFAULT_BLOCKS_PER_PAGE = 5;
 /**
  * Rows per page for each table on a person's Sessions & tokens tab.
  */
-const DEFAULT_ACTIVITY_PER_PAGE = 10;
+const DEFAULT_ACTIVITY_PER_PAGE =
+  AdminCoreProperties.DEFAULT_ACTIVITY_PER_PAGE;
 
 // ---------------------------------------------------------------------------
 // THE TWO PICTURES' KEYS, AS PROSE (#543 phase 2b). `delegationMapKey()` and
@@ -1006,7 +1010,7 @@ const populationHeld = new Map<string, any>();
 
 // How many of the newest sign-on sessions Monitoring → Metrics draws while
 // the session window is on (#820); the counts are the session index's.
-const METRICS_SESSION_ROWS = 100;
+const METRICS_SESSION_ROWS = AdminCoreProperties.METRICS_SESSION_ROWS;
 
 class AdminViews {
   /**
@@ -1986,11 +1990,12 @@ class AdminViews {
     return report;
   }
 
-  // The export, for admin_api.js. Returns the vendored exporter's own answer —
+  // The export, for admin_api.js. Returns `key_material.js`'s own answer —
   // `{ok, files, status}` or `{ok: false, errors}` — and decides nothing, so
-  // the API and the page cannot refuse different things.
+  // the API and the page cannot refuse different things. That exporter is
+  // this service's own since #1280.
   /**
-   * Exports one key through the vendored exporter, deciding nothing itself.
+   * Exports one key through `key_material.js`, deciding nothing itself.
    *
    * @param key - which key
    * @param format - the export format
@@ -2103,10 +2108,10 @@ class AdminViews {
   /**
    * Returns the XACML decision counts from the XACML pages.
    *
-   * @param req - the request (unused)
+   * @param _req - the request (unused)
    * @returns the view, or the no-XACML answer when the module is not loaded
    */
-  xacmlMonitorView(req): IyaApi.AdminAnswer<'getXacmlMonitor'> {
+  xacmlMonitorView(_req): IyaApi.AdminAnswer<'getXacmlMonitor'> {
     const { log, noXacml } = this.deps;
     log.debug('Entering AdminViews.xacmlMonitorView().');
     const json = xacmlPages ? xacmlPages.monitor() : noXacml();
@@ -2865,18 +2870,23 @@ class AdminViews {
     };
     kinds.forEach((kind) => {
       const member: Record<string, any> = this.policyKindMember(kind);
-      if (kind.id === 'password') {
-        Object.assign(member, this.passwordPolicyExtras());
-      } else if (kind.id === 'authn') {
-        Object.assign(member, this.authnPolicyExtras(member));
-      } else if (kind.id === 'attributes') {
-        Object.assign(member, this.attributePolicyExtras(q));
-      } else if (kind.id === 'passkey') {
-        // THE LEARNED CLIENTS (#1112): a page of the realm's register,
-        // `clientsPage` and `clientsPer` its own paging, and the switch and
-        // thresholds it is read under. Lazily: the register is a library
-        // the composition root builds after this module.
-        member.clients = require('../common/passkey_clients').view(q);
+      switch (kind.id) {
+        case 'password':
+          Object.assign(member, this.passwordPolicyExtras());
+          break;
+        case 'authn':
+          Object.assign(member, this.authnPolicyExtras(member));
+          break;
+        case 'attributes':
+          Object.assign(member, this.attributePolicyExtras(q));
+          break;
+        case 'passkey':
+          // THE LEARNED CLIENTS (#1112): a page of the realm's register,
+          // `clientsPage` and `clientsPer` its own paging, and the switch and
+          // thresholds it is read under. Lazily: the register is a library
+          // the composition root builds after this module.
+          member.clients = require('../common/passkey_clients').view(q);
+          break;
       }
       out[kind.id] = member;
       const profiles = kind.module.list();
@@ -3676,7 +3686,7 @@ class AdminViews {
    * @returns the realm
    */
   realmJson(req, realm) {
-    const { log, stsKeysFor, realms, config } = this.deps;
+    const { log, stsKeysFor, realms } = this.deps;
     log.debug("Entering AdminViews.realmJson().");
     const prefix = realms.prefixOf(realm);
     // A REALM WITH LISTENERS OF ITS OWN (#99, #472) is reached on the base
@@ -4822,7 +4832,7 @@ class AdminViews {
    * @returns the view
    */
   sessionsView(req) {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminViews.sessionsView().");
     const query = req.query || {};
@@ -5192,7 +5202,7 @@ class AdminViews {
   // is the table FILTERED and PAGED, with one column the documentation page
   // cannot have — how many rows in this realm's audit log carry each code right
   // now. That column is what makes the page worth having beside
-  // `docs/v1.2.0/error-codes.md`: the page answers *what does STS-FED-0012
+  // `docs/v1.2.x/error-codes.md`: the page answers *what does STS-FED-0012
   // mean* and
   // *which failures has this service actually been producing*, and only a
   // running service can answer the second.
@@ -5297,7 +5307,7 @@ class AdminViews {
                   seen: wantedSeen || null },
         page: paging.page, pages: paging.pages, perPage: paging.perPage,
         firstRow: paging.firstRow, lastRow: paging.lastRow,
-        documentation: 'docs/v1.2.0/error-codes.md',
+        documentation: 'docs/v1.2.x/error-codes.md',
         neverSentToClients: true,
         subsystems: subsystems,
         unregisteredSeen: unregisteredSeen,
@@ -5338,6 +5348,10 @@ class AdminViews {
     // client. A prefix for `code`'s reason — `10.0.0.1` must not match
     // inside `110.0.0.12`.
     const wantedAddress = String(query.address || '').trim().toLowerCase();
+    // The session's stable id, exactly (#1332). Not lowercased: a sid is
+    // opaque. Trimmed, so a value pasted with a trailing space still
+    // matches. Empty matches every row.
+    const wantedSession = String(query.session || '').trim();
     const all = auditLog.list();
     const needle = wantedText.toLowerCase();
     const actorNeedle = wantedActor.toLowerCase();
@@ -5353,6 +5367,14 @@ class AdminViews {
       }
       if (wantedAddress && String(row.address || '').toLowerCase()
                              .indexOf(wantedAddress) !== 0) {
+        return false;
+      }
+      // THE SESSION (#1332): an exact match of detail.sessionId. Not the
+      // target, and not a prefix — two browsers can share an address,
+      // and a sid is opaque. A value that names no session matches none.
+      if (wantedSession &&
+          String((row.detail && row.detail.sessionId) || '') !==
+            wantedSession) {
         return false;
       }
       // Substring rather than equality, and case-insensitively, because the
@@ -5390,7 +5412,7 @@ class AdminViews {
       wantedCategory: wantedCategory, wantedAction: wantedAction,
       wantedOutcome: wantedOutcome, wantedActor: wantedActor,
       wantedText: wantedText, wantedCode: wantedCode,
-      wantedAddress: wantedAddress,
+      wantedAddress: wantedAddress, wantedSession: wantedSession,
       all: all, filtered: filtered, paging: paging, shown: shown,
       summary: summary,
       json: {
@@ -5411,7 +5433,8 @@ class AdminViews {
                                                             null,
                   outcome: wantedOutcome || null, actor: wantedActor || null,
                   q: wantedText || null, code: wantedCode || null,
-                  address: wantedAddress || null },
+                  address: wantedAddress || null,
+                  session: wantedSession || null },
         // The clamped values, not what was asked for: `?page=999` on a two-page
         // list reports page 2, which is the page whose rows are in the reply.
         page: paging.page, pages: paging.pages, perPage: paging.perPage,
@@ -7712,10 +7735,10 @@ class AdminViews {
    * 2026-11-24), the shape the `show` action answers with `withPem: false`.
    * Certificates and sentences only; no private key is anywhere near it.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  namedTruststoresJson(req): IyaApi.AdminAnswer<'getTruststores'> {
+  namedTruststoresJson(_req): IyaApi.AdminAnswer<'getTruststores'> {
     const { log } = this.deps;
     log.debug("Entering AdminViews.namedTruststoresJson().");
     // Lazily: libraries, and this module is loaded long before any of them.
@@ -8041,16 +8064,16 @@ class AdminViews {
    */
   kerberosTrustsJson(req): IyaApi.AdminAnswer<'getKerberosTrusts'> {
     const { log, config, realms, krb5Principals, krb5Trusts, mode,
-      adminActions } = this.deps;
+      adminActions, stsCrypto } = this.deps;
     log.debug("Entering AdminViews.kerberosTrustsJson().");
     const query = (req && req.query) || {};
     const trusts = krb5Trusts();
     const kerberos = krb5Principals.kerberosRealmOf();
-    // The codec, for the enctypes' names: a leaf, required where it is read.
-    const kcrypto = require('../kerberos/krb5_crypto');
+    // The enctypes' names, the codec's table read through crypto.js (#2647).
     const named = function (ids) {
       return (ids || []).map(function (id) {
-        return { id: Number(id), name: kcrypto.etypeName(Number(id)) };
+        return { id: Number(id),
+                 name: stsCrypto.kerberosEtypeName(Number(id)) };
       });
     };
     const decorate = function (view) {
@@ -8103,7 +8126,10 @@ class AdminViews {
         }),
         types: trusts.TYPES.slice(),
         directions: ['bidirectional', 'inbound', 'outbound'],
-        keySources: ['password', 'generate'],
+        // A password only where a trust may take one (#2618:
+        // krb5.allowPasswordTrustKeys, off in product).
+        keySources: trusts.passwordKeysAllowed()
+          ? ['password', 'generate'] : ['generate'],
         enctypes: named(krb5Principals.KDC_ETYPES),
         defaultEnctypes: trusts.DEFAULT_ENCTYPES.slice(),
         claimsTransformations: trusts.CLAIMS_TRANSFORMATIONS.slice(),
@@ -8701,10 +8727,10 @@ class AdminViews {
   /**
    * Builds `/admin/spiffe`'s JSON: the trust domain page.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  spiffeJson(req): IyaApi.AdminAnswer<'getSpiffe'> {
+  spiffeJson(_req): IyaApi.AdminAnswer<'getSpiffe'> {
     const { log, config, spiffeRegistry, spiffeCa, spiffeAuth } = this.deps;
     log.debug("Entering AdminViews.spiffeJson().");
     const state = spiffeCa.state();
@@ -9048,15 +9074,19 @@ class AdminViews {
     }
     const described = config.describe(setting);
     const typed = Object.assign({}, row, { described: described });
-    if (described.type === 'bool') {
-      typed.type = 'boolean';
-    } else if (described.type === 'enum') {
-      typed.type = 'enum';
-      typed.choices = (described.enumValues || []).filter(function (one) {
-        return one !== '';
-      });
-    } else if (described.type === 'int') {
-      typed.type = 'int';
+    switch (described.type) {
+      case 'bool':
+        typed.type = 'boolean';
+        break;
+      case 'enum':
+        typed.type = 'enum';
+        typed.choices = (described.enumValues || []).filter(function (one) {
+          return one !== '';
+        });
+        break;
+      case 'int':
+        typed.type = 'int';
+        break;
     }
     log.debug("Leaving AdminViews.typedField().");
     return typed;
@@ -9079,10 +9109,10 @@ class AdminViews {
   /**
    * Builds `/admin/applications/new`'s JSON: the vocabulary the form draws.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the JSON
    */
-  newApplicationJson(req):
+  newApplicationJson(_req):
     IyaApi.AdminAnswer<'getNewApplicationForm' |
       'getConsoleNewApplicationForm'> {
     const { log, realms, applications, mode } = this.deps;
@@ -9169,7 +9199,12 @@ class AdminViews {
         resourceMetadataImport: {
           wellKnown: resourceMetadata.WELL_KNOWN,
           acceptsNonconforming: mode.acceptsNonconformingResourceMetadata(),
-          dialsInternalAddresses: mode.dialsInternalAddresses()
+          // Whether the fetch may reach an internal address at all: in
+          // development unjudged, in product when
+          // `security.outboundAllowedHosts` admits it (#2587), so the page
+          // promises no blanket refusal in either mode.
+          dialsInternalAddresses: mode.dialsInternalAddresses() ||
+            mode.listsInternalAddresses()
         },
         editable: applications.editableAttributes().map(function (row) {
           // `families` where the attribute has one, and ABSENT where it does
@@ -9335,7 +9370,6 @@ class AdminViews {
       this.deps;
     log.debug("Entering AdminViews.newUserJson().");
     const given = prefill || {};
-    const values = given.fields || {};
     const username = String(given.username === undefined
       ? (req.query.user || '') : given.username).trim();
     const credential = String(given.credential || DEFAULT_CREDENTIAL);
@@ -9676,15 +9710,14 @@ class AdminViews {
           you: { username: state.username, roles: state.roles,
                  read: state.read, write: state.write,
                  viaEmptyRoster: state.open },
-          // THE ROLES WITHOUT THEIR MEMBER LISTS (2026-09-13). `members` and
-          // `claimed` were every membership value of each role, unpaged, and
+          // THE ROLES WITHOUT THEIR MEMBER LISTS (2026-09-13). `members` was
+          // every membership value of each role, unpaged, and
           // they are the same rows `grants` carries — paged, and narrowed to
           // one role by `?role=`. So a role here is what it is and how many
           // hold it; who holds it is `grants`.
           roles: info.roles.map(function (role) {
             const out = Object.assign({}, role);
             delete out.members;
-            delete out.claimed;
             return out;
           }),
           grants: shown,
@@ -9952,7 +9985,6 @@ class AdminViews {
         roles: info.roles.map(function (role) {
           const out = Object.assign({}, role);
           delete out.members;
-          delete out.claimed;
           return out;
         }),
         grants: shown,
@@ -10128,6 +10160,10 @@ class AdminViews {
           requestsHeldForSignIn: saml2.pendingRequestCount(),
           mdqRefused: refused.shown,
           mdqRefusedPaging: refused.paging,
+          // The service providers' keys under the XML RSA floor that keep
+          // verifying through 1.2.x (#2404), each with the exempt-key value
+          // that keeps it after.
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('application'),
           // The kind the applications page files these entries under, for
           // the page's link to them (#446).
           kind: SAML2_SP_KIND
@@ -10334,6 +10370,18 @@ class AdminViews {
         defaultScopes = null;
       }
     }
+    // WHAT AN EMPTY RESPONSE-MODE LIST STANDS FOR (ASVS 5.0.0 10.4.12, rcbj
+    // 2026-11-30, "Derive at request time"): null where `oauthResponseMode`
+    // lists any mode, so a page draws it only for the client it governs.
+    // `derived` is whether this realm holds such a client to the modes its
+    // response types derive (product, unless
+    // `oauth2.emptyResponseModesMeanAny` is on: mode.js's
+    // derivesEmptyResponseModes()), and `modes` what it is held to then —
+    // the authorization endpoint's own reading (responseModesForFields());
+    // empty where any mode is let through. The register reads the stored
+    // list, as it is the codec (applications.js's emptyResponseModesOf()).
+    const emptyResponseModes = applications.emptyResponseModesOf(
+      fields || {});
     const signed = String(fields.samlAuthnRequestSigned || '');
     const out = {
       oauthGrantTypeObserved: marked('oauthGrantTypeObserved',
@@ -10355,7 +10403,8 @@ class AdminViews {
         : null,
       samlObservedSigningCertificate: certificate,
       oauthAllowedTokenResponseTypes: tokenResponseTypes,
-      undeclaredClientScopes: undeclaredClientScopes
+      undeclaredClientScopes: undeclaredClientScopes,
+      emptyResponseModes: emptyResponseModes
     };
     log.debug("Leaving AdminViews.applicationObservedState().");
     return out;
@@ -10797,7 +10846,7 @@ class AdminViews {
   // too.
   //
   // **THE LINK IS `/launch/{app}?protocol=…`**, the one URL
-  // docs/v1.2.0/idp-initiated-sso.md gives a person and the portal's Sign in
+  // docs/v1.2.x/idp-initiated-sso.md gives a person and the portal's Sign in
   // link uses (`LaunchLinks.launchUrl()`, built where the sign-in service is
   // advertised, realm prefix included); the protocol's own endpoint
   // (`/saml2/unsolicited/{sp}`, `/saml11/sso/{rp}`) rides beside it, as it
@@ -10947,12 +10996,25 @@ class AdminViews {
     };
   }
 
-  // The drill-down. `capabilities` is the document the authorization server
-  // publishes and `drift` is where its members disagree with this service's own
-  // — both are what the page draws AND what the resource answers.
+  // The drill-down. `capabilities` is what this service BUILDS of the document
+  // the authorization server publishes, and `drift` is where its members
+  // disagree with this service's own — both are what the page draws AND what
+  // the resource answers.
+  //
+  // **THE OVERRIDES ARE NOT IN `capabilities` (#2671)**: they are the profile's
+  // `overrides`, beside it, and a removed member is in neither. What this
+  // service builds has a closed model, RFC 8414's members as
+  // `models/oauth/oauth_members.tsp` names them; an override's value is any
+  // JSON, deliberately (`setMember()`: a member published as null, or as a
+  // number where a list belongs, is a client test). Merged, one such value
+  // made the whole document free-form; apart, only the override values are.
+  // The published document is the two together, which is exactly what
+  // `authorizationServers.capabilitiesOf()` computes for the endpoints, and
+  // what the page draws (`web_authorization_servers.ts`).
   /**
-   * Builds one authorization server's drill-down: its published capabilities
-   * and where they drift from this service's own.
+   * Builds one authorization server's drill-down: what this service builds
+   * of its document, its overrides, and where they drift from this
+   * service's own.
    *
    * @param req - the request
    * @param id - the profile's id
@@ -10968,9 +11030,20 @@ class AdminViews {
     }
     const drift = this.asDriftRows(id);
     // The document this authorization server publishes, which is the same
-    // object its endpoints read their capabilities out of.
+    // object its endpoints read their capabilities out of...
     const capabilities = authorizationServers.capabilitiesOf(id,
       oauth2.asMetadata(this.asTruthRequest(), true));
+    // ...and of it, what this service built: an overridden member is the
+    // profile's `overrides` (above, #2671).
+    const built: any = {};
+    Object.keys(capabilities).forEach(function (member) {
+      const overridden = Object.prototype.hasOwnProperty.call(
+        profile.overrides || {}, member) &&
+        authorizationServers.documentOf(member) === 'oauth';
+      if (!overridden) {
+        built[member] = capabilities[member];
+      }
+    });
     log.debug("Leaving AdminViews.asDetailJson(). " + drift.length +
               " drifting member(s).");
     return {
@@ -10978,7 +11051,7 @@ class AdminViews {
       // What the page draws beside the profile (#446): the effective
       // capabilities, and the member catalogue its two menus are built from.
       json: Object.assign({ found: true }, profile, {
-        drift: drift, capabilities: capabilities,
+        drift: drift, capabilities: built,
         members: authorizationServers.MEMBERS,
         memberGroups: authorizationServers.GROUPS
       })
@@ -11160,12 +11233,10 @@ class AdminViews {
     const group = info.group;
     const known = this.knownUserKeys();
 
-    // Two lists on this page and a page parameter each, sharing `per` — the
-    // same arrangement the users drill-down has, and for the same reason: one
-    // `page` would move both, and the two disagreements this page exists to
-    // show are read against each other, so advancing the members while the
-    // claimants jumped with them would be the one navigation that makes the
-    // page harder to read than no navigation.
+    // ONE list on this page since #1622: the "claimed" list beside it, the
+    // entries whose own `memberOf` named the group while it did not list
+    // them, went when such a value stopped granting anything. Its page
+    // parameter, `claimedPage`, is still accepted and ignored.
     //
     // The counts above the tables — memberCount, presentCount, danglingCount —
     // stay counts of the WHOLE list and are read off the directory rather than
@@ -11174,21 +11245,19 @@ class AdminViews {
     const params = this.pageParamsOf(req.query);
     const memberPage = this.pagedRows(req.query, group.members,
                                       { name: 'members', noun: 'members' });
-    const claimedPage = this.pagedRows(req.query, group.claimed,
-                                       { name: 'claimed', noun: 'entries' });
 
     // THE GROUP AS THIS PAGE OF IT, which the page used to build after its own
     // row markup — so the first pass of this split returned a name nothing
     // here declared. Recovered from the committed file rather than retyped.
     const pagedGroup = Object.assign({}, group, {
-      members: memberPage.shown, claimed: claimedPage.shown
+      members: memberPage.shown
     });
     // WHO OF THIS PAGE HAS AUTHENTICATED HERE (#446): the users-page links
     // are drawn only for them, and the page is drawn from this answer. Only
     // the names on this page, because the register is every person who ever
     // signed in and the page needs a dozen of them.
     const knownHere: Record<string, boolean> = {};
-    memberPage.shown.concat(claimedPage.shown).forEach(function (one) {
+    memberPage.shown.forEach(function (one) {
       if (one.userKey && known[one.userKey]) {
         knownHere[one.userKey] = true;
       }
@@ -11196,7 +11265,7 @@ class AdminViews {
     log.debug("Leaving AdminViews.groupDetailJson().");
     return {
       info: info, group: group, known: known, params: params,
-      memberPage: memberPage, claimedPage: claimedPage, pagedGroup: pagedGroup,
+      memberPage: memberPage, pagedGroup: pagedGroup,
       json: Object.assign({ found: true }, info, {
         canWrite: !!groupWriter,
         group: pagedGroup,
@@ -11207,7 +11276,6 @@ class AdminViews {
         // Closed to its owners, and why (#607).
         ownership: this.ownershipOf('group', group.dn),
         membersPaging: this.pagingJson(memberPage.paging),
-        claimedPaging: this.pagingJson(claimedPage.paging),
         known: knownHere,
         adminGroups: { read: config.value('admin.readGroup'),
                        write: config.value('admin.writeGroup') }
@@ -12151,7 +12219,11 @@ class AdminViews {
           }) : [],
         origins: document.ok ? (document.document.service || [])
           .filter(function (one) { return one.type === 'LinkedDomains'; })
-          .map(function (one) { return String(one.serviceEndpoint); }) : []
+          .map(function (one) { return String(one.serviceEndpoint); }) : [],
+        // THE ALGORITHMS *Generate a key pair* OFFERS NOW (#2714): the act's
+        // own list, so the post-quantum ones are not drawn while
+        // keys.postQuantumSigning is off and the act would refuse them.
+        keyAlgorithms: adminActions.AdminActions.didKeyAlgorithms(false)
       },
       credentials: credentials,
       signals: states.signals,
@@ -13041,7 +13113,7 @@ class AdminViews {
                                    noun: 'certificates' });
     let keyAlgorithms = [];
     try {
-      keyAlgorithms = require('../common/crypto_impl/key_material').keyAlgIds();
+      keyAlgorithms = this.deps.stsCrypto.certificateKeyAlgorithmIds();
     } catch (e) {
       log.debug("Caught in AdminViews.applicationEnrollmentState(): " +
                 ((e && e.message) || e));
@@ -13412,7 +13484,8 @@ class AdminViews {
       ca: {
         available: chainAvailable,
         keyAlg: described && described.keyAlg ? String(described.keyAlg) : '',
-        keyAlgorithms: pki.keyAlgorithms(),
+        // What this realm's RSA floor admits for a signing key (#2595).
+        keyAlgorithms: pki.signingKeyAlgorithms(undefined, 'jwt'),
         leafLifetimeDays: pki.leafLifetimeDays()
       },
       sources: applications.KEY_SOURCES.slice(),
@@ -13535,8 +13608,11 @@ class AdminViews {
       selfSignedThumbprint: String(oauth.tlsClientCertificateThumbprint || ''),
       bindingAvailable: mtls.available(),
       caAvailable: !!caAvailable,
-      keyAlgorithms: tlsClientCertificates.KEY_ALGS.slice(),
-      defaultKeyAlg: tlsClientCertificates.DEFAULT_KEY_ALG,
+      // What this realm's floor admits (#2595).
+      keyAlgorithms: tlsClientCertificates.keyAlgorithmsFor(undefined,
+                                                            'tls-client'),
+      defaultKeyAlg: tlsClientCertificates.defaultKeyAlgFor(undefined,
+                                                            'tls-client'),
       revocationReasons: tlsClientCertificates.REVOCATION_REASONS.slice(),
       passwordMin: tlsClientCertificates.PKCS12_PASSWORD_MIN
     };
@@ -13636,8 +13712,8 @@ class AdminViews {
   // omission. An application's private key is readable through
   // `applications.view()`; a person's has no read door — it is handed over
   // once, by the issue — so this reports whether one is HELD and never what it
-  // is. `recordFor()` opens the seal to answer that, and nothing opened leaves
-  // this function.
+  // is. `recordFor()` answers that without opening a seal (#3038): from the id
+  // a plain value carries, and for a sealed one from the count of them.
   // ---------------------------------------------------------------------------
   /**
    * Reports which of a person's RFC 7523 and RFC 7522 credentials are held;
@@ -13686,6 +13762,15 @@ class AdminViews {
       const valid = keys.filter(function (one) {
         return one.state === 'valid';
       }).length;
+      // WHAT THE CAP COUNTS (#2373): every key pair unexpired by its date,
+      // revoked ones included, except one replaced in the act that issued
+      // its successor — `person_assertions.js`'s `countsTowardCap()`.
+      const counted = ((record && record.keys && record.keys[id]) || [])
+        .filter(function (one) {
+          // Expired by its date, whatever its state: a revoked key pair
+          // reads `revoked` after it expires too (#2373's review).
+          return !personAssertions.expiredByDate(one) && !one.replacedBy;
+        }).length;
       const declared = record
         ? (id === 'saml' ? record.samlIssuers : record.issuers) : [];
       return {
@@ -13696,7 +13781,7 @@ class AdminViews {
         held: valid > 0,
         keys: keys,
         valid: valid,
-        atCap: max > 0 && valid >= max,
+        atCap: max > 0 && counted >= max,
         handleLabel: names.handleLabel,
         issuers: declared.slice(),
         effectiveIssuers: record
@@ -13712,7 +13797,8 @@ class AdminViews {
       ca: {
         available: chainAvailable,
         keyAlg: described && described.keyAlg ? String(described.keyAlg) : '',
-        keyAlgorithms: pki.keyAlgorithms(),
+        // What this realm's RSA floor admits for a signing key (#2595).
+        keyAlgorithms: pki.signingKeyAlgorithms(undefined, 'jwt'),
         leafLifetimeDays: pki.leafLifetimeDays()
       },
       sealsAtRest: storable && keystore.persists(),
@@ -13963,6 +14049,9 @@ class AdminViews {
           },
           enabledNotConfigured: notConfigured,
           authentications: authenticationTotal,
+          // The partners' keys under the XML RSA floor that keep verifying
+          // through 1.2.x (#2404).
+          xmlRsaGrandfathered: xmlRsaGrandfathered.view('federation'),
           relationships: paged.shown
       };
       }())
@@ -15724,8 +15813,10 @@ class AdminViews {
         ? new Date(facts.previousPasswordExpires).toISOString() : null,
       rotation: {
         enabled: rotation.enabled,
-        rotates: rotation.enabled && !!facts.destination,
-        nextDueAt: rotation.enabled && facts.destination && !isNaN(rotatedMs)
+        // A DESTINATION IS WHAT ROTATES (#2556). The switch stays on the
+        // object so the page can still say whether the profile turned it on.
+        rotates: !!facts.destination,
+        nextDueAt: facts.destination && !isNaN(rotatedMs)
           ? new Date(rotatedMs + rotation.intervalMs).toISOString() : null,
         failures: facts.rotation.failures,
         lastError: facts.rotation.lastError || null,

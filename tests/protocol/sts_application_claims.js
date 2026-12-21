@@ -66,6 +66,7 @@ const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -165,7 +166,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -176,7 +177,8 @@ async function ok(url, payload, what) {
 async function refused(url, payload, what) {
   log.debug("Entering refused().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.body && r.body
+    .ok === false,
     "POST " + url + " should have refused " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
@@ -289,7 +291,7 @@ async function tokensFor(client, scope, who, extra) {
     code_challenge: nodeCrypto.createHash("sha256").update(verifier)
       .digest("base64url"), code_challenge_method: "S256" }, extra || {});
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -307,7 +309,7 @@ async function tokensFor(client, scope, who, extra) {
   const t = await send(RB + "/oauth2/token", { method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form(body) });
-  assert.strictEqual(t.status, 200, "the code redeemed: " +
+  assert.strictEqual(t.status, HttpStatus.OK, "the code redeemed: " +
                      t.raw.slice(0, 400));
   log.debug("Leaving tokensFor().");
   return t.body;
@@ -349,7 +351,7 @@ async function application(id) {
   log.debug("Entering application(). " + id);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(id));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving application().");
   return r.body;
 }
@@ -513,7 +515,8 @@ async function sectionA() {
   check("A7. a directory-attribute row is accepted on the GNAP set, and the " +
         "GNAP client's page offers that set and not the OAuth ones",
         function () {
-    assert.strictEqual(gnapAttr.status, 200, gnapAttr.raw.slice(0, 300));
+    assert.strictEqual(gnapAttr.status, HttpStatus.OK, gnapAttr.raw.slice(0,
+      300));
     assert.deepStrictEqual(setsOf(gnapDetail).map(
       function (one) {
         return one.id;
@@ -732,7 +735,7 @@ async function sectionC() {
     Authorization: "Bearer " + t.access_token } });
   check("C6. OpenID Connect Core 5.5: a client may ask for one by name at " +
         "UserInfo", function () {
-    assert.strictEqual(info.status, 200, info.raw.slice(0, 300));
+    assert.strictEqual(info.status, HttpStatus.OK, info.raw.slice(0, 300));
     assert.strictEqual(info.body.hiredOn, "2026-01-31", info.raw);
   });
   await ok(API + "/claims/attributes", { set: "access_token",

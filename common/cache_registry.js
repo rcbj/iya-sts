@@ -10,7 +10,7 @@
 // THE CACHE REGISTRY: ONE PLACE WHERE EVERY CACHE THIS SERVICE HOLDS SAYS
 // WHAT IT IS, HOW BIG IT IS, AND HOW OFTEN IT WAS USEFUL (#74, rule 3ap).
 //
-// TWO KINDS, and `docs/v1.2.0/caches.md` is the list of both — a store it names
+// TWO KINDS, and `docs/v1.2.x/caches.md` is the list of both — a store it names
 // is a store registered here, and the page is how an operator checks the
 // document against the running process:
 //
@@ -63,10 +63,11 @@
 //   * `counter(name)` — `{ hit(), miss(), evicted(n), refused() }`, called
 //     at the ONE place each cache is looked up (and, for the last two, by
 //     `makeRoom()`). Two integers per cache, process-wide, cumulative
-//     since the process started. A store whose lookup is in a file this
-//     repository may not edit (the parent project's Kerberos modules)
-//     registers with `counted: false`, and the page says "not counted" rather
-//     than a ratio of nothing.
+//     since the process started. A store whose lookup sits in a Kerberos
+//     module this repository did not edit until #1280 registers with
+//     `counted: false`, and that arrangement stands. Those modules are this
+//     service's own now and are not re-synced. The page says "not counted"
+//     rather than a ratio of nothing.
 //
 // **A ROW NEVER CARRIES A VALUE.** `entries()` answers a key and how long it
 // has left, and `rowsOf()` below copies only the five named members, so a
@@ -583,7 +584,8 @@ function snapshotRowOf(d, counted, at) {
 // test. Null when neither, and the caller lists the rows instead.
 // ---------------------------------------------------------------------------
 /** Entries walked between two turns of the event loop (#704). */
-const TALLY_SLICE = 500;
+const CommonProperties = require('./properties');
+const TALLY_SLICE = CommonProperties.TALLY_SLICE;
 
 function nextTurn() {
   log.debug("Entering nextTurn().");

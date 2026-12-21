@@ -25,6 +25,7 @@
   "gnap.expires": "到期時間：{when}。請取消勾選您不想允許的任何項目。",
   "gnap.whoYouAre": "<strong>您的身分</strong>",
   "gnap.everyAction": "此 API 定義的所有操作",
+  "gnap.bearer": "— 持有人權杖，任何持有者皆可使用",
   "done.codeSet": "您的使用者代碼已設定。",
   "done.codeCleared": "您的使用者代碼已清除。",
   "done.approved": "已核准：應用程式正在為您登入。",

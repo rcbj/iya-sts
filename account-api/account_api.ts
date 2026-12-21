@@ -53,6 +53,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import realms = require('../common/realms');
+import ProtectedFields = require('../common/protected_fields');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import validation = require('../common/validation');
@@ -65,11 +66,17 @@ import mode = require('../common/mode');
 import AccountApiSpec = require('./account_api_spec');
 import responseChecks = require('../common/response_models');
 import ProfilePhoto = require('../common/profile_photo');
+// Which directory values the portal draws masked (ASVS 5.0.0 14.2.6). A
+// library: the attribute register is reached lazily, at a request.
+import SensitiveValues = require('../common/sensitive_values');
+// Which pages, tabs and cards the portal draws for this person (#2446).
+import PortalOffers = require('../portal/portal_offers');
 // What a request may name and hold (#1483): a leaf that registers nothing.
 import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
 // A refusal as a catalog sentence (#2006): the write budget's (#2167).
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -124,6 +131,11 @@ const PROVIDERS: Array<() => Json> = [
   // #644: sign-in names, the page after Email.
   function () {
     return require('../portal/portal_pseudonyms');
+  },
+  // #1328: languages of a name, address, profile or website, the page
+  // after sign-in names.
+  function () {
+    return require('../portal/portal_claim_locales');
   },
   // #604: Resources I own, the section after Your account.
   function () {
@@ -208,6 +220,17 @@ const PROVIDERS: Array<() => Json> = [
   },
   function () {
     return require('../portal/account_reset');
+  },
+  // #1395: self-service profile, mechanisms, links, deletion, export and
+  // sessions. Immediately before the transaction probes, which are not a
+  // page of the portal's column.
+  function () {
+    return require('../portal/portal_registration');
+  },
+  // #2447: create, status, revoke and the two probes. After the pages: it
+  // is not a page of the portal's column.
+  function () {
+    return require('./account_transactions');
   }
 ];
 
@@ -354,6 +377,12 @@ class AccountApi {
       endFactorSessions: function (username: string, factor: Json,
                                    what: string): Json {
         return self.endFactorSessions(username, factor, what);
+      },
+      // THE SCOPE A CREATE CHALLENGES (#2447). `account:manage` when the
+      // named operation is in this table, null when it is not. Not called
+      // while operations() is still building the table: that re-enters it.
+      operationScopes: function (operationId: string): string[] | null {
+        return self.operationScopes(operationId);
       }
     };
     log.debug("Leaving AccountApi.context().");
@@ -457,6 +486,35 @@ class AccountApi {
     return Number(config.value('account.recentAuthMinutes')) * 60;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER THE ACCOUNT API (#2971, rcbj 2026-12-19). A
+  // person changing a field of their own entry the model marks
+  // `@protectedField` (their uid, cn or sn) needs to hold ADMIN_WRITE in the
+  // realm, asked when the write is made; `account:manage` is not
+  // `admin:write`. The portal's own profile form refuses it in so many words
+  // first (`portal/portal_registration.ts`, STS-SREG-0048). Read through a
+  // require at the call: the console's roster module is far heavier than
+  // this API, and nothing here may move its load.
+  // ---------------------------------------------------------------------------
+  private writePrincipalFor(caller: AccountCaller | null): any {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.writePrincipalFor().");
+    const who = caller ? String(caller.username || '') : '';
+    const realm = caller ? String(caller.realm || '') : '';
+    log.debug("Leaving AccountApi.writePrincipalFor().");
+    return {
+      door: 'account-api',
+      who: who,
+      holdsAdminWrite: function (): boolean {
+        if (!who) {
+          return false;
+        }
+        const held = require('../admin-ui/admin_rbac').rolesOf(who, realm);
+        return !!held && held.write === true && held.open !== true;
+      }
+    };
+  }
+
   // The latest authentication event of the session this token came from.
   private signedInRecently(caller: AccountCaller): boolean {
     const { log } = this.deps;
@@ -535,6 +593,55 @@ class AccountApi {
   }
 
   /**
+   * The scope a transaction create challenges for one operation.
+   *
+   * `account:manage` when the operation is in the table. Null when it is
+   * not, which the registry refuses as an operation that cannot be
+   * started, before it looks at the token. Not called while the table is
+   * being built.
+   *
+   * @param operationId - the operation the create names
+   * @returns the scopes, or null
+   */
+  operationScopes(operationId: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.operationScopes(). " + operationId);
+    const found = this.operations().filter(function (op) {
+      return op.operationId === operationId;
+    })[0];
+    log.debug("Leaving AccountApi.operationScopes(). " +
+              (found ? 'found' : 'none'));
+    return found ? [SCOPE] : null;
+  }
+
+  /**
+   * The transaction declaration the index publishes for one operation.
+   * Null when the operation is not protected. The registry is required
+   * here, at a request, not at load.
+   *
+   * @param op - the operation
+   * @returns `{ type }` or null
+   */
+  static transactionOf(op: AccountOperation): Json {
+    helpers.log.debug("Entering AccountApi.transactionOf().");
+    let decl: Json = null;
+    try {
+      decl = require('../common/transactions').declaration('account',
+        op.operationId);
+    } catch (err) {
+      // A registry that cannot be loaded protects nothing, which is the
+      // same answer as an operation that was not decorated.
+      helpers.log.debug("Caught in AccountApi.transactionOf(): " +
+                        ((err && err.message) || err));
+      decl = null;
+    }
+    const out = decl && (decl.type === 'api' || decl.type === 'navigation')
+      ? { type: String(decl.type) } : null;
+    helpers.log.debug("Leaving AccountApi.transactionOf().");
+    return out;
+  }
+
+  /**
    * The document, for the realm the request is in.
    *
    * @param req - the request
@@ -569,6 +676,11 @@ class AccountApi {
     const t = this.translatorFor(username);
     const portal = i18n.catalogData(t.negotiated, 'portal');
     const chooser = i18n.catalogData(t.negotiated, 'chooser');
+    // THE CERTIFICATE DETAILS DIALOG'S WORDS (#2302): the PIV tab opens the
+    // console's dialog (`admin-ui/web_certificate_dialog.ts`), which draws
+    // from these two catalogs and nothing else of the console's.
+    const dialog = i18n.catalogData(t.negotiated, 'consoleCertificateDialog');
+    const badge = i18n.catalogData(t.negotiated, 'consolePqcBadge');
     // THE REFUSALS THIS API WORDS AS CATALOG SENTENCES (#2167): only the
     // rate limits' area, not the whole namespace — the portal's other
     // refusals are English (#2006 lists them), and the sign-in screen's
@@ -584,7 +696,9 @@ class AccountApi {
         }
       });
       catalogs[tag] = Object.assign({}, portal.catalogs[tag],
-                                    chooser.catalogs[tag] || {}, limits);
+                                    chooser.catalogs[tag] || {},
+                                    dialog.catalogs[tag] || {},
+                                    badge.catalogs[tag] || {}, limits);
     });
     log.debug("Leaving AccountApi.localeData(). " + t.locale);
     return { negotiated: portal.negotiated, catalogs: catalogs,
@@ -620,7 +734,6 @@ class AccountApi {
     const { log, realms } = this.deps;
     const self = this;
     log.debug("Entering AccountApi.ownOperations().");
-    const z = validation.z;
     const rows: AccountOperation[] = [
       { method: 'GET', path: BASE, operationId: 'getIndex', access: 'public',
         handler: function (req, res): unknown {
@@ -630,7 +743,12 @@ class AccountApi {
               return Object.assign({ method: op.method, path: op.path,
                        operationId: op.operationId, tag: op.tag,
                        access: op.access, mirrors: op.mirrors || null,
-                       summary: op.summary },
+                       summary: op.summary,
+                       // WHICH IDENTIFIER THIS OPERATION REDEEMS (#2447).
+                       // Null on every operation that is not protected,
+                       // including this index. The portal's helper sends
+                       // nothing until a row names a type.
+                       transaction: AccountApi.transactionOf(op) },
                 // WHAT THE PORTAL MAY FORWARD TO THIS OPERATION (#1483): a
                 // page's own query holds names only its address means, and
                 // the runtime asks each operation only what it declares.
@@ -645,8 +763,8 @@ class AccountApi {
       // NOT A PAGE'S DOOR, so it mirrors nothing: the Overview's is
       // `/account-api/overview`, and a lookup by `mirrors` must find one.
       { method: 'GET', path: BASE + '/me', operationId: 'getMe', access: 'person',
-        handler: function (req, res,
-                           caller: AccountCaller | null): unknown {
+        handler: async function (req, res,
+                           caller: AccountCaller | null): Promise<unknown> {
           const who = caller as AccountCaller;
           return self.json(res, 200, {
             user: { username: who.username, sub: who.sub,
@@ -658,7 +776,17 @@ class AccountApi {
             client: who.clientId, expiresAt: who.expiresAt,
             mode: mode.current(),
             locale: self.localeData(who.username),
-            version: self.versionData() });
+            version: self.versionData(),
+            // WHICH VALUES THE PORTAL DRAWS MASKED (ASVS 5.0.0 14.2.6), in
+            // this realm: read once, before any page is drawn, by
+            // `common/web_mask.ts`. Every page's answer still carries the
+            // whole value; the person sees their own on Show.
+            masking: SensitiveValues.policy(),
+            // WHICH PAGES, TABS AND CARDS TO DRAW (#2446, #2452). The
+            // column is static; this is how a realm's switches, an
+            // administrator's page switches, and a credential the person
+            // already holds, reach the browser.
+            offers: await PortalOffers.forPerson(who.username) });
         } },
       // AN ANNOUNCEMENT (#1086), collected by every open portal tab. NOT A
       // PAGE'S DOOR either: the banner it feeds is drawn over every page.
@@ -761,7 +889,8 @@ class AccountApi {
             (error ? ', error="' + error + '"' : '') +
             ', scope="' + SCOPE + '", algs="ES256 PS256 RS256 EdDSA"');
     // error-code: none — the code is the caller's, passed in `code`.
-    this.refuse(res, 401, code, why, { error: error || 'unauthorized' });
+    this.refuse(res, HttpStatus.UNAUTHORIZED, code, why, { error: error ||
+                'unauthorized' });
     log.debug("Leaving AccountApi.unauthorized().");
     return null;
   }
@@ -822,7 +951,7 @@ class AccountApi {
           res.set('Retry-After', String(limited.retryAfterS));
           log.debug("Leaving AccountApi.authenticate(). Too many unknown " +
                     "handles.");
-          this.refuse(res, 429, 'STS-OAUTH-0983',
+          this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-OAUTH-0983',
             'Too many attempts. Wait ' + limited.retryAfterS +
             ' seconds and try again.',
             { error: 'invalid_token' });
@@ -872,7 +1001,7 @@ class AccountApi {
       : (claims.aud === undefined || claims.aud === null ? [] : [claims.aud]);
     if (audiences.map(String).indexOf(base + BASE) < 0) {
       log.debug("Leaving AccountApi.authenticate(). Another audience.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0006',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0006',
         'That access token is for ' + JSON.stringify(claims.aud || null) +
         ', and this API answers to "' + base + BASE + '". Ask the token ' +
         'endpoint with resource=' + base + BASE + '.',
@@ -937,7 +1066,8 @@ class AccountApi {
           res.set('DPoP-Nonce', dpop.issueNonce());
           res.set('WWW-Authenticate', 'DPoP error="use_dpop_nonce"');
           log.debug("Leaving AccountApi.authenticate(). Nonce wanted.");
-          this.refuse(res, 401, checked.errorCode || 'STS-ACCOUNT-0011',
+          this.refuse(res, HttpStatus.UNAUTHORIZED, checked.errorCode ||
+                      'STS-ACCOUNT-0011',
                       checked.description, { error: 'use_dpop_nonce' });
           return null;
         }
@@ -980,7 +1110,7 @@ class AccountApi {
     // account, and a client on client_credentials has none.
     if (!person || String(claims.sub || '') === issuedTo) {
       log.debug("Leaving AccountApi.authenticate(). No person.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0012',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0012',
         'That access token names no person: this API acts on the signed-in ' +
         'person\'s own account, and a token a client holds for itself ' +
         'has none.', { error: 'forbidden' });
@@ -995,7 +1125,12 @@ class AccountApi {
     // the first time it writes. Never on any other method, so a read token
     // changes nothing; `account:manage` still reaches every operation, so a
     // token or a client from before is answered as it was.
-    const reading = req.method === 'GET' || req.method === 'HEAD';
+    // A POST marked `acceptsReadScope` is a read at this gate only (#2447):
+    // create, so a read token can ask for an identifier and then be
+    // challenged for the scope the named operation takes. Every other POST
+    // still requires `account:manage` or a scope that operation names.
+    const reading = req.method === 'GET' || req.method === 'HEAD' ||
+      !!(op as Json).acceptsReadScope;
     const accepted = [SCOPE].concat(Array.isArray((op as Json).scopes)
       ? (op as Json).scopes.map(String) : [])
       .concat(reading ? [READ_SCOPE] : []);
@@ -1006,7 +1141,7 @@ class AccountApi {
       log.debug("Leaving AccountApi.authenticate(). No account:manage.");
       res.set('WWW-Authenticate', 'DPoP error="insufficient_scope", scope="' +
               accepted.join(' ') + '"');
-      this.refuse(res, 403, 'STS-ACCOUNT-0013',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0013',
         'That access token does not carry "' + SCOPE + '", which every ' +
         'operation of this API takes' + (accepted.length > 1
           ? ' (or here "' + accepted.slice(1).join('", "') + '")' : '') +
@@ -1017,7 +1152,7 @@ class AccountApi {
     // call): an allowance taken off a client stops the tokens it holds.
     if (!lazy.scopePolicy().declares(issuedTo, used)) {
       log.debug("Leaving AccountApi.authenticate(). Undeclared.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0014',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0014',
         'The client this token was issued to, ' + JSON.stringify(issuedTo) +
         ', no longer holds a delegated permission grant of "' + used +
         '" (urn:sts:account-api:' +
@@ -1043,7 +1178,7 @@ class AccountApi {
                (req.originalUrl || req.url) + ' for ' + person + '. ' +
                answer.why);
       log.debug("Leaving AccountApi.authenticate(). Policy refused.");
-      this.refuse(res, 403, 'STS-ACCOUNT-0015',
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-ACCOUNT-0015',
         'The access policy refused this request. ' + answer.why,
         { error: 'forbidden' });
       return null;
@@ -1057,6 +1192,11 @@ class AccountApi {
       scopes: carried,
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,
+      // THE TOKEN'S jti (#2447): the registry resolves the sign-on session
+      // from it and binds every identifier to that session. `sid` above is
+      // that resolution already done. An empty jti is no session, and
+      // create writes nothing.
+      jti: String(claims.jti || ''),
       signOn: signOn,
       // THE SESSION A MOVED HANDLER READS, in the server-rendered portal's
       // shape: the SIGN-ON session's id, which is what CSRF bound to there
@@ -1126,10 +1266,10 @@ class AccountApi {
       res.locals.apiCaller = { name: (caller as Json).username };
       if (op.recentAuth && !this.signedInRecently(caller)) {
         log.debug("Leaving AccountApi.run(). Sign in again.");
-        return this.json(res, 200, this.stepUpAnswer());
+        return this.json(res, HttpStatus.OK, this.stepUpAnswer());
       }
       if (op.method !== 'GET' && await this.overWriteBudget(req, res,
-                                                             caller)) {
+                                                             caller, op)) {
         log.debug("Leaving AccountApi.run(). Over the write budget.");
         return undefined;
       }
@@ -1145,7 +1285,8 @@ class AccountApi {
       log.debug("Leaving AccountApi.run(). Refused its shape: " +
                 shape.problem + ".");
       // error-code: none — the code is SHAPE_CODES's, by the kind of refusal
-      return this.refuse(res, 400, SHAPE_CODES[String(shape.problem)],
+      return this.refuse(res, HttpStatus.BAD_REQUEST, SHAPE_CODES[String(shape
+        .problem)],
                          String(shape.sentence));
     }
     // Untyped here: the handler it is handed to is any operation's, and is
@@ -1155,7 +1296,7 @@ class AccountApi {
       const asked = validation.check(req, 'query', op.query);
       if (!asked.ok) {
         log.debug("Leaving AccountApi.run(). Query refused.");
-        return this.refuse(res, 400, 'STS-ACCOUNT-0016',
+        return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0016',
                            asked.detail || 'The query did not validate.');
       }
       input.query = asked.value;
@@ -1176,7 +1317,8 @@ class AccountApi {
             : Object.keys(req.body).length > 0));
       if ((type || sent) && !/^application\/json\s*(;|$)/i.test(type)) {
         log.debug("Leaving AccountApi.run(). Not JSON.");
-        return this.refuse(res, 415, 'STS-ACCOUNT-0017',
+        return this.refuse(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                           'STS-ACCOUNT-0017',
           'This API takes a JSON request body (Content-Type: ' +
           'application/json).');
       }
@@ -1191,7 +1333,7 @@ class AccountApi {
         const unknown = AccountApi.unknownFields(op.body, parsed);
         if (unknown.length) {
           log.debug("Leaving AccountApi.run(). An unknown field.");
-          return this.refuse(res, 400, 'STS-ACCOUNT-0018',
+          return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0018',
             'body: ' + unknown.map(function (name) {
               return '"' + name + '"';
             }).join(', ') + (unknown.length === 1 ? ' is not a field'
@@ -1201,7 +1343,7 @@ class AccountApi {
         const checked = validation.checkParsed(parsed, 'body', op.body);
         if (!checked.ok) {
           log.debug("Leaving AccountApi.run(). Body refused.");
-          return this.refuse(res, 400, 'STS-ACCOUNT-0018',
+          return this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-ACCOUNT-0018',
                              checked.detail || 'The body did not validate.');
         }
         input.body = checked.value;
@@ -1209,15 +1351,27 @@ class AccountApi {
         input.body = parsed;
       }
     }
+    // AFTER THE BODY IS ACCEPTED (#2447): a schema refusal does not redeem
+    // the identifier. A protected operation that is not redeemed does not
+    // run. An operation that is not protected is unchanged.
+    if (!await this.redeemIfProtected(op, req, res, caller)) {
+      log.debug("Leaving AccountApi.run(). Transaction refused.");
+      return undefined;
+    }
     try {
-      const out = await op.handler(req, res, caller, input);
+      // WHO IS WRITING (#2971): the signed-in person, for the directory's
+      // protected-field question at every write the operation makes.
+      const out = await ProtectedFields.as(
+        this.writePrincipalFor(caller), function () {
+          return op.handler(req, res, caller, input);
+        });
       log.debug("Leaving AccountApi.run().");
       return out;
     } catch (e) {
       log.error(errorCodes.tag('STS-ACCOUNT-0019') + 'account-api: ' +
                 op.operationId + ' threw: ' + ((e && e.stack) || e));
       if (!res.headersSent) {
-        this.refuse(res, 500, 'STS-ACCOUNT-0019',
+        this.refuse(res, HttpStatus.INTERNAL_SERVER_ERROR, 'STS-ACCOUNT-0019',
                     'That could not be done: the service failed.');
       }
       log.debug("Leaving AccountApi.run(). Threw.");
@@ -1225,15 +1379,64 @@ class AccountApi {
     }
   }
 
+  /**
+   * Redeems a protected operation, or lets an unprotected one through.
+   * False means the refusal is already sent. The registry is required
+   * here, at the request.
+   *
+   * @param op - the operation
+   * @param req - the request
+   * @param res - the response
+   * @param caller - who the gate accepted, or null
+   * @returns whether the handler may run
+   */
+  async redeemIfProtected(op: AccountOperation, req: Json, res: Json,
+                          caller: AccountCaller | null): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.redeemIfProtected(). " + op.operationId);
+    let tx: Json = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      // The module not loading is the registry not being there. Fail
+      // closed rather than run a protected operation with nothing redeemed.
+      log.debug("Caught in AccountApi.redeemIfProtected(): " +
+                ((err && err.message) || err));
+      // The registry's refusal, held to the `default` model (#2491).
+      res.locals.transactionRefusal = true;
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+        'The transaction registry could not be reached. Try the same ' +
+        'identifier again.', { error: 'transaction_unavailable' });
+      log.debug("Leaving AccountApi.redeemIfProtected(). Not loaded.");
+      return false;
+    }
+    const self = this;
+    const allowed = await tx.enforce({
+      document: 'account', operationId: op.operationId, method: req.method,
+      req: req, res: res, caller: caller,
+      refuse: function (response: Json, status: number, code: string,
+                        errors: string[], extra: Json): unknown {
+        // error-code: none — the code is the registry's, passed in `code`.
+        return self.refuse(response, status, code, errors, extra);
+      }
+    });
+    log.debug("Leaving AccountApi.redeemIfProtected(). " + allowed);
+    return !!allowed;
+  }
+
   // -------------------------------------------------------------------------
   // THE WRITE BUDGET OF ONE PERSON (#2167, ASVS 5.0.0 2.4.2). Every operation
-  // that takes a token and is not a GET changes the person's own account —
+  // that takes a token and is not a GET changes the person's own account,
+  // except a POST marked `readsOnly` (#2447, the transaction status) —
   // a profile edit, a credential enrolled or removed, a consent withdrawn, a
   // device changed — and until this each was bounded only by the ceiling
   // on one ADDRESS (`common/request_budget.ts`). So they count, after the
   // gate has proved who is calling, in a bucket keyed by the token's
   // subject in this realm (`websecurity.subjectActShared()`), of
-  // `account.writesPerSubject` in `account.writeWindowS`. A GET is not
+  // `account.writesPerSubject` in `account.writeWindowS`, and no more than
+  // `account.burstWritesPerSubject` in `account.burstWindowS` (ASVS 5.0.0
+  // 2.4.2's human timing: the window budget alone could be spent in one
+  // burst). A GET is not
   // counted: reading one's own account stays under the address ceiling
   // only, and a person over the write budget can still see their account.
   // The refusal is a 429 with Retry-After, and its sentence is a catalog
@@ -1245,16 +1448,27 @@ class AccountApi {
    * @param req - the request
    * @param res - the response
    * @param caller - who the token names
+   * @param op - the operation, when the caller has it; omitted still counts
    * @returns a promise of true when the request was refused
    */
-  async overWriteBudget(req: Json, res: Json,
-                        caller: AccountCaller): Promise<boolean> {
+  async overWriteBudget(req: Json, res: Json, caller: AccountCaller,
+                        op?: AccountOperation): Promise<boolean> {
     const { log, config, websecurity } = this.deps;
     log.debug("Entering AccountApi.overWriteBudget().");
+    // A POST MARKED readsOnly IS NOT A WRITE (#2447): status does not
+    // change the account and does not count. The argument is optional
+    // because a caller that has not been given the operation still counts,
+    // which is what every write was.
+    if (op && op.readsOnly === true) {
+      log.debug("Leaving AccountApi.overWriteBudget(). A read.");
+      return false;
+    }
     const counted = await websecurity.subjectActShared('account-write', req,
       String(caller.realm || '') + '|' + String(caller.sub || ''),
       Number(config.value('account.writesPerSubject')),
-      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024');
+      Number(config.value('account.writeWindowS')), 'STS-ACCOUNT-0024',
+      { most: Number(config.value('account.burstWritesPerSubject')),
+        windowS: Number(config.value('account.burstWindowS')) });
     if (counted.ok) {
       log.debug("Leaving AccountApi.overWriteBudget(). Within it.");
       return false;
@@ -1263,7 +1477,8 @@ class AccountApi {
       Sentence.say('refusals.limits.tooManyActs',
                    { seconds: counted.retryAfterS || 1 });
     res.set('Retry-After', String(counted.retryAfterS || 1));
-    this.refuse(res, 429, 'STS-ACCOUNT-0024', [String(said)],
+    this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-ACCOUNT-0024',
+                [String(said)],
                 { messages: Sentence.messagesOf([said]) });
     log.debug("Leaving AccountApi.overWriteBudget(). Refused.");
     return true;

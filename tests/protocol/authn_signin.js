@@ -70,6 +70,11 @@
 
 const log = require("bunyan").createLogger({ name: "authn_signin",
   level: process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, SEE_OTHER: 303 };
 
 /**
  * The pending sign-in's id in a screen address, or the id itself.
@@ -213,6 +218,79 @@ async function screen(base, where, options) {
            cookie: cookie, setCookies: setCookies, id: id };
 }
 
+// WHICH ACTS REDEEM A TRANSACTION IDENTIFIER (#2447, #2491), per base,
+// read once from `GET /authn-api` as `authn/web_authn.ts` reads it. The
+// page creates an identifier for each such act and sends it as
+// Iya-Transaction-ID, and a realm on `transactions.enforce=on` — a new
+// install's default — refuses the act without one, so this helper does
+// what the page does. A promise per base, so concurrent callers share one
+// read; it holds only the index's marks, which are the same for every
+// caller of that base.
+const markedActs = new Map();
+
+function marksOf(b, headers) {
+  log.debug("Entering marksOf().");
+  if (!markedActs.has(b.base)) {
+    markedActs.set(b.base, (async function () {
+      const rows = [];
+      try {
+        const res = await fetch(b.base + "/authn-api", {
+          headers: { accept: "application/json",
+                     "user-agent": headers["user-agent"] || "" } });
+        const index = await res.json();
+        ((index && index.operations) || []).forEach(function (op) {
+          const kind = op.transaction && op.transaction.type;
+          if ((kind === "api" || kind === "navigation") &&
+              String(op.method || "").toUpperCase() === "POST") {
+            rows.push({ operationId: op.operationId, type: kind,
+              pattern: new RegExp("^" + String(op.path)
+                .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+                .replace(/\{[^}]+\}|:[A-Za-z0-9_]+/g, "[^/]+") + "$") });
+          }
+        });
+      } catch (e) {
+        // No index: every act goes as it is, which a realm on warn
+        // answers and a realm on on refuses, saying so.
+        log.debug("Caught in marksOf(): " + ((e && e.message) || e));
+      }
+      return rows;
+    })());
+  }
+  log.debug("Leaving marksOf().");
+  return markedActs.get(b.base);
+}
+
+// Creates the identifier an act redeems, with the act's own cookie, Origin
+// and CSRF token, or answers '' where the act is not marked or the create
+// was refused (the act then goes without one, and its answer says why).
+async function identifierFor(b, path, headers) {
+  log.debug("Entering identifierFor().");
+  const bare = String(path).split("?")[0];
+  const spec = (await marksOf(b, headers)).find(function (row) {
+    return row.pattern.test(bare);
+  });
+  if (!spec) {
+    log.debug("Leaving identifierFor(). Not marked.");
+    return "";
+  }
+  let id = "";
+  try {
+    const res = await fetch(b.base + "/authn-api/transactions", {
+      method: "POST", redirect: "manual",
+      headers: Object.assign({}, headers,
+        { "content-type": "application/json" }),
+      body: JSON.stringify({ operation: spec.operationId,
+                             type: spec.type }) });
+    const json = await res.json();
+    id = String((json && json.transactionId) || "");
+  } catch (e) {
+    log.debug("Caught in identifierFor(): " + ((e && e.message) || e));
+    id = "";
+  }
+  log.debug("Leaving identifierFor(). " + (id ? "Created." : "None."));
+  return id;
+}
+
 /**
  * Sends one act to the sign-in API, bound as the page binds it.
  *
@@ -242,6 +320,10 @@ async function act(base, path, body, options) {
   }
   if (opts.cookie) {
     headers.cookie = opts.cookie;
+  }
+  const transactionId = await identifierFor(b, path, headers);
+  if (transactionId) {
+    headers["iya-transaction-id"] = transactionId;
   }
   const res = await fetch(b.base + path, { method: "POST",
     redirect: "manual", headers: headers,
@@ -325,27 +407,33 @@ function bodyFor(action, fields) {
                                                             : undefined;
   };
   let out = {};
-  if (action === "login") {
-    out = { username: f.username, password: f.password,
-            use_webauthn: flag(f.use_webauthn),
-            webauthn_only: flag(f.webauthn_only),
-            remember_browser: flag(f.remember_browser),
-            choose_roles: flag(f.choose_roles),
-            device_fp: f.device_fp || undefined };
-  } else if (action === "anonymous") {
-    out = { remember_browser: flag(f.remember_browser),
-            device_fp: f.device_fp || undefined };
-  } else if (action === "email-code" || action === "email-link") {
-    out = { username: f.username,
-            kind: action === "email-link" ? "link" : "code",
-            remember_browser: flag(f.remember_browser),
-            choose_roles: flag(f.choose_roles),
-            device_fp: f.device_fp || undefined };
-  } else if (action === "passkey") {
-    out = { credential: f.passkey_credential || f.credential,
-            remember_browser: flag(f.remember_browser),
-            choose_roles: flag(f.choose_roles),
-            device_fp: f.device_fp || undefined };
+  switch (action) {
+    case "login":
+      out = { username: f.username, password: f.password,
+              use_webauthn: flag(f.use_webauthn),
+              webauthn_only: flag(f.webauthn_only),
+              remember_browser: flag(f.remember_browser),
+              choose_roles: flag(f.choose_roles),
+              device_fp: f.device_fp || undefined };
+      break;
+    case "anonymous":
+      out = { remember_browser: flag(f.remember_browser),
+              device_fp: f.device_fp || undefined };
+      break;
+    case "email-code":
+    case "email-link":
+      out = { username: f.username,
+              kind: action === "email-link" ? "link" : "code",
+              remember_browser: flag(f.remember_browser),
+              choose_roles: flag(f.choose_roles),
+              device_fp: f.device_fp || undefined };
+      break;
+    case "passkey":
+      out = { credential: f.passkey_credential || f.credential,
+              remember_browser: flag(f.remember_browser),
+              choose_roles: flag(f.choose_roles),
+              device_fp: f.device_fp || undefined };
+      break;
   }
   Object.keys(out).forEach(function (k) {
     if (out[k] === undefined) {
@@ -527,7 +615,9 @@ const STEP_PAGES = {
   // The post-login activity (#1096).
   "/authn/post-login": "post-login",
   // The role step (#1072).
-  "/authn/roles": "roles"
+  "/authn/roles": "roles",
+  // The terms step (#1395).
+  "/authn/terms": "terms"
 };
 
 /**
@@ -703,7 +793,7 @@ function responseLike(answer) {
                                                : JSON.stringify(answer.json);
   log.debug("Leaving responseLike().");
   return {
-    status: goes ? 303 : answer.status,
+    status: goes ? HttpStatus.SEE_OTHER : answer.status,
     headers: answer.headers,
     answer: answer,
     text: async function () {
@@ -781,7 +871,7 @@ async function asFormAnswer(answer, go) {
   log.debug("Entering asFormAnswer(). " + answer.next);
   if (answer.next === "redirect" && answer.location) {
     log.debug("Leaving asFormAnswer(). A redirect.");
-    return { status: 303, location: answer.location, text: "",
+    return { status: HttpStatus.SEE_OTHER, location: answer.location, text: "",
              answer: answer };
   }
   if ((answer.next === "mfa" || answer.next === "password-change") &&
@@ -882,7 +972,7 @@ async function signOut(base, fields, options) {
       }
     };
   };
-  if (seen.status !== 200 || !json) {
+  if (seen.status !== HttpStatus.OK || !json) {
     log.debug("Leaving signOut(). The view: " + seen.status);
     return { status: seen.status, text: seenText, json: json,
              view: json && json.view, csrf: "", act: null, document: false,
@@ -1121,7 +1211,7 @@ async function consentWithJar(where, decision, jar, options) {
   });
   const goes = answer.next === "redirect" && !!answer.location;
   log.debug("Leaving consentWithJar(). " + answer.next);
-  return { status: goes ? 303 : answer.status,
+  return { status: goes ? HttpStatus.SEE_OTHER : answer.status,
            location: goes ? answer.location : "",
            text: typeof answer.text === "string" ? answer.text
                                                  : JSON.stringify(answer.json),

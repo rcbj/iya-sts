@@ -40,6 +40,7 @@ const fs = require("fs");
 const path = require("path");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -100,7 +101,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -134,7 +135,8 @@ async function test() {
     body: JSON.stringify({ redirect_uris: [REDIRECT],
       grant_types: ["authorization_code"], response_types: ["code"],
       token_endpoint_auth_method: "client_secret_basic" }) });
-  assert.strictEqual(registered.status, 201, registered.raw.slice(0, 300));
+  assert.strictEqual(registered.status, HttpStatus.CREATED, registered.raw
+    .slice(0, 300));
   const clientId = registered.body.client_id;
 
   log.info("=== a. ui_locales draws the sign-in screen in it ===");
@@ -142,7 +144,7 @@ async function test() {
     client_id: clientId, response_type: "code",
     redirect_uri: REDIRECT, scope: "openid", state: "s",
     ui_locales: "fr-CA" }).toString());
-  assert.ok(r.status === 302 || r.status === 303,
+  assert.ok(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER,
             "the authorization request did not go to sign in: " + r.status);
   const login = new URL(r.location, base).toString();
   r = await send(login);
@@ -150,7 +152,7 @@ async function test() {
   check("the sign-in screen keeps fr-CA for its page: the view answers the " +
         "request's ui_locales, which the runtime ranks first (#571)",
         function () {
-    assert.strictEqual(r.status, 200, String(r.raw).slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, String(r.raw).slice(0, 300));
     assert.ok(opened.json && opened.json.uiLocales === "fr-CA",
               JSON.stringify(opened.json).slice(0, 300));
   });
@@ -179,7 +181,7 @@ async function test() {
   r = await send(login + "&reflected=zz-" + STAMP);
   check("a parameter the request merely added is not drawn back",
         function () {
-    assert.ok(r.status === 200 && r.raw.indexOf("zz-" + STAMP) < 0,
+    assert.ok(r.status === HttpStatus.OK && r.raw.indexOf("zz-" + STAMP) < 0,
               r.raw.slice(0, 300));
   });
 
@@ -187,7 +189,8 @@ async function test() {
   r = await postChooser(chooser.action, "sv-SE", chooser.back);
   const cookie = String(r.headers.get("set-cookie") || "");
   check("the chooser answers 303 to the page and sets sts_lang", function () {
-    assert.strictEqual(r.status, 303, r.status + " " + r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.status + " " + r.raw
+      .slice(0, 200));
     assert.strictEqual(r.location, chooser.back);
     assert.ok(/(^|,\s*)(?:__Host-)?sts_lang=sv-SE;/.test(cookie), cookie);
   });
@@ -203,7 +206,7 @@ async function test() {
                                         { cookie: sameBrowser });
   check("the sign-in it returns to still honours its ui_locales, which " +
         "outranks the chooser", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     // The shell names the chooser's Swedish to the runtime, and the view
     // still answers ui_locales, which ranks first for this sign-in: fr-CA.
     // A page reached without it — the front door, below — reads Swedish.
@@ -216,7 +219,7 @@ async function test() {
   // The front door is a static surface since #579: its shell hands the
   // chooser's choice to the browser, which draws the page in it.
   check("a page with no ui_locales reads the chooser's Swedish", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/<html lang="en"[^>]* data-sts-lang="sv-SE"/.test(r.raw),
               r.raw.slice(0, 300));
   });
@@ -228,7 +231,7 @@ async function test() {
     // `/`, which `app.js` puts the realm's prefix on like every
     // root-relative redirect: the realm's own front door.
     check("a return of " + bad + " comes back as the realm's /", function () {
-      assert.strictEqual(r.status, 303);
+      assert.strictEqual(r.status, HttpStatus.SEE_OTHER);
       assert.strictEqual(r.location, R + "/");
     });
   }
@@ -236,7 +239,7 @@ async function test() {
   log.info("=== e. an unanswered tag is refused ===");
   r = await postChooser(chooser.action, "ja", chooser.back);
   check("ja is refused with a 400, in English", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(/not a language this service has a catalog for/
       .test(r.raw), r.raw.slice(0, 200));
   });

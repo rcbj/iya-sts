@@ -530,6 +530,30 @@ async function body(t) {
   v = await answer(plainRecord, present(iss, wallet, plainCtx), '');
   t.check(v.ok, '5c. with the row off the first is accepted again',
           failures(v));
+
+  // A REFUSED SEAL (ASVS 5.0.0 11.3.4, no encryptions held under the data
+  // key) is not "no key-encryption key here": the response encryption key's
+  // private half was kept in the clear as `plain`. The request is refused.
+  t.log.info('=== 6. a refused seal refuses the request ===');
+  const keystore = require('../common/keystore');
+  const realSeal = keystore.seal;
+  const realRefused = keystore.sealWasRefused;
+  let thrown = null;
+  let built = null;
+  keystore.seal = function () { return null; };
+  keystore.sealWasRefused = function () { return true; };
+  try {
+    built = verifier.buildVpRequest(fakeReq(),
+      { format: 'mso_mdoc', responseMode: 'direct_post.jwt' });
+  } catch (e) {
+    thrown = e;
+  } finally {
+    keystore.seal = realSeal;
+    keystore.sealWasRefused = realRefused;
+  }
+  t.check(thrown && thrown.code === 'STS-KEYS-0245' && !built,
+          '6a. a request whose response key could not be sealed is not built',
+          thrown ? thrown.message : JSON.stringify(built && built.encKey));
   log.debug("Leaving body().");
 }
 

@@ -27,6 +27,33 @@ const PATH = kit.BASE + '/kerberos';
  */
 class KerberosPages {
   /**
+   * The row saying what became of the keytab the person exported (#2404):
+   * still good, stops working after their next sign-in with the password
+   * (export a new one afterwards), or already superseded. Nothing when
+   * they never exported one here.
+   *
+   * @param keytab - the view's `keytab`
+   * @param t - the translator
+   * @returns the row's HTML
+   */
+  static keytabRow(keytab: Json, t: Json): string {
+    if (!keytab) {
+      return '';
+    }
+    const args = { kvno: String(keytab.exportedKvno),
+                   current: String(keytab.currentKvno),
+                   at: String(keytab.exportedAt || '') };
+    const key = keytab.status === 'out-of-date' ? 'portalKerberos.keytabOutOfDate'
+      : (keytab.status === 'will-expire' ? 'portalKerberos.keytabWillExpire'
+        : (keytab.status === 'may-expire' ? 'portalKerberos.keytabMayExpire'
+          : 'portalKerberos.keytabCurrent'));
+    return '<tr id="keytab-state" data-status="' + kit.esc(keytab.status) +
+      '"><th>' + t.html('portalKerberos.keytab') + '</th><td' +
+      (keytab.status === 'current' ? '' : ' class="err"') + '>' +
+      t.html(key, args) + '</td></tr>';
+  }
+
+  /**
    * The principal and its keys.
    *
    * @param state - the view
@@ -63,7 +90,8 @@ class KerberosPages {
       (state.disabled
         ? '<tr><th>' + t.html('portalKerberos.account') + '</th><td>' +
           t.html('portalKerberos.disabled') + '</td></tr>'
-        : '');
+        : '') +
+      KerberosPages.keytabRow(state.keytab, t);
     return '<div class="card">' + heading + '<table>' + rows + '</table>' +
       '<p class="note">' + t.html('portalKerberos.keysNote') + '</p></div>';
   }

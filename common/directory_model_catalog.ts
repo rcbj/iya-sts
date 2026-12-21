@@ -26,7 +26,7 @@ const log = bunyan.createLogger({
 
 const IDS = ['operational', 'person', 'group', 'attributeSource', 'oidfed',
   'claimProvider', 'kerberosTrust', 'trustAnchor', 'signerTrustAnchor',
-  'truststore', 'truststoreAssignments'];
+  'truststore', 'truststoreAssignments', 'xacmlPolicyRepository'];
 
 /**
  * One catalogued object.

@@ -50,6 +50,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_web_bundle',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -141,7 +142,7 @@ function childMain() {
           }
         };
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (code) {
             this.statusCode = code;
             return this;
@@ -199,7 +200,7 @@ function childMain() {
     async function viewOf(page, query) {
       const answer = await apiAnswer(page.operation,
                                      WebPages.operationQuery(page.path, query));
-      if (answer.status !== 200 || !answer.body ||
+      if (answer.status !== HttpStatus.OK || !answer.body ||
           typeof answer.body !== 'object') {
         throw new Error(page.operation + ' answered ' + answer.status);
       }
@@ -266,6 +267,13 @@ function childMain() {
         if (found[1] === '@dagrejs/dagre' &&
             /^admin-ui\/web_(delegation_map|federation_diagram)\.ts$/
               .test(name)) {
+          found = requires.exec(code);
+          continue;
+        }
+        // HttpStatus is a leaf with no dependency. The image build inlines
+        // it, so a page can name a status without taking a server module.
+        if (found[1] === '../common/http_status' ||
+            found[1] === './http_status') {
           found = requires.exec(code);
           continue;
         }
@@ -633,6 +641,71 @@ function childMain() {
          'F0x. no page draws a link or a GET form to an XACML tab\'s old ' +
          'path (/admin/xacml/<tab>), which is not a console page',
          Object.keys(deadXacml).join('; '));
+    // NOR TO A SAML TAB AS IF IT WERE A PAGE (#3013). The claims pages'
+    // "Custom SAML attributes" links named /admin/saml-attributes, which is
+    // the Attributes tab of /admin/saml2 and answered "is not a page of
+    // this console". A link or a GET form to /admin/saml-attributes,
+    // /admin/saml11 or /admin/saml-assertions on any drawn page fails here,
+    // and so does one of those paths that is a page after all and so needs
+    // no rewrite: every drawn link to them must reach a page.
+    const samlSubPaths = ['/admin/saml-attributes', '/admin/saml11',
+                          '/admin/saml-assertions'];
+    const deadSaml = {};
+    drawnPages.forEach(function (one) {
+      const html = String(one.html || '');
+      const links = /\bhref="(\/admin\/(?:saml-attributes|saml11|saml-assertions))(?=[?#"])/g;
+      let m = links.exec(html);
+      while (m) {
+        deadSaml[m[1] + ' (on ' + one.path + ')'] = true;
+        m = links.exec(html);
+      }
+      const gets = /<form\b[^>]*>/gi;
+      let g = gets.exec(html);
+      while (g) {
+        const action = /action="(\/admin\/(?:saml-attributes|saml11|saml-assertions))(?=[?#"])/i
+          .exec(g[0]);
+        if (action && !/\bmethod="post"/i.test(g[0])) {
+          deadSaml[action[1] + ' GET form (on ' + one.path + ')'] = true;
+        }
+        g = gets.exec(html);
+      }
+    });
+    const claimsDrawn = drawnPages.filter(function (one) {
+      return one.path === '/admin/claims' &&
+        String(one.html || '').indexOf(
+          'href="/admin/saml2#saml-tab-attributes"') >= 0;
+    }).length > 0;
+    const samlNav = WebPages.samlTabLinks(
+      '<a href="/admin/saml-attributes?user=alice">A</a>' +
+      '<a href="/admin/saml2">S</a>' +
+      '<form method="get" action="/admin/saml-attributes"></form>' +
+      '<form method="post" action="/admin/saml-attributes"></form>', false);
+    note(Object.keys(deadSaml).length === 0 && claimsDrawn &&
+         samlSubPaths.every(function (path) {
+           return !WebPages.pageFor(path);
+         }) &&
+         samlNav.indexOf(
+           'href="/admin/saml2?user=alice#saml-tab-attributes"') >= 0 &&
+         samlNav.indexOf('href="/admin/saml2"') >= 0 &&
+         samlNav.indexOf('method="get" ' +
+           'action="/admin/saml2#saml-tab-attributes"') >= 0 &&
+         samlNav.indexOf('method="post" ' +
+           'action="/admin/saml-attributes"') >= 0 &&
+         WebPages.movedTo('/admin/saml-attributes', '') ===
+           '/admin/saml2#saml-tab-attributes' &&
+         WebPages.movedAddress(WebPages.movedTo('/admin/saml-attributes',
+           '') || '', '?user=alice') ===
+           '/admin/saml2?user=alice#saml-tab-attributes' &&
+         WebPages.movedAddress('/admin/vc/monitor', '?page=2') ===
+           '/admin/vc/monitor?page=2' &&
+         !!WebPages.pageFor('/admin/saml2'),
+         'F0s. no page draws a link or a GET form to a SAML tab\'s old ' +
+         'path (/admin/saml-attributes, /admin/saml11, ' +
+         '/admin/saml-assertions), the claims page\'s link opens the ' +
+         'Attributes tab of /admin/saml2, and a direct visit to ' +
+         '/admin/saml-attributes moves there with its query (#3013)',
+         Object.keys(deadSaml).join('; ') + '; claims link on tab: ' +
+           claimsDrawn + '; ' + samlNav);
     // EVERY POST FORM A CONVERTED PAGE DRAWS IS ONE /admin-api OPERATION
     // (#446). The static console sends a submitted form to the operation
     // that mirrors it (`web_forms.ts`), read off `GET
@@ -918,7 +991,11 @@ function childMain() {
           const route = operation ? routeOf(operation) : null;
           if (route && !route.owns) {
             bodies++;
-            const sent = asSent(fieldsOfForm(form, action));
+            // A policy's picked list is folded into its one value before
+            // anything reads the form (`ConsoleRuntime.foldChosenLists()`),
+            // so the shaping sees what the runtime sends.
+            const sent = ConsoleRuntime.foldChosenLists(
+              asSent(fieldsOfForm(form, action)));
             const shaped = shaper.shapeFields(sent,
               await shaper.requestSchema(operation));
             delete shaped.action;
@@ -951,7 +1028,8 @@ function childMain() {
             // name it, and a ticked box is refused only where its value is
             // not in the member's enum — the two ways a form drawn empty
             // hides a control its operation cannot take.
-            const full = asSent(fieldsOfForm(form, action, true));
+            const full = ConsoleRuntime.foldChosenLists(
+              asSent(fieldsOfForm(form, action, true)));
             const fullShaped = shaper.shapeFields(full,
               await shaper.requestSchema(operation));
             Object.keys(full).forEach(function (name) {
@@ -1340,14 +1418,20 @@ function childMain() {
         }));
       }, []);
     };
+    // A setting's control is its own field, or — an ordered list drawn as
+    // boxes and order numbers — its `.ordered` marker.
+    const drawsSetting = function (html, key) {
+      return html.indexOf('name="' + WebKit.esc(key) + '"') >= 0 ||
+        html.indexOf('name="' + WebKit.esc(key) + '.ordered"') >= 0;
+    };
     const hasSettings = function (tab, keys) {
       return !!tab && keys.length > 0 && keys.every(function (key) {
-        return tab[1].indexOf('name="' + WebKit.esc(key) + '"') >= 0;
+        return drawsSetting(tab[1], key);
       });
     };
     const lacksSettings = function (tab, keys) {
       return !!tab && keys.every(function (key) {
-        return tab[1].indexOf('name="' + WebKit.esc(key) + '"') < 0;
+        return !drawsSetting(tab[1], key);
       });
     };
     const samlGlobalKeys = samlView
@@ -1781,6 +1865,72 @@ function childMain() {
            '/admin-api/risc/emit',
          'D-SSF-actions. forms retain each vocabulary API operation');
 
+    // THE COUNTERS ARE MONITORING'S AND THE STREAMS ARE A LIST (rcbj,
+    // 2026-12-19): no tile on any Protocols tab, the three sets of tiles on
+    // Monitoring → Shared Signals → Overview, each stream a row linking to
+    // its own page, and that page the stream's card with its forms.
+    note(ssfTabIds.every(function (id) {
+      return ssfTabs[id] && ssfTabs[id][1].indexOf('class="tiles"') < 0;
+    }), 'D-SSF-no-tiles. no Protocols tab draws counters',
+    ssfTabIds.filter(function (id) {
+      return !ssfTabs[id] || ssfTabs[id][1].indexOf('class="tiles"') >= 0;
+    }).join(', '));
+    const ssfOverviewPage = WebPages.pageFor('/admin/ssf/overview');
+    const ssfOverviewHtml = ssfOverviewPage
+      ? WebPages.render('/admin/ssf/overview',
+                        await viewOf(ssfOverviewPage, {}),
+                        WebKit.context({}, true))
+      : '';
+    note((ssfOverviewHtml.match(/class="tiles"/g) || []).length === 3 &&
+         ssfOverviewHtml.indexOf('href="/admin/ssf"') >= 0 &&
+         ssfOverviewHtml.indexOf('data-copy=') < 0,
+         'D-SSF-overview. Monitoring\'s overview draws the streams\', ' +
+         'CAEP\'s and RISC\'s counters, links to the controls and ' +
+         'draws no endpoints',
+         'tiles=' + (ssfOverviewHtml.match(/class="tiles"/g) || []).length);
+    const SsfPageW = require(ROOT_DIR + '/ssf/web_ssf');
+    const sampleStream = {
+      stream_id: 'st<1>', status: 'enabled', dead: false,
+      iss: 'https://sts.example', aud: 'https://rp.example',
+      delivery: { method: 'urn:ietf:rfc:8936' },
+      events_delivered: ['urn:a', 'urn:b'], createdAt: 'then',
+      counters: { queued: 3, delivered: 2, failed: 0, acknowledged: 2,
+                  receiverErrors: 0 },
+      subjects: [], log: [], deadLetters: [{ jti: 'd', reason: 'x' }],
+      queue: [{ jti: 'q1', summary: { name: 'A' }, queuedAt: 'x' },
+              { jti: 'q2', summary: { name: 'B' }, queuedAt: 'x',
+                deliveredAt: 'y' }] };
+    const sampleView = { installed: true, enabled: true,
+      streamDetail: [sampleStream], statuses: ['enabled', 'paused'],
+      eventTypes: [], paging: null, settings: [] };
+    const listHtml = SsfPageW.body(WebKit.context({}, true), sampleView, []);
+    const rowCells = (/<tr><td><a href="([^"]*)">[\s\S]*?<\/tr>/.exec(
+      listHtml) || ['', ''])[0].split('</td><td>');
+    note(listHtml.indexOf(
+           'href="/admin/ssf/stream?stream=st%3C1%3E"') >= 0 &&
+         listHtml.indexOf('name="action" value="status"') < 0 &&
+         rowCells.length === 8 && rowCells[4] === '2' &&
+         rowCells[5] === '2' && rowCells[6] === '2' &&
+         /^1</.test(rowCells[7]),
+         'D-SSF-list. each stream is a row linking to its own page, with ' +
+         'no forms on the list', rowCells.join(' | '));
+    const streamPage = WebPages.pageFor('/admin/ssf/stream');
+    const streamHtml = streamPage
+      ? WebPages.render('/admin/ssf/stream',
+                        Object.assign({}, sampleView,
+                                      { streamFilter: 'st<1>' }),
+                        WebKit.context({ stream: 'st<1>' }, true))
+      : '';
+    const goneHtml = SsfPageW.streamBody(WebKit.context({}, true),
+      { streamDetail: [], streamFilter: 'gone<x>' });
+    note(streamHtml.indexOf('name="action" value="status"') >= 0 &&
+         streamHtml.indexOf('name="action" value="delete"') >= 0 &&
+         streamHtml.indexOf('href="/admin/ssf#ssf-tab-ssf"') >= 0 &&
+         goneHtml.indexOf('gone&lt;x&gt;') >= 0 &&
+         goneHtml.indexOf('gone<x>') < 0,
+         'D-SSF-stream. a stream\'s page carries its card and its forms, ' +
+         'and an unknown id says so, escaped', '');
+
     const kerberosPage = WebPages.pageFor('/admin/kerberos');
     const kerberosView = kerberosPage
       ? await viewOf(kerberosPage, {}) : null;
@@ -2127,11 +2277,12 @@ function childMain() {
          cryptoAsked[0].params.certificate === fp &&
          cryptoAskedBare.indexOf('certificateDetails') < 0 &&
          WebPages.composeKept(pkiPage, 'certificateDetails',
-           { status: 404, json: { ok: false, errors: ['no'] } }) &&
+           { status: HttpStatus.NOT_FOUND, json: { ok: false, errors:
+             ['no'] } }) &&
          !WebPages.composeKept(pkiPage, 'certificateDetails',
-           { status: 404, json: null }) &&
+           { status: HttpStatus.NOT_FOUND, json: null }) &&
          !WebPages.composeKept(pkiPage, 'other',
-           { status: 404, json: { ok: false } }),
+           { status: HttpStatus.NOT_FOUND, json: { ok: false } }),
          'D-Cert-dialog. View details composes the certificates operation ' +
          'into certificateDetails, and a refusal is still drawn',
          JSON.stringify({ pki: pkiAsked, crypto: cryptoAsked,
@@ -2547,7 +2698,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -48,9 +48,13 @@ stamp="$(date -u +%Y%m%d)-$(git rev-parse --short HEAD)"
 echo "build-corpora-image: building ${REPO}:${stamp}"
 # --network=host: this machine's bridge has failed builds before (npm "Exit
 # handler never called"). Its FROM comes from the ghcr.io mirror
-# (tests/tools/mirror-contexts.sh, .github/image-mirror.txt).
+# (tests/tools/mirror-contexts.sh, .github/image-mirror.txt), and its fetch
+# tools' apt stage from its published image when
+# tests/tools/dependency-images.sh has seen it (#2854); in-line when not.
 # shellcheck disable=SC2046
 docker build --network=host $(tests/tools/mirror-contexts.sh) \
+  $(tests/tools/dependency-images.sh all build-flags \
+      tests/corpora/Dockerfile) \
   -f tests/corpora/Dockerfile \
   --label "org.opencontainers.image.source=https://github.com/rcbj/iya-sts" \
   --label "org.opencontainers.image.description=iya-sts third-party test corpora (private: carries published test private keys)" \

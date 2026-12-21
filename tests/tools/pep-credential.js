@@ -47,10 +47,10 @@
 // from a path, which it already did.
 //
 // ---------------------------------------------------------------------------
-// THE ENGINE IS THE VENDORED ONE, AND THAT IS THE POINT OF USING IT
+// THE ENGINE IS THIS SERVICE'S X.509 ENCODER, AND THAT IS THE POINT
 //
-// `common/crypto_impl/x509.js` is the debugger's own PKI code, byte-identical,
-// already in this repository and already the thing `spiffe/spiffe_ca.ts` runs
+// `common/crypto_impl/x509.js` is this service's own since #1280 (it began
+// as the debugger's encoder) and is already what `spiffe/spiffe_ca.ts` runs
 // its certificate authority on. Over there it is held to roughly 240
 // certificates by `tests/pki_x509.js` — every key algorithm against every
 // signature algorithm, every X.509v3 extension, a four-deep chain — and each
@@ -217,6 +217,11 @@ const { URL } = require('url');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'pep-credential',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, MULTIPLE_CHOICES: 300, BAD_REQUEST: 400 };
 
 const REPO = process.env.MOCK_STS_DIR ||
              path.join(__dirname, '..', '..');
@@ -239,7 +244,7 @@ const DEFAULT_SUBJECT = 'CN=remote-pep-1,OU=remote-peps,O=iya-sts';
 // **THE DOCUMENTATION MOVED RATHER THAN THIS FUNCTION**, which is worth saying
 // because the other repair is four lines and looks obviously kinder. Nothing
 // calls this file the space way — both launchers pass `=`,
-// `docs/v1.2.0/remote-pep.md` passes `=`, and the tests that want a certificate
+// `docs/v1.2.x/remote-pep.md` passes `=`, and the tests that want a certificate
 // `require()` this file for `mint()` and never reach a command line at all — so
 // accepting the space form would have been a behaviour change made to rescue a
 // comment, in the one directory whose rule is that it takes no dependency and
@@ -252,25 +257,60 @@ function parseArgs(argv) {
     const eq = arg.indexOf('=');
     const name = eq > 0 ? arg.slice(0, eq) : arg;
     const value = eq > 0 ? arg.slice(eq + 1) : '';
-    if (name === '--url') { opts.url = value; }
-    else if (name === '--out') { opts.out = value; }
-    else if (name === '--subject') { opts.subject = value; }
-    else if (name === '--root-subject') { opts.rootSubject = value; }
-    else if (name === '--years') { opts.years = parseInt(value, 10) || 1; }
-    else if (name === '--quiet') { opts.quiet = true; }
-    else if (name === '--store-on') { opts.storeOn = value; }
-    else if (name === '--realm') { opts.realm = value; }
-    else if (name === '--assertion') { opts.assertion = true; }
-    else if (name === '--name') { opts.name = value; }
-    else if (name === '--key-alg') { opts.keyAlg = value; }
-    else if (name === '--csr-only') { opts.csrOnly = true; }
-    else if (name === '--reuse-key') { opts.reuseKey = true; }
-    else if (name === '--revoke-previous') { opts.revokePrevious = true; }
-    else if (name === '--crl-base') {
-      opts.crlBase = value.replace(/\/+$/, '');
+    switch (name) {
+      case '--url':
+        opts.url = value; 
+        break;
+      case '--out':
+        opts.out = value; 
+        break;
+      case '--subject':
+        opts.subject = value; 
+        break;
+      case '--root-subject':
+        opts.rootSubject = value; 
+        break;
+      case '--years':
+        opts.years = parseInt(value, 10) || 1; 
+        break;
+      case '--quiet':
+        opts.quiet = true; 
+        break;
+      case '--store-on':
+        opts.storeOn = value; 
+        break;
+      case '--realm':
+        opts.realm = value; 
+        break;
+      case '--assertion':
+        opts.assertion = true; 
+        break;
+      case '--name':
+        opts.name = value; 
+        break;
+      case '--key-alg':
+        opts.keyAlg = value; 
+        break;
+      case '--csr-only':
+        opts.csrOnly = true; 
+        break;
+      case '--reuse-key':
+        opts.reuseKey = true; 
+        break;
+      case '--revoke-previous':
+        opts.revokePrevious = true; 
+        break;
+      case '--crl-base':
+        opts.crlBase = value.replace(/\/+$/, '');
+        break;
+      case '--help':
+      case '-h':
+        opts.help = true; 
+        break;
+      default:
+        opts.unknown = (opts.unknown || []).concat(arg); 
+        break;
     }
-    else if (name === '--help' || name === '-h') { opts.help = true; }
-    else { opts.unknown = (opts.unknown || []).concat(arg); }
   });
   log.debug("Leaving parseArgs().");
   return opts;
@@ -356,7 +396,8 @@ function send(where, type, body, extraHeaders, verify) {
       let text = '';
       response.on('data', function (chunk) { text += chunk; });
       response.on('end', function () {
-        resolve({ ok: response.statusCode >= 200 && response.statusCode < 300,
+        resolve({ ok: response.statusCode >= HttpStatus.OK && response
+          .statusCode < HttpStatus.MULTIPLE_CHOICES,
                   status: response.statusCode, body: text });
       });
     });
@@ -535,7 +576,7 @@ function removeAnchor(url, pem) {
     log.debug("Entering attempt(). try " + tries);
     log.debug("Leaving attempt().");
     return once().then(function (answer) {
-      const notHeld = !answer.ok && answer.status === 400 &&
+      const notHeld = !answer.ok && answer.status === HttpStatus.BAD_REQUEST &&
                       NOT_HELD.test(String(answer.body || ''));
       if (notHeld && !wasConfirmed) {
         // NOT HELD IS DONE (#1307), for an add never confirmed: it timed
@@ -633,7 +674,7 @@ function settleAnchors(url, pems, failed) {
 // (`[{ kind: 'email', value }]`).
 async function issue(spec) {
   log.debug("Entering issue().");
-  const pair = spec.pair || await keys.generateKeyPair('rsa-2048');
+  const pair = spec.pair || await keys.generateKeyPair('rsa-3072');
   const expired = Number(spec.expiredSince) > 0;
   const now = expired
     ? new Date(Date.now() - Number(spec.expiredSince) - 24 * 3600 * 1000)
@@ -715,6 +756,13 @@ async function issue(spec) {
 async function mint(opts) {
   log.debug("Entering mint().");
   const options = opts || {};
+  // rsa-3072 unless a caller names another algorithm (#2602). It was
+  // rsa-2048, with a caller that presented the leaf to product passing
+  // 'rsa-3072'; since #2602 add-certificate refuses to STORE a leaf under
+  // keys.peerRsaMinBits (3072 in product, STS-ADMIN-1102), and
+  // `storeOnEntry()` is how most callers make a leaf somebody, so the
+  // product size is the default and every caller meets the floor.
+  const alg = options.keyAlg || 'rsa-3072';
   const host = options.crlBase === undefined
     ? require('../protocol/test_crl_host.js') : null;
   const rootList = host ? await host.reserve('root')
@@ -723,23 +771,26 @@ async function mint(opts) {
     : (options.crlBase ? { url: options.crlBase + '/issuing.crl' } : null);
   const root = await issue({
     subject: options.rootSubject || 'CN=iya-sts test Root CA,O=iya-sts tests',
-    ca: true, pathLen: 1, years: 10
+    ca: true, pathLen: 1, years: 10,
+    pair: await keys.generateKeyPair(alg)
   });
   const issuing = await issue({
     subject: options.issuingSubject ||
              'CN=iya-sts test Issuing CA,O=iya-sts tests',
     ca: true, pathLen: 0, years: 5,
     crl: rootList ? rootList.url : '',
+    pair: await keys.generateKeyPair(alg),
     issuer: { certificatePem: root.pem, privateKeyPem: root.privateKeyPem,
-              keyAlg: 'rsa-2048' }
+              keyAlg: alg }
   });
   const leaf = await issue({
     subject: options.subject || DEFAULT_SUBJECT,
     years: options.years || 1,
     san: options.leafSan,
     crl: issuingList ? issuingList.url : '',
+    pair: await keys.generateKeyPair(alg),
     issuer: { certificatePem: issuing.pem,
-              privateKeyPem: issuing.privateKeyPem, keyAlg: 'rsa-2048' }
+              privateKeyPem: issuing.privateKeyPem, keyAlg: alg }
   });
   let crls = null;
   if (host) {
@@ -761,7 +812,7 @@ async function mint(opts) {
   }
   log.debug("Leaving mint().");
   return {
-    root: root, issuing: issuing, leaf: leaf,
+    root: root, issuing: issuing, leaf: leaf, keyAlg: alg,
     issuingList: issuingList ? issuingList.url : '',
     // WHAT A TLS CLIENT NEEDS, spelt the way node's `cert`/`key` options take
     // it: the leaf followed by the intermediate, because node sends every
@@ -786,11 +837,14 @@ async function reissue(minted, o) {
   const leaf = await issue({
     subject: opts.subject || minted.leaf.subject,
     years: 1, san: opts.san, expiredSince: opts.expiredSince,
-    pair: opts.sameKey ? minted.leaf.pair : undefined,
+    // A NEW KEY IS THE SIZE `mint()` MADE (#2602): rsa-2048 here put a
+    // reissued leaf under product's floor whatever the chain was minted at.
+    pair: opts.sameKey ? minted.leaf.pair
+      : await keys.generateKeyPair(minted.keyAlg || 'rsa-3072'),
     crl: minted.issuingList || '',
     issuer: { certificatePem: minted.issuing.pem,
               privateKeyPem: minted.issuing.privateKeyPem,
-              keyAlg: 'rsa-2048' }
+              keyAlg: minted.keyAlg || 'rsa-3072' }
   });
   log.debug("Leaving reissue().");
   return Object.assign({}, minted, { leaf: leaf,
@@ -952,7 +1006,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
                '/admin-api/users';
   const listed = await api.get(root + '/certificates?user=' +
                                encodeURIComponent(username));
-  if (listed.status !== 200) {
+  if (listed.status !== HttpStatus.OK) {
     const made = await api.post(root + '/create', {
       username: username, invent: false,
       attributes: Object.assign({ cn: username, givenName: 'Certificate',
@@ -960,7 +1014,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
                                   mail: username + '@certificate-holder.test',
                                   displayName: username }, attributes || {})
     });
-    if (made.status !== 200) {
+    if (made.status !== HttpStatus.OK) {
       log.debug("Leaving storeOnEntry(). The create was refused.");
       throw new Error('POST ' + prefix + '/admin-api/users/create for ' +
         username + ' answered ' + made.status + ' ' +
@@ -973,7 +1027,7 @@ async function storeOnEntry(api, base, prefix, username, leafPem, attributes) {
     /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/);
   const stored = await api.post(root + '/add-certificate', {
     user: username, certificate: leaf ? leaf[0] : String(leafPem || '') });
-  if (stored.status !== 200 || !stored.body || !stored.body.ok) {
+  if (stored.status !== HttpStatus.OK || !stored.body || !stored.body.ok) {
     log.debug("Leaving storeOnEntry(). The store was refused.");
     throw new Error('POST ' + prefix + '/admin-api/users/add-certificate ' +
       'for ' + username + ' answered ' + stored.status + ' ' +
@@ -997,7 +1051,7 @@ async function forgetStored(api, base, list) {
       const r = await api.post(String(base || '').replace(/\/+$/, '') +
         one.prefix + '/admin-api/users/remove-certificate',
         { user: one.user, sha256: one.sha256 });
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         problems.push(one.user + ': ' + r.status);
       }
     } catch (e) {
@@ -1045,7 +1099,7 @@ async function storeFromCli(opts, leafPem) {
 // ---------------------------------------------------------------------------
 // --assertion (#1827's follow-up, phase 3): see the header. THE KEY AND THE
 // REQUEST ARE MADE IN `utilities/pep-assertion-request.js` since 2026-11-16,
-// with the same vendored engine the chain above is: the operator's
+// with the same X.509 encoder the chain above is: the operator's
 // `utilities/register-remote-pep.js` needs them too and runs from the
 // service image, which ships no tests/, so the code moved to where both can
 // reach it rather than being copied. These two names are re-exported below
@@ -1074,7 +1128,7 @@ async function issueAssertionCredential(api, base, prefix, name, csrPem,
   // only that one, is asked again for up to a minute.
   const deadline = Date.now() + 60000;
   let r = await api.post(url, payload);
-  while (r.status === 400 && Date.now() < deadline &&
+  while (r.status === HttpStatus.BAD_REQUEST && Date.now() < deadline &&
          /no certificate authority yet/.test(String(r.text ||
            JSON.stringify(r.body || {})))) {
     await new Promise(function (resolve) {
@@ -1082,7 +1136,7 @@ async function issueAssertionCredential(api, base, prefix, name, csrPem,
     });
     r = await api.post(url, payload);
   }
-  if (r.status !== 200 || !r.body || !r.body.ok) {
+  if (r.status !== HttpStatus.OK || !r.body || !r.body.ok) {
     log.debug("Leaving issueAssertionCredential(). Refused.");
     throw new Error('POST ' + prefix + '/admin-api/xacml/' +
       'issue-pep-credential for ' + name + ' answered ' + r.status + ' ' +
@@ -1282,7 +1336,7 @@ async function pepAccessToken(realmBase, name, privateKeyPem, scope,
     });
   };
   let answer = await ask('');
-  if (answer.status === 400 && answer.body &&
+  if (answer.status === HttpStatus.BAD_REQUEST && answer.body &&
       answer.body.error === 'use_dpop_nonce' && answer.nonce) {
     answer = await ask(answer.nonce);
   }

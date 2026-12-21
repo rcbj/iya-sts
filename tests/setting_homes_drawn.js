@@ -40,6 +40,7 @@ const config = require('../common/config');
 const admin = require('../admin-ui/admin');
 const consolePage = require('./tools/console_page')
   .consolePage(require('path').join(__dirname, '..'));
+const HttpStatus = require('../common/http_status');
 
 // THE XACML PAGES ARRIVE WITH THE FAMILY: `xacml/xacml_admin` fills the
 // console's slot for them when it loads (a running service loads it at 23c),
@@ -114,7 +115,7 @@ async function runBody(t) {
     let html = null;
     try {
       const drawn = await consolePage.draw(page, {});
-      html = drawn.status === 200 ? drawn.html : null;
+      html = drawn.status === HttpStatus.OK ? drawn.html : null;
       if (html === null) {
         unreachable.push(page + ' (' + drawn.status + ')');
       }
@@ -178,12 +179,14 @@ async function runBody(t) {
           '3. the two Directory pages home no settings group',
           JSON.stringify([pages['/admin/openpgp'] || null,
                           pages['/admin/hardware-tokens'] || null]));
-  t.check(keysOf('OpenPGP').length === 8 && keysOf('PIV').length === 8 &&
+  // #2446: one offer switch on OpenPGP, PIV, SSH user certificates and
+  // Hardware tokens. YubiKey OTP and OATH tokens are unchanged.
+  t.check(keysOf('OpenPGP').length === 9 && keysOf('PIV').length === 9 &&
           keysOf('YubiKey OTP').length === 3 &&
           keysOf('OATH tokens').length === 4 &&
-          keysOf('SSH user certificates').length === 7 &&
+          keysOf('SSH user certificates').length === 8 &&
           keysOf('Hardware tokens').join(',') ===
-            'hardwareTokens.hardwareClaims',
+            'hardwareTokens.offered,hardwareTokens.hardwareClaims',
           '3. the groups hold the settings they were given',
           ['OpenPGP', 'PIV', 'YubiKey OTP', 'OATH tokens',
            'SSH user certificates', 'Hardware tokens'].map(function (g) {
@@ -195,7 +198,7 @@ async function runBody(t) {
   // in the Directory pages' shape; and Platform → Cluster's status block,
   // which had no browser renderer from #446 until #2070.
   const tokenPage = await consolePage.draw('/admin/token-lifetimes', {});
-  t.check(tokenPage.status === 200 &&
+  t.check(tokenPage.status === HttpStatus.OK &&
           ['oauth2.refreshTokenMaxChainS',
            'oauth2.consentAlwaysForPublicClients',
            'oauth2.maxAuthAgeS'].every(function (key) {
@@ -206,7 +209,7 @@ async function runBody(t) {
           'three rows that are not lifetimes',
           String(tokenPage.status));
   const usersPage = await consolePage.draw('/admin/users', {});
-  t.check(usersPage.status === 200 &&
+  t.check(usersPage.status === HttpStatus.OK &&
           usersPage.html.indexOf('id="users-tab-metadata"') >= 0 &&
           usersPage.html.indexOf('id="users-tab-metadata"') <
             usersPage.html.indexOf('id="users-tab-people"') &&
@@ -218,7 +221,7 @@ async function runBody(t) {
           'Profile photos settings',
           String(usersPage.status));
   const clusterPage = await consolePage.draw('/admin/cluster', {});
-  t.check(clusterPage.status === 200 &&
+  t.check(clusterPage.status === HttpStatus.OK &&
           ['Right now', 'Members', 'What active-active depends on',
            'Shared secrets'].every(function (heading) {
             return clusterPage.html.indexOf('<h2>' + heading + '</h2>') >= 0;

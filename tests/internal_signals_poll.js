@@ -45,6 +45,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'internal_signals_poll',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // Runs in the child. Stringified, so it may use nothing from this file's scope.
 function child() {
@@ -126,7 +127,8 @@ function child() {
       headers: { authorization: 'Bearer anything',
                  'content-type': 'application/secevent+jwt' },
       body: 'x.y.z', res: {} });
-    note(pushed.status === 400 && pushed.body.err === 'invalid_request' &&
+    note(pushed.status === HttpStatus.BAD_REQUEST && pushed.body
+      .err === 'invalid_request' &&
          /poll/.test(pushed.body.description),
          'P2. a push to the receive endpoint of a poll stream is refused',
          JSON.stringify(pushed));
@@ -162,6 +164,19 @@ function child() {
     note(streams.queueOf(receivers.streamFor(ADMIN)).length === 0,
          'P3. and the queue is empty: an acknowledged SET is off it',
          streams.queueOf(receivers.streamFor(ADMIN)).length);
+    // #2614: the run added up where its synchronous steps held the thread.
+    const figures = receivers.lastPollFigures() || {};
+    note(figures.sets === 45 && figures.requests === first.requests &&
+         figures.takeMs > 0 && figures.verifyMs > 0 && figures.actMs >= 0 &&
+         figures.recordMs > 0 && figures.auditMs >= 0 &&
+         figures.verifyMs + figures.actMs + figures.recordMs +
+           figures.auditMs <= figures.takeMs + 1 &&
+         figures.waitingMax === 45 && figures.surfaces >= 2 &&
+         /^admin-console in realm /.test(figures.longestSetWhere),
+         'P3. and the run counted where it spent its thread: forty-five ' +
+         'SETs taken, each step\'s time inside the taking, the requests ' +
+         'it waited on, the most waiting on one stream',
+         JSON.stringify(figures));
     note(ours.length === 45 && ours.every(function (one) {
       return one.via === 'poll' && one.verified === true &&
              one.audienceOk && one.issuerOk && one.typOk;
@@ -225,7 +240,8 @@ function child() {
     const other = await transport.pollOwn(url, asked,
                                           tokenFor(receivers.PORTAL), 1);
     const own = await transport.pollOwn(url, asked, tokenFor(ADMIN), 1);
-    note(none.status === 401 && other.status === 401 && own.status === 200 &&
+    note(none.status === HttpStatus.UNAUTHORIZED && other
+      .status === HttpStatus.UNAUTHORIZED && own.status === HttpStatus.OK &&
          own.json && typeof own.json.sets === 'object',
          'P5. /ssf/poll for the console\'s stream refuses no credential and ' +
          'the portal\'s, and answers the console\'s own',
@@ -241,6 +257,22 @@ function child() {
     note(!away.ok && away.status === 0 && away.errorCode === 'STS-SSF-0142',
          'P6. pollOwn() dials this process\'s own loopback origin and ' +
          'nothing else', JSON.stringify(away));
+
+    // --- P6b (#2614) ----------------------------------------------------
+    const quiet = { started: 0, scanMs: 300, surfaces: 3, waitingMax: 2,
+      requests: 2, waitMs: 40, sets: 2, takeMs: 600, verifyMs: 100,
+      actMs: 200, recordMs: 100, auditMs: 100, longestSetMs: 350,
+      longestSetWhere: 'admin-console in realm default' };
+    const busy = Object.assign({}, quiet, { takeMs: 9000, actMs: 8000,
+                                            longestSetMs: 8500 });
+    const below = receivers.reportPollFigures(quiet);
+    const above = receivers.reportPollFigures(busy);
+    note(below === '' && /held its thread for 9300 ms of synchronous work/
+           .test(above) && /acting on them 8000 ms/.test(above) &&
+         /the longest SET 8500 ms \(admin-console in realm default\)/
+           .test(above) && /waited 40 ms on 2 poll request/.test(above),
+         'P6b. a run whose synchronous steps held the thread under a ' +
+         'second says nothing; one over says where, step by step', above);
 
     // --- P7 ------------------------------------------------------------
     const scheduler = require(ROOT + '/cluster/scheduler');
@@ -321,7 +353,10 @@ async function run(t) {
     STS_LOG_LEVEL: 'fatal', STS_PORT: String(port), STS_HTTPS: 'false' });
   const result = await new Promise(function (resolve) {
     childProcess.execFile(process.execPath,
-      ['-e', '(' + child.toString() + ')()'], {
+      ['-e', 'const HttpStatus = require(' +
+        JSON.stringify(require('path').join(__dirname, '..',
+          'common', 'http_status')) +
+        ');\n(' + child.toString() + ')()'], {
         cwd: root, env: env, encoding: 'utf8', timeout: 180000,
         maxBuffer: 64 * 1024 * 1024 }, function (error, stdout, stderr) {
         resolve({ status: error ? error.code : 0, stderr: stderr });

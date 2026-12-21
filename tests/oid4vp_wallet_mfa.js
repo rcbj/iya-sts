@@ -45,6 +45,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'oid4vp_wallet_mfa',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -95,7 +96,7 @@ function childMain() {
       const who = o.who || w.browser();
       const one = await w.start(who, w.pendingSignIn(
         { begin: o.begin || {} }), { mfa: o.mfa });
-      if (one.started.status !== 303) {
+      if (one.started.status !== HttpStatus.SEE_OTHER) {
         return { who: who, started: one.started };
       }
       const presentation = w.presentSdJwt(credential, holder,
@@ -106,7 +107,7 @@ function childMain() {
       // it as the sign-in surface does).
       let page = await w.collect(who, one);
       if (page.json && page.json.next === 'mfa' && page.json.location) {
-        page = { status: 303, json: page.json,
+        page = { status: HttpStatus.SEE_OTHER, json: page.json,
                  text: JSON.stringify(page.json),
                  headers: { location: String(page.json.location) } };
       }
@@ -120,7 +121,7 @@ function childMain() {
     // which is opened as the browser opens it — its shell, then its view.
     async function stepAt(who, page) {
       const at = String((page.headers && page.headers.location) || '');
-      if (page.status !== 303 || !/\/authn\/[a-z-]+(?:\?app=[^#]*)?[?#]mfa=/.test(at)) {
+      if (page.status !== HttpStatus.SEE_OTHER || !/\/authn\/[a-z-]+(?:\?app=[^#]*)?[?#]mfa=/.test(at)) {
         return { status: 0, view: null, id: '', text: '' };
       }
       return authnScreen.openStep({ port: w.port, jar: who.cookies, at: at });
@@ -145,7 +146,7 @@ function childMain() {
     const forced = await walletSignIn('mfa-alice', aliceKey, alice.credential,
                                       { begin: { forceMfa: true } });
     const forcedStep = await stepAt(forced.who, forced.page);
-    note(forced.page.status === 303 && forcedStep.view &&
+    note(forced.page.status === HttpStatus.SEE_OTHER && forcedStep.view &&
          forcedStep.view.page === 'password' && !!forcedStep.id &&
          !forced.session,
          '1a. a wallet sign-in on a request that demands two factors is ' +
@@ -155,7 +156,7 @@ function childMain() {
       jar: forced.who.cookies, opened: forcedStep, op: 'password',
       body: { password: 'Correct-Horse-1' } });
     const twoFactors = w.sessionOf(forced.who);
-    note(finished.status === 303 && twoFactors &&
+    note(finished.status === HttpStatus.SEE_OTHER && twoFactors &&
          JSON.stringify(twoFactors.amr) === '["pop","pwd"]' &&
          twoFactors.acr === 'mfa' &&
          twoFactors.user.username === 'mfa-alice',
@@ -179,7 +180,8 @@ function childMain() {
     const bobForced = await walletSignIn('mfa-bob', bobKey, bob.credential,
                                          { begin: { forceMfa: true } });
     const bobStep = await stepAt(bobForced.who, bobForced.page);
-    note(!!enrolled && bobForced.page.status === 303 && bobStep.view &&
+    note(!!enrolled && bobForced.page.status === HttpStatus.SEE_OTHER && bobStep
+      .view &&
          bobStep.view.page === 'totp',
          '1c. somebody who holds an authenticator app is asked for the code ' +
          'instead of a password', bobForced.page.status);
@@ -195,7 +197,7 @@ function childMain() {
       jar: bobForced.who.cookies, opened: bobStep, op: 'totp',
       body: { code: code } });
     const bobSession = w.sessionOf(bobForced.who);
-    note(bobDone.status === 303 && bobSession &&
+    note(bobDone.status === HttpStatus.SEE_OTHER && bobSession &&
          JSON.stringify(bobSession.amr) === '["pop","otp"]' &&
          bobSession.acr === 'mfa',
          '1d. and the session says amr ["pop","otp"], acr "mfa" — the first ' +
@@ -211,7 +213,7 @@ function childMain() {
     });
     const required = await walletSignIn('mfa-bob', bobKey, bob.credential);
     const requiredStep = await stepAt(required.who, required.page);
-    note(required.page.status === 303 && requiredStep.view &&
+    note(required.page.status === HttpStatus.SEE_OTHER && requiredStep.view &&
          requiredStep.view.page === 'totp' && !required.session,
          '1e. the realm\'s requirement asks for one after a wallet sign-in ' +
          'too, ' +
@@ -231,7 +233,7 @@ function childMain() {
                 password: 'Correct-Horse-1' } });
     // The step's page is the sign-in surface's (#572): its view says the
     // wallet is offered, and the link is drawn from the step's id.
-    note(posted.status === 200 && posted.view && posted.view.links &&
+    note(posted.status === HttpStatus.OK && posted.view && posted.view.links &&
          posted.view.links.wallet === true && !!posted.id,
          '2a. a password sign-in that demands two factors offers the wallet ' +
          'as the second, naming the step',
@@ -241,7 +243,7 @@ function childMain() {
                                         alice.credential,
                                         { who: pwWho, mfa: mfaId });
     const bothFactors = w.sessionOf(pwWho);
-    note(asSecond.page.status === 303 && bothFactors &&
+    note(asSecond.page.status === HttpStatus.SEE_OTHER && bothFactors &&
          JSON.stringify(bothFactors.amr) === '["pwd","pop"]' &&
          bothFactors.acr === 'mfa',
          '2b. and her wallet finishes it: amr ["pwd","pop"], acr "mfa"',
@@ -262,7 +264,7 @@ function childMain() {
     const wrongPerson = await walletSignIn('mfa-carol', carolKey,
                                            carol.credential,
                                            { who: otherWho, mfa: otherStep });
-    note(wrongPerson.page.status === 403 &&
+    note(wrongPerson.page.status === HttpStatus.FORBIDDEN &&
          wrongPerson.page.code === 'STS-VC-0084' && !w.sessionOf(otherWho),
          '2c. a credential issued to SOMEBODY ELSE cannot be the second ' +
          'factor: two factors from two people are not two factors, ' +
@@ -273,7 +275,7 @@ function childMain() {
     // 3. ONE FACTOR STAYS ONE FACTOR
     // ==================================================================
     const plain = await walletSignIn('mfa-alice', aliceKey, alice.credential);
-    note(plain.page.status === 303 && plain.session &&
+    note(plain.page.status === HttpStatus.SEE_OTHER && plain.session &&
          JSON.stringify(plain.session.amr) === '["pop"]' &&
          plain.session.acr === '1',
          '3a. with no demand and no requirement a wallet sign-in claims ONE ' +
@@ -317,7 +319,8 @@ function childMain() {
         { storage: 'iso_18045_moderate', user: 'iso_18045_moderate' }) });
     const attestedIn = await walletSignIn('mfa-carol', attestedKey,
                                           attested.credential);
-    note(!!attested.credential && attestedIn.page.status === 303 &&
+    note(!!attested.credential && attestedIn.page
+      .status === HttpStatus.SEE_OTHER &&
          attestedIn.session &&
          JSON.stringify(attestedIn.session.amr) === '["pop","hwk","mfa"]' &&
          attestedIn.session.acr === 'mfa',
@@ -329,7 +332,8 @@ function childMain() {
     await endSession(attestedIn.session);
     const attestedForced = await walletSignIn('mfa-carol', attestedKey,
       attested.credential, { begin: { forceMfa: true } });
-    note(attestedForced.page.status === 303 && attestedForced.session &&
+    note(attestedForced.page.status === HttpStatus.SEE_OTHER && attestedForced
+      .session &&
          attestedForced.session.acr === 'mfa',
          '4b. and it answers a demand for two factors on its own — no ' +
          'second step is drawn', attestedForced.page.status);
@@ -341,7 +345,7 @@ function childMain() {
         { storage: 'iso_18045_moderate' }) });
     const storageIn = await walletSignIn('mfa-carol', storageOnlyKey,
                                          storageOnly.credential);
-    note(storageIn.page.status === 303 && storageIn.session &&
+    note(storageIn.page.status === HttpStatus.SEE_OTHER && storageIn.session &&
          JSON.stringify(storageIn.session.amr) === '["pop","hwk"]' &&
          storageIn.session.acr === '1',
          '4c. key storage alone is hwk and ONE factor: nothing about the ' +
@@ -390,7 +394,7 @@ function childMain() {
       ? await walletSignIn('mfa-carol', attestationOnlyKey,
                            byAttestation.credential) : null;
     note(!!byAttestation.credential && attestationOnlyIn &&
-         attestationOnlyIn.page.status === 303 &&
+         attestationOnlyIn.page.status === HttpStatus.SEE_OTHER &&
          attestationOnlyIn.session.acr === 'mfa',
          '4f. the attestation PROOF TYPE (Appendix F.3) issues a credential ' +
          'for the attested key, and it signs in with what the attestation ' +

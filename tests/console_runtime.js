@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'console_runtime',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -186,7 +187,7 @@ function childMain() {
         scope: 'openid admin:read admin:write admin:console',
         client_id: CONSOLE,
         resource: runtime.resource() });
-      if (answer.status === 200) {
+      if (answer.status === HttpStatus.OK) {
         runtime.keepTokens(answer.json);
       }
       return answer;
@@ -233,9 +234,10 @@ function childMain() {
     const issued = await signedIn(runtime);
     const claims = claimsOf((issued.json || {}).access_token);
     const me = await runtime.apiJson('GET', '/admin-api/me');
-    note(issued.status === 200 &&
+    note(issued.status === HttpStatus.OK &&
          String(issued.json.token_type || '').toLowerCase() === 'dpop' &&
-         !!(claims.cnf && claims.cnf.jkt) && me && me.status === 200 &&
+         !!(claims.cnf && claims.cnf.jkt) && me && me
+           .status === HttpStatus.OK &&
          me.json.caller && me.json.caller.name === WRITER &&
          me.json.write === true,
          '2. a token the runtime asks for is DPoP-bound to its key, and ' +
@@ -252,7 +254,7 @@ function childMain() {
         proofs.push(init.headers.DPoP);
         if (!refused) {
           refused = true;
-          return new Response('', { status: 401, headers: {
+          return new Response('', { status: HttpStatus.UNAUTHORIZED, headers: {
             'WWW-Authenticate': 'DPoP error="use_dpop_nonce"',
             'DPoP-Nonce': 'nonce-from-the-server' } });
         }
@@ -263,7 +265,7 @@ function childMain() {
     runtime = new ConsoleRuntime(three.env);
     await signedIn(runtime);
     const again = await runtime.apiJson('GET', '/admin-api/me');
-    note(again && again.status === 200 && proofs.length === 2 &&
+    note(again && again.status === HttpStatus.OK && proofs.length === 2 &&
          !claimsOf(proofs[0]).nonce &&
          claimsOf(proofs[1]).nonce === 'nonce-from-the-server',
          '3. a use_dpop_nonce refusal is retried once, with the nonce the ' +
@@ -334,6 +336,10 @@ function childMain() {
       let inFlight = 0;
       let peak = 0;
       let catalogFiles = 0;
+      let together = null;
+      const allAsked = new Promise(function (resolve) {
+        together = resolve;
+      });
       const counting = async function (url, init) {
         const address = String(url);
         const toApi = address.indexOf('/admin-api/') >= 0;
@@ -343,8 +349,20 @@ function childMain() {
         if (toApi) {
           inFlight += 1;
           peak = Math.max(peak, inFlight);
+          if (peak >= 3) {
+            together();
+          }
         }
         try {
+          // No answer before the third has been asked: each request signs
+          // its DPoP proof first, and on a slow machine the first answer
+          // came back before the third proof was signed. A startup that
+          // asks one after another waits out the limit and fails.
+          if (toApi) {
+            await Promise.race([allAsked, new Promise(function (resolve) {
+              setTimeout(resolve, 5000);
+            })]);
+          }
           return await fetch(url, init);
         } finally {
           if (toApi) {
@@ -546,6 +564,53 @@ function childMain() {
          'names, and every tab and SPIFFE sub-tab is drawn',
          certCalls.join(' '));
 
+    // --- 11. a new realm's administrator is drawn in the whole shell -----
+    // (#2995) A realm made drops the shell, for its switcher; the page
+    // drawn next is the answer's own (the administrator, shown once), and
+    // it was drawn with no shell at all: no sidebar, and the gate unread,
+    // so "This console is not protected" whatever the gate said.
+    const shellOf = function (html) {
+      return { sidebar: html.indexOf('href="/admin/users"') >= 0,
+               open: html.indexOf('This console is not protected') >= 0 };
+    };
+    // Only a PRODUCT realm's administrator is given a password, and this
+    // child is development; so the stand-in fetch adds one to the real
+    // create's answer. What is held is how the runtime draws that answer —
+    // the act itself runs, so the shell asked again does list the realm.
+    const realmEnv = makeEnv('/admin/realms', '', async function (url, init) {
+      const answer = await fetch(url, init);
+      if (!(init && init.method === 'POST' &&
+            /\/admin-api\/realms\/create$/.test(String(url).split('?')[0]))) {
+        return answer;
+      }
+      const json = await answer.json();
+      if (json && json.ok && !json.password) {
+        json.password = 'shown-once-' + stamp;
+      }
+      return new Response(JSON.stringify(json), { status: answer.status,
+        headers: { 'Content-Type': 'application/json' } });
+    });
+    runtime = new ConsoleRuntime(realmEnv.env);
+    await signedIn(runtime);
+    await runtime.route();
+    const before = shellOf(realmEnv.env.document.body.innerHTML);
+    const realmId = ('cr11-' + stamp).toLowerCase()
+      .replace(/[^a-z0-9-]/g, '').slice(0, 30);
+    await runtime.submit({ getAttribute: function (name) {
+      return name === 'action' ? '/admin/realms' : '';
+    }, fields: { action: 'create', id: realmId, name: 'Runtime eleven',
+                 domain: realmId + '.example.com' } }, null);
+    const madeHtml = realmEnv.env.document.body.innerHTML;
+    const made = shellOf(madeHtml);
+    note(madeHtml.indexOf('class="secret"') >= 0 && before.sidebar &&
+         made.sidebar && made.open === before.open,
+         '11. the page a new realm\'s administrator is shown on is drawn ' +
+         'in the whole shell: the sidebar, and the gate banner every other ' +
+         'page draws',
+         JSON.stringify({ before: before, made: made,
+                          secret: madeHtml.indexOf('class="secret"') >= 0,
+                          start: madeHtml.slice(0, 160) }));
+
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
@@ -569,7 +634,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

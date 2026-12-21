@@ -51,6 +51,7 @@ import config = require('./config');
 import cells = require('./cells');
 import cellLocator = require('./cell_locator');
 import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cell-placement' });
 
@@ -183,6 +184,19 @@ const ROWS: Row[] = [
   { prefix: '/authn/login', strategy: 'handler', browser: true,
     handler: 'authn/authn.ts',
     why: 'the login name decides the home cell (D9)' },
+  // Longer than `/authn`, so the stamp in `h` wins over the browser's
+  // affinity (#1342). POST /tls/sign-in keeps its handler row.
+  { prefix: '/authn/certificate/continue', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'a certificate handoff is claimed where its stamp names (#1342)' },
+  { prefix: '/authn/certificate/accept', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'a certificate continuation is accepted where its stamp names ' +
+         '(#1342)' },
+  { prefix: '/authn/certificate/holder', strategy: 'artifact',
+    browser: false, query: ['h'],
+    why: 'the holder name is read where the continuation stamp names ' +
+         '(#1342), and the row is not written' },
   { prefix: '/authn/signin.js', strategy: 'local',
     why: 'the sign-in surface\'s script, the same file in every cell (#571)' },
   { prefix: '/authn-api', strategy: 'handler', browser: true,
@@ -723,7 +737,7 @@ class CellPlacement {
     res.writeHead = function pinnedWriteHead(this: any, ...args: any[]) {
       log.debug("Entering pinnedWriteHead().");
       res.writeHead = original;
-      const status = Number(args[0]) || Number(res.statusCode) || 200;
+      const status = Number(args[0]) || Number(res.statusCode) || HttpStatus.OK;
       const location = String((typeof res.getHeader === 'function' &&
                                res.getHeader('Location')) || '');
       if (!when || when(status, location)) {
@@ -874,7 +888,7 @@ class CellPlacement {
         if (req.stsCellRelay.reason === 'selected' &&
             !CellPlacement.releasePermitted(req)) {
           errorCodes.mark(res, 'STS-CELL-0042');
-          res.status(403).type('text/plain')
+          res.status(HttpStatus.FORBIDDEN).type('text/plain')
             .send('The release policy does not permit this cell\'s ' +
                   'people to be listed from where the request was made.\n');
           return;
@@ -935,7 +949,7 @@ class CellPlacement {
       return true;
     }
     errorCodes.mark(res, errorCodes.codeOf(answer) || 'STS-CELL-0183');
-    res.status(403).type('text/plain')
+    res.status(HttpStatus.FORBIDDEN).type('text/plain')
       .send('This service cannot be used for this account from where the ' +
             'request was made.\n');
     log.debug("Leaving CellPlacement.servePermitted(). Refused.");
@@ -1166,7 +1180,7 @@ class CellPlacement {
       const home = cells.homeFor(String(body.homeCell || ''));
       if ('error' in home) {
         errorCodes.mark(res, 'STS-CELL-0043');
-        res.status(400).json({ error: 'invalid_request',
+        res.status(HttpStatus.BAD_REQUEST).json({ error: 'invalid_request',
                                error_description: home.error });
         log.debug("Leaving cellCreationClaim(). The home was refused.");
         return;
@@ -1176,7 +1190,7 @@ class CellPlacement {
         // settings disagree. Refused, never relayed on — a relay that may
         // relay again is a loop waiting for a misconfiguration.
         errorCodes.mark(res, 'STS-CELL-0193');
-        res.status(400).json({ error: 'invalid_request',
+        res.status(HttpStatus.BAD_REQUEST).json({ error: 'invalid_request',
           error_description: 'This person is homed in cell "' + home.cell +
             '", and the request was answered by another. Nothing was ' +
             'created; send it again.' });
@@ -1196,7 +1210,7 @@ class CellPlacement {
         .then(function (answer: { ok: boolean; cell?: string }) {
           if (!answer.ok) {
             errorCodes.mark(res, 'STS-CELL-0044');
-            res.status(409).json({
+            res.status(HttpStatus.CONFLICT).json({
               error: 'conflict',
               error_description: 'A person named "' + name + '" is already ' +
                 'homed in another cell of this service; a login name is ' +
@@ -1212,7 +1226,8 @@ class CellPlacement {
                    ((err && err.message) || err) + '); the creation is ' +
                    'refused rather than risk the name twice.');
           errorCodes.mark(res, 'STS-CELL-0040');
-          res.status(503).json({ error: 'temporarily_unavailable',
+          res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ error:
+                                                          'temporarily_unavailable',
                                  error_description: 'The routing index ' +
                                    'could not be asked; try again.' });
         });

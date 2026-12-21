@@ -45,6 +45,7 @@ const assert = require("assert");
 const ldapjs = require("ldapjs");
 const serviceTrust = require("../tools/service_trust.js");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -122,7 +123,7 @@ function post(path, payload) {
 async function ok(promise, what) {
   log.debug("Entering ok().");
   const r = await promise;
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     what + ": answered " + r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -166,7 +167,7 @@ async function recording(code, fn) {
 async function group(dn) {
   log.debug("Entering group().");
   const r = await send(API + "/groups?group=" + encodeURIComponent(dn));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving group().");
   return r.body.group;
 }
@@ -252,7 +253,8 @@ async function theDirectory() {
       return post("/groups/add-owner", one[2]);
     });
     check("A2. " + one[1] + " is refused (" + one[0] + ")", function () {
-      assert.ok(r.out.status === 400 && r.recorded, r.out.raw.slice(0, 300));
+      assert.ok(r.out.status === HttpStatus.BAD_REQUEST && r.recorded, r.out.raw
+        .slice(0, 300));
     });
   }
   const held = await group(TEAM);
@@ -270,7 +272,8 @@ async function theDirectory() {
   const afterOff = await group(TEAM);
   check("A3. a remove of a value not listed is refused (STS-LDAP-0138); a " +
         "remove keeps the other owners and the members", function () {
-    assert.ok(stranger.out.status === 400 && stranger.recorded,
+    assert.ok(stranger.out.status === HttpStatus.BAD_REQUEST && stranger
+      .recorded,
               stranger.out.raw.slice(0, 300));
     assert.strictEqual(off.owners.length, 1);
     assert.strictEqual(off.owners[0].name, "go-ops-" + TAG);
@@ -318,7 +321,7 @@ async function theDirectory() {
   const full = await group(OPS);
   check("A7. one past the most owners a group may name is refused " +
         "(STS-LDAP-0137)", function () {
-    assert.ok(over.out.status === 400 && over.recorded,
+    assert.ok(over.out.status === HttpStatus.BAD_REQUEST && over.recorded,
               over.out.raw.slice(0, 300));
     assert.strictEqual(full.owners.length, MAX_OWNERS);
   });
@@ -344,7 +347,8 @@ async function theActs() {
   });
   check("B1. the unknown-action sentence names all six actions",
         function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.ok(/create, add-member, set-mail, set-policy, add-owner, /
       .test(errorsOf(unknown)) && /remove-owner/.test(errorsOf(unknown)),
       errorsOf(unknown));
@@ -359,7 +363,7 @@ async function test() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "Group owners " + STAMP }) });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await theDirectory();
   await theActs();
   log.info(checks + " checks passed.");

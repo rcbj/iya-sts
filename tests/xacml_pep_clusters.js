@@ -52,6 +52,7 @@ delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_XACML_PEP_CLUSTERS_CHILD';
@@ -461,7 +462,7 @@ async function childBody() {
         asked.push(options || null);
         log.debug("Leaving nudge().");
         return Promise.resolve(deliver
-          ? { ok: true, status: 204, why: 'Delivered (204).' }
+          ? { ok: true, status: HttpStatus.NO_CONTENT, why: 'Delivered (204).' }
           : { ok: false, status: 0, why: 'connect ECONNREFUSED' });
       };
       try {
@@ -651,8 +652,9 @@ async function childBody() {
         const recPlain = streams.getStream(idPlain);
         const recA = streams.getStream(idA);
         const recB = streams.getStream(idB);
-        t.check(plain.status === 201 && madeA.status === 201 &&
-                madeB.status === 201 && idPlain && idA && idB &&
+        t.check(plain.status === HttpStatus.CREATED && madeA
+          .status === HttpStatus.CREATED &&
+                madeB.status === HttpStatus.CREATED && idPlain && idA && idB &&
                 idA !== idB && idA !== idPlain &&
                 recA && recA.pepMember === 'pep-a' &&
                 recB && recB.pepMember === 'pep-b' &&
@@ -677,7 +679,7 @@ async function childBody() {
         const seenA = streamIds(listA);
         const afterA = streams.getStream(idA);
         const stillB = streams.getStream(idB);
-        t.check(listA.status === 200 && seenA.length === 1 &&
+        t.check(listA.status === HttpStatus.OK && seenA.length === 1 &&
                 seenA[0] === idA && afterA &&
                 afterA.lastActivityAt !== 1 && stillB &&
                 stillB.lastActivityAt === 1,
@@ -688,12 +690,12 @@ async function childBody() {
                   b: stillB && stillB.lastActivityAt }));
         const listB = await ssfRequest('GET', '/ssf/stream',
           { 'x-iya-pep-name': 'pep-b' });
-        t.check(listB.status === 200 &&
+        t.check(listB.status === HttpStatus.OK &&
                 streamIds(listB).join(',') === idB,
                 'J3. listing pep-b returns only pep-b',
                 JSON.stringify(streamIds(listB)));
         const listAll = await ssfRequest('GET', '/ssf/stream', {});
-        t.check(listAll.status === 200 &&
+        t.check(listAll.status === HttpStatus.OK &&
                 streamIds(listAll).join(',') ===
                   [idPlain, idA, idB].join(','),
                 'J4. no header lists the untagged stream, then pep-a, ' +
@@ -701,7 +703,7 @@ async function childBody() {
                 JSON.stringify(streamIds(listAll)));
         const listC = await ssfRequest('GET', '/ssf/stream',
           { 'x-iya-pep-name': 'pep-c' });
-        t.check(listC.status === 200 && Array.isArray(listC.json) &&
+        t.check(listC.status === HttpStatus.OK && Array.isArray(listC.json) &&
                 listC.json.length === 0,
                 'J5. a name nobody has created a stream for is an empty ' +
                 'list', JSON.stringify(listC.json));
@@ -710,7 +712,8 @@ async function childBody() {
           { delivery: pollDelivery, pepMember: 'pep-b' });
         const ignoredId = ignored.json && ignored.json.stream_id;
         const ignoredRec = streams.getStream(ignoredId);
-        t.check(ignored.status === 201 && ignored.json.pepMember ===
+        t.check(ignored.status === HttpStatus.CREATED && ignored.json
+          .pepMember ===
                 undefined && ignoredRec &&
                 ignoredRec.pepMember === 'pep-a',
                 'J6. a pepMember field in the body is ignored; the ' +
@@ -725,7 +728,7 @@ async function childBody() {
         const coded = audit.list().filter(function (event) {
           return event.errorCode === 'STS-SSF-0163';
         });
-        t.check(bad.status === 400 && bad.json &&
+        t.check(bad.status === HttpStatus.BAD_REQUEST && bad.json &&
                 bad.json.err === 'invalid_request' &&
                 afterBad === beforeBad && coded.length >= 1,
                 'J7. a header that is not a PEP name is 400, creates ' +
@@ -734,7 +737,7 @@ async function childBody() {
                 beforeBad + '->' + afterBad + ' audit ' + coded.length);
         const badGet = await ssfRequest('GET', '/ssf/stream',
           { 'x-iya-pep-name': 'bad name' });
-        t.check(badGet.status === 400 && badGet.json &&
+        t.check(badGet.status === HttpStatus.BAD_REQUEST && badGet.json &&
                 badGet.json.err === 'invalid_request' &&
                 !Array.isArray(badGet.json),
                 'J8. the same header on a list is 400, and the answer ' +
@@ -752,8 +755,8 @@ async function childBody() {
           { stream_id: idB, ack: [] });
         const setsA = (polledA.json && polledA.json.sets) || {};
         const setsB = (polledB.json && polledB.json.sets) || {};
-        t.check(queuedA.ok && queuedB.ok && polledA.status === 200 &&
-                polledB.status === 200 && setsA['jti-pep-a'] ===
+        t.check(queuedA.ok && queuedB.ok && polledA.status === HttpStatus.OK &&
+                polledB.status === HttpStatus.OK && setsA['jti-pep-a'] ===
                   'set-pep-a' && setsA['jti-pep-b'] === undefined &&
                 setsB['jti-pep-b'] === 'set-pep-b' &&
                 setsB['jti-pep-a'] === undefined,

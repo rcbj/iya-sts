@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws Error codes from the answer of `GET /admin-api/error-codes`: every
  * code this service records, by subsystem, filtered, with how often each has
@@ -43,7 +41,7 @@ class ErrorCodesPage {
     const paging = json.paging;
     const filterParams = { subsystem: (json.filter.subsystem || ''),
                            q: (json.filter.q || ''),
-                           seen: !!json.filter.seen ? '1' : '',
+                           seen: json.filter.seen ? '1' : '',
                            per: ctx.query.per ? paging.perPage : '' };
     const nav = kit.pageNavPair('/admin/error-codes', filterParams, paging);
 
@@ -167,7 +165,7 @@ class ErrorCodesPage {
         kit.esc(t.text('consoleErrorCodes.filter.placeholder')) + '">' +
         '<label for="seen"><input type="checkbox" id="seen" name="seen" ' +
         'value="1"' +
-          (!!json.filter.seen ? ' checked' : '') + '> ' +
+          (json.filter.seen ? ' checked' : '') + '> ' +
         t.html('consoleErrorCodes.filter.onlyHeld') +
         '</label><label for="per">' +
         t.html('consoleErrorCodes.filter.perPage') + '</label><select ' +

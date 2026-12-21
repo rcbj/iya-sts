@@ -61,6 +61,10 @@ SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION,PI
 -- THE FOUR PARAMETERS. A user variable that was never set is NULL, so a value
 -- given with `--init-command` wins and a run with none takes the default.
 SET @sts_app_user := COALESCE(@sts_app_user, 'sts_app');
+-- Whether a password was GIVEN (#2412): only then is an existing account's
+-- password set, so a re-run against a service that rotates its own database
+-- password does not put the default back.
+SET @sts_app_password_given := @sts_app_password IS NOT NULL;
 SET @sts_app_password := COALESCE(@sts_app_password, 'sts_app');
 SET @sts_app_host := COALESCE(@sts_app_host, '%');
 SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
@@ -153,6 +157,12 @@ SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
 --@table sts_changes
 
 --@index sts_changes_at
+
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). On a store
+-- an older build made, the table above already exists, so the column is
+-- added here. A role that may not ALTER cannot add it at open
+-- (STS-STORE-0029), and this script, run by the owner, does.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;
 
 --@table sts_used_assertions
 
@@ -265,17 +275,86 @@ SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
 
 --@index sts_audit_at
 
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447): PostgreSQL's `sts_transactions`, one row
+-- per identifier so a protected account operation redeems it exactly once.
+-- The primary key is the SHA-256 of the identifier. `status_hash` is the
+-- SHA-256 of the status secret, rewritten to `tombstone:` plus the primary
+-- key when the body is purged. The winner is one conditional UPDATE on this
+-- table, which is why it is global: a copy per cell would accept one
+-- identifier once per cell. Nothing stored is the identifier or the secret.
+-- Times are milliseconds of the database clock. Widths match the values the
+-- service stores, so a redeem compares the same text on either engine.
+-- Driver order 81 follows `sts_audit_at` (80), so the marker is here: the
+-- generated object list and this script are the same sequence.
+-- ---------------------------------------------------------------------------
+--@table sts_transactions
+
+--@index sts_transactions_expiry
+
+--@index sts_transactions_finished
+
+--@index sts_transactions_pending
+
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+--@index sts_transactions_live
+
+--@index sts_transactions_tombstoned
+
+-- WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585): PostgreSQL's
+-- `sts_audit_realm_gone`, argued there. The application account may read it
+-- (its per-table grant is SELECT) and nothing more; the four triggers below
+-- write it, as the account that ran this file — a trigger runs as its
+-- DEFINER, and the application account holds no TRIGGER privilege to drop
+-- one. `gone_at` is NULL while the realm is live.
+--@table sts_audit_realm_gone
+
+-- THE CLOCK IS SYSDATE() (#2585), never UNIX_TIMESTAMP() with no argument
+-- or NOW(): those read the session's `timestamp`, which any account may SET
+-- — measured on 11.8, an account holding SELECT and INSERT alone set it
+-- thirty years ahead — and inside a SQL SECURITY DEFINER routine or a
+-- trigger the session is still the caller's. SYSDATE() is the server's
+-- clock whatever the session sets (unless the server runs with
+-- --sysdate-is-now, which is the owner's to leave off). UNIX_TIMESTAMP()
+-- reads the DATETIME back in the same session time zone, so the epoch is
+-- right but for the hour a DST change repeats, far inside thirty days.
+-- Each trigger is one statement, as every routine here is, so the file
+-- needs no DELIMITER. A trigger, like a stored function, needs SUPER (or
+-- log_bin_trust_function_creators) where binary logging is on.
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_insert AFTER INSERT ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (NEW.id, IF(NEW.retiring_at IS NULL, NULL, UNIX_TIMESTAMP(SYSDATE()) * 1000)) ON DUPLICATE KEY UPDATE gone_at = IF(VALUES(gone_at) IS NULL, NULL, COALESCE(gone_at, VALUES(gone_at)));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_update AFTER UPDATE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (NEW.id, IF(NEW.retiring_at IS NULL, NULL, UNIX_TIMESTAMP(SYSDATE()) * 1000)) ON DUPLICATE KEY UPDATE gone_at = IF(VALUES(gone_at) IS NULL, NULL, COALESCE(gone_at, VALUES(gone_at)));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_rename AFTER UPDATE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) SELECT OLD.id, UNIX_TIMESTAMP(SYSDATE()) * 1000 FROM DUAL WHERE OLD.id <> NEW.id ON DUPLICATE KEY UPDATE gone_at = COALESCE(sts_audit_realm_gone.gone_at, VALUES(gone_at));
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone_delete AFTER DELETE ON sts_realms FOR EACH ROW INSERT INTO sts_audit_realm_gone (realm, gone_at) VALUES (OLD.id, UNIX_TIMESTAMP(SYSDATE()) * 1000) ON DUPLICATE KEY UPDATE gone_at = COALESCE(gone_at, VALUES(gone_at));
+
 -- Everything in a realm older than its newest `p_keep` rows, keeping at
 -- least 1000 whatever it is asked — the caller is the account this table is
--- protected from. (PostgreSQL's sts_audit_retain() argues it.)
-CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq);
+-- protected from. (PostgreSQL's sts_audit_retain() argues it.) And, in both
+-- procedures, only rows older than thirty days (2592000000 ms, #2403):
+-- PostgreSQL's sts_audit_floor_age_ms() argues it, on SYSDATE() for the
+-- reason above. Written into each
+-- statement rather than a stored function, which MariaDB with binary
+-- logging lets only a SUPER account create; an owner who wants another age
+-- replaces both procedures. Each carries the COMMENT
+-- 'sts-audit-floor-ms=<ms> sts-audit-clock=sysdate', and the purge
+-- ' sts-audit-realm-gone' after it, which is how the service tells a store
+-- that has this file's procedures: the application account cannot read a
+-- procedure's body (information_schema shows it only to the definer) but
+-- can read its comment, and cannot change it (ALTER ROUTINE). A
+-- replacement keeps the comment, with its own age.
+CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep BIGINT) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate' DELETE a FROM sts_audit a JOIN (SELECT at, origin, seq FROM (SELECT at, origin, seq, ROW_NUMBER() OVER (ORDER BY at DESC, origin DESC, seq DESC) AS rn FROM sts_audit WHERE realm = p_realm) ranked WHERE rn = GREATEST(COALESCE(p_keep, 0), 1000)) edge ON a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq) AND a.at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000;
 
--- A realm's rows only when the realm is gone from sts_realms or retiring,
--- and never the default realm's.
-CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL);
+-- A realm's rows only when it is not live in sts_realms and
+-- sts_audit_realm_gone says it went more than thirty days ago (#2585), only
+-- those older than thirty days, and never the default realm's.
+CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate sts-audit-realm-gone' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND EXISTS (SELECT 1 FROM sts_audit_realm_gone g WHERE g.realm = p_realm AND g.gone_at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000) AND at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000;
 
 -- The same number as PostgreSQL's, so there is one SCHEMA_VERSION.
-INSERT IGNORE INTO sts_schema (version) VALUES (33);
+INSERT IGNORE INTO sts_schema (version) VALUES (35);
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ACCOUNT: SELECT, INSERT, UPDATE AND DELETE ON THIS
@@ -318,8 +397,8 @@ INSERT IGNORE INTO sts_schema (version) VALUES (33);
 SET @sts_app_account := CONCAT('''', REPLACE(@sts_app_user, '''', ''''''), '''@''', REPLACE(@sts_app_host, '''', ''''''), '''');
 SET @sts_app_database := CONCAT('`', REPLACE(DATABASE(), '`', '``'), '`');
 
-EXECUTE IMMEDIATE CONCAT('CREATE USER IF NOT EXISTS ', @sts_app_account);
-EXECUTE IMMEDIATE CONCAT('ALTER USER ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), '''');
+EXECUTE IMMEDIATE CONCAT('CREATE USER IF NOT EXISTS ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), '''');
+EXECUTE IMMEDIATE IF(@sts_app_password_given, CONCAT('ALTER USER ', @sts_app_account, ' IDENTIFIED BY ''', REPLACE(@sts_app_password, '''', ''''''), ''''), 'DO 0');
 EXECUTE IMMEDIATE CONCAT('REVOKE ALL PRIVILEGES ON *.* FROM ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('REVOKE GRANT OPTION ON *.* FROM ', @sts_app_account);
 EXECUTE IMMEDIATE CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON ', @sts_app_database, '.* TO ', @sts_app_account);

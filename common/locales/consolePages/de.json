@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "Signale von Partnern",
   "title.tls-connection": "TLS-Verbindung",
   "title.csp-reports": "CSP-Berichte",
+  "title.account-review": "Kontoprüfung",
   "title.pki-trust": "PKI-Vertrauen",
   "title.tls-trust": "Vertrauensspeicher für Clientzertifikate",
   "title.token-lifetimes": "Token-Laufzeiten",
@@ -163,5 +164,7 @@
   "title.devices-new": "Gerät registrieren",
   "title.attribute-sources-new": "Attributquelle hinzufügen",
   "title.secret-destinations-new": "Geheimnisziel hinzufügen",
-  "title.policies-new": "Neue Richtlinie"
+  "title.policies-new": "Neue Richtlinie",
+  "title.ssf-overview": "Shared Signals – Übersicht",
+  "title.ssf-stream": "Shared-Signals-Stream"
 }

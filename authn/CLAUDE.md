@@ -13,6 +13,8 @@ than living under `oauth-oidc/` where the screen used to be rendered.
 | `account_sets.ts` | **A browser's account set (#561)**: the per-realm stores of which sign-on sessions one browser holds and which accounts signed out there, the `sts_accounts` cookie, and the selection tickets. A library (rule 3). See *Several signed-in accounts in one browser*, below. |
 | `web_authn_accounts.ts` | **The account picker in the browser (#561)**: the renderer of `/authn/accounts`. A `web_` module. |
 | `email_factor.ts` | The emailed code and sign-in link (#64): their views and acts since #573. See *The emailed code and the emailed sign-in link*, below. |
+| `registration.ts` | **Self-registration (#1395)**: the anonymous routes for discovery, native step 1 (`/authn-api/register/start`) and step 2 (`/authn-api/register/native`), a social start, mail verification and status. It does not start a session. **Native registration is EMAIL FIRST** (rcbj, PR #2754's sixth round): step 1 names an address and answers the same 202 for every one (a free address is mailed a link, a held one's holders the `registration-attempted` notice); step 2 spends the link and makes the person with the address verified, and only there is a name judged — and said to be taken. **Step 1 and the resend answer FIRST and work after** (`afterAnswer()`, round seven: a held address and a pending registration were told apart by time). **The work starts on the response's `finish`, from a context made at load** (round eight): run in the request's async context it was the request's unit of work, and on a store that answers after its commit the answer waited for it — 80 ms against 1.5 ms at the client. **Every step 1 takes a slot** (`mint('')`) before the answer, held address or free, so the caps cannot tell them apart. **No mail provider, no native registration**: `RegistrationPolicy.nativeMailRule()` refuses turning it on (STS-SREG-0033) and both steps refuse while mail is missing (STS-SREG-0034); social registration does not ask. **There is no JSON social finish** (the security review of PR #2754): a social registration finishes only in `finishFromProvider()`, from the federation callback's verified, browser-bound result. A create claims its name, address and link (`registration.create`, `user:`/`mail:`/`link:`) and the directory's own create claim on the name (the one an administrator's create takes), catches up, then checks. **Before the checks, step 2 AWAITS the fold backfill's done mark** (`foldMarkSeen()`, #3024): `personFoldTaken()` answers a miss "not known" until the process has seen the mark, and a request worker whose store was not open when the job was installed never had, so its first step 2 was refused STS-SREG-0041 on a long-indexed store. **Discovery and status refuse an undeclared query name or header** through `AuthnApi.shapeRefusedFor()` (#3024), the model's declaration as for every `/authn-api` operation. `docs/v1.2.x/self-registration.md` is the behaviour. |
+| `registration_signups.ts` | **The pending sign-ups of email-first native registration (#1395)**: a per-realm, cell-tier `realms.map` (`registration.signups`) keyed by the link token's DIGEST, holding the address, the realm, a keyed MAC of the client's address, the expiry, the failed-submit count and the outbox id of its mail, never the token. At most `selfService.maxSignupsPerHour` step-1 attempts per realm (the backstop) and `selfService.maxSignupsPerHourPerClient` per client in any sixty minutes — a ROLLING window (rcbj on PR #2754, 2026-12-17; it was the live records, each held for its link's day), each limit N claimed permits of an hour (`registration.signup-window`), so two nodes at the edge cannot both pass and no fixed boundary admits N more — refused (not evicted) past either; three live per address, the oldest dropped only once a newer one's mail is QUEUED, so a mail the ceilings refuse never kills a link already mailed (round seven). A link spent, dropped or expired takes its mail's outbox body with it (`Mail.withdrawBody()`). **The after-answer timing trace is ACCEPTED** (rcbj on PR #2754, 2026-12-17): step 1 and the resend answer before the address is looked at, and `tests/registration_review.js` R8-1 holds the answer times at the client (medians and an AUC between 0.3 and 0.7); the work done after the answer can still be faintly seen by a later request on the same process, and that is not chased further. A link is held per submit under the `registration.signup-attempt` claim and marked spent under `registration.signup-spent`, so it creates one person across the cluster; a refused submit gives it back. Expiry is checked at every read and cleaned by the scheduler (the minted-expiry purge, the cache registry's ejection). A library. |
 | `device_bound_sessions.ts` | **Device Bound Session Credentials (#725)**: the registration header, `POST /authn/dbsc/register` and `/authn/dbsc/refresh`, and the bound-cookie check `sessionOf()` asks. See *The session bound to a key the browser holds*, below. |
 | `webauthn.js` | The relying party's half of WebAuthn Level 3. |
 | `webauthn_policy.ts` | The ceremony's options, the four policy settings that refuse, and the attestation policy's settings (#105), kept out of `webauthn.js` so that file stays loadable on its own. |
@@ -136,6 +138,7 @@ foundation (`common/CLAUDE.md` 3cl), and the sign-in screen is the largest:
 |---|---|
 | `GET /authn-api` | the index: each operation and the page or control it `mirrors` (`action` naming the screen's button) |
 | `GET /authn-api/openapi.json` | generated from the table and the zod bodies (`account_api_spec.ts`'s converter) |
+| `GET /authn-api/pending` | the shell with no pending id, only when `global.mtlsBaseUrl` is set (#1342). `navigationToken` and `signInAction` are present only when `certSignIn.handoff` is also on. It does not take the screen's `mirrors` value: `GET /authn/login` stays the named sign-in's door |
 | `GET /authn-api/pending/{id}` | the screen's view, `csrf`, `uiLocales`, a locked person's `preferredLanguage` |
 | `GET /authn-api/pending/{id}/partners` | the chooser's view, the list resolved again; `go` to the screen with fewer than two |
 | `POST …/password`, `…/cancel`, `…/anonymous`, `…/email`, `…/passkey/options`, `…/passkey` | the screen's acts, each a closed (`.strict()`) body; `…/passkey/options` (which mints a challenge and names nobody) is counted per address on a `passkey-options` budget of its own since 2026-10-12, 429 with `Retry-After` past it (`STS-AUTHN-0332`, `tests/authn_api.js` 5i-ii) |
@@ -271,10 +274,17 @@ completes the pending sign-in on it.
   not-offered sentence, and the session's credential carries `smartCard`
   and `cardAuth`. `authnPolicyRefusal()` asks `smartCard` for such a
   credential (0590), `pkinitSmartCard` for a Kerberos session whose amr has
-  `sc` (0591), and `requireAttestedHardware` last (0592).
+  `sc` (0591), and `requireAttestedHardware` last (0592). Product mode asks
+  for a phishing-resistant hardware factor on a browser sign-in even when
+  that stored value is `no` (`requiresAttestedHardwareOfEveryone()`,
+  STS-AUTHN-0594), unless `authn.allowOptionalAttestedHardware` is on.
+  Federation, the built-in administrator, an exempt service account and a
+  program session are not asked. A WebAuthn ceremony satisfies the product
+  rule. The stored `always` test is unchanged.
 
 **Tests**: `tests/authn_certificate_signin.js`, over a real handshake;
-`tests/authn_policy_smart_card.js` for the rows.
+`tests/authn_policy_smart_card.js` for the rows;
+`tests/attested_hardware_product.js` for the product overlay.
 **Not yet tested**: a second factor after the certificate, and the cell
 restart; both are the paths the emailed first factor already exercises.
 
@@ -922,9 +932,12 @@ cookie, exactly as the setting off. That is what keeps the anonymous
 "Continue without signing in" session working: it is never in a set.
 
 **`auditActorOf()` resolves the same way** with nothing made or swept, and
-`auditActorSessionOf()` names the session for `detail.sessionId` on HTTP
-rows (`common/audit.js`'s `setActorSessionResolver()`), only with the
-setting on, so a row is otherwise unchanged.
+`auditActorSessionOf()` names the stable sid for `detail.sessionId`
+(`common/audit.js`'s `setActorSessionResolver()`), whatever
+`authn.multipleAccounts` says. With the setting on, the named account
+wins; otherwise the session cookie's sid is used. A missing cookie, a
+handle that does not verify, or a store read that failed is ''. The
+cookie handle is never the value.
 
 ### The ticket is minted where a flow resumes
 
@@ -965,7 +978,7 @@ setting on, so a row is otherwise unchanged.
 | `accountTicketFor(req, target, hint)` | `target` with `sts_account=` added for the live account `hint` names in this browser's set; unchanged otherwise or with the setting off. For any door that resumes a flow outside `returnToCaller()`. |
 | `noteAccountAmbiguous(req, via, answer)` | The `account.ambiguous` row and counter, for a protocol that refuses rather than showing the picker (`account_selection_required`, `NoPassive`). |
 | `browserAccounts(req)` | `{ enabled, accounts, max }`; each account `{ key, sub, username, displayName, state: 'signed-in' \| 'signed-out', signedInAt, authTime, signedOutAt, current }` — never a sid or a token. `GET /authn-api/accounts` answers it with `csrf`, and with the setting on `anotherAccount` — the portal's advertised address with `?accounts=another`, where every public page's *Sign in with another account* starts (`helpers.urlOf()`, because a page on another listener cannot work it out). The console's and the portal's account menus and the public pages' control read it (`admin-ui/CLAUDE.md` 8c-iv, `portal/CLAUDE.md`, `common/CLAUDE.md` 3cl `web_accounts.ts`). |
-| `auditActorSessionOf(req)` | The sid the request acted as, '' with the setting off. |
+| `auditActorSessionOf(req)` | The stable sid the request acted as, whatever the setting says; '' when the request names no session. |
 | `ACCOUNTS_PATH`, `accountSetCookieName()`, `ACCOUNT_TICKET_PARAM`, `multipleAccounts()` | `/authn/accounts`; `sts_accounts[_<realm>]` for the ambient realm; `sts_account`; the setting. |
 
 An account's **key** is its subject (`AccountSets.keyOf()`), or
@@ -1542,6 +1555,31 @@ reason token and the error code. The password stays off the row.
 `session.refuse`, written when a session is refused after a credential was
 accepted, is a different act and is not written again here.
 `common/CLAUDE.md` (3c) argues the line; the application's tab reads it.
+
+**A SECOND FACTOR REFUSED AFTER A FIRST ONE WAS ACCEPTED IS TOLD TO THE
+PERSON** (ASVS 5.0.0 6.3.5, rcbj 2026-11-30: "notify on a failed second
+factor"). `noteSecondFactorRefused(step, method)` is called where each door
+refuses the factor itself: `finishTotp()` (a one-time code, HOTP and YubiKey
+OTP included), `finishBackupCode()`, `finishWebauthn()` for an ASSERTION
+(a failed registration proves nothing about who holds the first factor),
+`mfaPasswordAct()`, `finishWithWallet()`'s other-person refusal, and
+`email_factor.ts`'s `countWrong()`. Never for a rate limit or an expired
+step, and never for a first factor: a passwordless step, an emailed FIRST
+factor (`primary`) and a decoy are left out by the function itself, and so
+is EVERY refusal in development (`mode.verifiesCredentials()` false): no
+first factor was checked there, so anybody typing a name could otherwise
+mail its owner that somebody may know their password. The advice names the
+password only where the step's first factor was one (`firstAmrOf()` holds
+`pwd`; a wallet, a certificate or a federated first step gets the neutral
+sentence). It requires `common/mail_uses.ts` lazily, as `offersPasswordReset()` does, and
+never throws (`STS-MAIL-0031` where the use does). **The bound is the mail
+outbox's**: at most one message per person in
+`mail.secondFactorAlertWindowS` (an hour, per realm), whatever the factor
+and whichever node, so a person who knows the password cannot fill its
+owner's mailbox; and it is sent only where `mail.signInAlerts`, security
+notices and a transport are, so with mail off (product's default) nothing
+changes. The refusal the requester gets is the one it got before.
+`tests/second_factor_alert_mail.js`.
 
 **`startSession()` writes the authentication's row, and a door that already
 wrote it says `recorded: true`** (rcbj, 2026-11-16). A WS-Trust UsernameToken
@@ -2605,7 +2643,7 @@ beside the User-Agent's. The risk engine scores a digest this person never
 signed in from as `new-device` (×2).
 
 **Turning it on is the operator's decision**, after the privacy impact
-assessment `docs/v1.2.0/risk-scoring.md` sets out: a browser fingerprint is personal
+assessment `docs/v1.2.x/risk-scoring.md` sets out: a browser fingerprint is personal
 data about the device, collected without the person doing anything.
 
 ## EVERY SIGN-IN SCREEN ANSWERS A REFUSED SESSION, AND THE REFUSAL SAYS WHY (2026-09-22, #62 P0)
@@ -3801,6 +3839,92 @@ refusal AND the older one beside it (`STS-AUTHN-0024`, product enrolling for
 somebody who does not exist) had always answered 500. It falls back to the
 `why` now.
 
+### The refusal no longer says so: the decoy step (ASVS 5.0.0 6.3.8, 2026-11-30)
+
+**rcbj approved the design.** The refusal before any ceremony told a
+stranger which names hold a passkey, since a holder got the assertion. The
+takeover protection is unchanged — nothing is enrolled there in product —
+but what the browser sees is now an ASSERTION for every name:
+
+* **`beginDecoyPasskeyStep()`** mints, for a name holding no passkey (or
+  nobody's), a passwordless step like a holder's, `decoy: true`, after the
+  same directory reads (their answers dropped); `STS-AUTHN-0206` is logged.
+  The holder's risk assessment and issuance policy are not asked for it.
+  **WHAT THE STEP STILL TELLS APART**, and it is the ANSWER, not only the
+  time: a holder refused before the ceremony (disabled, a second factor
+  required, no post-quantum or `phrh` key); a holder's sign-in that risk
+  refuses or steps up, the issuance policy refuses (a role), or a demand
+  for a security key reroutes, where a decoy goes to the ceremony; and,
+  with `aggregateDevices` off, a holder of two or more passkeys is shown a
+  choice naming them where a decoy lists one id.
+* **`decoyPasskeys()`** gives the step's `allowCredentials`: one, or two in
+  one name of four (always one where `aggregateDevices` is off, since two
+  would be a choice by name), each 16, 20, 32 or 64 bytes, from
+  `keystore.keyedDigest('passkey-decoy', realm \n name \n …)` — the
+  never-rotated blind-index key, so the list is stable for the name — or,
+  with no digest key, an HMAC through `common/crypto.js` under a key the
+  process drew. `webauthnFacts()` draws them and never refuses a decoy on
+  post-quantum or `phrh` grounds.
+* **`mfaWebauthnAct()` refuses whatever comes back**: a declined ceremony
+  as a holder's is refused (`webauthnError`, code `0206` instead of
+  `0022`), an assertion with `genericPasskeyRefusal()`, code `0206`.
+* **A holder's assertion that does not verify gets that same sentence**
+  (`passkeyFailureIsGeneric()`: the named passwordless step in product) —
+  a credential that is not theirs, a refused user handle, a failed
+  signature; the real check goes to the log, the ceremony row and the code.
+  A failure after a verified signature (counter, attestation rules) still
+  names itself: a decoy cannot reach it.
+* **A passwordless assertion's options name only the name typed** (no
+  display name off the entry) and exclude nothing, so a holder's options
+  and a decoy's have the same members.
+* **The screen** leads with the usernameless *Sign in with a passkey*, a
+  form of its own above the main one (Enter in the username field is still
+  Sign In), and draws `authn.login.noPasskeyUsePassword` under the
+  passwordless box in product.
+
+**AND A ONE-TIME CODE NEVER FOLLOWS A PASSWORDLESS STEP.** The step used
+to carry `alternate`, `email` and `backup` like a second-factor step, so a
+holder who also held an app was offered *use a code instead* — whose
+finisher builds `amr` on a `pwd` nobody typed, a sign-in on the code alone —
+and the links told a stranger what else the person held. `alternate` and
+`email` are not minted for a passwordless step in any mode, and
+`stepProblem()` and `codeStepOf()` refuse the `totp` page and act for one
+(`STS-AUTHN-0638`).
+
+**NOTHING ELSE ANSWERS A PASSWORDLESS STEP DIFFERENTLY (the merger's review
+of #2331).** A step in product that would draw a registration — a holder
+whose keys cannot answer it, a legacy U2F key alone — is offered decoy ids
+(`webauthnFacts()`), and a registration posted against any passwordless
+step in product is refused before a verifier runs (`mfaWebauthnAct()`,
+`0206`). A wallet never answers one, a holder's or a decoy's
+(`finishWithWallet()`, `STS-AUTHN-0640`, before anything else is asked):
+it would be the only factor, claimed as a second. `hidesPasskeyHolders()`
+in `common/mode.js` is the question the one-sentence refusal asks.
+
+**A RECOVERY CODE MAY, FOR A PERSON WITH NO PASSWORD (rcbj on #2331).**
+`backup` is `passwordlessRecoveryOffered()` on every passwordless step —
+the realm's answer only, set after `narrowStep()` (whose per-person
+narrowing a decoy could not copy) and on the decoy alike — and the
+`backup-code` page is drawn for every such step with no counts.
+`mfaBackupCodeAct()` refuses a decoy step (`0206`), a person who holds a
+password (`STS-AUTHN-0639`: they give the code after it) and a person the
+passkey policy refuses the recovery-code door, before any code is compared
+(`recoveryCodeCost()` pays a set's scrypt comparisons anyway), each with
+`genericPasskeyRefusal()`; a wrong code is refused the same way at a
+passwordless step. **The same work whatever is typed**: a refusal before
+any comparison, a malformed code and a person with no set each pay a set's
+scrypt comparisons (`recoveryCodeCost()`, a code of the right shape against
+a hash nobody holds). **Its own budget**: attempts there are counted under
+`recoveryBucketOf()`, a name of their own, so a stranger minting steps for a
+name cannot lock that person's codes after their password; the person's own
+browser goes past a full identity bucket there as at the sign-in screen
+(#1448). A right one from a person with no password is spent and
+`finishBackupCode()` starts the session on it ALONE: `amr ["otp"]`,
+`acr "1"` — no `pwd`, no `mfa`. It is still a recovery door, so #724's
+question decides the session: under `not-weaker` it is the passkey
+enrolment step. `tests/passkey_first_use_product.js` holds all of it
+(section 8 the recovery code).
+
 ## AFTER AN ACCOUNT RECOVERY, A PASSKEY FIRST (#724, 2026-10-19)
 
 **A SECURITY KEY REPORTED LOST IS A RECOVERY OWED (#1955 P1).** The lost-key
@@ -4246,6 +4370,40 @@ one click from skipped.
 
 **An app password at a password-only door needs no second factor, deliberately (rcbj, 2026-11-09).** Those doors cannot ask for one. `mode.requiresSecondFactorOfEveryone()` (#1490) refuses a person's own password there and leaves the app password working; do not extend the requirement to it.
 
+## THE TERMS STEP (#1395, rcbj 2026-12-19)
+
+A person whose recorded acceptance names an older terms or privacy-notice
+version than the one required now is asked to accept the new one, on the
+role step's pattern (`startSessionHere()`), after the roles and before a
+post-login activity. `terms_reacceptance.ts` decides who is due and writes
+the lines; this file holds the step.
+
+* **Off by default**: `selfService.reacceptance`, under `selfService.enabled`,
+  and each version only while its own requirement is on. A person with NO
+  recorded acceptance of a kind is not asked: re-acceptance, not a first
+  ask of everybody.
+* **Held at the screen's doors only** (`postLoginHold`), `extra.termsAcceptance`
+  → `refusedSession()` → `termsStep()` (`factor: 'terms'`, `/authn/terms`).
+  **A door that cannot draw it is not refused** (STS-SREG-0046, logged):
+  a person who only ever federates would otherwise be shut out for as long
+  as the versions differ. That is the opposite of a required post-login
+  activity and of a required role, deliberately.
+* **The step holds the versions it showed**, and `termsAct()` records them
+  through `TermsReacceptance.record()` under the person's
+  `RegistrationLock`, re-reading the configuration and the lines: a version
+  raised while the page was open writes nothing and redraws the step
+  (STS-SREG-0044); one accepted meanwhile in another tab is not written
+  twice; a lock not taken or a store refusal keeps the step (409,
+  STS-SREG-0045). Decline spends the step, puts the pending sign-in back
+  and draws the screen's refusal (STS-SREG-0043).
+* **`termsSettled`** rides `finishTerms()`'s session and a post-login
+  step's `held`, so the session the step starts is not held for it again;
+  `finishTerms()` also carries `rolesSettled` and the role step's choice.
+* **`mfaStepFor()` answers a terms step only to `terms` and `any`**, for
+  the role step's reason.
+
+`tests/terms_reacceptance.js` drives it over HTTP in a child process.
+
 ## THE ROLE STEP (#1072, 2026-11-20; rule 3dg)
 
 A dynamic selectable role is chosen HERE, after every factor and before a
@@ -4279,9 +4437,87 @@ post-login activity, on the post-login hold's pattern (`startSessionHere()`):
   application only (`reauthenticateSession()`), which is what the portal's
   "Sign in again" relies on. Nothing is written to the directory.
 
+## Transaction replay protection (#2447)
+
+`authn_transactions.ts` is create, status and revoke for the authn
+document. **Since #2491 the sensitive acts are marked too** — every
+sign-in and second-factor answer, the passkey step, the app enrolment, the
+role choice, the emailed code, the password change, the consent answer, and
+sign-out (`signOut`, `chooseSignOutAccount`); `tests/transaction_protection.js`
+holds the exact list. `GET /authn-api` adds `transaction` on every
+operation row. The binding rules are `common/CLAUDE.md`. The
+operation ids are `postAuthnTransactions`,
+`postAuthnTransactionsStatus`, `postAuthnTransactionsRevoke`,
+`postAuthnTransactionsProbe` and
+`postAuthnTransactionsProbeNavigation`. The row stores the operation id
+and not the document.
+
+`/authn-api` has no bearer gate. These five operations are cookie and
+CSRF, the same `bound()` every act uses, and they declare no scope.
+For the five doors `enforce()` runs inside `transactions()`, after
+`bound()` and, where the operation has a body, after `bodyOf()`. A bad
+CSRF does not redeem. **A marked act redeems in the route wrapper**
+(`redeemIfMarked()`, #2491), not in its handler: when the call carries
+an identifier, `bound()` and `bodyOf()` run first so neither a foreign
+page nor a malformed body consumes it; without one the registry is asked
+straight away (`warn` lets it run and audits, `on` refuses) and the
+handler's own refusals follow in their usual order. An operation the model
+does not mark (`marked()`) runs synchronously, exactly as before. A missing transactions module answers 503 on these five doors
+only, not on sign-in. The code is `STS-TXN-0001` on create and
+`STS-TXN-0014` otherwise. The body is
+`{ ok: false, errors, error, error_description }` through `answerJson`.
+`AuthnApi.refuse()` is not used for a registry decision: it forces
+`error: invalid_request`. A schema refusal still uses `refuse()`, which
+is the existing shape.
+
+**The caller is the browser's sign-on session (#2491).**
+`AuthnTransactions.cookieCaller()` reads `authn.cookieSession()` and
+returns the session's subject (`urn:iya:sts:arrival` for a browser not
+signed in yet) and its `sid`; the library takes a caller's `sid` as the
+session column directly, skipping the `jti` lookup, and counts the create
+budget per `sid`, so two browsers of one person never share a row or a
+budget. Until #2491 `callerOf()` returned an empty subject and every
+create here was 403 `STS-TXN-0004`. It is read only after `bound()`, so a
+page of another origin never reaches the cookie. GNAP's interaction door
+uses the same function. Nothing here reads `Authorization`.
+
+`parametersOf()` adds `Iya-Transaction-ID` after the CSRF header and
+before the every-operation headers, and only when `transactions.json`
+marks that operation. Create, status and revoke are unmarked, so they
+do not get the header. The probes declare `X-CSRF-Token` in the model.
+The decorator adds the transaction header.
+
+`send()` in `web_authn.ts` loads the index once, through `publicJson`
+rather than `send()`, and asks for an identifier and sends the header for
+every call that index marks. The helper matches a path template when
+the index still has `{id}` and the call has already replaced it.
+
 `role_selection.ts` is the other half: `selectedFor()`, the reader
 `roles.js`'s selection slot calls at every issuance, re-asking each chosen
 role's policy (`roles.selection.dropped` where it no longer permits) and
 answering nothing for an ended, expired or somebody else's session — which
 is also what an `offline_access` refresh token outliving its session gets.
 `tests/role_selection.js` holds both halves.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AuthnProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.
+
+## Writing a session back after a sign-out (#1590, 2026-12-16)
+
+**A function that sets a session has read it in the same turn.** One that
+took a session from its caller, awaited, and set it would put back a session
+signed out meanwhile at another node, in this process, until the save met the
+tombstone. Every `sessions.set()` in `authn.ts` was read for it: step-up and
+the federated sign-in await BEFORE `startSession()`, which looks the session
+up again and does not await; `backdateAuthentication()` runs on the line
+after it; and a touch held by the session window goes with its slot when the
+session ends. A caller that does hold one across an await writes through
+`noteSessionChanged()`, which asks whether the session is still there.

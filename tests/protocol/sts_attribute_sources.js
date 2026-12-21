@@ -50,6 +50,7 @@ const path = require("path");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const outboundCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -156,7 +157,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -223,7 +224,7 @@ async function authorize(b, state) {
     code_challenge: nodeCrypto.createHash("sha256").update(verifier)
       .digest("base64url"), code_challenge_method: "S256" };
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     // THE SCREEN OVER `/authn-api` (#571), with this browser's jar and
     // User-Agent; the answer is read as the form's 303 was.
@@ -258,7 +259,7 @@ async function redeem(r) {
     body: form({ grant_type: "authorization_code", code: code,
                  redirect_uri: REDIRECT, client_id: CLIENT,
                  client_secret: SECRET, code_verifier: r.verifier }) });
-  assert.strictEqual(token.status, 200, token.raw.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, token.raw.slice(0, 300));
   log.debug("Leaving redeem().");
   return decode(token.body.access_token);
 }
@@ -583,7 +584,7 @@ async function exerciseSource(spec, pem) {
                                 { id: spec.sourceId, username: ALICE });
   check("1. " + tag + ": test-source connects over verified TLS with the " +
         "password from the file, and reads the row", function () {
-    assert.strictEqual(tested.status, 200, tested.raw.slice(0, 400));
+    assert.strictEqual(tested.status, HttpStatus.OK, tested.raw.slice(0, 400));
     assert.ok(tested.body.found &&
               tested.body.row.cost_center[0] === "CC-42",
               JSON.stringify(tested.body));
@@ -626,7 +627,7 @@ async function exerciseSource(spec, pem) {
     })[0];
   check("3. " + tag + ": refresh-person writes the new value, and the " +
         "claims preview carries it", function () {
-    assert.ok(refreshed.status === 200 && refreshed.body.ok,
+    assert.ok(refreshed.status === HttpStatus.OK && refreshed.body.ok,
               refreshed.raw.slice(0, 400));
     assert.ok(row && row.value === "CC-43", JSON.stringify(row));
   });
@@ -640,7 +641,8 @@ async function exerciseSource(spec, pem) {
                                  { id: spec.sourceId, username: ALICE });
   check("4. " + tag + ": the connection is refused: the certificate is " +
         "verified against the source's chain alone", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 400));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 400));
     assert.ok(/certificate|self.signed|verify/i.test(
                 (refused.body.errors || []).join(" ")),
               JSON.stringify(refused.body));

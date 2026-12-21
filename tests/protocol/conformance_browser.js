@@ -72,6 +72,7 @@ const bunyan = require("bunyan");
 const { Builder, By, logging } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
 const browserFlags = require("./browser_flags.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: "conformance_browser",
                                   level: process.env.LOG_LEVEL || "info" });
@@ -703,7 +704,7 @@ async function photograph(o, driver, id, why) {
   log.info("  photographed " + why + " into the module's placeholder: " +
            r.status);
   log.debug("Leaving photograph().");
-  return r.status === 200;
+  return r.status === HttpStatus.OK;
 }
 
 // Opens an address the module asked for: GET by navigating, POST as the

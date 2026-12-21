@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "Der eigene Endpunkt des Protokolls:",
   "idpInitiated.missing": "Es kann noch nicht funktionieren: die Anwendung hat kein registriertes <code>{attributes}</code>, daher hat eine hier gestartete Anmeldung kein Ziel.",
   "idpInitiated.opensTitle": "Öffnet einen neuen Tab und startet die Anmeldung",
-  "idpInitiated.unnamed": "kein Name"
+  "idpInitiated.unnamed": "kein Name",
+  "saml2.grandfatheredIntro": "Diese RSA-Schlüssel haben weniger als 2048 Bit und wurden vor 1.2.0 registriert (erfasst {at}). Sie prüfen XML-Signaturen weiterhin bis einschließlich 1.2.x und werden ab 1.3.0 abgelehnt. Bitten Sie den Partner um einen Schlüssel mit mindestens 2048 Bit, oder behalten Sie einen, indem Sie den angezeigten Wert zu <code>saml.xmlSignatureRsaExemptKeys</code> hinzufügen.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: ein RSA-Schlüssel mit {bits} Bit. Fügen Sie <code>{value}</code> zu <code>saml.xmlSignatureRsaExemptKeys</code> hinzu, um ihn nach 1.2.x zu behalten.",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> ist aus, daher werden diese Schlüssel jetzt abgelehnt."
 }

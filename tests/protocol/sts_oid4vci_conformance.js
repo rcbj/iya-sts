@@ -52,6 +52,7 @@ const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -261,7 +262,8 @@ async function prepare(plan) {
     const registered = await oidf.send(realm.base + "/oauth2/register", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metadata) });
-    assert.strictEqual(registered.status, 201, plan.key + " client " + n +
+    assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                       " client " + n +
                        ": " + registered.raw.slice(0, 400));
     const client = { client_id: registered.body.client_id,
                      scope: CONFIGURATION_SCOPE, dpop_signing_alg: "ES256" };
@@ -275,7 +277,8 @@ async function prepare(plan) {
   let rootPem = null;
   if (plan.haip) {
     const fetched = await fetch(root + "/pki/ca/service/root.cer");
-    assert.strictEqual(fetched.status, 200, "the service Root is published");
+    assert.strictEqual(fetched.status, HttpStatus.OK,
+                       "the service Root is published");
     rootPem = new nodeCrypto.X509Certificate(
       Buffer.from(await fetched.arrayBuffer())).toString();
   }

@@ -52,6 +52,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,7 @@ async function call(method, url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -129,7 +130,7 @@ async function token(realmBase, params) {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params).toString() });
   const text = await r.text();
-  assert.strictEqual(r.status, 200, params.grant_type + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, params.grant_type + " answered " +
                      r.status + " " + text.slice(0, 300));
   log.debug("Leaving token().");
   return JSON.parse(text).access_token;
@@ -164,7 +165,7 @@ async function delegationMap(ctx) {
   const nodes = Array.isArray(j.nodes) ? j.nodes : [];
   check("A1. the answer is the graph of the act: its parties and the line " +
         "between them", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(nodes.length >= 3, JSON.stringify(nodes).slice(0, 300));
     assert.ok(JSON.stringify(nodes).indexOf(person) >= 0,
               JSON.stringify(nodes).slice(0, 400));
@@ -192,7 +193,7 @@ async function delegationMap(ctx) {
   const svg = await ctx.reader.api("GET", MAP + "?format=svg");
   check("A5. format=svg answers the SVG document alone, with no links in " +
         "it", function () {
-    assert.strictEqual(svg.status, 200, svg.text.slice(0, 200));
+    assert.strictEqual(svg.status, HttpStatus.OK, svg.text.slice(0, 200));
     assert.strictEqual(svg.text.indexOf("<svg"), 0, svg.text.slice(0, 80));
     assert.ok(svg.text.indexOf("<a ") < 0 && svg.text.indexOf("href=") < 0,
               "the document carries a link");
@@ -201,7 +202,8 @@ async function delegationMap(ctx) {
     { authorization: "DPoP " + ctx.reader.token,
       dpop: ctx.reader.key.proof("GET", rb + MAP, ctx.reader.token) });
   check("A5. as image/svg+xml", function () {
-    assert.strictEqual(svgType.status, 200, svgType.text.slice(0, 200));
+    assert.strictEqual(svgType.status, HttpStatus.OK, svgType.text.slice(0,
+      200));
     assert.ok(/^image\/svg\+xml/.test(String(svgType.headers
       .get("content-type"))), svgType.headers.get("content-type"));
   });
@@ -209,14 +211,15 @@ async function delegationMap(ctx) {
     encodeURIComponent("dm-nobody-" + STAMP));
   check("A6. text matching nobody leaves no act in the picture",
         function () {
-    assert.strictEqual(none.status, 200, none.text.slice(0, 200));
+    assert.strictEqual(none.status, HttpStatus.OK, none.text.slice(0, 200));
     assert.strictEqual(none.json.matched, 0);
     assert.ok(JSON.stringify(none.json.nodes || []).indexOf(person) < 0);
   });
   const closed = await ctx.reader.api("GET", MAP + "?type=not-a-mechanism");
   check("A7. a mechanism outside its closed set is refused 400",
         function () {
-    assert.strictEqual(closed.status, 400, closed.text.slice(0, 200));
+    assert.strictEqual(closed.status, HttpStatus.BAD_REQUEST, closed.text
+      .slice(0, 200));
   });
   const ops = await ctx.reader.api("GET", "/admin-api/console/operations");
   const listed = ((ops.json || {}).operations || []).filter(function (one) {
@@ -229,7 +232,7 @@ async function delegationMap(ctx) {
     assert.ok(listed && listed.method === "GET" && listed.kind === "console" &&
               listed.mirrors === "GET /admin/delegation/map",
               JSON.stringify(listed));
-    assert.strictEqual(index.status, 200);
+    assert.strictEqual(index.status, HttpStatus.OK);
     assert.ok(!(index.json.operations || []).some(function (one) {
       return one.path === MAP;
     }), "the index lists the console's operation");
@@ -257,7 +260,7 @@ async function verifications(ctx) {
   check("B1. a start by value answers its state, the wallet URL (the " +
         "wallet and the query), the openid4vp:// URI a QR code carries, " +
         "and no completion page", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(j.ok === true && typeof j.state === "string" &&
               j.state.length > 10, r.text.slice(0, 300));
     assert.strictEqual(j.walletUrl, j.wallet + "?" + j.query);
@@ -273,14 +276,14 @@ async function verifications(ctx) {
                  { mode: "same-device", redirect_uri: DONE });
   check("B2. a start may name the page its wallet is sent to afterwards",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.redirectUri, DONE);
   });
   r = await call("POST", api + "/verifications/start",
                  { redirect_uri: "javascript:alert(1)" });
   check("B3. a redirect_uri that is not an absolute http(s) URL is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.ok, false);
   });
   const prodApi = ctx.productBase + "/admin-api";
@@ -288,7 +291,8 @@ async function verifications(ctx) {
                            { redirect_uri: DONE });
   check("B4. in a product realm, a completion page the calling client never " +
         "registered is refused", function () {
-    assert.strictEqual(other.status, 400, other.text.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.BAD_REQUEST, other.text.slice(0,
+      300));
     assert.strictEqual(other.json.ok, false);
   });
 
@@ -299,7 +303,7 @@ async function verifications(ctx) {
   const asked = j.walletUrl ? paramsOf(j.walletUrl) : {};
   check("B5. by reference: the wallet URL carries client_id and the " +
         "request_uri the answer names", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(j.byReference, true);
     assert.ok(j.request_uri && asked.request_uri === j.request_uri,
               JSON.stringify(asked));
@@ -310,7 +314,7 @@ async function verifications(ctx) {
   const object = await fetch(j.request_uri);
   const objectText = await object.text();
   check("B6. and the signed Request Object is served there", function () {
-    assert.strictEqual(object.status, 200, objectText.slice(0, 200));
+    assert.strictEqual(object.status, HttpStatus.OK, objectText.slice(0, 200));
     assert.strictEqual(objectText.split(".").length, 3,
                        objectText.slice(0, 80));
   });
@@ -320,7 +324,7 @@ async function verifications(ctx) {
                            encodeURIComponent(byValueState));
   check("B7. Admin Read reads the outcome by state: found and not yet " +
         "received", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.found, true);
     assert.strictEqual(r.json.received, false);
     assert.strictEqual(r.json.verdict, null);
@@ -332,7 +336,7 @@ async function verifications(ctx) {
   })[0];
   check("B8. without state: the open verifications, the waiting one among " +
         "them", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(typeof r.json.total === "number" && r.json.total >= 2,
               String(r.json.total));
     assert.ok(waiting && waiting.received === false &&
@@ -342,7 +346,7 @@ async function verifications(ctx) {
                            STAMP);
   check("B9. a state with no record is 404, found false, one sentence",
         function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 300));
     assert.strictEqual(r.json.found, false);
     assert.ok(Array.isArray(r.json.errors) && r.json.errors.length === 1);
   });
@@ -350,18 +354,18 @@ async function verifications(ctx) {
                  { response_type: "code" });
   check("B10. a response_type outside the closed set is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(Array.isArray(r.json.errors));
   });
   r = await ctx.reader.api("POST", "/admin-api/verifications/start",
                            { format: "dc+sd-jwt" });
   check("B11. Admin Read may not start a verification (403)", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
   });
   r = await ctx.reader.api("GET", "/admin-api/verifier-request");
   check("B12. the Verifier request tab's operation answers the open list " +
         "and the start choices", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.ok(r.json.recentVerifications && r.json.startChoices,
               Object.keys(r.json).join(","));
     assert.ok(JSON.stringify(r.json.recentVerifications)
@@ -389,7 +393,7 @@ async function verifications(ctx) {
   })[0];
   check("B13. GET /admin-api/kerberos/principals answers the account " +
         "policy, without either shared password", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.strictEqual(policy.anyUsernameAuthenticates, true);
     assert.ok(Array.isArray(policy.neverCreated));
     assert.ok(Array.isArray(policy.serviceHosts) &&
@@ -407,7 +411,8 @@ async function verifications(ctx) {
     assert.ok((r.json.realmsServed || []).length > 0);
   });
   check("B15. /krb5/principals itself is gone (#595)", function () {
-    assert.strictEqual(gone.status, 404, goneText.slice(0, 200));
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND, goneText.slice(0,
+      200));
     assert.ok(/Cannot GET/.test(goneText), goneText.slice(0, 200));
   });
   log.debug("Leaving verifications().");
@@ -485,7 +490,8 @@ async function listsPaging(ctx) {
   const sessions = await call("GET", rb + "/admin-api/sessions?per=2");
   check("C5. the unauthenticated sessions are paged on anonymousPage, and " +
         "unauthenticatedHeld counts them all", function () {
-    assert.strictEqual(sessions.status, 200, sessions.text.slice(0, 200));
+    assert.strictEqual(sessions.status, HttpStatus.OK, sessions.text.slice(0,
+      200));
     const paging = sessions.json.unauthenticatedPaging;
     assert.ok(paging && paging.param === "anonymousPage",
               JSON.stringify(paging));

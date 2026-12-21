@@ -46,6 +46,7 @@ const serviceTrust = require("../tools/service_trust.js");
 
 const log = require("bunyan").createLogger({ name: "oidc_partner_kit",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 function b64u(value) {
   log.debug("Entering b64u().");
@@ -147,7 +148,8 @@ async function partner(K, o) {
          (/\/token$/.test(url.pathname) &&
           (!sentRt || sentRt === demand.rt)));
       if (asDemanded && proofNonce !== demand.as) {
-        res.writeHead(400, { "Content-Type": "application/json",
+        res.writeHead(HttpStatus.BAD_REQUEST, { "Content-Type":
+                      "application/json",
                              "DPoP-Nonce": demand.as });
         res.end(JSON.stringify({ error: "use_dpop_nonce" }));
         return;
@@ -158,7 +160,7 @@ async function partner(K, o) {
           (presentedAt === "at-back" ||
            presentedAt === "at-" + demand.rt) &&
           proofNonce !== demand.rs) {
-        res.writeHead(401, {
+        res.writeHead(HttpStatus.UNAUTHORIZED, {
           "WWW-Authenticate": "dPoP error=\"use_dpop_nonce\", " +
             "error_description=\"Resource server requires nonce in DPoP " +
             "proof\"",
@@ -221,13 +223,15 @@ async function partner(K, o) {
           return /\/par$/.test(c.path);
         }).length;
         if (s.parNonceAlways) {
-          res.writeHead(400, { "Content-Type": "application/json",
+          res.writeHead(HttpStatus.BAD_REQUEST, { "Content-Type":
+                        "application/json",
                                "DPoP-Nonce": "n-again-" + posts });
           res.end(JSON.stringify({ error: "use_dpop_nonce" }));
           return;
         }
         if (s.parNonce && posts === 1) {
-          res.writeHead(400, { "Content-Type": "application/json",
+          res.writeHead(HttpStatus.BAD_REQUEST, { "Content-Type":
+                        "application/json",
                                "DPoP-Nonce": String(s.parNonce) });
           res.end(JSON.stringify({ error: "use_dpop_nonce" }));
           return;

@@ -484,6 +484,18 @@ async function checkStore(t) {
     // sibling's backfilled blob without that set being dropped (adoptShared()
     // drops a cached set only when it REPLACES a shared blob, and on this path
     // there was none).
+    //
+    // **TWO CASES SINCE #1392.** A set now mints the next key of every unit
+    // as soon as it is built (`certifyLater()`), so once that mint lands the
+    // row a sibling wrote is GENERATION 1, not the legacy row plus a member.
+    // Handed that, this process MUST drop its cached set: the cached set's
+    // `generations` is what publishes the next key, and keeping it would
+    // leave this process the one whose documents lack the next key every
+    // sibling publishes. So
+    // the member-only case is the backfill alone at the legacy row's
+    // generation, which drops nothing; the later generation is the second
+    // case, which drops the cache and still finds the sibling's key, because
+    // the rebuild reads the adopted blob before it would generate.
     store.rows.set('default',
                    sealedRows.sealRowIn(store, kekText, 'default',
                                         'signing-keys', JSON.stringify(legacy)));
@@ -491,7 +503,10 @@ async function checkStore(t) {
     const stale = helpers.stsKeysFor.of('default');
     t.equal(stale.vciRequestEncKey, undefined,
             'a process holding a set restored from the legacy row');
-    keystore.adoptShared('default', rewritten);
+    const memberOnly = Object.assign({}, legacy,
+                                     { vciRequestEncKey:
+                                       rewritten.vciRequestEncKey });
+    keystore.adoptShared('default', memberOnly);
     t.equal(helpers.stsKeysFor.of('default'), stale,
             'is handed a sibling\'s backfill without its cached set being ' +
             'dropped');
@@ -501,6 +516,80 @@ async function checkStore(t) {
             'the backfill asks requestEncryptionKeyHeldFor() before it ' +
             'generates, or this process would publish a key no other process ' +
             'can decrypt for');
+    await settle();
+
+    // A SIBLING'S LATER GENERATION DOES DROP THE CACHED SET (#1392).
+    const nextKids = function (blob) {
+      log.debug("Entering nextKids().");
+      const kids = ((blob && blob.generations &&
+                     blob.generations.standby) || [])
+        .filter(function (one) {
+          return one.role === 'next';
+        })
+        .map(function (one) {
+          return one.kid;
+        });
+      log.debug("Leaving nextKids().");
+      return kids;
+    };
+    // The sibling is this process, restored from the backfilled row and
+    // asked for its next keys outright: `certifyLater()` mints them in the
+    // background, and with a certificate authority left running by an
+    // earlier file that can land after any fixed wait.
+    store.rows.set('default',
+                   sealedRows.sealRowIn(store, kekText, 'default',
+                                        'signing-keys',
+                                        JSON.stringify(rewritten)));
+    await restart();
+    helpers.requestEncryptionKeyFor();
+    await helpers.ensureNextGenerations('default');
+    await keystore.settle('default');
+    await settle();
+    const later = JSON.parse(sealedRows.openRowIn([store], kekText,
+                                                  store.rows.get('default')));
+    const siblingNext = nextKids(later);
+    t.check(keystore.generationOf(later) === 1 && siblingNext.length > 0 &&
+              later.vciRequestEncKey &&
+              later.vciRequestEncKey.publicJwk.kid ===
+                backfilled.publicJwk.kid,
+            'the sibling\'s row is generation 1, carries next keys and the ' +
+            'backfilled request-encryption key',
+            'generation ' + keystore.generationOf(later) + ', ' +
+            siblingNext.length + ' next key(s)');
+    store.rows.set('default',
+                   sealedRows.sealRowIn(store, kekText, 'default',
+                                        'signing-keys',
+                                        JSON.stringify(legacy)));
+    await restart();
+    const older = helpers.stsKeysFor.of('default');
+    keystore.adoptShared('default', later);
+    t.check(helpers.stsKeysFor.of('default') !== older,
+            'A SIBLING\'S LATER GENERATION DROPS THE CACHED SET — kept, this ' +
+            'process would publish no next key while its siblings do');
+    t.equal(helpers.requestEncryptionKeyFor().publicJwk.kid,
+            backfilled.publicJwk.kid,
+            'and the rebuilt set still uses the sibling\'s ' +
+            'request-encryption key rather than making a second one');
+    const rebuilt = helpers.stsKeysFor.of('default');
+    const publishedNext = (rebuilt.generations &&
+                           rebuilt.generations.standby || [])
+      .filter(function (one) {
+        return one.role === 'next';
+      })
+      .map(function (one) {
+        return one.kid;
+      });
+    const missing = siblingNext.filter(function (kid) {
+      return publishedNext.indexOf(kid) < 0;
+    });
+    t.check(Number(rebuilt.generations && rebuilt.generations.generation) ===
+              1 && missing.length === 0,
+            'AND THE SET IN USE IS GENERATION 1, CARRYING THE ' +
+            'SIBLING\'S NEXT KEYS',
+            'generation ' + JSON.stringify(rebuilt.generations &&
+                                           rebuilt.generations.generation) +
+            ', missing ' + JSON.stringify(missing));
+    await settle();
   } finally {
     delete process.env.STS_KEYS_SOURCE;
     delete process.env.STS_KEYS_KEK_PROVIDER;

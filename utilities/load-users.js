@@ -39,6 +39,11 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const HERE = __dirname;
 const env = process.env;
@@ -113,7 +118,7 @@ async function api(method, p, body, timeoutMs) {
   });
   const text = await r.text();
   let json = null;
-  try { json = JSON.parse(text); } catch (e) { json = null; }
+  try { json = JSON.parse(text); } catch { json = null; }
   return { status: r.status, json, text };
 }
 
@@ -122,7 +127,7 @@ async function api(method, p, body, timeoutMs) {
 function loadState() {
   try {
     return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -216,8 +221,10 @@ async function main() {
   if (wanted > max) {
     const set = await api("POST", "/config/set",
                           { key: "ldap.maxEntries", value: wanted });
-    if (set.status !== 200) throw new Error("raising ldap.maxEntries: " +
-                                            set.status + " " + set.text.slice(0, 300));
+    if (set.status !== HttpStatus.OK) {
+      throw new Error("raising ldap.maxEntries: " + set.status + " " +
+                      set.text.slice(0, 300));
+    }
     log("ldap.maxEntries " + max + " -> " + wanted);
   }
 
@@ -232,7 +239,7 @@ async function main() {
                     mail: state.bindUser + "@load.example" },
       credential: "password", password: state.bindPassword
     });
-    if (made.status !== 200 || !made.json || !made.json.ok) {
+    if (made.status !== HttpStatus.OK || !made.json || !made.json.ok) {
       throw new Error("creating the bind identity: " + made.status + " " +
                       made.text.slice(0, 300));
     }
@@ -241,7 +248,7 @@ async function main() {
   }
   const grant = await api("POST", "/rbac/grant",
                           { username: state.bindUser, role: "write" });
-  if (grant.status !== 200) throw new Error("granting Admin Write: " +
+  if (grant.status !== HttpStatus.OK) throw new Error("granting Admin Write: " +
                                             grant.status + " " + grant.text.slice(0, 300));
   log("Bind identity " + state.bindDn + " holds Admin Write for the run.");
 
@@ -324,17 +331,17 @@ async function main() {
           break;
         }
         // A broken connection: start a new one and try this person again.
-        try { client.unbind(() => {}); } catch (x) { /* already gone */ }
+        try { client.unbind(() => {}); } catch { /* already gone */ }
         try {
           client = await connect(host);
           await bind(client, state.bindDn, state.bindPassword);
-        } catch (x) {
+        } catch {
           await new Promise((r) => setTimeout(r, 2000));
         }
       }
     }
     if (client) {
-      try { client.unbind(() => {}); } catch (x) { /* already gone */ }
+      try { client.unbind(() => {}); } catch { /* already gone */ }
     }
   }
 

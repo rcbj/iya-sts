@@ -88,7 +88,7 @@ resolves anything.
   `helpers.makeFederationKey()`, which uses the curve and post-quantum recipes
   a signing unit's next key uses. Signing is `crypto.js`'s.
 - **Not a PKI leaf**, by nature. A federation trusts a key through the
-  statements above it (`docs/v1.2.0/pki.md`'s "every key pair is a leaf" has this
+  statements above it (`docs/v1.2.x/pki.md`'s "every key pair is a leaf" has this
   exception, with the BBS key and SPIFFE's JWT authority).
 
 **Row states:** `next` → `current` → `retired`.
@@ -136,8 +136,9 @@ is also a row in the root `CLAUDE.md`'s non-goal index. The bounds:
 - `oidfed.maxFetchesPerResolution` in total;
 - loop detection;
 - `fetchPublished()`'s outbound policy: https, a verified certificate, no
-  redirect, a size cap and a timeout, with internal addresses refused in
-  product mode.
+  redirect, a size cap and a timeout. In product a private address is
+  dialled and pinned when `security.outboundAllowedHosts` admits it, and a
+  literal public IP or cloud metadata address is refused.
 
 **This service's own realms are resolved IN PROCESS** (`localEntity()`). They
 are never dialled over HTTP.
@@ -300,3 +301,14 @@ revoked still answers for it.
   module on the client assertion's `aud` (fixed, the same file); a run
   with both fixes is owed;
 - a post-quantum Federation Entity Key end to end.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`OidfedProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

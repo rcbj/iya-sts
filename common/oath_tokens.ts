@@ -76,8 +76,9 @@ type Json = any;
 
 const STATUSES = ['unassigned', 'assigned', 'retired'];
 const KINDS = ['hotp', 'totp'];
-const MAX_PAGE = 500;
-const NEWEST_CAP = 1000;
+import CommonProperties = require('./properties');
+const MAX_PAGE = CommonProperties.MAX_PAGE;
+const NEWEST_CAP = CommonProperties.NEWEST_CAP;
 const MAX_TEXT = 128;
 
 // ---------------------------------------------------------------------------
@@ -150,7 +151,7 @@ cacheRegistry.register({
 // held for a day — long past any assignment, and the row's own status says
 // `assigned` from then on.
 const ASSIGN_SCOPE = 'oath_tokens.assign';
-const ASSIGN_TTL_MS = 24 * 60 * 60 * 1000;
+const ASSIGN_TTL_MS = CommonProperties.ASSIGN_TTL_MS;
 
 interface OathTokensDeps {
   log: typeof helpers.log;
@@ -327,12 +328,23 @@ class OathTokens {
     log.debug("Leaving OathTokens.recordAudit().");
   }
 
+  // What a token's sealed secret is bound to (2026-12-02): the realm and the
+  // token's inventory key, so a secret copied onto another token's row, or
+  // another realm's, does not open there (`keystore.js`, *WHAT A SEALED
+  // VALUE IS OPENED AS*). A row sealed before then is unbound and opens.
+  private static binding(key: string): string {
+    helpers.log.debug("Entering OathTokens.binding().");
+    helpers.log.debug("Leaving OathTokens.binding().");
+    return 'oath-token|' + (String(realms.currentId() || '') || 'default') +
+           '|' + String(key || '');
+  }
+
   // The secret as an unassigned row keeps it: sealed where the key outlives
   // the process, base32 in the clear in development (`credentials.ts`'s
   // `writeTotpRecord()` rule, and its reason). Null when it cannot be
   // sealed.
-  private sealSecret(base32: string): { secret: string; sealed: boolean } |
-      null {
+  private sealSecret(base32: string, key: string):
+      { secret: string; sealed: boolean } | null {
     const { log } = this.deps;
     log.debug("Entering OathTokens.sealSecret().");
     const keystore = this.deps.loadKeystore();
@@ -340,7 +352,8 @@ class OathTokens {
       log.debug("Leaving OathTokens.sealSecret(). In the clear.");
       return { secret: base32, sealed: false };
     }
-    const sealed = keystore.seal(base32, 'oath-token-secret', 'cell');
+    const sealed = keystore.seal(base32, 'oath-token-secret', 'cell',
+                                 { binding: OathTokens.binding(key) });
     log.debug("Leaving OathTokens.sealSecret(). " + !!sealed);
     return sealed ? { secret: sealed, sealed: true } : null;
   }
@@ -357,7 +370,8 @@ class OathTokens {
       return String(row.secret);
     }
     const opened = this.deps.loadKeystore().open(String(row.secret),
-                                                 'oath-token-secret');
+      'oath-token-secret', { binding: OathTokens.binding(row.key),
+                             realm: String(realms.currentId() || '') });
     log.debug("Leaving OathTokens.openSecret(). " + !!opened);
     return opened ? String(opened) : '';
   }
@@ -411,7 +425,7 @@ class OathTokens {
                             'inventory.' });
         continue;
       }
-      const held = this.sealSecret(totp.base32Encode(k.secret));
+      const held = this.sealSecret(totp.base32Encode(k.secret), key);
       if (!held) {
         log.error(this.deps.errorCodes.tag('STS-OATH-0046') + 'oath ' +
                   'tokens: the secret of ' + key + ' could not be sealed, ' +

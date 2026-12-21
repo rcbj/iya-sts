@@ -35,7 +35,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -44,9 +43,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalAccessRequestsDeps {
   log: { debug(message: string): void };
@@ -119,15 +115,23 @@ class PortalAccessRequests {
    * @param body - the checked body
    * @returns nothing
    */
-  decide(ctx: AccountContext, res: AccountAnswering<'decideAccessRequest'>,
-         caller: AccountCaller,
-         body: Json): unknown {
+  async decide(ctx: AccountContext,
+               res: AccountAnswering<'decideAccessRequest'>,
+               caller: AccountCaller, body: Json): Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering PortalAccessRequests.decide().");
     const who = caller.username;
-    const result = this.deps.accessRequests().decide(
+    // Through the task's one decision claim (#1590).
+    const result = await this.deps.accessRequests().decideOnce(
       String(body.request), String(body.action),
       { username: who, door: 'portal' });
+    if (ctx.errorCodes.codeOf(result) === 'STS-AUTHZEN-0161') {
+      // NOTHING WAS DECIDED and the person may try again: unavailable, as
+      // `/admin-api` and a PEP's cancellation answer it (#1590).
+      log.debug("Leaving PortalAccessRequests.decide(). No claim store.");
+      return ctx.refuse(res, 503, 'STS-AUTHZEN-0161',
+        result.errors[0], {});
+    }
     if (!result || !result.ok) {
       log.debug("Leaving PortalAccessRequests.decide(). Refused.");
       return ctx.refuse(res, 400,

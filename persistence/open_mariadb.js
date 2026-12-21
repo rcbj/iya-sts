@@ -33,10 +33,12 @@
 //     it asks (`open()`'s third argument): it is built in place in the
 //     background (`online_indexes.js`), so an account that may not alter
 //     `sts_sessions` still starts.
-//   * NOTHING OLDER IS BROUGHT FORWARD: every MariaDB store is built at its
-//     schema version (`mariadb/CLAUDE.md`), so there are no columns, upgrades
-//     or storage parameters to apply, and no triggers — the driver keeps the
-//     counts itself on this engine.
+//   * ONE THING OLDER IS BROUGHT FORWARD: a column the model marks `added`
+//     (`schema_mariadb.SCHEMA_COLUMNS`; the first is #1590 P5's
+//     `sts_changes.txn`), asked of `information_schema.COLUMNS` and added
+//     where missing, refused to a role that may not as a missing table is.
+//     There are no upgrades or storage parameters to apply, and no triggers:
+//     the driver keeps the counts itself on this engine.
 //   * THE CHANGE LOG MUST BE DENSE (rcbj on #677): `sts_changes.seq` is
 //     AUTO_INCREMENT, so the server's `auto_increment_increment` must be 1
 //     and InnoDB's lock mode 0 (traditional) or 1 (consecutive) — mode 2
@@ -125,6 +127,47 @@ function checkChangeLogDense(pool, log) {
 }
 
 /**
+ * Adds each column the model marks `added` that a table lacks (#1590 P5).
+ * Run after the missing tables are made, which carry every column.
+ *
+ * @param pool - the store's pool
+ * @param log - the driver's logger
+ * @param created - the names this open made, which this adds to
+ * @returns a promise settled once every column is there
+ */
+function addColumns(pool, log, created) {
+  log.debug("Entering addColumns() (MariaDB).");
+  const owed = schemaMariadb.SCHEMA_COLUMNS;
+  if (!owed.length) {
+    log.debug("Leaving addColumns() (MariaDB). None in the model.");
+    return Promise.resolve(null);
+  }
+  log.debug("Leaving addColumns() (MariaDB).");
+  return pool.query('SELECT TABLE_NAME AS tbl, COLUMN_NAME AS name FROM ' +
+                    'information_schema.COLUMNS WHERE TABLE_SCHEMA = ' +
+                    'DATABASE()').then(function (result) {
+    const present = new Set(((result && result.rows) || []).map(
+      function (row) {
+        return String(row.tbl) + '.' + String(row.name);
+      }));
+    let chain = Promise.resolve();
+    owed.filter(function (one) {
+      return !present.has(one.table + '.' + one.column);
+    }).forEach(function (one) {
+      chain = chain.then(function () {
+        log.info('persistence: the mariadb store lacks ' + one.table + '.' +
+                 one.column + ' and this process is adding it. ' +
+                 'mariadb/upgrade-1.1.0.sql adds it too.');
+        return pool.query(one.statement).then(function () {
+          created.push(one.table + '.' + one.column);
+        });
+      });
+    });
+    return chain;
+  });
+}
+
+/**
  * Opens a MariaDB store: what exists asked, what is missing created, the
  * change log's density checked, the schema version recorded.
  *
@@ -155,6 +198,11 @@ function open(pool, log, online) {
       return String(row.tbl) + '.' + String(row.name);
     }));
     const absent = schemaMariadb.SCHEMA_OBJECTS.filter(function (object) {
+      // An `ownerOnly` object (#2585) is the owner's script's to build:
+      // made by this account it would be this account's to write.
+      if (object.ownerOnly === true) {
+        return false;
+      }
       if (/^CREATE TABLE/i.test(object.statement)) {
         return !tables.has(object.name);
       }
@@ -189,6 +237,8 @@ function open(pool, log, online) {
     });
     return chain;
   }).then(function () {
+    return addColumns(pool, log, created);
+  }).then(function () {
     return checkChangeLogDense(pool, log);
   }).then(function () {
     return pool.query('INSERT IGNORE INTO sts_schema (version) VALUES (?)',
@@ -199,9 +249,10 @@ function open(pool, log, online) {
       throw new Error(errorCodes.tag('STS-STORE-0029') +
                       'persistence: the mariadb store could not be opened — ' +
                       err.message + '. This role may not create what is ' +
-                      'missing, which is how it is meant to be: build the ' +
-                      'schema once with mariadb/schema.sql, run by the ' +
-                      'database\'s owner.');
+                      'missing, which is how it is meant to be: build or ' +
+                      'bring the schema up to date with mariadb/schema.sql ' +
+                      '(a store made by 1.1.x: mariadb/upgrade-1.1.0.sql), ' +
+                      'run by the database\'s owner.');
     }
     throw err;
   }).then(function () {
@@ -217,5 +268,6 @@ function open(pool, log, online) {
 module.exports = {
   open: open,
   checkChangeLogDense: checkChangeLogDense,
+  addColumns: addColumns,
   indexTable: indexTable
 };

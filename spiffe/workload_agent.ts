@@ -79,6 +79,7 @@ import pkijs = require('pkijs');
 import asn1js = require('asn1js');
 import bunyan = require('bunyan');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({
   name: 'spiffe-workload-agent',
@@ -109,7 +110,8 @@ const SECURITY_HEADER = 'workload.spiffe.io';
 
 const DEADLINE_MS = 20000;
 
-const ATTEST_PAUSE_MS = 500;
+import SpiffeProperties = require('./properties');
+const ATTEST_PAUSE_MS = SpiffeProperties.ATTEST_PAUSE_MS;
 
 const WIT_MESSAGE =
   'This service does not issue WIT-SVIDs. The Workload Identity Token\'s ' +
@@ -798,7 +800,7 @@ class WorkloadAgent {
         const chunks = [];
         res.on('data', function (chunk) { chunks.push(chunk); });
         res.on('end', function () {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             reject(new Error('the bundle endpoint answered ' +
                              res.statusCode));
             return;

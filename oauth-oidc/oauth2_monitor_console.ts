@@ -98,9 +98,10 @@ const STATES = OAuth2MonitorPage.STATES;
 // The largest page of pushed requests one reply carries — `par.list()`'s own
 // ceiling, repeated as a bound on the query rather than discovered by a silent
 // clamp.
-const MAX_LIMIT = 500;
+import OauthOidcProperties = require('./properties');
+const MAX_LIMIT = OauthOidcProperties.MAX_LIMIT;
 
-const DEFAULT_LIMIT = 50;
+const DEFAULT_LIMIT = OauthOidcProperties.DEFAULT_LIMIT;
 
 // The query both doors accept: `getOauth2Monitor`'s in the Management API
 // OpenAPI document (#1579). The operation states the upper bound of every page

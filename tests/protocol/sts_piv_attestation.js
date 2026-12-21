@@ -47,6 +47,7 @@ const est = require("./est_client.js");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -116,7 +117,7 @@ async function post(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await post(url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -128,7 +129,8 @@ async function read(where) {
   const r = await fetch(api + where, { headers: {
     accept: "application/json" } });
   const text = await r.text();
-  assert.strictEqual(r.status, 200, "GET " + where + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + where + " answered " + r
+    .status +
                      " " + text.slice(0, 300));
   log.debug("Leaving read().");
   return JSON.parse(text);
@@ -280,10 +282,11 @@ async function test() {
   log.info("=== 1. an attested request over EST ===");
   const good = await slotKey(dev, "9a", {});
   const issued = await enroll("piv-auth", good.csrDer);
-  const token = issued.status === 200 ? await tokenOf(good.serial) : null;
+  const token = issued.status === HttpStatus.OK ? await tokenOf(good.serial) :
+    null;
   check("issued, and the YubiKey is recorded under its serial from " +
         "piv-attestation, the certificate on it", function () {
-    assert.strictEqual(issued.status, 200, issued.body.slice(0, 300));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.body.slice(0, 300));
     assert.ok(token, "no token " + good.serial);
     assert.ok(token.evidenceSources.indexOf("piv-attestation") >= 0,
               JSON.stringify(token));
@@ -297,7 +300,8 @@ async function test() {
   const other = await enroll("piv-auth",
     (await slotKey(dev, "9a", { other: true })).csrDer);
   check("refused 400, naming no error code", function () {
-    assert.strictEqual(other.status, 400, other.body.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.BAD_REQUEST, other.body.slice(0,
+      300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(other.body), other.body);
   });
 
@@ -305,7 +309,8 @@ async function test() {
   const wrongSlot = await enroll("piv-sign",
                                  (await slotKey(dev, "9a", {})).csrDer);
   check("refused: the attestation is for another slot", function () {
-    assert.strictEqual(wrongSlot.status, 400, wrongSlot.body.slice(0, 300));
+    assert.strictEqual(wrongSlot.status, HttpStatus.BAD_REQUEST, wrongSlot.body
+      .slice(0, 300));
   });
 
   log.info("=== 4. the enrolment form's API ===");
@@ -316,11 +321,12 @@ async function test() {
   const unknown = await post(api + "/hardware-tokens/misplaced", {});
   check("enrol-piv issues an attested piv-sign certificate on the token, " +
         "and an unknown action names the three acts", function () {
-    assert.strictEqual(viaApi.status, 200, viaApi.text.slice(0, 300));
+    assert.strictEqual(viaApi.status, HttpStatus.OK, viaApi.text.slice(0, 300));
     assert.strictEqual(viaApi.json.attested, true, viaApi.text.slice(0, 300));
     assert.strictEqual(viaApi.json.token, "yubico/" + form.serial);
     assert.ok(/BEGIN CERTIFICATE/.test(viaApi.json.certificatePem));
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
     assert.ok(/lost, enrol-piv, recover-key/.test(unknown.text),
               unknown.text.slice(0, 300));
   });
@@ -341,13 +347,17 @@ async function test() {
   check("escrow off refuses a 9d server key (501); on, it is issued and " +
         "listed (or 503 with no key-encryption key); a caller without " +
         "PIV_KEY_RECOVERY cannot recover it (403)", function () {
-    assert.strictEqual(off.status, 501, off.body.slice(0, 300));
-    assert.ok(on.status === 200 || on.status === 503, on.body.slice(0, 300));
-    assert.strictEqual(listed.escrowed.length, on.status === 200 ? 1 : 0,
+    assert.strictEqual(off.status, HttpStatus.NOT_IMPLEMENTED, off.body.slice(0,
+      300));
+    assert.ok(on.status === HttpStatus.OK || on
+      .status === HttpStatus.SERVICE_UNAVAILABLE, on.body.slice(0, 300));
+    assert.strictEqual(listed.escrowed.length, on.status === HttpStatus.OK ? 1 :
+                       0,
                        JSON.stringify(listed));
     // The policy is asked BEFORE the key is looked for, so a caller without
     // the role learns nothing about whether one is held.
-    assert.strictEqual(recovery.status, 403, recovery.text.slice(0, 300));
+    assert.strictEqual(recovery.status, HttpStatus.FORBIDDEN, recovery.text
+      .slice(0, 300));
     assert.ok(/PIV_KEY_RECOVERY/.test(recovery.text),
               recovery.text.slice(0, 300));
     assert.ok(!/PRIVATE KEY/.test(recovery.text), "no key was handed over");

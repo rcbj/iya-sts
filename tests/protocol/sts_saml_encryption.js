@@ -75,7 +75,6 @@
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require('./authn_signin');
 const ownPassword = require('./own_password');
-const assert = require('assert');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -84,6 +83,7 @@ const { DOMParser } = require('@xmldom/xmldom');
 const { usernameFor, runStamp } = require('./random_username.js');
 var appconfig = require(process.env.CONFIG_FILE);
 const bunyan = require('bunyan');
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts_saml_encryption',
                                   level: appconfig.LOG_LEVEL || 'info' });
@@ -148,20 +148,14 @@ function request(method, path, body, headers) {
   });
 }
 
-const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 const JSON_H = { 'Content-Type': 'application/json' };
-
-function form(obj) {
-  return Object.keys(obj).map(function (k) {
-    return encodeURIComponent(k) + '=' + encodeURIComponent(obj[k]);
-  }).join('&');
-}
 
 function api(path, payload) {
   return request('POST', '/admin-api' + path, JSON.stringify(payload), JSON_H)
     .then(function (r) {
       let json = {};
       try { json = JSON.parse(r.body); } catch (e) {
+        log.debug("Caught in api(): " + ((e && e.message) || e));
         // Not JSON — the status and the raw body are what a caller can act on,
         // and a parse failure here is itself the interesting fact.
       }
@@ -178,9 +172,14 @@ function api(path, payload) {
 // structure assembled by hand — this file deliberately imports nothing from the
 // mock, so it cannot borrow node-forge's certificate builder either.
 // ---------------------------------------------------------------------------
+//
+// 3072 bits: the certificate is also the service provider's signing
+// certificate, and product refuses to register one whose RSA key is under
+// saml.xmlSignatureMinRsaBits (3072, #2479; STS-KEYS-0256), so with 2048 the
+// application was never created and every sign-in was refused.
 function spKeyPair() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-    modulusLength: 2048,
+    modulusLength: 3072,
     publicKeyEncoding: { type: 'spki', format: 'der' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
   });
@@ -287,7 +286,7 @@ function unwrapPkcs1v15(ciphertext, privateKeyPem) {
   const n = big(jwk.n);
   const d = big(jwk.d);
   let c = BigInt('0x' + ciphertext.toString('hex'));
-  // Square-and-multiply; a 2048-bit exponent is a few milliseconds.
+  // Square-and-multiply; a 3072-bit exponent is a few milliseconds.
   let m = 1n;
   c = c % n;
   let e = d;
@@ -297,8 +296,8 @@ function unwrapPkcs1v15(ciphertext, privateKeyPem) {
     e >>= 1n;
   }
   let hex = m.toString(16);
-  // The modulus is 256 bytes and the leading 0x00 of a type-2 block is not
-  // representable in the integer, so the buffer is left-padded back to 255.
+  // The leading 0x00 of a type-2 block is not representable in the integer,
+  // so the buffer is one byte shorter than the modulus and starts at 0x02.
   if (hex.length % 2) hex = '0' + hex;
   const block = Buffer.from(hex, 'hex');
   // EB = 0x00 || 0x02 || PS(>=8, non-zero) || 0x00 || M, and the leading zero
@@ -450,7 +449,7 @@ async function signInTo(sp, user) {
   cookie = '';
   let r = await request('GET', '/saml2/sso?' +
                         signedRedirect(deflateB64(authnRequest(sp, sp + '/acs'))));
-  if (r.status !== 302 && r.status !== 303) {
+  if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
     return { error: 'the SSO endpoint answered ' + r.status + ' rather than a redirect: ' +
                     String(r.body || '').replace(/\s+/g, ' ').slice(0, 300) };
   }
@@ -470,10 +469,6 @@ async function signInTo(sp, user) {
 }
 
 const configured = [];
-function setSetting(key, value) {
-  if (configured.indexOf(key) < 0) configured.push(key);
-  return api('/config/set', { key: key, value: String(value) });
-}
 
 async function restoreSettings() {
   for (const key of configured) {
@@ -519,7 +514,7 @@ function setField(identifier, attribute, value) {
 async function main() {
   log.info('IYA STS is at ' + BASE + '.');
   const reachable = await request('GET', '/saml2/metadata').catch(function () { return null; });
-  if (!reachable || reachable.status !== 200) {
+  if (!reachable || reachable.status !== HttpStatus.OK) {
     // Skips rather than fails, the way sts_dpop.js and sts_saml11.js do: an
     // environment with no STS is one this job has nothing to say about, and a
     // job that failed there would report a protocol family as broken.
@@ -596,7 +591,8 @@ async function main() {
       const written = await setField(SP_CBC, 'saml2KeyTransportAlgorithm', transport);
       if (productHere && transport === 'rsa-1_5') {
         check('product: ' + algorithm + ' + rsa-1_5 is refused on the application ' +
-              '(#181)', written.status === 400, String(written.status));
+              '(#181)', written.status === HttpStatus.BAD_REQUEST,
+                String(written.status));
         await setField(SP_CBC, 'saml2KeyTransportAlgorithm', 'rsa-oaep-mgf1p');
       }
       const r = await signInTo(SP_CBC, USER);
@@ -698,7 +694,8 @@ async function main() {
   if (idpCert) {
     let r = await sendLogout(logoutRequest(USER));
     check('a LogoutRequest whose NameID is an <saml:EncryptedID> encrypted to the ' +
-          'published key is ACCEPTED', r.status === 302 || r.status === 303 || r.status === 200,
+          'published key is ACCEPTED', r.status === HttpStatus.FOUND || r
+            .status === HttpStatus.SEE_OTHER || r.status === HttpStatus.OK,
           'status ' + r.status);
     check('and it is not reported as undecryptable',
           !/could not be decrypted/i.test(r.body));
@@ -714,7 +711,7 @@ async function main() {
           b.slice(-4) + bad.slice(j);
     r = await sendLogout(bad);
     check('an ALTERED ciphertext is REFUSED — the GCM tag is verified rather than ignored',
-          r.status === 400, 'status ' + r.status);
+          r.status === HttpStatus.BAD_REQUEST, 'status ' + r.status);
 
     // Encrypted to somebody else's key. The mock must not treat an
     // undecryptable subject as "a logout for nobody" and answer Success.
@@ -728,7 +725,8 @@ async function main() {
     r = await sendLogout(wrongKey);
     check('an EncryptedID encrypted to a DIFFERENT key is REFUSED rather than treated ' +
           'as a logout for nobody, which would report Success while this service had no ' +
-          'idea whose session it was', r.status === 400, 'status ' + r.status);
+          'idea whose session it was', r.status === HttpStatus.BAD_REQUEST,
+            'status ' + r.status);
   }
 
   log.info('THE OUTBOUND EncryptedID, and the namespace trap that was a real defect');
@@ -743,7 +741,10 @@ async function main() {
   if (link) {
     let xml = Buffer.from(decodeURIComponent(link), 'base64');
     try { xml = require('zlib').inflateRawSync(xml).toString('utf8'); }
-    catch (e) { xml = xml.toString('utf8'); }
+    catch (e) {
+      log.debug("Caught in main(): " + ((e && e.message) || e));
+      xml = xml.toString('utf8');
+    }
     check('the LogoutRequest carries <saml:EncryptedID>', /<saml:EncryptedID/.test(xml));
     check('and no plaintext <saml:NameID> beside it', !/<saml:NameID/.test(xml));
     const block = (/<saml:EncryptedID[\s\S]*?<\/saml:EncryptedID>/.exec(xml) || [])[0];

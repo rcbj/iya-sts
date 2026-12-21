@@ -154,6 +154,32 @@ behaves as before #1360; the node logs `STS-PKI-0239` once and
 `/admin/pki/trust` draws it red. Setting it back in `extra_environment` needs
 a revocation check set back with it.
 
+**And the hosts a product node may fetch revocation from on a private
+address (#2403):** `STS_PKI_REVOCATION_INTERNAL_HOSTS` in the same
+`node_environment`, from `revocation_internal_hosts` (variables.tf). **Its
+default is `""`, none**, because this directory is what operators deploy to
+production too, and an entry widens what a certificate may make the nodes
+dial (ASVS 5.0.0 1.3.6). The value `vpc` is the region's private DNS domain
+(`locals.tf`: `.<region>.compute.internal`, `.ec2.internal` in us-east-1),
+and ONLY the test environments set it, in `envs/testidp.tfvars`,
+`envs/testidpna.tfvars` and `envs/ci.tfvars` (the environment
+`--target=aws-ephemeral` and `aws-cluster.yml` apply). A job's realm that
+turns revocation checking back on presents certificates whose CRL the JOB
+serves (`tests/protocol/test_crl_host.js`), and in the callback task that is
+the task's private address. Product dials a private revocation host and pins
+it. A host in `pki.revocationInternalHosts` is dialled although private, and
+is dialled even when `security.outboundAllowedHosts` does not admit it, unless it is
+or resolves to a cloud metadata address such as the ECS task credentials
+endpoint 169.254.170.2 (#2480)
+(`STS-PKI-0326`). The address is not known until the task starts, so
+`runner/run-in-task.sh` serves the lists at the task's private DNS NAME
+(`TEST_CRL_HOST`, from the metadata's `PrivateDNSName`, or built from the
+address and the region) and those environments list its domain. The cost
+there is that any host of the VPC with an AWS private name may be named as a
+revocation address; nothing else that dials (`security.outboundAllowedHosts`,
+federation, GNAP) reads the list. **A new test environment that runs the
+callback jobs owes the same line in its tfvars.**
+
 **636 PRESENTS WHATEVER 443 DOES, AND NO TERRAFORM MAKES THAT SO.**
 `ldap/ldap_server.js` builds its LDAPS listener from
 `tlsServer.serverCertificate()` — the one record every socket in the process
@@ -436,6 +462,33 @@ re-applied); and **every node replaced on the first apply**, which is expected
 unconditional: the upload job runs against every environment the suite is
 pointed at.
 
+## Key material in memory on Fargate (ASVS 5.0.0 11.7.2, 2026-11-30)
+
+**The task definition sets `nofile` and no other ulimit.** The ECS
+documentation says Fargate uses the operating system's defaults for every
+limit except `nofile`, and says nothing of `memlock` or `core` being accepted
+or applied, so naming them risks `RegisterTaskDefinition` refusing the task
+for a limit that may be ignored (the review of #2350). Two consequences, both
+reported by the service itself:
+
+* **The secure heap runs `unlocked`**: the 64 MiB arena
+  (`keys.secureHeapBytes`) exists and keeps private keys apart, guard-paged,
+  out of a core dump and zeroed when freed, but Fargate's default
+  RLIMIT_MEMLOCK is below its size, so mlock is refused and its pages may be
+  swapped. The start logs `STS-KEYS-0252` and Monitoring → Encryption says
+  `unlocked`. That is the honest state, not a fault.
+* **Core dumps are still off for the service**: the front process restarts
+  itself through `/bin/sh -c 'ulimit -c 0 && exec …'`
+  (`common/memory_protection.ts`), and LOWERING a limit needs no privilege,
+  so it holds on Fargate as anywhere. The start logs `STS-KEYS-0251` if it
+  did not take.
+
+`tests/render.tftest.hcl` (`kek_default_is_the_kms_key`) holds the task
+definition to `nofile` alone. The GCP and Azure node units do pass
+`--ulimit core=0:0 --ulimit memlock=134217728:134217728`: there `docker run`
+starts the container on a VM whose daemon runs as root, which may raise a
+container's limits.
+
 ## A deployment replaces every task at once, and #820 needs it to (2026-10-21)
 
 The ECS services run with `deployment_minimum_healthy_percent = 0` and
@@ -445,7 +498,7 @@ by side. **Keep it that way across #820's status-list change**: from
 2026-10-21 a process leases blocks of access-token status indexes, and an
 older build claims single indexes that a block's owner cannot see — a mixed
 cluster could give two live tokens one index, and a revocation of one would
-then show the other INVALID in the status list. `docs/v1.2.0/aws-cluster.md` tells
+then show the other INVALID in the status list. `docs/v1.2.x/aws-cluster.md` tells
 an operator the same.
 
 ## The key-encryption key: a key in KMS that never leaves it (#391, 2026-10-01)
@@ -469,7 +522,8 @@ and every call is in CloudTrail. The node calls `kms:DescribeKey` at start
 environment's plan checks the same, a postcondition on `data.aws_kms_key.kek`,
 so a missing or wrong key stops the plan rather than a node), `kms:Encrypt`
 and `kms:Decrypt` with the encryption context `{"sts-dek": "<id|scope|realm|class>"}`
-for each DEK, and `kms:GetKeyRotationStatus` for `/admin/secrets`. **The image
+for each DEK, `kms:GetKeyRotationStatus` for `/admin/secrets`, and
+`kms:RotateKeyOnDemand` when it rotates the key (below). **The image
 needs `@aws-sdk/client-kms`** in `STS_CLOUD_SDKS`; `aws-cluster.yml`,
 `testidp-deploy.yml` and `run-tests.sh`'s ephemeral build all pass it.
 
@@ -504,6 +558,79 @@ primary and the replicas and no other key, and the region fence holds the
 region; it keeps the boundary's size from growing with the regions. The
 deployer gets `kms:DescribeKey` on the same ARN, for the lookup, and nothing
 that uses the key.
+
+**AND ROTATION, SINCE 2026-11-30** (`environment/`'s `kek_rotation_grant`,
+default true; rcbj on PR #2347: "It also needs to be able to rotate the key
+when the major cloud provider KMS or equivalent is being used"). The
+service's daily `keys.kek-age` job (`keys.kekMaxAgeDays`, 365 by default
+since #2342) and the console's *Rotate the key-encryption key* call
+`keystore.rotateKek()`, which for `aws-kms` is ONE call, `RotateKeyOnDemand`
+(`common/secrets.js`); nothing is re-wrapped, because KMS keeps every
+backing key behind the ID. With use alone the job logged STS-KEYS-0219 every
+day once the key was due. The task role's `RotateTheKeyEncryptionKey` names
+`kms:RotateKeyOnDemand` on the **primary's ARN only**
+(`local.kek_primary_arn`), and the workload boundary the same on
+`aws_kms_key.kek.arn`: KMS rotates a multi-region key through its primary and
+copies the material to the replicas.
+
+**A NODE IN A REPLICA'S REGION ROTATES THROUGH THE PRIMARY.** The service
+describes its key, finds `MultiRegionKeyType: REPLICA`, and sends
+`RotateKeyOnDemand` to the ARN and region `MultiRegionConfiguration.PrimaryKey`
+names, with a KMS client for that region (`primaryOf()`). So every cell can
+rotate with the one statement, and the region fence holds because the home
+region is permitted.
+
+**AND ANY ROTATION RESTARTS EVERY CELL'S CLOCK.** Before rotating,
+`keys.kek-age` asks `ListKeyRotations` (through the primary) for the newest
+`RotationDate` — another cell's on-demand rotation, KMS's own yearly one
+(`enable_key_rotation`), an operator's — or the primary's `CreationDate`, and
+restarts its clock from that when it is younger than the age, rotating
+nothing and logging nothing. That is what stops a second cell rotating a key
+the first just rotated, and what stopped a non-home cell's job logging
+STS-KEYS-0219 for ever (the key ID, and so the fingerprint it watches, never
+changes). `ReadTheKeyEncryptionKeyRotations` grants `kms:ListKeyRotations`
+on the primary whatever `kek_rotation_grant` says: a read of dates, and with
+the grant off it still lets KMS's yearly rotation restart the clock. A
+failed read is STS-KEYS-0221 and the job rotates as due.
+
+**AND NO SECOND ROTATION (the review of #2347).** ListKeyRotations lists
+only FINISHED rotations, and an on-demand one is asynchronous, so a second
+cell due the same day saw nothing and rotated again, or met
+`ConflictException` and logged 0219, spending one of AWS's capped on-demand
+rotations. Three things stop that:
+
+* **`GetKeyRotationStatus`, asked of the primary.** An
+  `OnDemandRotationStartDate` means a rotation is running: the clock
+  restarts from it and nothing is rotated. A `RotateKeyOnDemand` answered
+  `ConflictException` is that same rotation, reported as in progress, never
+  as 0219.
+* **AWS's own schedule is left to run.** With `KeyRotationEnabled` and a
+  `RotationPeriodInDays` no longer than `keys.kekMaxAgeDays` — the
+  foundation's `enable_key_rotation` gives 365, the setting's default — the
+  job never rotates. It restarts its clock from the last rotation each
+  time it is due, and its summary says the key is left to KMS. The service's
+  own rotation is then for a longer `keys.kekMaxAgeDays`, a shorter AWS
+  period disabled, and the console's *Rotate*.
+* **A cell's due day is spread** by 0–72 hours, fixed by a hash of its
+  `cells.id` and realm, so cells sharing the key are not due together.
+
+`GetKeyRotationStatus` is already in `WrapAndUnwrapWithTheKeyEncryptionKey`
+(every ARN, the primary among them) and in the boundary, so this needed no
+new permission. A status that cannot be read is STS-KEYS-0222, and the job
+goes on as if there were no schedule.
+
+Rotation disables, deletes and re-policies nothing — old material still
+decrypts — so a compromised task can only spend the key's on-demand
+rotations, which AWS caps per key. `false` withdraws the rotate statement.
+
+**APPLY `foundation/` FIRST, THEN `environment/` — BOTH.** The boundary is
+the ceiling and the task role the grant; one without the other is an
+AccessDenied naming `kms:RotateKeyOnDemand` or `kms:ListKeyRotations`.
+**The job does not settle on that: its clock moves only on a rotation or
+a reset, so a stack that has re-applied one layer logs STS-KEYS-0221 (the
+read) and STS-KEYS-0219 (the rotation) every day until the other is
+applied.** An administrator re-applies `foundation/`, then the deployer
+applies each environment.
 
 **MIGRATING AN ENVIRONMENT THAT RAN WITH `secret`** — every environment
 built before #391, since the default changed under them — is two applies:
@@ -781,9 +908,13 @@ dialling its own public name never meets the WAF or an edge.
 
 **WHAT CHANGED FOR A CALLER.**
 * CloudFront ends TLS, so **no client certificate reaches a node through it**.
-  `GET /tls/sign-in` and RFC 8705 at the public name stop working until a client
-  can be sent to the direct name; the session cookie is host-only and
-  `mtls_endpoint_aliases` is not published (the follow-up on #1336).
+  The task definition sets `STS_MTLS_BASE_URL` to `https://<direct_host>`
+  when CloudFront is on (#1342). The token, revocation, introspection, PAR
+  and userinfo aliases move onto that origin; the issuer stays the public
+  name. The cookie domain is not widened (`authn.cookieDomain` is not set;
+  a `__Host-` cookie cannot carry a `Domain`), and Terraform does not turn
+  `certSignIn.handoff` on. `GET /tls/sign-in` and RFC 8705 at the public
+  name still do not see a client certificate.
 * **The revocation addresses in NEW certificates name the direct host**
   (`pki_public_url`, `PKI_DISTRIBUTION_LDAP_HOST`). A certificate issued before
   this names the public host, which now redirects port 80 to HTTPS. Revocation is
@@ -815,15 +946,19 @@ cookies are not logged. IPv6 is off, because the allowlist is IPv4.
 and `region_fence`'s second statement). A cache policy cannot be scoped, so the
 deployer may edit any custom cache policy in the account.
 
-**THE DISTRIBUTION WAS CREATED BY A LOCAL ADMINISTRATOR APPLY**, because the
-deployer is refused `InvalidViewerCertificate` for a certificate an administrator
-may use (#1343). `IMAGE_TAG=$(git rev-parse --short=12 HEAD)
-ALLOWED_CIDR=<all of them> deploy/aws/terraform-local.sh testidp apply` is that
-apply. **The tag is 12 characters**: a shorter one names no image, and because a
-deployment replaces every task at once, that took `testidp` down for about twenty
-minutes on 2026-11-05. A workflow deploy that changes only the allowlist touches
-the WAF IP set and not the distribution, so it should not meet this refusal; one
-that changes the distribution may. **Every other pattern is #1341**, below.
+**THE DEPLOYER COULD NOT CREATE A DISTRIBUTION UNTIL #1343 (2026-12-12)**:
+it was refused `InvalidViewerCertificate`, so `testidp`'s distribution was made
+by a local administrator apply. The cause was the region fence, which denied the
+`kms:DescribeKey` and `kms:CreateGrant` that ACM asks in the caller's name, in
+us-east-1, when CloudFront takes its certificate; CloudTrail records them under
+`kms.amazonaws.com`, invoked by ACM, not under CloudFront or ACM.
+`foundation/iam_deployer.tf`'s `region_fence` argues the fix. A workflow deploy
+can now create and change the distribution.
+`IMAGE_TAG=$(git rev-parse --short=12 HEAD)
+ALLOWED_CIDR=<all of them> deploy/aws/terraform-local.sh testidp apply` is the
+local apply. **The tag is 12 characters**: a shorter one names no image, and
+because a deployment replaces every task at once, that took `testidp` down for
+about twenty minutes on 2026-11-05. **Every other pattern is #1341**, below.
 
 ### CloudFront in front of the cells (#1341, rcbj 2026-11-13)
 
@@ -1635,10 +1770,13 @@ after that — the algorithm is that file's. The task role may do it only
 once an administrator has re-applied `foundation/`, because the workload
 boundary is the ceiling and a role policy cannot rise above it. An image
 built without `@aws-sdk/client-elastic-load-balancing-v2` and
-`@aws-sdk/client-ecs` records `STS-CLUSTER-0027` and leaves the groups as
-they were. rcbj chose address registration over a Lambda following ECS task
-events, which the deployer role cannot create. `environment/realm_listeners.tf`
-is the same apply-time registration and is not reconciled here.
+`@aws-sdk/client-ecs` leaves `spiffe.target-reconcile` off (#1334): the
+scheduler page names the missing clients, the log says so once, and the
+groups stay as the last apply left them. A reconcile that does run and
+fails still records `STS-CLUSTER-0027`. rcbj chose address registration
+over a Lambda following ECS task events, which the deployer role cannot
+create. `environment/realm_listeners.tf` is the same apply-time
+registration and is not reconciled here.
 
 **No PROXY protocol on these target groups**, unlike every other port:
 SPIFFE's gRPC listeners do not read the header, and a header in front of gRPC
@@ -1682,7 +1820,7 @@ clustering mechanism (instances share nothing and converge on the PDP on
 their own), so this is the PEP image on Fargate behind a load balancer. The
 service's *PEP cluster* (shared configuration, `create-pep-cluster`) is used
 as it is: `provision.sh` creates one of the stack's name and adds the
-members. `docs/v1.2.0/aws-cluster.md`, *A remote PEP cluster*, is the user's
+members. `docs/v1.2.x/aws-cluster.md`, *A remote PEP cluster*, is the user's
 half.
 
 **IT WAS FIRST BUILT CHAINED TO THE iya-sts ENVIRONMENT, AND rcbj REVERSED
@@ -1760,7 +1898,7 @@ API). `assertion_cert` is a fifth member the task never reads: it is what
 makes `register-remote-pep.js` idempotent across runs.
 
 **TWO PROVISIONING PASSES AROUND ONE APPLY**, because the realm issues a
-listener pair only to a PEP that has registered (`docs/v1.2.0/remote-pep.md`,
+listener pair only to a PEP that has registered (`docs/v1.2.x/remote-pep.md`,
 *An HTTPS listener*). Until the second pass a member has no 9443, so: **no
 container health check** (the image's own reports a pairless PEP unhealthy,
 and ECS would replace an essential container on that), and

@@ -12,8 +12,8 @@
     "text": "Firmado por la intermedia, y el único nivel que firma algo que este servicio entrega. pathLen es 0 — firma HOJAS y ninguna CA más, que es lo que hace que \"un certificado de aplicación no puede usarse para generar otro\" sea una propiedad de la codificación y no de los buenos modales de este servicio."
   },
   "pki.useCases.jose.what": {
-    "en": "ec6f7e78016f2a84",
-    "text": "Las claves con las que este dominio firma JWT — la clave RSA detrás de RS256, las cuatro curvas ECDSA, ambas curvas de Edwards y las once claves poscuánticas cuando se crean. Contra lo que verifica un cliente en /oauth2/jwks."
+    "en": "d57d5f044edebd0e",
+    "text": "Las claves con las que este dominio firma JWT — la clave RSA detrás de RS256, las cuatro curvas ECDSA, ambas curvas de Edwards y las doce claves poscuánticas cuando se crean. Contra lo que verifica un cliente en /oauth2/jwks."
   },
   "pki.useCases.xml.what": {
     "en": "465884d059de6f91",

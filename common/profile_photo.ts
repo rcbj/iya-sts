@@ -73,6 +73,7 @@ import stsCrypto = require('./crypto');
 import mode = require('./mode');
 import cellLocator = require('./cell_locator');
 import ImageMetadata = require('./image_metadata');
+import HttpStatus = require('./http_status');
 
 const log = helpers.log;
 
@@ -86,19 +87,20 @@ const PATH_PREFIX = '/web/photo/';
 const ORIGINS = Object.freeze({ PERSON: 'person', FEDERATION: 'federation' });
 
 // The id's size, as a person's published DID's is (#1291).
-const RID_BITS = 128;
+import CommonProperties = require('./properties');
+const RID_BITS = CommonProperties.RID_BITS;
 
 // How long a partner's same address is believed before it is asked again: a
 // person who changes their photo there gets a new address at most providers,
 // and the ones that keep the address are caught up with this slowly enough
 // that no sign-in storm dials anybody.
-const REFETCH_MS = 7 * 24 * 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 10000;
+const REFETCH_MS = CommonProperties.REFETCH_MS;
+const FETCH_TIMEOUT_MS = CommonProperties.FETCH_TIMEOUT_MS;
 
 // A partner's own default is often small (one sends 96 by 96 unless asked),
 // so the person's minimum cannot apply to a copy. This only refuses a
 // tracking pixel presented as a photo.
-const SMALLEST_COPY = 16;
+const SMALLEST_COPY = CommonProperties.SMALLEST_COPY;
 
 // `<rid>` -> `{ type, data (base64), sha256, width, height, bytes, sub,
 // updatedAt }`. Per realm at the declaration (root CLAUDE.md, trust realms 2),
@@ -384,7 +386,7 @@ class ProfilePhoto {
     const before = ProfilePhoto.recordOf(username);
     if (before === null) {
       log.debug("Leaving ProfilePhoto.store(). No entry.");
-      return { ok: false, code: 'STS-PORTAL-0633', status: 404,
+      return { ok: false, code: 'STS-PORTAL-0633', status: HttpStatus.NOT_FOUND,
                error: 'There is no directory entry for this person in this ' +
                       'realm.' };
     }
@@ -406,7 +408,7 @@ class ProfilePhoto {
     if (!written) {
       images.delete(rid);
       log.debug("Leaving ProfilePhoto.store(). Not written.");
-      return { ok: false, code: 'STS-PORTAL-0633', status: 404,
+      return { ok: false, code: 'STS-PORTAL-0633', status: HttpStatus.NOT_FOUND,
                error: 'The directory did not take the photo.' };
     }
     if (before.rid) {
@@ -428,7 +430,7 @@ class ProfilePhoto {
     log.debug("Entering ProfilePhoto.setOwn().");
     if (ProfilePhoto.setting('profilePhoto.selfService', true) !== true) {
       log.debug("Leaving ProfilePhoto.setOwn(). Off.");
-      return { ok: false, code: 'STS-PORTAL-0634', status: 403,
+      return { ok: false, code: 'STS-PORTAL-0634', status: HttpStatus.FORBIDDEN,
                error: 'This realm does not let people set their own photo.' };
     }
     const limits = ProfilePhoto.limits();
@@ -440,7 +442,7 @@ class ProfilePhoto {
     const base = ProfilePhoto.baseOf(req);
     if (!base.base) {
       log.debug("Leaving ProfilePhoto.setOwn(). No base.");
-      return { ok: false, code: 'STS-PORTAL-0635', status: 409,
+      return { ok: false, code: 'STS-PORTAL-0635', status: HttpStatus.CONFLICT,
                error: 'The photo was not saved: ' + base.why };
     }
     const out = ProfilePhoto.store(username, checked, base.base,
@@ -701,7 +703,8 @@ class ProfilePhoto {
       const row = ProfilePhoto.servable(String(req.params.id || ''));
       if (!row) {
         errorCodes.mark(res, 'STS-PORTAL-0636');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('There is no photo at this address.');
         log.debug("Leaving GET " + ROUTE + ". None.");
         return;
@@ -718,11 +721,11 @@ class ProfilePhoto {
          // 5.0.0 14.2.2).
          .set('Cache-Control', 'private, max-age=300');
       if (req.headers && req.headers['if-none-match'] === etag) {
-        res.status(304).end();
+        res.status(HttpStatus.NOT_MODIFIED).end();
         log.debug("Leaving GET " + ROUTE + ". Not modified.");
         return;
       }
-      res.status(200).type(String(row.type))
+      res.status(HttpStatus.OK).type(String(row.type))
          .set('Content-Disposition', 'inline; filename="profile-photo"')
          .send(Buffer.from(String(row.data), 'base64'));
       log.debug("Leaving GET " + ROUTE + ".");

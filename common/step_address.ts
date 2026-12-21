@@ -34,7 +34,8 @@ const SPNEGO = new RegExp('^((?:https?://[^/]+)?(?:/realm/[^/]+)?' +
   '/authn/spnego)\\?authn=([^&#]+)$');
 const STEP_COOKIE = 'sts_signin_step';
 // Longer than a Negotiate exchange and no longer than a pending sign-in.
-const STEP_COOKIE_S = 600;
+import CommonProperties = require('./properties');
+const STEP_COOKIE_S = CommonProperties.STEP_COOKIE_S;
 
 class StepAddress {
   /**

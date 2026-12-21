@@ -38,6 +38,7 @@ const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'healthcheck_probe',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const PROBE = path.join(ROOT, 'common', 'healthcheck_probe.js');
@@ -56,7 +57,7 @@ function listen(server) {
 function mainPort(cred, status) {
   log.debug("Entering mainPort().");
   const handler = function (req, res) {
-    res.statusCode = req.url === '/healthcheck' ? status : 404;
+    res.statusCode = req.url === '/healthcheck' ? status : HttpStatus.NOT_FOUND;
     res.end('ok');
   };
   log.debug("Leaving mainPort().");
@@ -76,7 +77,7 @@ function revocation(pem) {
       res.end(der);
       return;
     }
-    res.statusCode = 404;
+    res.statusCode = HttpStatus.NOT_FOUND;
     res.end();
   }));
 }
@@ -123,10 +124,10 @@ async function run(t) {
     const stranger = await testCa.makeCa();
     const strangerLeaf = await testCa.listenerCertificate(stranger,
                                                           'localhost');
-    const good = await mainPort(leaf, 200);
-    const bad = await mainPort(strangerLeaf, 200);
-    const sick = await mainPort(leaf, 503);
-    const plain = await mainPort(null, 200);
+    const good = await mainPort(leaf, HttpStatus.OK);
+    const bad = await mainPort(strangerLeaf, HttpStatus.OK);
+    const sick = await mainPort(leaf, HttpStatus.SERVICE_UNAVAILABLE);
+    const plain = await mainPort(null, HttpStatus.OK);
     const pki = await revocation(root.certPem);
     servers.push(good, bad, sick, plain, pki);
     const nowhere = await listen(http.createServer());

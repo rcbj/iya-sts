@@ -31,7 +31,9 @@
 //     of the request that drew it (the base it was reached at, the
 //     mode) — 200, `no-store`,
 //     `text/html` as every one of them always answered, and the policy
-//     `script-src 'self'`, `connect-src 'self'` plus the sign-in service's
+//     `script-src` the shell's scripts by hash and nonce
+//     (`common/script_integrity.ts`), `connect-src 'self'` plus the sign-in
+//     service's
 //     origin where it is elsewhere (the chooser posts to `/authn/language`),
 //     `style-src 'self'`, through `app.contentSecurityPolicy()` so
 //     `frame-ancestors` cannot be dropped.
@@ -67,12 +69,15 @@ import helpers = require('./helpers');
 import realms = require('./realms');
 import PageLocale = require('./page_locale');
 import ShellDocument = require('./shell_document');
+import ScriptIntegrity = require('./script_integrity');
 import listenerMap = require('./listener_map');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
 const log = helpers.log;
 
+// The families whose description.js bytes are registered, each once.
 // The script's name under each family's path.
 const SCRIPT_NAME = 'description.js';
 // Its file on disk, beside this module — never `description_pages.js`,
@@ -105,6 +110,28 @@ class DescriptionPages {
    */
   static scriptPath(base: string): string {
     return String(base) + '/' + SCRIPT_NAME;
+  }
+
+  /**
+   * Registers a family's `description.js` bytes for the integrity value the
+   * shell's tag carries (ASVS 5.0.0 3.4.3, #2402), once per family: the same
+   * bundle every family's route serves. Seven families each register their
+   * own route for it, so the first page drawn for a family is where its path
+   * is first known here.
+   *
+   * @param base - the family's path (`/saml2`)
+   */
+  static registerScript(base: string): void {
+    log.debug("Entering DescriptionPages.registerScript(). " + base);
+    const scriptPath = DescriptionPages.scriptPath(base);
+    // Asked of the registry itself, so a `ScriptIntegrity.reset()` (a test)
+    // is followed by a registration again rather than by a tag with no hash.
+    if (!ScriptIntegrity.registered(scriptPath)) {
+      ScriptIntegrity.register(scriptPath, function () {
+        return DescriptionPages.bundle().raw;
+      });
+    }
+    log.debug("Leaving DescriptionPages.registerScript().");
   }
 
   /**
@@ -162,7 +189,10 @@ class DescriptionPages {
     const authnAt = DescriptionPages.authnElsewhere(req);
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
+    DescriptionPages.registerScript(spec.base);
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: spec.title,
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -183,12 +213,12 @@ class DescriptionPages {
       loading: '<p class="sub">Loading&hellip;</p>'
     });
     // error-code: none — a description page's 200; nothing was refused.
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('text/html')
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', ShellDocument.policy(app, {
          connect: ShellDocument.originsOf([authnAt]),
-         csp: { 'style-src': "'self'" } }))
+         csp: { 'style-src': "'self'" } }, shellScripts))
        .send(html);
     log.debug("Leaving DescriptionPages.send().");
   }

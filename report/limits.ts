@@ -37,7 +37,9 @@ const DEFAULTS: Record<string, number | string> = {
   maxConcurrentPerRealm: 2,
   maxConcurrentPerSubject: 1,
   artifactRetentionS: 86400,
-  jobRetentionS: 604800
+  jobRetentionS: 604800,
+  artifactsPerPerson: 20,
+  artifactBytesPerPerson: 256000000
 };
 
 function configured(key: string): number | string {
@@ -187,6 +189,20 @@ class Limits {
     log.debug("Entering Limits.jobRetentionS().");
     log.debug("Leaving Limits.jobRetentionS().");
     return Number(this.pick('jobRetentionS'));
+  }
+
+  /** @returns report.artifactsPerPerson (ASVS 5.0.0 5.2.4, #2321) */
+  artifactsPerPerson(): number {
+    log.debug("Entering Limits.artifactsPerPerson().");
+    log.debug("Leaving Limits.artifactsPerPerson().");
+    return Number(this.pick('artifactsPerPerson'));
+  }
+
+  /** @returns report.artifactBytesPerPerson (ASVS 5.0.0 5.2.4, #2321) */
+  artifactBytesPerPerson(): number {
+    log.debug("Entering Limits.artifactBytesPerPerson().");
+    log.debug("Leaving Limits.artifactBytesPerPerson().");
+    return Number(this.pick('artifactBytesPerPerson'));
   }
 }
 

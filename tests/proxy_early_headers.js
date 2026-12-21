@@ -35,6 +35,7 @@ const pool = require('../common/request_pool');
 
 const log = require('bunyan').createLogger({ name: 'proxy_early_headers',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const EARLY_POLICY = "default-src 'none'; frame-ancestors 'none'; " +
                      "base-uri 'none'; object-src 'none'";
@@ -141,7 +142,8 @@ async function run(t) {
   try {
     const port = server.address().port;
     const framed = await get(port, '/framed');
-    t.equal(framed.status, 200, 'the framed page is answered', framed.body);
+    t.equal(framed.status, HttpStatus.OK, 'the framed page is answered', framed
+      .body);
     t.equal(framed.headers['x-frame-options'], undefined,
             'a page whose worker removed X-Frame-Options goes out without ' +
             'it, not with the front process\'s early DENY');
@@ -151,7 +153,8 @@ async function run(t) {
             'nosniff is the worker\'s and is still there');
 
     const plain = await get(port, '/plain');
-    t.equal(plain.status, 200, 'an ordinary page is answered', plain.body);
+    t.equal(plain.status, HttpStatus.OK, 'an ordinary page is answered', plain
+      .body);
     t.equal(plain.headers['x-frame-options'], 'DENY',
             'an ordinary page keeps X-Frame-Options: DENY');
     t.equal(plain.headers['content-security-policy'], EARLY_POLICY,

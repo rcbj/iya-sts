@@ -73,9 +73,9 @@
 // ===========================================================================
 
 const assert = require("assert");
-const nodeCrypto = require("crypto");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -102,12 +102,6 @@ function who(name) {
   log.debug("Entering who(). " + name);
   log.debug("Leaving who().");
   return (name + "-" + k.STAMP).slice(0, 30);
-}
-
-function sha256(data) {
-  log.debug("Entering sha256().");
-  log.debug("Leaving sha256().");
-  return nodeCrypto.createHash("sha256").update(data).digest();
 }
 
 // A passwordless first use at the screen (development's enrolment): the
@@ -157,7 +151,8 @@ async function portalOptions(portal, kind) {
 function refusedWith(r) {
   log.debug("Entering refusedWith().");
   log.debug("Leaving refusedWith().");
-  return r.status >= 400 || (r.body && r.body.ok === false) ||
+  return r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body
+    .ok === false) ||
          (r.json && r.json.ok === false);
 }
 
@@ -218,7 +213,7 @@ async function addresses() {
   });
   const set = await k.send("POST", k.root + "/admin-api/realms/set",
     { id: realm.id, key: "global.mode", value: "product" });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   await k.mustSet(realm, "authn.allowOptionalSecondFactor", true);
   const refused = await signIn(realm, holder, key, { password: PASSWORD });
   const refusedArmed = (refused.armed && refused.armed.json) || {};
@@ -271,13 +266,14 @@ async function offer() {
   const report = await k.call(realm, "GET", "/webauthn");
   const dflt = await algsOf();
   check("B1. by default the offer is every algorithm the verifier checks, " +
-        "strongest first — ML-DSA-87, -65, -44, EdDSA, ES256, RS256",
+        "strongest first — ML-DSA-87, -65, -44, ES384, EdDSA, ES256, RS256 " +
+        "(#2438)",
     function () {
-      assert.deepStrictEqual(dflt, [-50, -49, -48, -8, -7, -257]);
+      assert.deepStrictEqual(dflt, [-50, -49, -48, -35, -8, -7, -257]);
     });
   check("B2. and GET /admin-api/webauthn lists every algorithm the verifier " +
         "knows, the offered ones marked", function () {
-    assert.strictEqual(report.status, 200, report.raw.slice(0, 300));
+    assert.strictEqual(report.status, HttpStatus.OK, report.raw.slice(0, 300));
     const rows = ((report.body || {}).status || {}).algorithms || [];
     const offered = rows.filter(function (one) {
       return one.offered;
@@ -285,7 +281,7 @@ async function offer() {
       return one.coseAlg;
     });
     assert.deepStrictEqual(offered, dflt, JSON.stringify(rows));
-    ["ES384", "PS256", "Ed448", "ES256K", "RS1"].forEach(function (alg) {
+    ["ES512", "PS256", "Ed448", "ES256K", "RS1"].forEach(function (alg) {
       assert.ok(rows.some(function (one) {
         return one.name === alg && one.offered === false;
       }), alg + " is not on the report as not offered");
@@ -364,7 +360,7 @@ async function offer() {
   // USER VERIFICATION: requested at preferred, enforced at required.
   const key = k.authenticator({});
   const enrolled = await k.enrol(portal, key, {});
-  assert.strictEqual(enrolled.done.status, 200,
+  assert.strictEqual(enrolled.done.status, HttpStatus.OK,
     JSON.stringify(enrolled.done.json).slice(0, 300));
   await k.mustSet(realm, "webauthn.userVerification", "preferred");
   const presence = await signIn(realm, name, key, { password: PASSWORD },
@@ -438,7 +434,7 @@ async function offer() {
   const n44 = await k.newCodes(realm, "STS-AUTHN-0044", b44);
   check("B15. with the mechanism off no key may be enrolled " +
         "(STS-AUTHN-0044)", function () {
-    assert.ok(!off.done || off.done.status !== 200,
+    assert.ok(!off.done || off.done.status !== HttpStatus.OK,
               JSON.stringify(off.begun.json).slice(0, 300));
     assert.ok(n44 >= 1, "STS-AUTHN-0044 rows: " + n44);
   });
@@ -452,7 +448,7 @@ async function offer() {
     function () {
       const said = JSON.stringify(capped.begun.json) +
                    JSON.stringify(capped.done && capped.done.json);
-      assert.ok(!capped.done || capped.done.status !== 200, said);
+      assert.ok(!capped.done || capped.done.status !== HttpStatus.OK, said);
       // The portal's sentence names the count, not the setting (the
       // in-process claim was the library's errors, which named it).
       assert.ok(/already hold 1 security key/.test(said), said.slice(0, 400));
@@ -481,7 +477,7 @@ async function session() {
   check("C1. a passwordless first use in development creates the person's " +
         "entry, the key on it, and signs them in", function () {
     assert.strictEqual(used.done.next, "redirect", k.said(used.done));
-    assert.strictEqual(entry.status, 200, entry.raw.slice(0, 300));
+    assert.strictEqual(entry.status, HttpStatus.OK, entry.raw.slice(0, 300));
     const keys = (entry.body.factors && entry.body.factors.keys) || [];
     assert.ok(keys.some(function (one) {
       return one.credentialId === key.credentialId;
@@ -550,7 +546,7 @@ async function ceremonyLog() {
   check("D1. a registration the browser declined at the portal leaves one " +
         "row: STS-AUTHN-0022, the error NAME, what was offered, a duration " +
         "— and never the message", function () {
-    assert.ok(declined.status >= 400 || (declined.json &&
+    assert.ok(declined.status >= HttpStatus.BAD_REQUEST || (declined.json &&
               declined.json.ok === false), JSON.stringify(declined.json));
     assert.ok(n22 >= 1, "STS-AUTHN-0022 rows: " + n22);
     const d = refused.detail || {};
@@ -641,7 +637,7 @@ async function enterprise() {
       "webauthn.attestationEnterpriseRpIds": k.RP_ID.toUpperCase() });
   check("E2. a section's Save takes both in one post — the pair judged by " +
         "both new values", function () {
-    assert.ok(together.status === 200 && together.body.ok !== false,
+    assert.ok(together.status === HttpStatus.OK && together.body.ok !== false,
               together.status + " " + together.raw.slice(0, 300));
   });
   const listed = await portalOptions(portal, "security-key");
@@ -674,7 +670,7 @@ async function enterprise() {
     { "webauthn.attestation": "enterprise" });
   check("E6. the way back to direct with the list emptied is one Save, " +
         "and a Save of enterprise alone is refused", function () {
-    assert.ok(back.status === 200 && back.body.ok !== false,
+    assert.ok(back.status === HttpStatus.OK && back.body.ok !== false,
               back.status + " " + back.raw.slice(0, 300));
     assert.ok(refusedWith(lone), lone.status + " " + lone.raw);
   });

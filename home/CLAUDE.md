@@ -49,7 +49,7 @@ that list by walking the running Express router, so it cannot go stale by
 omission, and this repository's own `tests/protocol/sts_metadata.js` fails on drift in
 either direction. A hand-written set of highlights here would be a second,
 unchecked copy of it — wrong within a month, on the page most likely to be read
-first and least likely to be re-read. `docs/v1.2.0/endpoints.md` makes the same
+first and least likely to be re-read. `docs/v1.2.x/endpoints.md` makes the same
 argument for the documentation site. Link to the thing that generates the list.
 
 The same goes for anything else this service already publishes about itself:
@@ -226,3 +226,33 @@ stays coherent:
 `tests/branding_surfaces.js` holds it: the default realm's shell without a
 theme and its view with the image, a realm's shell with the theme after the
 card and its view and card without the image.
+
+## A realm that hides the product: a blank page (#3010, 2026-12-19)
+
+**rcbj: with `branding.hideProduct` on, `/` returns "a blank white screen,
+and a 200".** The front door is the product's page through and through —
+its logo, its name, the project's GitHub, issues and documentation links —
+so there is no unbranded version of it to draw, and a page that is not
+there would still be a 404 that tells a prober something. `GET /` answers
+`BLANK_PAGE` (an empty document, no title, no script, no stylesheet,
+`no-store`), and the front door's other pieces — `/home.js`, `/home.css`,
+`/home-api`, `/home-api/front` and `/logo.png` — each hand the request to
+the router's own 404 (`next('router')`), the answer any address that is
+not there gets. The check is at the top of each existing handler, not a
+route of its own, so the router `/admin/sts-metadata` reads is unchanged.
+
+**`/realms` is not hidden**: it names no product, and a client pointed at a
+realm needs it. The flag is per realm and off by default in every mode
+(rcbj); the footer half is `common/page_footer.ts`'s. `tests/page_footer.js`
+section F holds both.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`HomeProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

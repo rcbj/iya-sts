@@ -55,6 +55,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -258,7 +259,7 @@ function compare(t) {
       false]].forEach(function (one) {
       const r = one[2];
       const wrong = one[3] ? sameJwt(claimsOf(r)) : sameSaml(attributesOf(r));
-      t.check(r.status === 200 && wrong.length === 0,
+      t.check(r.status === HttpStatus.OK && wrong.length === 0,
               one[0] + ' (' + m + '). ' + one[1] + ' carries the groups, ' +
               'roles and custom ' + (one[3] ? 'claims' : 'attributes') +
               ' as ' + (one[3] ? 'an OAuth access token' : 'SAML SSO') +
@@ -279,7 +280,8 @@ function compare(t) {
                                    'https://wc-plain.example'),
                                'application/soap+xml');
     });
-    t.check(plain.status === 200 && claimsOf(plain).scope === undefined,
+    t.check(plain.status === HttpStatus.OK && claimsOf(plain)
+      .scope === undefined,
             'S2 (' + m + '). an application with no wstrustJwtScope issues ' +
             'no scope', plain.status + ' ' + JSON.stringify(claimsOf(plain)));
     const saml = attributesOf(ask('wc-alice', '', ''));

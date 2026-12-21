@@ -20,8 +20,11 @@
 //      after a purge;
 //   B. once its `exp` has passed, the purge drops the revocation although no
 //      record of the token exists — and keeps one nobody dated;
-//   C. at the cap an expired revocation goes first; with none, the one whose
-//      token expires SOONEST is forgotten, an undated one last.
+//   C. at the cap the EXPIRED revocations are dropped, at most once a
+//      minute per realm; an unexpired one is NEVER forgotten (ASVS 5.0.0
+//      8.3.2, rcbj on #2372) — the register grows past the cap instead,
+//      logged STS-OAUTH-1024 — and a mass revocation walks the register at
+//      most once, not once per revocation.
 //
 // WHY IN PROCESS: the purge's clock and the cap are what is asserted, and
 // neither can be reached over HTTP without waiting an hour or revoking a
@@ -106,7 +109,7 @@ async function sectionAB(t) {
     t.check(stats.isRevoked('rj-live'),
             'and still refuses the token that has not expired');
     t.check(stats.isRevoked('rj-undated'),
-            'and keeps a revocation nobody dated — only the cap drops it');
+            'and keeps a revocation nobody dated');
     // A later door that knows the exp dates an undated revocation.
     stats.revoke('rj-undated', 'this test, again', {}, now + 30);
     await stats.purgeExpiredTokens((now + 120 + skewS) * 1000);
@@ -123,7 +126,7 @@ async function sectionAB(t) {
 
 function sectionC(t) {
   log.debug("Entering sectionC().");
-  t.log.info('C. the cap forgets the soonest to expire, undated last');
+  t.log.info('C. the cap never forgets an unexpired revocation');
   inRealm(t, 'rj-cap', function () {
     const now = nowSec();
     t.equal(stats.revokedCount(), 0, 'a new realm starts with none');
@@ -133,47 +136,47 @@ function sectionC(t) {
       stats.revoke('c-undated', 'this test');
       stats.revoke('c-500', 'this test', {}, now + 500);
       t.equal(stats.revokedCount(), 4, 'four revocations fill the cap');
+      const walks = stats.revocationReclaims();
       stats.revoke('c-900', 'this test', {}, now + 900);
-      t.equal(stats.revokedCount(), 4, 'a fifth keeps the register at four');
-      t.check(!stats.isRevoked('c-100') && stats.isRevoked('c-300') &&
+      t.equal(stats.revokedCount(), 5,
+              'a fifth unexpired revocation grows the register past the cap');
+      t.check(stats.isRevoked('c-100') && stats.isRevoked('c-300') &&
               stats.isRevoked('c-500') && stats.isRevoked('c-undated') &&
               stats.isRevoked('c-900'),
-              'the revocation forgotten is the one whose token expires ' +
-              'soonest');
-      stats.revoke('c-700', 'this test', {}, now + 700);
-      stats.revoke('c-800', 'this test', {}, now + 800);
-      stats.revoke('c-1000', 'this test', {}, now + 1000);
-      t.check(stats.isRevoked('c-undated') && stats.isRevoked('c-1000') &&
-              stats.isRevoked('c-900') && stats.isRevoked('c-800') &&
-              !stats.isRevoked('c-700') && !stats.isRevoked('c-500'),
-              'an undated revocation outlasts every dated one — forgetting ' +
-              'it would re-open its token for good');
-      stats.revoke('c-1000', 'this test, again', {}, now + 1000);
-      t.equal(stats.revokedCount(), 4,
-              'revoking a jti already revoked is not an insert and forgets ' +
-              'nothing');
+              'nothing is forgotten — not the one expiring soonest, not the ' +
+              'undated one');
+      t.equal(stats.revocationReclaims(), walks + 1,
+              'the first insert at the cap looked for expired revocations ' +
+              'once');
+      for (let i = 0; i < 1000; i++) {
+        stats.revoke('c-mass-' + i, 'this test', {}, now + 600);
+      }
+      t.equal(stats.revokedCount(), 1005,
+              'a mass revocation of a thousand at the cap keeps every one');
+      t.check(stats.isRevoked('c-100') && stats.isRevoked('c-mass-0'),
+              'the earliest revocation is still revoked after the mass one');
+      t.equal(stats.revocationReclaims(), walks + 1,
+              'and the thousand inserts walked the register no more: once ' +
+              'a minute per realm, not once per revocation');
+      stats.revoke('c-900', 'this test, again', {}, now + 900);
+      t.equal(stats.revokedCount(), 1005,
+              'revoking a jti already revoked is not an insert');
     });
-    // An EXPIRED revocation is dropped first, and when that makes room
-    // nothing that still matters is forgotten. Cap 5 for a moment, to hold
-    // one that has already expired beside the four.
-    withSetting('oauth2.maxRevokedJtis', 5, function () {
-      stats.revoke('c-old', 'this test', {}, now - 3600);
-      t.equal(stats.revokedCount(), 5, 'an expired revocation makes five');
-      stats.revoke('c-new', 'this test', {}, now + 50);
-      t.check(!stats.isRevoked('c-old') && stats.isRevoked('c-new') &&
-              stats.isRevoked('c-800') && stats.isRevoked('c-900') &&
-              stats.isRevoked('c-1000') && stats.isRevoked('c-undated'),
-              'at the cap the expired revocation is dropped, and the one ' +
-              'expiring soonest is kept because that made room');
-    });
-    // A cap LOWERED below the register's size is met at the next insert,
-    // not one revocation per insert.
-    withSetting('oauth2.maxRevokedJtis', 2, function () {
-      stats.revoke('c-2000', 'this test', {}, now + 2000);
-      t.equal(stats.revokedCount(), 2,
-              'a cap lowered to two holds two after the next revocation');
-      t.check(stats.isRevoked('c-undated') && stats.isRevoked('c-2000'),
-              'the undated one and the newest are what is left');
+  });
+  // An EXPIRED revocation is what the cap drops, and only that.
+  inRealm(t, 'rj-cap-exp', function () {
+    const now = nowSec();
+    withSetting('oauth2.maxRevokedJtis', 3, function () {
+      stats.revoke('e-old', 'this test', {}, now - 3600);
+      stats.revoke('e-400', 'this test', {}, now + 400);
+      stats.revoke('e-undated', 'this test');
+      t.equal(stats.revokedCount(), 3, 'one expired and two live fill it');
+      stats.revoke('e-new', 'this test', {}, now + 50);
+      t.check(!stats.isRevoked('e-old') && stats.isRevoked('e-new') &&
+              stats.isRevoked('e-400') && stats.isRevoked('e-undated'),
+              'at the cap the expired revocation is dropped and every ' +
+              'unexpired one is kept');
+      t.equal(stats.revokedCount(), 3, 'which made room for the new one');
     });
   });
   log.debug("Leaving sectionC().");
@@ -190,6 +193,7 @@ module.exports = {
   name: 'revoked_jti_expiry',
   describe: 'a revoked jti carries its token\'s exp, is refused until then, ' +
             'is dropped by the purge after it with or without its record, ' +
-            'and oauth2.maxRevokedJtis forgets the soonest to expire first',
+            'and oauth2.maxRevokedJtis drops only expired revocations, ' +
+            'never an unexpired one',
   run: run
 };

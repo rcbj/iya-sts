@@ -52,7 +52,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -62,9 +61,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const vz = validation.z;
-const vt = validation.types;
-
 interface PortalGnapDeps {
   log: { debug(message: string): void };
   // GNAP's view and action layer, asked for when a request arrives.
@@ -72,7 +68,8 @@ interface PortalGnapDeps {
 }
 
 // Grants per page.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 // `grant` is a grant identifier this service minted (base64url, a cell's
 // stamp included where there is one), checked against the person's own

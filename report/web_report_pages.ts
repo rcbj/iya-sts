@@ -28,9 +28,14 @@ import WebMessages = require('../common/web_messages');
 import DocLinks = require('../common/web_doc_links');
 import WebAnnouncements = require('../common/web_announcements');
 import WebFooter = require('../common/web_footer');
+import WebLeaving = require('../common/web_leaving');
 // A refusal's catalog message in the page's language (#2006), where the API
 // names one: the act budget's (#2167).
 import WebSaid = require('../common/web_said');
+// A protected call's lost answer (#2447). The helper asks for an identifier
+// only when the index marks that call.
+import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 const CLIENT_ID = 'sts-report';
 // READ SCOPES ONLY SINCE #2168 (ASVS 5.0.0 10.2.3, rcbj's decision):
@@ -39,7 +44,12 @@ const CLIENT_ID = 'sts-report';
 // asks for them by a second authorization (`SpaClient.stepUp()`), silently
 // while the sign-on session holds; issuance narrows them to the roles held,
 // and reads keep the read token.
-const SCOPE = 'openid profile email offline_access report:read';
+// `profile` is what the page reads (`preferred_username`). `email` is not
+// read here — a mailed report uses the directory address — and
+// `offline_access` is not asked: a refresh token without it lasts for the
+// sign-on session (OIDC Core section 11, STS-OAUTH-0568), which is as long
+// as this page refreshes.
+const SCOPE = 'openid profile report:read';
 // What a second authorization may add (#2168).
 const WRITE_SCOPES = ['report:use', 'report:admin'];
 const BASE = '/report';
@@ -236,10 +246,6 @@ function kindOf(spec: any): string {
     return 'time';
   }
   return spec && spec.type === 'number' ? 'number' : 'text';
-}
-
-function isEnumerated(fields: any[], fieldId: string): boolean {
-  return kindOf(fieldSpecOf(fields, fieldId)) === 'choice';
 }
 
 // The operators a row offers: the kind's, and on an anchoring first row
@@ -668,7 +674,7 @@ function weekdayName(locale: string, dow: number): string {
   try {
     return new Intl.DateTimeFormat(locale || 'en',
       { weekday: 'short', timeZone: 'UTC' }).format(date);
-  } catch (e) {
+  } catch {
     return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow];
   }
 }
@@ -1031,7 +1037,7 @@ function queryDocument(form: any, locale: any): any {
     // carried back unchanged while no row is filled in.
     try {
       document.where = JSON.parse(String(form.elements.whereJson.value));
-    } catch (e) {
+    } catch {
       // Not JSON: the filter is dropped, as an empty form drops it.
       document.where = undefined;
     }
@@ -1068,6 +1074,10 @@ class ReportRuntime extends SpaClient {
   private accountsListening: boolean;
   // The index's version and the realms view, read once per load (#986).
   private chrome: any;
+  // Which calls redeem an identifier (#2447). Null until GET /report-api
+  // has been read; an empty object means it was read and nothing is
+  // protected. The helper then sends today's request.
+  private transactionByCall: any = null;
   // The catalog's sources, kept from the last read for a source change on
   // the definition page (#989).
   private catalogSources: any[];
@@ -1478,7 +1488,7 @@ class ReportRuntime extends SpaClient {
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(SIGNIN_KEY) ||
         'null');
-    } catch (e) {
+    } catch {
       saved = null;
     }
     this.env.sessionStorage.removeItem(SIGNIN_KEY);
@@ -1501,7 +1511,7 @@ class ReportRuntime extends SpaClient {
       code_verifier: saved.verifier,
       resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.paint(problemHtml(this.t,
         String((answer.json && (answer.json.error_description ||
           answer.json.error)) || this.t.text('report.error'))));
@@ -1567,7 +1577,7 @@ class ReportRuntime extends SpaClient {
       client_id: CLIENT_ID,
       resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -1581,6 +1591,9 @@ class ReportRuntime extends SpaClient {
 
   /**
    * Sends one API request, refreshing a token that is about to expire.
+   * A call the index marks as redeeming an identifier asks for one first
+   * (#2447). Until that index is loaded, and for every operation it does
+   * not mark, the call is unchanged. A read never redeems.
    *
    * @param method - the method
    * @param target - the absolute URL
@@ -1588,6 +1601,29 @@ class ReportRuntime extends SpaClient {
    * @returns the response, or a sign-in sentinel
    */
   async sendOnce(method: string, target: string, body?: any): Promise<any> {
+    const verb = String(method || '').toUpperCase();
+    if (verb !== 'GET' && verb !== 'HEAD' && verb !== 'OPTIONS') {
+      await this.ensureTransactions();
+    }
+    if (this.transactionSpec(method, target)) {
+      return this.sendProtected(method, target, body);
+    }
+    return this.dispatch(method, target, body);
+  }
+
+  /**
+   * Sends one request with the tokens in hand. A transaction identifier,
+   * when one is passed, goes on every attempt, including a nonce retry.
+   * A call with none sends exactly the headers it sent before.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - a JSON object, or nothing
+   * @param transactionId - the identifier, or nothing
+   * @returns the response, or a sign-in sentinel
+   */
+  async dispatch(method: string, target: string, body?: any,
+                 transactionId?: string): Promise<any> {
     const identity = this.identity;
     const now = this.env.now ? this.env.now() : Date.now();
     if (this.accessToken && now > this.expiresAt - REFRESH_EARLY * 1000) {
@@ -1612,6 +1648,9 @@ class ReportRuntime extends SpaClient {
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
       }
+      if (transactionId) {
+        headers['Iya-Transaction-ID'] = transactionId;
+      }
       let res: any = null;
       try {
         res = await this.env.fetch(target, {
@@ -1631,7 +1670,7 @@ class ReportRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
@@ -1651,6 +1690,212 @@ class ReportRuntime extends SpaClient {
       break;
     }
     this.accessToken = '';
+    return NEEDS_SIGN_IN;
+  }
+
+  /**
+   * The API path of an absolute URL: no scheme, host, query or hash, and
+   * without this realm's prefix. Named apart from `reportPath()`, which
+   * is the page the browser is on.
+   *
+   * @param target - the absolute URL `sendOnce` was given
+   * @returns the path, or ''
+   */
+  apiPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the index says this call redeems, or null. A read never does,
+   * and neither does a call made before the index has been read.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(method: string, target: string): any {
+    const verb = String(method || '').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') {
+      return null;
+    }
+    if (!this.transactionByCall) {
+      return null;
+    }
+    return this.transactionByCall[verb + ' ' + this.apiPath(target)] ||
+      null;
+  }
+
+  /**
+   * Reads which operations redeem an identifier, once. Through `dispatch`,
+   * so a marked call cannot ask this of itself. A failure leaves the map
+   * unset and the write goes on unmarked; the next write tries again.
+   *
+   * @returns nothing
+   */
+  async ensureTransactions(): Promise<void> {
+    if (this.transactionByCall) {
+      return;
+    }
+    let res: any = null;
+    try {
+      res = await this.dispatch('GET', this.url(API));
+    } catch {
+      // The index did not come back. The write goes on unmarked, and
+      // the next write tries again.
+      return;
+    }
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK ||
+        typeof res.json !== 'function') {
+      return;
+    }
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      // An index that is not JSON leaves the map unset.
+      return;
+    }
+    const txns: any = {};
+    ((json && json.operations) || []).forEach(function (op: any): void {
+      const kind = op.transaction && op.transaction.type;
+      if (kind === 'api' || kind === 'navigation') {
+        txns[String(op.method || '').toUpperCase() + ' ' +
+          String(op.path || '')] = {
+            operationId: op.operationId, type: kind
+          };
+      }
+    });
+    this.transactionByCall = txns;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back as a
+   * body the page can use. A failure here is null.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<any> {
+    let res: any = null;
+    try {
+      res = await this.dispatch('POST',
+        this.url(API + '/transactions/status'),
+        { statusHandle: handle });
+    } catch {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
+      return null;
+    }
+    let json: any = null;
+    try {
+      json = await res.json();
+    } catch {
+      // A status answer that is not JSON is the same as none.
+      return null;
+    }
+    return json && json.ok === true ? json : null;
+  }
+
+  /**
+   * One protected report call (#2447). Creates an identifier, sends it
+   * on every attempt of that one call, and hands the page a body it can
+   * read when the call settled or never came back. Create's own
+   * insufficient-scope refusal is returned unread, so `call` can step
+   * up and send the write again.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - the operation's body, or nothing
+   * @returns the response, a replay, NEEDS_SIGN_IN or ABORTED
+   */
+  async sendProtected(method: string, target: string,
+                      body?: any): Promise<any> {
+    const spec = this.transactionSpec(method, target);
+    if (!spec) {
+      return this.dispatch(method, target, body);
+    }
+    const created = await this.dispatch('POST',
+      this.url(API + '/transactions'), {
+        operation: spec.operationId, type: spec.type
+      });
+    if (!created || typeof created.status !== 'number') {
+      return created;
+    }
+    if (created.status === HttpStatus.FORBIDDEN &&
+        SpaClient.insufficientScopeOf(created).length) {
+      return created;
+    }
+    let issued: any = null;
+    try {
+      issued = await created.json();
+    } catch {
+      // Not JSON: replay an empty body so a later read does not throw.
+      return WebTransactions.replay(created.status, null, created.headers);
+    }
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return WebTransactions.replay(created.status, issued,
+        created.headers);
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    const identity = this.identity;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: any = null;
+      try {
+        res = await this.dispatch(method, target, body, transactionId);
+      } catch {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        if (identity !== this.identity) {
+          return ABORTED;
+        }
+        return WebTransactions.lost(await this.askStatus(handle));
+      }
+      if (!res || typeof res.status !== 'number') {
+        return res;
+      }
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
+        return res;
+      }
+      if (res.status === HttpStatus.FORBIDDEN &&
+          SpaClient.insufficientScopeOf(res).length) {
+        return res;
+      }
+      let json: any = null;
+      try {
+        json = await res.json();
+      } catch {
+        // A refusal that is not JSON is still the answer the page reads.
+        return WebTransactions.replay(res.status, null, res.headers);
+      }
+      const err = json && json.error ? String(json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        await this.askStatus(handle);
+      }
+      return WebTransactions.replay(res.status, json, res.headers);
+    }
     return NEEDS_SIGN_IN;
   }
 
@@ -1759,7 +2004,7 @@ class ReportRuntime extends SpaClient {
     // is served as application/json, and reading it as the API's JSON
     // left `bytes` empty, so Download said only that something went
     // wrong. A refusal is still read as JSON, for its description.
-    if (options && options.raw && res.status === 200) {
+    if (options && options.raw && res.status === HttpStatus.OK) {
       const bytes = await res.arrayBuffer();
       return { status: res.status, bytes: bytes, media: type, res: res };
     }
@@ -1767,7 +2012,7 @@ class ReportRuntime extends SpaClient {
       let json: any = null;
       try {
         json = await res.json();
-      } catch (e) {
+      } catch {
         json = null;
       }
       return { status: res.status, json: json, media: type, res: res };
@@ -1792,7 +2037,7 @@ class ReportRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: any) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('report.announcement.heading'),
@@ -1809,7 +2054,7 @@ class ReportRuntime extends SpaClient {
   async ensureLanguage(): Promise<void> {
     try {
       this.t = await this.i18n.load();
-    } catch (e) {
+    } catch {
       this.t = WebMessages.WebTranslator.fromData(null);
     }
     // THE PAGE FOOTER the shell drew, outside `<main>`, which is all this
@@ -1897,10 +2142,10 @@ class ReportRuntime extends SpaClient {
       let res: any = null;
       try {
         res = await this.sendOnce('GET', this.urlAt(API, target));
-      } catch (e) {
+      } catch {
         res = null;
       }
-      if (res && res.status === 200) {
+      if (res && res.status === HttpStatus.OK) {
         this.prefix = target;
         this.chrome = null;
         this.env.history.pushState(null, '', target + where);
@@ -1921,9 +2166,10 @@ class ReportRuntime extends SpaClient {
   async readPhoto(): Promise<void> {
     try {
       const res = await this.sendOnce('GET', this.url('/report-api/me'));
-      const answer = res && res.status === 200 ? await res.json() : null;
+      const answer = res && res.status === HttpStatus.OK ? await res.json() :
+        null;
       this.photo = String((answer && answer.photo) || '');
-    } catch (e) {
+    } catch {
       this.photo = '';
     }
   }
@@ -2838,7 +3084,7 @@ class ReportRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status !== 200 || !answer.bytes) {
+    if (answer.status !== HttpStatus.OK || !answer.bytes) {
       this.flash('err', refusalSaid(this.t, answer.json) ||
         this.t.text('report.downloadFailed',
           { status: String(answer.status || '') }));
@@ -2866,7 +3112,8 @@ class ReportRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status === 202 && answer.json && answer.json.job) {
+    if (answer.status === HttpStatus.ACCEPTED && answer.json && answer.json
+      .job) {
       const self = this;
       const jobId = String(answer.json.job.id);
       this.env.history.pushState(null, '', this.prefix + BASE + '/jobs/' +
@@ -3121,7 +3368,7 @@ class ReportRuntime extends SpaClient {
         const id = String(el.getAttribute('data-id') || '');
         this.call('DELETE', API + '/definitions/' + encodeURIComponent(id))
           .then(function (answer: any): any {
-            if (answer && answer.status === 200) {
+            if (answer && answer.status === HttpStatus.OK) {
               self.env.history.pushState(null, '', self.prefix + BASE +
                 '/definitions');
               return self.route().then(function (): void {
@@ -3226,7 +3473,7 @@ class ReportRuntime extends SpaClient {
       if (raw) {
         try {
           parameters = JSON.parse(raw);
-        } catch (e) {
+        } catch {
           this.paint(problemHtml(this.t, this.t.text('report.error')));
           return;
         }
@@ -3268,7 +3515,7 @@ class ReportRuntime extends SpaClient {
         if (!answer) {
           return null;
         }
-        if (answer.status !== 200) {
+        if (answer.status !== HttpStatus.OK) {
           self.flash('err', (answer.json && answer.json.error_description) ||
             self.t.text('report.error'));
           return null;
@@ -3304,6 +3551,15 @@ class ReportRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function (): any {
+      return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
+    });
     this.env.document.addEventListener('click', function (event: any): void {
       // THE TAB'S OWN STORAGE GOES FIRST (#1440, ASVS 5.0.0 14.3.1): the
       // link then navigates as it always did.
@@ -3312,7 +3568,7 @@ class ReportRuntime extends SpaClient {
       if (leaving) {
         try {
           event.view.sessionStorage.clear();
-        } catch (e) {
+        } catch {
           // Storage refused (a private window): nothing is held in it.
         }
       }

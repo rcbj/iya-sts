@@ -16,6 +16,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import WebLocalized = require('../common/web_localized');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -82,8 +83,10 @@ class ConsentsPages {
             '</th><th>' + t.html('portalConsents.firstApplied') +
             '</th></tr>' +
             group.rows.map(function (one: Json): string {
-              return '<tr><td><code>' + kit.esc(one.scope) +
-                '</code></td><td>' +
+              const meaning = WebLocalized.text(one.descriptions, t);
+              return '<tr><td><code>' + kit.esc(one.scope) + '</code>' +
+                (meaning ? ' ' + kit.esc(meaning) : '') +
+                '</td><td>' +
                 kit.esc(ConsentsPages.readable(one.at, t)) + '</td></tr>';
             }).join('') + '</table></div>';
         }).join('')
@@ -116,8 +119,10 @@ class ConsentsPages {
             '</th><th>' + t.html('portalConsents.when') + '</th>' +
             '<th></th></tr>' +
             group.rows.map(function (one: Json): string {
-              return '<tr><td><code>' + kit.esc(one.scope) +
-                '</code></td><td>' +
+              const meaning = WebLocalized.text(one.descriptions, t);
+              return '<tr><td><code>' + kit.esc(one.scope) + '</code>' +
+                (meaning ? ' ' + kit.esc(meaning) : '') +
+                '</td><td>' +
                 kit.esc(ConsentsPages.readable(one.at, t)) + '</td><td>' +
                 ConsentsPages.form({ action: 'scope', client: group.client,
                                      scope: one.scope, page: String(at) },

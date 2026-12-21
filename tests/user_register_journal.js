@@ -324,7 +324,7 @@ async function run(t) {
   const next = fakeDriver('process-a');
   const seeded = Object.assign({}, third.record, { authentications: 7 });
   next.rows.set('seed', Object.assign({}, third.row, {
-    body: keystore.seal(JSON.stringify(seeded)) }));
+    body: keystore.seal(JSON.stringify(seeded), 'minted-rows') }));
   minted.reset();
   minted.setDriver(next, 'postgres');
   await minted.restore();

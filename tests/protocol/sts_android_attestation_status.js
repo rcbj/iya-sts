@@ -32,6 +32,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ async function upload(file) {
 async function datasetRow() {
   log.debug("Entering datasetRow().");
   const r = await call("GET", base + "/admin-api/risk");
-  assert.strictEqual(r.status, 200, "GET /admin-api/risk answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/risk answered " +
                      r.status + " " + r.text.slice(0, 300));
   const d = r.body.datasets.filter(function (one) {
     return one.dataset === DATASET;
@@ -158,7 +159,8 @@ async function settled(version) {
 async function status() {
   log.debug("Entering status().");
   const r = await call("GET", base + "/admin-api/device-registration");
-  assert.strictEqual(r.status, 200, "GET /admin-api/device-registration " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/device-registration " +
                      "answered " + r.status + " " + r.text.slice(0, 300));
   assert.ok(r.body.androidStatus, "no androidStatus in " +
             r.text.slice(0, 400));
@@ -213,7 +215,8 @@ async function main() {
   const r = await upload(listOf(entries));
   check("POST /admin-api/risk/upload takes the list, with no terms to " +
         "accept", function () {
-          assert.strictEqual(r.status, 202, r.text.slice(0, 400));
+          assert.strictEqual(r.status, HttpStatus.ACCEPTED, r.text.slice(0,
+            400));
         });
   const v = await settled(r.body.version);
   check("it becomes active with a row for each REVOKED or SUSPENDED entry",
@@ -230,7 +233,7 @@ async function main() {
 
   log.info("=== 3. a refusal ===");
   const bad = await upload(Buffer.from("this is not the list"));
-  if (bad.status === 202) {
+  if (bad.status === HttpStatus.ACCEPTED) {
     const refused = await settled(bad.body.version);
     check("a document that is not the list is refused", function () {
       assert.strictEqual(refused.state, "refused", JSON.stringify(refused));
@@ -238,7 +241,8 @@ async function main() {
   } else {
     check("a document that is not the list is refused at the door",
           function () {
-            assert.ok(bad.status >= 400 && bad.status < 500,
+            assert.ok(bad.status >= HttpStatus.BAD_REQUEST && bad
+              .status < HttpStatus.INTERNAL_SERVER_ERROR,
                       bad.status + " " + bad.text.slice(0, 300));
           });
   }
@@ -251,7 +255,7 @@ async function main() {
   const newer = {};
   newer[serial()] = { status: "REVOKED" };
   const r2 = await upload(listOf(newer));
-  assert.strictEqual(r2.status, 202, r2.text.slice(0, 400));
+  assert.strictEqual(r2.status, HttpStatus.ACCEPTED, r2.text.slice(0, 400));
   const v2 = await settled(r2.body.version);
   const replaced = await statusShowing(r2.body.version);
   check("a newer list is active in its place, with its own rows", function () {

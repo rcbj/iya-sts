@@ -47,6 +47,7 @@
 const ldapjs = require("ldapjs");
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -93,27 +94,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
-function form(o) {
-  log.debug("Entering form().");
-  log.debug("Leaving form().");
-  return new URLSearchParams(o).toString();
-}
-
-function absolute(location) {
-  log.debug("Entering absolute().");
-  log.debug("Leaving absolute().");
-  return /^https?:\/\//i.test(String(location || ""))
-    ? String(location) : base + String(location || "");
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -143,42 +123,11 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
-}
-
-// A refusal: a 400 whose answer names no code.
-async function refused(url, payload, what) {
-  log.debug("Entering refused().");
-  const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
-    "POST " + url + " should have refused " + what + "; it answered " +
-    r.status + " " + String(r.raw).slice(0, 400));
-  assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
-  log.debug("Leaving refused().");
-  return r.body;
-}
-
-async function codeCount(api, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(api + "/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(api, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(api, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(api, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
 }
 
 function key(dn) {
@@ -246,7 +195,7 @@ function makeApplication(id) {
 async function role(name) {
   log.debug("Entering role(). " + name);
   const r = await send(API + "/roles?role=" + encodeURIComponent(name));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const found = (r.body && r.body.role) || null;
   log.debug("Leaving role().");
   return found && found.found !== false ? found : null;
@@ -256,7 +205,7 @@ async function groupOwners(cn) {
   log.debug("Entering groupOwners(). " + cn);
   const r = await send(API + "/groups?group=" +
                        encodeURIComponent("cn=" + cn + "," + GROUPS));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving groupOwners().");
   return (r.body.group && r.body.group.owners) || [];
 }
@@ -265,7 +214,7 @@ async function appOwners(id) {
   log.debug("Entering appOwners(). " + id);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(id));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving appOwners().");
   return (r.body.page && r.body.page.owners) || [];
 }
@@ -273,7 +222,7 @@ async function appOwners(id) {
 async function accountOwners(who) {
   log.debug("Entering accountOwners(). " + who);
   const r = await send(API + "/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving accountOwners().");
   return (r.body.serviceAccount && r.body.serviceAccount.owners) || [];
 }
@@ -554,7 +503,7 @@ async function ownedRoles() {
     const r = await postJson(API + "/applications/forget",
                              { application: id });
     log.debug("Leaving the console door.");
-    return r.status === 200 && r.body && r.body.ok !== false;
+    return r.status === HttpStatus.OK && r.body && r.body.ok !== false;
   });
   await ownedRolesByDoor("ldap", async function (id) {
     log.debug("Entering the LDAP door.");
@@ -572,6 +521,10 @@ async function test() {
     domain: REALM + ".example.net", name: "Deleted references " + STAMP },
     "created the realm");
   await person(BINDER);
+  // A rename and a member change are protected fields (#2971), refused to
+  // a bind without Admin Write in every mode: the binder holds it.
+  await ok(API + "/rbac/grant", { username: BINDER, role: "write" },
+           "granted " + BINDER + " Admin Write");
   await conferral();
   await aPerson();
   await aGroup();

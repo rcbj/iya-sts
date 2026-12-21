@@ -53,6 +53,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const http = require('http');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_KERBEROS_TOKENS_CHILD';
@@ -310,7 +311,7 @@ async function childBody() {
   let ap = await apFor(aliceSts);
   let r = await ask(rst({ security: bst(GSS, ap.token) }));
   let doc = bodyOf(r);
-  t.check(r.status === 200 && textOf(doc, 'NameID') === 'alice' &&
+  t.check(r.status === HttpStatus.OK && textOf(doc, 'NameID') === 'alice' &&
           textOf(doc, 'AuthnContextClassRef') === krb5Tokens.AUTHN_CONTEXT,
           'W1. a GSS AP-REQ for this service as the requester\'s credential ' +
           'issues an assertion about alice with the Kerberos class',
@@ -321,7 +322,7 @@ async function childBody() {
           'W2. the same AP-REQ again is a replay (0056)', faultCode(r));
   ap = await apFor(aliceSts);
   r = await ask(rst({ security: bst(BARE, ap.apReq) }));
-  t.check(r.status === 200 && textOf(bodyOf(r), 'NameID') === 'alice',
+  t.check(r.status === HttpStatus.OK && textOf(bodyOf(r), 'NameID') === 'alice',
           'W3. the bare form (#Kerberosv5_AP_REQ) is accepted too',
           r.status + ' ' + faultCode(r));
   ap = await apFor(aliceSts);
@@ -349,7 +350,7 @@ async function childBody() {
     log.debug("Caught in childBody(): " + ((e && e.message) || e));
     claims = {};
   }
-  t.check(r.status === 200 && !r.signIn && !!claims.sub,
+  t.check(r.status === HttpStatus.OK && !r.signIn && !!claims.sub,
           'W6. an application\'s own Kerberos token is a token about the ' +
           'application (its client_id the application\'s), and signs ' +
           'nobody in', r.status + ' ' + faultCode(r) +
@@ -375,7 +376,7 @@ async function childBody() {
     inner: '<wst14:ActAs xmlns:wst14="' + WST14 + '">' + bst(GSS, ap.token) +
            '</wst14:ActAs>' }));
   doc = bodyOf(r);
-  t.check(r.status === 200 && textOf(doc, 'NameID') === 'alice' &&
+  t.check(r.status === HttpStatus.OK && textOf(doc, 'NameID') === 'alice' &&
           /frontend/.test(textOf(doc, 'Delegate')),
           'D1. an S4U2Proxy ticket to this service inside ActAs, presented ' +
           'by the front end that obtained it, is an assertion about alice ' +
@@ -422,7 +423,7 @@ async function childBody() {
   r = await ask(rst({ security: await frontCred(),
     inner: '<wst14:ActAs xmlns:wst14="' + WST14 + '">' + bst(GSS, ap.token) +
            '</wst14:ActAs>' }));
-  t.check(r.status === 200 && textOf(bodyOf(r), 'NameID') === 'alice',
+  t.check(r.status === HttpStatus.OK && textOf(bodyOf(r), 'NameID') === 'alice',
           'D5. and accepted from the front end, which is trusted for it ' +
           '(krb5TrustedForDelegation)', r.status + ' ' + faultCode(r));
 
@@ -435,7 +436,7 @@ async function childBody() {
   let token = textOf(doc, 'BinarySecurityToken');
   let opened = token ? await openToken(token, GSS, spn('backend')) : {};
   const proof = textOf(doc, 'BinarySecret');
-  t.check(r.status === 200 && opened.part &&
+  t.check(r.status === HttpStatus.OK && opened.part &&
           opened.part.cname.name.join('/') === 'alice' &&
           opened.sname === 'HTTP/backend.' + DOMAIN &&
           opened.authenticator.subkey && proof ===
@@ -454,7 +455,7 @@ async function childBody() {
   r = await ask(rst({ security: ut, tokenType: BARE }));
   token = textOf(bodyOf(r), 'BinarySecurityToken');
   opened = token ? await openToken(token, BARE, spn('backend')) : {};
-  t.check(r.status === 200 && opened.part && !opened.gss,
+  t.check(r.status === HttpStatus.OK && opened.part && !opened.gss,
           'O2. the bare form is an AP-REQ with no GSS wrapping or 0x8003 ' +
           'checksum', r.status + ' ' + faultCode(r));
   proxy = await delegatedToSts(tgts.front);
@@ -464,7 +465,7 @@ async function childBody() {
            '</wst14:ActAs>' }));
   token = textOf(bodyOf(r), 'BinarySecurityToken');
   opened = token ? await openToken(token, GSS, spn('backend')) : {};
-  t.check(r.status === 200 && opened.delegation &&
+  t.check(r.status === HttpStatus.OK && opened.delegation &&
           opened.delegation.s4u2proxyTarget === 'HTTP/backend.' + DOMAIN &&
           (opened.delegation.transitedServices || []).join(' ') === frontId,
           'O3. an ActAs Kerberos token names the front end in its PAC\'s ' +
@@ -476,7 +477,7 @@ async function childBody() {
   r = token ? await ask(rst({ security: bst(GSS, Buffer.from(token,
                                                             'base64')) }))
             : { status: 0 };
-  t.check(r.status === 200 && textOf(bodyOf(r), 'NameID') === 'alice',
+  t.check(r.status === HttpStatus.OK && textOf(bodyOf(r), 'NameID') === 'alice',
           'O4. a Kerberos token issued for this service itself is accepted ' +
           'back as a credential', r.status + ' ' + faultCode(r));
   r = await ask(rst({ security: ut, tokenType: GSS }),
@@ -518,7 +519,7 @@ async function childBody() {
       cred = { problem: String((e && e.message) || e) };
     }
   }
-  t.check(r.status === 200 && opened.gss &&
+  t.check(r.status === HttpStatus.OK && opened.gss &&
           (opened.gss.flags & gss.GSS_FLAG.DELEG) && cred && cred.info &&
           cred.info.sname.name.join('/') === 'krbtgt/' + REALM &&
           msgs.ticketFlagNames(cred.info.flags).indexOf('forwarded') >= 0,
@@ -536,7 +537,8 @@ async function childBody() {
   r = await ask(rst({ security: ut, op: 'Validate', appliesTo: null,
     inner: '<wst:ValidateTarget>' + bst(GSS, ap.token) +
            '</wst:ValidateTarget>' }));
-  t.check(r.status === 200 && /status\/valid/.test(textOf(bodyOf(r), 'Code')),
+  t.check(r.status === HttpStatus.OK && /status\/valid/.test(textOf(bodyOf(r),
+    'Code')),
           'O10. Validate of a Kerberos token for this service is valid',
           textOf(bodyOf(r), 'Code'));
   ap = await apFor(aliceSts);
@@ -618,7 +620,8 @@ async function childBody() {
     log.debug("Caught in childBody(): " + ((e && e.message) || e));
     claims = {};
   }
-  t.check(x.status === 200 && x.json.issued_token_type === ACCESS_TYPE &&
+  t.check(x.status === HttpStatus.OK && x.json
+    .issued_token_type === ACCESS_TYPE &&
           claims.act && /kt-frontend/.test(String(claims.act.sub || '')),
           'X1. an S4U2Proxy subject_token is exchanged for an access token ' +
           'about alice with the front end in act', x.status + ' ' +
@@ -641,7 +644,7 @@ async function childBody() {
                        subject_token_type: GSS, requested_token_type: GSS });
   opened = x.json.access_token
     ? await openToken(x.json.access_token, GSS, spn('backend')) : {};
-  t.check(x.status === 200 && x.json.issued_token_type === GSS &&
+  t.check(x.status === HttpStatus.OK && x.json.issued_token_type === GSS &&
           x.json.token_type === 'N_A' && !!x.json.session_key &&
           opened.part && opened.part.cname.name.join('/') === 'alice' &&
           opened.delegation &&
@@ -667,12 +670,12 @@ async function childBody() {
   config.clearOverride('oauth2.tokenExchangeKerberosOutput');
   x = await exchange({ subject_token: b64u((await apFor(proxy)).token),
                        subject_token_type: GSS, requested_token_type: GSS });
-  t.check(x.status === 400 && codeRecorded('STS-OAUTH-0994'),
+  t.check(x.status === HttpStatus.BAD_REQUEST && codeRecorded('STS-OAUTH-0994'),
           'X3. output off (the default) refuses a Kerberos requested type ' +
           '(0994)', x.status + ' ' + JSON.stringify(x.json));
   x = await exchange({ subject_token: b64u((await apFor(aliceSts)).token),
                        subject_token_type: GSS });
-  t.check(x.status === 400 && codeRecorded('STS-OAUTH-0991'),
+  t.check(x.status === HttpStatus.BAD_REQUEST && codeRecorded('STS-OAUTH-0991'),
           'X4. a plain ticket alice made for this server is not delegation ' +
           '(0991)', x.status + ' ' + JSON.stringify(x.json));
   proxy = await delegatedToSts(tgts.front);
@@ -681,7 +684,7 @@ async function childBody() {
                        actor_token: b64u((await apFor(await ticketTo(
                          tgts.front, STS))).token),
                        actor_token_type: GSS });
-  t.check(x.status === 200,
+  t.check(x.status === HttpStatus.OK,
           'X5. a Kerberos actor_token of the client\'s own service principal ' +
           'is accepted', x.status + ' ' + JSON.stringify(x.json).slice(0, 200));
   proxy = await delegatedToSts(tgts.front);
@@ -690,14 +693,14 @@ async function childBody() {
                        actor_token: b64u((await apFor(await ticketTo(
                          tgts.notrusted, STS))).token),
                        actor_token_type: GSS });
-  t.check(x.status === 400 && codeRecorded('STS-OAUTH-0993'),
+  t.check(x.status === HttpStatus.BAD_REQUEST && codeRecorded('STS-OAUTH-0993'),
           'X6. a Kerberos actor_token of another service is refused (0993)',
           x.status + ' ' + JSON.stringify(x.json));
   config.setOverride('oauth2.tokenExchangeKerberosInput', false);
   x = await exchange({ subject_token: b64u((await apFor(proxy)).token),
                        subject_token_type: GSS });
   config.clearOverride('oauth2.tokenExchangeKerberosInput');
-  t.check(x.status === 400 && codeRecorded('STS-OAUTH-0987'),
+  t.check(x.status === HttpStatus.BAD_REQUEST && codeRecorded('STS-OAUTH-0987'),
           'X7. input off refuses a Kerberos subject_token_type (0987)',
           x.status + ' ' + JSON.stringify(x.json));
   await new Promise(function (resolve) { server.close(resolve); });
@@ -753,13 +756,13 @@ async function childBody() {
     return signed;
   };
   r = await ask(signedWithKerberos(await apFor(aliceSts)));
-  t.check(r.status === 200 && textOf(bodyOf(r), 'NameID') === 'alice',
+  t.check(r.status === HttpStatus.OK && textOf(bodyOf(r), 'NameID') === 'alice',
           'S1. an HMAC-SHA256 signature over the Body and Timestamp, keyed ' +
           'by the Kerberos token\'s subkey and naming it by Reference, ' +
           'authenticates alice', r.status + ' ' + faultCode(r));
   r = await ask(signedWithKerberos(await apFor(aliceSts),
                                    { byIdentifier: true }));
-  t.check(r.status === 200 && textOf(bodyOf(r), 'NameID') === 'alice',
+  t.check(r.status === HttpStatus.OK && textOf(bodyOf(r), 'NameID') === 'alice',
           'S2. and naming it by its #Kerberosv5APREQSHA1 key identifier',
           r.status + ' ' + faultCode(r));
   r = await ask(signedWithKerberos(await apFor(aliceSts), {

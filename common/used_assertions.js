@@ -136,6 +136,7 @@ const realms = require('./realms');
 const errorCodes = require('./error_codes');
 // A LEAF: the history, described to `/admin/caches` (#74).
 const cacheRegistry = require('./cache_registry');
+const HttpStatus = require('./http_status');
 
 // Registered with `config.js` like `persistence.js`'s own, so the level
 // follows `global.logLevel` rather than being read once here.
@@ -241,17 +242,18 @@ const STATES = {
 
 // The default of `oauth2.assertionReplayCacheSize`, used only when the setting
 // reads as nonsense.
-const DEFAULT_CAP = 1000;
+const CommonProperties = require('./properties');
+const DEFAULT_CAP = CommonProperties.DEFAULT_CAP;
 
 // How long to leave between two sweeps of a DATABASE store. A memory or file
 // store is swept on every claim, because it is in this process and small.
-const PURGE_INTERVAL_MS = 60 * 1000;
+const PURGE_INTERVAL_MS = CommonProperties.PURGE_INTERVAL_MS;
 
 // Display ceilings. The identifier and issuer are copied into a row for the
 // console to draw, and a hostile assertion may carry megabytes in either; the
 // KEY is a digest of the WHOLE value, so clipping what is drawn never makes two
 // assertions one.
-const MAX_SHOWN = 512;
+const MAX_SHOWN = CommonProperties.MAX_SHOWN;
 
 // ---------------------------------------------------------------------------
 // THE STORE. `null` means this process's memory, which is what `memory` mode
@@ -772,7 +774,7 @@ function claimInMemory(row, cap, now) {
 const SEALED_FIELDS = ['issuer', 'identifier', 'clientId', 'subject'];
 const SEALED_LABEL = 'used-assertion';
 // How many of the newest rows a text search reads and opens.
-const SEARCH_WINDOW = 5000;
+const SEARCH_WINDOW = CommonProperties.SEARCH_WINDOW;
 
 function sealedRowOf(row) {
   log.debug("Entering sealedRowOf().");
@@ -785,8 +787,17 @@ function sealedRowOf(row) {
   SEALED_FIELDS.forEach(function (field) {
     const value = String(out[field] || '');
     if (value) {
-      out[field] = keystore.seal(value, SEALED_LABEL, undefined,
-                                 { realm: row.realm });
+      const sealed = keystore.seal(value, SEALED_LABEL, undefined,
+                                   { realm: row.realm });
+      // A SEAL REFUSED (ASVS 5.0.0 11.3.4, STS-KEYS-0245) OR FAILED IS NOT
+      // A NULL IN THE ROW: the claim fails (`claimInDatabase()`'s refusal,
+      // STS-STORE-0046) and the assertion is refused rather than recorded
+      // with what it was about missing.
+      if (sealed === null || sealed === undefined) {
+        throw new Error(errorCodes.tag('STS-KEYS-0245') + 'the ' + field +
+                        ' of a used assertion could not be sealed');
+      }
+      out[field] = sealed;
     }
   });
   log.debug("Leaving sealedRowOf().");
@@ -965,7 +976,8 @@ function bindToResponse(request, handle, keepBelow) {
   const onFinish = function () {
     if (!settled) {
       settled = true;
-      settle(handle, res.statusCode >= 200 && res.statusCode < keepBelow);
+      settle(handle, res.statusCode >= HttpStatus.OK && res
+        .statusCode < keepBelow);
     }
   };
   const onClose = function () {
@@ -1177,12 +1189,19 @@ function summary() {
 // A realm that is removed takes its history with it: the realm's clients and
 // their keys are gone too, so nothing it held could verify again. Called
 // synchronously by `realms.remove()`, which catches a throw per hook.
-realms.onRemove(function (realmId) {
+realms.onRemove(function (realmId, info) {
   log.debug("Entering the used-assertions realm removal hook. realm=" +
             realmId);
   partitions.delete(realmId);
   dirtyRealms.delete(realmId);
   lastKnownLive.delete(realmId);
+  // A removal another process made is that process's to delete from the
+  // store; where the id is defined again, the rows are the new realm's.
+  if (info && info.replicated) {
+    log.debug("Leaving the used-assertions realm removal hook. Removed " +
+              "elsewhere.");
+    return;
+  }
   if (store.driver && typeof store.driver.removeUsedAssertions === 'function') {
     Promise.resolve().then(function () {
       return store.driver.removeUsedAssertions(realmId);

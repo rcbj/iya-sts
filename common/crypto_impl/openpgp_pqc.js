@@ -46,14 +46,20 @@
 // RFC 9980 section 4.3.1) in front of a v2 SEIPD (RFC 9580 section
 // 5.13.2, AES-256 with OCB). The obsolete SEIPD type 9 is never written.
 //
-// A leaf: node `crypto`, and `@noble/curves` plus `pqc.js` only when a
-// signature or an encapsulation is actually checked.
+// A leaf: node `crypto`, and `pqc.js` only when a signature or an
+// encapsulation is actually checked. The EdDSA half is VERIFIED by node's
+// OpenSSL since #3042 (`verifyEddsa()`; @noble/curves until then), and the
+// encryption's X25519/X448 is node's OpenSSL since 2026-11-30
+// (`ephemeralShare()`).
 // ---------------------------------------------------------------------------
 
 'use strict';
 
 const crypto = require('crypto');
 const bunyan = require('bunyan');
+// The error-code table, a leaf (`key_material.js` requires it too): an OCB
+// seal this runtime cannot make is marked rather than thrown bare.
+const errorCodes = require('../error_codes');
 
 const log = bunyan.createLogger({
   name: 'openpgp_pqc',
@@ -114,10 +120,10 @@ const HASHES = Object.freeze({
 const DOMSEP = Buffer.from('OpenPGPCompositeKDFv1', 'utf8');
 
 // Key flags (RFC 9580 section 5.2.3.29).
-const FLAG_CERTIFY = 0x01;
-const FLAG_SIGN = 0x02;
-const FLAG_ENCRYPT_COMMS = 0x04;
-const FLAG_ENCRYPT_STORAGE = 0x08;
+const CryptoImplProperties = require('./properties');
+const FLAG_SIGN = CryptoImplProperties.FLAG_SIGN;
+const FLAG_ENCRYPT_COMMS = CryptoImplProperties.FLAG_ENCRYPT_COMMS;
+const FLAG_ENCRYPT_STORAGE = CryptoImplProperties.FLAG_ENCRYPT_STORAGE;
 
 // No Entering/Leaving pair: readScalar() is the packet parser's inner
 // read, once per field of every packet, and a debug line per call would
@@ -535,20 +541,66 @@ function splitSignature(params, spec) {
 function verifyEddsa(spec, eccPub, eccSig, digest) {
   log.debug("Entering verifyEddsa().");
   let ok = false;
-  if (spec.ecc === 'ed25519') {
-    const ed25519 = require('@noble/curves/ed25519').ed25519;
-    ok = ed25519.verify(eccSig, digest, eccPub);
-  } else if (spec.ecc === 'ed448') {
-    const ed448 = require('@noble/curves/ed448').ed448;
-    ok = ed448.verify(eccSig, digest, eccPub);
+  // Node's OpenSSL since #3042 (ASVS 5.0.0 11.2.1), under RFC 8032's
+  // rule; @noble/curves 1.4.0 verified it until then, under ZIP-215, which
+  // also accepts a non-canonical point. Pure EdDSA with an empty context.
+  const crv = { ed25519: 'Ed25519', ed448: 'Ed448' }[spec.ecc];
+  try {
+    if (crv) {
+      const key = crypto.createPublicKey({ format: 'jwk', key: {
+        kty: 'OKP', crv: crv,
+        x: Buffer.from(eccPub).toString('base64url') } });
+      ok = crypto.verify(null, Buffer.from(digest), key,
+                         Buffer.from(eccSig));
+    }
+  } catch (e) {
+    // A point that does not decode is a signature that does not verify.
+    log.debug("Caught in verifyEddsa(): " + ((e && e.message) || e));
+    ok = false;
   }
   log.debug("Leaving verifyEddsa(). " + ok);
   return ok === true;
 }
 
+// Whether this runtime verifies each post-quantum parameter set, asked
+// once per set (`runtimeVerifies()`).
+const RUNTIME_VERIFIES = {};
+
 /**
- * The ML-DSA half. `'unavailable'` when this runtime has no ML-DSA,
- * which is a refusal at registration rather than a pass.
+ * Whether this runtime can verify a parameter set at all: a verification of
+ * an all-zero signature under an all-zero public key of the set's sizes,
+ * which is well formed for ML-DSA (rho and t1 are any bytes) and SLH-DSA
+ * (PK.seed and PK.root are), so it answers false on a runtime that has the
+ * algorithm and throws only on one that does not. Asked once per set.
+ *
+ * @param spec - the algorithm (`pq`, `pqPub`, `pqSig`)
+ * @returns true when the runtime verifies it
+ */
+function runtimeVerifies(spec) {
+  log.debug("Entering runtimeVerifies(). " + spec.pq);
+  if (RUNTIME_VERIFIES[spec.pq] === undefined) {
+    try {
+      require('./pqc').verifyWithPub(spec.pq, Buffer.alloc(spec.pqSig),
+                                     Buffer.alloc(32),
+                                     Buffer.alloc(spec.pqPub));
+      RUNTIME_VERIFIES[spec.pq] = true;
+    } catch (e) {
+      // EXPECTED on a runtime without the algorithm (node before 24): the
+      // throw is the answer.
+      log.debug("Caught in runtimeVerifies(): " + ((e && e.message) || e));
+      RUNTIME_VERIFIES[spec.pq] = false;
+    }
+  }
+  log.debug("Leaving runtimeVerifies(). " + RUNTIME_VERIFIES[spec.pq]);
+  return RUNTIME_VERIFIES[spec.pq];
+}
+
+/**
+ * The ML-DSA half (or a standalone SLH-DSA signature). `'unavailable'` only
+ * when this runtime has no such algorithm, which is a refusal at
+ * registration rather than a pass; a public key or signature that is not
+ * of the set's length, or that OpenSSL will not read, is false — a key
+ * that does not verify, not a runtime that cannot check it.
  *
  * @param spec - the algorithm
  * @param pqPub - the ML-DSA public key
@@ -558,15 +610,24 @@ function verifyEddsa(spec, eccPub, eccSig, digest) {
  */
 function verifyMlDsa(spec, pqPub, pqSig, digest) {
   log.debug("Entering verifyMlDsa().");
+  if (Buffer.from(pqPub || []).length !== spec.pqPub ||
+      Buffer.from(pqSig || []).length !== spec.pqSig) {
+    log.debug("Leaving verifyMlDsa(). A key or signature of the wrong " +
+              "length.");
+    return false;
+  }
   let out = false;
   try {
     const pqc = require('./pqc');
     out = pqc.verifyWithPub(spec.pq, pqSig, digest, pqPub) === true;
   } catch (e) {
     log.debug("Caught in verifyMlDsa(): " + ((e && e.message) || e));
-    // Node before 24 is linked to an OpenSSL with no ML-DSA. The half
-    // was not checked; the caller must not treat that as success.
-    out = 'unavailable';
+    // Until 2026-12-02 every throw was 'unavailable', so a malformed key
+    // was refused as "could not be verified on this runtime" (and stored
+    // nowhere, but reported as the runtime's fault). Only a runtime that
+    // cannot verify this set at all is that; anything else is a key or a
+    // signature that does not verify.
+    out = runtimeVerifies(spec) ? false : 'unavailable';
   }
   log.debug("Leaving verifyMlDsa(). " + out);
   return out;
@@ -596,8 +657,22 @@ function verifyComposite(sig, toSign, key) {
   }
   const digest = dataDigest(sig, toSign);
   const leftMatches = digest[0] === sig.left[0] && digest[1] === sig.left[1];
-  const pubs = splitPublic(key.material, spec);
-  const sigs = splitSignature(sig.params, spec);
+  // A KEY OR SIGNATURE OF THE WRONG LENGTH IS ONE THAT DOES NOT VERIFY
+  // (2026-12-02). The split threw, and the throw left `readPublicKey()`
+  // and `verifyCleartext()` as an exception rather than a refusal.
+  let pubs = null;
+  let sigs = null;
+  try {
+    pubs = splitPublic(key.material, spec);
+    sigs = splitSignature(sig.params, spec);
+  } catch (e) {
+    log.debug("Caught in verifyComposite(): " + ((e && e.message) || e));
+    log.debug("Leaving verifyComposite(). Malformed.");
+    return { ok: false, eddsa: false, mldsa: false, digest: digest,
+             leftMatches: leftMatches, created: sig.created,
+             why: 'a malformed composite key or signature: ' +
+               ((e && e.message) || e) };
+  }
   const eddsa = leftMatches && verifyEddsa(spec, pubs.ecc, sigs.ecc, digest);
   const mldsa = eddsa ? verifyMlDsa(spec, pubs.pq, sigs.pq, digest) : false;
   const ok = eddsa === true && mldsa === true;
@@ -673,23 +748,36 @@ function toSign(type, primaryBody, subject, sigVersion) {
   log.debug("Entering toSign(). " + type);
   const keyBytes = keyForHash(primaryBody, sigVersion);
   let out = keyBytes;
-  if (type === 0x00) {
-    out = Buffer.from(subject || []);
-  } else if (type === 0x01) {
-    out = Buffer.from(String(subject || '')
-      .replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
-  } else if (type === 0x10 || type === 0x11 || type === 0x12 ||
-             type === 0x13 || type === 0x30) {
-    const uid = Buffer.from(subject || []);
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(uid.length, 0);
-    out = Buffer.concat([keyBytes, Buffer.from([0xb4]), len, uid]);
-  } else if (type === 0x18 || type === 0x19 || type === 0x28) {
-    out = Buffer.concat([keyBytes, keyForHash(subject, sigVersion)]);
-  } else if (type === 0x1f || type === 0x20) {
-    out = keyBytes;
-  } else {
-    throw new Error('signature type ' + type + ' is not read');
+  switch (type) {
+    case 0x00:
+      out = Buffer.from(subject || []);
+      break;
+    case 0x01:
+      out = Buffer.from(String(subject || '')
+        .replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
+      break;
+    case 0x10:
+    case 0x11:
+    case 0x12:
+    case 0x13:
+    case 0x30: {
+      const uid = Buffer.from(subject || []);
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(uid.length, 0);
+      out = Buffer.concat([keyBytes, Buffer.from([0xb4]), len, uid]);
+      break;
+    }
+    case 0x18:
+    case 0x19:
+    case 0x28:
+      out = Buffer.concat([keyBytes, keyForHash(subject, sigVersion)]);
+      break;
+    case 0x1f:
+    case 0x20:
+      out = keyBytes;
+      break;
+    default:
+      throw new Error('signature type ' + type + ' is not read');
   }
   log.debug("Leaving toSign().");
   return out;
@@ -806,59 +894,65 @@ function readPublicKey(input, at) {
     return v;
   };
   packets.forEach(function (p) {
-    if (p.tag === 13) {
-      lastUser = { body: p.body, certs: [], revocations: [] };
-      userRecords.push(lastUser);
-      lastSub = null;
-    } else if (p.tag === 17) {
-      // A user attribute: its signatures follow it and bind no address.
-      lastUser = null;
-      lastSub = null;
-    } else if (p.tag === 14) {
-      lastSub = parsePublicKey(p.body);
-      lastSub.bindings = [];
-      lastSub.revocations = [];
-      lastSub.pending = [];
-      subkeys.push(lastSub);
-      lastUser = null;
-    } else if (p.tag === 2) {
-      const sig = parseSignature(p.body);
-      if (sig.type === 0x1f) {
-        sig.verified = checked(sig, toSign(0x1f, primary.body, null,
-                                           sig.version));
-        directs.push(sig);
-      } else if (sig.type === 0x20) {
-        const v = checked(sig, toSign(0x20, primary.body, null,
-                                      sig.version));
-        if (v.ok) {
-          revoked = true;
+    switch (p.tag) {
+      case 13:
+        lastUser = { body: p.body, certs: [], revocations: [] };
+        userRecords.push(lastUser);
+        lastSub = null;
+        break;
+      case 17:
+        // A user attribute: its signatures follow it and bind no address.
+        lastUser = null;
+        lastSub = null;
+        break;
+      case 14:
+        lastSub = parsePublicKey(p.body);
+        lastSub.bindings = [];
+        lastSub.revocations = [];
+        lastSub.pending = [];
+        subkeys.push(lastSub);
+        lastUser = null;
+        break;
+      case 2: {
+        const sig = parseSignature(p.body);
+        if (sig.type === 0x1f) {
+          sig.verified = checked(sig, toSign(0x1f, primary.body, null,
+                                             sig.version));
+          directs.push(sig);
+        } else if (sig.type === 0x20) {
+          const v = checked(sig, toSign(0x20, primary.body, null,
+                                        sig.version));
+          if (v.ok) {
+            revoked = true;
+          }
+        } else if ((sig.type === 0x10 || sig.type === 0x11 ||
+                    sig.type === 0x12 || sig.type === 0x13 ||
+                    sig.type === 0x30) && lastUser) {
+          const v = checked(sig, toSign(sig.type, primary.body, lastUser.body,
+                                        sig.version));
+          if (v.ok) {
+            (sig.type === 0x30 ? lastUser.revocations : lastUser.certs)
+              .push(sig);
+          }
+          lastUser.last = v;
+        } else if ((sig.type === 0x18 || sig.type === 0x28) && lastSub) {
+          // A subkey is usable only with a binding signature the primary
+          // made (RFC 9580 section 5.2.1), and not after a subkey
+          // revocation (0x28) the primary made. Neither is believed
+          // unverified.
+          const v = checked(sig, toSign(sig.type, primary.body, lastSub.body,
+                                        sig.version));
+          if (v.ok) {
+            (sig.type === 0x28 ? lastSub.revocations : lastSub.bindings)
+              .push(sig);
+          } else if (sig.type === 0x18 && v.eddsa === true &&
+                     v.mldsa === 'unavailable') {
+            // Only for the description of a key refused as unchecked: the
+            // reader answers ok: false whenever this list is used.
+            lastSub.pending.push(sig);
+          }
         }
-      } else if ((sig.type === 0x10 || sig.type === 0x11 ||
-                  sig.type === 0x12 || sig.type === 0x13 ||
-                  sig.type === 0x30) && lastUser) {
-        const v = checked(sig, toSign(sig.type, primary.body, lastUser.body,
-                                      sig.version));
-        if (v.ok) {
-          (sig.type === 0x30 ? lastUser.revocations : lastUser.certs)
-            .push(sig);
-        }
-        lastUser.last = v;
-      } else if ((sig.type === 0x18 || sig.type === 0x28) && lastSub) {
-        // A subkey is usable only with a binding signature the primary
-        // made (RFC 9580 section 5.2.1), and not after a subkey
-        // revocation (0x28) the primary made. Neither is believed
-        // unverified.
-        const v = checked(sig, toSign(sig.type, primary.body, lastSub.body,
-                                      sig.version));
-        if (v.ok) {
-          (sig.type === 0x28 ? lastSub.revocations : lastSub.bindings)
-            .push(sig);
-        } else if (sig.type === 0x18 && v.eddsa === true &&
-                   v.mldsa === 'unavailable') {
-          // Only for the description of a key refused as unchecked: the
-          // reader answers ok: false whenever this list is used.
-          lastSub.pending.push(sig);
-        }
+        break;
       }
     }
   });
@@ -956,7 +1050,11 @@ function readPublicKey(input, at) {
     revoked: revoked,
     expiresAt: expiresAt,
     expired: expired,
-    pqc: true
+    pqc: true,
+    // ASVS 5.0.0 11.3.5: mail encrypted to this key is AEAD-protected,
+    // whatever its Features say, because `encryptTo()` below writes only a
+    // v2 SEIPD (AES-256 with OCB); the obsolete type 9 is never written.
+    aead: true
   };
   const key = { pqc: true, binary: binary, description: description,
                 primary: primary, subkeys: subkeys, direct: direct,
@@ -1251,16 +1349,30 @@ function decryptWithShares(input, ecdhPublicKey, mlkemShare, ecdhShare) {
 
 /**
  * Verifies a cleartext signature (`gpg --clearsign`) by a key this reader
- * holds. The signature packet decides the hash; the Hash: armor header is
- * not trusted.
+ * holds, judged as of `at`. The signature packet decides the hash; the
+ * Hash: armor header is not trusted.
+ *
+ * **THE KEY IS READ AGAIN AT `at`** (2026-12-02), as the engine's
+ * `verifyCleartext()` asks openpgp.js for a signing key valid at that
+ * instant: what `readPublicKey()` decided — revoked, expired, which
+ * self-signature binds the flags — was decided at the instant IT was
+ * asked, and a key object kept from then would carry that answer to a
+ * later verification. Read again from its own bytes, a key revoked or
+ * expired since, one whose newest self-signature no longer lets the
+ * primary sign, or one created after `at`, makes no proof. This reader
+ * knows no signing subkey (the primary signs), so the primary's validity
+ * is the signer's. A signature dated before the key was created is
+ * refused too, as openpgp.js refuses one.
  *
  * @param signedText - the whole cleartext message
  * @param key - a key `readPublicKey()` answered
+ * @param at - the instant the key is judged at (a Date); now when omitted
  * @returns the engine's shape: `{ ok, text, signer, created }` or
  *   `{ ok: false, reason, why }`
  */
-function verifyCleartext(signedText, key) {
+function verifyCleartext(signedText, key, at) {
   log.debug("Entering verifyCleartext().");
+  const when = at instanceof Date ? at : new Date();
   const text = String(signedText || '').replace(/\r\n?/g, '\n');
   const begin = text.indexOf('-----BEGIN PGP SIGNED MESSAGE-----');
   const sigAt = text.indexOf('-----BEGIN PGP SIGNATURE-----');
@@ -1314,9 +1426,16 @@ function verifyCleartext(signedText, key) {
     return { ok: false, reason: 'other-key',
              why: 'made by a key whose self-signature does not let it sign' };
   }
-  const verified = verifyDetached(text.slice(sigAt), message + '\n', key);
+  const judged = keyAt(source, when);
+  if (!judged.ok) {
+    log.debug("Leaving verifyCleartext(). " + judged.why);
+    return { ok: false, reason: judged.reason, why: judged.why };
+  }
+  const current = judged.key;
+  const verified = verifyDetached(text.slice(sigAt), message + '\n',
+                                  current);
   if (!verified.ok && verified.eddsa !== true) {
-    const again = verifyDetached(text.slice(sigAt), message, key);
+    const again = verifyDetached(text.slice(sigAt), message, current);
     if (!again.ok && again.eddsa !== true) {
       log.debug("Leaving verifyCleartext(). " + verified.why);
       return { ok: false,
@@ -1324,7 +1443,7 @@ function verifyCleartext(signedText, key) {
                why: verified.why || 'the signature does not verify' };
     }
     log.debug("Leaving verifyCleartext(). Verified without a final LF.");
-    return cleartextAnswer(key, message, again);
+    return signedWhileValid(current, message, again);
   }
   if (!verified.ok) {
     log.debug("Leaving verifyCleartext(). " + verified.why);
@@ -1334,6 +1453,72 @@ function verifyCleartext(signedText, key) {
              why: verified.why, eddsa: verified.eddsa, mldsa: verified.mldsa };
   }
   log.debug("Leaving verifyCleartext(). Verified.");
+  return signedWhileValid(current, message, verified);
+}
+
+/**
+ * A stored key read again from its own bytes and judged at an instant
+ * (`verifyCleartext()`'s header): not revoked, not expired, created by
+ * then, and its newest verified self-signature letting the primary sign.
+ *
+ * @param source - a key `readPublicKey()` answered
+ * @param when - the instant (a Date)
+ * @returns `{ ok: true, key }` or `{ ok: false, reason, why }`, `reason`
+ *   `unchecked` or `other-key`
+ */
+function keyAt(source, when) {
+  log.debug("Entering keyAt().");
+  if (!source || !source.binary) {
+    log.debug("Leaving keyAt(). No key.");
+    return { ok: false, reason: 'other-key', why: 'no post-quantum key' };
+  }
+  const iso = when.toISOString();
+  const fresh = readPublicKey(source.binary, when);
+  if (!fresh.ok) {
+    log.debug("Leaving keyAt(). " + fresh.reason);
+    return { ok: false,
+             reason: fresh.reason === 'unchecked' ? 'unchecked' : 'other-key',
+             why: 'made by a key that does not read as of ' + iso + ': ' +
+               (fresh.why || fresh.reason) };
+  }
+  const d = fresh.description;
+  let why = '';
+  if (d.revoked) {
+    why = 'revoked';
+  } else if (d.expired) {
+    why = 'expired at ' + d.expiresAt;
+  } else if (!d.signing) {
+    why = 'not allowed to sign by its newest self-signature';
+  } else if (fresh.key.primary.created * 1000 > when.getTime()) {
+    why = 'created after ' + iso;
+  }
+  if (why) {
+    log.debug("Leaving keyAt(). " + why);
+    return { ok: false, reason: 'other-key',
+             why: 'made by ' + d.fingerprint + ', which is ' + why +
+               ' as of ' + iso };
+  }
+  log.debug("Leaving keyAt().");
+  return { ok: true, key: fresh.key };
+}
+
+/**
+ * The answer for a signature that verified, unless it is dated before its
+ * key was created.
+ *
+ * @param key - the key, as judged
+ * @param message - the cleartext
+ * @param verified - the detached result
+ * @returns `cleartextAnswer()`'s, or `{ ok: false, reason, why }`
+ */
+function signedWhileValid(key, message, verified) {
+  log.debug("Entering signedWhileValid().");
+  if (Number(verified.created) < Number(key.primary.created)) {
+    log.debug("Leaving signedWhileValid(). Before the key.");
+    return { ok: false, reason: 'bad-signature',
+             why: 'the signature is dated before its key was created' };
+  }
+  log.debug("Leaving signedWhileValid().");
   return cleartextAnswer(key, message, verified);
 }
 
@@ -1379,59 +1564,124 @@ function writePacket(tag, body) {
   return Buffer.concat([Buffer.from([0xc0 | tag]), len, body]);
 }
 
+// The AES sizes a v2 SEIPD may be sealed with here, by RFC 9580's
+// symmetric algorithm id, each on node's OCB.
+const OCB_CIPHERS = {
+  7: { keyLen: 16, node: 'aes-128-ocb' },
+  8: { keyLen: 24, node: 'aes-192-ocb' },
+  9: { keyLen: 32, node: 'aes-256-ocb' }
+};
+
 /**
- * A v2 SEIPD body, AES-256-OCB (RFC 9580 section 5.13.2). The chunk size
- * octet is 6 (4096-octet chunks).
+ * A v2 SEIPD body with OCB (RFC 9580 section 5.13.2), on node's OpenSSL.
+ * AES-256 with a chunk size octet of 6 (4096-octet chunks) unless told
+ * otherwise: the composite path's own choice. `openpgp_engine.js` names
+ * the session key's AES size and openpgp.js's chunk size for a classical
+ * key (ASVS 5.0.0 11.2.4, 2026-11-30): openpgp.js 6.3.2 computes OCB over
+ * a table-driven JavaScript AES, keyed with the message key.
  *
  * @param plaintext - the packets to encrypt
- * @param sessionKey - the 32-octet session key
+ * @param sessionKey - the session key, of the cipher's length
+ * @param options - `{ cipherId, chunkOctet }`: RFC 9580's symmetric
+ *   algorithm id (7, 8 or 9) and the chunk size octet
  * @returns the packet body
  */
-function encryptSeipd(plaintext, sessionKey) {
+function encryptSeipd(plaintext, sessionKey, options) {
   log.debug("Entering encryptSeipd().");
-  const cipherId = 9;
+  const o = options || {};
+  const cipherId = o.cipherId === undefined ? 9 : o.cipherId;
+  const row = OCB_CIPHERS[cipherId];
+  const chunkOctet = o.chunkOctet === undefined ? 6 : o.chunkOctet;
+  const key = Buffer.from(sessionKey);
+  if (!row || key.length !== row.keyLen || chunkOctet < 0 ||
+      chunkOctet > 16) {
+    key.fill(0);
+    log.debug("Leaving encryptSeipd(). Not a cipher or size it seals.");
+    // error-code: none — the caller (crypto.js) records its own code
+    throw new Error('a v2 SEIPD is sealed here with AES-128, -192 or ' +
+                    '-256 OCB, a session key of that size and a chunk ' +
+                    'size octet of 0 to 16');
+  }
   const aead = 2;
-  const chunkOctet = 6;
   const salt = crypto.randomBytes(32);
   const info = Buffer.from([0xd2, 0x02, cipherId, aead, chunkOctet]);
-  const derived = Buffer.from(crypto.hkdfSync('sha256', sessionKey, salt,
-                                              info, 39));
-  const messageKey = derived.subarray(0, 32);
-  const ivPrefix = derived.subarray(32);
-  const chunkSize = 1 << (chunkOctet + 6);
-  const plain = Buffer.from(plaintext);
-  const chunks = [];
-  let index = 0;
-  let off = 0;
-  do {
-    const piece = plain.subarray(off, Math.min(plain.length, off + chunkSize));
-    const nonce = Buffer.alloc(15);
-    ivPrefix.copy(nonce, 0);
-    nonce.writeBigUInt64BE(BigInt(index), 7);
-    const enc = crypto.createCipheriv('aes-256-ocb', messageKey, nonce,
-                                      { authTagLength: 16 });
-    enc.setAAD(info);
-    chunks.push(Buffer.concat([enc.update(piece), enc.final(),
-                               enc.getAuthTag()]));
-    index += 1;
-    off += chunkSize;
-  } while (off < plain.length);
-  const finalNonce = Buffer.alloc(15);
-  ivPrefix.copy(finalNonce, 0);
-  finalNonce.writeBigUInt64BE(BigInt(index), 7);
-  const finalAad = Buffer.alloc(13);
-  info.copy(finalAad, 0);
-  finalAad.writeBigUInt64BE(BigInt(plain.length), 5);
-  const fin = crypto.createCipheriv('aes-256-ocb', messageKey, finalNonce,
-                                    { authTagLength: 16 });
-  fin.setAAD(finalAad);
-  fin.update(Buffer.alloc(0));
-  fin.final();
-  const body = Buffer.concat([
-    Buffer.from([2, cipherId, aead, chunkOctet]), salt,
-    Buffer.concat(chunks), fin.getAuthTag()]);
-  log.debug("Leaving encryptSeipd().");
-  return body;
+  const derived = Buffer.from(crypto.hkdfSync('sha256', key, salt,
+                                              info, row.keyLen + 7));
+  try {
+    const messageKey = derived.subarray(0, row.keyLen);
+    const ivPrefix = derived.subarray(row.keyLen);
+    const chunkSize = 1 << (chunkOctet + 6);
+    const plain = Buffer.from(plaintext);
+    const chunks = [];
+    let index = 0;
+    let off = 0;
+    do {
+      const piece = plain.subarray(off,
+                                   Math.min(plain.length, off + chunkSize));
+      const nonce = Buffer.alloc(15);
+      ivPrefix.copy(nonce, 0);
+      nonce.writeBigUInt64BE(BigInt(index), 7);
+      const enc = ocbCipher(row.node, messageKey, nonce);
+      enc.setAAD(info);
+      chunks.push(Buffer.concat([enc.update(piece), enc.final(),
+                                 enc.getAuthTag()]));
+      index += 1;
+      off += chunkSize;
+    } while (off < plain.length);
+    const finalNonce = Buffer.alloc(15);
+    ivPrefix.copy(finalNonce, 0);
+    finalNonce.writeBigUInt64BE(BigInt(index), 7);
+    const finalAad = Buffer.alloc(13);
+    info.copy(finalAad, 0);
+    finalAad.writeBigUInt64BE(BigInt(plain.length), 5);
+    const fin = ocbCipher(row.node, messageKey, finalNonce);
+    fin.setAAD(finalAad);
+    fin.update(Buffer.alloc(0));
+    fin.final();
+    const body = Buffer.concat([
+      Buffer.from([2, cipherId, aead, chunkOctet]), salt,
+      Buffer.concat(chunks), fin.getAuthTag()]);
+    log.debug("Leaving encryptSeipd().");
+    return body;
+  } finally {
+    // The derived message key and the copy of the session key are done
+    // with, whether the seal finished or not.
+    derived.fill(0);
+    key.fill(0);
+  }
+}
+
+/**
+ * An OCB cipher on node's OpenSSL, or a refusal that says why. OCB is not
+ * in OpenSSL's FIPS provider, so a runtime in FIPS mode (or one built
+ * without OCB) refuses `aes-*-ocb`; that is logged and marked
+ * `STS-OPENPGP-0041` rather than thrown as OpenSSL's own sentence, and no
+ * message is written: falling back to openpgp.js's JavaScript OCB is what
+ * ASVS 5.0.0 11.2.4 moved away from.
+ *
+ * @param name - node's cipher name (`aes-128-ocb`, `aes-192-ocb` or
+ *   `aes-256-ocb`)
+ * @param key - the message key
+ * @param nonce - the 15-octet nonce
+ * @returns the cipher
+ */
+function ocbCipher(name, key, nonce) {
+  log.debug("Entering ocbCipher(). " + name);
+  try {
+    const out = crypto.createCipheriv(name, key, nonce, { authTagLength: 16 });
+    log.debug("Leaving ocbCipher().");
+    return out;
+  } catch (e) {
+    log.debug("Caught in ocbCipher(): " + ((e && e.message) || e));
+    const why = 'this runtime\'s OpenSSL does not offer ' + name +
+      ' (OCB is not in the FIPS provider), so no OpenPGP message sealed ' +
+      'with OCB is written: ' + ((e && e.message) || e);
+    log.error(errorCodes.tag('STS-OPENPGP-0041') + why);
+    const refused = new Error(why);
+    errorCodes.mark(refused, 'STS-OPENPGP-0041');
+    log.debug("Leaving ocbCipher(). Not offered.");
+    throw refused;
+  }
 }
 
 /**
@@ -1470,6 +1720,89 @@ function encryptionSubkeyOf(key) {
   return sub;
 }
 
+// The SubjectPublicKeyInfo prefix around a raw X25519 or X448 public key
+// (RFC 8410), so node can read the recipient's.
+const MONTGOMERY_SPKI = {
+  x25519: Buffer.from('302a300506032b656e032100', 'hex'),
+  x448: Buffer.from('3042300506032b656f033900', 'hex')
+};
+
+/**
+ * The ephemeral half of RFC 9980's composite KEM: a fresh X25519 or X448
+ * key pair and its RFC 7748 shared secret with the recipient's key. On
+ * node's OpenSSL (ASVS 5.0.0 11.2.4, 2026-11-30), where the scalar
+ * multiplication was @noble/curves' BigInt arithmetic, which is not
+ * constant time. The bytes are the ones noble wrote: the ephemeral public
+ * key raw (the ECDH ciphertext) and the raw shared secret. OpenSSL refuses
+ * an all-zero output (a small-order recipient key), as noble threw on one.
+ *
+ * @param spec - the subkey's algorithm row (`ecc`, `eccPub`)
+ * @param recipient - the recipient's raw ECDH public key
+ * @returns `{ cipherText, share }`, both Buffers
+ */
+function ephemeralShare(spec, recipient) {
+  log.debug("Entering ephemeralShare(). " + spec.ecc);
+  const type = spec.ecc === 'x448' ? 'x448' : 'x25519';
+  const raw = Buffer.from(recipient);
+  if (raw.length !== spec.eccPub) {
+    log.debug("Leaving ephemeralShare(). Wrong length.");
+    // error-code: none — the caller (crypto.js) records its own code
+    throw new Error('the ' + type + ' public key is ' + raw.length +
+                    ' octets, not ' + spec.eccPub);
+  }
+  const pair = crypto.generateKeyPairSync(type);
+  const spki = pair.publicKey.export({ type: 'spki', format: 'der' });
+  const cipherText = Buffer.from(spki.subarray(spki.length - spec.eccPub));
+  const share = crypto.diffieHellman({
+    privateKey: pair.privateKey,
+    publicKey: crypto.createPublicKey({
+      key: Buffer.concat([MONTGOMERY_SPKI[type], raw]),
+      format: 'der', type: 'spki' })
+  });
+  log.debug("Leaving ephemeralShare().");
+  return { cipherText: cipherText, share: Buffer.from(share) };
+}
+
+/**
+ * A session key wrapped to a CLASSICAL X448 encryption key (RFC 9580
+ * algorithm 26, section 5.1.7), on node's OpenSSL (ASVS 5.0.0 11.2.4,
+ * 2026-11-30). openpgp.js 6.3.2 makes this ephemeral key with its bundled
+ * `@noble/curves` x448, whose arithmetic is not constant time, so
+ * `openpgp_engine.js`'s `encryptTo()` writes the PKESK of an X448 key with
+ * this and leaves the rest of the message to openpgp.js. The derivation is
+ * the RFC's, which is openpgp.js's `encrypt$3()`: HKDF-SHA512 with no salt
+ * over the ephemeral public key, the recipient's and the shared secret,
+ * info "OpenPGP X448", 32 octets, then AES-256 key wrap (RFC 3394) of the
+ * session key as it is (no algorithm octet, no checksum: section 5.1.6).
+ *
+ * @param recipient - the recipient's raw X448 public key (56 octets)
+ * @param sessionKey - the session key's octets
+ * @returns `{ ephemeral, wrapped }`, both Buffers
+ */
+function x448SessionKey(recipient, sessionKey) {
+  log.debug("Entering x448SessionKey().");
+  const share = ephemeralShare({ ecc: 'x448', eccPub: 56 }, recipient);
+  const ikm = Buffer.concat([share.cipherText, Buffer.from(recipient),
+                             share.share]);
+  const kek = Buffer.from(crypto.hkdfSync('sha512', ikm, Buffer.alloc(0),
+                                          Buffer.from('OpenPGP X448'), 32));
+  const copy = Buffer.from(sessionKey);
+  try {
+    const wrap = crypto.createCipheriv('id-aes256-wrap', kek,
+                                       Buffer.alloc(8, 0xa6));
+    const wrapped = Buffer.concat([wrap.update(copy), wrap.final()]);
+    log.debug("Leaving x448SessionKey().");
+    return { ephemeral: share.cipherText, wrapped: wrapped };
+  } finally {
+    // The shared secret, the key-encryption key and the copy of the
+    // session key are done with, whether the wrap finished or not.
+    share.share.fill(0);
+    ikm.fill(0);
+    kek.fill(0);
+    copy.fill(0);
+  }
+}
+
 /**
  * Encrypts bytes to a composite encryption subkey. ML-KEM encapsulation
  * needs node's OpenSSL 3.5; when it is absent this throws, and the
@@ -1488,12 +1821,9 @@ function encryptTo(data, key) {
                     'encryption subkey');
   }
   const pubs = splitPublic(sub.material, sub.spec);
-  const x = sub.spec.ecc === 'x448'
-    ? require('@noble/curves/ed448').x448
-    : require('@noble/curves/ed25519').x25519;
-  const eph = crypto.randomBytes(sub.spec.eccPub);
-  const ecdhCipherText = Buffer.from(x.getPublicKey(eph));
-  const ecdhShare = Buffer.from(x.getSharedSecret(eph, pubs.ecc));
+  const ecdh = ephemeralShare(sub.spec, pubs.ecc);
+  const ecdhCipherText = ecdh.cipherText;
+  const ecdhShare = ecdh.share;
   let kem;
   try {
     kem = require('./pqc').kemAlg(sub.spec.pq).encapsulate(pubs.pq);
@@ -1544,6 +1874,8 @@ module.exports = {
   decryptWithShares: decryptWithShares,
   encryptSeipd: encryptSeipd,
   encryptTo: encryptTo,
+  ephemeralShare: ephemeralShare,
+  x448SessionKey: x448SessionKey,
   encryptionSubkeyOf: encryptionSubkeyOf,
   toSign: toSign,
   armorPublic: armorPublic

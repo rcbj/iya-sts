@@ -24,8 +24,9 @@
 //      back and looked up by every question; after every step the kept
 //      counts, the data-key counts and the key rows equal what a fresh count
 //      of the table gives; two stores (two pools, as two nodes) writing one
-//      entry merge; a row another node commits between the lock and the
-//      insert is replaced (blind) or merged after COMMIT (merged); twenty
+//      entry merge; four guarded writers over the two decide exactly one
+//      holder a round (#2503); a row another node commits between the
+//      lock and the insert is replaced (blind) or merged after COMMIT (merged); twenty
 //      concurrent flushes of one container keep the counts; a removed realm
 //      takes its rows, key rows and counts; a long DN is refused with
 //      nothing written; a long lookup value is found; and the data-key
@@ -67,10 +68,10 @@ function sealedUnder(dekId) {
 function sealedLike(dekId) {
   log.debug("Entering sealedLike().");
   log.debug("Leaving sealedLike().");
-  return '%$aes___$2$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
+  return '%$aes___$_$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
 }
 
-const SEALED_VALUE = /\$aes(?:gcm|siv)\$2\$[A-Za-z0-9_.-]+\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
+const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 function resealText(text, reseal) {
   log.debug("Entering resealText().");
@@ -916,6 +917,27 @@ async function contracts(t, a, b, pool) {
           'C21. a modify, a move and a delete: the lookups follow');
   await verify(t, pool, 'C21b');
 
+  // A DELETE OF ONE ENTRY AND NO OTHER (#1590): the undo of a create names
+  // the entry it made, and another at the same DN since is kept, with its
+  // lookups, and answered as the outcome.
+  const again = 'uid=again,' + USERS;
+  await save(a, { upserts: [put('default', again, entry(again, {
+    uid: ['again'], objectClass: ['inetOrgPerson'],
+    entryuuid: ['u-theirs'] }))] });
+  const kept = await save(a, { deletes: [{ realm: 'default', key: again,
+                                           onlyUuid: 'u-ours' }] });
+  t.check(kept.outcomes.length === 1 && kept.outcomes[0].outcome === 'theirs'
+            && kept.outcomes[0].entry.attributes.uid[0] === 'again' &&
+          keysOf(await ask(a, 'byUuid', ['default', 'u-theirs'])) === again,
+          'C21c. a delete that names another entry\'s entryUUID removes ' +
+          'nothing', JSON.stringify(kept.outcomes));
+  const gone = await save(a, { deletes: [{ realm: 'default', key: again,
+                                           onlyUuid: 'u-theirs' }] });
+  t.check(gone.outcomes.length === 0 &&
+          keysOf(await ask(a, 'byUuid', ['default', 'u-theirs'])) === '',
+          'C21d. and one that names its own does');
+  await verify(t, pool, 'C21e');
+
   // TWO NODES WRITE ONE ENTRY FROM THE SAME BASE, AT ONCE.
   const base = JSON.parse(JSON.stringify(alice));
   const mine = JSON.parse(JSON.stringify(base));
@@ -933,6 +955,54 @@ async function contracts(t, a, b, pool) {
           'C22. TWO NODES WRITING ONE ENTRY AT ONCE MERGE: both changes kept',
           JSON.stringify(merged));
   await verify(t, pool, 'C22b');
+
+  // GUARDED WRITERS ON TWO NODES, BARRIER-STARTED (#2503): each changes one
+  // attribute from the same base and asks that the attribute is still what
+  // its base says. The row lock serialises them, and the merge under it
+  // decides: exactly one holds in every round, and the store holds its
+  // value. Without a guard the same race is last-writer-wins (C22).
+  const guardedKey = 'uid=guarded,' + USERS;
+  let exactlyOne = 0;
+  const ROUNDS = 25;
+  for (let round = 0; round < ROUNDS; round++) {
+    const seed = entry(guardedKey, { uid: ['guarded'],
+                                     objectClass: ['inetOrgPerson'],
+                                     entryuuid: ['u-guarded'],
+                                     telephonenumber: ['seed-' + round] });
+    await save(a, { upserts: [put('default', guardedKey, seed)] });
+    const racers = [];
+    for (let w = 0; w < 4; w++) {
+      const mineNow = JSON.parse(JSON.stringify(seed));
+      mineNow.attributes.telephonenumber = ['r' + round + '-w' + w];
+      const row = put('default', guardedKey, mineNow, seed);
+      row.guard = [{ compared: ['telephonenumber'], written: [] }];
+      racers.push(save(w % 2 ? b : a, { upserts: [row] })
+        .then(function (answer) {
+          const outcome = answer.outcomes.filter(function (one) {
+            return one.key === guardedKey;
+          })[0];
+          return { value: 'r' + round + '-w' + w,
+                   held: !(outcome && outcome.conflicts &&
+                           outcome.conflicts.length) };
+        }));
+    }
+    const answers = await Promise.all(racers);
+    const holders = answers.filter(function (one) {
+      return one.held;
+    });
+    const stored = entryFromRow((await a.lib.readRow('default', guardedKey))
+                                  .rows[0]).attributes.telephonenumber;
+    if (holders.length === 1 && stored && stored[0] === holders[0].value) {
+      exactlyOne += 1;
+    }
+  }
+  t.check(exactlyOne === ROUNDS,
+          'C22g. GUARDED WRITERS ON TWO NODES: exactly one of four holds in ' +
+          'every round, and the store holds its value (#2503)',
+          exactlyOne + ' of ' + ROUNDS);
+  // Gone again, so the counts the later steps assert are the fixture's.
+  await save(a, { deletes: [{ realm: 'default', key: guardedKey }] });
+  await verify(t, pool, 'C22h');
 
   // A ROW COMMITTED BY ANOTHER NODE BETWEEN THE LOCK AND THE INSERT.
   for (const blind of [true, false]) {

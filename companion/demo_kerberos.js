@@ -84,7 +84,8 @@ const esc = util.esc;
 
 // The largest message the TCP socket reads: an AP-REQ with a PAC is a few
 // kilobytes, and a client that sends more is not sending one.
-const MAX_TOKEN_BYTES = 64 * 1024;
+const CompanionProperties = require("./properties");
+const MAX_TOKEN_BYTES = CompanionProperties.MAX_TOKEN_BYTES;
 
 // The two mechanism OIDs a Negotiate token is told apart by, as DER.
 const SPNEGO_OID = Buffer.from("06062b0601050502", "hex");

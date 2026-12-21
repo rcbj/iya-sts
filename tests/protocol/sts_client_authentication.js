@@ -73,6 +73,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -239,7 +240,7 @@ function tlsPost(url, fields, tls) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -281,7 +282,8 @@ async function recording(realm, code, fn) {
 function refusedClient(r) {
   log.debug("Entering refusedClient().");
   log.debug("Leaving refusedClient().");
-  return r.status === 401 && r.json && r.json.error === "invalid_client";
+  return r.status === HttpStatus.UNAUTHORIZED && r.json && r.json
+    .error === "invalid_client";
 }
 
 // Is RFC 9700 mode on in `realm`? Outside it, development mode OBSERVES a
@@ -291,7 +293,7 @@ function refusedClient(r) {
 async function strictIn(realm) {
   log.debug("Entering strictIn(). " + realm);
   const r = await call("GET", realmBase(realm) + "/oauth2/rfc9700");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving strictIn(). " + !!r.json.enabled);
   return !!r.json.enabled;
 }
@@ -303,7 +305,8 @@ function refusedOrObserved(r, strict) {
   if (strict) {
     assert.ok(refusedClient(r), r.status + " " + r.text.slice(0, 300));
   } else {
-    assert.strictEqual(r.status, 200, "development mode observes the " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "development mode observes the " +
                        "credential and should issue: " + r.text.slice(0, 300));
   }
   log.debug("Leaving refusedOrObserved().");
@@ -421,7 +424,8 @@ async function codeFor(realm, clientId) {
     scope: "openid", state: "st-" + TAG,
     nonce: "n-" + nodeCrypto.randomBytes(9).toString("base64url"),
     code_challenge: challenge, code_challenge_method: "S256" }));
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location),
             "the authorization endpoint should send the browser to sign in; " +
             "it answered " + r.status + " " + r.location + " " +
@@ -430,7 +434,8 @@ async function codeFor(realm, clientId) {
     { action: "login", username: PERSON, password: PASSWORD }, b.jar);
   assert.ok(r.answer.view, "the sign-in screen: " + r.answer.status + " " +
             JSON.stringify(r.answer.json));
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     r = await b.go("GET", r.location);
   }
@@ -513,13 +518,13 @@ async function clientSecretJwt(realm) {
   let r = await asked(toIssuer);
   check(realm + ": an HS256 assertion addressed to the issuer is issued a " +
         "token for the client", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(claimsOf(r.json.access_token).client_id, CSJ_APP);
   });
   r = await asked(hmacAssertion(CSJ_APP, SECRET, tokenUrl, "HS256"));
   check(realm + ": one addressed to the token endpoint is issued too " +
         "(the sole-issuer audience is OAuth 2.1 mode's rule)", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await asked(toIssuer);
   check(realm + ": the same assertion again" + how, function () {
@@ -535,7 +540,7 @@ async function clientSecretJwt(realm) {
                                     "HS512") });
   check(realm + ": a client pinned to HS512 is issued a token for an HS512 " +
         "assertion", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await formPost(tokenUrl, { grant_type: "client_credentials",
     client_id: HS512_APP, client_assertion_type: ASSERTION_TYPE,
@@ -566,7 +571,7 @@ async function clientSecretJwt(realm) {
     client_assertion: hmacAssertion(CSJ_APP, SECRET, issuer, "HS256") });
   check(realm + ": the authorization code grant is redeemed with an " +
         "assertion, and the ID Token names the client", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(r.json.id_token, r.text.slice(0, 300));
     const aud = claimsOf(r.json.id_token).aud;
     assert.ok(aud === CSJ_APP ||
@@ -590,7 +595,7 @@ async function tlsClientAuth(realm) {
   check(realm + ": the certificate the Credentials door issued " +
         "authenticates the application, and the token is bound to it " +
         "(cnf.x5t#S256)", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const claims = claimsOf(r.json.access_token);
     assert.strictEqual(claims.client_id, MTLS_APP);
     assert.strictEqual(claims.cnf && claims.cnf["x5t#S256"],
@@ -601,7 +606,7 @@ async function tlsClientAuth(realm) {
                     { token: accessToken, client_id: MTLS_APP }, first.tls);
   check(realm + ": introspection, authenticated the same way, shows it " +
         "active and bound", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.active, true, r.text.slice(0, 300));
     assert.strictEqual(r.json.cnf && r.json.cnf["x5t#S256"],
                        thumbprintOf(first.pem), r.text.slice(0, 300));
@@ -633,7 +638,7 @@ async function tlsClientAuth(realm) {
   });
   r = await tlsPost(tokenUrl, grant, second.tls);
   check(realm + ": its other certificate still does", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(claimsOf(r.json.access_token).cnf["x5t#S256"],
                        thumbprintOf(second.pem));
   });
@@ -663,7 +668,7 @@ async function selfSignedTlsClientAuth(realm) {
   let r = await tlsPost(tokenUrl, grant, mine);
   check(realm + ": the self-signed certificate its jwks names as an x5c " +
         "authenticates it, and the token is bound to it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const claims = claimsOf(r.json.access_token);
     assert.strictEqual(claims.client_id, SELF_APP);
     assert.strictEqual(claims.cnf && claims.cnf["x5t#S256"],

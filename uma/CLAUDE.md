@@ -9,7 +9,7 @@ UMA adds that nothing here had is a POLICY A PERSON WRITES: the resource
 owner's own document, authored by a form. Everything it DECIDES is already a
 question this service puts to the XACML PDP, so this family is built as #432
 and #564 were: a protocol module that gathers facts and enforces verdicts,
-with no decision in code. `docs/v1.2.0/uma.md` is the user-facing half; this file is
+with no decision in code. `docs/v1.2.x/uma.md` is the user-facing half; this file is
 why the code is the way it is.
 
 rcbj's design is the *Design* comment of 2026-10-30 on #1168, and his eight
@@ -344,3 +344,14 @@ none.
   engine data, as FGA's are).
 * Nothing differs by mode except what already differs for every OAuth client
   (client authentication, unregistered addresses).
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`UmaProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

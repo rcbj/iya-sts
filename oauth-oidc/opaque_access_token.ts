@@ -110,16 +110,21 @@ interface OpaqueAccessTokenDeps {
   stsCrypto: { credentialDigest(value: unknown): string;
                randomBytes(size: number): { toString(enc: string): string } };
   errorCodes: typeof errorCodes;
-  websecurity: { attempt(what: string, req: Json, identity?: unknown): Json };
+  websecurity: { attempt(what: string, req: Json, identity?: unknown): Json;
+                 attemptShared(what: string, req: Json,
+                               identity?: unknown): Promise<Json>;
+                 attemptAndShare(what: string, req: Json,
+                                 identity?: unknown): Json };
 }
 
 // 32 bytes is 256 bits. base64url of that is 43 characters, no padding,
 // and the alphabet has no `.`, which is what tells a handle from a JWT.
-const HANDLE_BYTES = 32;
+import OauthOidcProperties = require('./properties');
+const HANDLE_BYTES = OauthOidcProperties.HANDLE_BYTES;
 
 // A draw that collides is reminted. Three collisions is STS-OAUTH-0984,
 // not the cap (STS-OAUTH-0979).
-const COLLISION_TRIES = 3;
+const COLLISION_TRIES = OauthOidcProperties.COLLISION_TRIES;
 
 // One bucket for every door that is offered a handle it does not hold:
 // presentation, introspection and revocation. Successes are not counted.
@@ -438,13 +443,43 @@ class OpaqueAccessToken {
       log.debug("Leaving OpaqueAccessToken.noteMiss(). Not issuing.");
       return null;
     }
-    const answer = websecurity.attempt(BUCKET, req);
+    // IN THE CLUSTER'S WINDOW TOO (#2935, rcbj 2026-12-18): answered from
+    // this process's bucket, which the shared count raises once the cluster
+    // is past the limit. See `websecurity.attemptAndShare()`.
+    const answer = websecurity.attemptAndShare(BUCKET, req);
     if (answer && answer.ok === false) {
       log.debug("Leaving OpaqueAccessToken.noteMiss(). Limited.");
       return { retryAfterS: Number(answer.retryAfterS) || 1 };
     }
     log.debug("Leaving OpaqueAccessToken.noteMiss(). Counted.");
     return null;
+  }
+
+  /**
+   * `noteMiss()` counted in the window EVERY NODE shares (#2903), for a door
+   * that can wait for it: introspection, revocation and the management
+   * API's gate. `noteMiss()` answers from this process's buckets, because
+   * `presentedAccessToken()`, which it serves, is synchronous, and since
+   * #2935 counts in the shared window beside them; it can be one round
+   * trip late at each node, which this is not. Here the
+   * count is `websecurity.attemptShared()`'s, which with no shared store is
+   * `attempt()` resolved, so nothing changes on one node.
+   *
+   * @param req - the request, for its address
+   * @returns a promise of what `noteMiss()` answers
+   */
+  noteMissShared(req: Json): Promise<{ retryAfterS: number } | null> {
+    const { log, websecurity } = this.deps;
+    log.debug("Entering OpaqueAccessToken.noteMissShared().");
+    if (!this.issuesOpaque()) {
+      log.debug("Leaving OpaqueAccessToken.noteMissShared(). Not issuing.");
+      return Promise.resolve(null);
+    }
+    log.debug("Leaving OpaqueAccessToken.noteMissShared(). Counting.");
+    return websecurity.attemptShared(BUCKET, req).then(function (answer) {
+      return answer && answer.ok === false
+        ? { retryAfterS: Number(answer.retryAfterS) || 1 } : null;
+    });
   }
 
   /**
@@ -682,6 +717,7 @@ export = {
   lookup: slot.forward('lookup'),
   resolve: slot.forward('resolve'),
   noteMiss: slot.forward('noteMiss'),
+  noteMissShared: slot.forward('noteMissShared'),
   mint: slot.forward('mint'),
   jtiOf: slot.forward('jtiOf'),
   lifetimeSeconds: slot.forward('lifetimeSeconds'),

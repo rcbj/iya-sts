@@ -581,6 +581,7 @@ class RequestSignature {
     }
     let lastWhy = '';
     let checkable = false;
+    let floorRefused = false;
     for (let i = 0; i < registered.length; i++) {
       const certPem = this.pemOf(registered[i]);
       const verdict: any = detached
@@ -626,6 +627,12 @@ class RequestSignature {
         log.debug("Leaving RequestSignature.assess(). SHA-1 refused.");
         return answer;
       }
+      // A CERTIFICATE UNDER THE REALM'S RSA FLOOR (#2404): another registered
+      // certificate may still verify, so the loop goes on, and the refusal
+      // keeps the verifier's code if none does.
+      if (errorCodes.codeOf(verdict) === 'STS-KEYS-0255') {
+        floorRefused = true;
+      }
       const wrong = detached
         ? verdict.usable
         : (verdict.present &&
@@ -636,7 +643,8 @@ class RequestSignature {
       }
     }
     answer.outcome = 'failed';
-    answer.errorCode = checkable ? 'STS-SAML-0061' : 'STS-SAML-0062';
+    answer.errorCode = checkable ? 'STS-SAML-0061'
+      : (floorRefused ? 'STS-KEYS-0255' : 'STS-SAML-0062');
     answer.why = checkable
       ? 'the signature does not verify against any of the ' +
         registered.length + ' registered certificate(s): ' + lastWhy

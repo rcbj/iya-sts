@@ -98,13 +98,15 @@ class WsDecryptionKey {
   static readonly DEFAULT_KEY_ALG = DEFAULT_KEY_ALG;
 
   /**
-   * The key types an issue makes: `pki.ENCRYPTION_KEY_ALGS`.
+   * The key types an issue makes: `pki.APPLICATION_ENCRYPTION_KEY_ALGS`,
+   * ML-KEM's three parameter sets among them (#2601).
    *
    * @returns the ids
    */
   static keyAlgorithms(): string[] {
     log.debug("Entering WsDecryptionKey.keyAlgorithms().");
-    const algs = require('../common/pki').ENCRYPTION_KEY_ALGS.slice();
+    const algs = require('../common/pki').APPLICATION_ENCRYPTION_KEY_ALGS
+      .slice();
     log.debug("Leaving WsDecryptionKey.keyAlgorithms().");
     return algs;
   }
@@ -144,7 +146,10 @@ class WsDecryptionKey {
         notAfter: notAfter.toISOString(),
         expired: notAfter.getTime() < Date.now(),
         selfSigned: cert.subject === cert.issuer,
-        keyType: String(cert.publicKey.asymmetricKeyType || ''),
+        // recipientPublicKey(): node cannot read a composite ML-KEM's key,
+        // and the certificate's publicKey throws on one (#2696).
+        keyType: String((stsCrypto.recipientPublicKey(String(pem)) || {})
+          .asymmetricKeyType || ''),
         keyDetail: facts.keyBits ? 'RSA ' + facts.keyBits
           : (facts.curve ? 'EC ' + (CURVES[facts.curve] || facts.curve)
                          : ''),
@@ -220,7 +225,8 @@ class WsDecryptionKey {
    * writes it onto its entry, replacing the one it held.
    *
    * @param identifier - the application
-   * @param body - `keyAlg` (`rsa-3072` by default, or `ec-p256`), `days`
+   * @param body - `keyAlg` (`rsa-3072` by default, `ec-p256`, `ec-p384`
+   *   (#2660), or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`), `days`
    * @param ctx - `actor`, `via`
    * @returns a promise of `{ ok: true, message, wstrustDecryption }`, or a
    *   refusal with its code marked

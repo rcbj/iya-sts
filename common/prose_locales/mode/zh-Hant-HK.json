@@ -44,8 +44,8 @@
     "text": "從 URL 擷取的文件，當其 `resource` 與其來源的 well-known URL 不符（第 3.3 節）或不是 https 時，會附帶警告匯入，且該 URL 可以解析為回送地址或私人地址。"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "兩者都會被拒絕，而解析為回送、私人、鏈路本地或保留地址的 URL 不會被連線——名稱只解析一次，連線固定在已檢查的地址上。格式錯誤的文件在兩種模式下都會被拒絕。"
+    "en": "521e1874a6929cd3",
+    "text": "兩者都會被拒絕。私人、回送、鏈路本地或保留地址只有在 security.outboundAllowedHosts 允許時才會被連線，並且連線固定在已檢查的地址上；該清單預設允許私人地址與回送地址。字面公用 IP 地址不會被連線。雲端中繼資料地址不會被連線。格式錯誤的文件在兩種模式下都會被拒絕。"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -56,16 +56,16 @@
     "text": "對外請求會驗證回應者的證書，且不會透過純 http 送出"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送地址使用（RFC 9635 第 2.5.2.1 節）——而對外地址規則會拒絕回送地址，因此不會遞送任何純 http 推送（#1614）。"
+    "en": "628d4a412b5ae28d",
+    "text": "每個 …SkipTlsVerification 設定以及 spiffe.k8sSkipKubeletVerification 都會被「忽略」——以其代碼記錄一次——並在透過 /admin 與 /admin-api 寫入時被拒絕（STS-CORE-0103）；私人 CA 透過該系列的 …CaFile 在開啟驗證的情況下連線。無論 …AllowHttp 如何設定，SSF、聯合與 XACML 都會拒絕純 http，而 GNAP 推送完成只允許對回送地址使用（RFC 9635 第 2.5.2.1 節）。當 security.outboundAllowedHosts 允許回送地址時（預設即允許），該回送推送會被遞送，否則會被對外地址規則拒絕（#1614，#2587）。"
   },
   "mode.requirements.deliberate-defects.development": {
     "en": "0b1230d1659875d3",
     "text": "oauth2.breakIdTokenNonce 會在每個應攜帶 nonce 的 ID Token 中放入錯誤的 nonce，ssf.breakSetSignature 會更改每個 SET 簽章中的一個字元，ssf.legacySubClaim 會在 `sub_id` 旁加入 RFC 8417 不建議使用的 `sub` 宣告，risc.googleSubjectType 會寫入 RISC 1.0 第 3.1 節表示新服務「MUST NOT」使用的 `subject_type` 成員，而 krb5.clockOffset 會移動 KDC 的時鐘——每一項都在設定期間生效，以便測試客戶端如何處理錯誤的回應。"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 會以 SHA-1 簽署每個 XML 簽章，saml2.keyTransportAlgorithm rsa-1_5（或應用程式的 saml2KeyTransportAlgorithm）會以 RSAES-PKCS1-v1_5 包裝加密斷言的金鑰，開啟 saml.allowSha1Signatures 會在本服務驗證的簽章中接受 SHA-1，pki.signatureAlgorithm sha1-rsa 或 sha1-ecdsa（或指名其中之一的建置表單）會讓核證機關以 SHA-1 簽署，以 rsa-1_5 加密給本服務的 XML 元素會被解開，而開啟 scim.digestMd5 會在 SCIM 的 HTTP Digest 中提供並接受 MD5。除非設定，否則每一項都是關閉的。"
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm rsa-sha1 會以 SHA-1 簽署每個 XML 簽章，saml2.keyTransportAlgorithm rsa-1_5（或應用程式的 saml2KeyTransportAlgorithm）會以 RSAES-PKCS1-v1_5 包裝加密斷言的金鑰，開啟 saml.allowSha1Signatures 會在本服務驗證的簽章中接受 SHA-1，pki.signatureAlgorithm sha1-rsa 或 sha1-ecdsa（或指名其中之一的建置表單）會讓核證機關以 SHA-1 簽署，以 rsa-1_5 加密給本服務的 XML 元素會被解開，而開啟 scim.digestMd5 會在 SCIM 的 HTTP Digest 中提供並接受 MD5。除非設定，否則每一項都是關閉的。使用 RIPEMD-160、SHA-224、SHA3-224 的 XML 簽章或 DigestMethod 會被接受，並記錄為弱演算法。帶有 SHA-224 或 SHA3-224 簽章的 TLS 客戶端憑證鏈會通過驗證。"
   },
   "mode.requirements.jose-key-sizes.development": {
     "en": "ef2804b46316aeed",

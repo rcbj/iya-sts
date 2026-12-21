@@ -32,6 +32,7 @@ const childProcess = require('child_process');
 const path = require('path');
 const log = require('bunyan').createLogger({ name: 'ssh_krl_first_fetch',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // The child: a revoked certificate in the default realm's register, then
 // two fetches through the real handler and the real PKI. It prints one
@@ -118,10 +119,10 @@ function run(t) {
   log.debug('Entering run().');
   const product = inChild({ STS_MODE: 'product' });
   const answers = Array.isArray(product.answers) ? product.answers : [];
-  t.check(answers.length === 2 && answers[0].status === 200,
+  t.check(answers.length === 2 && answers[0].status === HttpStatus.OK,
           'A1. a product realm\'s FIRST KRL fetch is 200 with no store',
           JSON.stringify(product.answers) + ' ' + product.text.slice(-2000));
-  t.check(answers.length === 2 && answers[1].status === 200,
+  t.check(answers.length === 2 && answers[1].status === HttpStatus.OK,
           'A2. and so is the second', JSON.stringify(product.answers));
   t.check(answers.length === 2 &&
           (answers[0].serials || []).indexOf('7a01') >= 0 &&
@@ -135,7 +136,7 @@ function run(t) {
           'B2. and nothing is refused under STS-PKI-0290');
   const development = inChild({ STS_MODE: 'development' });
   const dev = Array.isArray(development.answers) ? development.answers : [];
-  t.check(dev.length === 2 && dev[0].status === 200 &&
+  t.check(dev.length === 2 && dev[0].status === HttpStatus.OK &&
           (dev[0].serials || []).indexOf('7a01') >= 0,
           'C1. in development the first fetch is a KRL too',
           JSON.stringify(development.answers));

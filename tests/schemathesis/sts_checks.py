@@ -37,6 +37,13 @@
 #                           operation the document leaves open
 #                           (STS_SCHEMA_PUBLIC_OPERATIONS) is not asked.
 #
+# and one MEASUREMENT, enabled only when STS_SCHEMATHESIS_MEASURE names it,
+# which records and never fails:
+#
+#   conforming_refused      a body generated as conforming to its document
+#                           and refused 400 (#1394): where a request schema
+#                           under-declares what its handler requires.
+#
 # The Response accessor names (status_code, headers, body) are read
 # defensively, because they have moved across Schemathesis majors; confirm them
 # against the version tests/schemathesis/requirements.txt pins when the image
@@ -337,6 +344,56 @@ def no_internal_detail(ctx, response, case):
                "caller")
     _record_finding("internal_detail", case, response, message)
     raise AssertionError(message)
+
+
+def _generation_mode(case):
+    """'positive', 'negative' or '' for how Schemathesis generated this case.
+    Read defensively, as the other case accessors are: 4.x keeps it on
+    case.meta.generation.mode, an enum whose value is the word."""
+    meta = getattr(case, "meta", None)
+    generation = getattr(meta, "generation", None)
+    mode = getattr(generation, "mode", None)
+    value = getattr(mode, "value", mode)
+    return str(value or "").lower()
+
+
+@schemathesis.check
+def conforming_refused(ctx, response, case):
+    """A MEASUREMENT, NEVER A VERDICT (#1394): a request Schemathesis generated
+    as CONFORMING to its operation's document that the service refused with a
+    400. Each is one line in STS_SCHEMATHESIS_MEASURED -- the route, the body
+    sent and the answer's `errors` -- so a run can say which operations'
+    request schemas leave optional or unbounded what the handler requires.
+    Enabled only when STS_SCHEMATHESIS_MEASURE names `conforming`
+    (schemathesis_kit.js); it never raises, because a refusal for state a
+    schema cannot state (an owner nobody holds) is correct, and the gate's
+    scope stays the four invariants (rcbj, 2026-11-04)."""
+    path = os.environ.get("STS_SCHEMATHESIS_MEASURED")
+    if not path or _generation_mode(case) != "positive":
+        return
+    status = getattr(response, "status_code", None)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        return
+    if status != 400:
+        return
+    try:
+        sent = json.dumps(getattr(case, "body", None), default=str)[:600]
+        answer = _body_bytes(response)[:600].decode("utf-8", "replace")
+        row = {
+            "realm": os.environ.get("STS_SCHEMA_REALM_PREFIX", ""),
+            "surface": os.environ.get("STS_SCHEMA_SURFACE", ""),
+            "route": _route(case),
+            "sent": sent,
+            "answer": answer,
+        }
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except Exception:
+        # Best-effort, as _record_finding is: a measurement that cannot be
+        # written changes no verdict.
+        pass
 
 
 def _refusal_expectation():

@@ -39,6 +39,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_pages");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 let R = null;
@@ -101,7 +102,8 @@ async function test() {
   let state = stateOf(r.text);
   K.check("1a. GET /federation: 200, no-store, the shell under a policy " +
           "that runs its script and keeps frame-ancestors", function () {
-    assert.ok(headersOk(r, 200) && isShell(r) && policyOk(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.OK) && isShell(r) && policyOk(r), K
+      .shown(r));
   });
   K.check("1b. carrying the relationships in each direction, their states, " +
           "the endpoints and the base", function () {
@@ -126,7 +128,8 @@ async function test() {
   r = await page("/federation/login/" + SP);
   state = stateOf(r.text);
   K.check("2a. federation off: 404, the shell saying so", function () {
-    assert.ok(headersOk(r, 404) && isShell(r) && policyOk(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.NOT_FOUND) && isShell(r) && policyOk(r), K
+      .shown(r));
     assert.strictEqual(state.view.kind, "off");
   });
   await K.set(R, "federation.enabled", true);
@@ -134,7 +137,7 @@ async function test() {
   r = await page("/federation/login/" + nobody);
   state = stateOf(r.text);
   K.check("2b. no such relationship: 404, the shell naming it", function () {
-    assert.ok(headersOk(r, 404) && isShell(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.NOT_FOUND) && isShell(r), K.shown(r));
     assert.strictEqual(state.view.kind, "noRelationship");
     assert.strictEqual(state.view.id, nobody);
   });
@@ -142,7 +145,8 @@ async function test() {
   state = stateOf(r.text);
   K.check("2c. the other direction: 400, the shell with what and why",
           function () {
-            assert.ok(headersOk(r, 400) && isShell(r), K.shown(r));
+            assert.ok(headersOk(r, HttpStatus.BAD_REQUEST) && isShell(r), K
+              .shown(r));
             assert.strictEqual(state.view.kind, "refused");
             assert.strictEqual(state.view.what,
                                "That relationship goes the other way");
@@ -153,7 +157,8 @@ async function test() {
                                 "relationship=" + SP);
   K.check("2d. disabled: 403, the shell with the relationship, and " +
           "fedLastError written", function () {
-    assert.ok(headersOk(r, 403) && isShell(r) && policyOk(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.FORBIDDEN) && isShell(r) && policyOk(r), K
+      .shown(r));
     assert.strictEqual(state.view.what, "That relationship is disabled");
     assert.ok(/fedEnabled is FALSE/.test(state.view.why), state.view.why);
     assert.strictEqual(state.view.relationship, SP);
@@ -163,19 +168,20 @@ async function test() {
   r = await page("/federation/login/" + HALF);
   state = stateOf(r.text);
   K.check("2e. not fully configured: 409, the shell", function () {
-    assert.ok(headersOk(r, 409) && isShell(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.CONFLICT) && isShell(r), K.shown(r));
     assert.ok(/not fully configured/.test(state.view.what));
   });
   r = await page("/federation/link/fed-nothing" + K.rand(3));
   state = stateOf(r.text);
   K.check("3. no link waiting: 400, the shell", function () {
-    assert.ok(headersOk(r, 400) && isShell(r) && policyOk(r), K.shown(r));
+    assert.ok(headersOk(r, HttpStatus.BAD_REQUEST) && isShell(r) && policyOk(r),
+      K.shown(r));
     assert.strictEqual(state.view.what, "There is no link waiting");
   });
   r = await page("/federation/acs/" + SP);
   K.check("4a. the assertion consumer service's refusal is drawn by the " +
           "server under script-src 'none', with no state", function () {
-    assert.ok(r.status >= 400, K.shown(r));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
     assert.strictEqual(stateOf(r.text), null);
     assert.ok(!isShell(r));
     assert.ok(/<h1>The federated sign-in was refused<\/h1>/.test(r.text));
@@ -188,14 +194,15 @@ async function test() {
                         { "accept-language": "fr" });
   K.check("4b. its 404 for no such relationship, server-drawn, and in " +
           "French for a browser that asks", function () {
-    assert.strictEqual(r.status, 404, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, K.shown(r));
     assert.ok(!isShell(r));
-    assert.ok(fr.status >= 400 && /<html lang="fr"/.test(fr.text),
+    assert.ok(fr.status >= HttpStatus.BAD_REQUEST && /<html lang="fr"/.test(fr
+      .text),
               K.shown(fr));
   });
   r = await page("/federation/pages.js");
   K.check("5. /federation/pages.js is served as a script", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/javascript/.test(String(r.headers.get("content-type"))));
   });
   log.debug("Leaving test().");

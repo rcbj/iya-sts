@@ -52,6 +52,7 @@ const crypto = require("crypto");
 const names = require("./random_username.js");
 const reportSignin = require("./report_signin.js");
 const consoleSignin = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -169,7 +170,7 @@ async function api(session, method, path, body) {
       json = null;
     }
     r = { status: raw.status, text: text, json: json };
-    if (!(raw.status === 401 && /use_dpop_nonce/.test(
+    if (!(raw.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(
       String(raw.headers.get("www-authenticate") || "") + text))) {
       break;
     }
@@ -182,25 +183,6 @@ function brief(r) {
   log.debug("Entering brief().");
   log.debug("Leaving brief().");
   return r.status + " " + String(r.text || r.raw || "").slice(0, 300);
-}
-
-async function codeCount(code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(RB + "/admin-api/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
 }
 
 // A person with a password, in the groups given.
@@ -301,7 +283,7 @@ function registration(challenge) {
 async function runAnswered(session, document) {
   log.debug("Entering runAnswered().");
   let r = await api(session, "POST", "/queries", document);
-  if (r.status === 202 && r.json && r.json.job) {
+  if (r.status === HttpStatus.ACCEPTED && r.json && r.json.job) {
     const id = r.json.job.id;
     for (let i = 0; i < 120; i += 1) {
       const job = await api(session, "GET", "/jobs/" + id);
@@ -392,7 +374,7 @@ async function test() {
     const r = await runAnswered(reader, preset.document);
     check("C. " + preset.id + " is a valid query document the API runs",
           function () {
-      assert.strictEqual(r.status, 200, brief(r));
+      assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     });
   }
 
@@ -409,7 +391,7 @@ async function test() {
                   { adminEnrolment: "on" }), "turned adminEnrolment on");
   const begin = function () {
     return admin.api("POST", "/admin-api/users/begin-passkey-enrolment",
-                     { user: HOLDER, lane: "classical", kind: "passkey" });
+                     { user: HOLDER, lane: "primary", kind: "passkey" });
   };
   const finish = function (begun, credential) {
     return admin.api("POST", "/admin-api/users/finish-passkey-enrolment",
@@ -424,8 +406,10 @@ async function test() {
                                registration("not-the-challenge-" + STAMP));
   check("precondition: one enrolment succeeds and one, answering another " +
         "challenge, is refused", function () {
-    assert.strictEqual(enrolled.status, 200, JSON.stringify(enrolled.json));
-    assert.ok(refused.status >= 400, JSON.stringify(refused.json));
+    assert.strictEqual(enrolled.status, HttpStatus.OK, JSON.stringify(enrolled
+      .json));
+    assert.ok(refused.status >= HttpStatus.BAD_REQUEST, JSON.stringify(refused
+      .json));
   });
   const rows = await api(reader, "POST", "/queries", {
     source: "passkeyCeremonies",
@@ -439,7 +423,7 @@ async function test() {
   check("D. the two ceremonies are rows of the source: registrations at " +
         "admin-enrolment, one success with its algorithm and one refused " +
         "with its error code", function () {
-    assert.strictEqual(rows.status, 200, brief(rows));
+    assert.strictEqual(rows.status, HttpStatus.OK, brief(rows));
     const ok1 = mine.filter(function (one) {
       return one.outcome === "success";
     })[0];
@@ -460,7 +444,7 @@ async function test() {
     source: "passkeyCeremonies", select: CEREMONY_FIELDS, limit: 20,
     where: { op: "eq", field: "door", value: "admin-enrolment" } });
   check("B. no address or summary is copied onto a row", function () {
-    assert.strictEqual(wide.status, 200, brief(wide));
+    assert.strictEqual(wide.status, HttpStatus.OK, brief(wide));
     assert.ok(wide.json.rows.length >= 2, brief(wide));
     wide.json.rows.forEach(function (one) {
       assert.deepStrictEqual(Object.keys(one).sort(),
@@ -564,17 +548,17 @@ async function test() {
   const skippedMost = await runAnswered(reader, preset("skipped-most"));
   check("L-C. progress by activity counts each word: two snoozed",
         function () {
-    assert.strictEqual(byActivity.status, 200, brief(byActivity));
+    assert.strictEqual(byActivity.status, HttpStatus.OK, brief(byActivity));
     assert.deepStrictEqual(byActivity.json.rows,
                            [{ progress: "snoozed", count: 2 }]);
   });
   check("L-C. nobody is past their grace period", function () {
-    assert.strictEqual(pastGrace.status, 200, brief(pastGrace));
+    assert.strictEqual(pastGrace.status, HttpStatus.OK, brief(pastGrace));
     assert.strictEqual(pastGrace.json.rows.length, 0, brief(pastGrace));
   });
   check("L-C. the people who skipped most are the two who skipped once",
         function () {
-    assert.strictEqual(skippedMost.status, 200, brief(skippedMost));
+    assert.strictEqual(skippedMost.status, HttpStatus.OK, brief(skippedMost));
     assert.deepStrictEqual(skippedMost.json.rows.map(function (one) {
       return one.username;
     }).sort(), [READER, SKIPPER].sort());

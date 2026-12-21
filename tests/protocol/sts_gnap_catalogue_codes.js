@@ -52,6 +52,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_catalogue_codes");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -73,7 +74,8 @@ async function refused(code, what, access, opts) {
     return G.direct(h, o.client || trusted, access, o.extra);
   });
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(c.answer.status, o.status || 400, c.answer.text);
+    assert.strictEqual(c.answer.status, o.status || HttpStatus.BAD_REQUEST, c
+      .answer.text);
     assert.strictEqual(G.errorOf(c.answer), o.error || "invalid_request",
                        c.answer.text);
     assert.ok(c.rose >= 1, code + " rose " + c.rose);
@@ -91,7 +93,8 @@ async function door() {
   });
   check("R1. a definition that does not read is refused (STS-REG-0294)",
         function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1);
   });
   c = await K.coded(realm, "STS-REG-0294", function () {
@@ -100,7 +103,7 @@ async function door() {
   });
   check("R2. a type declared on no application is refused (STS-REG-0294)",
         function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   c = await K.coded(realm, "STS-REG-0295", function () {
@@ -109,7 +112,7 @@ async function door() {
   });
   check("R3. a type taken off that the application does not declare is " +
         "refused (STS-REG-0295)", function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   c = await K.coded(realm, "STS-REG-0334", function () {
@@ -119,7 +122,8 @@ async function door() {
   check("R4. an owner lookup that is not an https template with " +
         "{identifier} as a path segment is refused (STS-REG-0334)",
         function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1);
   });
   c = await K.coded(realm, "STS-REG-0195", function () {
@@ -127,7 +131,8 @@ async function door() {
   });
   check("R5. a gnapMtlsTrust that is neither pki nor pinned is refused " +
         "(STS-REG-0195)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1);
   });
   log.debug("Leaving door().");
@@ -139,13 +144,13 @@ async function rules() {
   let r = await G.direct(h, trusted, [{ type: PLAIN, actions: ["read"] }]);
   check("P0. a declared type is granted to the trusted client without " +
         "interaction", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value, r.text);
   });
   await refused("STS-GNAP-0810", "P1. product: a type no resource server " +
                 "declares is refused request_denied",
                 [{ type: "gcc-undeclared" }],
-                { status: 403, error: "request_denied" });
+                { status: HttpStatus.FORBIDDEN, error: "request_denied" });
   const bearerOff = G.client();
   await G.entry(h, "gcc-nobearer-" + K.STAMP, "gnap-client", bearerOff,
                 { gnapSkipInteraction: "TRUE", gnapBearerTokens: "FALSE",
@@ -164,19 +169,20 @@ async function rules() {
   await K.unset(realm, "gnap.bearerTokens");
   await refused("STS-GNAP-0811", "P4. a bearer token carrying a type " +
                 "declared bearer: false is refused", [{ type: PAY }],
-                { status: 403, error: "request_denied",
+                { status: HttpStatus.FORBIDDEN, error: "request_denied",
                   extra: { access_token: { access: [{ type: PAY,
                     actions: ["status"] }], flags: ["bearer"] } } });
   await refused("STS-GNAP-0719", "P5. a protected scope (ssf.read) the " +
                 "client does not declare is refused", ["ssf.read"],
-                { status: 403, error: "request_denied" });
+                { status: HttpStatus.FORBIDDEN, error: "request_denied" });
   const narrow = G.client();
   await G.entry(h, "gcc-narrow-" + K.STAMP, "gnap-client", narrow,
                 { gnapSkipInteraction: "TRUE", gnapFinishUri: [h.FINISH],
                   gnapAllowedAccess: [SHORT] });
   await refused("STS-GNAP-0112", "P6. a right outside the client's " +
                 "gnapAllowedAccess is refused", [{ type: PLAIN }],
-                { client: narrow, status: 403, error: "request_denied" });
+                { client: narrow, status: HttpStatus.FORBIDDEN, error:
+                  "request_denied" });
   await refused("STS-GNAP-0812", "P7. an action the type does not list " +
                 "is refused", [{ type: PAY, actions: ["steal"] }]);
   await refused("STS-GNAP-0813", "P8. limits on a type that declares no " +
@@ -191,14 +197,14 @@ async function rules() {
   r = await G.direct(h, trusted, [{ type: SHORT }]);
   check("P11. the type's maxLifetimeS caps the token's expires_in",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const exp = Number(r.json.access_token.expires_in);
     assert.ok(exp > 0 && exp <= 90, r.text);
   });
   await refused("STS-GNAP-0863", "P12. an identifier whose resource " +
                 "server's owner lookup cannot be answered is refused",
                 [{ type: LOOKUP, identifier: "doc-1" }],
-                { status: 403, error: "request_denied" });
+                { status: HttpStatus.FORBIDDEN, error: "request_denied" });
   log.debug("Leaving rules().");
 }
 
@@ -234,7 +240,8 @@ async function oauthHalf() {
     });
     check(one[1] + " is invalid_authorization_details at /oauth2/token (" +
           one[0] + ")", function () {
-      assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+        .answer));
       assert.strictEqual(c.answer.json && c.answer.json.error,
                          "invalid_authorization_details", c.answer.text);
       assert.ok(c.rose >= 1, one[0] + " rose " + c.rose);
@@ -260,7 +267,7 @@ async function development() {
   });
   check("P1b. development: the same uncatalogued type is granted, and " +
         "STS-GNAP-0810 is not recorded", function () {
-    assert.strictEqual(n.answer.status, 200, n.answer.text);
+    assert.strictEqual(n.answer.status, HttpStatus.OK, n.answer.text);
     assert.ok(n.answer.json.access_token, n.answer.text);
     assert.strictEqual(n.rose, 0);
   });

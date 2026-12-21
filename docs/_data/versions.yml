@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # The documentation versions the site publishes, newest first. Each is a
-# folder of docs/ holding that release's pages, with its sidebar in
-# _data/navigation/<nav>.yml. `nav` is not the folder name because Jekyll
-# drops the dots from a data file's name when it makes the key (v1.2.0.yml
-# would be site.data.navigation.v120). The FIRST entry is the latest: the header's
-# switcher marks it, every other version's pages say a newer one exists, and
+# folder of docs/ holding that release line's pages (v1.2.x, v1.1.x; rcbj,
+# 2026-12-17: a line is named M.N.x, and its patch releases share it),
+# with its sidebar in _data/navigation/<nav>.yml. `nav` is not the folder name because Jekyll
+# drops the dots from a data file's name when it makes the key (v1.2.x.yml
+# would be site.data.navigation.v12x). The FIRST entry is the latest: the
+# header's switcher marks it, every other version's pages say a newer one exists, and
 # the landing page (docs/index.md) lists them in this order.
 #
 # `ref` is the git tag the version's API reference (TypeDoc, /<folder>/api/)
@@ -15,7 +16,22 @@
 # its reference is generated from the commit being deployed.
 #
 # A release snapshot adds a row here and a navigation file; docs/CLAUDE.md,
-# *The versioned site*, is the recipe.
-- { folder: v1.2.0, nav: v1-2-0, label: "1.2.0", note: "latest" }
-- { folder: v1.1.0, nav: v1-1-0, label: "1.1.0", note: "release", ref: v1.1.0 }
+# *The versioned site*, is the recipe. `status`, when a row has one, is
+# drawn beside that version in the switcher. Drop it from a row when that
+# version ships.
+#
+# `was`, when a row has one, is the folder the version was published under
+# before the line was renamed (v1.2.0/ and v1.1.0/ until 2026-12-17).
+# .github/scripts/renamed-version-redirects.sh writes a redirect page at
+# every old address, to the same page under `folder`, when the site is
+# built. Keep it: search engines and bookmarks hold those addresses.
+#
+# `lts: true` marks a long-term support line (rcbj, 2026-12-19: 1.2.x is the
+# first, from its first release; docs/v1.2.x/support-policy.md is the
+# policy). The switcher, the landing list, the release-notes list and a
+# release's own notes page draw LTS beside the line. A row without it is a
+# standard line. The GitHub release's title reads it too, as
+# `vM.N.O (M.N.O.<build>) LTS` (release-prepare-notes.js title, #2992).
+- { folder: v1.2.x, nav: v1-2-x, label: "1.2.x", note: "latest", status: "Prerelease", lts: true, was: v1.2.0 }
+- { folder: v1.1.x, nav: v1-1-x, label: "1.1.x", note: "release line", ref: v1.1.1, was: v1.1.0 }
 - { folder: v1.0.0, nav: v1-0-0, label: "1.0.0", note: "release", ref: v1.0.0 }

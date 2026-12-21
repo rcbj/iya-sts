@@ -43,7 +43,6 @@ delete process.env.CONFIG_FILE;
 
 const NAME = 'pprpep';
 const BASE = 'https://pep.example:9543';
-const ROLE_ATTR = 'urn:sts:xacml:role';
 
 function run(t) {
   log.debug("Entering run().");

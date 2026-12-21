@@ -291,8 +291,43 @@ class DelegationPolicy {
       ? wanted.slice('urn:sts:client:'.length) : '';
     const found = applications.get(wanted) ||
       applications.forClientId(wanted) ||
-      (clientId ? applications.forClientId(clientId) : null) || null;
+      (clientId ? applications.forClientId(clientId) : null) ||
+      this.kerberosApplicationOf(wanted);
     log.debug("Leaving DelegationPolicy.applicationFor(). " +
+              (found ? found.identifier : 'None.'));
+    return found;
+  }
+
+  // A KERBEROS SERVICE PRINCIPAL IS THE APPLICATION THAT LISTS IT (#2668):
+  // `HTTP/back.example.com@EXAMPLE.COM` on an `appAllowedToDelegateTo`, or
+  // a KDC's party, names the application whose `krb5ServicePrincipalName`
+  // holds it, by the registry's one resolution. Only an application that
+  // LISTS it: an entry named after the principal is `get()`'s already.
+  /**
+   * Finds the application a Kerberos service principal name is listed by.
+   *
+   * @param name - a name that may be `service/host@REALM`
+   * @returns the application view, or null
+   */
+  kerberosApplicationOf(name: string): Json {
+    const { log, applications } = this.deps;
+    log.debug("Entering DelegationPolicy.kerberosApplicationOf().");
+    let found: Json = null;
+    if (typeof applications.kerberosServiceOf === 'function' &&
+        /\//.test(name)) {
+      try {
+        const resolved = applications.kerberosServiceOf(name);
+        found = resolved && resolved.via === 'listed'
+          ? resolved.application : null;
+      } catch (e) {
+        log.debug("Caught in DelegationPolicy.kerberosApplicationOf(): " +
+                  ((e && e.message) || e));
+        // A registry that cannot answer names no application, as the
+        // lookups beside this one do.
+        found = null;
+      }
+    }
+    log.debug("Leaving DelegationPolicy.kerberosApplicationOf(). " +
               (found ? found.identifier : 'None.'));
     return found;
   }
@@ -316,7 +351,8 @@ class DelegationPolicy {
         ? applications.forAppliesTo(wanted)
         : (applications.forAudience(wanted) ||
            applications.forClientId(wanted));
-      found = found || applications.get(wanted) || null;
+      found = found || applications.get(wanted) ||
+        this.kerberosApplicationOf(wanted);
     }
     // IN PRODUCT A TARGET NOBODY REGISTERED IS NO TARGET (#496). An entry a
     // development sighting filed (no `appRegisteredBy`) resolved here, so a

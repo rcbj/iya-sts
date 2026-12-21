@@ -127,8 +127,8 @@ function run(t) {
           'the repo-root VERSION file is M.N.O and nothing else',
           'read ' + JSON.stringify(raw));
   t.equal(raw.trim(), '1.2.0',
-          'and it says 1.2.0, the release rcbj chose instead of 1.1.1 — ' +
-          'change this line with the file when the release is bumped');
+          'and it says the release this branch builds (the literal moves ' +
+          'with VERSION; tests/tools/prepare-release.sh moves both)');
 
   const record = version.resolve();
   t.equal([record.major, record.minor, record.patch].join('.'), raw.trim(),
@@ -659,7 +659,7 @@ function run(t) {
     t.check(/version'\)\.userAgent\(/.test(src) ||
             /userAgent\(/.test(src),
             rel + ' builds its User-Agent from common/version.js');
-    t.check(!/'User-Agent':\s*'(mock-)?sts[ \/]/.test(src),
+    t.check(!/'User-Agent':\s*'(mock-)?sts[ /]/.test(src),
             rel + ' does not carry a hand-written product token');
   });
   log.debug("Leaving run().");

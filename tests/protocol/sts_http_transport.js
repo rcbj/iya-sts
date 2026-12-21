@@ -46,6 +46,7 @@ const tls = require("tls");
 const http2 = require("http2");
 const names = require("./random_username.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -236,7 +237,7 @@ async function sectionHttp2() {
     const one = await stream(session, "/admin-api/openapi.json", 0, 0);
     check("one fetch of the document is a 200 whose body parses, over 4 MB",
           function () {
-      assert.strictEqual(one.status, 200, one.error);
+      assert.strictEqual(one.status, HttpStatus.OK, one.error);
       assert.ok(one.body.length > 4 * 1024 * 1024, String(one.body.length));
       assert.ok(parses(one.body), "the body did not parse");
     });
@@ -261,7 +262,7 @@ async function sectionHttp2() {
           function () {
       assert.notStrictEqual(done, "timeout", "a stream never ended in 90s");
       done[0].forEach(function (r) {
-        assert.strictEqual(r.status, 200, r.error);
+        assert.strictEqual(r.status, HttpStatus.OK, r.error);
         assert.strictEqual(r.error, "");
         assert.ok(parses(r.body), "a body of " + r.body.length +
                   " bytes did not parse");
@@ -269,7 +270,7 @@ async function sectionHttp2() {
     });
     check("no small request on the same session was refused", function () {
       const bad = done[1].filter(function (r) {
-        return r.status !== 200 || r.error;
+        return r.status !== HttpStatus.OK || r.error;
       });
       assert.strictEqual(bad.length, 0, JSON.stringify(bad.slice(0, 3)
         .map(function (r) {
@@ -376,7 +377,7 @@ async function test() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "HTTP transport " + STAMP }) });
-  assert.strictEqual(made.status, 200, await made.text());
+  assert.strictEqual(made.status, HttpStatus.OK, await made.text());
   await sectionParser();
   await sectionHttp2();
   await sectionLingering();

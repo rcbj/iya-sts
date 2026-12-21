@@ -30,6 +30,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const PORTAL_SIGNIN = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +109,7 @@ async function postForm(url, fields) {
 function stands(what, answer) {
   log.debug("Entering stands().");
   check(what + " still answers", function () {
-    assert.strictEqual(answer.status, 200, answer.text.slice(0, 300));
+    assert.strictEqual(answer.status, HttpStatus.OK, answer.text.slice(0, 300));
     assert.ok(answer.json, "and in JSON: " + answer.text.slice(0, 200));
   });
   log.debug("Leaving stands().");
@@ -120,7 +121,7 @@ async function makeRealm(key) {
   const made = await hop("POST", root + "/admin-api/realms/create",
                          { id: id, domain: id + ".example.net",
                            name: "Outside values " + key });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   log.debug("Leaving makeRealm().");
   return { id: id, base: root + "/realm/" + id,
            api: root + "/realm/" + id + "/admin-api",
@@ -138,7 +139,8 @@ async function makePerson(realm, username, signsIn) {
     password: signsIn ? ownPassword.temporaryFor(PASSWORD) : PASSWORD,
     attributes: { cn: "O " + username, givenName: "O", sn: username,
                   mail: username + "@outside.test" } });
-  assert.ok(made.status === 200 && made.json.ok, made.text.slice(0, 300));
+  assert.ok(made.status === HttpStatus.OK && made.json.ok, made.text.slice(0,
+    300));
   if (signsIn) {
     await ownPassword.ownPassword(realm.base, username, PASSWORD,
       function (who, value) {
@@ -199,7 +201,7 @@ async function aDelegate() {
     null, { password: PASSWORD });
   const named = await portal.api("POST", "/account-api/delegate",
                                  { delegate: bob });
-  assert.strictEqual(named.status, 200, JSON.stringify(named.json));
+  assert.strictEqual(named.status, HttpStatus.OK, JSON.stringify(named.json));
   const detail = await hop("GET", realm.api + "/users?user=ovalice");
   stands("the administrator's page for that person", detail);
   check("and it says who the delegate is", function () {
@@ -228,7 +230,7 @@ async function aForgedPresentation() {
   const realm = await makeRealm("vp");
   const started = await hop("POST", realm.api + "/verifications/start",
                             { by: "reference", format: "dc+sd-jwt" });
-  assert.strictEqual(started.status, 200, started.text.slice(0, 300));
+  assert.strictEqual(started.status, HttpStatus.OK, started.text.slice(0, 300));
   const requestUri = new URL(started.json.walletUrl).searchParams
     .get("request_uri");
   const jwt = (await hop("GET", requestUri)).text;
@@ -243,7 +245,8 @@ async function aForgedPresentation() {
   const sent = await postForm(realm.base + "/oid4vp/response",
     { state: ro.state, vp_token: JSON.stringify(vpToken) });
   check("the presentation is refused", function () {
-    assert.strictEqual(sent.status, 400, sent.text.slice(0, 200));
+    assert.strictEqual(sent.status, HttpStatus.BAD_REQUEST, sent.text.slice(0,
+      200));
   });
   const detail = await hop("GET", realm.api + "/verifications?state=" +
                                   encodeURIComponent(ro.state));
@@ -269,7 +272,7 @@ async function anUnverifiedToken() {
       subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
       subject_token: b64({ alg: "none" }) + "." + b64(claims) + ".x" });
     log.info("  the exchange answered " + r.status);
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       const minted = JSON.parse(Buffer.from(
         JSON.parse(r.text).access_token.split(".")[1], "base64url").toString());
       check("no token is minted about that sub", function () {
@@ -306,7 +309,7 @@ async function aDeviceKey() {
   log.info("  the proof answered " + proved.status);
   const list = await hop("GET", realm.api + "/devices");
   stands("the realm's device list", list);
-  if (proved.status === 201) {
+  if (proved.status === HttpStatus.CREATED) {
     check("the key is kept, without what no JWK member is", function () {
       const kept = list.json.devices[0].keys[0].material.jwk;
       assert.strictEqual(kept.kty, "EC");
@@ -327,7 +330,8 @@ async function aHeldTrustMark() {
   const huge = await hop("POST", realm.api + "/oidfed/add-held-mark",
                          { trustMark: mark(10000000000000) });
   check("it is refused", function () {
-    assert.strictEqual(huge.status, 400, huge.text.slice(0, 200));
+    assert.strictEqual(huge.status, HttpStatus.BAD_REQUEST, huge.text.slice(0,
+      200));
   });
   const sane = await hop("POST", realm.api + "/oidfed/add-held-mark",
     { trustMark: mark(Math.floor(Date.now() / 1000) + 3600) });
@@ -347,7 +351,7 @@ async function aSamlCacheDuration() {
   const made = await hop("POST", realm.api + "/applications/create", {
     identifier: sp, name: "Outside SP", protocols: ["saml2"],
     fields: { samlEntityId: [sp] } });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const document = '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:' +
     '2.0:metadata" entityID="' + sp + '" cacheDuration="P300000Y">' +
     '<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:' +
@@ -357,7 +361,7 @@ async function aSamlCacheDuration() {
     '</md:EntityDescriptor>';
   const up = await hop("POST", realm.api + "/saml2/upload-metadata",
                        { sp: sp, document: document });
-  assert.strictEqual(up.status, 200, up.text.slice(0, 300));
+  assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 300));
   stands("the service provider's page",
          await hop("GET", realm.api + "/saml2?sp=" + encodeURIComponent(sp)));
   const request = '<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:' +
@@ -373,7 +377,8 @@ async function aSamlCacheDuration() {
   // request (STS-SAML-0063), a check that runs after freshness() has been read.
   check("and its sign-in does not fail on that duration: " + signIn.status,
         function () {
-          assert.ok(signIn.status === 303 || signIn.status === 403,
+          assert.ok(signIn.status === HttpStatus.SEE_OTHER || signIn
+            .status === HttpStatus.FORBIDDEN,
                     "answered " + signIn.status);
         });
 }
@@ -432,7 +437,8 @@ async function aFederationAnswer() {
   const made = await hop("POST", realm.api + "/federation/create",
     { id: id, role: "service-provider", protocol: "oidc",
       peer: "https://partner.example" });
-  assert.ok(made.status === 200 && made.json.ok, made.text.slice(0, 300));
+  assert.ok(made.status === HttpStatus.OK && made.json.ok, made.text.slice(0,
+    300));
   const set = await hop("POST", realm.api + "/federation/set",
                         { id: id, field: "fedClientSecret", value: secret });
   stands("setting the secret", set);
@@ -454,7 +460,7 @@ async function aNamedServersMetadata() {
   const aliases = { token_endpoint: "https://mtls.example/token" };
   const made = await hop("POST", realm.api + "/authorization-servers/create",
                          { id: "ov-server", label: "Outside server" });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const set = await hop("POST", realm.api + "/authorization-servers/set",
     { profile: "ov-server", member: "mtls_endpoint_aliases",
       value: JSON.stringify(aliases) });
@@ -513,7 +519,7 @@ async function theFederationPageOverHttp2() {
     return;
   }
   check("it answers, as it does over HTTP/1.1: " + answer.status, function () {
-    assert.strictEqual(answer.status, 200, answer.text.slice(0, 300));
+    assert.strictEqual(answer.status, HttpStatus.OK, answer.text.slice(0, 300));
     assert.ok(JSON.parse(answer.text).entityId);
   });
 }

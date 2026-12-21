@@ -72,12 +72,17 @@ import SettingsForms = require('./web_settings');
 import WebAnswers = require('./web_answers');
 import WebWebAuthn = require('../common/web_webauthn');
 import WebMessages = require('../common/web_messages');
+import WebLeaving = require('../common/web_leaving');
+import WebMask = require('../common/web_mask');
 import WebAccounts = require('../common/web_accounts');
 import WebFooter = require('../common/web_footer');
 import WebWsTrustProtection = require('./web_wstrust_protection');
 import WebCertSignIn = require('./web_cert_sign_in');
+import PkiPage = require('./web_pki');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
+import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -140,6 +145,9 @@ class ConsoleRuntime extends SpaClient {
   private formTable: Json;
   // `{ path: names }` of each GET operation's query (#1476).
   private declaredQueries: Json;
+  // `{ "METHOD path": { operationId, type } }` once the operations index
+  // has been read (#2447). Null until then: a call is today's request.
+  private transactionByCall: Json;
   private view: Json;
   // The static files pages are drawn over, by path, once fetched (#444).
   private assets: Json = {};
@@ -202,6 +210,7 @@ class ConsoleRuntime extends SpaClient {
     this.me = null;
     this.formTable = null;
     this.declaredQueries = null;
+    this.transactionByCall = null;
     this.view = null;
     this.drawnAt = '';
     this.trailOf = null;
@@ -362,7 +371,7 @@ class ConsoleRuntime extends SpaClient {
       redirect_uri: this.url('/admin/callback'), client_id: CLIENT_ID,
       code_verifier: saved.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.drawProblem('Signing in failed',
         String(answer.json.error_description || answer.json.error ||
                'The token endpoint answered ' + answer.status + '.'));
@@ -417,7 +426,7 @@ class ConsoleRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -755,7 +764,7 @@ class ConsoleRuntime extends SpaClient {
       redirect_uri: this.issuerUrl('/admin/callback'), client_id: CLIENT_ID,
       code_verifier: r.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       await this.prepareReauth();
       this.drawReauthBar('Signing in failed: ' +
         String(answer.json.error_description || answer.json.error ||
@@ -926,7 +935,7 @@ class ConsoleRuntime extends SpaClient {
       this.env.sessionStorage.setItem(RESTORE_KEY, JSON.stringify({
         prefix: this.prefix, path: this.here(), subject: this.subject,
         at: this.env.now ? this.env.now() : Date.now(), forms: kept }));
-    } catch (e) {
+    } catch {
       // NO ROOM, or storage refused: the sign-in still goes, and the page
       // comes back without what was typed, as it did before #508.
       return;
@@ -944,7 +953,7 @@ class ConsoleRuntime extends SpaClient {
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(RESTORE_KEY) ||
                          'null');
-    } catch (e) {
+    } catch {
       // Not JSON: nothing this page kept, and nothing to put back.
       saved = null;
     }
@@ -1014,7 +1023,7 @@ class ConsoleRuntime extends SpaClient {
 
   /**
    * Calls the management API at an absolute URL — `api()`'s work, and what
-   * the explorer's `window.stsConsoleFetch` reaches.
+   * the explorer element's `stsConsoleFetch` reaches.
    *
    * @param method - the method
    * @param target - the absolute URL
@@ -1104,10 +1113,34 @@ class ConsoleRuntime extends SpaClient {
    * @param method - the method
    * @param target - the absolute URL
    * @param body - as `send()` takes it
+   * @param opts - `protect: false` sends the call as it is. The default
+   *   asks for an identifier when the operations index says this
+   *   operation redeems one (#2447). Until that index is loaded, and for
+   *   every operation it does not mark, the call is unchanged.
    * @returns the response, NEEDS_SIGN_IN when no token will do, or
    *   NEEDS_FRESH_STEP when the write token needs a fresh sign-in
    */
-  async sendOnce(method: string, target: string, body?: Json): Promise<Json> {
+  async sendOnce(method: string, target: string, body?: Json,
+                 opts?: Json): Promise<Json> {
+    const protect = !opts || opts.protect !== false;
+    if (protect && this.transactionSpec(method, target)) {
+      return this.sendProtected(method, target, body);
+    }
+    return this.dispatch(method, target, body);
+  }
+
+  /**
+   * Sends one request with the tokens in hand. A transaction identifier,
+   * when one is passed, goes on every attempt, including a nonce retry.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - as `send()` takes it
+   * @param transactionId - the identifier, or nothing
+   * @returns the response, NEEDS_SIGN_IN, NEEDS_FRESH_STEP or ABORTED
+   */
+  async dispatch(method: string, target: string, body?: Json,
+                 transactionId?: string): Promise<Json> {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is ABORTED, never drawn.
     const identity = this.identity;
@@ -1138,6 +1171,11 @@ class ConsoleRuntime extends SpaClient {
       // preference, or "follow the browser" would follow the old answer.
       if (this.t && this.t.lang && !LANGUAGE_CALLS.test(target)) {
         headers['Accept-Language'] = this.t.lang;
+      }
+      // The same identifier on a nonce or refresh retry (#2447). A call
+      // with none sends exactly the headers it sent before.
+      if (transactionId) {
+        headers['Iya-Transaction-ID'] = transactionId;
       }
       let payload = undefined;
       if (body !== undefined && body !== null) {
@@ -1172,7 +1210,7 @@ class ConsoleRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
@@ -1202,6 +1240,168 @@ class ConsoleRuntime extends SpaClient {
       break;
     }
     this.accessToken = '';
+    return NEEDS_SIGN_IN;
+  }
+
+  /**
+   * The management path of an absolute URL: no scheme, host, query or
+   * hash, and without this realm's prefix.
+   *
+   * @param target - the absolute URL `sendOnce` was given
+   * @returns the path, or ''
+   */
+  adminPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the operations index says this call redeems, or null. A read
+   * never does, and neither does a call made before the index has been
+   * read. An empty map means the index was read and nothing is protected.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(method: string, target: string): Json {
+    const verb = String(method || '').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') {
+      return null;
+    }
+    if (!this.transactionByCall) {
+      return null;
+    }
+    return this.transactionByCall[verb + ' ' + this.adminPath(target)] ||
+      null;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back as a
+   * body the page can use. A failure here is null.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<Json> {
+    let res: Json = null;
+    try {
+      res = await this.dispatch('POST',
+        this.url('/admin-api/transactions/status'),
+        { statusHandle: handle });
+    } catch {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
+      return null;
+    }
+    let json: Json = null;
+    try {
+      json = await res.json();
+    } catch {
+      // A status answer that is not JSON is the same as none.
+      return null;
+    }
+    return json && json.ok === true ? json : null;
+  }
+
+  /**
+   * One protected management call (#2447). Creates an identifier, sends
+   * it on every attempt of that one call, and hands the page a body it
+   * can read when the call settled or never came back. Create's own
+   * insufficient-scope refusal is returned unread, so `writeStep` can
+   * step up and send the write again.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - the operation's body, or nothing
+   * @returns the response, a replay, NEEDS_SIGN_IN or ABORTED
+   */
+  async sendProtected(method: string, target: string,
+                      body?: Json): Promise<Json> {
+    const spec = this.transactionSpec(method, target);
+    if (!spec) {
+      return this.dispatch(method, target, body);
+    }
+    const created = await this.dispatch('POST',
+      this.url('/admin-api/transactions'), {
+        operation: spec.operationId, type: spec.type
+      });
+    if (!created || typeof created.status !== 'number') {
+      return created;
+    }
+    if (created.status === HttpStatus.FORBIDDEN &&
+        SpaClient.insufficientScopeOf(created).length) {
+      return created;
+    }
+    let issued: Json = null;
+    try {
+      issued = await created.json();
+    } catch {
+      // Not JSON: replay an empty body so a later read does not throw.
+      return WebTransactions.replay(created.status, null, created.headers);
+    }
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return WebTransactions.replay(created.status, issued,
+        created.headers);
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    const identity = this.identity;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Json = null;
+      try {
+        res = await this.dispatch(method, target, body, transactionId);
+      } catch {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        if (identity !== this.identity) {
+          return ABORTED;
+        }
+        return WebTransactions.lost(await this.askStatus(handle));
+      }
+      if (!res || typeof res.status !== 'number') {
+        return res;
+      }
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
+        return res;
+      }
+      if (res.status === HttpStatus.FORBIDDEN &&
+          SpaClient.insufficientScopeOf(res).length) {
+        return res;
+      }
+      let json: Json = null;
+      try {
+        json = await res.json();
+      } catch {
+        // A refusal that is not JSON is still the answer the page reads.
+        return WebTransactions.replay(res.status, null, res.headers);
+      }
+      const err = json && json.error ? String(json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        await this.askStatus(handle);
+      }
+      return WebTransactions.replay(res.status, json, res.headers);
+    }
     return NEEDS_SIGN_IN;
   }
 
@@ -1261,7 +1461,7 @@ class ConsoleRuntime extends SpaClient {
   async setLanguage(lang: string): Promise<void> {
     const answer = await this.apiJson('POST', '/admin-api/console/language',
                                       { lang: lang });
-    if (!answer || answer.status !== 200 || !answer.json) {
+    if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
       const why = answer && answer.json && answer.json.errors
         ? answer.json.errors.join(' ') : 'The language could not be set.';
       this.noteOnPage('<div class="err">' + kit.esc(why) + '</div>');
@@ -1316,7 +1516,7 @@ class ConsoleRuntime extends SpaClient {
         this.apiJson('GET', '/admin-api/me')]);
       const shell = answers[0];
       this.shellRefusal = null;
-      if (!shell || shell.status !== 200) {
+      if (!shell || shell.status !== HttpStatus.OK) {
         // REFUSED, NOT A SIGN-IN BEGUN (#751): an account switched to that
         // the console will not open for — product mode before the bootstrap
         // administrator's claim (STS-ADMIN-0797), or a policy's refusal —
@@ -1333,7 +1533,10 @@ class ConsoleRuntime extends SpaClient {
       this.applyLocale(this.shell.locale);
       this.shellPrefix = this.prefix;
       const me = answers[1];
-      this.me = me && me.status === 200 ? me.json : {};
+      this.me = me && me.status === HttpStatus.OK ? me.json : {};
+      // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
+      // every renderer asks `common/web_mask.ts`, which reads this.
+      WebMask.setPolicy((this.me || {}).masking);
       // The account menu's photo (#719), which the frame reads off the gate.
       if (this.shell.gate) {
         this.shell.gate.photo = String((this.me || {}).photo || '');
@@ -1355,7 +1558,7 @@ class ConsoleRuntime extends SpaClient {
       // lists the management operations alone, and a form here may post to
       // one of the console's own form helpers.
       const index = await pendingIndex;
-      if (!index || index.status !== 200) {
+      if (!index || index.status !== HttpStatus.OK) {
         return false;
       }
       this.formTable = WebForms.table(index.json.operations || []);
@@ -1363,11 +1566,22 @@ class ConsoleRuntime extends SpaClient {
       // its operation would refuse, and asking only these is what keeps
       // `notice`, `error` and the like on the address alone.
       this.declaredQueries = {};
+      // Empty, not null: the index was read. A later non-GET whose row
+      // has no `transaction` stays the call it was (#2447).
+      const txns: Json = {};
       (index.json.operations || []).forEach((op: Json) => {
         if (op.method === 'GET' && Array.isArray(op.query)) {
           this.declaredQueries[op.path] = op.query;
         }
+        const kind = op.transaction && op.transaction.type;
+        if (kind === 'api' || kind === 'navigation') {
+          txns[String(op.method || '').toUpperCase() + ' ' +
+            String(op.path || '')] = {
+              operationId: op.operationId, type: kind
+            };
+        }
       });
+      this.transactionByCall = txns;
     }
     return true;
   }
@@ -1392,7 +1606,7 @@ class ConsoleRuntime extends SpaClient {
         const res = await self.env.fetch(self.env.location.origin +
           files[tag]);
         return res && res.ok ? await res.json() : null;
-      } catch (e) {
+      } catch {
         return null;
       }
     }));
@@ -1404,7 +1618,8 @@ class ConsoleRuntime extends SpaClient {
       return Object.assign({}, locale, { catalogs: catalogs });
     }
     const whole = await this.apiJson('GET', '/admin-api/console');
-    return whole && whole.status === 200 && whole.json && whole.json.locale
+    return whole && whole.status === HttpStatus.OK && whole.json && whole.json
+      .locale
       ? whole.json.locale : locale;
   }
 
@@ -1497,6 +1712,12 @@ class ConsoleRuntime extends SpaClient {
     // as form fields over the box that carries each value, and a person's
     // certificate binding editor. What a certificate says is read by the
     // console's inspection helper, through this runtime's own API calls.
+    // THE WORKBENCH'S ALGORITHM MENUS (#3091): the approach, the key, the
+    // issuer and the profile narrow the Key Algorithm and Signature
+    // Algorithm menus as they change, from the view the form carries.
+    PkiPage.wire(this.env, this.t, function () {
+      self.dirty = true;
+    });
     WebCertSignIn.wire(this.env, this.t, function () {
       self.dirty = true;
     }, function (method: string, path: string, body?: Json) {
@@ -1690,8 +1911,8 @@ class ConsoleRuntime extends SpaClient {
 
   // A SCRIPT A PAGE NAMES (`data-script`): markup drawn by `innerHTML` runs
   // none, so the explorer names its script and it is loaded here, from this
-  // origin, after the page is in place — `script-src 'self'` is all it
-  // needs.
+  // origin, after the page is in place, carrying the shell's nonce, which
+  // is what the policy admits it by (#2402).
   /**
    * Loads the scripts the page drawn names.
    *
@@ -1705,8 +1926,32 @@ class ConsoleRuntime extends SpaClient {
       if (!src || !/^\/admin\//.test(src)) {
         continue;
       }
+      const holder = named[i];
+      if (holder.hasAttribute &&
+          holder.hasAttribute('data-console-fetch')) {
+        const runtime = this;
+        Object.defineProperty(holder, 'stsConsoleFetch', {
+          value: function (method: string, called: string, body: Json) {
+            return runtime.send(String(method || 'GET'),
+              runtime.apiOrigin() + String(called), body);
+          },
+          writable: false,
+          configurable: false,
+          enumerable: false
+        });
+      }
       const script = doc.createElement('script');
       script.src = this.prefix + src;
+      // THE SHELL'S NONCE, so the page's own script loads under a policy
+      // that names its scripts by hash and nonce rather than 'self' (ASVS
+      // 5.0.0 3.4.3, #2402). A browser hides the attribute's value; the
+      // property keeps it.
+      const nonced = doc.querySelector ? doc.querySelector('script[nonce]')
+                                       : null;
+      const nonce = nonced ? String(nonced.nonce || '') : '';
+      if (nonce) {
+        script.nonce = nonce;
+      }
       doc.body.appendChild(script);
     }
   }
@@ -1809,8 +2054,8 @@ class ConsoleRuntime extends SpaClient {
     const moved = path
       ? WebPages.movedTo(path, this.env.location.hash) : null;
     if (moved) {
-      this.env.history.replaceState(null, '', this.prefix + moved +
-                                    this.env.location.search);
+      this.env.history.replaceState(null, '', this.prefix +
+        WebPages.movedAddress(moved, this.env.location.search));
       await this.route();
       return;
     }
@@ -1845,7 +2090,7 @@ class ConsoleRuntime extends SpaClient {
     if (!answer) {
       return;
     }
-    if (answer.status !== 200 || !answer.json) {
+    if (answer.status !== HttpStatus.OK || !answer.json) {
       this.draw(WebPages.titleOf(page, this.t), page.path,
         kit.warn('The management API ' +
         'answered ' + answer.status + ' for <code>' +
@@ -1926,7 +2171,7 @@ class ConsoleRuntime extends SpaClient {
       const res = await this.env.fetch(this.env.location.origin +
         this.prefix + path);
       held = res && res.ok ? await res.json() : null;
-    } catch (e) {
+    } catch {
       // The page says what it could not draw; nothing else is owed.
       held = null;
     }
@@ -2093,9 +2338,11 @@ class ConsoleRuntime extends SpaClient {
       // same in both.
       const answer = await this.apiJson('GET', '/admin-api/openapi.json');
       const own = await this.apiJson('GET', '/admin-api/console/openapi.json');
-      const management = answer && answer.status === 200 && answer.json
+      const management = answer && answer.status === HttpStatus.OK && answer
+        .json
         ? answer.json : {};
-      const consoleDoc = own && own.status === 200 && own.json ? own.json
+      const consoleDoc = own && own.status === HttpStatus.OK && own.json ? own
+        .json
                                                                : {};
       this.spec = Object.assign({}, management, {
         paths: Object.assign({}, consoleDoc.paths || {},
@@ -2234,6 +2481,57 @@ class ConsoleRuntime extends SpaClient {
     });
   }
 
+  // A POLICY'S ORDERED LIST, PICKED (2026-12-08, rcbj: nobody should have
+  // to know an algorithm's identifier). Directory → Policies draws a list
+  // field from a closed set as a box and an order number per value
+  // (`PoliciesPage.chosenListControl()`): `<key>.choose.<value>` for each
+  // ticked box, `<key>.order.<value>` for each number, and `<key>.chosen`
+  // carrying the row's empty word. They are folded here, before anything
+  // reads the form, into the one comma-separated value the policy's save
+  // takes, so the operation, its model and a refused save's kept draft
+  // all see the shape they always did. Nothing ticked is the empty word
+  // (`none`, or `realm`). The settings pages' ordered choices are folded
+  // on the server instead (`AdminActions.foldOrderedChoices()`), which
+  // refuses an empty one; a policy's empty list is a legal value.
+  /**
+   * Folds a form's picked lists into one value each.
+   *
+   * @param fields - the form's fields, changed in place
+   * @returns the same fields
+   */
+  static foldChosenLists(fields: Json): Json {
+    Object.keys(fields).filter(function (name: string) {
+      return /\.chosen$/.test(name);
+    }).forEach(function (marker: string) {
+      const key = marker.slice(0, -'.chosen'.length);
+      const empty = String([].concat(fields[marker])[0] || 'none');
+      const picks: Json[] = [];
+      Object.keys(fields).forEach(function (name: string, n: number) {
+        if (name.indexOf(key + '.choose.') === 0) {
+          const value = name.slice((key + '.choose.').length);
+          const rank = Number([].concat(fields[key + '.order.' + value])[0]);
+          picks.push({ value: value, n: n,
+                       rank: isFinite(rank) ? rank : Infinity });
+        }
+      });
+      Object.keys(fields).forEach(function (name: string) {
+        if (name === marker || name.indexOf(key + '.choose.') === 0 ||
+            name.indexOf(key + '.order.') === 0) {
+          delete fields[name];
+        }
+      });
+      picks.sort(function (a: Json, b: Json) {
+        return a.rank - b.rank || a.n - b.n;
+      });
+      fields[key] = picks.length
+        ? picks.map(function (one: Json) {
+          return one.value;
+        }).join(',')
+        : empty;
+    });
+    return fields;
+  }
+
   /**
    * Shapes a form's fields to an operation's request schema.
    *
@@ -2314,7 +2612,7 @@ class ConsoleRuntime extends SpaClient {
           if (parsed && typeof parsed === 'object') {
             value = parsed;
           }
-        } catch (e) {
+        } catch {
           // Not JSON: sent as typed, and the operation names what it is.
           value = fieldsIn[name];
         }
@@ -2331,7 +2629,7 @@ class ConsoleRuntime extends SpaClient {
           try {
             const parsed = JSON.parse(one);
             return parsed && typeof parsed === 'object' ? parsed : one;
-          } catch (e) {
+          } catch {
             // Not JSON: sent as typed.
             return one;
           }
@@ -2401,11 +2699,33 @@ class ConsoleRuntime extends SpaClient {
     // AN ORDERED CHOICE WITH NOTHING TICKED (#1130) is not sent: its row
     // already says so (`wireOrderedChoices()`), and the server would refuse
     // it (STS-ADMIN-0840). A Reset, which posts elsewhere, still goes.
+    // Only a row that refuses an empty list draws `data-ordered-none`; a
+    // row where empty is a value is sent with nothing ticked (2026-12-09).
+    //
+    // NOT SENDING IS SAID, not left silent (2026-12-09): the note is the
+    // message — "Choose at least one before saving" in the reader's
+    // language — so it is brought into view, announced (`role="alert"`,
+    // which a screen reader speaks when it is set) and the picker's first
+    // box takes the focus, where the operator has to act. Before, the page
+    // only scrolled, and an operator whose Save was held by a note out of
+    // sight could believe the save had happened.
     const empty = form && form.querySelector
       ? form.querySelector('[data-ordered-none]:not([hidden])') : null;
     if (empty && !formaction) {
+      empty.setAttribute('role', 'alert');
       if (empty.scrollIntoView) {
         empty.scrollIntoView({ block: 'center' });
+      }
+      const prefix = String(empty.getAttribute('data-ordered-none') || '') +
+        '.pick.';
+      const boxes = form.querySelectorAll('input[type="checkbox"]');
+      for (let i = 0; i < boxes.length; i++) {
+        if (String(boxes[i].name || '').indexOf(prefix) === 0) {
+          if (boxes[i].focus) {
+            boxes[i].focus({ preventScroll: true });
+          }
+          break;
+        }
       }
       return;
     }
@@ -2435,7 +2755,8 @@ class ConsoleRuntime extends SpaClient {
     // A FIELD THAT CARRIES TWO (#219): `dataset|format` is sent as the
     // operation takes it, `dataset` and `format`.
     ConsoleRuntime.splitJoinedFields(data);
-    const fields = ConsoleRuntime.fieldsOf(data);
+    const fields = ConsoleRuntime.foldChosenLists(
+      ConsoleRuntime.fieldsOf(data));
     const action = Array.isArray(fields.action) ? fields.action[0]
                                                 : String(fields.action || '');
     if (form && form.getAttribute &&
@@ -2544,7 +2865,7 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const json = await res.json().catch(function () {
-      return { ok: res.status < 400 };
+      return { ok: res.status < HttpStatus.BAD_REQUEST };
     });
     // FILES IN THE ANSWER (the key exports): what the server-rendered
     // console answered with an attachment, the operation answers as named
@@ -2567,9 +2888,15 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     // A REALM MADE OR REMOVED changes the shell's realm switcher, so the
-    // shell is asked again on the next draw.
+    // shell is asked again — NOW, not on the next draw (#2995): the page
+    // drawn next may be this answer's own (a new realm's administrator,
+    // shown once), and `draw()` reads the shell it finds. With none it drew
+    // no sidebar, no footer facts, and — the gate unread, so not enforced —
+    // "This console is not protected" in product mode. A shell that cannot
+    // be had now is asked again on the next draw, as before.
     if (json && json.ok && page === '/admin/realms') {
       this.shell = null;
+      await this.ensureShell();
     }
     // A SECRET SHOWN ONCE is drawn in place — never on a URL, never in the
     // history — and is gone when the reader moves on.
@@ -2662,7 +2989,8 @@ class ConsoleRuntime extends SpaClient {
         '/admin-api/users/begin-passkey-upgrade', {
           user: who, credentialId: String(fields.credentialId || '') });
       if (!begun) { return; }
-      if (begun.status >= 400 || !begun.json || !begun.json.ok) {
+      if (begun.status >= HttpStatus.BAD_REQUEST || !begun.json || !begun.json
+        .ok) {
         throw new Error(((begun.json && begun.json.errors) || []).join(' ') ||
                         'The upgrade could not be started.');
       }
@@ -2682,7 +3010,8 @@ class ConsoleRuntime extends SpaClient {
           user: who, upgradeId: upgradeId,
           credential: JSON.stringify(WebWebAuthn.asserted(asserted)) });
       if (!proved) { return; }
-      if (proved.status >= 400 || !proved.json || !proved.json.ok) {
+      if (proved.status >= HttpStatus.BAD_REQUEST || !proved.json || !proved
+        .json.ok) {
         throw new Error(((proved.json && proved.json.errors) || []).join(' ') ||
                         'The passkey proof was refused.');
       }
@@ -2709,7 +3038,8 @@ class ConsoleRuntime extends SpaClient {
           upgradeId: upgradeId,
           credential: JSON.stringify(WebWebAuthn.created(made)) });
       if (!finished) { return; }
-      if (finished.status >= 400 || !finished.json || !finished.json.ok) {
+      if (finished.status >= HttpStatus.BAD_REQUEST || !finished.json ||
+          !finished.json.ok) {
         throw new Error(((finished.json && finished.json.errors) || [])
           .join(' ') || 'The passkey could not be upgraded.');
       }
@@ -2749,7 +3079,8 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const ceremony = begun.json && begun.json.ceremony;
-    if (begun.status >= 400 || !begun.json || !begun.json.ok || !ceremony) {
+    if (begun.status >= HttpStatus.BAD_REQUEST || !begun.json || !begun.json
+      .ok || !ceremony) {
       const errors = begun.json && begun.json.errors;
       await report(this, 'error', errors && errors[0]
         ? errors[0] : 'The passkey enrolment could not be started.');
@@ -2792,7 +3123,8 @@ class ConsoleRuntime extends SpaClient {
     if (!finished) {
       return;
     }
-    if (finished.status >= 400 || !finished.json || !finished.json.ok) {
+    if (finished.status >= HttpStatus.BAD_REQUEST || !finished.json || !finished
+      .json.ok) {
       const errors = finished.json && finished.json.errors;
       await report(this, 'error', errors && errors[0]
         ? errors[0] : 'The passkey could not be registered. Start again.');
@@ -2836,7 +3168,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath(kind, asked, exclude));
     const found = WebAnswers.fieldSearchFound(kind, asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     const before = (this.view.json && this.view.json.state) || {};
     const finds = Object.assign({}, before.finds || {});
     finds[asked.attribute] = found;
@@ -2887,7 +3219,7 @@ class ConsoleRuntime extends SpaClient {
       const answer = await this.apiJson('GET',
         WebAnswers.fieldSearchPath(kind, pressed, []));
       found = WebAnswers.fieldSearchFound(kind, pressed,
-        answer && answer.status === 200 ? answer.json : null);
+        answer && answer.status === HttpStatus.OK ? answer.json : null);
     }
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, {
@@ -2950,7 +3282,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath(kind, asked, held));
     const found = WebAnswers.fieldSearchFound(kind, asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     if (kind === 'destinations') {
       draft.destFind = found;
     } else {
@@ -3000,7 +3332,7 @@ class ConsoleRuntime extends SpaClient {
     const answer = await this.apiJson('GET',
       WebAnswers.fieldSearchPath('owners', asked, held));
     const found = WebAnswers.fieldSearchFound('owners', asked,
-      answer && answer.status === 200 ? answer.json : null);
+      answer && answer.status === HttpStatus.OK ? answer.json : null);
     this.view.json = Object.assign({}, this.view.json, {
       state: Object.assign({}, before, {
         [stateKey || 'groupOwners']: { find: found, notice: '',
@@ -3209,7 +3541,7 @@ class ConsoleRuntime extends SpaClient {
     // would otherwise only change the fragment.
     const moved = WebPages.movedTo(page, url.hash);
     if (moved) {
-      this.go(moved + url.search);
+      this.go(WebPages.movedAddress(moved, url.search));
       return;
     }
     if (url.pathname === this.env.location.pathname &&
@@ -3356,7 +3688,7 @@ class ConsoleRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: Json) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('consoleBroadcast.banner.heading'),
@@ -3379,7 +3711,7 @@ class ConsoleRuntime extends SpaClient {
     // sign-out that never answers still leaves nothing behind.
     try {
       this.env.sessionStorage.clear();
-    } catch (e) {
+    } catch {
       // Storage refused (a private window): there is nothing held in it.
     }
     // EXCEPT WHOSE TAB IT WAS (#561): a name and no credential. Without it
@@ -3454,12 +3786,13 @@ class ConsoleRuntime extends SpaClient {
     this.shellRefusal = null;
     this.me = null;
     this.formTable = null;
+    this.transactionByCall = null;
     this.spec = null;
     this.view = null;
     this.submitting = null;
     try {
       this.env.sessionStorage.removeItem(RESTORE_KEY);
-    } catch (e) {
+    } catch {
       // Storage refused: nothing was kept that could be put back.
       this.dirty = false;
     }
@@ -3867,7 +4200,8 @@ class ConsoleRuntime extends SpaClient {
   // row's rules follow from the page as it stands — an unsaved change to
   // webauthn.pqcOnly or webauthn.insecureAlgorithms is obeyed — and off
   // unticks every value. With nothing ticked the form's Save buttons are
-  // disabled and the row says why; a Reset (a `formaction`) still posts.
+  // disabled and the row says why — where the row refuses an empty list
+  // (`SettingsForms.emptyAllowed()`); a Reset (a `formaction`) still posts.
   /**
    * Wires every ordered choice's Select all switch on the page drawn.
    *
@@ -3889,7 +4223,7 @@ class ConsoleRuntime extends SpaClient {
       try {
         rules = JSON.parse(String(sw.getAttribute('data-select-all') ||
                                   '{}'));
-      } catch (e) {
+      } catch {
         // A rule set that does not parse narrows nothing: Select all then
         // ticks every value, and the server still refuses what it refuses.
         rules = {};
@@ -3920,7 +4254,26 @@ class ConsoleRuntime extends SpaClient {
         return SettingsForms.selectAllValues(
           { csvValues: boxes.map(valueOf), selectAll: rules }, isOn);
       };
-      const none = form.querySelector('[data-ordered-none]');
+      // THIS PICKER'S OWN NOTES, found by their key (2026-12-09). It was
+      // `form.querySelector('[data-ordered-none]')`, the FORM'S first note:
+      // in a section holding two pickers (Key material:
+      // `keys.signingAlgorithms` and `keys.encryptionKemAlgs`) the second
+      // picker's ticks showed and hid the first one's note, its own stayed
+      // up, and `submit()` then found a visible note and sent nothing. The
+      // key is compared as a string rather than built into a selector, so
+      // no key can need escaping. A row where empty is a value draws
+      // `data-ordered-empty` and no `data-ordered-none`, and holds nothing.
+      const ownNote = function (attribute: string): Json {
+        const all = form.querySelectorAll('[' + attribute + ']');
+        for (let j = 0; j < all.length; j++) {
+          if (String(all[j].getAttribute(attribute) || '') === key) {
+            return all[j];
+          }
+        }
+        return null;
+      };
+      const none = ownNote('data-ordered-none');
+      const emptyNote = ownNote('data-ordered-empty');
       const refresh = function (): void {
         const picked = boxes.filter(function (box) {
           return !!box.checked;
@@ -3936,22 +4289,44 @@ class ConsoleRuntime extends SpaClient {
         if (none) {
           none.hidden = picked.length > 0;
         }
+        if (emptyNote) {
+          emptyNote.hidden = picked.length > 0;
+        }
         // THE SAVE BUTTONS, not a Reset: a Reset posts elsewhere and an
-        // empty list is no reason to refuse it. Only a button this switch
-        // disabled is enabled again.
+        // empty list is no reason to refuse it. Only a picker that refuses
+        // an empty list (it drew `data-ordered-none`) holds one.
+        //
+        // `data-ordered-held` IS THE SET OF PICKERS HOLDING THE BUTTON,
+        // space-separated (2026-12-09). It held one key, and only a button
+        // not yet disabled was taken: with two empty pickers in one form the
+        // second never joined the hold, so ticking the first released a
+        // Save the second still refused. A button is enabled again only when
+        // the last picker holding it lets go, and a button disabled by
+        // something else (no hold on it) is never taken or released here.
+        const holding = !!none && !picked.length;
         const buttons = form.querySelectorAll('button');
         for (let k = 0; k < buttons.length; k++) {
           const button = buttons[k];
           if (button.getAttribute('formaction')) {
             continue;
           }
-          if (!picked.length && !button.disabled) {
+          const held = String(button.getAttribute('data-ordered-held') || '')
+            .split(' ').filter(function (one: string) {
+              return one !== '';
+            });
+          const mine = held.indexOf(key) >= 0;
+          if (holding && !mine && (!button.disabled || held.length)) {
+            held.push(key);
             button.disabled = true;
-            button.setAttribute('data-ordered-held', key);
-          } else if (picked.length &&
-                     button.getAttribute('data-ordered-held') === key) {
-            button.disabled = false;
-            button.removeAttribute('data-ordered-held');
+            button.setAttribute('data-ordered-held', held.join(' '));
+          } else if (!holding && mine) {
+            held.splice(held.indexOf(key), 1);
+            if (held.length) {
+              button.setAttribute('data-ordered-held', held.join(' '));
+            } else {
+              button.disabled = false;
+              button.removeAttribute('data-ordered-held');
+            }
           }
         }
       };
@@ -4067,7 +4442,17 @@ class ConsoleRuntime extends SpaClient {
       button.hidden = false;
       button.addEventListener('click', function () {
         WebClipboard.copyFrom(doc, nav, self.t, button,
-                              button.getAttribute('data-copy') || '');
+                              button.getAttribute('data-copy') || '')
+          .then(function (ok: boolean): void {
+            // A REFUSED COPY SELECTS THE FIELD a button names in
+            // `data-copy-select`, so the reader can copy it by hand.
+            const id = ok ? '' : button.getAttribute('data-copy-select');
+            const field = id ? doc.getElementById(id) : null;
+            if (field && typeof field.select === 'function') {
+              field.focus();
+              field.select();
+            }
+          });
       });
     }
   }
@@ -4095,6 +4480,34 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function () {
+      return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
+    });
+    // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): shown only once the
+    // console has recorded that this administrator asked to see it — the
+    // audit row names who, which entry and which attribute, never the value
+    // (`common/sensitive_values.ts`). A refusal keeps the value hidden.
+    WebMask.install(this.env, function () {
+      return self.t;
+    }, function (entry: string, attribute: string): Promise<boolean> {
+      // A value on no entry yet (a create form drawn again with what was
+      // typed) is the administrator's own typing: nothing to record.
+      if (!entry) {
+        return Promise.resolve(true);
+      }
+      return self.apiJson('POST', '/admin-api/console/directory/reveal-value',
+                          { entry: entry, attribute: attribute })
+        .then(function (answer: Json): boolean {
+          return !!(answer && answer.status === HttpStatus.OK && answer.json &&
+                    answer.json.ok);
+        });
+    });
     this.env.document.addEventListener('click', function (event) {
       self.onClick(event);
     });
@@ -4128,12 +4541,6 @@ class ConsoleRuntime extends SpaClient {
       }
     });
     if (this.env.window) {
-      // THE EXPLORER'S WAY TO CALL (`admin_api_explorer.js`): this
-      // runtime's token and a proof by its key, for a path on this origin.
-      this.env.window.stsConsoleFetch = function (method, path, body) {
-        return self.send(String(method || 'GET'),
-                         self.apiOrigin() + String(path), body);
-      };
       this.env.window.addEventListener('hashchange', function () {
         self.markOpenTabs();
         self.redrawTrail();

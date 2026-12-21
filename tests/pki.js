@@ -188,9 +188,12 @@ async function run(t) {
           'issued that this module keeps: it holds no register, because ' +
           'ou=applications is the register');
 
-  t.equal(leaf.jwsAlg, 'RS256',
-          'an RSA leaf under a SHA-256 chain signs RS256 — the JWS algorithm ' +
-          'is derived from the key and the digest rather than assumed');
+  // An EC P-384 leaf under the ec-p384 chain a new install builds since
+  // #2529; an upgraded install's RSA leaf under a SHA-256 chain signs RS256.
+  t.equal(leaf.jwsAlg, leaf.keyAlg === 'ec-p384' ? 'ES384' : 'RS256',
+          'the JWS algorithm is derived from the key and the digest rather ' +
+          'than assumed — ES384 for an EC P-384 leaf, RS256 for an RSA one ' +
+          'under a SHA-256 chain', leaf.keyAlg);
   t.check(leaf.publicJwk.kid === leaf.kid && /^app-/.test(leaf.kid),
           'the kid is derived from the KEY MATERIAL (RFC 7638), which is the ' +
           'rule every kid in this service follows: two instances must not ' +
@@ -206,8 +209,8 @@ async function run(t) {
           'one function in this service that computes a certificate ' +
           'thumbprint');
 
-  t.log.info('=== a post-quantum subject key is a JWK, and a composite ' +
-             'is refused ===');
+  t.log.info('=== a post-quantum subject key is a JWK, a composite JOSE ' +
+             'names is one too (#2685), and one it does not is refused ===');
   const pq = await pki.issueSigningKeyPair(REALM, {
     identifier: 'webapp-mldsa', keyAlg: 'ml-dsa-65'
   });
@@ -227,19 +230,39 @@ async function run(t) {
           pq.issued && pq.issued.kid);
   t.equal(pki.describe(REALM).issuedCount, 2,
           'and the hierarchy counts the leaf');
-  const composite = await pki.issueSigningKeyPair(REALM, {
+  // #2685: the RFC 10073 octets are the JOSE composite's, so a composite
+  // JOSE names is published under that name over the same `pub`.
+  const named = await pki.issueSigningKeyPair(REALM, {
     identifier: 'webapp-composite',
     keyAlg: 'mldsa65-ecdsa-p256-sha512'
   });
+  t.check(named.ok && named.issued.publicJwk.kty === 'AKP' &&
+          named.issued.publicJwk.alg === 'ML-DSA-65-ES256' &&
+          named.issued.jwsAlg === 'ML-DSA-65-ES256',
+          'an ML-DSA-65-ES256 composite leaf is issued with an AKP JWK ' +
+          'named ML-DSA-65-ES256 (#2685)',
+          (named.errors || []).join(' '));
+  // Read with asn1js, not node's X509Certificate: OpenSSL has no decoder
+  // for a composite's SubjectPublicKeyInfo.
+  const namedSpki = named.ok ? stsCrypto.pqcX509DecodeSpki(
+    new Uint8Array(stsCrypto.certificateSpkiDer(named.issued.certificatePem)))
+    : null;
+  t.check(!!namedSpki && Buffer.from(namedSpki.pub).toString('base64url') ===
+            named.issued.publicJwk.pub,
+          'and its pub is the certificate\'s SubjectPublicKeyInfo bytes');
+  t.equal(pki.describe(REALM).issuedCount, 3, 'and the hierarchy counts it');
+  const composite = await pki.issueSigningKeyPair(REALM, {
+    identifier: 'webapp-composite-rsa',
+    keyAlg: 'mldsa44-rsa2048-pss-sha256'
+  });
   t.check(!composite.ok &&
           errorCodes.codeOf(composite) === 'STS-PKI-0269',
-          'a composite ML-DSA leaf is refused: its X.509 bytes are not a ' +
-          'JOSE key',
+          'a composite ML-DSA leaf JOSE has no name for (RSA) is refused',
           (composite.errors || []).join(' ') + ' ' +
           errorCodes.codeOf(composite));
   t.check(!/STS-/.test((composite.errors || []).join(' ')),
           'and the sentence the caller sees does not carry the code');
-  t.equal(pki.describe(REALM).issuedCount, 2,
+  t.equal(pki.describe(REALM).issuedCount, 3,
           'and nothing was recorded for it');
 
   t.log.info('=== the leaf is a signing certificate and NOT a TLS one ===');

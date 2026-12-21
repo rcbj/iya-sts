@@ -82,8 +82,10 @@
 
 // One thumbprint computation for the whole service since 2026-08-27.
 const stsCrypto = require('../common/crypto');
-const { log, b64u } = require('../common/helpers');
+const { log } = require('../common/helpers');
 const config = require('../common/config');
+const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 
 // RFC 8705 section 3.1's confirmation member. Spelt out as a constant because
 // the `#` in it is legal in a JSON member name and looks like a mistake every
@@ -558,7 +560,7 @@ function declaredRefusal(opts) {
   if (CERTIFICATE_METHODS.indexOf(method) >= 0 && !observation.authenticated) {
     log.debug("Leaving declaredRefusal(). The declared method did not " +
               "authenticate.");
-    return { status: 401, error: 'invalid_client',
+    return { status: HttpStatus.UNAUTHORIZED, error: 'invalid_client',
              errorCode: observation.errorCode || 'STS-OAUTH-0488',
              description: 'RFC 8705 section 2: this client\'s entry declares ' +
                'token_endpoint_auth_method=' + method + ', so its TLS client ' +
@@ -572,7 +574,7 @@ function declaredRefusal(opts) {
       !presentedThumbprint(o.request)) {
     log.debug("Leaving declaredRefusal(). Bound tokens declared, no " +
               "certificate.");
-    return { status: 400, error: 'invalid_request',
+    return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request',
              errorCode: 'STS-OAUTH-0487',
              description: 'RFC 8705 section 3.4: this client registered ' +
                'tls_client_certificate_bound_access_tokens=true, and this ' +
@@ -702,6 +704,155 @@ function available() {
   return !!config.value('global.https');
 }
 
+// Whether this process has already logged that mutual TLS is not advertised.
+// Once per entry into that state, not once per discovery request (#1342).
+let omissionNoted = false;
+
+/**
+ * The mutual-TLS origin, without a trailing slash, or ''.
+ *
+ * @returns the base
+ */
+function directBase() {
+  log.debug("Entering directBase().");
+  const raw = String(config.value('global.mtlsBaseUrl') || '')
+    .trim().replace(/\/+$/, '');
+  log.debug("Leaving directBase().");
+  return raw;
+}
+
+/**
+ * Whether a custom oauth-oidc listener with a base asks for a certificate.
+ * Required lazily: the listener map is not a dependency of this leaf.
+ *
+ * @returns true when one does
+ */
+function certRequestingListener() {
+  log.debug("Entering certRequestingListener().");
+  let map = null;
+  try {
+    map = require('../common/listener_map');
+  } catch (e) {
+    // No map is no door. Advertising falls through to the other predicates.
+    log.debug("Caught in certRequestingListener(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving certRequestingListener(). No map.");
+    return false;
+  }
+  const found = map.alternatives('oauth-oidc').some(function (one) {
+    return !!(one && one.base && one.clientAuth !== 'none');
+  });
+  log.debug("Leaving certRequestingListener(). " + found);
+  return found;
+}
+
+/**
+ * Whether discovery must omit mutual TLS (#1342). An edge list with no
+ * direct base and no cert-requesting listener. A terminator that appears
+ * only in `global.trustedProxies` is not this case.
+ *
+ * @returns true when the members are omitted
+ */
+function omitMutualTlsAdvertisement() {
+  log.debug("Entering omitMutualTlsAdvertisement().");
+  const edges = config.value('global.edgeProxies');
+  const listed = Array.isArray(edges) ? edges.length > 0
+                                       : String(edges || '').trim().length > 0;
+  const omit = listed && !directBase() && !certRequestingListener();
+  log.debug("Leaving omitMutualTlsAdvertisement(). " + omit);
+  return omit;
+}
+
+/**
+ * Logs STS-TLS-0092 once when mutual TLS stops being advertised, and arms
+ * the log again when that state ends.
+ */
+function noteMutualTlsOmission() {
+  log.debug("Entering noteMutualTlsOmission().");
+  if (!omitMutualTlsAdvertisement()) {
+    omissionNoted = false;
+    log.debug("Leaving noteMutualTlsOmission(). Advertising.");
+    return;
+  }
+  if (omissionNoted) {
+    log.debug("Leaving noteMutualTlsOmission(). Already noted.");
+    return;
+  }
+  omissionNoted = true;
+  log.error(errorCodes.tag('STS-TLS-0092') +
+            'mtls: mutual TLS is not advertised. global.edgeProxies is ' +
+            'set, global.mtlsBaseUrl is empty, and no custom listener ' +
+            'asks for a client certificate.');
+  log.debug("Leaving noteMutualTlsOmission().");
+}
+
+/**
+ * Whether `method` is one of the two RFC 8705 certificate methods.
+ *
+ * @param method - a client authentication method name
+ * @returns true when it is
+ */
+function isCertificateMethod(method) {
+  log.debug("Entering isCertificateMethod().");
+  const yes = CERTIFICATE_METHODS.indexOf(String(method || '')) >= 0;
+  log.debug("Leaving isCertificateMethod(). " + yes);
+  return yes;
+}
+
+/**
+ * Whether a client-authentication method stays in a discovery list. A
+ * certificate method is kept when this deployment can see a certificate
+ * and is omitted behind an edge that cannot (#1342). Membership, not a
+ * substring of the method name.
+ *
+ * @param method - a client authentication method name
+ * @returns true when the list keeps it
+ */
+function keepAuthMethod(method) {
+  log.debug("Entering keepAuthMethod().");
+  if (!isCertificateMethod(method)) {
+    log.debug("Leaving keepAuthMethod(). Not a certificate method.");
+    return true;
+  }
+  if (omitMutualTlsAdvertisement()) {
+    log.debug("Leaving keepAuthMethod(). Omitted.");
+    return false;
+  }
+  // A custom listener does not, by itself, put the methods back when the
+  // main port is not TLS: that is what `available()` already decided, and
+  // the alias rewrite is separate. The direct base does, because that name
+  // is the door that asks.
+  const keep = available() || !!directBase();
+  log.debug("Leaving keepAuthMethod(). " + keep);
+  return keep;
+}
+
+/**
+ * Whether discovery may promise certificate-bound access tokens.
+ *
+ * @returns true when the flag is published as true
+ */
+function advertiseBoundTokens() {
+  log.debug("Entering advertiseBoundTokens().");
+  if (omitMutualTlsAdvertisement()) {
+    log.debug("Leaving advertiseBoundTokens(). Omitted.");
+    return false;
+  }
+  const yes = available() || !!directBase();
+  log.debug("Leaving advertiseBoundTokens(). " + yes);
+  return yes;
+}
+
+/**
+ * Forgets that the omission was logged, so a test can see the next entry
+ * into that state.
+ */
+function resetOmissionNote() {
+  log.debug("Entering resetOmissionNote().");
+  omissionNoted = false;
+  log.debug("Leaving resetOmissionNote().");
+}
+
 /**
  * RFC 8705 certificate-bound access tokens and the certificate facts of a
  * request.
@@ -723,5 +874,12 @@ module.exports = {
   declaredRefusal: declaredRefusal,
   certificateDeclaration: certificateDeclaration,
   refreshBindingApplies: refreshBindingApplies,
-  available: available
+  available: available,
+  directBase: directBase,
+  isCertificateMethod: isCertificateMethod,
+  omitMutualTlsAdvertisement: omitMutualTlsAdvertisement,
+  noteMutualTlsOmission: noteMutualTlsOmission,
+  keepAuthMethod: keepAuthMethod,
+  advertiseBoundTokens: advertiseBoundTokens,
+  resetOmissionNote: resetOmissionNote
 };

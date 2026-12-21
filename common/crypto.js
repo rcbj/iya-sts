@@ -31,31 +31,21 @@
 // ---------------------------------------------------------------------------
 // WHERE THE XML CODE CAME FROM, AND WHY IT IS NOT WRITTEN HERE.
 //
-// `common/crypto_impl/xmldsig.js` is the parent project's own XML security module,
-// copied here byte-identical under the rule that directory already has. It is
-// not a library somebody found: it is the OTHER END of most of these exchanges.
-// The debugger signs, verifies, encrypts and decrypts with it on its WS-Trust,
-// SAML and Digital Signature pages, and `tests/xmlsec_interop.js` over there
-// already drives it against xml-crypto AND xml-encryption — two independent
-// implementations — across all three SAML versions and their three different
-// signature placements.
-//
-// So using it here buys three things a local implementation could not. Both
-// ends of an exchange now canonicalize with the same code, which matters
-// because a disagreement about c14n is invisible until it is a signature that
-// verifies on one side and not the other. It resolves `AssertionID`,
-// `ResponseID` and `RequestID` natively, so the `Id="_0"` class of bug cannot
-// recur — there is no attribute to invent. And its algorithm coverage is wider
-// than what replaced it: RSA, RSASSA-PSS, ECDSA and HMAC, every c14n mode,
-// InclusiveNamespaces, the XPath transforms.
+// `common/crypto_impl/xmldsig.js` is this service's own XML security module
+// since #363, previously a copy of the parent project's, and it is not
+// re-synced. It is the mechanism: canonicalization, the id attributes
+// (`AssertionID`, `ResponseID` and `RequestID`, so the `Id="_0"` class of
+// bug has no attribute to invent) and the algorithm coverage — RSA,
+// RSASSA-PSS, ECDSA and HMAC, every c14n mode, InclusiveNamespaces, the
+// XPath transforms. A second implementation of that in this file is the
+// drift the split exists to prevent.
 //
 // **THIS FILE IS THE POLICY AND THAT FILE IS THE MECHANISM**, and the split is
 // deliberate rather than tidy. What is here is what is true of THIS service:
 // which placements its six documents use, that a verifier must be told WHICH
 // element's signature to check, that a decryption ANSWERS rather than throws,
 // that a token verified against our own certificate gets the configured clock
-// skew. None of that belongs in a file that has to stay byte-identical to
-// somebody else's copy.
+// skew. None of that belongs in the mechanism.
 //
 // ---------------------------------------------------------------------------
 // THIS MODULE IS A LEAF AND MUST STAY ONE.
@@ -83,15 +73,13 @@ const nodeCrypto = require('crypto');
 const zlib = require('zlib');
 const forge = require('node-forge');
 // FORGE'S GENERATOR IS NODE'S (#65, section 13). forge keeps a Fortuna DRBG
-// of its own and draws from it INSIDE the library — the blinding of every
-// RSA private-key operation (every XML signature `vendored/xmldsig.js` makes
-// with forge's `pk.sign()`, every certificate forge signs), OAEP seeds,
-// PKCS#1 v1.5 padding, PKCS#7 content keys. Calling node here instead of
-// `forge.random` at our own call sites stopped none of that. forge is one
-// module instance, so pointing its default generator at node's once, on
-// load, covers every caller — the vendored ones included, which may not be
-// edited here. `createInstance()` answers the same, so no forge generator of
-// forge's own exists in this process; `tests/random_values.js` holds it.
+// of its own and draws from it INSIDE the library, so replacing
+// `forge.random` only at our own call sites stopped none of that. forge is
+// one module instance, so pointing its default generator at node's once, on
+// load, covers every caller. `createInstance()` answers the same, so no
+// forge generator of forge's own exists in this process;
+// `tests/random_values.js` holds it. Section 13 below says what forge still
+// drew after the call sites had moved.
 installForgeRandom(forge);
 // The DER writer for the post-quantum certificate below. node-forge cannot
 // represent an ML-DSA key at all, so that one certificate is built by hand.
@@ -126,8 +114,9 @@ const log = bunyan.createLogger({
 // ---------------------------------------------------------------------------
 // THE TWO DOM CONSTRUCTORS, INSTALLED AS GLOBALS BEFORE xmldsig.js IS REQUIRED.
 //
-// The vendored module is the parent project's BROWSER code, where `DOMParser`
-// and `XMLSerializer` are ambient. Node has neither. `@xmldom/xmldom` supplies
+// xmldsig.js began as the parent project's browser code, where `DOMParser`
+// and `XMLSerializer` are ambient. It has been this service's own since
+// #363 and is not re-synced. Node has neither. `@xmldom/xmldom` supplies
 // both and is already a dependency of this service, and this is exactly what
 // the parent's own `api/server.js` does at its line 987 for the same file — so
 // this is the established way to run it server-side rather than something
@@ -151,7 +140,7 @@ if (!global.DOMParser) {
 if (!global.XMLSerializer) {
   global.XMLSerializer = /** @type {any} */ (xmldom.XMLSerializer);
 }
-/** The vendored XML Signature engine. */
+/** The XML Signature engine, `crypto_impl/xmldsig.js`. */
 const xmldsig = require('./crypto_impl/xmldsig.js');
 
 // The namespace URIs this file names. They are also exported by xmldsig.js and
@@ -194,10 +183,11 @@ const PLACEMENT = {
   LAST: 'last'
 };
 
-// The id attributes an XML signature reference may name, in the order the
-// vendored findById() searches. SAML 1.1 gives every message type its own
-// spelling instead of one shared attribute, which is the whole reason the old
-// xml-crypto call sites had to be told the name and this one does not.
+// The id attributes an XML signature reference may name, in the order
+// `xmldsig.js`'s findById() searches. SAML 1.1 gives every message type
+// its own spelling instead of one shared attribute, which is the whole
+// reason the old xml-crypto call sites had to be told the name and this
+// one does not.
 const ID_ATTRIBUTES = ['ID', 'AssertionID', 'ResponseID', 'RequestID', 'Id',
                        'id'];
 
@@ -255,7 +245,7 @@ function directChildByLocal(parent, localName, namespaceUri) {
 //                  KeyInfo, which nothing here does but the profile allows.
 //   placement      one of PLACEMENT above. Defaults to AFTER_ISSUER because
 //                  five of the six callers want it.
-//   refUri         normally omitted: the vendored signer reads the root
+//   refUri         normally omitted: `xmldsig.js` reads the root
 //                  element's own id, trying ID, AssertionID and Id in turn, and
 //                  references THAT. Pass it only to reference something the
 //                  root does not carry.
@@ -302,7 +292,7 @@ function signXml(xml, opts) {
   }
   // ---------------------------------------------------------------------
   // THE REFERENCE IS RESOLVED HERE RATHER THAN LEFT TO THE SIGNER, AND A TEST
-  // IS WHY. The vendored signer works the id out from the root element when it
+  // IS WHY. `xmldsig.js` works the id out from the root element when it
   // is given none — but it looks for `ID`, `AssertionID` and `Id` only. SAML
   // 1.1 spells a RESPONSE'S id `ResponseID`, which is on neither that list nor
   // xml-crypto's, so a SAML 1.1 Response signed without an explicit reference
@@ -332,16 +322,16 @@ function signXml(xml, opts) {
   //
   // RSA — every signature this service made before #68 — goes through
   // `signEnveloped()` exactly as it did, byte for byte. The two new families
-  // are ADDITIVE and each takes the vendored path that can carry it:
+  // are ADDITIVE and each takes the `xmldsig.js` path that can carry it:
   //
   //   * POST-QUANTUM (ML-DSA, SLH-DSA; the W3C xmldsig-more draft's
   //     identifiers): `signEnveloped()` itself, which takes an injected
   //     `signer` for exactly these and holds the identifiers but not the
   //     lattice — `pq_jose.js` signs, as it does every post-quantum JWS.
-  //   * ECDSA: the vendored GENERAL engine (`xmldsig.signXml()`), because
-  //     `signEnveloped()`'s classical branch is RSA only (on node's OpenSSL
-  //     since #1615) and the vendored file is not edited here (rcbj's D8). The signature is the
-  //     raw r||s XML Signature 1.1 section 6.4.3 specifies, which node's
+  //   * ECDSA: the general engine (`xmldsig.signXml()`), because
+  //     `signEnveloped()`'s classical branch is RSA only (on node's
+  //     OpenSSL since #1615). The signature is the raw r||s XML
+  //     Signature 1.1 section 6.4.3 specifies, which node's
   //     `ieee-p1363` encoding produces.
   // -------------------------------------------------------------------
   // -------------------------------------------------------------------
@@ -461,7 +451,7 @@ function signXml(xml, opts) {
 // (2026-09-17, #37 follow-up).
 //
 // **UNTIL THIS SECTION EVERY XML SIGNATURE THIS SERVICE CHECKED HAD TO BE
-// RSA.** The vendored engine implements RSA itself and takes everything else
+// RSA.** `xmldsig.js` implements RSA itself and takes everything else
 // through an injected `verifier` (its own header says why: the curves belong
 // in the browser page that has them loaded, not in the SAML bundle). Nothing
 // here ever injected one, so an ECDSA, EdDSA or post-quantum signature from a
@@ -469,20 +459,19 @@ function signXml(xml, opts) {
 // "cannot be checked", and an EC certificate could not even be registered.
 //
 // **THE VERIFIER IS NOW ALWAYS INJECTED, AND IT IS NODE'S OWN OPENSSL.** One
-// table below names every SignatureMethod this process verifies and how; the
-// vendored engine still does everything else — the canonicalization, the
-// transform chain, the reference resolution and the digests — so both ends
-// of an exchange with the debugger still canonicalize with the same code,
-// which was the whole argument for using it.
+// table below names every SignatureMethod this process verifies and how;
+// xmldsig.js still does everything else — the canonicalization, the
+// transform chain, the reference resolution and the digests — so this file
+// does not grow a second verifier, which is what the split above is for.
 //
-// **THE TABLE IS ALSO REGISTERED INTO THE VENDORED MODULE'S OWN TABLES**, and
+// **THE TABLE IS ALSO REGISTERED INTO xmldsig.js's OWN TABLES**, and
 // that is the one thing here that reaches into another file's state. It is
-// ADDITIVE ONLY — a URI the vendored table already names is never touched —
+// ADDITIVE ONLY — a URI that table already names is never touched —
 // and it is required because the engine refuses a SignatureMethod or a
 // DigestMethod it has no row for before it ever calls a verifier. The
 // alternative was a second canonicalizing verifier in this file, which is
-// exactly the drift section 1's header exists to prevent; editing the
-// vendored file is forbidden (`common/crypto_impl/CLAUDE.md`). A registered
+// exactly the drift section 1's header exists to prevent. xmldsig.js has
+// been this service's own since #363 and is not re-synced. A registered
 // digest row's `md` is a node hash dressed as forge's, because that is the
 // shape the engine calls.
 //
@@ -501,7 +490,7 @@ function signXml(xml, opts) {
 //                      signature genuine
 //   EdDSA              Ed25519 and Ed448 (section 2.3.12, pure)
 //   DSA                SHA-1 (XMLDSig core) and SHA-256 (XMLDSig 1.1)
-//   ML-DSA, SLH-DSA    every parameter set in the vendored registry's
+//   ML-DSA, SLH-DSA    every parameter set in `xmldsig.js`'s
 //                      post-quantum rows (draft-eastlake-rfc9231bis-xmlsec-
 //                      uris — an individual DRAFT, no W3C or IETF standard
 //                      names an XML identifier for either yet), pure, empty
@@ -524,8 +513,18 @@ function signXml(xml, opts) {
 // decides whether a signature whose SignatureMethod or any DigestMethod is
 // SHA-1 is accepted at all — on EVERY path through this file, because every
 // XML signature this service checks comes through it. With it on, SHA-1 is
-// accepted and the verdict still says `weak` (as it does for RIPEMD-160,
-// whose 160-bit output is SHA-1's, and which no setting refuses).
+// accepted and the verdict still says `weak`.
+//
+// RIPEMD-160 IS WEAK TOO (#2584), its 160-bit output SHA-1's: development
+// accepts it as it always did, and product refuses it as a SignatureMethod
+// or a DigestMethod (STS-KEYS-0275) unless `saml.acceptedSignatureAlgorithms`
+// or `saml.acceptedDigestAlgorithms` names it, when it is accepted, still
+// `weak`, and warned of once per process (STS-KEYS-0276).
+//
+// AND SO ARE SHA-224 AND SHA3-224 (#3037, ASVS 5.0.0 11.4.3): 112 bits of
+// collision resistance, under the 256-bit hash a signature is owed. The five
+// SignatureMethods over them (RSA PKCS#1, RSASSA-PSS over both, ECDSA over
+// both) and the two DigestMethods take RIPEMD-160's rule exactly.
 // ===========================================================================
 const XMLDSIG_MORE_2007 = 'http://www.w3.org/2007/05/xmldsig-more#';
 const PSS_PARAMS_NS = XMLDSIG_MORE_2007;
@@ -538,9 +537,11 @@ const XML_SIGNATURE_REFUSED = algorithmRegistry.xmlSignaturesRefused();
 // uri -> { hash, label, weak, sha1 }
 const XML_DIGEST_METHODS = algorithmRegistry.xmlDigestMethods();
 const XML_DIGEST_REFUSED = algorithmRegistry.xmlDigestsRefused();
+// The composites' provisional identifiers (#2696): `{ revision, ids, kems }`.
+const XML_COMPOSITE_IDS = algorithmRegistry.provisionalXmlIds();
 
-// A node hash with the three members of a forge message digest the vendored
-// engine calls: `create()`, `update(binaryString)`, `digest().getBytes()`.
+// A node hash with the three members of a forge message digest `xmldsig.js`
+// calls: `create()`, `update(binaryString)`, `digest().getBytes()`.
 // The three inner methods are a HOT PATH — called for every block of every
 // reference digest — so they carry no Entering/Leaving pair, which would
 // drown the log; the factory that builds them does.
@@ -570,11 +571,27 @@ function forgeShapedDigest(hash) {
 }
 
 // THE REGISTRATION — additive, see the section header.
+//
+// A COMPOSITE (#2696) is registered as the engine's post-quantum rows are —
+// `postQuantum`, so both its signer and its verifier are the injected ones,
+// and the JOSE name `pq_jose.js` signs it under as `alg` — at the URI
+// `algorithm_registry.js`'s PROVISIONAL_XML gives it, which is this
+// service's own until a standard names one. Its references are digested
+// with SHA-512, RFC 10073's pre-hash for both.
 Object.keys(XML_SIGNATURE_METHODS).forEach(function (uri) {
   if (xmldsig.SIG_METHODS[uri]) {
     return;
   }
   const row = XML_SIGNATURE_METHODS[uri];
+  if (row.family === 'composite') {
+    xmldsig.SIG_METHODS[uri] = {
+      family: 'composite', alg: row.composite, hash: null, keyKind: 'akp',
+      digestUri: XENC_NS + 'sha512', postQuantum: true, draft: true,
+      provisional: true, label: row.label,
+      registeredBy: 'common/crypto.js'
+    };
+    return;
+  }
   xmldsig.SIG_METHODS[uri] = {
     family: row.family, hash: row.hash, keyKind: row.keyTypes[0],
     digestUri: XENC_NS + 'sha256', label: row.label,
@@ -691,12 +708,159 @@ function xmlAlgorithmVerdict(signatureMethod, digestMethods, opts) {
     log.debug("Leaving xmlAlgorithmVerdict(). SHA-1 refused.");
     return out;
   }
+  // A WEAK METHOD PRODUCT ACCEPTED (#2584) got here only because an accept
+  // list names it (`signature_policy.ts`, `refusesWeak()`): said once per
+  // process and label, never per signature.
+  if (out.weak && !mode.usesBrokenAlgorithms()) {
+    const named = [];
+    if (sig.weak && !sig.sha1) {
+      named.push(sig.label);
+    }
+    digests.forEach(function (d) {
+      const dig = XML_DIGEST_METHODS[String(d || '')];
+      if (dig && dig.weak && !dig.sha1 && named.indexOf(dig.label) < 0) {
+        named.push(dig.label);
+      }
+    });
+    warnWeakXmlAdmitted(named);
+  }
   log.debug("Leaving xmlAlgorithmVerdict(). Usable, weak=" + out.weak);
+  return out;
+}
+
+// The weak XML labels already warned of in this process (#2584). Bounded by
+// the registry's weak rows, eleven today; each process and each worker thread
+// holds its own, so each says it once. Written only from the one thread that
+// owns it, so nothing races on it.
+const weakXmlAnnounced = new Set();
+
+/**
+ * Warns, once per process and label, that product accepted a weak XML
+ * SignatureMethod or DigestMethod because an accept list names it.
+ *
+ * @param labels - the weak labels the signature used
+ */
+function warnWeakXmlAdmitted(labels) {
+  log.debug("Entering warnWeakXmlAdmitted(). " + labels.join(','));
+  labels.forEach(function (label) {
+    if (weakXmlAnnounced.has(label)) {
+      return;
+    }
+    weakXmlAnnounced.add(label);
+    log.warn(errorCodes.tag('STS-KEYS-0276') + 'An XML signature in ' +
+             label + ', a WEAK algorithm, was accepted in product mode ' +
+             'because saml.acceptedSignatureAlgorithms or ' +
+             'saml.acceptedDigestAlgorithms names it. Remove it from the ' +
+             'list once the partner signs with SHA-256 or better. Said once ' +
+             'per process.');
+  });
+  log.debug("Leaving warnWeakXmlAdmitted().");
+}
+
+/**
+ * The composites' provisional XML identifiers (#2696), as
+ * `algorithm_registry.js`'s PROVISIONAL_XML holds them.
+ *
+ * @returns `{ revision, ids, kems }`, a copy
+ */
+function xmlCompositeIds() {
+  log.debug("Entering xmlCompositeIds().");
+  log.debug("Leaving xmlCompositeIds().");
+  return algorithmRegistry.provisionalXmlIds();
+}
+
+// The key of a certificate node's OpenSSL cannot read because it is a
+// composite (#2696): an ML-DSA-65-ES384 or ML-DSA-87-ES384 signature key, or
+// a composite ML-KEM recipient key; null for every other certificate, which
+// is the one node reads. Read from the SubjectPublicKeyInfo by `pqc_x509`.
+/**
+ * Reads a composite public key out of a certificate node cannot read it from.
+ *
+ * @param cert - node's X509Certificate
+ * @returns {any} the composite key, or null when the certificate's key is
+ *   not one: a pseudo key no node API takes, so typed as any
+ */
+function compositeCertificateKey(cert) {
+  log.debug("Entering compositeCertificateKey().");
+  let spki = null;
+  try {
+    const parsed = asn1js.fromBER(new Uint8Array(cert.raw).buffer);
+    // asn1js types a block's value as any of its kinds; a certificate's
+    // outer SEQUENCE is constructed.
+    const tbs = /** @type {any} */ (parsed.result.valueBlock).value[0];
+    // TBSCertificate: [0] version, serial, signature, issuer, validity,
+    // subject, subjectPublicKeyInfo — the seventh element, or the sixth
+    // where the version is absent.
+    const fields = tbs.valueBlock.value;
+    const offset = fields[0].idBlock.tagClass === 3 ? 1 : 0;
+    spki = Buffer.from(fields[5 + offset].toBER(false));
+  } catch (e) {
+    log.debug("Caught in compositeCertificateKey(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving compositeCertificateKey(). Not a certificate.");
+    return null;
+  }
+  const read = pqcX509.decodeSpki(spki);
+  if (!read) {
+    log.debug("Leaving compositeCertificateKey(). Not post-quantum.");
+    return null;
+  }
+  if (read.entry.family === 'Composite ML-KEM') {
+    log.debug("Leaving compositeCertificateKey(). " + read.alg + ".");
+    return compositeKemPublicKey(read.alg.toLowerCase(), read.pub);
+  }
+  const jose = read.entry.family === 'Composite ML-DSA'
+    ? (algorithmRegistry.bySpelling('x509', read.alg.toLowerCase()) || {}).jose
+    : null;
+  if (!jose || !XML_COMPOSITE_IDS.ids[jose]) {
+    log.debug("Leaving compositeCertificateKey(). Node reads it, or it is " +
+              "no composite XML signs with.");
+    return null;
+  }
+  log.debug("Leaving compositeCertificateKey(). " + jose + ".");
+  return compositePublicKey(jose, read.pub);
+}
+
+/**
+ * A composite ML-KEM public key (#2696) in the shape the rest of this file
+ * reads a public key: its raw octets, the key id as `asymmetricKeyType`, and
+ * an `export()` that answers its SubjectPublicKeyInfo.
+ *
+ * @param id - the key id, `ml-kem-768-x25519`, `ml-kem-768-p256` or
+ *   `ml-kem-1024-p384`
+ * @param raw - the composite public key's octets
+ * @returns {any} the key, a pseudo key no node API takes
+ */
+function compositeKemPublicKey(id, raw) {
+  log.debug("Entering compositeKemPublicKey(). " + id);
+  const bytes = Buffer.from(raw);
+  const x509Id = pqcX509.alg(id).id;
+  const out = Object.freeze({
+    raw: bytes,
+    type: 'public',
+    asymmetricKeyType: String(id),
+    asymmetricKeyDetails: Object.freeze({ parameterSet: String(id) }),
+    export: function (opts) {
+      log.debug('Entering compositeKemPublic.export().');
+      const o = opts || {};
+      log.debug('Leaving compositeKemPublic.export().');
+      return o.format === 'pem' ? pqcX509.publicPem(x509Id, bytes)
+        : Buffer.from(pqcX509.encodeSpki(x509Id, bytes));
+    }
+  });
+  log.debug("Leaving compositeKemPublicKey().");
   return out;
 }
 
 // A public key to verify with, from a certificate (PEM or base64 DER) or a
 // public key PEM. `{ key, subject }` or `{ problem }`; never throws.
+//
+// A COMPOSITE KEY (#2696) is one node's OpenSSL cannot read: the certificate
+// parses and its `publicKey` throws. So the SubjectPublicKeyInfo is read
+// here instead and the key answered in the shape `compositePublicKey()`
+// gives an HSM's composite — `asymmetricKeyType` `ml-dsa-composite` for
+// ML-DSA-65-ES384 and ML-DSA-87-ES384, or the composite ML-KEM's own key id
+// for an encryption recipient (`compositeKemPublicKey()`).
 function verificationKeyFrom(certPem, publicKeyPem) {
   log.debug("Entering verificationKeyFrom().");
   try {
@@ -707,8 +871,9 @@ function verificationKeyFrom(certPem, publicKeyPem) {
         : new nodeCrypto.X509Certificate(
           Buffer.from(text.replace(/\s+/g, ''), 'base64'));
       const cn = /(?:^|\n)CN=([^\n]*)/.exec(cert.subject || '');
+      const composite = compositeCertificateKey(cert);
       log.debug("Leaving verificationKeyFrom(). A certificate.");
-      return { key: cert.publicKey, subject: cn ? cn[1] : '',
+      return { key: composite || cert.publicKey, subject: cn ? cn[1] : '',
                certificate: cert };
     }
     if (publicKeyPem) {
@@ -750,9 +915,12 @@ function xmlSignatureKeyTypeUsable(type) {
  * verifies.
  *
  * @param certificate - the certificate
+ * @param options - `{ partner }` for a registration on an existing entry,
+ *   or `{ verifying: true }` for a key held to verify with now (a trust
+ *   anchor), which the grandfather record admits as a signature is
  * @returns the problem, or empty when it can
  */
-function xmlSignatureKeyProblem(certificate) {
+function xmlSignatureKeyProblem(certificate, options) {
   log.debug("Entering xmlSignatureKeyProblem().");
   const found = verificationKeyFrom(certificate, null);
   if (found.problem) {
@@ -764,6 +932,14 @@ function xmlSignatureKeyProblem(certificate) {
   if (weakCurve) {
     log.debug("Leaving xmlSignatureKeyProblem(). " + weakCurve);
     return 'its public key is ' + weakCurve;
+  }
+  // UNDER THE REALM'S RSA FLOOR (ASVS 5.0.0 11.2.3): a certificate every
+  // signature of which would be refused is refused where it is registered.
+  const opts = options || {};
+  if (xmlRsaFloorVerdict(found.key, opts.verifying ? {}
+    : { registration: true, partner: opts.partner || null })) {
+    log.debug("Leaving xmlSignatureKeyProblem(). Under the RSA floor.");
+    return xmlRsaFloorRegistrationProblem(certificate, opts.partner);
   }
   const usable = xmlSignatureKeyTypeUsable(type);
   log.debug("Leaving xmlSignatureKeyProblem(). " + type + " usable=" + usable);
@@ -872,6 +1048,345 @@ function xmlEcdsaCurveProblem(key) {
     'than P-256, which verifies no XML signature in product mode';
 }
 
+// ---------------------------------------------------------------------------
+// AN RSA FLOOR FOR THE XML SIGNATURES THIS SERVICE VERIFIES (ASVS 5.0.0
+// 11.2.3, rcbj's decision of 2026-12-01). Until then an XML signature (SAML,
+// WS-Federation, WS-Trust, the Redirect binding) verified with an RSA key of
+// any size, on the argument that XMLDSig names no floor and partners still
+// sign with 1024-bit keys. A NEW peer key is held to 3072 bits in product
+// (NIST SP 800-57's example of about 128 bits of security; RSA-2048 is about
+// 112): JOSE through `rsaKeyProblem()`, certificates through
+// `certificateKeyStrengthProblem()`, PKINIT's client certificate through
+// that door, and XML through `saml.xmlSignatureMinRsaBits` (3072 in product,
+// 0 — no floor — in development, where a partner on any key is exercised, as
+// the curve rule above does), per realm. RFC 7518 and RFC 8230 still say
+// 2048 MUST, and that remains the floor a grandfathered key must meet and
+// the floor development keeps for certificates.
+//
+// ONE OLD PARTNER IS LET THROUGH BY ITS KEY, NOT BY LOWERING THE REALM:
+// `saml.xmlSignatureRsaExemptKeys` lists the SHA-256 of a key's
+// SubjectPublicKeyInfo. A key is what every XML path has in hand, whether the
+// partner is an application entry, a federation relationship, a WS-Trust or
+// WS-Federation signer or an RFC 7522 issuer, so one list here covers all of
+// them where an attribute per entry kind would have covered two. The refusal
+// is logged ONCE PER KEY per process (a partner sends many messages) with the
+// certificate's subject and the value to list, so an operator can see who
+// failed and what to paste.
+//
+// Checked where each verifier resolves its key, before any cryptography, so
+// the refusal is its own code (STS-KEYS-0255) and not "the signature does
+// not verify".
+// ---------------------------------------------------------------------------
+// The keys whose refusal was logged, oldest first: a bounded LRU (a Map's
+// insertion order), so a 257th key is logged and the least recently refused
+// one forgotten, rather than every key after the 256th going unsaid. No
+// timer: a key is moved to the end each time it is refused again.
+const xmlRsaFloorLogged = new Map();
+const CommonProperties = require('./properties');
+const XML_RSA_FLOOR_LOG_LIMIT = CommonProperties.XML_RSA_FLOOR_LOG_LIMIT;
+
+// An entry of saml.xmlSignatureRsaExemptKeys, as it is compared: lower case,
+// colons removed.
+const XML_RSA_EXEMPT_KEY = /^[0-9a-f]{64}$/;
+
+// A KEY REGISTERED BEFORE THE FLOOR (#2404, rcbj's decision on the review of
+// #2408, and #2461's second pass): `common/xml_rsa_grandfathered.js`
+// records, once per realm, the digests of the RSA keys under 2048 bits that
+// were registered when 1.2.0 first ran, and then the keys under 3072 bits
+// (including a stored JWKS) that were registered when that floor first ran.
+// They keep verifying through the 1.2.x line while
+// `saml.xmlSignatureRsaHonourGrandfathered` is on. That record is a
+// per-realm store this LEAF may not require (rule 3r), so the module hands
+// in how a digest is asked: `(thumbprint, partner) => boolean`, in the
+// ambient realm, `partner` naming the one entry a REGISTRATION is for (a
+// key grandfathered for one partner is not thereby registrable on another,
+// the review of #2408's S4). Empty is nobody grandfathered.
+let xmlRsaGrandfathered = null;
+// The keys whose verification under grandfathering was logged, a bounded
+// LRU as the refusal's is: one line per key per process, a state change.
+const xmlRsaGrandfatheredLogged = new Map();
+
+/**
+ * Hands in how a key digest is asked whether it was grandfathered: filled
+ * by `common/xml_rsa_grandfathered.js` when it loads.
+ *
+ * @param fn - `(thumbprint, partner, bits) => boolean`, or null
+ */
+function setXmlRsaGrandfathered(fn) {
+  log.debug("Entering setXmlRsaGrandfathered().");
+  xmlRsaGrandfathered = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setXmlRsaGrandfathered().");
+}
+
+/**
+ * The lowercase hex SHA-256 of a key's SubjectPublicKeyInfo: the value
+ * `saml.xmlSignatureRsaExemptKeys` holds and the grandfathered record is
+ * keyed by.
+ *
+ * @param key - the public key
+ * @returns the digest
+ */
+function xmlRsaThumbprint(key) {
+  log.debug("Entering xmlRsaThumbprint().");
+  log.debug("Leaving xmlRsaThumbprint().");
+  return nodeCrypto.createHash('sha256')
+    .update(key.export({ type: 'spki', format: 'der' })).digest('hex');
+}
+
+/**
+ * A certificate's RSA key size and digest, for the record of keys
+ * registered under the floor; null for a key that is not RSA or a
+ * certificate that cannot be read.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @returns `{ bits, thumbprint }`, or null
+ */
+function xmlRsaKeyFacts(certificate) {
+  log.debug("Entering xmlRsaKeyFacts().");
+  const found = verificationKeyFrom(certificate, null);
+  const key = found && found.key;
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (found.problem || (type !== 'rsa' && type !== 'rsa-pss')) {
+    log.debug("Leaving xmlRsaKeyFacts(). Not an RSA key.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaKeyFacts().");
+  return { bits: Number((key.asymmetricKeyDetails || {}).modulusLength || 0),
+           thumbprint: xmlRsaThumbprint(key) };
+}
+
+/**
+ * Says whether a key under the floor was grandfathered in this realm and
+ * the grandfathering is honoured, logging the first such use of each key
+ * in this process (STS-SAML-0122).
+ *
+ * @param thumbprint - the key's digest
+ * @param bits - its size
+ * @param floor - the floor it is under
+ * @param options - `{ partner, quiet }`: the one entry a registration is
+ *   for, and no log line (a registration is not a signature accepted)
+ * @returns true when it may verify
+ */
+function xmlRsaGrandfatheredUse(thumbprint, bits, floor, options) {
+  log.debug("Entering xmlRsaGrandfatheredUse().");
+  const opts = options || {};
+  let held = false;
+  try {
+    held = !!(xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(thumbprint, opts.partner || null, bits));
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredUse(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  if (!held ||
+      config.value('saml.xmlSignatureRsaHonourGrandfathered') === false) {
+    log.debug("Leaving xmlRsaGrandfatheredUse(). Not honoured.");
+    return false;
+  }
+  if (!opts.quiet && !xmlRsaGrandfatheredLogged.has(thumbprint)) {
+    if (xmlRsaGrandfatheredLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaGrandfatheredLogged.delete(
+        xmlRsaGrandfatheredLogged.keys().next().value);
+    }
+    xmlRsaGrandfatheredLogged.set(thumbprint, true);
+    log.warn(errorCodes.tag('STS-SAML-0122') + 'an XML signature by a ' +
+             bits + '-bit RSA key, under the ' + floor + ' bits ' +
+             'saml.xmlSignatureMinRsaBits requires, was accepted because the ' +
+             'key was already registered when that floor was first recorded ' +
+             '(grandfathered). This stops in 1.3.0: add ' + thumbprint +
+             ' to saml.xmlSignatureRsaExemptKeys to keep it. Logged once ' +
+             'per key.');
+  }
+  log.debug("Leaving xmlRsaGrandfatheredUse(). Honoured.");
+  return true;
+}
+
+/**
+ * Answers whether an RSA key is under the realm's XML signature floor and
+ * not exempted by its key digest, with the facts a sentence needs.
+ *
+ * WHAT A REGISTRATION ASKS IS NOT WHAT A VERIFICATION ASKS (the review of
+ * #2408, S4). A signature is accepted by the exempt list or by the
+ * grandfather record. A REGISTRATION (`{ registration: true }`) is accepted
+ * by the exempt list, or by the grandfather record only for the entry the
+ * key was grandfathered on (`partner`): re-registering a partner's own
+ * grandfathered key (its metadata consumed again) keeps working, and the
+ * same digest on a NEW partner is refused. Neither logs STS-SAML-0122.
+ *
+ * `rfcRsaFloor` (#2479) is a verification with one of THIS SERVICE'S OWN
+ * keys (`helpers.verifyOwnXml()`): held to 2048, not the floor. See
+ * the `rfcRsaFloor` block by `peerRsaFloorBits()` for why.
+ *
+ * @param key - the public key
+ * @param options - `{ registration, partner, rfcRsaFloor }`
+ * @returns null when the key may sign, else `{ bits, floor, thumbprint }`
+ */
+function xmlRsaFloorVerdict(key, options) {
+  log.debug("Entering xmlRsaFloorVerdict().");
+  const type = String((key && key.asymmetricKeyType) || '');
+  if (type !== 'rsa' && type !== 'rsa-pss') {
+    log.debug("Leaving xmlRsaFloorVerdict(). Not RSA.");
+    return null;
+  }
+  const floor = Math.floor(Number(config.value('saml.xmlSignatureMinRsaBits')));
+  const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
+  if (!(floor > 0) || bits >= floor) {
+    log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits allowed.");
+    return null;
+  }
+  if (options && options.rfcRsaFloor === true && bits >= PEER_RSA_RFC_BITS) {
+    log.debug("Leaving xmlRsaFloorVerdict(). This service's own key, " +
+              bits + " bits.");
+    return null;
+  }
+  const thumbprint = xmlRsaThumbprint(key);
+  const exempt = String(config.value('saml.xmlSignatureRsaExemptKeys') || '')
+    .split(',').map(function (one) {
+      return one.trim().toLowerCase().replace(/:/g, '');
+    });
+  if (exempt.indexOf(thumbprint) >= 0) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Exempted by its key.");
+    return null;
+  }
+  const registration = !!(options && options.registration);
+  const asked = registration
+    ? (options.partner ? { partner: options.partner, quiet: true } : null)
+    : {};
+  if (asked && xmlRsaGrandfatheredUse(thumbprint, bits, floor, asked)) {
+    log.debug("Leaving xmlRsaFloorVerdict(). Grandfathered.");
+    return null;
+  }
+  log.debug("Leaving xmlRsaFloorVerdict(). " + bits + " bits refused.");
+  return { bits: bits, floor: floor, thumbprint: thumbprint };
+}
+
+/**
+ * Says whether an RSA key is under the realm's XML signature floor and not
+ * exempted by its key digest, logging a refused key once (a bounded LRU).
+ *
+ * @param found - `verificationKeyFrom()`'s answer
+ * @param options - `{ rfcRsaFloor }`, or nothing
+ * @returns the problem, or empty when the key may verify
+ */
+function xmlRsaFloorProblem(found, options) {
+  log.debug("Entering xmlRsaFloorProblem().");
+  const verdict = xmlRsaFloorVerdict(found && found.key, options);
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorProblem(). Allowed.");
+    return '';
+  }
+  if (xmlRsaFloorLogged.has(verdict.thumbprint)) {
+    xmlRsaFloorLogged.delete(verdict.thumbprint);
+  } else {
+    if (xmlRsaFloorLogged.size >= XML_RSA_FLOOR_LOG_LIMIT) {
+      xmlRsaFloorLogged.delete(xmlRsaFloorLogged.keys().next().value);
+    }
+    log.warn(errorCodes.tag('STS-KEYS-0255') + 'an XML signature by ' +
+             (found.subject ? '"' + found.subject + '"' : 'a bare key') +
+             ' was refused: its RSA key is ' + verdict.bits + ' bits and ' +
+             'saml.xmlSignatureMinRsaBits is ' + verdict.floor + '. To ' +
+             'accept this one partner, add its key digest ' +
+             verdict.thumbprint + ' to saml.xmlSignatureRsaExemptKeys. ' +
+             'Logged once per key.');
+  }
+  xmlRsaFloorLogged.set(verdict.thumbprint, true);
+  log.debug("Leaving xmlRsaFloorProblem(). " + verdict.bits +
+            " bits refused.");
+  return 'a ' + verdict.bits + '-bit RSA key, under the ' + verdict.floor +
+    ' bits saml.xmlSignatureMinRsaBits requires of an XML signature';
+}
+
+/**
+ * The refusal of a certificate registered to verify XML signatures (a
+ * service provider's or a federation partner's signing certificate, a
+ * person's or an application's stored certificate) whose RSA key is under
+ * the realm's floor and not exempted: the sentence a console and the API
+ * show, naming the two settings, or '' for a certificate it does not refuse.
+ *
+ * @param certificate - the certificate, PEM or base64 DER
+ * @param partner - `{ kind, name }`, the entry it is registered on, or
+ *   nothing for a new one
+ * @returns the sentence, or ''
+ */
+function xmlRsaFloorRegistrationProblem(certificate, partner) {
+  log.debug("Entering xmlRsaFloorRegistrationProblem().");
+  const found = verificationKeyFrom(certificate, null);
+  const verdict = found.problem ? null : xmlRsaFloorVerdict(found.key,
+    { registration: true, partner: partner || null });
+  if (!verdict) {
+    log.debug("Leaving xmlRsaFloorRegistrationProblem(). Not refused.");
+    return '';
+  }
+  log.debug("Leaving xmlRsaFloorRegistrationProblem(). " + verdict.bits);
+  return 'its RSA key is ' + verdict.bits + ' bits, under the ' +
+    verdict.floor + ' bits saml.xmlSignatureMinRsaBits requires of a key ' +
+    'that signs XML, so every signature it made would be refused. Lower ' +
+    'saml.xmlSignatureMinRsaBits, or list this key\'s SHA-256 ' +
+    verdict.thumbprint + ' in saml.xmlSignatureRsaExemptKeys, to register ' +
+    'it';
+}
+
+/**
+ * The write rule for `saml.xmlSignatureRsaExemptKeys`: every entry is the
+ * hex SHA-256 of a SubjectPublicKeyInfo, 64 characters once colons are
+ * removed.
+ *
+ * @param key - the setting written
+ * @param value - its parsed value
+ * @returns `{ code, problem }` for a refused entry, else null
+ */
+function xmlRsaExemptKeysWriteRule(key, value) {
+  log.debug("Entering xmlRsaExemptKeysWriteRule(). " + key);
+  if (key !== 'saml.xmlSignatureRsaExemptKeys') {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). Another setting.");
+    return null;
+  }
+  const entries = (Array.isArray(value) ? value : String(value || '')
+    .split(',')).map(function (one) {
+    return String(one).trim();
+  }).filter(function (one) {
+    return one !== '';
+  });
+  const bad = entries.filter(function (one) {
+    return !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+  });
+  if (bad.length) {
+    log.debug("Leaving xmlRsaExemptKeysWriteRule(). " + bad.length +
+              " refused.");
+    return { code: 'STS-KEYS-0257', problem: 'saml.xmlSignatureRsaExemptKeys' +
+      ' holds the SHA-256 of each exempted key\'s SubjectPublicKeyInfo, 64 ' +
+      'hexadecimal characters (colons are ignored); ' + bad.length +
+      ' entr' + (bad.length === 1 ? 'y is' : 'ies are') + ' not one.' };
+  }
+  log.debug("Leaving xmlRsaExemptKeysWriteRule().");
+  return null;
+}
+config.addWriteRule(xmlRsaExemptKeysWriteRule);
+
+/**
+ * The entries of `saml.xmlSignatureRsaExemptKeys` as it stands that are not
+ * a key digest. The write rule refuses one written through a door; a value
+ * from the appconfig file or the environment reaches no door, so a start
+ * asks this and says so (STS-KEYS-0257, the review of #2408's N4): such an
+ * entry exempts nothing, and the operator meant it to.
+ *
+ * @returns the malformed entries, as written
+ */
+function xmlRsaExemptKeysMalformed() {
+  log.debug("Entering xmlRsaExemptKeysMalformed().");
+  const raw = config.value('saml.xmlSignatureRsaExemptKeys');
+  const bad = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map(function (one) {
+      return String(one).trim();
+    }).filter(function (one) {
+      return one !== '' &&
+        !XML_RSA_EXEMPT_KEY.test(one.toLowerCase().replace(/:/g, ''));
+    });
+  log.debug("Leaving xmlRsaExemptKeysMalformed(). " + bad.length);
+  return bad;
+}
+
 // THE ONE PRIMITIVE: does `signature` verify over `octets` under
 // `signatureMethod` with `key`? A key of the wrong type for the method is
 // `false` — another registered certificate may be the right one — and never a
@@ -901,9 +1416,10 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   if ((row.family === 'rsa' || row.family === 'rsa-pss') &&
       rsaKeyProblem(key, 0)) {
-    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem());
-    // no size floor, XMLDSig has none and SAML partners still sign with
-    // 1024-bit keys.
+    // An exponent or a modulus that makes a forgery (#202, rsaKeyProblem()).
+    // The SIZE floor is not here: each verifier asks xmlRsaFloorProblem()
+    // where it resolves the key (ASVS 5.0.0 11.2.3), so the refusal carries
+    // its own code rather than reading as a signature that does not verify.
     log.debug("Leaving verifyXmlSignatureValue(). A forgeable RSA key.");
     return false;
   }
@@ -915,26 +1431,43 @@ function verifyXmlSignatureValue(signatureMethod, key, octets, signature, pss) {
   }
   let ok = false;
   try {
-    if (row.family === 'rsa') {
-      ok = nodeCrypto.verify(row.hash, octets, {
-        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING }, signature);
-    } else if (row.family === 'rsa-pss') {
-      const params = pss || { hash: row.hash,
-        saltLength: nodeCrypto.createHash(row.hash).digest().length };
-      ok = nodeCrypto.verify(params.hash, octets, {
-        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-        saltLength: params.saltLength }, signature);
-    } else if (row.family === 'ecdsa' || row.family === 'dsa') {
-      ok = nodeCrypto.verify(row.hash, octets,
-        { key: key, dsaEncoding: 'ieee-p1363' }, signature);
-      if (!ok && signature.length && signature[0] === 0x30) {
-        // A DER Ecdsa-Sig-Value where XMLDSig 1.1 asks for r||s.
-        ok = nodeCrypto.verify(row.hash, octets,
-          { key: key, dsaEncoding: 'der' }, signature);
+    switch (row.family) {
+      case 'composite': {
+        // RFC 10073 over the canonical SignedInfo (#2696): both halves, by
+        // `pq_jose.js`, and the key's parameter set must be the method's.
+        const details = key.asymmetricKeyDetails || {};
+        ok = details.parameterSet === row.composite &&
+          pqJose.verify(row.composite, Buffer.from(key.raw), octets,
+                        signature);
+        break;
       }
-    } else {
-      // EdDSA and the post-quantum schemes hash internally.
-      ok = nodeCrypto.verify(null, octets, key, signature);
+      case 'rsa':
+        ok = nodeCrypto.verify(row.hash, octets, {
+          key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING },
+            signature);
+        break;
+      case 'rsa-pss': {
+        const params = pss || { hash: row.hash,
+          saltLength: nodeCrypto.createHash(row.hash).digest().length };
+        ok = nodeCrypto.verify(params.hash, octets, {
+          key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: params.saltLength }, signature);
+        break;
+      }
+      case 'ecdsa':
+      case 'dsa':
+        ok = nodeCrypto.verify(row.hash, octets,
+          { key: key, dsaEncoding: 'ieee-p1363' }, signature);
+        if (!ok && signature.length && signature[0] === 0x30) {
+          // A DER Ecdsa-Sig-Value where XMLDSig 1.1 asks for r||s.
+          ok = nodeCrypto.verify(row.hash, octets,
+            { key: key, dsaEncoding: 'der' }, signature);
+        }
+        break;
+      default:
+        // EdDSA and the post-quantum schemes hash internally.
+        ok = nodeCrypto.verify(null, octets, key, signature);
+        break;
     }
   } catch (e) {
     // A malformed value (wrong length, not DER) is a signature that does not
@@ -979,7 +1512,7 @@ function xmlSignatureAlgorithms() {
 }
 
 // Every X509Certificate element's text emptied, in a serialized signature —
-// what the vendored engine is handed when the key comes from here, so that it
+// what `xmldsig.js` is handed when the key comes from here, so that it
 // never tries to read (with forge, RSA only) a certificate this file already
 // decided about. Only the text: the element and KeyInfo stay where they are.
 function withoutCertificateText(signatureXml) {
@@ -993,9 +1526,9 @@ function withoutCertificateText(signatureXml) {
 // VERIFY THE SIGNATURE ON ONE NAMED ELEMENT, AND ON NO OTHER.
 //
 // **`element` IS THE WHOLE REASON THIS FUNCTION IS NOT ONE LINE OVER THE
-// VENDORED verifyXml(), AND THE BUG IT PREVENTS IS A REAL ONE THAT WAS
+// xmldsig.js's verifyXml(), AND THE BUG IT PREVENTS IS A REAL ONE THAT WAS
 // MEASURED.** A SAML Response carrying a signed assertion has TWO signatures.
-// Every general-purpose verifier — the vendored one, and three of the four
+// Every general-purpose verifier — `xmldsig.js`, and three of the four
 // implementations this replaced — takes the FIRST <ds:Signature> in document
 // order. On a SAML 1.1 Browser/POST response, where this service signs the
 // Response LAST, the first one is the ASSERTION'S. So a caller asking "is this
@@ -1004,10 +1537,13 @@ function withoutCertificateText(signatureXml) {
 // swapped for another validly-signed one, which is the signature-wrapping
 // attack the guards in every XML library exist to stop.
 //
-// So the target is chosen HERE, by policy: the first element with the wanted
-// local name that carries a ds:Signature as a DIRECT CHILD. The vendored engine
-// is then handed exactly two things — that one signature, serialized on its
-// own, and the target element with that signature removed as `referencedXml`.
+// So the target is chosen HERE, by policy: the DOCUMENT ELEMENT, when it has
+// the wanted local name and carries a ds:Signature as a DIRECT CHILD (since
+// 2026-11-30; `nested: true` restores the first such element anywhere, and
+// `verifyXmlElementSignature()` verifies one nested element as a root).
+// `xmldsig.js` is then handed exactly two things — that one signature,
+// serialized on its own, and the target element with that signature
+// removed as `referencedXml`.
 // It has no opportunity to choose differently, and it still brings its full
 // algorithm coverage: RSA, PSS, ECDSA, HMAC, every canonicalization, the
 // transforms.
@@ -1038,7 +1574,8 @@ function withoutCertificateText(signatureXml) {
  * certificates the caller trusts. It answers rather than throws.
  *
  * @param xml - the document
- * @param opts - `element` (which one), and `certPem` or `publicKeyPem`
+ * @param opts - `element` (which one), and `certPem` or `publicKeyPem` —
+ *   one of them is required; the document's own KeyInfo is never the key
  * @returns the verdict `{ ok, present, why, signatureValid,
  *   referencesValid, signatureMethod, … }`, a refusal carrying its code
  */
@@ -1052,6 +1589,19 @@ function verifyXmlSignature(xml, opts) {
     throw new Error('verifyXmlSignature: `element` is required — a verifier ' +
                     'that guesses which signature it is checking is the bug ' +
                     'this function exists to prevent.');
+  }
+  // THE KEY IS THE CALLER'S, ALWAYS. A certificate or key carried in the
+  // document's own <ds:KeyInfo> arrives with the signature and proves nothing
+  // about who made it, so a call that names neither a certificate nor a
+  // public key is refused before anything is read, as `verifyQueryString()`
+  // and `verifyWsSecuritySignature()` refuse one. A caller with a list of
+  // trusted certificates verifies against each of them in turn.
+  if (!options.certPem && !options.publicKeyPem) {
+    log.debug('Leaving verifyXmlSignature(). No certificate or key named.');
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'no certificate or public key was named to verify the ' +
+                  'signature against; a key carried in the document itself ' +
+                  'is never used' }, 'STS-KEYS-0265');
   }
 
   let doc;
@@ -1068,9 +1618,22 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // The target: the first element of that name carrying its OWN signature.
+  // **THE ROOT, UNLESS A NESTED ELEMENT IS ASKED FOR BY NAME (2026-11-30,
+  // ASVS 5.0.0 1.5.3).** "The first element with the wanted local name that
+  // carries a signature" let a caller verify one element and READ another:
+  // an unsigned <Assertion> wrapping, or placed ahead of, a genuinely signed
+  // one verified here, and every reader that took the root or the first
+  // child read the attacker's. So by default only the document element is a
+  // candidate, and the caller reads what it handed in. `nested: true` keeps
+  // the old search for a caller that reads nothing it did not verify; a
+  // caller that must verify ONE nested element uses
+  // `verifyXmlElementSignature()`, which hands that element in as a root.
+  const rootOnly = !options.nested;
   let target = null;
   let sigEl = null;
-  const candidates = doc.getElementsByTagName('*');
+  const candidates = rootOnly
+    ? (doc.documentElement ? [doc.documentElement] : [])
+    : doc.getElementsByTagName('*');
   for (let i = 0; i < candidates.length && !target; i++) {
     if (candidates[i].localName !== wanted) {
       continue;
@@ -1094,15 +1657,35 @@ function verifyXmlSignature(xml, opts) {
     log.debug('Leaving verifyXmlSignature(). No signed <' + wanted + '>.');
     return errorCodes.mark({ ok: false, present: false,
              why: exists
-               ? 'the <' + wanted + '> carries no ds:Signature of its own'
-               : 'the document contains no <' + wanted + '> at all' },
+               ? (rootOnly
+                   ? 'the document\'s root <' + wanted + '> carries no ' +
+                     'ds:Signature of its own (a signature on a nested ' +
+                     'element does not vouch for the root that is read)'
+                   : 'the <' + wanted + '> carries no ds:Signature of its ' +
+                     'own')
+               : (rootOnly
+                   ? 'the document\'s root element is not a <' + wanted + '>'
+                   : 'the document contains no <' + wanted + '> at all') },
                            'STS-KEYS-0008');
+  }
+
+  // ONE ds:SignedInfo AND ONE ds:SignatureValue, chosen by the engine's own
+  // `signatureParts()`: the SignedInfo whose algorithms and Reference are
+  // judged below is then the one the engine verifies. A second one, or one
+  // in another namespace, is refused rather than chosen between.
+  const parts = xmldsig.signatureParts(sigEl);
+  if (parts.problem) {
+    log.debug('Leaving verifyXmlSignature(). Signature structure: ' +
+              parts.problem);
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature on this <' + wanted + '> cannot be ' +
+                  'checked: ' + parts.problem }, 'STS-KEYS-0267');
   }
 
   // The reference must name THIS element. A signature whose reference points
   // somewhere else may verify perfectly and say nothing whatever about the
   // element the caller asked about — which is signature wrapping, exactly.
-  const signedInfo = directChildByLocal(sigEl, 'SignedInfo', DS_NS);
+  const signedInfo = parts.signedInfo;
   const reference = signedInfo
     ? signedInfo.getElementsByTagNameNS('*', 'Reference')[0] : null;
   const referenceUri = reference ? (reference.getAttribute('URI') || '') : '';
@@ -1174,20 +1757,16 @@ function verifyXmlSignature(xml, opts) {
   }
 
   // THE KEY, IN THE ORDER A CALLER MEANT: the certificate it named, else the
-  // public key it named, else — only when it named neither — the document's
-  // own certificate. (The vendored engine preferred the document's
-  // certificate to a named public key; nothing here relies on that.) Read by
-  // node, so an EC, EdDSA or post-quantum certificate is a key like any other.
+  // public key it named. The document's own certificate is never the key (it
+  // is refused above when nothing is named); it is read only to be reported
+  // back as `signerCertB64`. Read by node, so an EC, EdDSA or post-quantum
+  // certificate is a key like any other.
   const certEl = sigEl.getElementsByTagNameNS('*', 'X509Certificate')[0];
   const keyInfoCert = certEl
     ? String(certEl.textContent || '').replace(/\s+/g, '') : '';
-  const named = options.certPem || options.publicKeyPem;
-  const found = named || keyInfoCert
-    ? verificationKeyFrom(options.certPem ||
-                          (options.publicKeyPem ? '' : keyInfoCert),
-                          options.publicKeyPem)
-    : null;
-  if (found && found.problem) {
+  const found = verificationKeyFrom(options.certPem || '',
+                                    options.publicKeyPem);
+  if (found.problem) {
     log.debug('Leaving verifyXmlSignature(). No usable key: ' +
               found.problem);
     return errorCodes.mark({ ok: false, present: true,
@@ -1195,6 +1774,16 @@ function verifyXmlSignature(xml, opts) {
              signatureMethod: signatureMethod, digestMethods: digestMethods,
              weak: algorithms.weak, sha1: algorithms.sha1,
              signerCertB64: keyInfoCert }, 'STS-KEYS-0014');
+  }
+  const floorProblem = xmlRsaFloorProblem(found,
+    options.rfcRsaFloor === true ? { rfcRsaFloor: true } : null);
+  if (floorProblem) {
+    log.debug('Leaving verifyXmlSignature(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature cannot be accepted: ' + floorProblem,
+             signatureMethod: signatureMethod, digestMethods: digestMethods,
+             weak: algorithms.weak, sha1: algorithms.sha1,
+             signerCertB64: keyInfoCert }, 'STS-KEYS-0255');
   }
 
   // THE NAMESPACES IN SCOPE, COPIED ONTO THE SIGNATURE (#37 follow-up;
@@ -1229,11 +1818,10 @@ function verifyXmlSignature(xml, opts) {
   const sigCopy = withInScopeNamespaces(sigEl);
 
   const serializer = new xmldom.XMLSerializer();
-  // With a key from here, the engine is not shown the certificate text: it
-  // would try to read it with forge, which reads RSA only.
-  const signatureXml = found
-    ? withoutCertificateText(serializer.serializeToString(sigCopy))
-    : serializer.serializeToString(sigCopy);
+  // The engine is not shown the certificate text: it would try to read it
+  // with forge, which reads RSA only, and the key is the caller's anyway.
+  const signatureXml = withoutCertificateText(
+    serializer.serializeToString(sigCopy));
   sigEl.parentNode.removeChild(sigEl);
   // The signed element too, for the same reason: a Reference's exclusive
   // transform may carry a PrefixList, and the element is serialized on its
@@ -1244,7 +1832,9 @@ function verifyXmlSignature(xml, opts) {
 
   let result;
   try {
-    result = xmldsig.verifyXml(signatureXml, found ? {
+    // Always with the caller's key, through `verifier`: the engine's own
+    // key paths (a KeyInfo certificate, an RSAKeyValue) are never reached.
+    result = xmldsig.verifyXml(signatureXml, {
       referencedXml: referencedXml,
       allowedTransforms: XML_ACCEPTED_TRANSFORMS,
       verifier: function (octets, signatureBytes) {
@@ -1252,16 +1842,9 @@ function verifyXmlSignature(xml, opts) {
           Buffer.from(String(octets), 'binary'),
           Buffer.from(String(signatureBytes), 'binary'), pss);
       }
-    } : {
-      // NO KEY ANYWHERE BUT, PERHAPS, AN RSAKeyValue — the engine's own RSA
-      // path, which is what it always was.
-      referencedXml: referencedXml,
-      allowedTransforms: XML_ACCEPTED_TRANSFORMS
     });
-    if (found) {
-      result.signerSubject = found.subject;
-      result.signerCertB64 = keyInfoCert;
-    }
+    result.signerSubject = found.subject;
+    result.signerCertB64 = keyInfoCert;
   } catch (e) {
     // The engine throws rather than answering for a malformed signature
     // element or an algorithm it cannot name, and the message says WHICH — an
@@ -1277,7 +1860,16 @@ function verifyXmlSignature(xml, opts) {
   let why = '';
   let whyCode = '';
   if (!result.valid) {
-    if (result.signatureValid === false) {
+    if (result.transformRefused !== undefined) {
+      // A Transform outside XML_ACCEPTED_TRANSFORMS, or a Transforms or
+      // Transform outside the XML Signature namespace: refused before
+      // anything was canonicalized or digested.
+      whyCode = 'STS-KEYS-0266';
+      why = 'the signature cannot be checked: ' + (result.error || '');
+    } else if (result.structureRefused) {
+      whyCode = 'STS-KEYS-0267';
+      why = 'the signature cannot be checked: ' + (result.error || '');
+    } else if (result.signatureValid === false) {
       whyCode = 'STS-KEYS-0012';
       why = 'the signature value does not verify against the expected ' +
             'certificate' +
@@ -1398,6 +1990,31 @@ const XML_ACCEPTED_TRANSFORMS = Object.freeze([
 // verify (STS-KEYS-0012). The copy carries every declaration in scope; the
 // exclusive canonicalization renders only the listed and the visibly used,
 // so it canonicalizes as the signature did in place.
+// ---------------------------------------------------------------------------
+// VERIFY THE SIGNATURE ON ONE DOM ELEMENT THE CALLER WILL READ (2026-11-30,
+// ASVS 5.0.0 1.5.3). The element is serialized on its own, with the
+// namespace declarations in scope where it stood (exclusive c14n renders
+// only those it visibly uses, so no octet is added that the signer did not
+// sign), and verified as the ROOT of that document — so the element whose
+// signature verified and the element the caller reads are the same node.
+// Answers what `verifyXmlSignature()` answers.
+// ---------------------------------------------------------------------------
+function verifyXmlElementSignature(element, opts) {
+  log.debug("Entering verifyXmlElementSignature().");
+  if (!element || element.nodeType !== 1) {
+    log.debug("Leaving verifyXmlElementSignature(). No element.");
+    return errorCodes.mark({ ok: false, present: false,
+             why: 'there is no element to verify' }, 'STS-KEYS-0008');
+  }
+  const own = element.parentNode && element.parentNode.nodeType === 1
+    ? withInScopeNamespaces(element) : element;
+  const xml = new xmldom.XMLSerializer().serializeToString(own);
+  const answer = verifyXmlSignature(xml, Object.assign({}, opts || {},
+    { element: element.localName, nested: false }));
+  log.debug("Leaving verifyXmlElementSignature(). ok=" + !!answer.ok);
+  return answer;
+}
+
 function withInScopeNamespaces(element) {
   log.debug("Entering withInScopeNamespaces().");
   const copy = element.cloneNode(true);
@@ -1775,6 +2392,13 @@ function verifyWsSecuritySignature(xml, opts) {
              why: 'the signature cannot be checked: ' + found.problem }),
                            'STS-KEYS-0014');
   }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug("Leaving verifyWsSecuritySignature(). Under the RSA floor.");
+    return errorCodes.mark(Object.assign({}, reading, { ok: false,
+             why: 'the signature cannot be accepted: ' + floorProblem }),
+                           'STS-KEYS-0255');
+  }
   const doc = new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
   const header = directChildByLocal(doc.documentElement, 'Header');
   const security = directChildByLocal(header, 'Security');
@@ -1908,8 +2532,7 @@ function verifyWsSecurityHmac(xml, opts) {
         const expected = nodeCrypto.createHmac(row.hash, key)
           .update(Buffer.from(String(octets), 'binary')).digest();
         const given = Buffer.from(String(signatureBytes), 'binary');
-        return given.length === expected.length &&
-          nodeCrypto.timingSafeEqual(given, expected);
+        return paddedTimingSafeEqual(given, expected);
       }
     });
   } catch (e) {
@@ -1950,7 +2573,7 @@ function verifyWsSecurityHmac(xml, opts) {
 // BinarySecurityToken carrying the signer's certificate (X.509 Token Profile
 // 1.1 section 3.3.2) — the shape WSS4J, WCF and Metro check.
 //
-// **IT SIGNS WITH NODE'S OPENSSL, NOT WITH THE VENDORED ENGINE'S FORGE**
+// **IT SIGNS WITH NODE'S OPENSSL, NOT WITH xmldsig.js'S FORGE**
 // (ASVS 5.0.0 11.2.1, #1615): RSA PKCS#1 v1.5, RSASSA-PSS (the salt the
 // digest's length, RFC 9231 section 2.3.10), ECDSA as XML Signature 1.1's
 // raw r||s, and EdDSA; a key in the HSM through C_Sign, or C_SignAsync off
@@ -1992,22 +2615,35 @@ function prepareWsSecurityMessageSignature(xml, opts) {
     throw errorCodes.mark(new Error(unsignable.message), unsignable.code);
   }
   const method = XML_SIGNATURE_METHODS[sigAlg];
-  if (!method || ['rsa', 'rsa-pss', 'ecdsa', 'eddsa']
-    .indexOf(String(method.family)) < 0) {
+  // A POST-QUANTUM SIGNATURE (#2601): ML-DSA and SLH-DSA, whose keys carry
+  // an X.509 certificate as the classical ones do, signed over SignedInfo's
+  // octets as signXml() signs them, and each paired with the digest the
+  // engine pairs it with (ML-DSA-44 SHA-256, -65 SHA-384, -87 SHA-512).
+  // HSS/LMS is stateful and is never signed with here.
+  const pq = xmldsig.SIG_METHODS[sigAlg] &&
+    xmldsig.SIG_METHODS[sigAlg].postQuantum &&
+    !xmldsig.SIG_METHODS[sigAlg].stateful
+    ? xmldsig.SIG_METHODS[sigAlg] : null;
+  if (!pq && (!method || ['rsa', 'rsa-pss', 'ecdsa', 'eddsa']
+    .indexOf(String(method.family)) < 0)) {
     log.debug("Leaving prepareWsSecurityMessageSignature(). The method.");
     // error-code: none — the caller records its own (STS-WSTRUST-0086).
     throw new Error('a WS-Security message is signed with RSA, RSA-PSS, ' +
-                    'ECDSA or EdDSA, whose keys carry an X.509 ' +
-                    'certificate to reference; ' +
+                    'ECDSA, EdDSA, ML-DSA or SLH-DSA, whose keys carry an ' +
+                    'X.509 certificate to reference; ' +
                     ((method && method.label) || sigAlg) + ' is not one');
   }
-  const digestUri = WSS_DIGEST_URIS[String(method.hash || 'sha256')];
+  const pqDigest = pq && pq.digestUri
+    ? XML_DIGEST_METHODS[String(pq.digestUri)] : null;
+  const nodeHash = pq ? String((pqDigest && pqDigest.hash) || 'sha256')
+                      : String(method.hash || 'sha256');
+  const digestUri = pq && pqDigest ? String(pq.digestUri)
+                                   : WSS_DIGEST_URIS[nodeHash];
   if (!digestUri) {
     log.debug("Leaving prepareWsSecurityMessageSignature(). The digest.");
     // error-code: none — the caller records its own (STS-WSTRUST-0086).
-    throw new Error('no DigestMethod for ' + String(method.hash));
+    throw new Error('no DigestMethod for ' + nodeHash);
   }
-  const nodeHash = String(method.hash || 'sha256');
   const doc = new xmldom.DOMParser().parseFromString(String(xml),
                                                        'text/xml');
   const envelope = doc.documentElement;
@@ -2086,6 +2722,7 @@ function prepareWsSecurityMessageSignature(xml, opts) {
             " reference(s).");
   return {
     method: method,
+    pqAlg: pq ? String(pq.alg) : '',
     octets: octets,
     finish: function (value) {
       const valueEl = directChildByLocal(sigNode, 'SignatureValue');
@@ -2099,18 +2736,23 @@ function prepareWsSecurityMessageSignature(xml, opts) {
 function wsSecuritySignatureValue(method, key, octets) {
   log.debug("Entering wsSecuritySignatureValue(). " + method.family);
   let out;
-  if (method.family === 'rsa') {
-    out = nodeCrypto.sign(method.hash, octets, {
-      key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
-  } else if (method.family === 'rsa-pss') {
-    out = nodeCrypto.sign(method.hash, octets, {
-      key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
-      saltLength: nodeCrypto.createHash(method.hash).digest().length });
-  } else if (method.family === 'ecdsa') {
-    out = nodeCrypto.sign(method.hash, octets,
-                          { key: key, dsaEncoding: 'ieee-p1363' });
-  } else {
-    out = nodeCrypto.sign(null, octets, key);
+  switch (method.family) {
+    case 'rsa':
+      out = nodeCrypto.sign(method.hash, octets, {
+        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
+      break;
+    case 'rsa-pss':
+      out = nodeCrypto.sign(method.hash, octets, {
+        key: key, padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: nodeCrypto.createHash(method.hash).digest().length });
+      break;
+    case 'ecdsa':
+      out = nodeCrypto.sign(method.hash, octets,
+                            { key: key, dsaEncoding: 'ieee-p1363' });
+      break;
+    default:
+      out = nodeCrypto.sign(null, octets, key);
+      break;
   }
   log.debug("Leaving wsSecuritySignatureValue().");
   return out;
@@ -2135,7 +2777,11 @@ function signWsSecurityMessage(xml, opts) {
   const prepared = prepareWsSecurityMessageSignature(xml, options);
   const keyRef = options.privateKey || options.privateKeyPem;
   let value;
-  if (isHsmKey(keyRef)) {
+  if (prepared.pqAlg) {
+    // The raw private key `STS.xmlSigner` holds for a post-quantum signer,
+    // or its reference in the HSM.
+    value = pqSignBytes(prepared.pqAlg, keyRef, prepared.octets);
+  } else if (isHsmKey(keyRef)) {
     value = hsmKeyOf(keyRef).signSync(hsmXmlAlg(prepared.method),
                                       prepared.octets);
   } else {
@@ -2165,8 +2811,10 @@ async function signWsSecurityMessageOffLoop(xml, opts) {
     return signWsSecurityMessage(xml, options);
   }
   const prepared = prepareWsSecurityMessageSignature(xml, options);
-  const value = await hsmKeyOf(keyRef).sign(hsmXmlAlg(prepared.method),
-                                            prepared.octets);
+  const hsmKey = hsmKeyOf(keyRef);
+  const value = await hsmKey.sign(prepared.pqAlg
+    ? hsmSigningAlg(hsmKey, prepared.pqAlg) : hsmXmlAlg(prepared.method),
+                                  prepared.octets);
   log.debug("Leaving signWsSecurityMessageOffLoop(). In the HSM.");
   return prepared.finish(value);
 }
@@ -2186,9 +2834,9 @@ async function signWsSecurityMessageOffLoop(xml, opts) {
 // ---------------------------------------------------------------------------
 // `privateKey` (#68 phase 4b) is a signer-group key for an ECDSA or
 // post-quantum `sigAlg` — a KeyObject, or the raw bytes `pq_jose.js` signs
-// with — for which the vendored signer, RSA only, has no path. The
+// with — for which `xmldsig.js`, RSA only, has no path. The
 // ECDSA signature is the raw r||s XML Signature 1.1 specifies, which is what
-// the binding's SigAlg names; RSA takes the vendored path as it always has.
+// the binding's SigAlg names; RSA takes `xmldsig.js`'s path as it always has.
 /**
  * Signs a query string for the SAML HTTP Redirect binding's detached
  * signature.
@@ -2257,7 +2905,7 @@ function signQueryString(queryString, privateKeyPem, sigAlg, privateKey) {
 // usual one).
 //
 // **THE CERTIFICATE IS REQUIRED.** A detached signature carries no KeyInfo, so
-// there is nothing to fall back to, and the vendored verifier says so — but
+// there is nothing to fall back to, and `xmldsig.js` says so — but
 // this wrapper refuses before asking it, because a verifier that could be
 // called with no key is one somebody will call with no key. The key is any
 // section 1a verifies — RSA, ECDSA (r||s), EdDSA, DSA, ML-DSA, SLH-DSA — and
@@ -2314,6 +2962,14 @@ function verifyQueryString(queryString, opts) {
                              signatureMethod: sigAlg,
                              why: found.problem }, 'STS-KEYS-0060');
   }
+  const floorProblem = xmlRsaFloorProblem(found);
+  if (floorProblem) {
+    log.debug('Leaving verifyQueryString(). Under the RSA floor.');
+    return errorCodes.mark({ ok: false, usable: false,
+                             signatureMethod: sigAlg,
+                             why: 'the signature cannot be accepted: ' +
+                                  floorProblem }, 'STS-KEYS-0255');
+  }
   const signature = String(options.signature).replace(/\s+/g, '');
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(signature)) {
     log.debug('Leaving verifyQueryString(). Not base64.');
@@ -2322,7 +2978,7 @@ function verifyQueryString(queryString, opts) {
                              why: 'the Signature parameter is not base64' },
                            'STS-KEYS-0060');
   }
-  // THE VENDORED ENGINE STILL DISPATCHES — it decodes the value and hands the
+  // `xmldsig.js` STILL DISPATCHES — it decodes the value and hands the
   // octets to the verifier, which is node (section 1a). No certificate is
   // passed to it: it would read one with forge, which reads RSA only.
   let result;
@@ -2337,7 +2993,7 @@ function verifyQueryString(queryString, opts) {
       }
     });
   } catch (e) {
-    // The vendored verifier answers rather than throws for everything it
+    // `xmldsig.js` answers rather than throws for everything it
     // anticipates; this is the case it did not, and it is a signature that
     // could not be checked rather than one that was wrong.
     log.debug('Caught in verifyQueryString(): ' + ((e && e.message) || e));
@@ -2378,17 +3034,18 @@ function verifyQueryString(queryString, opts) {
 //
 // ---------------------------------------------------------------------------
 // THIS SECTION IS MOVED FROM `saml/saml2.ts` RATHER THAN REPLACED BY THE
-// VENDORED encryptXml()/decryptXml(), AND THAT IS A DELIBERATE EXCEPTION TO
+// xmldsig.js's encryptXml()/decryptXml(), AND THAT IS A DELIBERATE EXCEPTION TO
 // EVERYTHING SAID AT THE TOP OF THIS FILE. It is worth the paragraph, because
-// the obvious reading of this refactor is that the vendored module always wins.
+// the obvious reading of this refactor is that `xmldsig.js` always wins.
 //
 // It does not win here, for two reasons and neither is inertia. The OUTPUT of
 // the two is already byte-compatible — same EncryptedData shape, same
 // EncryptedKey nesting, same echoed recipient certificate, verified element by
 // element — so there was no interop gap to close, which was the whole argument
-// for the signature half. And what this implementation has that the vendored
-// one does not is the DIAGNOSIS: it answers rather than throwing, it names an
-// unknown cipher and an unknown key transport separately, it checks the
+// for the signature half. And what this implementation has that
+// `xmldsig.js` does not is the DIAGNOSIS: it answers rather than
+// throwing, it names an unknown cipher and an unknown key transport
+// separately, it checks the
 // unwrapped key's LENGTH (because RSA-1_5 unwraps a wrong key to plausible
 // garbage instead of failing), it parses the plaintext before calling CBC a
 // success, and it tells a NamespaceError in a perfectly good NameID apart from
@@ -2489,9 +3146,10 @@ const MGF1_URIS = {
 // service writes AlgorithmID as the key-wrap URI and the two party infos
 // empty, and reads whatever a sender wrote.
 //
-// **NO POST-QUANTUM KEY ENCAPSULATION.** Neither W3C nor OASIS has defined an
-// ML-KEM method for XML Encryption, so confidentiality here stays classical
-// against a harvest-now-decrypt-later adversary; see federation/CLAUDE.md.
+// **POST-QUANTUM KEY ENCAPSULATION IS THE SECTION AFTER THIS ONE** (#2601):
+// ML-KEM, under the identifiers of an individual Internet-Draft, chosen only
+// for a recipient whose key is ML-KEM. Neither W3C nor OASIS has a
+// Recommendation for it, so an RSA or EC recipient stays classical.
 // ---------------------------------------------------------------------------
 /** XML Encryption 1.1's ECDH-ES key agreement. */
 const KEY_AGREEMENTS = {
@@ -2515,6 +3173,184 @@ const XML_EC_CURVES = {
 const XML_EC_OIDS = { 'P-256': 'urn:oid:1.2.840.10045.3.1.7',
                       'P-384': 'urn:oid:1.3.132.0.34',
                       'P-521': 'urn:oid:1.3.132.0.35' };
+
+// ---------------------------------------------------------------------------
+// ML-KEM (FIPS 203) AS AN XML ENCRYPTION KEY ENCAPSULATION (#2601).
+//
+// draft-eastlake-rfc9231bis-xmlsec-uris section 3.6.9 names ML-KEM-512, -768
+// and -1024 as the EncryptionMethod of an EncryptedKey, in the draft's own
+// namespace `http://www.w3.org/2026/08/xmldsig-more#` — the namespace its
+// ML-DSA SignatureMethods are in, and like them AN INDIVIDUAL DRAFT, NOT A
+// RECOMMENDATION. The identifiers and the derivation are `xmldsig.js`'s
+// (*THE POST-QUANTUM KEY ENCAPSULATION METHODS*). That file is this
+// service's own since #363 and is not re-synced, so ONE table here holds
+// the URIs (`xmldsig.KEM_METHODS`):
+//
+//   <xenc:EncryptedKey>
+//     <xenc:EncryptionMethod Algorithm="…2026/08/xmldsig-more#ml-kem-768">
+//       <xenc11:KeyDerivationMethod
+//           Algorithm="http://www.w3.org/2021/04/xmldsig-more#hkdf">
+//         <dsig-more:HKDFParams> PRF, Salt?, Info, KeyLength </…>
+//       </xenc11:KeyDerivationMethod>
+//     </xenc:EncryptionMethod>
+//     <ds:KeyInfo> the recipient </ds:KeyInfo>
+//     <xenc:CipherData><xenc:CipherValue> the KEM ciphertext </…>
+//   </xenc:EncryptedKey>
+//
+// **A KEM IS NOT KEY TRANSPORT.** The CipherValue is an encapsulation, and
+// the content key is DERIVED from its shared secret with the HKDF (RFC 5869)
+// the document states — written here as PRF HMAC-SHA-256, no salt, Info
+// `<kem uri>|<cipher uri>` and KeyLength the cipher's key in octets, the
+// engine's defaults — rather than chosen and wrapped. A recipient reads every
+// parameter out of the document and agrees with nothing by default. A
+// HMAC-SHA-1 PRF is refused unless `crypto.allowLegacyHashes` is on, as OAEP
+// over SHA-1 is (STS-KEYS-0196).
+//
+// **CHOSEN BY THE RECIPIENT'S KEY, AS ECDH-ES IS**: a recipient certificate
+// holding an ML-KEM key is encapsulated to whatever
+// `saml2.keyTransportAlgorithm` or `wstrustKeyTransportAlgorithm` says,
+// because no other key management reaches it; an RSA or EC recipient is
+// exactly what it was. Node's OpenSSL encapsulates and decapsulates
+// (`crypto.encapsulate()` / `crypto.decapsulate()`, node 24 on OpenSSL 3.5,
+// the primitives `pq_native.js` rests on).
+//
+// **A WRONG KEY DOES NOT FAIL AT DECAPSULATION**: ML-KEM rejects implicitly
+// (FIPS 203), so the wrong private key yields a well-formed, different
+// secret, and the AES-GCM tag is what refuses it (STS-KEYS-0022). A
+// ciphertext of the wrong length for its parameter set is refused before,
+// by name (STS-KEYS-0277).
+// ---------------------------------------------------------------------------
+/** The ML-KEM EncryptedKey methods, by node's key type. */
+const XML_KEMS = {};
+['ml-kem-512', 'ml-kem-768', 'ml-kem-1024'].forEach(function (name) {
+  const uri = xmldsig.XMLDSIG_MORE_2026 + name;
+  const engine = xmldsig.kemMethod(uri);
+  XML_KEMS[name] = { name: name, uri: uri, ctBytes: engine.ctBytes,
+                     label: engine.label };
+});
+// THE COMPOSITE ML-KEMS (#2696): draft-ietf-lamps-pq-composite-kem-24's
+// MLKEM768-X25519, MLKEM768-ECDH-P256 and MLKEM1024-ECDH-P384, used where a
+// pure ML-KEM is — the EncryptedKey's EncryptionMethod, the HKDF
+// KeyDerivationMethod, the recipient a certificate — under the identifiers
+// `algorithm_registry.js`'s PROVISIONAL_XML gives them, which are this
+// service's own until a standard names them. Keyed by the key id
+// `compositeKemPublicKey()` answers as the key's type, so the recipient's
+// key chooses one exactly as it chooses a pure ML-KEM. Each is ENABLED PER
+// XML SURFACE (`signature_policy.ts`, `xmlCompositeCause()`): a surface that
+// does not list it neither encrypts to nor decrypts from one. Registered into
+// the engine's KEM table as the signatures are, additively, so its menus and
+// the debugger's copy read the same rows.
+const XML_COMPOSITE_TRAD_PUBLIC = { 'X25519': 32, 'P-256': 65, 'P-384': 97 };
+Object.keys(XML_COMPOSITE_IDS.kems).forEach(function (id) {
+  const uri = XML_COMPOSITE_IDS.ids[id];
+  const spec = XML_COMPOSITE_IDS.kems[id];
+  const pure = xmldsig.kemMethod(xmldsig.XMLDSIG_MORE_2026 +
+                                 spec.mlkem.toLowerCase());
+  const trad = XML_COMPOSITE_TRAD_PUBLIC[spec.trad];
+  const label = spec.pqc + ' (draft-ietf-lamps-pq-composite-kem — ' +
+    'provisional identifier)';
+  XML_KEMS[id] = { name: id, uri: uri, ctBytes: pure.ctBytes + trad,
+                   label: label, composite: true };
+  if (!xmldsig.KEM_METHODS[uri]) {
+    xmldsig.KEM_METHODS[uri] = {
+      family: 'composite-mlkem', alg: spec.pqc,
+      pubBytes: pure.pubBytes + trad, ctBytes: pure.ctBytes + trad,
+      secretBytes: 32, postQuantum: true, draft: true, provisional: true,
+      label: label, registeredBy: 'common/crypto.js'
+    };
+  }
+});
+// The PRFs an HKDFParams may name, by URI, and node's digest for each.
+const XML_HKDF_PRFS = {
+  'http://www.w3.org/2000/09/xmldsig#hmac-sha1': 'sha1',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha256': 'sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha384': 'sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha512': 'sha512'
+};
+
+/**
+ * Returns the ML-KEM method an EncryptedKey's EncryptionMethod URI names.
+ *
+ * @param uri - the EncryptionMethod URI
+ * @returns `{ name, uri, ctBytes, label }`, or null for any other method
+ */
+function xmlKemByUri(uri) {
+  log.debug("Entering xmlKemByUri().");
+  const name = Object.keys(XML_KEMS).filter(function (key) {
+    return XML_KEMS[key].uri === uri;
+  })[0];
+  log.debug("Leaving xmlKemByUri(). " + (name || 'Not a KEM.'));
+  return name ? XML_KEMS[name] : null;
+}
+
+/**
+ * Derives the content key from a KEM shared secret with the HKDF an
+ * HKDFParams states.
+ *
+ * @param sharedSecret - the KEM's shared secret
+ * @param params - `{ prf, salt, info, length }`: the PRF URI, the salt and
+ *   info as binary strings (the engine's form), the key length in octets
+ * @returns the content key
+ */
+function xmlKemContentKey(sharedSecret, params) {
+  log.debug("Entering xmlKemContentKey(). " + params.length + " octets.");
+  const hash = XML_HKDF_PRFS[String(params.prf || '')];
+  // An absent salt is RFC 5869 section 2.2's HashLen zeros, which an empty
+  // HMAC key is too: HMAC pads either to the same zero block.
+  const out = Buffer.from(nodeCrypto.hkdfSync(hash, Buffer.from(sharedSecret),
+    Buffer.from(String(params.salt || ''), 'binary'),
+    Buffer.from(String(params.info || ''), 'binary'), params.length));
+  log.debug("Leaving xmlKemContentKey().");
+  return out;
+}
+
+/**
+ * Reads and checks the HKDF an ML-KEM EncryptedKey's EncryptionMethod
+ * states.
+ *
+ * @param keyMethod - the EncryptedKey's EncryptionMethod element
+ * @param cipher - the block cipher the content key is for
+ * @returns `{ ok: true, params }`, or a refusal (STS-KEYS-0278, 0278)
+ */
+function xmlKemParams(keyMethod, cipher) {
+  log.debug("Entering xmlKemParams().");
+  let params;
+  try {
+    params = xmldsig.readHkdfParams(keyMethod);
+  } catch (e) {
+    log.debug("Caught in xmlKemParams(): " + ((e && e.message) || e));
+    log.debug("Leaving xmlKemParams(). No HKDF.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the key is encapsulated with ML-KEM and its ' +
+                  'EncryptionMethod states no HKDF KeyDerivationMethod, so ' +
+                  'there is no way to know how its shared secret became the ' +
+                  'content key' }, 'STS-KEYS-0278');
+  }
+  const hash = XML_HKDF_PRFS[String(params.prf || '')];
+  if (!hash) {
+    log.debug("Leaving xmlKemParams(). Unknown PRF.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF names ' + (params.prf || '(no PRF)') +
+                  ' as its PRF, and this service derives with HMAC-SHA-256, ' +
+                  'HMAC-SHA-384 or HMAC-SHA-512' }, 'STS-KEYS-0278');
+  }
+  if (params.length !== cipher.keyBytes) {
+    log.debug("Leaving xmlKemParams(). The key length.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF derives ' + params.length + ' octets and ' +
+                  cipher.name + ' takes a ' + cipher.keyBytes + '-octet key' },
+                           'STS-KEYS-0278');
+  }
+  if (hash === 'sha1' && !mode.allowsLegacyHashes()) {
+    log.debug("Leaving xmlKemParams(). HMAC-SHA-1.");
+    return errorCodes.mark({ ok: false, refused: true,
+             why: 'the HKDF derives with HMAC-SHA-1, which this realm does ' +
+                  'not use unless crypto.allowLegacyHashes is on' },
+                           'STS-KEYS-0280');
+  }
+  log.debug("Leaving xmlKemParams().");
+  return { ok: true, params: params };
+}
 
 function keyWrapByUri(uri) {
   log.debug("Entering keyWrapByUri().");
@@ -2662,6 +3498,23 @@ function artifact(opts, what, stage, value) {
   log.debug("Leaving artifact().");
 }
 
+// The key a recipient's certificate holds: node's, or a composite ML-KEM's
+// (#2696), which node cannot read (`compositeCertificateKey()`).
+/**
+ * The public key a certificate holds, a composite's included (#2696).
+ *
+ * @param certPem - the certificate
+ * @returns {any} node's KeyObject, or a composite's pseudo key
+ */
+function recipientPublicKey(certPem) {
+  log.debug("Entering recipientPublicKey().");
+  const cert = new nodeCrypto.X509Certificate(certPem);
+  const composite = compositeCertificateKey(cert);
+  log.debug("Leaving recipientPublicKey(). " +
+            (composite ? 'A composite.' : 'Node reads it.'));
+  return composite || cert.publicKey;
+}
+
 /**
  * Encrypts one XML element to a recipient's certificate, wrapped in the
  * element the caller names.
@@ -2692,11 +3545,44 @@ function encryptElement(xml, certPem, opts) {
   // agreement (#168): an EC certificate has no RSA key to wrap to, and
   // until this date it made this function throw — which the identity
   // provider turned into an assertion sent IN CLEAR (STS-SAML-0012).
-  const recipient = new nodeCrypto.X509Certificate(certPem).publicKey;
+  const recipient = recipientPublicKey(certPem);
   const ec = recipient.asymmetricKeyType === 'ec';
-  // Node's generator in forge's binary-string shape: forge.random was a
-  // second DRBG, and fifty times slower (#65, section 13).
-  const key = randomBytes(cipher.keyBytes).toString('binary');
+  // AN ML-KEM RECIPIENT (#2601) is encapsulated to, and the content key is
+  // DERIVED from the shared secret rather than drawn — see *ML-KEM (FIPS
+  // 203) AS AN XML ENCRYPTION KEY ENCAPSULATION*, above. So it is worked out
+  // here, before the content is sealed under it.
+  const kem = XML_KEMS[String(recipient.asymmetricKeyType || '')] || null;
+  let kemParams = null;
+  let kemCiphertext = null;
+  let key;
+  if (kem) {
+    let sharedKey;
+    if (kem.composite) {
+      // A COMPOSITE RECIPIENT (#2696) only where this XML surface lists it.
+      const refused = signaturePolicy.xmlCompositeCause(kem.name);
+      if (refused) {
+        log.debug("Leaving encryptElement(). " + refused.message);
+        throw errorCodes.mark(new Error(refused.message), refused.code);
+      }
+      const sealedTo = pqcX509.compositeKemEncapsulate(
+        pqcX509.alg(kem.name).id, recipient.raw);
+      kemCiphertext = Buffer.from(sealedTo.cipherText);
+      sharedKey = Buffer.from(sealedTo.sharedSecret);
+    } else {
+      const encapsulated = /** @type {any} */ (nodeCrypto)
+        .encapsulate(recipient);
+      kemCiphertext = Buffer.from(encapsulated.ciphertext);
+      sharedKey = encapsulated.sharedKey;
+    }
+    kemParams = { prf: xmldsig.HMAC_SHA256_URI, salt: '',
+                  info: kem.uri + '|' + cipher.uri,
+                  length: cipher.keyBytes };
+    key = xmlKemContentKey(sharedKey, kemParams).toString('binary');
+  } else {
+    // Node's generator in forge's binary-string shape: forge.random was a
+    // second DRBG, and fifty times slower (#65, section 13).
+    key = randomBytes(cipher.keyBytes).toString('binary');
+  }
   const iv = randomBytes(cipher.ivBytes).toString('binary');
   // NODE'S CIPHER (#1615, ASVS 5.0.0 11.2.1), where it was forge's
   // JavaScript AES: the IV, the ciphertext and, for GCM, the tag, the octets
@@ -2727,7 +3613,21 @@ function encryptElement(xml, certPem, opts) {
 
   let encryptedKey = '';
   let how = '';
-  if (ec) {
+  if (kem) {
+    // The engine's (and the debugger's) form, with the recipient named by
+    // its certificate as every other branch here names it.
+    encryptedKey =
+      '<xenc:EncryptedKey>' +
+        '<xenc:EncryptionMethod Algorithm="' + kem.uri + '">' +
+          xmldsig.hkdfParamsXml(kemParams) +
+        '</xenc:EncryptionMethod>' +
+        '<ds:KeyInfo>' + recipientInfo + '</ds:KeyInfo>' +
+        '<xenc:CipherData><xenc:CipherValue>' +
+          kemCiphertext.toString('base64') +
+        '</xenc:CipherValue></xenc:CipherData>' +
+      '</xenc:EncryptedKey>';
+    how = 'key encapsulated with ' + kem.name + ', derived with HKDF';
+  } else if (ec) {
     // ECDH-ES: an ephemeral pair on the recipient's curve, ConcatKDF to a
     // key-encryption key, and the content key wrapped under it.
     const wrap = KEY_WRAPS[wrapName];
@@ -2839,7 +3739,7 @@ function encryptElement(xml, certPem, opts) {
            how + ')',
            encrypted);
   log.debug("Leaving encryptElement(). " + cipher.name + " / " +
-            (ec ? 'ecdh-es' : transportName) + ".");
+            (kem ? kem.name : (ec ? 'ecdh-es' : transportName)) + ".");
   return encrypted;
 }
 
@@ -2940,8 +3840,9 @@ function parsesAsFragment(xml, namespaces) {
 
 // ---------------------------------------------------------------------------
 // THE CALLER'S ALLOW-LIST (#168). `opts.allowedCiphers` names the block
-// ciphers, `opts.allowedKeyManagement` the key transports and agreements
-// (`rsa-oaep`, `rsa-oaep-mgf1p`, `rsa-1_5`, `ecdh-es`) and
+// ciphers, `opts.allowedKeyManagement` the key transports, agreements and
+// encapsulations (`rsa-oaep`, `rsa-oaep-mgf1p`, `rsa-1_5`, `ecdh-es`,
+// `ml-kem-512`, `ml-kem-768`, `ml-kem-1024`) and
 // `opts.allowedOaepDigests` the digests an `rsa-oaep` may name — a federation
 // relationship accepts exactly what it published. Each is asked BEFORE any key
 // operation, so a refusal says nothing about the ciphertext; the answer
@@ -3223,6 +4124,33 @@ function openXmlContent(cipher, key, raw) {
   }
 }
 
+// A composite ML-KEM private key (#2696) out of its PKCS#8 PEM, or null for
+// any other key: `{ id, x509Id, priv }`, the key id the XML table is keyed
+// by, `pqc_x509`'s id, and the seed form it decapsulates from.
+function compositeKemPrivateKey(privateKeyPem) {
+  log.debug("Entering compositeKemPrivateKey().");
+  const text = typeof privateKeyPem === 'string' ? privateKeyPem : '';
+  if (text.indexOf('-----BEGIN PRIVATE KEY-----') < 0) {
+    log.debug("Leaving compositeKemPrivateKey(). Not a PKCS#8 PEM.");
+    return null;
+  }
+  let read = null;
+  try {
+    read = pqcX509.decodePkcs8(Buffer.from(text
+      .replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64'));
+  } catch (e) {
+    log.debug("Caught in compositeKemPrivateKey(): " +
+              ((e && e.message) || e));
+    read = null;
+  }
+  if (!read || read.entry.family !== 'Composite ML-KEM') {
+    log.debug("Leaving compositeKemPrivateKey(). Not a composite KEM.");
+    return null;
+  }
+  log.debug("Leaving compositeKemPrivateKey(). " + read.alg + ".");
+  return { id: read.alg.toLowerCase(), x509Id: read.alg, priv: read.priv };
+}
+
 /**
  * Decrypts one encrypted XML element. It answers rather than throws.
  *
@@ -3304,18 +4232,21 @@ function decryptElement(xml, privateKeyPem, opts) {
   const keyUri = keyMethod ? keyMethod.getAttribute('Algorithm') : '';
   const transport = keyEl ? transportByUri(keyUri) : null;
   const wrap = keyEl && !transport ? keyWrapByUri(keyUri) : null;
+  // An ML-KEM encapsulation (#2601): neither a transport nor a wrap.
+  const kem = keyEl && !transport && !wrap ? xmlKemByUri(keyUri) : null;
   const keyInfoOfKey = keyEl ? childByLocal(keyEl, 'KeyInfo') : null;
   const agreement = directAgreement ||
     (wrap && keyInfoOfKey ? childByLocal(keyInfoOfKey, 'AgreementMethod') :
      null);
-  if (keyEl && !transport && !(wrap && agreement)) {
+  if (keyEl && !transport && !kem && !(wrap && agreement)) {
     log.debug("Leaving decryptElement(). Unknown key transport.");
     return errorCodes.mark({ ok: false, why: 'the key is wrapped with ' +
              (keyUri || '(no algorithm stated)') +
              ', and this service unwraps only ' +
              Object.keys(KEY_TRANSPORTS).join(', ') + ', or ' +
              Object.keys(KEY_WRAPS).join(', ') + ' under an ECDH-ES ' +
-             'agreement' },
+             'agreement, or decapsulates ' +
+             Object.keys(XML_KEMS).join(', ') },
                            'STS-KEYS-0019');
   }
   if (agreement &&
@@ -3334,7 +4265,8 @@ function decryptElement(xml, privateKeyPem, opts) {
     return errorCodes.mark({ ok: false, refused: true, algorithm: 'ecdh-es',
                              why: agreementWhy }, 'STS-KEYS-0090');
   }
-  const managementName = transport ? transport.name : 'ecdh-es';
+  const managementName = transport ? transport.name
+    : (kem ? kem.name : 'ecdh-es');
   const managementRefused = refusedAlgorithm(options, 'allowedKeyManagement',
                                              managementName,
                                              'key management');
@@ -3413,6 +4345,20 @@ function decryptElement(xml, privateKeyPem, opts) {
     }
     oaepHash = digest;
   }
+  // AN ML-KEM ENCAPSULATION'S DERIVATION (#2601), read whole out of the
+  // document and checked before any key operation: the HKDF and its PRF, a
+  // key length that is the cipher's, and no SHA-1 PRF unless legacy hashes
+  // are allowed. See *ML-KEM (FIPS 203) AS AN XML ENCRYPTION KEY
+  // ENCAPSULATION*.
+  let kemParams = null;
+  if (kem) {
+    const read = xmlKemParams(keyMethod, cipher);
+    if (!read.ok) {
+      log.debug("Leaving decryptElement(). The KEM's derivation.");
+      return read;
+    }
+    kemParams = read.params;
+  }
   // The data's CipherValue: the EncryptedData's own CipherData, never one
   // inside a key.
   const dataCipherData = childByLocal(data, 'CipherData');
@@ -3454,6 +4400,55 @@ function decryptElement(xml, privateKeyPem, opts) {
                                wrap ? wrap.bytes : cipher.keyBytes);
       key = wrap ? aesKeyUnwrap(agreed, wrappedBytes).toString('binary')
                  : agreed.toString('binary');
+    } else if (kem && kem.composite) {
+      // A COMPOSITE ML-KEM (#2696): only where this XML surface lists it,
+      // and decapsulated from the seed form `pqc_x509` keeps, which node's
+      // OpenSSL cannot read as a key.
+      const refused = signaturePolicy.xmlCompositeCause(kem.name);
+      if (refused) {
+        log.debug("Leaving decryptElement(). " + refused.message);
+        return errorCodes.mark({ ok: false, refused: true,
+                                 algorithm: kem.name, why: refused.message },
+                               refused.code);
+      }
+      const read = compositeKemPrivateKey(privateKeyPem);
+      if (!read || read.id !== kem.name) {
+        log.debug("Leaving decryptElement(). A composite KEM to another " +
+                  "key type.");
+        return errorCodes.mark({ ok: false, why: 'the key is encapsulated ' +
+                 'with ' + kem.name + ' and this recipient\'s key is ' +
+                 (read ? read.id : 'not that composite') }, 'STS-KEYS-0279');
+      }
+      if (wrappedBytes.length !== kem.ctBytes) {
+        log.debug("Leaving decryptElement(). The KEM ciphertext's length.");
+        return errorCodes.mark({ ok: false, why: 'a ' + kem.name +
+                 ' ciphertext is ' + kem.ctBytes + ' octets and this one ' +
+                 'is ' + wrappedBytes.length }, 'STS-KEYS-0277');
+      }
+      const secret = pqcX509.compositeKemDecapsulate(read.x509Id,
+                                                     wrappedBytes, read.priv);
+      key = xmlKemContentKey(Buffer.from(secret), kemParams)
+        .toString('binary');
+    } else if (kem) {
+      const privateKey = privateKeyObject(privateKeyPem);
+      if (privateKey.asymmetricKeyType !== kem.name) {
+        log.debug("Leaving decryptElement(). A KEM to another key type.");
+        return errorCodes.mark({ ok: false, why: 'the key is encapsulated ' +
+                 'with ' + kem.name + ' and this recipient\'s key is ' +
+                 (privateKey.asymmetricKeyType || 'of no known type') },
+                               'STS-KEYS-0279');
+      }
+      if (wrappedBytes.length !== kem.ctBytes) {
+        log.debug("Leaving decryptElement(). The KEM ciphertext's length.");
+        return errorCodes.mark({ ok: false, why: 'an ' + kem.name +
+                 ' ciphertext is ' + kem.ctBytes + ' octets and this one ' +
+                 'is ' + wrappedBytes.length }, 'STS-KEYS-0277');
+      }
+      // Implicit rejection: a wrong key derives a wrong content key, and
+      // the AES-GCM tag below is what says so.
+      const secret = /** @type {any} */ (nodeCrypto).decapsulate(privateKey,
+                                                                 wrappedBytes);
+      key = xmlKemContentKey(secret, kemParams).toString('binary');
     } else if (transport.node) {
       key = rsaPrivateDecrypt(privateKeyPem, {
         padding: nodeCrypto.constants.RSA_PKCS1_OAEP_PADDING,
@@ -3543,8 +4538,9 @@ function decryptElement(xml, privateKeyPem, opts) {
     }
     artifact(options, 'SAML 2.0 encrypted element',
              'after decryption (' + cipher.name + ', key ' +
-             (agreement ? 'agreed with ecdh-es' : 'unwrapped with ' +
-              transport.name) + ')', plain);
+             (agreement ? 'agreed with ecdh-es'
+               : (kem ? 'decapsulated with ' + kem.name
+                      : 'unwrapped with ' + transport.name)) + ')', plain);
     log.debug("Leaving decryptElement(). " + plain.length + " characters.");
     return { ok: true, xml: plain, algorithm: cipher.name,
              keyTransport: managementName, keyWrap: wrap ? wrap.name : '',
@@ -3686,6 +4682,7 @@ const PQ_ID_TOKEN_HASH = {
   'ML-DSA-44': 'sha256', 'ML-DSA-65': 'sha384', 'ML-DSA-87': 'sha512',
   'SLH-DSA-SHA2-128s': 'sha256', 'SLH-DSA-SHAKE-128s': 'sha256',
   'ML-DSA-44-ES256': 'sha256', 'ML-DSA-65-ES256': 'sha256',
+  'ML-DSA-65-ES384': 'sha384',
   'ML-DSA-87-ES384': 'sha384', 'ML-DSA-44-Ed25519': 'sha512',
   'ML-DSA-65-Ed25519': 'sha512', 'ML-DSA-87-Ed448': 'shake256-114'
 };
@@ -3821,13 +4818,31 @@ function protectedHeaderFor(algorithm, options) {
 // SYNCHRONOUS and the ASYNCHRONOUS signer must produce the same bytes, and two
 // copies of a framing is one copy that will drift.
 // ---------------------------------------------------------------------------
+// THE PAYLOAD A FRAMING OF OUR OWN SIGNS (2026-12-09, #2535): the payload
+// copied, with `iat` set when it has none — UNLESS THE CALLER ASKED FOR
+// `noTimestamp`, when jsonwebtoken DELETES the payload's `iat` and this does
+// the same. Until this date the three framings this file writes itself (the
+// post-quantum one, the EdDSA/ES256K one and the HSM's copy of that) always
+// added `iat`, so the one caller that asks for none — the DIF Domain Linkage
+// Credential, whose JWT may carry iss, sub, nbf, exp and vc and nothing else
+// — published a credential every wallet refuses as soon as the realm signed
+// it with ML-DSA.
+function framedBody(payload, options) {
+  log.debug('Entering framedBody().');
+  const body = Object.assign({}, payload);
+  if (options && options.noTimestamp) {
+    delete body.iat;
+  } else if (body.iat === undefined) {
+    body.iat = Math.floor(Date.now() / 1000);
+  }
+  log.debug('Leaving framedBody(). iat=' + (body.iat !== undefined));
+  return body;
+}
+
 function pqSigningInput(payload, algorithm, options) {
   log.debug('Entering pqSigningInput(). alg=' + algorithm);
   const header = protectedHeaderFor(algorithm, options);
-  const body = Object.assign({}, payload);
-  if (body.iat === undefined) {
-    body.iat = Math.floor(Date.now() / 1000);
-  }
+  const body = framedBody(payload, options);
   const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
                 b64u(Buffer.from(JSON.stringify(body), 'utf8'));
   log.debug('Leaving pqSigningInput(). ' + input.length + ' characters.');
@@ -3879,10 +4894,7 @@ function signJws(payload, key, opts) {
     // others so that a token does not gain or lose `iat` depending on which
     // algorithm signed it.
     const header = protectedHeaderFor(algorithm, options);
-    const body = Object.assign({}, payload);
-    if (body.iat === undefined) {
-      body.iat = Math.floor(Date.now() / 1000);
-    }
+    const body = framedBody(payload, options);
     const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
                   b64u(Buffer.from(JSON.stringify(body), 'utf8'));
     const signature = jwsSignatureOver(algorithm, key,
@@ -4288,6 +5300,82 @@ const ROCA_SUBGROUPS = ROCA_PRIMES.map(function (p) {
   return { p: BigInt(p), members: members };
 });
 
+// A new peer RSA key (#2461, ASVS 5.0.0 11.2.3): `keys.peerRsaMinBits`, per
+// realm, 3072 in product (NIST SP 800-57's example of about 128 bits of
+// security) and 2048 in development. 2048 bits is the RFC 7518 / RFC 8230
+// floor (about 112 bits): the least the setting may say, development's size
+// check, and the smallest key grandfathering may still waive. #2461 wrote
+// the floor as a constant behind the process's mode; #2479 made it the
+// setting, because an upgraded installation had no way to keep a partner
+// whose key cannot be grandfathered (one fetched from a jwks_uri, an outside
+// CA's certificate), and a call-site mode test is what the repository's
+// rule refuses (`mode.js`'s predicates, or a `strongerInProduct` row).
+const PEER_RSA_RFC_BITS = CommonProperties.PEER_RSA_RFC_BITS;
+
+// peerRsaFloorBits() is a hot path: every RSA verification that asks the
+// peer floor; no Entering/Leaving pair. One settings read in the ambient
+// realm, the cost `xmlRsaFloorVerdict()` and `postQuantumSigningOn()`
+// already pay per verification, and nothing is cached, so a change at the
+// console applies to the next signature. A value under the RFC floor (only
+// an unreadable one: the row's minimum is 2048) is read as the RFC floor.
+function peerRsaFloorBits() {
+  const bits = Math.floor(Number(config.value('keys.peerRsaMinBits')));
+  return bits > PEER_RSA_RFC_BITS ? bits : PEER_RSA_RFC_BITS;
+}
+
+// ---------------------------------------------------------------------------
+// `rfcRsaFloor: true` (#2479): AN RSA KEY HELD TO 2048, NOT TO THE PEER
+// FLOOR. keys.peerRsaMinBits is about a key a PARTNER chose. These kinds of
+// key are not that, and each caller that passes the option is one of them:
+//
+//   * THIS SERVICE'S OWN KEYS — `helpers.verifyOwnJws()`,
+//     `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()` and
+//     `certificate_trust.ts` for a certificate whose key this process holds.
+//     `mode.defaultRsaBits()` mints 2048 in development, a realm's mode can
+//     change after its keys were made, and an installation upgraded from
+//     1.1.x holds 2048-bit keys it made then. Refusing them is this service
+//     refusing its own tokens; replacing them is a key rotation, which is
+//     `signing_rotation.ts`'s, not a verifier's.
+//   * A WEBAUTHN KEY — `verifyCoseSignature()` passes the RFC floor itself,
+//     and the 'webauthn-attestation' purpose of `certificate_trust.ts` sets
+//     it for the attestation chain.
+//   * FIDO'S MDS3 BLOB SIGNER (#3005) — `pki.verifyFidoMdsBlob()`, while
+//     `risk.mdsAcceptRsa2048` is on (the default): FIDO signs with RSA-2048
+//     for everybody, and no deployment can ask for more.
+//
+// The option is never read from a request, and under 2048 is still refused
+// (RFC 7518 section 3.3, RFC 8230 section 5). PR #2465 carried the same
+// idea as `serviceKey`; this is its one spelling.
+// ---------------------------------------------------------------------------
+
+// A key the 2048 or the 3072 record already holds, and whose grandfathering
+// is still honoured. A thumbprint that cannot be taken is not grandfathered.
+// Asked only when a key is already under the product floor, so the debug
+// lines are the refusal's, not every verification's.
+function peerRsaGrandfathered(publicKey) {
+  log.debug("Entering peerRsaGrandfathered().");
+  // Its own setting since #2479. Its default follows
+  // saml.xmlSignatureRsaHonourGrandfathered, which this read until then,
+  // so an installation that turned that off keeps the waiver off.
+  if (config.value('keys.peerRsaHonourGrandfathered') === false) {
+    log.debug("Leaving peerRsaGrandfathered(). Not honoured.");
+    return false;
+  }
+  let held = false;
+  try {
+    held = !!(publicKey && xmlRsaGrandfathered &&
+              xmlRsaGrandfathered(xmlRsaThumbprint(publicKey), null,
+                Number((publicKey.asymmetricKeyDetails || {}).modulusLength ||
+                       0)));
+  } catch (e) {
+    log.debug("Caught in peerRsaGrandfathered(): " +
+              ((e && e.message) || e));
+    held = false;
+  }
+  log.debug("Leaving peerRsaGrandfathered(). " + held);
+  return held;
+}
+
 // rsaKeyProblem() is a hot path: every RSA verification; no Entering/Leaving
 // pair.
 function rsaKeyProblem(publicKey, minimumBits) {
@@ -4311,6 +5399,19 @@ function rsaKeyProblem(publicKey, minimumBits) {
   }
   const bits = Number(details.modulusLength || 0);
   if (minimumBits && bits < minimumBits && !mode.usesBrokenAlgorithms()) {
+    // A key under the RFC floor is never waived, including one the 3072
+    // pass recorded because it was already under 2048. RFC 7518 is cited
+    // only for that floor: it does not require 3072.
+    if (bits >= PEER_RSA_RFC_BITS && minimumBits > PEER_RSA_RFC_BITS &&
+        peerRsaGrandfathered(publicKey)) {
+      return '';
+    }
+    if (minimumBits > PEER_RSA_RFC_BITS && bits >= PEER_RSA_RFC_BITS) {
+      return 'a ' + bits + '-bit RSA key, under the ' + minimumBits +
+        '-bit floor keys.peerRsaMinBits holds a new peer key to (NIST SP ' +
+        '800-57 puts about 128 bits of security at RSA-3072; RSA-2048 is ' +
+        'about 112 bits)';
+    }
     return 'a ' + bits + '-bit RSA key, where ' + minimumBits + ' bits or ' +
       'more MUST be used (RFC 7518 section 3.3, RFC 8230 section 5)';
   }
@@ -4422,6 +5523,84 @@ function refuseUnacceptableJws(alg) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// THE `crit` HEADER PARAMETER (RFC 7515 section 4.1.11, RFC 7516 section
+// 4.1.13).
+//
+// `crit` names extensions a recipient MUST understand and process, and a
+// JWS or JWE naming one the recipient does not understand MUST be rejected.
+// So it is the one header parameter a verifier may not ignore: a sender
+// using it is saying "if you do not know what this means, this signature
+// does not mean what you think". `jsonwebtoken` does not read it, and
+// neither did this file.
+//
+// This service understands NO extension: `b64` (RFC 7797, an unencoded
+// payload) is the usual one, and nothing here verifies or decrypts with
+// `b64: false`. So every well-formed `crit` is refused as naming something
+// not understood, and the other refusals are the specification's own
+// grammar: a non-empty array of distinct-from-the-registered names, each
+// carried in the protected header. The understood list stays a list so an
+// extension added later is one line, and its processing beside it.
+//
+// The names RFC 7515, RFC 7516 and RFC 7518 define, which `crit` may not
+// list. One list for both serializations: a JWE-only name in a JWS's `crit`
+// is refused either way, as not understood.
+// ---------------------------------------------------------------------------
+const JOSE_REGISTERED_HEADER_PARAMS = ['alg', 'jku', 'jwk', 'kid', 'x5u',
+  'x5c', 'x5t', 'x5t#S256', 'typ', 'cty', 'crit', 'enc', 'zip', 'epk', 'apu',
+  'apv', 'iv', 'tag', 'p2s', 'p2c'];
+const JOSE_UNDERSTOOD_CRITICAL = [];
+
+// What is wrong with a protected header's `crit`, or '' when there is none.
+// joseCritProblem() is a hot path: asked per signature and per decryption, so
+// no Entering/Leaving pair, which would drown the log.
+function joseCritProblem(header) {
+  if (!header || typeof header !== 'object' || !('crit' in header)) {
+    return '';
+  }
+  const crit = header.crit;
+  if (!Array.isArray(crit) || !crit.length) {
+    return 'its "crit" header parameter is not a non-empty array of ' +
+      'header parameter names (RFC 7515 section 4.1.11)';
+  }
+  for (let i = 0; i < crit.length; i++) {
+    const name = crit[i];
+    if (typeof name !== 'string' || !name) {
+      return 'its "crit" header parameter lists something that is not a ' +
+        'header parameter name (RFC 7515 section 4.1.11)';
+    }
+    if (JOSE_REGISTERED_HEADER_PARAMS.indexOf(name) >= 0) {
+      return 'its "crit" header parameter lists "' + name + '", which ' +
+        'RFC 7515, 7516 or 7518 defines and "crit" may not list (RFC 7515 ' +
+        'section 4.1.11)';
+    }
+    if (crit.indexOf(name) !== i) {
+      return 'its "crit" header parameter lists "' + name + '" twice';
+    }
+    if (!Object.prototype.hasOwnProperty.call(header, name)) {
+      return 'its "crit" header parameter lists "' + name + '", which the ' +
+        'protected header does not carry (RFC 7515 section 4.1.11)';
+    }
+    if (JOSE_UNDERSTOOD_CRITICAL.indexOf(name) < 0) {
+      return 'it marks the extension "' + name + '" critical, and this ' +
+        'service does not understand it, so it MUST be rejected (RFC 7515 ' +
+        'section 4.1.11)';
+    }
+  }
+  return '';
+}
+
+// Throws, marked STS-KEYS-0271, for a header whose `crit` this service must
+// refuse. `kind` is 'JWS' or 'JWE', for the sentence.
+// refuseCriticalExtensions() is a hot path: no Entering/Leaving pair.
+function refuseCriticalExtensions(header, kind) {
+  const problem = joseCritProblem(header);
+  if (problem) {
+    throw errorCodes.mark(new Error('this ' + kind + ' cannot be accepted: ' +
+      problem + '.'), 'STS-KEYS-0271');
+  }
+}
+
 function prepareVerification(token, key, options) {
   log.debug('Entering prepareVerification().');
   const parts = String(token || '').split('.');
@@ -4459,6 +5638,10 @@ function prepareVerification(token, key, options) {
   // comes through here or through jwsSignatureValid(), so none can accept what
   // the realm no longer publishes, whatever list it was handed.
   refuseUnacceptableJws(header.alg);
+  // An extension the header marks critical, before the signature (RFC 7515
+  // section 4.1.11): verifyCompactJws(), verifyCompactJwsAsync() and every
+  // caller of either — DPoP, the shared verifier's own algorithms — ask here.
+  refuseCriticalExtensions(header, 'JWS');
   const spec = jwsSpec(header.alg);
   const prepared = {
     header: header,
@@ -4471,14 +5654,30 @@ function prepareVerification(token, key, options) {
     // and it is signed exactly like any other. Only a caller that says so gets
     // `claims: null` for it; every other caller still has an empty payload
     // refused as unreadable, which is what it was before this existed.
-    emptyPayload: options.emptyPayload === true && parts[1] === ''
+    emptyPayload: options.emptyPayload === true && parts[1] === '',
+    // An RSA key held to 2048 rather than keys.peerRsaMinBits (#2479): set
+    // only by a caller verifying with this service's own key. See
+    // the block by `peerRsaFloorBits()`.
+    rfcRsaFloor: options.rfcRsaFloor === true
   };
   if (spec.family === 'pq') {
     // `key` is the AKP `pub` value — bytes, or the base64url of them off a
     // JWK, which is what a verifier is handed in practice. Read HERE rather
     // than at the check, so that a key that cannot be read is refused in the
     // same place whichever entry point was used.
+    const wrongKind = pqKeyKindProblem(header.alg, key);
+    if (wrongKind) {
+      log.debug('Leaving prepareVerification(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     prepared.pub = pqPublicBytes(key);
+    const badShape = pqKeyShapeProblem(header.alg, key, prepared.pub);
+    if (badShape) {
+      log.debug('Leaving prepareVerification(). ' + badShape);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        badShape + '.'), 'STS-KEYS-0295');
+    }
   }
   log.debug('Leaving prepareVerification(). alg=' + header.alg);
   return prepared;
@@ -4607,6 +5806,12 @@ function jwsSignatureValid(alg, key, signingInput, signature) {
     signature: Buffer.from(signature)
   };
   if (spec.family === 'pq') {
+    const wrongKind = pqKeyKindProblem(alg, key);
+    if (wrongKind) {
+      log.debug('Leaving jwsSignatureValid(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     prepared.pub = pqPublicBytes(key);
   }
   const ok = checkPreparedSignature(prepared, key);
@@ -4656,6 +5861,163 @@ function jwsSignatureOver(alg, key, signingInput) {
   return signature;
 }
 
+// ---------------------------------------------------------------------------
+// THE KEY MUST BE OF THE ALGORITHM'S KIND (RFC 8725 section 3.1).
+//
+// The caller's list bounds which `alg` a token may name, and the key decides
+// what can verify; until this check the two were never compared, and node's
+// verify() takes whatever key it is given with whatever hash. So `RS256`
+// over an EC key verified a DER ECDSA signature, `ES256` checked against a
+// secp256k1 or P-384 key, and `EdDSA` against any Edwards key at all. Each
+// family's key, by its JWK `kty`/`crv` or the loaded key's type and curve:
+//
+//   HS*        a secret: never an asymmetric KeyObject, a non-`oct` JWK or
+//              PEM text, which is RFC 8725 section 2.1's HS256-keyed-by-the-
+//              public-key confusion
+//   RS*        an RSA key (an RSA-PSS key cannot do PKCS#1 v1.5)
+//   PS*        an RSA or RSA-PSS key
+//   ES256/384/512, ES256K   an EC key on P-256, P-384, P-521, secp256k1
+//   EdDSA      an Ed25519 or Ed448 key: RFC 8037 section 3.1 lets the key's
+//              curve choose, and DPoP clients and GNAP keys use both
+//   PQ algs    an AKP JWK whose `alg`, where it names one, is the token's
+//
+// `jwsAlgorithmsForKey()` above answers the same question the other way
+// round, for a caller holding a key and no list.
+// ---------------------------------------------------------------------------
+const PEM_KEY_TEXT = /-----BEGIN [A-Z0-9 ]*(PUBLIC KEY|PRIVATE KEY|CERTIFICATE)-----/;
+
+// What is wrong with an HMAC key for an HS* algorithm, or ''.
+// hmacKeyKindProblem() is a hot path: every HMAC verification; no
+// Entering/Leaving pair.
+function hmacKeyKindProblem(alg, key) {
+  if (key && typeof key === 'object' && !Buffer.isBuffer(key)) {
+    if (typeof key.kty === 'string') {
+      return key.kty === 'oct' ? ''
+        : 'a "' + key.kty + '" JWK, where ' + alg + ' needs a secret';
+    }
+    if (key.type === 'public' || key.type === 'private') {
+      return 'an asymmetric ' + key.type + ' key, where ' + alg +
+        ' needs a secret';
+    }
+    return '';
+  }
+  const text = Buffer.isBuffer(key) ? key.subarray(0, 4096).toString('latin1')
+                                    : String(key == null ? '' : key);
+  if (PEM_KEY_TEXT.test(text)) {
+    return 'PEM key or certificate text, where ' + alg + ' needs a secret';
+  }
+  return '';
+}
+
+// What is wrong with a loaded public key for a classical asymmetric
+// algorithm, or ''. keyKindProblem() is a hot path: every verification; no
+// Entering/Leaving pair.
+function keyKindProblem(alg, spec, publicKey) {
+  const type = String(publicKey.asymmetricKeyType || '');
+  if (spec.family === 'rsa') {
+    const ok = type === 'rsa' || (type === 'rsa-pss' && !!spec.padding);
+    return ok ? '' : 'a' + (type ? 'n ' + type : ' non-RSA') + ' key, where ' +
+      alg + ' needs an RSA key';
+  }
+  if (spec.family === 'ec') {
+    const curve = String((publicKey.asymmetricKeyDetails || {}).namedCurve ||
+                         '');
+    return type === 'ec' && curve === spec.namedCurve ? ''
+      : 'a' + (type === 'ec' ? 'n EC key on ' + (curve || 'an unknown curve')
+                             : (type ? ' ' + type : 'n unknown') + ' key') +
+        ', where ' + alg + ' needs an EC key on ' + spec.crv;
+  }
+  if (spec.family === 'okp') {
+    return type === 'ed25519' || type === 'ed448' ? ''
+      : 'a' + (type ? ' ' + type : 'n unknown') + ' key, where ' + alg +
+        ' needs an Ed25519 or Ed448 key';
+  }
+  return '';
+}
+
+// What is wrong with a post-quantum verification key, or ''. A JWK must be
+// an AKP key, and it must name its `alg`, the token's: one key, one
+// algorithm. RFC 9964 section 3 makes `alg` REQUIRED on an AKP key, so one
+// without it is refused rather than read as fitting whatever the token
+// names (#2685) — a JWKS that publishes one key bytes under no algorithm
+// would otherwise verify a token of any algorithm those bytes happen to
+// fit. Raw bytes, and `{ pub }` with no `kty` (this realm's own key, which
+// the caller has already matched by algorithm), carry no type, and their
+// length is checked in `prepareVerification()`.
+// pqKeyKindProblem() is a hot path: every post-quantum verification; no
+// Entering/Leaving pair.
+function pqKeyKindProblem(alg, key) {
+  if (!key || typeof key !== 'object' || Buffer.isBuffer(key) ||
+      ArrayBuffer.isView(key)) {
+    return '';
+  }
+  if (typeof key.kty === 'string' && key.kty !== 'AKP') {
+    return 'a "' + key.kty + '" JWK, where ' + alg + ' needs an AKP key';
+  }
+  if (key.kty === 'AKP' && (typeof key.alg !== 'string' || !key.alg)) {
+    return 'an AKP key with no "alg", which RFC 9964 section 3 requires';
+  }
+  if (typeof key.alg === 'string' && key.alg && key.alg !== alg) {
+    return 'an AKP key for "' + key.alg + '", where the token names ' + alg;
+  }
+  return '';
+}
+
+// What is wrong with a post-quantum verification key's SHAPE, or '': a bare
+// string, where a JWK or the bytes are what a verifier is handed (a string
+// here was a JWK's `pub` lifted off it, which loses the `alg` the check above
+// holds it to, or PEM text read as base64url), and a `pub` of a length no key
+// of the algorithm has. Both are refused before the engine sees them, under
+// their own code, so the answer names the key rather than "the signature does
+// not verify" (#2685).
+// pqKeyShapeProblem() is a hot path: every post-quantum verification; no
+// Entering/Leaving pair.
+function pqKeyShapeProblem(alg, key, pub) {
+  if (typeof key === 'string') {
+    return 'a bare string, where ' + alg + ' needs an AKP JWK (RFC 9964 ' +
+      'section 3) or the key\'s bytes';
+  }
+  const lengths = pqJose.publicKeyLengths(alg);
+  if (lengths.length && lengths.indexOf(pub.length) < 0) {
+    return 'an AKP "pub" of ' + pub.length + ' bytes, where an ' + alg +
+      ' public key is ' + lengths.join(' or ') + ' bytes';
+  }
+  return '';
+}
+
+// WHETHER A PUBLIC AKP JWK IS ONE THIS SERVICE CAN VERIFY WITH (#2685), for a
+// caller that keeps a key before any signature is checked — ACME's account
+// key, whose thumbprint names the account. '' when it is: `kty` AKP, an `alg`
+// that is a post-quantum JOSE algorithm, and a `pub` in canonical base64url
+// of a length a key of that algorithm has. The same rules the verifier holds
+// a key to (pqKeyKindProblem(), pqKeyShapeProblem()), asked up front.
+/**
+ * Says what is wrong with a public AKP JWK (RFC 9964 section 3), or ''.
+ *
+ * @param jwk - the key
+ * @returns the problem, as a phrase, or '' when the key is usable
+ */
+function akpPublicKeyProblem(jwk) {
+  log.debug('Entering akpPublicKeyProblem().');
+  if (!jwk || typeof jwk !== 'object' || jwk.kty !== 'AKP') {
+    log.debug('Leaving akpPublicKeyProblem(). Not an AKP key.');
+    return 'not an AKP key';
+  }
+  const alg = String(jwk.alg || '');
+  if (!alg || !JWS_ALGS[alg] || JWS_ALGS[alg].family !== 'pq') {
+    log.debug('Leaving akpPublicKeyProblem(). No post-quantum alg.');
+    return 'an AKP key whose "alg" names no post-quantum JOSE algorithm';
+  }
+  if (typeof jwk.pub !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jwk.pub) ||
+      Buffer.from(jwk.pub, 'base64url').toString('base64url') !== jwk.pub) {
+    log.debug('Leaving akpPublicKeyProblem(). No canonical pub.');
+    return 'an AKP key whose "pub" is not canonical base64url';
+  }
+  const shape = pqKeyShapeProblem(alg, jwk, Buffer.from(jwk.pub, 'base64url'));
+  log.debug('Leaving akpPublicKeyProblem(). ' + (shape || 'usable'));
+  return shape;
+}
+
 // Everything but post-quantum, which is every algorithm whose check is
 // microseconds and belongs in the process that is holding the request open.
 function verifyBytes(prepared, key) {
@@ -4669,6 +6031,12 @@ function verifyBytes(prepared, key) {
     throw new Error('this JWS cannot be verified with ' + misuse + '.');
   }
   if (spec.family === 'hmac') {
+    const wrongKind = hmacKeyKindProblem(prepared.header.alg, key);
+    if (wrongKind) {
+      log.debug('Leaving verifyBytes(). ' + wrongKind);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+    }
     const weak = hmacKeyProblem(spec, key);
     if (weak) {
       log.debug('Leaving verifyBytes(). ' + weak);
@@ -4677,8 +6045,7 @@ function verifyBytes(prepared, key) {
     const expected = nodeCrypto.createHmac(spec.hash, key)
       .update(signingInput).digest();
     log.debug('Leaving verifyBytes(). HMAC.');
-    return expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+    return paddedTimingSafeEqual(expected, signature);
   }
   // A raw ECDSA signature is a fixed length; a wrong one reaches OpenSSL as
   // a buffer it will refuse in a way that names nothing, so it is checked
@@ -4701,11 +6068,19 @@ function verifyBytes(prepared, key) {
     log.debug('Leaving verifyBytes(). The key would not load.');
     throw new Error('the verification key could not be read: ' + e.message);
   }
-  const weakRsa = spec.family === 'rsa' ? rsaKeyProblem(publicKey, 2048)
-                                        : '';
+  const wrongKind = keyKindProblem(prepared.header.alg, spec, publicKey);
+  if (wrongKind) {
+    log.debug('Leaving verifyBytes(). ' + wrongKind);
+    throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+      wrongKind + ' (RFC 8725 section 3.1).'), 'STS-KEYS-0272');
+  }
+  const weakRsa = spec.family === 'rsa'
+    ? rsaKeyProblem(publicKey, prepared.rfcRsaFloor === true
+      ? PEER_RSA_RFC_BITS : peerRsaFloorBits()) : '';
   if (weakRsa) {
     log.debug('Leaving verifyBytes(). ' + weakRsa);
-    throw new Error('this JWS cannot be verified with ' + weakRsa + '.');
+    throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+      weakRsa + '.'), 'STS-KEYS-0274');
   }
   log.debug('Leaving verifyBytes(). ' + spec.family + '.');
   return nodeCrypto.verify(spec.hash, signingInput,
@@ -4817,6 +6192,19 @@ function checkJwtClaims(claims, options) {
   const now = Math.floor(Date.now() / 1000);
   const skew = options.clockTolerance === undefined ? tokenClockSkew()
                                                     : options.clockTolerance;
+  // A TIME CLAIM THAT IS PRESENT IS A NUMBER (RFC 7519 sections 4.1.4 and
+  // 4.1.5: a NumericDate), which is jsonwebtoken's rule ("invalid exp
+  // value"). `Number("soon")` is NaN, and every comparison with NaN is false,
+  // so a string `exp` would otherwise be a token that never expires. Finite
+  // as well: JSON's 1e999 parses as Infinity.
+  ['exp', 'nbf'].forEach(function (name) {
+    if (claims[name] !== undefined &&
+        (typeof claims[name] !== 'number' || !isFinite(claims[name]))) {
+      log.debug('Leaving checkJwtClaims(). A non-numeric ' + name + '.');
+      throw errorCodes.mark(new Error('invalid ' + name + ' value'),
+                            'STS-KEYS-0270');
+    }
+  });
   if (claims.exp !== undefined && now > Number(claims.exp) + skew) {
     // `any` because `expiredAt` is jsonwebtoken's member, not Error's.
     const e = /** @type {any} */ (new Error('jwt expired'));
@@ -4851,10 +6239,13 @@ function checkJwtClaims(claims, options) {
                                                    : [options.audience];
     const held = Array.isArray(claims.aud) ? claims.aud
                                            : [claims.aud];
+    // An EMPTY expected list matches nothing, as in jsonwebtoken: a caller
+    // that asked for an audience check and named no audience gets a refusal,
+    // never a skipped check.
     const hit = wanted.some(function (one) {
       return held.indexOf(one) !== -1;
     });
-    if (wanted.length && !hit) {
+    if (!hit) {
       log.debug('Leaving checkJwtClaims(). Wrong audience.');
       throw new Error('jwt audience invalid. expected: ' + wanted.join(' or '));
     }
@@ -4864,20 +6255,114 @@ function checkJwtClaims(claims, options) {
 }
 
 /**
+ * Says what is wrong with a caller's list of acceptable JWS algorithms, or
+ * nothing when it is a non-empty array of names.
+ *
+ * @param algorithms - the caller's `algorithms` option
+ * @returns a sentence, or '' when the list is usable
+ */
+function algorithmListProblem(algorithms) {
+  log.debug('Entering algorithmListProblem().');
+  if (!Array.isArray(algorithms) || !algorithms.length ||
+      algorithms.some(function (one) {
+        return typeof one !== 'string' || !one;
+      })) {
+    log.debug('Leaving algorithmListProblem(). Not a list.');
+    return 'verifyJws: the caller must name the acceptable algorithms. A ' +
+      'verifier that takes them from the token is the algorithm-confusion ' +
+      'defect (RFC 8725 section 3.1).';
+  }
+  log.debug('Leaving algorithmListProblem().');
+  return '';
+}
+
+// THE ALGORITHMS A KEY CAN VERIFY, READ OFF THE KEY (#2402's follow-up).
+// `verifyJws()` refuses to take the list from the token (STS-KEYS-0258); a
+// caller holding one key and no list of its own asks this instead, so the
+// KEY decides the family and the token's `alg` only picks within it. An EC
+// key answers its curve's one algorithm, RSA the six PKCS#1 v1.5 and PSS
+// ones (an RSA-PSS key the three PSS ones), an Ed25519 or Ed448 key EdDSA
+// and its fully specified name, an ML-DSA key its one parameter set, and an
+// AKP JWK the `alg` it names (draft-ietf-cose-dilithium: one key, one alg).
+// Anything else answers [], which `verifyJws()` refuses.
+const EC_CURVE_ALG = { 'prime256v1': 'ES256', 'P-256': 'ES256',
+  'secp384r1': 'ES384', 'P-384': 'ES384', 'secp521r1': 'ES512',
+  'P-521': 'ES512', 'secp256k1': 'ES256K' };
+
+/**
+ * The JWS algorithms a public key can verify, from the key alone.
+ *
+ * @param key - a node KeyObject, or a public JWK
+ * @returns the algorithm names, or [] for a key nothing here verifies with
+ */
+function jwsAlgorithmsForKey(key) {
+  log.debug('Entering jwsAlgorithmsForKey().');
+  let out = [];
+  if (key && typeof key === 'object' && typeof key.kty === 'string') {
+    switch (key.kty) {
+      case 'EC':
+        out = EC_CURVE_ALG[key.crv] ? [EC_CURVE_ALG[key.crv]] : [];
+        break;
+      case 'RSA':
+        out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+        break;
+      case 'OKP':
+        out = key.crv === 'Ed25519' ? ['EdDSA', 'Ed25519'] :
+              key.crv === 'Ed448' ? ['EdDSA', 'Ed448'] : [];
+        break;
+      case 'AKP':
+        out = typeof key.alg === 'string' && key.alg ? [key.alg] : [];
+        break;
+    }
+    log.debug('Leaving jwsAlgorithmsForKey(). A JWK.');
+    return out;
+  }
+  const type = key && typeof key === 'object'
+    ? String(key.asymmetricKeyType || '') : '';
+  if (type === 'ec') {
+    const curve = String((key.asymmetricKeyDetails || {}).namedCurve || '');
+    out = EC_CURVE_ALG[curve] ? [EC_CURVE_ALG[curve]] : [];
+  } else if (type === 'rsa') {
+    out = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+  } else if (type === 'rsa-pss') {
+    out = ['PS256', 'PS384', 'PS512'];
+  } else if (type === 'ed25519') {
+    out = ['EdDSA', 'Ed25519'];
+  } else if (type === 'ed448') {
+    out = ['EdDSA', 'Ed448'];
+  } else if (/^ml-dsa-(44|65|87)$/.test(type)) {
+    out = [type.toUpperCase()];
+  }
+  log.debug('Leaving jwsAlgorithmsForKey(). ' + out.join(','));
+  return out;
+}
+
+/**
  * Verifies a compact JWS and checks its claims: the one entry point for
  * "verify a JWT", for every algorithm this service speaks.
  *
  * @param token - the compact JWS
  * @param key - the verification key
- * @param opts - `algorithms` (the token's own when omitted), and
- *   `issuer`, `audience` and the clock checks
+ * @param opts - `algorithms` (REQUIRED: a non-empty list the caller
+ *   accepts), and `issuer`, `audience` and the clock checks
  * @returns the claims
- * @throws Error when the signature or a claim check fails
+ * @throws Error when no algorithm list is given, or when the signature or a
+ *   claim check fails
  */
 function verifyJws(token, key, opts) {
   log.debug("Entering verifyJws().");
   const options = opts || {};
-  log.debug('Entering verifyJws().');
+  // THE CALLER NAMES THE ALGORITHMS, ON EVERY PATH (RFC 8725 section 3.1).
+  // Until 2026-12-01 the shared-verifier branch below fell back to the
+  // token's own `alg` and the library branch to RS256, so the rule the
+  // shared verifier states (`prepareVerification()`) held on one path in
+  // three. Refused here, before the header is read, with the shared
+  // verifier's own sentence.
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJws(). ' + listProblem);
+    throw errorCodes.mark(new Error(listProblem), 'STS-KEYS-0258');
+  }
   // THE TWO ALGORITHMS `jsonwebtoken` CANNOT VERIFY GO THE OTHER WAY, and they
   // are held to the same claim rules — see checkJwtClaims(). This keeps ONE
   // entry point for "verify a JWS and check its claims": every caller in this
@@ -4892,8 +6377,10 @@ function verifyJws(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].ownSigner) {
-    const allowed = options.algorithms || [peeked.alg];
-    const verified = verifyCompactJws(token, key, { algorithms: allowed });
+    const verified = verifyCompactJws(token, key,
+                                      { algorithms: options.algorithms,
+                                        rfcRsaFloor:
+                                          options.rfcRsaFloor === true });
     log.debug('Leaving verifyJws(). ' + peeked.alg + ' via the shared ' +
               'verifier.');
     return checkJwtClaims(verified.claims, options);
@@ -4901,19 +6388,53 @@ function verifyJws(token, key, opts) {
   // The library path is held to the same two rules as the shared verifier
   // (#202): one canonical spelling of each segment, and — for an HMAC — a
   // key RFC 7518 section 3.2 allows. jsonwebtoken already refuses an RSA
-  // key under 2048 bits by default (its allowInsecureKeySizes).
+  // key under 2048 bits by default (its allowInsecureKeySizes); the peer
+  // floor above it is asked below (#2479).
   const segments = String(token || '').split('.');
   if (segments.length === 3) {
     strictBase64url(segments[0], 'JWS protected header');
     strictBase64url(segments[1], 'JWS payload');
     strictBase64url(segments[2], 'JWS signature');
   }
+  // `crit`, as prepareVerification() asks it: jsonwebtoken never reads it.
+  refuseCriticalExtensions(peeked, 'JWS');
   if (peeked && JWS_ALGS[peeked.alg] &&
       JWS_ALGS[peeked.alg].family === 'hmac') {
     const weak = hmacKeyProblem(JWS_ALGS[peeked.alg], key);
     if (weak) {
       log.debug('Leaving verifyJws(). ' + weak);
       throw new Error('this JWS cannot be verified with ' + weak + '.');
+    }
+  }
+  // THE PEER RSA FLOOR ON THE LIBRARY PATH TOO (#2479). jsonwebtoken holds
+  // RS* and PS* to 2048 on its own and knows nothing of keys.peerRsaMinBits,
+  // so until this an RS256 client assertion, request object or partner ID
+  // Token verified under the 3072 floor the shared verifier holds. The key
+  // is read and asked here, before jsonwebtoken sees it, by the same
+  // `rsaKeyProblem()` `verifyBytes()` asks, with the same two waivers: a
+  // grandfathered key, and `rfcRsaFloor` for a key that is not a partner's
+  // choice (this realm's own, a platform's). Only an asymmetric RSA alg the
+  // caller accepts is asked; jsonwebtoken refuses the rest itself.
+  if (peeked && JWS_ALGS[peeked.alg] &&
+      JWS_ALGS[peeked.alg].family === 'rsa' &&
+      options.algorithms.indexOf(peeked.alg) >= 0) {
+    let rsaKey = null;
+    try {
+      // Through the two readers the inventory already lists, so this
+      // check adds no call site of node's crypto.
+      rsaKey = (key && key.kty) ? publicKeyFromJwk(key) : publicKeyOf(key);
+    } catch (e) {
+      log.debug("Caught in verifyJws(): " + ((e && e.message) || e));
+      // jsonwebtoken says why a key it cannot read does not verify.
+      rsaKey = null;
+    }
+    const weakRsa = rsaKey ? rsaKeyProblem(rsaKey,
+      options.rfcRsaFloor === true ? PEER_RSA_RFC_BITS
+                                   : peerRsaFloorBits()) : '';
+    if (weakRsa) {
+      log.debug('Leaving verifyJws(). ' + weakRsa);
+      throw errorCodes.mark(new Error('this JWS cannot be verified with ' +
+        weakRsa + '.'), 'STS-KEYS-0274');
     }
   }
   // THE LIBRARY PATH PASSES THE ACCEPT CHOKEPOINT TOO (2026-11-14, found by
@@ -4925,18 +6446,17 @@ function verifyJws(token, key, opts) {
   // caller's own list (jsonwebtoken checks that below), before the
   // signature, as there.
   if (peeked && typeof peeked.alg === 'string' &&
-      (!Array.isArray(options.algorithms) ||
-       options.algorithms.indexOf(peeked.alg) >= 0)) {
+      options.algorithms.indexOf(peeked.alg) >= 0) {
     refuseUnacceptableJws(peeked.alg);
   }
+  // Naming the algorithms is not decoration: jsonwebtoken would otherwise
+  // accept whatever the token's own header asks for, which is how `alg: none`
+  // and an HS256 token verified against an RSA PUBLIC key — a value the
+  // attacker also has — became the two best-known JWT vulnerabilities. The
+  // list is the caller's, checked above; there is no default.
   const verifyOptions = Object.assign({}, options);
-  if (verifyOptions.algorithms === undefined) {
-    // Naming the algorithms is not decoration: jsonwebtoken will otherwise
-    // accept whatever the token's own header asks for, which is how `alg: none`
-    // and an HS256 token verified against an RSA PUBLIC key — a value the
-    // attacker also has — became the two best-known JWT vulnerabilities.
-    verifyOptions.algorithms = ['RS256'];
-  }
+  // Ours, not jsonwebtoken's (#2479); asked above.
+  delete verifyOptions.rfcRsaFloor;
   if (verifyOptions.clockTolerance === undefined) {
     verifyOptions.clockTolerance = tokenClockSkew();
   }
@@ -4971,7 +6491,12 @@ function verifyJws(token, key, opts) {
 function verifyJwsAsync(token, key, opts) {
   log.debug("Entering verifyJwsAsync().");
   const options = opts || {};
-  log.debug('Entering verifyJwsAsync().');
+  const listProblem = algorithmListProblem(options.algorithms);
+  if (listProblem) {
+    log.debug('Leaving verifyJwsAsync(). ' + listProblem);
+    return Promise.reject(errorCodes.mark(new Error(listProblem),
+                                          'STS-KEYS-0258'));
+  }
   let peeked = null;
   try {
     peeked = JSON.parse(Buffer.from(String(token || '').split('.')[0],
@@ -4981,9 +6506,9 @@ function verifyJwsAsync(token, key, opts) {
     peeked = null;
   }
   if (peeked && JWS_ALGS[peeked.alg] && JWS_ALGS[peeked.alg].family === 'pq') {
-    const allowed = options.algorithms || [peeked.alg];
     log.debug('Leaving verifyJwsAsync(). On libuv.');
-    return verifyCompactJwsAsync(token, key, { algorithms: allowed })
+    return verifyCompactJwsAsync(token, key,
+                                 { algorithms: options.algorithms })
       .then(function (verified) {
         return checkJwtClaims(verified.claims, options);
       });
@@ -5061,8 +6586,11 @@ function verifyJwsAsync(token, key, opts) {
 // does, so the requirement is visible here rather than assumed of a
 // library. The
 // traditional half of every hybrid, every DHKEM, AES-GCM, ChaCha20-Poly1305,
-// HKDF, SHA3-256 and SHAKE are node's OpenSSL; KMAC256 and TurboSHAKE, which
-// node does not offer, are `@noble/hashes`.
+// HKDF, SHA3-256 and SHAKE are node's OpenSSL. KMAC256 is node's OpenSSL
+// through `crypto.createMac('kmac256')` (#2459). TurboSHAKE stays
+// `@noble/hashes`: OpenSSL 3.5 has none, and node's Web Crypto sponge is
+// not an EVP_MD. It is development only since #2617 (STS-KEYS-0281; the
+// KDF table below).
 //
 // **SYNCHRONOUS, AND THAT WAS MEASURED** (#82's note). A whole JWE —
 // encrypt and decrypt, key expansion from the seed included — cost
@@ -5176,10 +6704,11 @@ function mlkemCheckEncapsulationKey(set, ek) {
   log.debug('Leaving mlkemCheckEncapsulationKey().');
 }
 
-// The key pair from the 64-octet seed d || z (FIPS 203 KeyGen_internal).
-// `dk` is the EXPANDED decapsulation key, which never leaves this section:
-// the seed is the key's only stored form (pqc-kem-06 section 8, HPKE-PQ
-// section 3).
+// The encapsulation key of the 64-octet seed d || z (FIPS 203
+// KeyGen_internal), derived by OpenSSL. The seed is the key's only stored
+// form (pqc-kem-06 section 8, HPKE-PQ section 3), and decapsulation hands
+// OpenSSL the seed too: no expanded dk is made here (ASVS 5.0.0 11.2.4,
+// 2026-11-30; it was @noble/post-quantum's keygen until then).
 function mlkemFromSeed(set, seed) {
   log.debug('Entering mlkemFromSeed(). ' + set);
   const spec = MLKEM_SETS[set];
@@ -5190,9 +6719,9 @@ function mlkemFromSeed(set, seed) {
                     '(FIPS 203 KeyGen_internal); this one is ' +
                     bytes.length + ' octets');
   }
-  const pair = spec.impl.keygen(new Uint8Array(bytes));
+  const ek = spec.impl.publicFromSeed(new Uint8Array(bytes));
   log.debug('Leaving mlkemFromSeed().');
-  return { ek: Buffer.from(pair.publicKey), dk: pair.secretKey };
+  return { ek: Buffer.from(ek) };
 }
 
 // `randomness`, when given, is FIPS 203's 32-octet m (Encaps_internal) —
@@ -5218,9 +6747,15 @@ function mlkemDecaps(set, seed, ct) {
     throw new Error('an ' + set + ' ciphertext is ' + spec.Nct +
                     ' octets; this one is ' + bytes.length);
   }
-  const keys = mlkemFromSeed(set, seed);
+  const sk = Buffer.from(seed);
+  if (sk.length !== 64) {
+    log.debug('Leaving mlkemDecaps(). Wrong seed size.');
+    throw new Error('an ML-KEM private key is the 64-octet seed d || z ' +
+                    '(FIPS 203 KeyGen_internal); this one is ' +
+                    sk.length + ' octets');
+  }
   const ss = Buffer.from(spec.impl.decapsulate(new Uint8Array(bytes),
-                                               keys.dk));
+                                               new Uint8Array(sk)));
   log.debug('Leaving mlkemDecaps().');
   return ss;
 }
@@ -5350,6 +6885,19 @@ function montgomeryDh(group, sk, pk) {
 // suite_id explicitly — inside a KEM it names the KEM, in the key schedule
 // the whole suite, and a function that picked it up from ambient state would
 // be the place the two got mixed.
+//
+// TURBOSHAKE IS DEVELOPMENT ONLY (#2617, ASVS 5.0.0 11.2.1). `unvalidated`
+// marks a KDF that runs in a library no industry validation covers:
+// TurboSHAKE128/256 are `@noble/hashes`, because OpenSSL 3.5 has none. Every
+// other row here is node's OpenSSL. `hpkeKeySchedule()`, the one door every
+// HPKE context passes through, sender and receiver alike, refuses an
+// `unvalidated` KDF unless `mode.usesUnvalidatedImplementations()`
+// (STS-KEYS-0281). No JWE alg this service offers names one — HPKE-0 to
+// HPKE-16 fix their KDF to HKDF or SHAKE256 (section 4a's table) and no
+// setting, key or peer names a KDF id — so what reaches them is
+// draft-ietf-hpke-pq-05's vectors through the exported `hpke` primitives;
+// the refusal is there so that a suite added to the table later cannot
+// bring them into product unnoticed.
 // ---------------------------------------------------------------------------
 const HPKE_KDFS = {
   0x0001: { name: 'HKDF-SHA256', twoStage: true, hash: 'sha256', Nh: 32 },
@@ -5358,10 +6906,28 @@ const HPKE_KDFS = {
   0x0010: { name: 'SHAKE128', twoStage: false, xof: 'shake128', Nh: 32 },
   0x0011: { name: 'SHAKE256', twoStage: false, xof: 'shake256', Nh: 64 },
   0x0012: { name: 'TurboSHAKE128', twoStage: false, xof: 'turboshake128',
-            Nh: 32 },
+            Nh: 32, unvalidated: true },
   0x0013: { name: 'TurboSHAKE256', twoStage: false, xof: 'turboshake256',
-            Nh: 64 }
+            Nh: 64, unvalidated: true }
 };
+
+/**
+ * Tells whether an HPKE KDF may be used here: every KDF in development, and
+ * in product only those on node's OpenSSL (#2617).
+ *
+ * @param kdfId - an HPKE KDF identifier
+ * @returns false for TurboSHAKE128/256 in product, and for an unknown id
+ */
+function hpkeKdfUsable(kdfId) {
+  log.debug('Entering hpkeKdfUsable().');
+  const kdf = HPKE_KDFS[Number(kdfId)];
+  if (!kdf) {
+    log.debug('Leaving hpkeKdfUsable(). Unknown.');
+    return false;
+  }
+  log.debug('Leaving hpkeKdfUsable().');
+  return !kdf.unvalidated || mode.usesUnvalidatedImplementations();
+}
 
 const HPKE_V1 = Buffer.from('HPKE-v1', 'ascii');
 
@@ -5400,7 +6966,7 @@ function xofDerive(kdf, ikm, length) {
     out = shake(kdf.xof === 'shake128' ? 128 : 256, ikm, length);
   } else {
     // RFC 9861 TurboSHAKE with the domain separation byte HPKE-PQ section 5
-    // fixes (D = 0x1f).
+    // fixes (D = 0x1f). OpenSSL 3.5 has no TurboSHAKE.
     out = Buffer.from(nobleSha3Addons[kdf.xof](new Uint8Array(ikm),
                                                { D: 0x1f, dkLen: length }));
   }
@@ -5883,6 +7449,15 @@ function hpkeKeySchedule(suite, mode, sharedSecret, info, psk, pskId) {
     throw new Error('no HPKE KDF 0x' + Number(suite.kdf).toString(16) +
                     ' or AEAD 0x' + Number(suite.aead).toString(16));
   }
+  if (!hpkeKdfUsable(suite.kdf)) {
+    // Before any secret reaches the KDF, on the sending and the receiving
+    // side alike (#2617).
+    log.debug('Leaving hpkeKeySchedule(). Unvalidated KDF in product.');
+    throw new Error(errorCodes.tag('STS-KEYS-0281') + 'HPKE KDF ' +
+                    kdf.name + ' (0x' + Number(suite.kdf).toString(16) +
+                    ') runs on no validated implementation, and product ' +
+                    'mode does not use it');
+  }
   const suiteId = hpkeSuiteId(suite.kem, suite.kdf, suite.aead);
   const pskBytes = Buffer.from(psk || '');
   const pskIdBytes = Buffer.from(pskId || '');
@@ -6306,9 +7881,12 @@ function kemPrivateKeyFor(alg, key) {
 // recipient is bound by its key). AlgorithmID is the length-prefixed `enc`
 // for direct agreement and the length-prefixed `alg` for key wrapping,
 // exactly as in RFC 7518; SuppPubInfo is the key length in bits.
+// Computed by node's OpenSSL (`crypto.createMac('kmac256')`, #2459):
+// `outputLength` is the key length in octets, and customization is empty.
 // ---------------------------------------------------------------------------
 /**
- * draft-ietf-jose-pqc-kem-05's KMAC256 derivation.
+ * draft-ietf-jose-pqc-kem-05's KMAC256 derivation, computed by node's
+ * OpenSSL (`crypto.createMac`).
  *
  * @param sharedSecret - the KEM shared secret
  * @param algorithmId - `enc` (direct) or `alg` (key wrapping)
@@ -6319,9 +7897,11 @@ function mlkemJoseKdf(sharedSecret, algorithmId, keyBytes) {
   log.debug('Entering mlkemJoseKdf(). ' + algorithmId);
   const id = Buffer.from(String(algorithmId), 'utf8');
   const x = Buffer.concat([i2osp(id.length, 4), id, i2osp(keyBytes * 8, 4)]);
-  const out = Buffer.from(nobleSha3Addons.kmac256(
-    new Uint8Array(sharedSecret), new Uint8Array(x),
-    { dkLen: keyBytes, personalization: new Uint8Array(0) }));
+  // OpenSSL's EVP_MAC, node 24.22.0's crypto.createMac. Its declaration is
+  // types/node-crypto-mac.d.ts until @types/node catches up (#2493).
+  const out = nodeCrypto.createMac('kmac256', Buffer.from(sharedSecret), {
+    outputLength: keyBytes, customization: Buffer.alloc(0)
+  }).update(x).final();
   log.debug('Leaving mlkemJoseKdf().');
   return out;
 }
@@ -6684,8 +8264,9 @@ function describeJweKemAlg(alg) {
 // (2026-09-10): ECDH-ES and its KDF are implemented in this file
 // (`concatKdf()`), so the two-implementations risk that module's header warns
 // about is real and is answered by the interop tests rather than avoided.
-// That file stays vendored for `key_material.js` and `x509.js`, which require
-// it and which SPIFFE and `pki.js` reach through.
+// That file is this service's own since #1280, previously a copy of the
+// parent's, and is not re-synced. `key_material.js` and `x509.js` still
+// require it, which is why it stays the JWE engine beside this one.
 // ---------------------------------------------------------------------------
 
 // The content encryption algorithms this service speaks, in both families RFC
@@ -6805,15 +8386,19 @@ const AESKW_BYTES = { A128KW: 16, A192KW: 24, A256KW: 32,
 const PBES2_HASH = { 'PBES2-HS256+A128KW': 'sha256',
                      'PBES2-HS384+A192KW': 'sha384',
                      'PBES2-HS512+A256KW': 'sha512' };
+// OWASP's current figure for PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4).
+const PBES2_DEFAULT_ITERATIONS = CommonProperties.PBES2_DEFAULT_ITERATIONS;
 // RFC 7518 section 4.8.1.2 gives no ceiling and says a recipient SHOULD pick
 // one. A `p2c` a caller chose is a caller choosing how long this process
-// blocks: PBKDF2 is synchronous here, and 2^31 iterations on the token
-// endpoint is a denial of service with a specification citation attached.
-const PBES2_MAX_ITERATIONS = 1000000;
-// OWASP's current figure for PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4).
-const PBES2_DEFAULT_ITERATIONS = 600000;
+// spends: 2^31 iterations on the token endpoint is a denial of service with a
+// specification citation attached, and the derivation runs on libuv's thread
+// pool, which four threads share with every file and DNS call. The ceiling is
+// this service's OWN count: a sender is never asked to be stretched further
+// than this service stretches what it encrypts, and nothing above it buys a
+// sender anything the default does not.
+const PBES2_MAX_ITERATIONS = PBES2_DEFAULT_ITERATIONS;
 // RFC 7518 section 4.8.1.2: "A minimum iteration count of 1000 is RECOMMENDED."
-const PBES2_MIN_ITERATIONS = 1000;
+const PBES2_MIN_ITERATIONS = CommonProperties.PBES2_MIN_ITERATIONS;
 // JWK curve name -> the name node's OpenSSL knows it by.
 const EC_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                     'P-521': 'secp521r1' };
@@ -6892,10 +8477,9 @@ function openContent(spec, cek, iv, aad, ciphertext, tag) {
   log.debug('Entering openContent(). mode=' + spec.mode);
   if (spec.mode === 'cbc-hmac') {
     const expected = cbcHmacTag(spec, cek, iv, aad, ciphertext);
-    // timingSafeEqual throws on a length mismatch, so the length is checked
-    // first — and a wrong length is a wrong tag either way.
-    if (expected.length !== tag.length ||
-        !nodeCrypto.timingSafeEqual(expected, tag)) {
+    // The tag is compared at the longer length. Returning on a short tag
+    // first would skip the compare (ASVS 11.2.4).
+    if (!paddedTimingSafeEqual(expected, tag)) {
       log.debug('Leaving openContent(). The tag did not verify.');
       throw new Error('the authentication tag does not verify');
     }
@@ -7643,6 +9227,9 @@ function decryptJweCompact(compact, opts) {
       options.allowedAlg.join(', ') +
       '; the request used "' + header.alg + '".');
   }
+  // RFC 7516 section 4.1.13 holds a JWE to `crit` as RFC 7515 holds a JWS,
+  // and before any key is used.
+  refuseCriticalExtensions(header, 'JWE');
   // HPKE INTEGRATED ENCRYPTION (#82) has no `enc` and no CEK: after the
   // alg refusals above and the kid check, it is opened whole by section 4a.
   // A caller's `allowedEnc` does not apply to it — there is nothing for it
@@ -7778,6 +9365,103 @@ function pbes2KeyAsync(alg, password, saltInput, iterations) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A DATABASE ROLE'S PASSWORD VERIFIER, MADE HERE (#2412, ASVS 5.0.0 13.3.4).
+//
+// The service rotates its own database login (`common/database_login.ts`).
+// What it hands the database is the VERIFIER the server would have computed,
+// never the password, so the clear value is in no statement the server parses
+// and no statement log it keeps:
+//
+//   * PostgreSQL stores a `PASSWORD` that is already in the SCRAM-SHA-256
+//     form as it is (RFC 5802 section 3, RFC 7677, the server's own
+//     `scram_build_secret()`): `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>
+//     :<ServerKey>`, each part base64. The password is taken as it is:
+//     SASLprep (RFC 4013) leaves printable ASCII unchanged, and a rotated
+//     password is printable ASCII from the password policy's generator, so
+//     anything else is refused rather than prepared differently from the
+//     server.
+//   * MariaDB's `mysql_native_password` stores `*` and the upper-case hex of
+//     SHA-1(SHA-1(password)). SHA-1 here is that plugin's definition, not a
+//     choice this file makes, and it is not a signature: it is never
+//     accepted from anybody, only written for the server to compare with.
+//
+// PBKDF2 at 4096 iterations is synchronous: it runs once a rotation, in a
+// scheduler job, for a few milliseconds — not on a request's path.
+// ---------------------------------------------------------------------------
+const SCRAM_ITERATIONS = CommonProperties.SCRAM_ITERATIONS;
+
+// The password a verifier may be made of: printable ASCII, which SASLprep
+// leaves as it is.
+function verifierPasswordProblem(password) {
+  log.debug('Entering verifierPasswordProblem().');
+  const text = String(password == null ? '' : password);
+  const out = !text ? 'no password was given'
+    : /[^\x21-\x7e]/.test(text)
+      ? 'the password holds a character outside printable ASCII, which ' +
+        'SASLprep would change'
+      : '';
+  log.debug('Leaving verifierPasswordProblem().');
+  return out;
+}
+
+/**
+ * Builds the SCRAM-SHA-256 verifier PostgreSQL stores for a password (RFC
+ * 5802, RFC 7677), so the password itself is never sent to the server.
+ *
+ * @param password - the password, printable ASCII
+ * @param opts - `salt` (a Buffer, 16 random bytes when omitted) and
+ *   `iterations` (4096 when omitted)
+ * @returns the verifier text
+ * @throws an Error when the password is empty or not printable ASCII
+ */
+function scramSha256Verifier(password, opts) {
+  log.debug('Entering scramSha256Verifier().');
+  const problem = verifierPasswordProblem(password);
+  if (problem) {
+    log.debug('Leaving scramSha256Verifier(). Refused.');
+    throw new Error('A SCRAM verifier was not made: ' + problem + '.');
+  }
+  const options = opts || {};
+  const salt = options.salt ? Buffer.from(options.salt)
+    : nodeCrypto.randomBytes(16);
+  const iterations = Number(options.iterations) > 0
+    ? Math.floor(Number(options.iterations)) : SCRAM_ITERATIONS;
+  const salted = nodeCrypto.pbkdf2Sync(Buffer.from(String(password), 'utf8'),
+                                       salt, iterations, 32, 'sha256');
+  const clientKey = nodeCrypto.createHmac('sha256', salted)
+    .update('Client Key').digest();
+  const storedKey = nodeCrypto.createHash('sha256').update(clientKey)
+    .digest();
+  const serverKey = nodeCrypto.createHmac('sha256', salted)
+    .update('Server Key').digest();
+  log.debug('Leaving scramSha256Verifier().');
+  return 'SCRAM-SHA-256$' + iterations + ':' + salt.toString('base64') + '$' +
+         storedKey.toString('base64') + ':' + serverKey.toString('base64');
+}
+
+/**
+ * Builds the hash MariaDB's `mysql_native_password` stores for a password:
+ * `*` and the upper-case hex of SHA-1(SHA-1(password)).
+ *
+ * @param password - the password, printable ASCII
+ * @returns the hash text
+ * @throws an Error when the password is empty or not printable ASCII
+ */
+function mysqlNativePasswordHash(password) {
+  log.debug('Entering mysqlNativePasswordHash().');
+  const problem = verifierPasswordProblem(password);
+  if (problem) {
+    log.debug('Leaving mysqlNativePasswordHash(). Refused.');
+    throw new Error('A password hash was not made: ' + problem + '.');
+  }
+  const once = nodeCrypto.createHash('sha1')
+    .update(Buffer.from(String(password), 'utf8')).digest();
+  const twice = nodeCrypto.createHash('sha1').update(once).digest('hex');
+  log.debug('Leaving mysqlNativePasswordHash().');
+  return '*' + twice.toUpperCase();
+}
+
 /**
  * Encrypts a plaintext as a compact JWE, deriving a PBES2 key off the event
  * loop. Takes the options `encryptJweCompact()` takes.
@@ -7826,6 +9510,12 @@ async function decryptJweCompactAsync(compact, opts) {
               ((e && e.message) || e));
   }
   const alg = header && typeof header === 'object' ? String(header.alg) : '';
+  // A header the synchronous door will refuse for its `crit` costs no HSM
+  // operation and no PBKDF2: that door gives the refusal.
+  if (joseCritProblem(header)) {
+    log.debug('Leaving decryptJweCompactAsync(). Refused crit.');
+    return decryptJweCompact(compact, options);
+  }
   // A REALM KEY IN THE HSM (#1955 P8 follow-up): its RSA-OAEP decryption or
   // ECDH agreement is made here, off the event loop, and handed to the
   // synchronous door, which does everything else exactly as it would. Only
@@ -8396,6 +10086,139 @@ const DN_TYPES = {
   countryName: { oid: '2.5.4.6', printable: true }
 };
 
+// ---------------------------------------------------------------------------
+// THE TLS SERVER CERTIFICATE ALGORITHMS (#2681, 2026-12-12).
+//
+// Every key OpenSSL 3.5 (node 24) serves a TLS server certificate over,
+// intersected with what this service's certificate authority certifies —
+// `tls.certificateAlgorithms` for the main port, LDAPS and the debugger, and
+// a custom listener's `certificateAlgorithms` (`common/listener_map.js`). One
+// table, so the setting's values, the definition's check, the listener
+// builder and the issuing door cannot disagree; `common/config.js`'s
+// TLS_CERTIFICATE_ALGORITHMS holds the console's note per value (config.js
+// cannot require this file), and `tests/tls_certificate_algorithms.js`
+// holds the two lists equal.
+//
+// `slot` is the KEY TYPE OpenSSL keeps one certificate for in a context
+// (SSL_PKEY_RSA, SSL_PKEY_ECC, SSL_PKEY_ED25519, SSL_PKEY_ED448 and one per
+// ML-DSA parameter set): node takes parallel `key`/`cert` arrays, and a
+// second certificate of a type already held REPLACES the first in silence.
+// So a list may name at most one RSA size and at most one ECDSA curve —
+// `tlsCertificateAlgorithmsProblem()` — and a list naming two is refused at
+// the write and at startup (STS-TLS-0103) rather than served one short.
+//
+// WHAT IS NOT HERE, AND WHY (the setting's description says it too):
+//   * SLH-DSA — OpenSSL 3.5 has no TLS signature scheme for it
+//     (`openssl list -tls-signature-algorithms` names none), so a listener
+//     holding one could never use it;
+//   * composite ML-DSA — OpenSSL cannot load a composite key on a listener
+//     (STS-PKI-0273);
+//   * brainpool and DSA — left out by policy (#212; FIPS 186-5 withdrew DSA
+//     for signing);
+//   * an RSA-PSS-only key (rsa_pss_pss_*) — not a key this certificate
+//     authority makes; an ordinary RSA key already signs rsa_pss_rsae_*.
+// `sigOid` and `hash` are the self-signed bootstrap's signature (RFC 5758
+// section 3.2 for ECDSA, RFC 8410 section 3 for EdDSA, RFC 9881 for ML-DSA);
+// each AlgorithmIdentifier has its parameters ABSENT.
+// ---------------------------------------------------------------------------
+const TLS_CERTIFICATE_ALGORITHMS = [
+  { id: 'rsa', family: 'rsa', slot: 'rsa', bits: 0 },
+  { id: 'rsa-2048', family: 'rsa', slot: 'rsa', bits: 2048 },
+  { id: 'rsa-3072', family: 'rsa', slot: 'rsa', bits: 3072 },
+  { id: 'rsa-4096', family: 'rsa', slot: 'rsa', bits: 4096 },
+  { id: 'ec-p256', family: 'ec', slot: 'ec', curve: 'P-256',
+    sigOid: '1.2.840.10045.4.3.2', hash: 'sha256' },
+  { id: 'ec-p384', family: 'ec', slot: 'ec', curve: 'P-384',
+    sigOid: '1.2.840.10045.4.3.3', hash: 'sha384' },
+  { id: 'ec-p521', family: 'ec', slot: 'ec', curve: 'P-521',
+    sigOid: '1.2.840.10045.4.3.4', hash: 'sha512' },
+  { id: 'ed25519', family: 'eddsa', slot: 'ed25519',
+    sigOid: '1.3.101.112', hash: null },
+  { id: 'ed448', family: 'eddsa', slot: 'ed448',
+    sigOid: '1.3.101.113', hash: null },
+  { id: 'ml-dsa-44', family: 'ml-dsa', slot: 'ml-dsa-44', hash: null },
+  { id: 'ml-dsa-65', family: 'ml-dsa', slot: 'ml-dsa-65', hash: null },
+  { id: 'ml-dsa-87', family: 'ml-dsa', slot: 'ml-dsa-87', hash: null }
+];
+
+/**
+ * One TLS server certificate algorithm (`TLS_CERTIFICATE_ALGORITHMS`), or
+ * null for a value that is not one.
+ *
+ * @param id - `rsa`, `rsa-3072`, `ec-p384`, `ed25519`, `ml-dsa-65`, …
+ * @returns a copy of the row, or null
+ */
+function tlsCertificateAlgorithm(id) {
+  log.debug("Entering tlsCertificateAlgorithm(). " + id);
+  const wanted = String(id || '').trim().toLowerCase();
+  const row = TLS_CERTIFICATE_ALGORITHMS.find(function (one) {
+    return one.id === wanted;
+  });
+  log.debug("Leaving tlsCertificateAlgorithm().");
+  return row ? Object.assign({}, row) : null;
+}
+
+/**
+ * The TLS server certificate algorithm values, in the setting's order.
+ *
+ * @returns the ids
+ */
+function tlsCertificateAlgorithmIds() {
+  log.debug("Entering tlsCertificateAlgorithmIds().");
+  log.debug("Leaving tlsCertificateAlgorithmIds().");
+  return TLS_CERTIFICATE_ALGORITHMS.map(function (one) {
+    return one.id;
+  });
+}
+
+/**
+ * Why a list of TLS server certificate algorithms cannot be served by one
+ * listener, or '' when it can: an unknown value, an empty list, or two of one
+ * key type (OpenSSL keeps one certificate per key type in a context).
+ *
+ * @param list - the values, an array or a comma-separated string
+ * @returns the problem as a sentence, or ''
+ */
+function tlsCertificateAlgorithmsProblem(list) {
+  log.debug("Entering tlsCertificateAlgorithmsProblem().");
+  const values = (Array.isArray(list) ? list : String(list || '').split(','))
+    .map(function (one) {
+      return String(one || '').trim().toLowerCase();
+    }).filter(Boolean);
+  if (!values.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Empty.");
+    return 'it names no certificate algorithm';
+  }
+  const unknown = values.filter(function (one) {
+    return !tlsCertificateAlgorithm(one);
+  });
+  if (unknown.length) {
+    log.debug("Leaving tlsCertificateAlgorithmsProblem(). Unknown.");
+    return '"' + unknown.join('", "') + '" is not a server certificate ' +
+      'algorithm; they are ' + tlsCertificateAlgorithmIds().join(', ');
+  }
+  /** @type {Object<string, string>} */
+  const held = {};
+  let clash = '';
+  values.some(function (one) {
+    const slot = /** @type {any} */ (tlsCertificateAlgorithm(one)).slot;
+    if (held[slot]) {
+      clash = '"' + held[slot] + '" and "' + one + '" are both ' +
+        (slot === 'rsa' ? 'RSA keys'
+          : slot === 'ec' ? 'ECDSA keys' : slot + ' keys') +
+        ', and OpenSSL keeps one certificate per key type on a listener, ' +
+        'so the second would replace the first. Name at most one RSA ' +
+        'size and at most one ECDSA curve';
+      return true;
+    }
+    held[slot] = one;
+    return false;
+  });
+  log.debug("Leaving tlsCertificateAlgorithmsProblem(). " +
+            (clash ? 'Two of one key type.' : 'Usable.'));
+  return clash;
+}
+
 /**
  * Makes an ML-DSA key pair and a self-signed certificate over it (FIPS 204,
  * RFC 9881). Needs a runtime that can generate ML-DSA keys.
@@ -8407,17 +10230,54 @@ const DN_TYPES = {
  */
 function selfSignedMlDsaCertificate(opts) {
   log.debug("Entering selfSignedMlDsaCertificate().");
+  const options = Object.assign({}, opts || {});
+  options.algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
+  // An ML-DSA name only: the general builder below takes the EC and EdDSA
+  // keys too, and this door has always refused anything else.
+  mlDsaOid(options.algorithm);
+  const built = selfSignedServerCertificate(options);
+  log.debug("Leaving selfSignedMlDsaCertificate().");
+  return built;
+}
+
+/**
+ * Makes a key pair on node's OpenSSL and a self-signed TLS server
+ * certificate over it, for every non-RSA `TLS_CERTIFICATE_ALGORITHMS` value:
+ * ECDSA P-256/384/521, Ed25519, Ed448 and ML-DSA-44/65/87 (#2681; ML-DSA
+ * alone until then). keyUsage is digitalSignature alone: none of these keys
+ * enciphers anything. An RSA certificate is `selfSignedRsaCertificate()`'s.
+ *
+ * @param opts - `algorithm`, `commonName`, `organizationName`, `dnsNames`,
+ *   `ipAddresses`, `years`, and `serialNumber` or `serialPrefix`
+ * @returns `{ algorithm, privateKeyPem, publicKeyPem, certPem, certB64,
+ *   notBefore, notAfter }`
+ */
+function selfSignedServerCertificate(opts) {
+  log.debug("Entering selfSignedServerCertificate().");
   const options = opts || {};
   const algorithm = String(options.algorithm || 'ml-dsa-65').toLowerCase();
-  log.debug('Entering selfSignedMlDsaCertificate(). algorithm=' + algorithm +
+  log.debug('Entering selfSignedServerCertificate(). algorithm=' + algorithm +
             ' cn=' + (options.commonName || '(none)'));
-  const oid = mlDsaOid(algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || row.family === 'rsa') {
+    log.debug('Leaving selfSignedServerCertificate(). Not one of these.');
+    throw new Error('Not a server certificate algorithm this builder ' +
+                    'makes: ' + algorithm + '. It makes ' +
+                    TLS_CERTIFICATE_ALGORITHMS.filter(function (one) {
+                      return one.family !== 'rsa';
+                    }).map(function (one) {
+                      return one.id;
+                    }).join(', ') + '; an RSA certificate is ' +
+                    'selfSignedRsaCertificate()\'s.');
+  }
+  const mlDsa = row.family === 'ml-dsa';
+  const oid = mlDsa ? mlDsaOid(algorithm) : String(row.sigOid);
   // CHECKED HERE AS WELL AS BY THE CALLER, because this is the door: a caller
   // that forgot to ask should still meet a sentence naming the algorithm, the
   // runtime and the requirement rather than node's `ERR_INVALID_ARG_VALUE`,
   // which names an argument called `type`.
-  if (!mlDsaAvailable()) {
-    log.debug('Leaving selfSignedMlDsaCertificate(). Unsupported runtime.');
+  if (mlDsa && !mlDsaAvailable()) {
+    log.debug('Leaving selfSignedServerCertificate(). Unsupported runtime.');
     throw new Error('This runtime cannot generate an ' + algorithm +
                     ' key, so no ML-DSA certificate can be built here. Node ' +
                     process.versions.node + ' is linked against OpenSSL ' +
@@ -8426,7 +10286,11 @@ function selfSignedMlDsaCertificate(opts) {
                     'every post-quantum algorithm here needs it (#363).');
   }
   // `any`: the algorithm is a variable, and the overloads want literals.
-  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(algorithm);
+  // An EC key is node's type `ec` with the curve named; the EdDSA and ML-DSA
+  // ones are their own types.
+  const pair = /** @type {any} */ (nodeCrypto.generateKeyPairSync)(
+    row.family === 'ec' ? 'ec' : algorithm,
+    row.family === 'ec' ? { namedCurve: row.curve } : undefined);
   const spkiDer = pair.publicKey.export({ type: 'spki', format: 'der' });
 
   function bufferOf(bytes) {
@@ -8522,9 +10386,10 @@ function selfSignedMlDsaCertificate(opts) {
 
   const extensions = [
     extension('2.5.29.19', true, new asn1js.Sequence({ value: [] })),
-    // digitalSignature only: an ML-DSA key cannot encipher anything, so
-    // keyEncipherment — which the RSA certificate beside this one sets — would
-    // be a lie about the algorithm. RFC 9881 section 4 says the same.
+    // digitalSignature only: an ML-DSA, ECDSA or EdDSA key cannot encipher
+    // anything, so keyEncipherment — which the RSA certificate beside this
+    // one sets — would be a lie about the algorithm. RFC 9881 section 4 and
+    // RFC 8410 section 5 say the same.
     extension('2.5.29.15', true, new asn1js.BitString({
       valueHex: bufferOf([0x80]), unusedBits: 7 })),
     extension('2.5.29.37', false, new asn1js.Sequence({
@@ -8569,9 +10434,12 @@ function selfSignedMlDsaCertificate(opts) {
 
   const tbsDer = Buffer.from(tbs.toBER(false));
   // `null` as the algorithm is how node asks for the key's own built-in
-  // hashing, which is what ML-DSA does: FIPS 204 takes the message, not a
-  // digest of it.
-  const signature = nodeCrypto.sign(null, tbsDer, pair.privateKey);
+  // hashing, which is what ML-DSA and EdDSA do: FIPS 204 and RFC 8032 take
+  // the message, not a digest of it. ECDSA signs the curve's hash, written
+  // as the DER Ecdsa-Sig-Value RFC 5758 puts in the BIT STRING.
+  const signature = nodeCrypto.sign(row.hash || null, tbsDer,
+    row.family === 'ec' ? { key: pair.privateKey, dsaEncoding: 'der' }
+                        : pair.privateKey);
 
   const certificate = new asn1js.Sequence({
     value: [
@@ -8588,7 +10456,7 @@ function selfSignedMlDsaCertificate(opts) {
   // this service cannot itself load is one the listener would fail to start
   // with, at a point where the error names the socket rather than the encoder.
   new nodeCrypto.X509Certificate(certDer);
-  log.debug('Leaving selfSignedMlDsaCertificate(). ' + certDer.length +
+  log.debug('Leaving selfSignedServerCertificate(). ' + certDer.length +
             ' bytes.');
   return {
     algorithm: algorithm,
@@ -8640,11 +10508,11 @@ function stripPem(pem) {
 // **`AKP` JOINED ON 2026-09-13**, for the RFC 9278 `kid` (see
 // `common/jose_kid.js`): RFC 9964 names `alg`, `kty` and `pub` as the
 // required members of an ML-DSA key's thumbprint, which is what the
-// eleven post-quantum and composite keys here are. `alg` is a member for AKP
+// twelve post-quantum and composite keys here are. `alg` is a member for AKP
 // where it is not for the other four, because the key bytes alone do not say
-// which algorithm they are for. Adding the row changes nothing for DPoP or
-// ACME: both refuse a post-quantum algorithm by NAME before a thumbprint is
-// asked for, though their comments still give the missing row as the reason.
+// which algorithm they are for. DPoP binds every post-quantum key with it
+// (`oauth-oidc/dpop.ts`, `SIGNING_ALGS`: the three ML-DSA sets since #150,
+// all twelve since 2026-12-08), and so does ACME's account key since #2685.
 // ---------------------------------------------------------------------------
 const THUMBPRINT_MEMBERS = {
   AKP: ['alg', 'kty', 'pub'],
@@ -8738,6 +10606,25 @@ function jwkThumbprintUri(jwk) {
 // ---------------------------------------------------------------------------
 /** The algorithms `generateSigningJwkPair()` takes. */
 const SIGNING_JWK_PAIR_ALGS = ['ES256', 'ES384', 'EdDSA'];
+// ---------------------------------------------------------------------------
+// AND THE POST-QUANTUM ONES (#2694), for the callers that sign with the key
+// themselves through this module: a person's realm-generated DID key
+// (`did.personKeyAlgorithm`), the one-sign-in DPoP keys federation makes
+// for a FAPI or atproto partner and, since #2714, an application's
+// generated DID key, which signs its Domain Linkage Credentials. ML-DSA-44,
+// -65 and -87 (RFC 9964) and the seven JOSE composites of
+// draft-ietf-jose-pq-composite-sigs, each an AKP JWK whose `priv` is the
+// ML-DSA seed (and, for a composite, the traditional private key after it,
+// `pq_jose.generate()`'s note). SLH-DSA is NOT here: every caller signs on
+// the request thread, where an SLH-DSA signature costs hundreds of
+// milliseconds. `SIGNING_JWK_PAIR_ALGS` stays the classical three, because
+// it is the list a caller offers BY DEFAULT and a default never moves to
+// post-quantum; a caller that offers the longer list asks for it, and asks
+// `postQuantumSigningOn()` first.
+// ---------------------------------------------------------------------------
+/** The post-quantum algorithms `generateSigningJwkPair()` also takes. */
+const PQ_SIGNING_JWK_PAIR_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames());
 
 /**
  * Generates a post-quantum signing key through `pq_jose.js`.
@@ -8763,18 +10650,43 @@ function generatePqKeyPair(alg) {
 
 /**
  * Generates a signing key pair and returns both halves as JWKs, with the
- * private half also as PKCS#8 PEM.
+ * private half also as PKCS#8 PEM. A post-quantum pair (#2694) is two AKP
+ * JWKs (RFC 9964 section 3); its PEM (#2714) is the seed form, RFC 9881
+ * section 6's `seed` arm for ML-DSA and the composite draft's raw
+ * serialization for a composite, under the key's X.509 algorithm.
  *
- * @param alg - ES256, ES384 or EdDSA
+ * @param alg - ES256, ES384 or EdDSA, or one of `PQ_SIGNING_JWK_PAIR_ALGS`
  * @returns `{ alg, kid, publicJwk, privateJwk, privateKeyPem }`
  */
 function generateSigningJwkPair(alg) {
   log.debug("Entering generateSigningJwkPair(). alg=" + alg);
   const which = String(alg || 'ES256');
+  if (PQ_SIGNING_JWK_PAIR_ALGS.indexOf(which) >= 0) {
+    const made = generatePqKeyPair(which);
+    const open = pqJose.akpPublicJwk(which, made.pub);
+    const pqKid = jwkThumbprint(open);
+    const publicPq = Object.assign({ kid: pqKid }, open);
+    const privatePq = Object.assign({}, publicPq,
+      { priv: Buffer.from(made.priv).toString('base64url') });
+    // THE PEM, IN SEED FORM (#2714). An application's DID key is handed back
+    // once as a JWK AND as PKCS#8, as its classical keys always were, so a
+    // tool that reads only PEM (OpenSSL 3.5, node) can take it. The seed is
+    // what RFC 9881 section 6 RECOMMENDS and the 32 octets the JWK's `priv`
+    // already is, so the two forms hold one secret; a composite's octets are
+    // RFC 10073's private key, the same bytes its X.509 handle reads. The
+    // X.509 name is the registry's `x509` spelling, the id `pqc_x509.js`
+    // encodes under.
+    const pqPem = pqcX509.privatePem(
+      String(algorithmRegistry.spelling(which, 'x509')), made.priv);
+    log.debug("Leaving generateSigningJwkPair(). Post-quantum, kid=" + pqKid);
+    return { alg: which, kid: pqKid, publicJwk: publicPq,
+             privateJwk: privatePq, privateKeyPem: pqPem };
+  }
   if (SIGNING_JWK_PAIR_ALGS.indexOf(which) < 0) {
     log.debug("Leaving generateSigningJwkPair(). Unknown algorithm.");
     throw new Error('the algorithm must be one of ' +
-                    SIGNING_JWK_PAIR_ALGS.join(', ') + ', not ' + which + '.');
+                    SIGNING_JWK_PAIR_ALGS.concat(PQ_SIGNING_JWK_PAIR_ALGS)
+                      .join(', ') + ', not ' + which + '.');
   }
   const pair = which === 'EdDSA'
     ? nodeCrypto.generateKeyPairSync('ed25519')
@@ -8920,7 +10832,8 @@ function wssThumbprintSha1(certificate) {
 const DECRYPTION_KEY_CURVES = { 'prime256v1': 'P-256',
                                 'secp384r1': 'P-384',
                                 'secp521r1': 'P-521' };
-const DECRYPTION_KEY_RSA_MIN_BITS = 2048;
+const DECRYPTION_KEY_RSA_MIN_BITS =
+  CommonProperties.DECRYPTION_KEY_RSA_MIN_BITS;
 
 /**
  * Normalises an X.509 issuer name for an issuer-and-serial comparison: its
@@ -8952,8 +10865,10 @@ function wssIssuerName(name) {
 /**
  * Returns the handles an EncryptedKey's KeyInfo may name a recipient
  * certificate by: `sha1:<hex>` (its `#ThumbprintSHA1`, and the certificate
- * itself), `ski:<hex>` where it has a Subject Key Identifier, and
- * `is:<serialHex>:<issuer>`. Never throws.
+ * itself), `ski:<hex>` where it has a Subject Key Identifier,
+ * `is:<serialHex>:<issuer>`, and for an ML-KEM key `pk:<hex>`, the SHA-256
+ * of its encapsulation key, which a `dsig11:DEREncodedKeyValue` names it by
+ * (#2601). Never throws.
  *
  * @param certificate - PEM, or base64 DER
  * @returns the handles; empty for anything that is not a certificate
@@ -8975,6 +10890,11 @@ function wssCertificateHandles(certificate) {
     if (named.serial) {
       out.push(wssIssuerSerialHandle(named.issuer, named.serial));
     }
+    const kemKey = wssKemKeyHandle(recipientPublicKey(
+      Buffer.from(parsed.raw)));
+    if (kemKey) {
+      out.push(kemKey);
+    }
   } catch (e) {
     log.debug("Caught in wssCertificateHandles(): " +
               ((e && e.message) || e));
@@ -8984,6 +10904,74 @@ function wssCertificateHandles(certificate) {
   }
   log.debug("Leaving wssCertificateHandles(). " + out.length + ".");
   return out;
+}
+
+// AN ML-KEM RECIPIENT NAMED BY ITS KEY (#2601). `xmldsig.js` writes the
+// recipient of an ML-KEM EncryptedKey as a
+// `dsig11:DEREncodedKeyValue` holding the raw FIPS 203 encapsulation key;
+// XML Signature 1.1 section 4.5.4 says the value is a SubjectPublicKeyInfo.
+// Both are read, and both come to one handle: the SHA-256 of the raw key.
+/**
+ * Returns the `pk:` handle of an ML-KEM public key, or '' for any other.
+ *
+ * @param publicKey - node's KeyObject
+ * @returns `pk:<hex>`, or ''
+ */
+function wssKemKeyHandle(publicKey) {
+  log.debug("Entering wssKemKeyHandle().");
+  if (!publicKey || !XML_KEMS[String(publicKey.asymmetricKeyType || '')]) {
+    log.debug("Leaving wssKemKeyHandle(). Not ML-KEM.");
+    return '';
+  }
+  // A composite (#2696) carries its octets; node exports a pure ML-KEM's.
+  const raw = /** @type {any} */ (publicKey).raw ||
+    /** @type {any} */ (publicKey).export({ format: 'raw-public' });
+  log.debug("Leaving wssKemKeyHandle().");
+  return 'pk:' + nodeCrypto.createHash('sha256').update(raw).digest('hex');
+}
+
+/**
+ * Returns the handle a `dsig11:DEREncodedKeyValue` names a recipient by:
+ * its value read as a SubjectPublicKeyInfo, or as a raw ML-KEM encapsulation
+ * key of one of the three sizes. Never throws.
+ *
+ * @param base64 - the element's text
+ * @returns `pk:<hex>`, or '' for a key that is not ML-KEM
+ */
+function wssKeyValueHandle(base64) {
+  log.debug("Entering wssKeyValueHandle().");
+  const bytes = Buffer.from(String(base64 || '').replace(/\s+/g, ''),
+                            'base64');
+  try {
+    const out = wssKemKeyHandle(nodeCrypto.createPublicKey({
+      key: bytes, format: 'der', type: 'spki' }));
+    log.debug("Leaving wssKeyValueHandle(). A SubjectPublicKeyInfo.");
+    return out;
+  } catch (e) {
+    log.debug("Caught in wssKeyValueHandle(): " + ((e && e.message) || e));
+    // Not a SubjectPublicKeyInfo node reads: a composite ML-KEM's (#2696),
+    // or a raw key, the engine's form.
+  }
+  try {
+    const read = pqcX509.decodeSpki(bytes);
+    if (read && read.entry.family === 'Composite ML-KEM') {
+      log.debug("Leaving wssKeyValueHandle(). A composite ML-KEM.");
+      return wssKemKeyHandle(compositeKemPublicKey(read.alg.toLowerCase(),
+                                                   read.pub));
+    }
+  } catch (e) {
+    // Not a SubjectPublicKeyInfo at all: the raw sizes below decide.
+    log.debug("Caught in wssKeyValueHandle(): " + ((e && e.message) || e));
+  }
+  // A raw ML-KEM key, or a raw composite one (#2696): the debugger's engine
+  // writes a bare composite recipient's DEREncodedKeyValue as the composite
+  // public key itself, MLKEM768-X25519 1216 octets, MLKEM768-P256 1249 and
+  // MLKEM1024-P384 1665.
+  const sized = [800, 1184, 1568, 1216, 1249, 1665]
+    .indexOf(bytes.length) >= 0;
+  log.debug("Leaving wssKeyValueHandle(). " + (sized ? 'Raw.' : 'Neither.'));
+  return sized ? 'pk:' + nodeCrypto.createHash('sha256').update(bytes)
+    .digest('hex') : '';
 }
 
 /**
@@ -9006,7 +10994,8 @@ function wssIssuerSerialHandle(issuer, serialHex) {
  * Checks that a certificate and a private key are one key pair this service
  * can decrypt an XML Encryption key with: one PEM certificate, an
  * unencrypted PEM private key that is its private half, RSA of at least 2048
- * bits or EC on P-256, P-384 or P-521, a keyUsage that permits it, and a
+ * bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 or -1024 (#2601),
+ * a keyUsage that permits it, and a
  * validity that has not ended. Never throws.
  *
  * @param certificatePem - the certificate
@@ -9044,6 +11033,50 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
     return refuse('key', 'the private key is encrypted; give it as an ' +
       'unencrypted PEM private key');
   }
+  // A COMPOSITE ML-KEM PAIR (#2696), which node's OpenSSL reads neither
+  // half of: compared by the public half its seed makes.
+  const composite = compositeKemPrivateKey(keyText);
+  if (composite) {
+    const held = compositeCertificateKey(cert);
+    let same = false;
+    try {
+      same = !!held && held.asymmetricKeyType === composite.id &&
+        Buffer.from(pqcX509.publicFromPrivate(composite.x509Id,
+                                              composite.priv))
+          .equals(Buffer.from(held.raw));
+    } catch (e) {
+      log.debug("Caught in decryptionKeyPairProblem(): " +
+                ((e && e.message) || e));
+      same = false;
+    }
+    if (!same) {
+      return refuse('mismatch', 'the private key is not the private half ' +
+        'of the certificate');
+    }
+    let compositeFacts = null;
+    try {
+      compositeFacts = certificateFacts(cert);
+    } catch (e) {
+      log.debug("Caught in decryptionKeyPairProblem(): " +
+                ((e && e.message) || e));
+      return refuse('certificate', 'the certificate does not parse as ' +
+        'X.509');
+    }
+    if (Array.isArray(compositeFacts.keyUsage) &&
+        compositeFacts.keyUsage.indexOf('keyEncipherment') < 0) {
+      return refuse('usage', 'the certificate\'s keyUsage (' +
+        compositeFacts.keyUsage.join(', ') + ') does not include ' +
+        'keyEncipherment, which a key encapsulating a content key needs');
+    }
+    if (!(compositeFacts.notAfter > Date.now())) {
+      return refuse('expired', 'the certificate\'s validity ended at ' +
+        cert.validTo);
+    }
+    log.debug("Leaving decryptionKeyPairProblem(). " + composite.id);
+    return { ok: true, keyType: composite.id,
+             keyDetail: XML_KEMS[composite.id].label,
+             certificatePem: blocks[0] + '\n' };
+  }
   let key;
   try {
     key = privateKeyFrom(keyText);
@@ -9067,15 +11100,25 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
   } else if (type === 'ec' &&
              DECRYPTION_KEY_CURVES[String(details.namedCurve || '')]) {
     detail = 'EC ' + DECRYPTION_KEY_CURVES[String(details.namedCurve)];
+  } else if (XML_KEMS[type]) {
+    // ML-KEM (#2601): a key encapsulation, chosen by the recipient's key.
+    detail = XML_KEMS[type].label;
   } else {
     return refuse('algorithm', 'the key is ' + (type || 'of no known type') +
       (details.namedCurve ? ' on ' + details.namedCurve : '') + ', and ' +
       'XML Encryption here unwraps a content key only with RSA (key ' +
-      'transport) or EC on P-256, P-384 or P-521 (ECDH-ES)');
+      'transport), EC on P-256, P-384 or P-521 (ECDH-ES), ML-KEM-512, ' +
+      '-768 or -1024 or a composite ML-KEM (key encapsulation)');
   }
   let matches = false;
   try {
-    matches = cert.checkPrivateKey(key);
+    // An ML-KEM pair is compared by its public half: whether OpenSSL's
+    // X509_check_private_key knows the type is not this check's business.
+    matches = XML_KEMS[type]
+      ? nodeCrypto.createPublicKey(key).export({ format: 'der',
+          type: 'spki' }).equals(cert.publicKey.export({ format: 'der',
+          type: 'spki' }))
+      : cert.checkPrivateKey(key);
   } catch (e) {
     log.debug("Caught in decryptionKeyPairProblem(): " +
               ((e && e.message) || e));
@@ -9094,11 +11137,13 @@ function decryptionKeyPairProblem(certificatePem, privateKeyPem) {
     return refuse('certificate', 'the certificate does not parse as ' +
       'X.509');
   }
-  const needed = type === 'rsa' ? 'keyEncipherment' : 'keyAgreement';
+  // ML-KEM's is keyEncipherment, and only that (RFC 9935 section 5).
+  const needed = type === 'ec' ? 'keyAgreement' : 'keyEncipherment';
   if (Array.isArray(facts.keyUsage) && facts.keyUsage.indexOf(needed) < 0) {
     return refuse('usage', 'the certificate\'s keyUsage (' +
       facts.keyUsage.join(', ') + ') does not include ' + needed + ', ' +
-      'which a key ' + (type === 'rsa' ? 'transporting' : 'agreeing') +
+      'which a key ' + (type === 'ec' ? 'agreeing'
+        : (type === 'rsa' ? 'transporting' : 'encapsulating')) +
       ' a content key needs');
   }
   if (!(facts.notAfter > Date.now())) {
@@ -9335,19 +11380,59 @@ function publicKeySpkiThumbprint(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
-// COMPARE TWO SECRETS WITHOUT LEAKING THEIR LENGTH OR THEIR PREFIX.
+// COMPARE TWO BUFFERS IN A TIME THAT DOES NOT FOLLOW WHERE THEY DIFFER, NOR
+// HOW LONG THE OTHER ONE IS (ASVS 11.2.4; HMAC-then-compare since 2026-11-30).
 //
-// `crypto.timingSafeEqual()` THROWS when the two buffers differ in length,
-// which is the trap both previous copies had to work around and one of them
-// worked around by testing the length first — so the length is compared in
-// variable time before the contents are compared in constant time. That is the
-// correct shape and it is worth saying why it is not a hole: the length of a
-// client secret is not the secret, and there is no constant-time comparison of
-// two strings of different lengths to be had.
+// `crypto.timingSafeEqual()` throws when the lengths differ, and returning
+// on that difference skips the compare, which is the leak. Until 2026-11-30
+// both buffers were zero-padded to the LONGER length and compared, so the
+// compare's time still followed the longer of the two. Now each input is
+// HMAC-SHA256'd under PROCESS_COMPARE_KEY, a random key made once per
+// process, and the two 32-byte digests are compared with
+// `timingSafeEqual()`. The compare is the same 32 bytes whatever the
+// inputs, so its time is independent of both lengths and of where they
+// differ; two inputs of different lengths give different digests, so the
+// contract is unchanged — true exactly when they are the same bytes,
+// length included. WHAT IS NOT INDEPENDENT of length is the hashing: each
+// HMAC takes time that follows its OWN input's length, and an attacker
+// already knows the length of what they sent; the secret side's hashing
+// time follows the secret's length, which this does not hide. The key
+// only makes the digests unpredictable, so nobody can choose an input
+// whose digest shares a prefix with the secret's; it is never persisted,
+// logged or exported, and a restart makes a new one, which is harmless
+// because nothing outlives the call.
+//
+// A caller that returns on `a.length !== b.length` before calling this
+// puts the leak back.
+//
+// No Entering/Leaving. `bytesEqualConstantTime()` is on the enrollment
+// path, and a debug line here would drown the log.
 // ---------------------------------------------------------------------------
+const PROCESS_COMPARE_KEY = nodeCrypto.randomBytes(32);
+
 /**
- * Compares two secrets in constant time; only a length difference is
- * found in variable time.
+ * Compares two buffers through an HMAC of each under a per-process random
+ * key, so the compare itself is always 32 bytes.
+ *
+ * @param left - a Buffer, a typed array, or bytes
+ * @param right - the other
+ * @returns true when they are the same bytes, length included
+ */
+function paddedTimingSafeEqual(left, right) {
+  const aIn = Buffer.isBuffer(left) ? left : Buffer.from(left || []);
+  const bIn = Buffer.isBuffer(right) ? right : Buffer.from(right || []);
+  const a = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(aIn)
+                      .digest();
+  const b = nodeCrypto.createHmac('sha256', PROCESS_COMPARE_KEY)
+                      .update(bIn)
+                      .digest();
+  return nodeCrypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Compares two secrets. The compare always runs, including when the
+ * UTF-8 lengths differ.
  *
  * @param a - one value
  * @param b - the other
@@ -9357,12 +11442,9 @@ function constantTimeEquals(a, b) {
   log.debug("Entering constantTimeEquals().");
   const left = Buffer.from(String(a == null ? '' : a), 'utf8');
   const right = Buffer.from(String(b == null ? '' : b), 'utf8');
-  if (left.length !== right.length) {
-    log.debug("Leaving constantTimeEquals().");
-    return false;
-  }
+  const same = paddedTimingSafeEqual(left, right);
   log.debug("Leaving constantTimeEquals().");
-  return nodeCrypto.timingSafeEqual(left, right);
+  return same;
 }
 
 // ---------------------------------------------------------------------------
@@ -9794,7 +11876,7 @@ const PSKC_PRFS = {
 // A sender's iteration count is bounded before anything is derived, for
 // PBES2's reason above: the file chooses it, and above this bound it is the
 // file choosing how much of libuv's pool an import spends.
-const PSKC_MAX_ITERATIONS = 2000000;
+const PSKC_MAX_ITERATIONS = CommonProperties.PSKC_MAX_ITERATIONS;
 
 /**
  * Says what a PSKC algorithm URI is, or that it is not one this service
@@ -9985,11 +12067,11 @@ function pskcDeriveKeyAsync(password, salt, iterations, keyLength, prfUri) {
 // 2^15 keeps a single verification around 100ms on the machines this runs on,
 // which is the usual trade: slow enough to be expensive in bulk, fast enough
 // that a sign-in does not feel broken.
-const SCRYPT_N = 32768;
-const SCRYPT_R = 8;
+const SCRYPT_N = CommonProperties.SCRYPT_N;
+const SCRYPT_R = CommonProperties.SCRYPT_R;
 const SCRYPT_P = 1;
-const SCRYPT_KEYLEN = 32;
-const SCRYPT_SALT_BYTES = 16;
+const SCRYPT_KEYLEN = CommonProperties.SCRYPT_KEYLEN;
+const SCRYPT_SALT_BYTES = CommonProperties.SCRYPT_SALT_BYTES;
 // scrypt needs memory proportional to 128 * N * r, and node's default limit is
 // below what N=2^15 wants — so `maxmem` is raised explicitly rather than left
 // to fail at the first hash with an error about memory that says nothing about
@@ -10018,8 +12100,8 @@ const SCRYPT_SALT_BYTES = 16;
 // **A LEAF STILL.** `config` is the one module here this file already reads and
 // it requires nothing back, so reading three more rows moves no require.
 // ---------------------------------------------------------------------------
-const SCRYPT_MIN_LOG_N = 14;
-const SCRYPT_MAX_LOG_N = 20;
+const SCRYPT_MIN_LOG_N = CommonProperties.SCRYPT_MIN_LOG_N;
+const SCRYPT_MAX_LOG_N = CommonProperties.SCRYPT_MAX_LOG_N;
 
 function clampInt(value, low, high, fallback) {
   log.debug("Entering clampInt().");
@@ -10097,9 +12179,22 @@ function scryptParameters() {
 // three base64. The DEK id is base64url and so never holds a `$`. The version
 // and the DEK id are the additional authenticated data, so a value moved
 // under another DEK's name, or rewritten as another version, does not open.
-// The LABEL a caller passes is accounting and is deliberately NOT in the AAD:
-// a row is opened under a different label than it was sealed under in places
-// (a re-homed entry), and the DEK already binds the realm and the class.
+// The LABEL a caller passes is not in a version-2 value's AAD; the DEK
+// binds the realm and the class, and `keystore.open()` compares the DEK's
+// class and realm with what the caller expects.
+//
+// **A VALUE BOUND TO ITS RECORD IS VERSION 3** (2026-12-02):
+// `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<ciphertext>` (and `$aessiv$3$…`),
+// where `<binding>` is the base64url SHA-256 of a caller's binding string —
+// what the value belongs to: a realm, a person's entryUUID and the
+// attribute, say (`bindingDigest()`). The AAD is the version, the DEK id, the
+// DEK's class and that digest, so a value copied onto another record, or
+// relabelled under a DEK of another class, does not open where the reader
+// names the record it is reading. The digest is STORED so that a re-seal
+// under a newer DEK (`keystore.reseal()`, the re-encryption job) keeps the
+// binding without knowing what it says; the reader compares it with the
+// digest of the binding it expects. Version 2 is still read and still
+// written for every value that names no binding.
 //
 // **A WRAPPED DEK IS `$dekwrap$1$<iv>$<tag>$<ciphertext>`**: AES-256-GCM under
 // a wrapping key derived ONCE from the KEK (HKDF-SHA256, no salt, info
@@ -10111,11 +12206,15 @@ function scryptParameters() {
 // ---------------------------------------------------------------------------
 
 const DEK_ENVELOPE_VERSION = '2';
+const DEK_BOUND_ENVELOPE_VERSION = '3';
+const DEK_BINDING_INFO = 'sts envelope binding v1|';
+// A binding digest: base64url SHA-256, 43 characters.
+const DEK_BINDING_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const DEK_WRAP_INFO = 'sts dek wrapping v1';
 const DEK_DERIVE_INFO = 'sts derived dek v1|';
 const DEK_ID_INFO = 'sts derived dek id v1';
-const KEK_IV_BYTES = 12;      // NIST SP 800-38D's recommended GCM nonce length.
-const KEK_KEY_BYTES = 32;     // AES-256.
+const KEK_IV_BYTES = CommonProperties.KEK_IV_BYTES;      // NIST SP 800-38D's recommended GCM nonce length.
+const KEK_KEY_BYTES = CommonProperties.KEK_KEY_BYTES;     // AES-256.
 const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 
 // The KEK as bytes, however it arrived. A provider may hand back raw bytes, hex
@@ -10126,15 +12225,47 @@ const DEK_ID_PATTERN = /^[A-Za-z0-9_.-]{8,200}$/;
 // Stretching a short secret would let a four-character password protect every
 // signing key this service holds while the log said AES-256, which is exactly
 // the kind of comfortable lie this repository refuses everywhere else.
+//
+// **AND A KEK GIVEN AS TEXT IS HEX OR BASE64, NEVER A PASSPHRASE
+// (2026-12-02).** Until then any text of 32 bytes or more that was neither
+// was used as the key's bytes — a 32-character sentence was an "AES-256" key
+// — and a string of 43 or more letters passed as base64. Now text is read as
+// hex (64 or more hex digits), or as base64 or base64url in its one canonical
+// encoding decoding to 32 bytes or more. A string of letters only and no
+// `=` padding is the one form a typed phrase and a key can share — about one
+// random 32-byte key in 7,700 encoded without padding has no digit or symbol
+// — so it is still read as base64, as it was, rather than stop an upgraded
+// service from starting, and said loudly (STS-KEYS-0264): the same bytes as
+// hex or padded base64 (`openssl rand -base64 32`, Terraform's
+// `random_bytes.base64`) are never ambiguous. Printable text that is neither
+// is refused
+// (STS-KEYS-0262), in both modes: development makes its own key, in hex
+// (`keystore.useEphemeralKek()`). Text that is NOT printable — the bytes of
+// a key file of raw random octets, which the file provider hands over as
+// their UTF-8 reading — is still used as it was, since a deployment's data is
+// sealed under exactly those bytes.
 /**
  * Returns the key-encryption key as bytes, from raw bytes, hex or base64.
  *
  * @param value - the key as a provider handed it back
  * @returns the bytes
- * @throws Error for a key shorter than 32 bytes
+ * @throws Error for a key shorter than 32 bytes, or text that is neither hex
+ *   nor base64
  */
 function kekBytes(value) {
   log.debug('Entering kekBytes().');
+  // A KEY HELD AS A KeyObject (ASVS 11.7.2): its bytes are a COPY, made for
+  // the one caller that needs bytes, which zeroes it when done.
+  if (isKeyObject(value) && value.type === 'secret') {
+    if (Number(value.symmetricKeySize || 0) < KEK_KEY_BYTES) {
+      throw new Error(errorCodes.tag('STS-KEYS-0002') +
+                      'the key-encryption key is ' + value.symmetricKeySize +
+                      ' bytes and at least ' + KEK_KEY_BYTES +
+                      ' are required');
+    }
+    log.debug('Leaving kekBytes(). A copy of a held key.');
+    return value.export();
+  }
   if (Buffer.isBuffer(value)) {
     if (value.length < KEK_KEY_BYTES) {
       throw new Error(errorCodes.tag('STS-KEYS-0002') +
@@ -10159,7 +12290,23 @@ function kekBytes(value) {
   }
   if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) {
     const decoded = Buffer.from(text, 'base64');
-    if (decoded.length >= KEK_KEY_BYTES) {
+    // CANONICAL ONLY: the bytes encode back to the text (either alphabet,
+    // padding aside), so text that merely uses base64's characters — the
+    // unused bits of a last character set, a length no encoder writes — is
+    // not read as a key.
+    const canonical = decoded.toString('base64url') ===
+      text.replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    if (canonical && decoded.length >= KEK_KEY_BYTES) {
+      if (/^[A-Za-z]+$/.test(text)) {
+        // LETTERS ONLY AND UNPADDED: read as base64, as before, and said at
+        // every read (once a start), since it cannot be told from a phrase.
+        log.warn(errorCodes.tag('STS-KEYS-0264') + 'crypto: the ' +
+                 'key-encryption key is unpadded base64 made only of ' +
+                 'letters, which cannot be told from a typed passphrase. It ' +
+                 'is read as base64 (' + decoded.length + ' bytes); supply ' +
+                 'the same bytes as hex or as padded base64 so that it is ' +
+                 'never ambiguous.');
+      }
       log.debug('Leaving kekBytes(). Base64.');
       return decoded;
     }
@@ -10171,8 +12318,224 @@ function kekBytes(value) {
                     ' bytes and at least ' + KEK_KEY_BYTES + ' are required. ' +
                     'Generate one with `openssl rand -base64 32`.');
   }
+  // PRINTABLE TEXT IS A PASSPHRASE, and refused (see above): every character
+  // a printable one and none the replacement character a byte that is not
+  // UTF-8 decodes to.
+  if (/^[\x20-\x7e\u00a0-\ufffc]+$/u.test(text)) {
+    log.debug('Leaving kekBytes(). Text that is neither hex nor base64.');
+    throw errorCodes.mark(new Error(errorCodes.tag('STS-KEYS-0262') +
+                    'the key-encryption key is text that is neither hex ' +
+                    '(64 or more hex digits) nor base64 decoding to at ' +
+                    'least ' + KEK_KEY_BYTES + ' bytes, and a passphrase is ' +
+                    'not a key. Generate one with `openssl rand -base64 ' +
+                    '32`.'),
+                    'STS-KEYS-0262');
+  }
   log.debug('Leaving kekBytes(). Raw text.');
   return raw;
+}
+
+// ---------------------------------------------------------------------------
+// THE KEY-ENCRYPTION KEY AND EVERY DATA KEY HELD AS A `KeyObject` (ASVS
+// 11.7.2, 2026-11-30). Until this date the KEK sat in `keystore.js` as the
+// text or Buffer its provider handed back, and every wrap decoded a fresh
+// Buffer of it; each data key was a Buffer for the life of the process. A
+// KeyObject keeps the bytes in node's native memory, out of the JavaScript
+// heap (so out of a heap snapshot), and nothing here copies them out except
+// where an algorithm built in JavaScript needs bytes (AES-SIV, below), which
+// zeroes its copy at once.
+//
+// **WHAT THIS DOES NOT DO**: a secret KeyObject is not in OpenSSL's secure
+// heap (node keeps it in its own allocation), and the bytes are released
+// rather than wiped when the KeyObject is collected. The text a provider
+// handed back is a string, and a string cannot be wiped either. The claim is
+// a smaller, shorter-lived exposure, not none; `common/CLAUDE.md` (*THE KEYS
+// IN MEMORY*) states it.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the key-encryption key as a secret `KeyObject`, from anything
+ * `kekBytes()` reads. A Buffer this function decoded is zeroed; one the
+ * caller handed in is the caller's to zero.
+ *
+ * @param value - the key as a provider handed it back, or a KeyObject
+ * @returns the KeyObject
+ * @throws Error for a key shorter than 32 bytes
+ */
+function kekKeyObject(value) {
+  log.debug('Entering kekKeyObject().');
+  if (isKeyObject(value) && value.type === 'secret') {
+    kekBytes(value).fill(0);
+    log.debug('Leaving kekKeyObject(). Already one.');
+    return value;
+  }
+  const bytes = kekBytes(value);
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (bytes !== value) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving kekKeyObject().');
+  return key;
+}
+
+/**
+ * Returns a symmetric key as a secret `KeyObject`, and zeroes the Buffer it
+ * was made from (ASVS 11.7.2): an HMAC key a caller derived and keeps.
+ *
+ * @param bytes - the key
+ * @returns the KeyObject
+ */
+function secretKeyObject(bytes) {
+  log.debug('Entering secretKeyObject().');
+  const key = nodeCrypto.createSecretKey(Buffer.from(bytes));
+  if (Buffer.isBuffer(bytes)) {
+    bytes.fill(0);
+  }
+  log.debug('Leaving secretKeyObject().');
+  return key;
+}
+
+/**
+ * What OpenSSL's secure heap holds now (`--secure-heap`; ASVS 11.7.2): its
+ * size, its smallest allocation, how much is in use and the share. A total of
+ * 0 means the process was started without one.
+ *
+ * @returns `{ total, min, used, utilization }`
+ */
+function secureHeapUsed() {
+  log.debug('Entering secureHeapUsed().');
+  let out = { total: 0, min: 0, used: 0, utilization: 0 };
+  try {
+    const got = nodeCrypto.secureHeapUsed();
+    out = { total: Number(got.total) || 0, min: Number(got.min) || 0,
+            used: Number(got.used) || 0,
+            utilization: Number(got.utilization) || 0 };
+  } catch (e) {
+    // A runtime without the call answers "no secure heap", which is what
+    // the caller reports; nothing else depends on it.
+    log.debug('Caught in secureHeapUsed(): ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving secureHeapUsed().');
+  return out;
+}
+
+// The KEK as HKDF's input keying material: the KeyObject itself where it is
+// one, so no copy of its bytes is made.
+function kekIkm(kek) {
+  log.debug('Entering kekIkm().');
+  log.debug('Leaving kekIkm().');
+  return isKeyObject(kek) && kek.type === 'secret' ? kek : kekBytes(kek);
+}
+
+/**
+ * Returns a data encryption key as a secret `KeyObject`, and zeroes the
+ * Buffer it was made from.
+ *
+ * @param key - the DEK's bytes (32 or 64), or a KeyObject (returned)
+ * @returns the KeyObject
+ * @throws Error for a key of another length
+ */
+function dekKeyObject(key) {
+  log.debug('Entering dekKeyObject().');
+  if (isKeyObject(key) && key.type === 'secret') {
+    dekLength(key);
+    log.debug('Leaving dekKeyObject(). Already one.');
+    return key;
+  }
+  const out = nodeCrypto.createSecretKey(Buffer.from(dekBytes(key)));
+  key.fill(0);
+  log.debug('Leaving dekKeyObject().');
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// A PRIVATE KEY SEALED IN MEMORY (#2361's follow-up, ASVS 5.0.0 11.7.2).
+//
+// The certificate authority's tier keys are held SEALED between uses:
+// AES-256-GCM under a key made at random for this process (each request
+// worker thread makes its own) and held as a secret KeyObject, never
+// written anywhere and never sent. `keystore.js` unseals one into a
+// KeyObject or a Buffer for the signature that needs it and drops it after
+// (`keys.caKeyIdleS`). The additional data names the key, so a sealed value
+// cannot be opened as another's.
+// ---------------------------------------------------------------------------
+
+/**
+ * A fresh key to seal private keys in memory under: 32 random bytes as a
+ * secret KeyObject, the bytes zeroed.
+ *
+ * @returns the KeyObject
+ */
+function memorySealKey() {
+  log.debug('Entering memorySealKey().');
+  const raw = nodeCrypto.randomBytes(KEK_KEY_BYTES);
+  const key = nodeCrypto.createSecretKey(raw);
+  raw.fill(0);
+  log.debug('Leaving memorySealKey().');
+  return key;
+}
+
+/**
+ * Seals bytes in memory: IV, tag and ciphertext in one Buffer.
+ *
+ * @param key - `memorySealKey()`'s KeyObject
+ * @param plain - the bytes (the caller zeroes them)
+ * @param aad - what the value is, bound to it
+ * @returns the sealed Buffer
+ */
+function sealInMemory(key, plain, aad) {
+  log.debug('Entering sealInMemory().');
+  const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const out = Buffer.concat([iv, cipher.getAuthTag(), body]);
+  log.debug('Leaving sealInMemory().');
+  return out;
+}
+
+/**
+ * Opens what `sealInMemory()` sealed, into a Buffer of its own that the
+ * caller zeroes when it is done with it.
+ *
+ * @param key - the KeyObject it was sealed under
+ * @param sealed - `sealInMemory()`'s Buffer
+ * @param aad - the additional data it was sealed with
+ * @returns the bytes
+ * @throws Error when the value does not open (another key, another aad)
+ */
+function openFromMemory(key, sealed, aad) {
+  log.debug('Entering openFromMemory().');
+  // The tag length is pinned (ASVS 5.0.0 11.3.3), so a sealed value too
+  // short to hold a whole tag throws at setAuthTag() rather than being
+  // checked against fewer bits.
+  const decipher = /** @type {import('crypto').DecipherGCM} */ (
+    nodeCrypto.createDecipheriv('aes-256-gcm', key,
+      sealed.subarray(0, KEK_IV_BYTES), { authTagLength: BLOCK }));
+  decipher.setAAD(aad);
+  decipher.setAuthTag(sealed.subarray(KEK_IV_BYTES, KEK_IV_BYTES + BLOCK));
+  const parts = [decipher.update(sealed.subarray(KEK_IV_BYTES + BLOCK)),
+                 decipher.final()];
+  const out = Buffer.alloc(parts[0].length + parts[1].length);
+  parts[0].copy(out, 0);
+  parts[1].copy(out, parts[0].length);
+  parts[0].fill(0);
+  parts[1].fill(0);
+  log.debug('Leaving openFromMemory().');
+  return out;
+}
+
+// A DEK's length in bytes, from a Buffer or a KeyObject; refused as
+// `dekBytes()` refuses. HOT PATH: every seal and open asks it, so no
+// Entering/Leaving pair.
+function dekLength(key) {
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  if (n !== KEK_KEY_BYTES && n !== SIV_KEY_BYTES) {
+    throw new Error('a data encryption key must be ' + KEK_KEY_BYTES +
+                    ' or ' + SIV_KEY_BYTES + ' bytes');
+  }
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -10304,7 +12667,8 @@ function kekAccounting() {
 /** The parameters of the envelope encryption at rest, for the pages. */
 const KEK_PARAMETERS = {
   envelope: '$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>, the last three ' +
-            'base64',
+            'base64; a value bound to its record is version 3, ' +
+            '$aesgcm$3$<dek id>$<binding digest>$<iv>$<tag>$<ciphertext>',
   version: DEK_ENVELOPE_VERSION,
   cipher: 'aes-256-gcm',
   keyBits: KEK_KEY_BYTES * 8,
@@ -10317,7 +12681,8 @@ const KEK_PARAMETERS = {
   dekWrap: '$dekwrap$1$<iv>$<tag>$<ciphertext>: AES-256-GCM under ' +
            'HKDF-SHA256(KEK, info "' + DEK_WRAP_INFO + '"), the DEK\'s id, ' +
            'scope, realm and class as additional authenticated data',
-  aad: 'the version and the DEK id',
+  aad: 'the version and the DEK id; for a value bound to its record, the ' +
+       'DEK\'s class and the binding digest as well',
   perRecordSubkey: false
 };
 
@@ -10343,14 +12708,68 @@ function isEncryptedWithKek(stored) {
  */
 function dekIdOf(stored) {
   log.debug("Entering dekIdOf().");
-  const parts = String(stored || '').split('$');
-  if (parts.length !== 7 || (parts[1] !== 'aesgcm' && parts[1] !== 'aessiv') ||
-      parts[2] !== DEK_ENVELOPE_VERSION || !DEK_ID_PATTERN.test(parts[3])) {
-    log.debug("Leaving dekIdOf(). Not a version-2 envelope.");
+  const parts = envelopeParts(stored);
+  if (!parts) {
+    log.debug("Leaving dekIdOf(). Not a version-2 or version-3 envelope.");
     return null;
   }
   log.debug("Leaving dekIdOf().");
-  return parts[3];
+  return parts.dekId;
+}
+
+// A sealed value's fields, or null for anything that is not a version-2 or
+// version-3 envelope: `$aesgcm$2$<dek id>$<iv>$<tag>$<body>` splits to seven
+// parts, `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<body>` to eight.
+function envelopeParts(stored) {
+  log.debug("Entering envelopeParts().");
+  const parts = String(stored || '').split('$');
+  if ((parts[1] !== 'aesgcm' && parts[1] !== 'aessiv') ||
+      !DEK_ID_PATTERN.test(String(parts[3] || ''))) {
+    log.debug("Leaving envelopeParts(). Not an envelope.");
+    return null;
+  }
+  if (parts.length === 7 && parts[2] === DEK_ENVELOPE_VERSION) {
+    log.debug("Leaving envelopeParts(). Version 2.");
+    return { alg: parts[1], version: parts[2], dekId: parts[3], binding: '',
+             fields: parts.slice(4) };
+  }
+  if (parts.length === 8 && parts[2] === DEK_BOUND_ENVELOPE_VERSION &&
+      DEK_BINDING_PATTERN.test(parts[4])) {
+    log.debug("Leaving envelopeParts(). Version 3.");
+    return { alg: parts[1], version: parts[2], dekId: parts[3],
+             binding: parts[4], fields: parts.slice(5) };
+  }
+  log.debug("Leaving envelopeParts(). Not a version this build reads.");
+  return null;
+}
+
+/**
+ * The digest a binding string is held to in a version-3 envelope:
+ * base64url SHA-256 of `sts envelope binding v1|` and the binding.
+ *
+ * @param binding - what a value belongs to (a realm, a record, an attribute)
+ * @returns the digest, 43 characters
+ */
+function bindingDigest(binding) {
+  log.debug("Entering bindingDigest().");
+  const out = nodeCrypto.createHash('sha256')
+    .update(DEK_BINDING_INFO + String(binding), 'utf8').digest('base64url');
+  log.debug("Leaving bindingDigest().");
+  return out;
+}
+
+/**
+ * The binding digest a sealed value carries: '' for a version-2 value (bound
+ * to nothing but its data key), null for anything that is not an envelope.
+ *
+ * @param stored - the sealed value
+ * @returns the digest, '' or null
+ */
+function envelopeBindingOf(stored) {
+  log.debug("Entering envelopeBindingOf().");
+  const parts = envelopeParts(stored);
+  log.debug("Leaving envelopeBindingOf().");
+  return parts ? parts.binding : null;
 }
 
 // A DEK as bytes: exactly 32 (AES-256-GCM) or 64 (AES-256-SIV, two AES-256
@@ -10383,8 +12802,8 @@ function dekBytes(key) {
 // repeated nonce leaks only that two values are equal, where a repeated GCM
 // nonce leaks their XOR and the authentication key.
 // ---------------------------------------------------------------------------
-const SIV_KEY_BYTES = 64;
-const SIV_NONCE_BYTES = 16;
+const SIV_KEY_BYTES = CommonProperties.SIV_KEY_BYTES;
+const SIV_NONCE_BYTES = CommonProperties.SIV_NONCE_BYTES;
 const BLOCK = 16;
 
 // AES-256 on one block (the CMAC subkeys).
@@ -10493,14 +12912,36 @@ function sivCtr(key, siv, bytes) {
  */
 function aesSivEncrypt(key, plaintext, components) {
   log.debug("Entering aesSivEncrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
+  // A KeyObject's bytes are copied out for the one call (S2V and CTR are
+  // built here on node's AES, which takes the halves as bytes) and zeroed
+  // after it (ASVS 11.7.2).
+  const bytes = sivKeyBytes(key);
+  try {
+    const p = Buffer.from(plaintext);
+    const siv = sivS2v(bytes.subarray(0, 32), components || [], p);
+    const out = Buffer.concat([siv, sivCtr(bytes.subarray(32), siv, p)]);
+    log.debug("Leaving aesSivEncrypt().");
+    return out;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
+  }
+}
+
+// An AES-SIV key as bytes: a Buffer as it is, a KeyObject's COPY (which the
+// caller zeroes), anything else refused.
+function sivKeyBytes(key) {
+  log.debug("Entering sivKeyBytes().");
+  const bytes = isKeyObject(key) && key.type === 'secret' ? key.export() : key;
+  if (!Buffer.isBuffer(bytes) || bytes.length !== SIV_KEY_BYTES) {
+    if (bytes !== key && Buffer.isBuffer(bytes)) {
+      bytes.fill(0);
+    }
     throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
   }
-  const p = Buffer.from(plaintext);
-  const siv = sivS2v(key.subarray(0, 32), components || [], p);
-  const out = Buffer.concat([siv, sivCtr(key.subarray(32), siv, p)]);
-  log.debug("Leaving aesSivEncrypt().");
-  return out;
+  log.debug("Leaving sivKeyBytes().");
+  return bytes;
 }
 
 /**
@@ -10514,72 +12955,122 @@ function aesSivEncrypt(key, plaintext, components) {
  */
 function aesSivDecrypt(key, sealed, components) {
   log.debug("Entering aesSivDecrypt().");
-  if (!Buffer.isBuffer(key) || key.length !== SIV_KEY_BYTES) {
-    throw new Error('an AES-256-SIV key is ' + SIV_KEY_BYTES + ' bytes');
+  const bytes = sivKeyBytes(key);
+  try {
+    const all = Buffer.from(sealed);
+    if (all.length < BLOCK) {
+      throw new Error('an AES-SIV ciphertext is at least 16 bytes');
+    }
+    const siv = all.subarray(0, BLOCK);
+    const plain = sivCtr(bytes.subarray(32), siv, all.subarray(BLOCK));
+    const check = sivS2v(bytes.subarray(0, 32), components || [], plain);
+    if (!paddedTimingSafeEqual(check, siv)) {
+      log.debug("Leaving aesSivDecrypt(). It does not verify.");
+      throw new Error('the AES-SIV synthetic IV does not verify');
+    }
+    log.debug("Leaving aesSivDecrypt().");
+    return plain;
+  } finally {
+    if (bytes !== key) {
+      bytes.fill(0);
+    }
   }
-  const all = Buffer.from(sealed);
-  if (all.length < BLOCK) {
-    throw new Error('an AES-SIV ciphertext is at least 16 bytes');
-  }
-  const siv = all.subarray(0, BLOCK);
-  const plain = sivCtr(key.subarray(32), siv, all.subarray(BLOCK));
-  const check = sivS2v(key.subarray(0, 32), components || [], plain);
-  if (!nodeCrypto.timingSafeEqual(check, siv)) {
-    log.debug("Leaving aesSivDecrypt(). It does not verify.");
-    throw new Error('the AES-SIV synthetic IV does not verify');
-  }
-  log.debug("Leaving aesSivDecrypt().");
-  return plain;
 }
 
-function envelopeAad(dekId) {
+// The additional authenticated data of an envelope: the version and the DEK
+// id (version 2), and for version 3 the DEK's class and the binding digest
+// as well — `bound` is `{ cls, digest }`.
+function envelopeAad(dekId, bound) {
   log.debug("Entering envelopeAad().");
+  if (bound) {
+    log.debug("Leaving envelopeAad(). Version 3.");
+    return Buffer.from('sts envelope v' + DEK_BOUND_ENVELOPE_VERSION + '|' +
+                       dekId + '|' + bound.cls + '|' + bound.digest, 'utf8');
+  }
   log.debug("Leaving envelopeAad().");
   return Buffer.from('sts envelope v' + DEK_ENVELOPE_VERSION + '|' + dekId,
                      'utf8');
 }
 
+// A caller's `{ cls, digest }` checked before it reaches an envelope: the
+// class is the DEK's (made safe by the keystore's `dekClass()`) and the
+// digest `bindingDigest()`'s, so neither can carry a `$` or a `|`.
+function boundOrNull(bound) {
+  log.debug("Entering boundOrNull().");
+  if (!bound) {
+    log.debug("Leaving boundOrNull(). Unbound.");
+    return null;
+  }
+  if (!/^[a-z0-9.-]{1,48}$/.test(String(bound.cls || '')) ||
+      !DEK_BINDING_PATTERN.test(String(bound.digest || ''))) {
+    log.debug("Leaving boundOrNull(). Malformed.");
+    throw new Error('a bound envelope needs a data class and a binding ' +
+                    'digest');
+  }
+  log.debug("Leaving boundOrNull().");
+  return { cls: String(bound.cls), digest: String(bound.digest) };
+}
+
+// A value to seal as bytes: a Buffer as it is (the caller's, which it may
+// zero once sealed: a CA hierarchy's row is built into one so that no
+// private key's PEM is a string, #2361's follow-up), anything else as the
+// UTF-8 of its text.
+function plaintextBytes(plaintext) {
+  log.debug('Entering plaintextBytes().');
+  log.debug('Leaving plaintextBytes().');
+  return Buffer.isBuffer(plaintext) ? plaintext
+    : Buffer.from(String(plaintext), 'utf8');
+}
+
 /**
  * Encrypts a value under a data encryption key: AES-256-GCM, as
- * `$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>`, and counted.
+ * `$aesgcm$2$<dek id>$<iv>$<tag>$<ciphertext>`, and counted. With `bound`
+ * it is version 3, `$aesgcm$3$<dek id>$<binding>$<iv>$<tag>$<ciphertext>`,
+ * the DEK's class and the binding digest in the AAD.
  *
  * @param dekId - the DEK's id, which the envelope names
  * @param key - the DEK, 32 bytes
  * @param plaintext - the value
  * @param label - what it is, for the accounting
+ * @param bound - `{ cls, digest }`: the DEK's class and `bindingDigest()` of
+ *   what the value belongs to; absent for an unbound (version-2) value
  * @returns the stored form
  */
-function encryptWithDek(dekId, key, plaintext, label) {
+function encryptWithDek(dekId, key, plaintext, label, bound) {
   log.debug('Entering encryptWithDek().');
   if (!DEK_ID_PATTERN.test(String(dekId || ''))) {
+    log.debug('Leaving encryptWithDek(). A malformed key id.');
     throw new Error('a data encryption key id must be base64url');
   }
+  const held = boundOrNull(bound);
+  const head = held
+    ? DEK_BOUND_ENVELOPE_VERSION + '$' + dekId + '$' + held.digest
+    : DEK_ENVELOPE_VERSION + '$' + dekId;
+  const aad = envelopeAad(dekId, held);
   // A 64-BYTE DEK IS AN AES-256-SIV KEY (#391): the envelope is
   // `$aessiv$2$<dek id>$<nonce>$<siv>$<ciphertext>`, the envelope AAD and the
   // nonce its two associated data components.
-  if (dekBytes(key).length === SIV_KEY_BYTES) {
+  if (dekLength(key) === SIV_KEY_BYTES) {
     const nonce = nodeCrypto.randomBytes(SIV_NONCE_BYTES);
-    const plain = Buffer.from(String(plaintext), 'utf8');
-    const sealedBytes = aesSivEncrypt(key, plain,
-                                      [envelopeAad(dekId), nonce]);
+    const plain = plaintextBytes(plaintext);
+    const sealedBytes = aesSivEncrypt(key, plain, [aad, nonce]);
     countKek(label, 'encryptions', plain.length, sealedBytes.length);
     log.debug('Leaving encryptWithDek(). AES-256-SIV.');
-    return '$aessiv$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
+    return '$aessiv$' + head + '$' +
            nonce.toString('base64') + '$' +
            sealedBytes.subarray(0, BLOCK).toString('base64') + '$' +
            sealedBytes.subarray(BLOCK).toString('base64');
   }
   const iv = nodeCrypto.randomBytes(KEK_IV_BYTES);
-  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', dekBytes(key), iv);
-  cipher.setAAD(envelopeAad(dekId));
-  const body = Buffer.concat([cipher.update(Buffer.from(String(plaintext),
-                                                        'utf8')),
-                              cipher.final()]);
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const plainBytes = plaintextBytes(plaintext);
+  const body = Buffer.concat([cipher.update(plainBytes), cipher.final()]);
   const tag = cipher.getAuthTag();
-  const out = '$aesgcm$' + DEK_ENVELOPE_VERSION + '$' + dekId + '$' +
+  const out = '$aesgcm$' + head + '$' +
               iv.toString('base64') + '$' + tag.toString('base64') + '$' +
               body.toString('base64');
-  countKek(label, 'encryptions', Buffer.byteLength(String(plaintext), 'utf8'),
+  countKek(label, 'encryptions', plainBytes.length,
            body.length);
   log.debug('Leaving encryptWithDek(). ' + body.length + ' byte(s) of ' +
       'ciphertext.');
@@ -10587,44 +13078,82 @@ function encryptWithDek(dekId, key, plaintext, label) {
 }
 
 /**
+ * The refusal of a stored AES-GCM value or wrapped key whose tag is not
+ * GCM's full 128 bits, marked with its code (recorded, never sent).
+ *
+ * @param length - the tag's length in octets
+ * @returns the Error to throw
+ */
+function storedTagRefusal(length) {
+  log.debug('Entering storedTagRefusal(). ' + length);
+  log.warn(errorCodes.tag('STS-KEYS-0254') + 'a stored AES-GCM value ' +
+           'carries a ' + length + '-octet authentication tag and was ' +
+           'refused; this service writes 16.');
+  log.debug('Leaving storedTagRefusal().');
+  return errorCodes.mark(new Error('a stored AES-GCM value carries a ' +
+    '128-bit authentication tag; this one has ' + (length * 8) + ' bits'),
+  'STS-KEYS-0254');
+}
+
+/**
  * Decrypts a value `encryptWithDek()` wrote, and counts it.
+ *
+ * A version-3 value's AAD carries its DEK's class and binding digest; the
+ * digest is read off the envelope (the caller compares it with the one it
+ * expects, `envelopeBindingOf()`), and the class is the caller's, which for
+ * the keystore is the class the DEK was made for.
  *
  * @param key - the DEK the value names (the caller looked it up by
  * `dekIdOf()`)
  * @param stored - the stored form
  * @param label - what it is, for the accounting
+ * @param cls - the DEK's data class, which a version-3 value needs
  * @returns the plaintext
  * @throws Error for a value this service did not write, an unknown version,
  *   or the wrong key
  */
-function decryptWithDek(key, stored, label) {
+function decryptWithDek(key, stored, label, cls) {
   log.debug('Entering decryptWithDek().');
-  const parts = String(stored || '').split('$');
-  // `$aesgcm$2$id$iv$tag$body` splits to ['', 'aesgcm', '2', d, i, t, b].
+  const split = String(stored || '').split('$');
+  // `$aesgcm$2$id$iv$tag$body` splits to ['', 'aesgcm', '2', d, i, t, b];
+  // version 3 has the binding digest after the id.
   //
   // **EVERY REFUSAL COUNTS AS A FAILURE**, a deliberate flattening: what a
   // reader of that number wants to know is *how often did this service fail
   // to read something it had written*.
-  if (parts.length !== 7 || (parts[1] !== 'aesgcm' &&
-                              parts[1] !== 'aessiv')) {
+  if (split[1] !== 'aesgcm' && split[1] !== 'aessiv') {
     countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). Not an envelope.');
     throw new Error('this is not a record encrypted by this service');
   }
-  if (parts[2] !== DEK_ENVELOPE_VERSION) {
+  const env = envelopeParts(stored);
+  if (!env) {
     countKek(label, 'failures', 0, 0);
-    throw new Error('the record names encryption version "' + parts[2] +
+    log.debug('Leaving decryptWithDek(). Not a version read here.');
+    throw new Error('the record names encryption version "' + split[2] +
                     '", which this build does not read (version 1 records ' +
                     'were written before data encryption keys, #391)');
   }
-  if (parts[1] === 'aessiv') {
+  let aad;
+  try {
+    aad = envelopeAad(env.dekId, env.binding
+      ? boundOrNull({ cls: cls, digest: env.binding }) : null);
+  } catch (e) {
+    countKek(label, 'failures', 0, 0);
+    log.debug('Caught in decryptWithDek(): ' + ((e && e.message) || e));
+    log.debug('Leaving decryptWithDek(). No class for a bound value.');
+    throw e;
+  }
+  const parts = ['', env.alg, env.version, env.dekId].concat(env.fields);
+  if (env.alg === 'aessiv') {
     let plain = null;
     try {
-      if (dekBytes(key).length !== SIV_KEY_BYTES) {
+      if (dekLength(key) !== SIV_KEY_BYTES) {
         throw new Error('an AES-256-SIV value needs a 64-byte key');
       }
       plain = aesSivDecrypt(key, Buffer.concat([
         Buffer.from(parts[5], 'base64'), Buffer.from(parts[6], 'base64')]),
-        [envelopeAad(parts[3]), Buffer.from(parts[4], 'base64')]);
+        [aad, Buffer.from(parts[4], 'base64')]);
     } catch (e) {
       countKek(label, 'failures', 0, 0);
       log.debug('Leaving decryptWithDek(). It would not open.');
@@ -10637,15 +13166,25 @@ function decryptWithDek(key, stored, label) {
   const iv = Buffer.from(parts[4], 'base64');
   const tag = Buffer.from(parts[5], 'base64');
   const body = Buffer.from(parts[6], 'base64');
-  if (key.length !== KEK_KEY_BYTES) {
+  if (dekLength(key) !== KEK_KEY_BYTES) {
     countKek(label, 'failures', 0, 0);
     throw new Error('an AES-256-GCM value needs a 32-byte key');
   }
+  if (tag.length !== BLOCK) {
+    // A SHORT TAG IS REFUSED, NOT CHECKED (ASVS 5.0.0 11.3.3). Node's GCM
+    // takes any tag from 4 octets up unless `authTagLength` pins it, so a
+    // stored value whose tag had been cut would be held to fewer bits.
+    // `encryptWithDek()` has only ever written GCM's full 16-octet tag.
+    countKek(label, 'failures', 0, 0);
+    log.debug('Leaving decryptWithDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm',
-                                                 dekBytes(key), iv);
-    decipher.setAAD(envelopeAad(parts[3]));
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv('aes-256-gcm', key, iv,
+                                  { authTagLength: BLOCK }));
+    decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     // THROWS ON A BAD TAG, and that is the whole point of GCM here: the
     // caller gets an error rather than the wrong bytes. Counted, and still
@@ -10663,13 +13202,19 @@ function decryptWithDek(key, stored, label) {
 
 // The key a DEK is wrapped under: derived once from the KEK, so the whole KEK
 // is used whatever its length and nothing else derived from it can equal it.
+// A KeyObject (ASVS 11.7.2): HKDF reads the KEK's KeyObject without a copy,
+// and the derived bytes are zeroed once the KeyObject holds them.
 function dekWrappingKey(kek) {
   log.debug("Entering dekWrappingKey().");
+  const bytes = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
+                                                Buffer.alloc(0),
+                                                Buffer.from(DEK_WRAP_INFO,
+                                                            'utf8'),
+                                                KEK_KEY_BYTES));
+  const key = nodeCrypto.createSecretKey(bytes);
+  bytes.fill(0);
   log.debug("Leaving dekWrappingKey().");
-  return Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
-                                         Buffer.alloc(0),
-                                         Buffer.from(DEK_WRAP_INFO, 'utf8'),
-                                         KEK_KEY_BYTES));
+  return key;
 }
 
 /**
@@ -10695,8 +13240,10 @@ function generateDek(alg) {
 function dekAlgOf(key) {
   log.debug("Entering dekAlgOf().");
   log.debug("Leaving dekAlgOf().");
-  return Buffer.isBuffer(key) && key.length === SIV_KEY_BYTES
-    ? 'aes-256-siv' : 'aes-256-gcm';
+  const n = isKeyObject(key) && key.type === 'secret'
+    ? Number(key.symmetricKeySize || 0)
+    : (Buffer.isBuffer(key) ? key.length : 0);
+  return n === SIV_KEY_BYTES ? 'aes-256-siv' : 'aes-256-gcm';
 }
 
 /**
@@ -10725,9 +13272,17 @@ function wrapDek(kek, key, aad) {
   const cipher = nodeCrypto.createCipheriv('aes-256-gcm',
                                            dekWrappingKey(kek), iv);
   cipher.setAAD(Buffer.from(String(aad), 'utf8'));
-  const body = Buffer.concat([cipher.update(dekBytes(key)), cipher.final()]);
+  // A KeyObject's bytes are copied out to be the plaintext of the wrap, and
+  // zeroed once wrapped (ASVS 11.7.2).
+  const plain = isKeyObject(key) ? key.export() : dekBytes(key);
+  dekLength(plain);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
   const tag = cipher.getAuthTag();
-  countKek('data-keys', 'encryptions', key.length, body.length);
+  const length = plain.length;
+  if (plain !== key) {
+    plain.fill(0);
+  }
+  countKek('data-keys', 'encryptions', length, body.length);
   log.debug("Leaving wrapDek().");
   return '$dekwrap$1$' + iv.toString('base64') + '$' +
          tag.toString('base64') + '$' + body.toString('base64');
@@ -10751,14 +13306,29 @@ function unwrapDek(kek, wrapped, aad) {
     throw new Error('this is not a data encryption key wrapped by this ' +
                     'service');
   }
+  const tag = Buffer.from(parts[4], 'base64');
+  if (tag.length !== BLOCK) {
+    // decryptWithDek()'s rule: `wrapDek()` writes GCM's 16-octet tag, and a
+    // shorter one is refused before the cipher (ASVS 5.0.0 11.3.3).
+    countKek('data-keys', 'failures', 0, 0);
+    log.debug('Leaving unwrapDek(). A ' + tag.length + '-octet tag.');
+    throw storedTagRefusal(tag.length);
+  }
   let out = null;
   try {
-    const decipher = nodeCrypto.createDecipheriv(
-      'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'));
+    const decipher = /** @type {import('crypto').DecipherGCM} */ (
+      nodeCrypto.createDecipheriv(
+        'aes-256-gcm', dekWrappingKey(kek), Buffer.from(parts[3], 'base64'),
+        { authTagLength: BLOCK }));
     decipher.setAAD(Buffer.from(String(aad), 'utf8'));
-    decipher.setAuthTag(Buffer.from(parts[4], 'base64'));
-    out = Buffer.concat([decipher.update(Buffer.from(parts[5], 'base64')),
-                         decipher.final()]);
+    decipher.setAuthTag(tag);
+    // The two pieces are zeroed once joined (ASVS 11.7.2): the joined
+    // copy is the one the caller makes a KeyObject of and zeroes.
+    const part = decipher.update(Buffer.from(parts[5], 'base64'));
+    const last = decipher.final();
+    out = Buffer.concat([part, last]);
+    part.fill(0);
+    last.fill(0);
   } catch (e) {
     countKek('data-keys', 'failures', 0, 0);
     log.debug("Leaving unwrapDek(). It would not unwrap.");
@@ -10789,17 +13359,18 @@ function unwrapDek(kek, wrapped, aad) {
 function deriveDek(kek, context) {
   log.debug("Entering deriveDek().");
   const info = DEK_DERIVE_INFO + String(context);
-  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const key = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                               Buffer.alloc(0),
                                               Buffer.from(info, 'utf8'),
                                               KEK_KEY_BYTES));
-  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekBytes(kek),
+  const idKey = Buffer.from(nodeCrypto.hkdfSync('sha256', kekIkm(kek),
                                                 Buffer.alloc(0),
                                                 Buffer.from(DEK_ID_INFO,
                                                             'utf8'),
                                                 KEK_KEY_BYTES));
   const id = 'x' + nodeCrypto.createHmac('sha256', idKey).update(info, 'utf8')
     .digest('base64url').slice(0, 22);
+  idKey.fill(0);
   log.debug("Leaving deriveDek().");
   return { id: id, key: key };
 }
@@ -10934,6 +13505,27 @@ function decodeStoredSecret(stored) {
     log.debug('Leaving decodeStoredSecret(). The parameters do not parse.');
     return null;
   }
+  // THE STORED COST IS BOUNDED ON READ (2026-12-02), as the argon2id form's
+  // is (`decodeArgon2Secret()`): a value naming its own parameters must not
+  // be able to name trivial ones. Until then `$scrypt$2$1$1$…` verified at
+  // almost no cost, so a hash written into an entry by anybody who could
+  // write the store was checked as cheaply as they liked, and a huge N cost
+  // every sign-in what it named. The floors and ceilings are the password
+  // policy's (`SCRYPT_PASSWORD_LIMITS`: N a power of two from 2^13 to 2^20,
+  // r from 8 to 16, p from 1 to 16) — every hash this service has written
+  // is inside them (`hashSecret()` 2^14 and up, r 8, p 1 to 8; a password
+  // 2^13 and up) — and a hash of 16 to 64 bytes over a salt of at least 8.
+  // Out of bounds is NO MATCH, never a throw, for the reason above.
+  if (!scryptStoredParamsInBounds(n, r, p, salt.length, expected.length) ||
+      !/^[0-9]+$/.test(parts[2] + parts[3] + parts[4])) {
+    log.warn(errorCodes.tag('STS-KEYS-0263') +
+             'crypto: a stored scrypt hash names parameters outside what ' +
+             'this service writes or will compute (N=' + n + ', r=' + r +
+             ', p=' + p + ', ' + expected.length + '-byte hash) and is ' +
+             'being treated as no match.');
+    log.debug('Leaving decodeStoredSecret(). Out of bounds.');
+    return null;
+  }
   log.debug('Leaving decodeStoredSecret(). N=' + n + '.');
   return { algorithm: 'scrypt', N: n, r: r, p: p, salt: salt,
            expected: expected, keylen: expected.length,
@@ -10976,9 +13568,9 @@ function decodeStoredSecret(stored) {
 // compute: a hand-written `m=4194304` on an entry must not be a way to make
 // every sign-in allocate four gibibytes.
 // ---------------------------------------------------------------------------
-const ARGON2_SALT_BYTES = 16;
-const ARGON2_TAG_BYTES = 32;
-const ARGON2_VERSION = 19;
+const ARGON2_SALT_BYTES = CommonProperties.ARGON2_SALT_BYTES;
+const ARGON2_TAG_BYTES = CommonProperties.ARGON2_TAG_BYTES;
+const ARGON2_VERSION = CommonProperties.ARGON2_VERSION;
 const ARGON2_LIMITS = Object.freeze({
   memory: Object.freeze({ min: 19456, max: 1048576, dflt: 19456 }),
   passes: Object.freeze({ min: 2, max: 16, dflt: 2 }),
@@ -11102,6 +13694,21 @@ function encodeArgon2Secret(spec, salt, tag) {
   return '$argon2id$v=' + ARGON2_VERSION + '$m=' + spec.memory + ',t=' +
          spec.passes + ',p=' + spec.parallelism + '$' + phcB64(salt) + '$' +
          phcB64(tag);
+}
+
+// Whether a stored scrypt hash's parameters are ones this service would
+// compute: `decodeStoredSecret()`'s bounds, above.
+function scryptStoredParamsInBounds(n, r, p, saltBytes, hashBytes) {
+  log.debug("Entering scryptStoredParamsInBounds().");
+  const S = SCRYPT_PASSWORD_LIMITS;
+  const logN = Math.log2(n);
+  const ok = Number.isInteger(n) && Number.isInteger(logN) &&
+             logN >= S.logN.min && logN <= S.logN.max &&
+             Number.isInteger(r) && r >= S.r.min && r <= S.r.max &&
+             Number.isInteger(p) && p >= S.p.min && p <= S.p.max &&
+             saltBytes >= 8 && hashBytes >= 16 && hashBytes <= 64;
+  log.debug("Leaving scryptStoredParamsInBounds(). " + ok);
+  return ok;
 }
 
 // The argon2id form read back, or null for one this file would not write or
@@ -11540,7 +14147,7 @@ function verifySecretAsync(plaintext, stored) {
 // make as many of those as they like: past the bound the memo starts again,
 // which costs one more hash and nothing else.
 // ---------------------------------------------------------------------------
-const DECOY_HASH_LIMIT = 32;
+const DECOY_HASH_LIMIT = CommonProperties.DECOY_HASH_LIMIT;
 const decoyHashes = new Map();
 
 /**
@@ -11588,7 +14195,7 @@ function decoyPasswordHash(spec) {
 // protocol says was done — and the key is whatever the caller holds. A key of
 // the wrong kind for the family is `false`, never a throw, as in section 1a.
 // The post-quantum family (ML-DSA, SLH-DSA, composite ML-DSA) goes through
-// the vendored `pqc_x509.js` rather than node, because node reads those keys
+// `pqc_x509.js` rather than node, because node reads those keys
 // only from version 24 and composite never: the same engine that checks a
 // post-quantum certificate chain checks a post-quantum proof of possession.
 //
@@ -11597,8 +14204,10 @@ function decoyPasswordHash(spec) {
 // file's kinds of thing — and the TPM structures they are fed are a codec
 // that stays in `spiffe/spiffe_tpm.ts`.
 //
-// It stays a LEAF: `./crypto_impl/pqc_x509` requires only noble, asn1js and
-// other vendored files.
+// It stays a LEAF: `./crypto_impl/pqc_x509` requires npm leaves, node,
+// `../pq_native` and the other engines in `crypto_impl/` (this service's
+// own since #363 and #1280, not re-synced), and nothing of the protocol
+// stack.
 // ===========================================================================
 const pqcX509 = require('./crypto_impl/pqc_x509');
 
@@ -11621,7 +14230,7 @@ const ECDSA_BYTES = { 'prime256v1': 32, 'secp384r1': 48, 'secp521r1': 66 };
 // What a SubjectPublicKeyInfo holds, as a caller choosing a scheme needs to
 // know it: `kind` is 'rsa', 'ec', 'ed25519', 'ed448' or 'pq', `key` the node
 // KeyObject where node can read one, `curve` for EC, and `pqAlgorithm` (the
-// vendored engine's name, 'ML-DSA-65') for a post-quantum key. `kind` is ''
+// `pqc_x509.js` name, 'ML-DSA-65') for a post-quantum key. `kind` is ''
 // for anything else. Never throws.
 /**
  * Reads a SubjectPublicKeyInfo as a caller choosing a scheme needs it.
@@ -12145,11 +14754,11 @@ async function sha256OfFile(file, limit) {
 // KRB-FX-CF2 of the armor key and the long-term key, and a reply key is
 // STRENGTHENED by KRB-FX-CF2 of a random key and itself. KRB-FX-CF2 (section
 // 5.1) is built on RFC 3961's `pseudo-random()`, which each enctype defines
-// for itself — and the vendored codec (`kerberos/krb5_crypto.js`) has
-// string-to-key, encryption and checksums but no PRF, and may not be edited
-// here. So the PRF is written HERE, for this file's reason (every primitive in
-// one place), and synchronously on node's own crypto, which is all three
-// definitions need:
+// for itself. `kerberos/krb5_crypto.js` — this service's own since #1280,
+// previously a copy, and not re-synced — has string-to-key, encryption
+// and checksums but no PRF. So the PRF is written HERE, for this file's
+// reason (every primitive in one place), and synchronously on node's own
+// crypto, which is all three definitions need:
 //
 //   * aes128/256-cts-hmac-sha1-96 (RFC 3962 section 4): the SHA-1 of the
 //     input, truncated to one AES block, encrypted under DK(key, "prf") —
@@ -12444,8 +15053,14 @@ function sessionStateHash(clientId, origin, browserState, salt) {
 // Ed448 (-53) — and RFC 8812's ES256K (-47, secp256k1). A fully specified
 // algorithm names its curve, so `curve` (ECDSA, node's name) or `okp`
 // (EdDSA, node's key type) is CHECKED against the key: an ESP256 signature
-// under a P-384 key is a signature that does not verify, where ES256 and
-// EdDSA keep their RFC 9053 meaning of any curve the key carries. Not here,
+// under a P-384 key is a signature that does not verify, where EdDSA keeps
+// its RFC 9053 meaning of any curve the key carries. **ES256, ES384 and
+// ES512 carry a curve too since 2026-12-02** — P-256, P-384 and P-521,
+// what WebAuthn Level 3 section 5.8.5 requires of a credential key and
+// RFC 9053 section 2.1 pairs them with — so an ES256 signature under a
+// secp256k1 or P-384 key no longer verifies (ES256K, -47, is that key's
+// algorithm). An mdoc's brainpool curve (ISO/IEC 18013-5) is refused with
+// it, as no COSE row here names brainpool. Not here,
 // besides RS1: HSS-LMS (-46), a stateful hash-based scheme no authenticator
 // implements, and the provisional brainpool and SLH-DSA registrations.
 //
@@ -12467,6 +15082,18 @@ const COSE_SIGNATURE_ALGS = algorithmRegistry.coseTable();
 // `verifyCoseSignature()`.
 //
 // An ECDSA signature here is IEEE P1363 (RFC 9053 section 2.1), never DER.
+//
+// THE HYBRIDS SIGN HERE TOO (#2635, #2686): the five composites of
+// draft-ietf-jose-pq-composite-sigs-07, under its provisional identifiers,
+// are family `pq` rows, so `pqSignBytes()` signs them with `pq_jose.js`
+// and the signature is the draft's — the ML-DSA signature, then
+// a DER Ecdsa-Sig-Value or a raw Ed25519 signature, which is not the P1363
+// rule above and is not meant to be. `coseSpecToSign()`'s policy question
+// is what keeps them off by default: `signature_policy.ts` signs a
+// composite COSE row only where `cose.algorithms` names it, or where the
+// caller says another setting an administrator set chose it (a status-list
+// CWT, in `oid4vci.credentialSigningAlgorithm`), and never with
+// `keys.postQuantumSigning` off (STS-KEYS-0282). mdoc never names one.
 // ---------------------------------------------------------------------------
 // A CBOR head (RFC 8949 section 3), shortest form.
 function cborHead(major, length) {
@@ -12531,7 +15158,7 @@ function refuseUnacceptableCose(coseAlg) {
 }
 
 // The row to sign with, or a refusal: a broken algorithm is never signed with.
-function coseSpecToSign(coseAlg) {
+function coseSpecToSign(coseAlg, signContext) {
   log.debug("Entering coseSpecToSign(). alg=" + coseAlg);
   const spec = coseSignatureAlg(coseAlg);
   if (!spec || spec.insecure) {
@@ -12540,7 +15167,8 @@ function coseSpecToSign(coseAlg) {
     throw new Error('COSE: this service does not sign with algorithm ' +
                     String(coseAlg) + '.');
   }
-  const cause = signaturePolicy.signCause('cose', String(coseAlg));
+  const cause = signaturePolicy.signCause('cose', String(coseAlg),
+                                         signContext || undefined);
   if (cause) {
     log.debug("Leaving coseSpecToSign(). Not signed here.");
     throw errorCodes.mark(new Error(cause.message), cause.code);
@@ -12554,15 +15182,17 @@ function coseSpecToSign(coseAlg) {
  *
  * @param coseAlg - the COSE algorithm identifier
  * @param key - the private key: a KeyObject, PEM or JWK, or for a post-quantum
- *   algorithm its bytes or `{ priv }`
+ *   algorithm, a hybrid included, its bytes or `{ priv }`
  * @param protectedBytes - the encoded protected header
  * @param payload - the payload
- * @param options - `external`, the external additional authenticated data
+ * @param options - `external`, the external additional authenticated data;
+ *   `signContext`, what `signature_policy.ts`'s `signCause()` is told of the
+ *   caller (`chosenBy`, the setting that chose the algorithm; #2686)
  * @returns the signature
  */
 function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
   log.debug("Entering coseSign1Sign(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   const toBeSigned = coseSigStructure(protectedBytes,
                                       options && options.external, payload);
   const signature = spec.family === 'pq'
@@ -12585,7 +15215,7 @@ function coseSign1Sign(coseAlg, key, protectedBytes, payload, options) {
 async function coseSign1SignAsync(coseAlg, key, protectedBytes, payload,
                                   options) {
   log.debug("Entering coseSign1SignAsync(). alg=" + coseAlg);
-  const spec = coseSpecToSign(coseAlg);
+  const spec = coseSpecToSign(coseAlg, options && options.signContext);
   if (spec.family !== 'pq') {
     log.debug("Leaving coseSign1SignAsync(). In process.");
     return coseSign1Sign(coseAlg, key, protectedBytes, payload, options);
@@ -12638,6 +15268,11 @@ async function coseSign1VerifyAsync(coseAlg, key, protectedBytes, payload,
     log.debug("Leaving coseSign1VerifyAsync(). In process.");
     return coseSign1Verify(coseAlg, key, protectedBytes, payload, signature,
                            options);
+  }
+  if (coseAkpAlgMismatch(spec, key)) {
+    log.debug("Leaving coseSign1VerifyAsync(). An AKP key for " + key.alg +
+              ", where the header names " + spec.name + ".");
+    return false;
   }
   const ok = !!(await pqJose.verifyAsync(spec.name, pqPublicBytes(key),
     coseSigStructure(protectedBytes, options && options.external, payload),
@@ -12775,6 +15410,33 @@ function nodePublicKeyOf(key) {
   }
 }
 
+// The registry's name for a post-quantum key `pqc_x509.js` read out of a
+// SubjectPublicKeyInfo: its id is the row's own for ML-DSA and SLH-DSA and
+// RFC 10073's PKI id for a composite (#2686). '' for neither.
+function coseNameOfPqKey(pqcId) {
+  log.debug("Entering coseNameOfPqKey(). " + pqcId);
+  const row = algorithmRegistry.bySpelling('x509', pqcId) ||
+    algorithmRegistry.byId(pqcId);
+  log.debug("Leaving coseNameOfPqKey().");
+  return row ? row.id : '';
+}
+
+// AN AKP KEY IS A KEY FOR ONE ALGORITHM (RFC 9964 section 3), in COSE as in
+// JOSE (#2685's `pqKeyKindProblem()`): a JWK naming its `alg` verifies only
+// under the COSE row of that name. Until this, a caller-supplied
+// `verificationMethod` `{ kty: 'AKP', alg: 'ML-DSA-44', pub }` was handed to
+// whatever algorithm the COSE header named. A key with no `alg` is left as it
+// was: a stored passkey's key is `{ kty: 'AKP', pub }`, and every algorithm's
+// public key is a length no other has, so it cannot stand for another.
+// coseAkpAlgMismatch() is a hot path: every post-quantum COSE verification; no
+// Entering/Leaving pair.
+function coseAkpAlgMismatch(spec, key) {
+  return !!key && typeof key === 'object' && !Buffer.isBuffer(key) &&
+    !ArrayBuffer.isView(key) && key.kty === 'AKP' &&
+    typeof key.alg === 'string' && !!key.alg &&
+    coseNameOfPqKey(key.alg) !== spec.name;
+}
+
 // Does `signature` verify over `data` under `key` with COSE algorithm
 // `coseAlg`? SYNCHRONOUS — the WebAuthn assertion is checked inside a
 // synchronous block of `authn.ts`, and every algorithm here is microseconds
@@ -12819,7 +15481,15 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       if (spec.family === 'pq') {
         const read = key.kind === 'pq'
           ? pqcX509.decodeSpki(new Uint8Array(key.spki)) : null;
-        const ok = !!read && String(read.alg) === spec.name &&
+        // THE CERTIFICATE NAMES ITS KEY IN X.509's SPELLING (#2686): an
+        // ML-DSA key as `ML-DSA-87`, a composite as RFC 10073's PKI id
+        // (`mldsa87-ecdsa-p384-sha512`), while the COSE row is named
+        // `ML-DSA-87-ES384`. Compared as they stood, a composite
+        // attestation certificate never verified (nor an mdoc's, #2687):
+        // the registry maps the one to the other, and the key's bytes are
+        // RFC 10073's SerializePublicKey, what `pq_jose.js` reads.
+        const ok = !!read &&
+          coseNameOfPqKey(String(read.alg)) === spec.name &&
           !!pqJose.verify(spec.name, Buffer.from(read.pub), message, sig);
         log.debug("Leaving verifyCoseSignature(). " + spec.name +
                   " from a certificate " + ok);
@@ -12828,6 +15498,11 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       key = key.key;
     }
     if (spec.family === 'pq') {
+      if (coseAkpAlgMismatch(spec, key)) {
+        log.debug("Leaving verifyCoseSignature(). An AKP key for " +
+                  key.alg + ", where the header names " + spec.name + ".");
+        return false;
+      }
       const pub = key && key.pub !== undefined
         ? Buffer.from(key.pub, typeof key.pub === 'string' ? 'base64url'
                                                            : undefined)
@@ -12842,9 +15517,16 @@ function verifyCoseSignature(coseAlg, key, data, signature, opts) {
       return false;
     }
     const type = String(publicKey.asymmetricKeyType || '');
-    // RFC 8230 section 5: 2048 bits or more, and never an exponent or a
-    // modulus that makes a forgery (#202, see rsaKeyProblem()).
-    const weak = rsaKeyProblem(publicKey, 2048);
+    // RFC 8230 section 5: 2048 bits or more, in product, and never an
+    // exponent or a modulus that makes a forgery (#202, see
+    // rsaKeyProblem()). NOT keys.peerRsaMinBits (#2479): #2461's ticket
+    // covered JOSE, certificates, PKINIT and XML, and its 3072 floor
+    // reached this door by sharing `peerRsaFloorBits()`. A passkey is not a
+    // key a partner chooses: Windows Hello's RS256 credentials and every
+    // TPM attestation key are RSA-2048, an authenticator cannot be asked
+    // for another size, and an existing person's passkey stopped signing in
+    // in product. WebAuthn Level 3 and RFC 8230 set the floor this keeps.
+    const weak = rsaKeyProblem(publicKey, PEER_RSA_RFC_BITS);
     if (weak) {
       log.debug("Leaving verifyCoseSignature(). " + weak);
       return false;
@@ -12907,9 +15589,9 @@ const TPM_CURVES = { 0x0003: { crv: 'P-256', bytes: 32 },
                      0x0005: { crv: 'P-521', bytes: 66 } };
 // TPM_GENERATED_VALUE and TPM_ST_ATTEST_CERTIFY (Part 2, tables 7 and 19).
 /** TPM_GENERATED_VALUE, the magic of a TPMS_ATTEST. */
-const TPM_GENERATED_VALUE = 0xff544347;
+const TPM_GENERATED_VALUE = CommonProperties.TPM_GENERATED_VALUE;
 /** TPM_ST_ATTEST_CERTIFY, the type of a certify attestation. */
-const TPM_ST_ATTEST_CERTIFY = 0x8017;
+const TPM_ST_ATTEST_CERTIFY = CommonProperties.TPM_ST_ATTEST_CERTIFY;
 
 // A reader over a TPM structure. Every read throws on a short buffer, and the
 // parser's caller turns that into its refusal.
@@ -13695,7 +16377,8 @@ function tcgTpmCertifyStatement(der) {
 //     different byte string from the one that was signed.
 //   * `verifyThresholdSignatures()`: TUF's rule — at least `threshold`
 //     DISTINCT keyids of a role, each a key the role names, each signature
-//     verifying over the canonical bytes. A keyid signing twice counts once.
+//     verifying over the canonical bytes. A keyid signing twice counts once,
+//     and so does one public key the root lists under two keyids.
 //   * `verifyRekorSet()`: cosign's `VerifySET()` — the SET is an ECDSA
 //     (ASN.1) signature over the JCS form of `{body, integratedTime,
 //     logIndex, logID}`, by the log whose key's SHA-256 is `logID`.
@@ -13811,6 +16494,44 @@ function spkiFromPublicKeyPem(pem) {
   return described.kind ? der : null;
 }
 
+// THE SAME KEY AS THE SAME BYTES, for comparing two SubjectPublicKeyInfos
+// by value. A classical key node reads is written back out as node writes
+// it, which is DER; a post-quantum key (which node cannot read) is its bytes
+// as given, because those have one encoding. Why it is needed: PivApplet, an
+// open-source PIV card, writes an RSA attestation's modulus with no leading
+// 00, a negative INTEGER where DER wants a positive one. OpenSSL reads it as
+// the modulus it is, and a 1.1.0 service compared JWK thumbprints and took
+// it; #2318 moved the comparison to SPKI bytes (a thumbprint cannot be taken
+// of an ML-DSA key) and so refused every such card's RSA slot as another
+// key (STS-PIV-0005, develop run 48257645904). Comparing the canonical form
+// keeps #2318's reason and what 1.1.0 accepted (backwards compatibility).
+/**
+ * Returns a SubjectPublicKeyInfo in one canonical encoding, so that two
+ * encodings of one key compare equal as bytes.
+ *
+ * @param spkiDer - the DER (or BER) SubjectPublicKeyInfo
+ * @returns node's DER of the key for a key node reads, otherwise (a
+ *   post-quantum key) the bytes as given; null for no input
+ */
+function canonicalSpki(spkiDer) {
+  log.debug("Entering canonicalSpki().");
+  if (!spkiDer) {
+    log.debug("Leaving canonicalSpki(). Nothing.");
+    return null;
+  }
+  const described = publicKeyFromSpki(spkiDer);
+  if (!described.key) {
+    // Post-quantum, or nothing node reads: the bytes as given, which is
+    // what the comparison was before.
+    log.debug("Leaving canonicalSpki(). As given.");
+    return Buffer.from(spkiDer);
+  }
+  const der = Buffer.from(described.key.export({ type: 'spki',
+                                                 format: 'der' }));
+  log.debug("Leaving canonicalSpki(). " + described.kind);
+  return der;
+}
+
 // The PEM of a DER SubjectPublicKeyInfo, as cosign writes one
 // (`cryptoutils.MarshalPublicKeyToPEM`).
 /**
@@ -13845,15 +16566,21 @@ async function verifyWithPublicKey(spkiDer, data, signature, ecdsaEncoding) {
   log.debug("Entering verifyWithPublicKey().");
   const described = publicKeyFromSpki(spkiDer);
   let scheme = null;
-  if (described.kind === 'ec') {
-    scheme = { family: 'ecdsa', hash: 'sha256',
-               encoding: ecdsaEncoding || 'der' };
-  } else if (described.kind === 'rsa') {
-    scheme = { family: 'rsa-pkcs1', hash: 'sha256' };
-  } else if (described.kind === 'ed25519' || described.kind === 'ed448') {
-    scheme = { family: 'eddsa' };
-  } else if (described.kind === 'pq') {
-    scheme = { family: 'pq' };
+  switch (described.kind) {
+    case 'ec':
+      scheme = { family: 'ecdsa', hash: 'sha256',
+                 encoding: ecdsaEncoding || 'der' };
+      break;
+    case 'rsa':
+      scheme = { family: 'rsa-pkcs1', hash: 'sha256' };
+      break;
+    case 'ed25519':
+    case 'ed448':
+      scheme = { family: 'eddsa' };
+      break;
+    case 'pq':
+      scheme = { family: 'pq' };
+      break;
   }
   if (!scheme) {
     log.debug("Leaving verifyWithPublicKey(). An unusable key.");
@@ -13891,10 +16618,35 @@ function tufKeySpki(key) {
   return null;
 }
 
+// What makes two TUF keys one key: the SPKI DER as node re-exports it, so
+// two encodings of the same key (a PEM's line breaks, a non-minimal length)
+// are the same string. A key node cannot read (a post-quantum SPKI, say) is
+// its own DER, which is already canonical for the encoders this reads.
+/**
+ * Returns the canonical identity of a TUF key's SPKI.
+ *
+ * @param spki - the key's SPKI DER
+ * @returns the hex of the canonical DER
+ */
+function tufKeyIdentity(spki) {
+  log.debug("Entering tufKeyIdentity().");
+  let canonical = Buffer.from(spki);
+  try {
+    canonical = nodeCrypto.createPublicKey({ key: canonical, format: 'der',
+                                             type: 'spki' })
+      .export({ type: 'spki', format: 'der' });
+  } catch (e) {
+    // Not a key node reads; its DER as given is its identity.
+    log.debug("Caught in tufKeyIdentity(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tufKeyIdentity().");
+  return canonical.toString('hex');
+}
+
 // TUF's threshold rule over one role (see the section head). `role` is
 // `{ keyids, threshold }` and `keys` the root's key table. Resolves
 // `{ ok, valid, threshold }`; `ok` only when at least `threshold` distinct
-// keyids of the role verified.
+// keyids of the role, holding distinct public keys, verified.
 /**
  * Applies TUF's threshold rule over one role's signatures.
  *
@@ -13922,6 +16674,14 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     return { ok: false, valid: 0, threshold: threshold };
   }
   const counted = {};
+  // ONE KEY COUNTS ONCE, WHATEVER IT IS CALLED. A keyid is only a name the
+  // root's key table gives a key, and nothing stops a root from listing the
+  // same public key under two keyids (or two spellings of it: a PEM with
+  // other line breaks, a key in another keytype's dress). Counted by keyid
+  // alone, that one key's signature twice over would meet a threshold of
+  // two. So a signature counts only when the key's canonical bytes, the
+  // SPKI DER node re-exports, have not counted already.
+  const countedKeys = {};
   const list = Array.isArray(signatures) ? signatures : [];
   for (let i = 0; i < list.length; i++) {
     const keyid = String((list[i] && list[i].keyid) || '');
@@ -13929,8 +16689,15 @@ async function verifyThresholdSignatures(signed, signatures, keys, role) {
     const spki = tufKeySpki((keys || {})[keyid]);
     const sigHex = String((list[i] && list[i].sig) || '');
     if (!spki || !/^[0-9a-f]*$/i.test(sigHex) || !sigHex) continue;
+    const identity = tufKeyIdentity(spki);
+    if (countedKeys[identity]) {
+      log.debug("verifyThresholdSignatures(): keyid " + keyid + " is a key " +
+                "already counted under another keyid.");
+      continue;
+    }
     if (await verifyWithPublicKey(spki, bytes, Buffer.from(sigHex, 'hex'))) {
       counted[keyid] = true;
+      countedKeys[identity] = true;
     }
   }
   const valid = Object.keys(counted).length;
@@ -14013,6 +16780,20 @@ function sha256Hex(bytes) {
     .digest('hex');
 }
 
+// The same digest, base64url and unpadded. The transaction registry hashes
+// an identifier here so no other module requires node's crypto for it.
+// Hot path: one hash per create and per redeem; no Entering/Leaving pair.
+/**
+ * Returns the unpadded base64url SHA-256 of bytes.
+ *
+ * @param bytes - the bytes, or a string read as UTF-8
+ * @returns the digest
+ */
+function sha256Base64Url(bytes) {
+  return nodeCrypto.createHash('sha256').update(Buffer.from(bytes || []))
+    .digest('base64url');
+}
+
 /**
  * Returns the lower-case hex SHA-512 of bytes.
  *
@@ -14059,6 +16840,21 @@ const DKIM_SIGNED_HEADERS = ['from', 'reply-to', 'subject', 'date', 'to',
                              'cc', 'message-id', 'mime-version',
                              'content-type', 'content-transfer-encoding',
                              'in-reply-to', 'references'];
+
+// OVERSIGNED (section 8.15, and what OpenDKIM's OversignHeaders and
+// rspamd's sign_headers do by default): each of these names goes into h=
+// ONE TIME MORE THAN THE MESSAGE CARRIES IT, absent ones once. Section
+// 5.4.2 signs the instances bottom-up and a name listed past the last
+// instance signs nothing, so the signature covers the header's ABSENCE as
+// well: a second From, Subject or To added in transit, above or below the
+// signed one, is an instance the signature did not cover, and a verifier
+// that reads h= as written finds the hash changed. Without it a relay
+// could prepend a From that a mail client shows while DKIM still passes
+// on the one it signed. The MIME headers are signed once, as before: a
+// list server rewriting them is not the attack this answers.
+const DKIM_OVERSIGNED_HEADERS = ['from', 'subject', 'reply-to', 'to', 'cc',
+                                 'date', 'message-id', 'in-reply-to',
+                                 'references'];
 
 // Section 3.4.4: WSP runs to one SP, trailing WSP off every line, every
 // trailing empty line off the body, and a non-empty body ends in CRLF. An
@@ -14131,8 +16927,11 @@ function dkimSplitMessage(raw) {
 // caller to put in front of the message. Throws on a key or an option that
 // cannot make a valid signature.
 //
-// Where a header occurs more than once, section 5.4.2 signs the LAST
-// instance for each name listed once — and the list here names each once.
+// Where a header occurs more than once, section 5.4.2 signs the instances
+// from the bottom up, one per listing of its name in h=. A name in
+// DKIM_OVERSIGNED_HEADERS is listed once per instance and once more, so
+// every instance is signed and so is the absence of another; any other
+// name is listed once and signs its last instance.
 // ---------------------------------------------------------------------------
 /**
  * Signs a message with DKIM (RFC 6376, RFC 8463).
@@ -14180,26 +16979,40 @@ function dkimSign(raw, opts) {
   const message = dkimSplitMessage(raw);
   const bodyHash = nodeCrypto.createHash('sha256')
     .update(dkimRelaxedBody(message.body), 'binary').digest('base64');
-  const lastOf = {};
+  const instances = {};
   message.fields.forEach(function (field) {
-    lastOf[field.name.trim().toLowerCase()] = field;
+    const name = field.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(field);
   });
-  if (!lastOf['from']) {
+  if (!instances['from']) {
     log.debug('Leaving dkimSign(). No From.');
     throw new Error('a DKIM signature must cover From (RFC 6376 section ' +
                     '5.4), and the message has none');
   }
-  const signed = DKIM_SIGNED_HEADERS.filter(function (name) {
-    return !!lastOf[name];
+  // h= and the header data in step: each listing of a name takes the next
+  // instance from the bottom (section 5.4.2), and an oversigned name's
+  // extra listing takes none and adds nothing to the data.
+  const signed = [];
+  let headerData = '';
+  DKIM_SIGNED_HEADERS.forEach(function (name) {
+    const present = instances[name] || [];
+    const oversigned = DKIM_OVERSIGNED_HEADERS.indexOf(name) >= 0;
+    const listed = oversigned ? present.slice().reverse()
+      : present.slice(-1);
+    listed.forEach(function (field) {
+      signed.push(name);
+      headerData += dkimRelaxedHeader(name, field.value) + '\r\n';
+    });
+    if (oversigned) {
+      signed.push(name);
+    }
   });
   const timestamp = Math.floor(Number(o.timestamp) ||
                                Date.now() / 1000);
   const tags = 'v=1; a=' + algorithm + '; c=relaxed/relaxed; d=' + domain +
     '; s=' + selector + '; t=' + timestamp + '; h=' + signed.join(':') +
     '; bh=' + bodyHash + '; b=';
-  const data = signed.map(function (name) {
-    return dkimRelaxedHeader(name, lastOf[name].value) + '\r\n';
-  }).join('') + dkimRelaxedHeader('DKIM-Signature', tags);
+  const data = headerData + dkimRelaxedHeader('DKIM-Signature', tags);
   let signature;
   if (algorithm === 'rsa-sha256') {
     signature = nodeCrypto.sign('sha256', Buffer.from(data, 'binary'), key);
@@ -14290,13 +17103,19 @@ function dkimVerify(raw, publicKeyPem) {
     log.debug('Leaving dkimVerify(). Body hash differs.');
     return { ok: false, why: 'the body hash does not match bh=' };
   }
-  const lastOf = {};
+  // Section 5.4.2: each listing of a name in h= takes the next instance
+  // of it from the BOTTOM, and a listing with no instance left contributes
+  // nothing. Reading every listing as the last instance would let a second
+  // From added above an oversigned one verify.
+  const instances = {};
   message.fields.forEach(function (one) {
-    lastOf[one.name.trim().toLowerCase()] = one;
+    const name = one.name.trim().toLowerCase();
+    (instances[name] = instances[name] || []).push(one);
   });
   const withoutB = field.value.replace(/(;\s*b=)[^;]*$/, '$1');
   const data = String(tags.h || '').split(':').map(function (name) {
-    const one = lastOf[name.trim().toLowerCase()];
+    const left = instances[name.trim().toLowerCase()] || [];
+    const one = left.pop();
     return one ? dkimRelaxedHeader(name, one.value) + '\r\n' : '';
   }).join('') + dkimRelaxedHeader('DKIM-Signature', withoutB);
   const signature = Buffer.from(String(tags.b || ''), 'base64');
@@ -14358,7 +17177,7 @@ function dkimVerify(raw, publicKeyPem) {
 //      forge after those two call sites were gone: the blinding of every
 //      RSA XML signature, the older key transports' OAEP seed and padding,
 //      the SCEP key unwrap. `installForgeRandom()` below points forge's own
-//      generator at node's, so no caller, vendored or not, can reach
+//      generator at node's, so no caller can reach
 //      Fortuna; the key transports and the unwrap moved to node's
 //      `publicEncrypt()` / `privateDecrypt()` as well.
 //   3. **A SHORT SECRET.** `randomToken()` refuses fewer than 128 bits, so a
@@ -14380,7 +17199,7 @@ function dkimVerify(raw, publicKeyPem) {
 // look-up secret and RFC 6749 section 10.10 128 of a token an attacker could
 // guess at; this section takes the larger for everything it makes.
 /** The fewest bits `randomToken()` will make: 128. */
-const RANDOM_TOKEN_MIN_BITS = 128;
+const RANDOM_TOKEN_MIN_BITS = CommonProperties.RANDOM_TOKEN_MIN_BITS;
 
 // forge's `random` context, answering from node's generator in forge's
 // binary-string shape (the header of this file, where it is called, and
@@ -14673,21 +17492,27 @@ Object.keys(JWS_ALGS).forEach(function (alg) {
   const spec = JWS_ALGS[alg];
   const cite = 'RFC 9421 section 3.3.7, ' + alg;
   let row;
-  if (spec.family === 'hmac') {
-    row = { kind: 'hmac', hash: spec.hash,
-            minKeyBytes: nodeCrypto.createHash(spec.hash).digest().length };
-  } else if (spec.family === 'rsa') {
-    row = spec.padding !== undefined
-      ? { kind: 'rsa-pss', hash: spec.hash, saltLength: spec.saltLength }
-      : { kind: 'rsa-v1_5', hash: spec.hash };
-  } else if (spec.family === 'ec') {
-    row = { kind: 'ecdsa', hash: spec.hash, curve: spec.namedCurve,
-            coordinateBytes: spec.sigBytes / 2 };
-  } else if (spec.family === 'okp') {
-    // RFC 8037 section 3.1: EdDSA names both curves.
-    row = { kind: 'eddsa', curves: ['ed25519', 'ed448'] };
-  } else {
-    row = { kind: 'jws-pq' };
+  switch (spec.family) {
+    case 'hmac':
+      row = { kind: 'hmac', hash: spec.hash,
+              minKeyBytes: nodeCrypto.createHash(spec.hash).digest().length };
+      break;
+    case 'rsa':
+      row = spec.padding !== undefined
+        ? { kind: 'rsa-pss', hash: spec.hash, saltLength: spec.saltLength }
+        : { kind: 'rsa-v1_5', hash: spec.hash };
+      break;
+    case 'ec':
+      row = { kind: 'ecdsa', hash: spec.hash, curve: spec.namedCurve,
+              coordinateBytes: spec.sigBytes / 2 };
+      break;
+    case 'okp':
+      // RFC 8037 section 3.1: EdDSA names both curves.
+      row = { kind: 'eddsa', curves: ['ed25519', 'ed448'] };
+      break;
+    default:
+      row = { kind: 'jws-pq' };
+      break;
   }
   HTTP_SIGNATURE_ALGORITHMS[alg] = Object.assign(row,
     { registry: 'jws', jws: alg, spec: cite });
@@ -14850,8 +17675,7 @@ function verifyContentDigest(headerValue, body, options) {
     const expected = nodeCrypto.createHash(DIGEST_ALGORITHMS[name])
                                .update(bytes)
                                .digest();
-    if (expected.length !== member.value.length ||
-        !nodeCrypto.timingSafeEqual(expected, member.value)) {
+    if (!paddedTimingSafeEqual(expected, member.value)) {
       log.debug("Leaving verifyContentDigest(). Mismatch.");
       return httpsigRefuse('STS-KEYS-0111',
                          'The Content-Digest member "' + name +
@@ -15765,34 +18589,39 @@ function httpsigCheckKey(name, entry, key, purpose) {
   const type = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails || {};
   let problem = null;
-  if (entry.kind === 'rsa-v1_5' || entry.kind === 'rsa-pss') {
-    if (type !== 'rsa' && !(type === 'rsa-pss' && entry.kind === 'rsa-pss')) {
-      problem = 'is a ' + type + ' key, not an RSA key' +
-                (type === 'rsa-pss' ? ' usable for PKCS#1 v1.5' : '');
-    } else if (!(details.modulusLength >= 2048)) {
-      problem = 'is an RSA key of ' + details.modulusLength +
-                ' bits, under the 2048 RFC 7518 section 3.3 requires';
-    } else if (type === 'rsa-pss' && details.hashAlgorithm &&
-               details.hashAlgorithm !== entry.hash) {
-      problem = 'is an RSASSA-PSS key restricted to ' + details.hashAlgorithm;
-    } else if (purpose === 'verify') {
-      // The checks every RSA verification here makes (#202): an exponent
-      // or a modulus that makes a forgery.
-      const weak = rsaKeyProblem(key, 2048);
-      if (weak) {
-        problem = 'is ' + weak;
+  switch (entry.kind) {
+    case 'rsa-v1_5':
+    case 'rsa-pss':
+      if (type !== 'rsa' && !(type === 'rsa-pss' && entry.kind === 'rsa-pss')) {
+        problem = 'is a ' + type + ' key, not an RSA key' +
+                  (type === 'rsa-pss' ? ' usable for PKCS#1 v1.5' : '');
+      } else if (!(details.modulusLength >= 2048)) {
+        problem = 'is an RSA key of ' + details.modulusLength +
+                  ' bits, under the 2048 RFC 7518 section 3.3 requires';
+      } else if (type === 'rsa-pss' && details.hashAlgorithm &&
+                 details.hashAlgorithm !== entry.hash) {
+        problem = 'is an RSASSA-PSS key restricted to ' + details.hashAlgorithm;
+      } else if (purpose === 'verify') {
+        // The checks every RSA verification here makes (#202): an exponent
+        // or a modulus that makes a forgery.
+        const weak = rsaKeyProblem(key, peerRsaFloorBits());
+        if (weak) {
+          problem = 'is ' + weak;
+        }
       }
-    }
-  } else if (entry.kind === 'ecdsa') {
-    if (type !== 'ec' || details.namedCurve !== entry.curve) {
-      problem = 'is a ' + type +
-                (details.namedCurve ? ' ' + details.namedCurve : '') +
-                ' key, not an EC key on ' + entry.curve;
-    }
-  } else if (entry.kind === 'eddsa') {
-    if (entry.curves.indexOf(type) < 0) {
-      problem = 'is a ' + type + ' key, not ' + entry.curves.join(' or ');
-    }
+      break;
+    case 'ecdsa':
+      if (type !== 'ec' || details.namedCurve !== entry.curve) {
+        problem = 'is a ' + type +
+                  (details.namedCurve ? ' ' + details.namedCurve : '') +
+                  ' key, not an EC key on ' + entry.curve;
+      }
+      break;
+    case 'eddsa':
+      if (entry.curves.indexOf(type) < 0) {
+        problem = 'is a ' + type + ' key, not ' + entry.curves.join(' or ');
+      }
+      break;
   }
   if (problem) {
     log.debug("Leaving httpsigCheckKey(). " + problem);
@@ -15869,11 +18698,10 @@ function httpsigJwsName(entry) {
   return named;
 }
 
-// HTTP_VERIFY, section 3.3. The HMAC comparison is constant-time, and a
-// length difference is a plain false: `timingSafeEqual` throws on unequal
-// lengths, and an exception there would be a different code path an
-// attacker can time. A post-quantum or composite JWS algorithm is verified
-// by `jwsSignatureValid()`.
+// HTTP_VERIFY, section 3.3. The HMAC comparison always runs
+// (`paddedTimingSafeEqual`), over a fixed-length digest of each side, so
+// a length difference never skips it. A post-quantum or
+// composite JWS algorithm is verified by `jwsSignatureValid()`.
 function httpsigRawVerify(entry, key, data, signature) {
   log.debug("Entering httpsigRawVerify(). " + entry.kind);
   let ok;
@@ -15885,8 +18713,7 @@ function httpsigRawVerify(entry, key, data, signature) {
       const expected = nodeCrypto.createHmac(entry.hash, key)
                                  .update(data)
                                  .digest();
-      ok = expected.length === signature.length &&
-           nodeCrypto.timingSafeEqual(expected, signature);
+      ok = paddedTimingSafeEqual(expected, signature);
       break;
     }
     case 'rsa-v1_5':
@@ -16769,8 +19596,10 @@ function hkdf(algorithm, ikm, salt, info, length) {
     throw new Error('crypto: hkdf() uses ' + HKDF_DIGESTS.join(', ') +
                     ', not "' + algorithm + '"');
   }
+  // A secret KeyObject is HKDF's input as it is, so no copy of a held key is
+  // made (ASVS 11.7.2).
   const out = Buffer.from(nodeCrypto.hkdfSync(algorithm,
-    Buffer.from(ikm || []), Buffer.from(salt || []),
+    isKeyObject(ikm) ? ikm : Buffer.from(ikm || []), Buffer.from(salt || []),
     typeof info === 'string' ? Buffer.from(info, 'utf8')
                              : Buffer.from(info || []),
     length));
@@ -17076,6 +19905,51 @@ function generateKeyPairAsync(type, options) {
   });
 }
 
+/**
+ * Generates, on libuv's thread pool, the key pair of a TLS server
+ * certificate a custom listener presents (#2681): any
+ * `TLS_CERTIFICATE_ALGORITHMS` value but the bare `rsa`, whose size is the
+ * caller's to name. Node's OpenSSL makes every one of them, Ed448 and ML-DSA
+ * among them, which Web Crypto (`keyMaterialGenerateKeyPair()`) does not.
+ *
+ * @param algorithm - `rsa-3072`, `ec-p384`, `ed448`, `ml-dsa-65`, …
+ * @returns {Promise<{ publicPem: string, privatePem: string }>} the pair as
+ *   SPKI and PKCS #8 PEM
+ */
+function generateTlsServerKeyPair(algorithm) {
+  log.debug("Entering generateTlsServerKeyPair(). " + algorithm);
+  const row = tlsCertificateAlgorithm(algorithm);
+  if (!row || (row.family === 'rsa' && !row.bits)) {
+    log.debug("Leaving generateTlsServerKeyPair(). Refused.");
+    return Promise.reject(new Error('Not a TLS server key this service ' +
+      'generates: ' + algorithm + '.'));
+  }
+  const type = row.family === 'rsa' ? 'rsa'
+    : row.family === 'ec' ? 'ec' : row.id;
+  // PEM asked of node itself, so the callback is handed strings.
+  const options = Object.assign(row.family === 'rsa'
+    ? { modulusLength: row.bits }
+    : row.family === 'ec' ? { namedCurve: row.curve } : {}, {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  log.debug("Leaving generateTlsServerKeyPair().");
+  return new Promise(function (resolve, reject) {
+    nodeCrypto.generateKeyPair(/** @type {any} */ (type),
+      /** @type {any} */ (options),
+      function (err, publicKey, privateKey) {
+        if (err) {
+          log.debug("Caught in generateTlsServerKeyPair(): " +
+                    ((err && err.message) || err));
+          reject(err);
+          return;
+        }
+        resolve({ publicPem: String(publicKey),
+                  privatePem: String(privateKey) });
+      });
+  });
+}
+
 // The hashes a one-shot signature is made under (`null` for EdDSA and
 // ML-DSA, whose algorithms fix their own), and the wider list one is
 // CHECKED under: SHA-1 is verified where a peer's protocol still sends it
@@ -17168,26 +20042,29 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // GNAP'S THREE TOKEN LIBRARIES, HELD HERE AND NOWHERE ELSE (#453, rcbj's
 // decision of 2026-10-05).
 //
-// The `macaroon`, `biscuit` and `zcap` GNAP token formats each sit on a
-// library that does its format's cryptography: `macaroon` (the HMAC-SHA256
-// caveat chain), `@biscuit-auth/biscuit-wasm` (Ed25519 block signatures,
-// inside WebAssembly) and `jsonld-signatures` with the Digital Bazaar ZCAP
-// and Ed25519 packages. Until #453 `gnap/token_*.ts` required them directly.
-// Now THIS FILE is the only module that requires any of them, and what
-// `gnap/` keeps is the format's grammar — the caveat grammar and the access
-// model of a macaroon, the Datalog of a biscuit, the capability document of
-// a zcap — handed in here as data or as a callback that builds data.
+// The `biscuit` and `zcap` GNAP token formats each sit on an engine that
+// does its format's cryptography: this service's own Biscuit engine in C
+// since #2413 (`common/crypto_impl/biscuit/`, its Ed25519 and P-256
+// signatures on OpenSSL; `@biscuit-auth/biscuit-wasm`, which signed inside
+// WebAssembly, until then) and `jsonld-signatures` with the Digital Bazaar
+// ZCAP and Ed25519 packages. The `macaroon` format sat on the npm `macaroon`
+// package until ASVS 5.0.0 11.2.1 (2026-12-01), and its HMAC-SHA256 chain is
+// now computed in this file on node's OpenSSL (the MACAROONS section below);
+// the package is a test-only oracle, as the wasm package is for biscuits.
+// Until #453 `gnap/token_*.ts` required the libraries directly. Now THIS
+// FILE is the only module that requires any of them, and what `gnap/` keeps
+// is the format's grammar — the caveat grammar and the access model of a
+// macaroon, the Datalog of a biscuit, the capability document of a zcap —
+// handed in here as data or as a callback that builds data.
 //
-// **WHAT WRAPPING DOES NOT CHANGE: the macaroon and biscuit computations are
-// still the libraries' own.** The macaroon library has no hook for supplying
-// the HMAC, and the biscuit engine none for an external Ed25519 signer, so
-// both still compute inside the library. What moved is where KEYS are
-// handled (a root key is checked and a KeyObject turned into the library's
-// key object here, so `gnap/` never holds the library's key types), where
-// the algorithms and key sizes are decided (`MACAROON_MIN_ROOT_KEY_BYTES`,
-// Ed25519 for a biscuit), and who may call the library at all. Reimplementing
-// a format's cryptography here stays a later option (most worth it for the
-// macaroon's small HMAC chain).
+// **BOTH REIMPLEMENTATIONS WERE MADE (ASVS 5.0.0 11.2.1, 2026-12-01).** The
+// biscuit engine had no hook for an external Ed25519 signer, so #2413
+// replaced it with this service's own C, every signature in it OpenSSL's
+// (BISCUITS below); the macaroon chain is this file's (#2414). What stays a
+// library is the zcap stack. What moved with #453 is where KEYS are handled
+// (a KeyObject is taken apart for the engine here, so `gnap/` never holds an
+// engine's key types), where the algorithms and key sizes are decided
+// (Ed25519 for a biscuit), and who may call an engine at all.
 //
 // **THE ZCAP COMPATIBILITY SUITE IS THE EXCEPTION, AND THE SIGNATURE IS
 // MADE HERE.** `Ed25519Signature2020` takes a `signer` (`sign({ data })`)
@@ -17221,24 +20098,78 @@ const TLS_NO_RENEGOTIATION = nodeCrypto.constants.SSL_OP_NO_RENEGOTIATION;
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
-// MACAROONS (`macaroon` 3, libmacaroons v2).
+// MACAROONS (libmacaroons V2), ON NODE'S OPENSSL (ASVS 5.0.0 11.2.1, rcbj's
+// decision of 2026-12-01).
+//
+// Until that day the chain was computed by the npm `macaroon` package, which
+// does its HMAC-SHA256 in sjcl (JavaScript arithmetic on the root key) and
+// its third-party caveats in tweetnacl's XSalsa20-Poly1305. 11.2.1 asks for
+// an industry-validated implementation, so the chain is computed HERE, with
+// `hmac()` (node's OpenSSL), and the package is a test-only oracle
+// (`tests/macaroon_openssl.js` holds both directions; `tests/package.json`).
+//
+// THE ALGORITHM IS libmacaroons' AND pymacaroons', UNCHANGED, which is what
+// keeps every macaroon minted before the change verifying after it and the
+// other way round:
+//
+//   key  = HMAC-SHA256(key "macaroons-key-generator", data rootKey)
+//   sig  = HMAC-SHA256(key, identifier)
+//   sig  = HMAC-SHA256(sig, caveatId)      for each first-party caveat
+//
+// The derivation's key is the constant and its data the root key — the
+// package's `makeKey()` is `keyedHash(keyGeneratorBits, rootKey)`, and
+// libmacaroons' `macaroon_secret_key()` the same. Swapping the two gives a
+// chain that agrees with itself and with nobody else, which the test's
+// mutant shows.
+//
+// NO THIRD-PARTY CAVEATS, SO NO DISCHARGE BINDING. A third-party caveat
+// (a `vid` field) needs a discharge macaroon this format carries none of,
+// XSalsa20-Poly1305 to seal its key, and libmacaroons' binding of each
+// discharge to the primary's signature (HMAC of the two signatures' own
+// HMACs). None of it is implemented: `macaroonVerify()` answers false for a
+// macaroon carrying one, and `gnap/token_macaroon.ts` refuses it at import
+// with its own code (STS-GNAP-0313) before the chain is walked.
+//
+// THE V2 BINARY LAYOUT IS READ HERE AND WRITTEN IN `gnap/token_macaroon.ts`.
+// The writer stayed where it was (`encodeBinaryV2()`, written because the
+// package's own exporter is broken for V2). The reader is here because
+// `macaroonImport()`, `macaroonVerify()` and `macaroonAttenuate()` take the
+// serialised bytes and this file may not require `gnap/` (a leaf). It reads
+// what the package's importer read, with its refusals: a version byte of 2,
+// an optional location, the identifier, EOS, each caveat (optional
+// location, identifier, optional vid, EOS), EOS, the signature, nothing
+// after. Locations must be UTF-8, as the package required. One place is
+// STRICTER on purpose: a length varint of more than five bytes, or above
+// 2^32 - 1, is refused, where the package's arithmetic wrapped it to
+// another number. No macaroon this service or any libmacaroons writer made
+// has one.
+//
+// VERIFICATION COMPARES IN CONSTANT TIME (`bytesEqualConstantTime()`, the
+// padded compare, so a truncated signature costs what a full one does) and
+// requires every first-party caveat to be UTF-8, as the package did when it
+// handed each to its checker; what a caveat MEANS is the caller's grammar,
+// read once the chain is known to be good.
 // ---------------------------------------------------------------------------
 
 /** The shortest macaroon root key accepted, in bytes. */
-const MACAROON_MIN_ROOT_KEY_BYTES = 32;
+const MACAROON_MIN_ROOT_KEY_BYTES =
+  CommonProperties.MACAROON_MIN_ROOT_KEY_BYTES;
 
-/** @type {any} */
-let macaroonLibrary = null;
+// libmacaroons' key-derivation constant: the HMAC KEY that turns a root key
+// of any length into the chain's first key.
+const MACAROON_KEY_GENERATOR = Buffer.from('macaroons-key-generator', 'utf8');
 
-// The npm `macaroon` package, required at the first use.
-function macaroonLib() {
-  log.debug("Entering macaroonLib().");
-  if (!macaroonLibrary) {
-    macaroonLibrary = require('macaroon');
-  }
-  log.debug("Leaving macaroonLib().");
-  return macaroonLibrary;
-}
+// The V2 binary field types (libmacaroons' `macaroons.h`).
+const MACAROON_FIELD_EOS = 0;
+const MACAROON_FIELD_LOCATION = 1;
+const MACAROON_FIELD_IDENTIFIER = CommonProperties.MACAROON_FIELD_IDENTIFIER;
+const MACAROON_FIELD_VID = CommonProperties.MACAROON_FIELD_VID;
+const MACAROON_FIELD_SIGNATURE = CommonProperties.MACAROON_FIELD_SIGNATURE;
+
+// The largest length a V2 field may declare, and the bytes its varint may
+// take (the package's `maxInt` and `maxVarintLen32`).
+const MACAROON_MAX_FIELD = CommonProperties.MACAROON_MAX_FIELD;
+const MACAROON_MAX_VARINT_BYTES = CommonProperties.MACAROON_MAX_VARINT_BYTES;
 
 /**
  * Answers whether a value is a usable macaroon root key: bytes, at least
@@ -17255,18 +20186,242 @@ function macaroonRootKeyUsable(rootKey) {
   return ok;
 }
 
-// A library macaroon as plain data — what the v2 serialiser in
-// `gnap/token_macaroon.ts` reads — so the library's object never leaves
-// this file. The getters already copy, so nothing here aliases its state.
-function macaroonView(mac) {
-  log.debug("Entering macaroonView().");
+// Bytes from a string (UTF-8) or a Uint8Array (copied), as the package's
+// `requireBytes()` took them; anything else is a programming error.
+function macaroonBytes(value, label) {
+  log.debug("Entering macaroonBytes().");
+  if (typeof value === 'string') {
+    log.debug("Leaving macaroonBytes(). From text.");
+    return Buffer.from(value, 'utf8');
+  }
+  if (value instanceof Uint8Array) {
+    log.debug("Leaving macaroonBytes(). From bytes.");
+    return Buffer.from(value);
+  }
+  log.debug("Leaving macaroonBytes(). Wrong type.");
+  // error-code: none — a programming error; every caller hands text or bytes
+  throw new TypeError(label + ' has the wrong type; want string or ' +
+                      'Uint8Array, got ' + typeof value + '.');
+}
+
+// Strict UTF-8, or a throw naming what was not (the package decoded with a
+// fatal TextDecoder too).
+function macaroonUtf8(bytes, label) {
+  log.debug("Entering macaroonUtf8().");
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (e) {
+    log.debug("Caught in macaroonUtf8(): " + ((e && e.message) || e));
+    log.debug("Leaving macaroonUtf8(). Not UTF-8.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error(label + ' is not well-formed UTF-8');
+  }
+  log.debug("Leaving macaroonUtf8().");
+  return text;
+}
+
+// The chain's first signature: the derived key over the identifier.
+function macaroonChainStart(rootKey, identifier) {
+  log.debug("Entering macaroonChainStart().");
+  const key = hmac('sha256', MACAROON_KEY_GENERATOR, rootKey);
+  const sig = hmac('sha256', key, identifier);
+  key.fill(0);
+  log.debug("Leaving macaroonChainStart().");
+  return sig;
+}
+
+// One link: the caveat keyed by the signature before it.
+function macaroonChainStep(signature, caveatId) {
+  log.debug("Entering macaroonChainStep().");
+  const sig = hmac('sha256', signature, caveatId);
+  log.debug("Leaving macaroonChainStep().");
+  return sig;
+}
+
+/**
+ * The libmacaroons chain alone: the signature a root key gives an
+ * identifier followed by first-party caveats, with no key-size floor and
+ * no serialisation. `macaroonMint()` and `macaroonVerify()` compute through
+ * it; it is exported so `tests/macaroon_openssl.js` can hold it to the
+ * published vectors, whose root keys are shorter than this service accepts.
+ *
+ * @param rootKey - the root key
+ * @param identifier - the identifier, text or bytes
+ * @param caveats - the first-party caveat identifiers, text or bytes
+ * @returns the 32-byte signature
+ */
+function macaroonChainSignature(rootKey, identifier, caveats) {
+  log.debug("Entering macaroonChainSignature(). " + (caveats || []).length +
+            " caveat(s).");
+  let sig = macaroonChainStart(macaroonBytes(rootKey, 'Root key'),
+                               macaroonBytes(identifier,
+                                             'Macaroon identifier'));
+  (caveats || []).forEach(function (c) {
+    sig = macaroonChainStep(sig, macaroonBytes(c, 'Condition'));
+  });
+  log.debug("Leaving macaroonChainSignature().");
+  return sig;
+}
+
+// A plain-data macaroon: the shape `gnap/token_macaroon.ts` reads and
+// `encodeBinaryV2()` writes. Byte members are plain Uint8Arrays, as the
+// package's getters answered; a first-party caveat is `{ identifier }` and
+// a third-party one carries `location` and `vid` as well.
+function macaroonViewOf(location, identifier, caveats, signature) {
+  log.debug("Entering macaroonViewOf().");
   const view = {
-    location: mac.location,
-    identifier: mac.identifier,
-    caveats: mac.caveats,
-    signature: mac.signature
+    location: location,
+    identifier: new Uint8Array(identifier),
+    caveats: caveats.map(function (c) {
+      return c.vid !== undefined && c.vid !== null ? {
+        identifier: new Uint8Array(c.identifier),
+        location: c.location,
+        vid: new Uint8Array(c.vid)
+      } : {
+        identifier: new Uint8Array(c.identifier)
+      };
+    }),
+    signature: new Uint8Array(signature)
   };
-  log.debug("Leaving macaroonView().");
+  log.debug("Leaving macaroonViewOf().");
+  return view;
+}
+
+/**
+ * What computes the macaroon chain, for the console's description of the
+ * format: node's OpenSSL, at the version this process runs.
+ *
+ * @returns `{ name, version, license }`
+ */
+function macaroonImplementation() {
+  log.debug("Entering macaroonImplementation().");
+  const out = {
+    name: 'OpenSSL (node:crypto HMAC-SHA256)',
+    version: String(process.versions.openssl || ''),
+    license: 'Apache-2.0'
+  };
+  log.debug("Leaving macaroonImplementation(). " + out.version);
+  return out;
+}
+
+/**
+ * Reads a libmacaroons V2 binary macaroon into plain data, verifying
+ * nothing.
+ *
+ * @param bytes - the serialised macaroon
+ * @returns `{ location, identifier, caveats, signature }`
+ * @throws Error naming what is wrong when the bytes are not one
+ */
+function macaroonDecodeV2(bytes) {
+  log.debug("Entering macaroonDecodeV2().");
+  const buf = macaroonBytes(bytes, 'Macaroon data');
+  let at = 0;
+  if (buf.length === 0) {
+    log.debug("Leaving macaroonDecodeV2(). Empty.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('Empty macaroon data');
+  }
+  if (buf[0] !== 2) {
+    const c = buf[0];
+    log.debug("Leaving macaroonDecodeV2(). Version " + c + ".");
+    // A hex digit is the V1 format, which is text; the package said so.
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error((c >= 48 && c <= 58) || (c >= 97 && c <= 102) ?
+                    'Version 1 binary format not supported' :
+                    'Cannot determine data format of binary-encoded ' +
+                    'macaroon');
+  }
+  at = 1;
+  function peek() {
+    log.debug("Entering peek().");
+    if (at >= buf.length) {
+      log.debug("Leaving peek(). Past the end.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    log.debug("Leaving peek().");
+    return buf[at];
+  }
+
+  function uvarint() {
+    log.debug("Entering uvarint().");
+    let value = 0;
+    for (let n = 0; n < MACAROON_MAX_VARINT_BYTES; n++) {
+      const b = peek();
+      at += 1;
+      value += (b & 0x7f) * Math.pow(2, 7 * n);
+      if (b < 0x80) {
+        if (value > MACAROON_MAX_FIELD) {
+          break;
+        }
+        log.debug("Leaving uvarint().");
+        return value;
+      }
+    }
+    log.debug("Leaving uvarint(). Overflow.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new RangeError('Overflow error decoding varint');
+  }
+
+  function field(type) {
+    log.debug("Entering field(). type=" + type);
+    const got = peek();
+    at += 1;
+    if (got !== type) {
+      log.debug("Leaving field(). Got type " + got + ".");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new Error('Unexpected field type, got ' + got + ' want ' + type);
+    }
+    if (type === MACAROON_FIELD_EOS) {
+      log.debug("Leaving field(). EOS.");
+      return Buffer.alloc(0);
+    }
+    const length = uvarint();
+    if (buf.length - at < length) {
+      log.debug("Leaving field(). Short.");
+      // error-code: none — the callers turn a throw into their own refusal
+      throw new RangeError('Read past end of buffer');
+    }
+    const data = buf.subarray(at, at + length);
+    at += length;
+    log.debug("Leaving field().");
+    return data;
+  }
+
+  function optional(type) {
+    log.debug("Entering optional(). type=" + type);
+    const data = peek() === type ? field(type) : null;
+    log.debug("Leaving optional().");
+    return data;
+  }
+  const locationBytes = optional(MACAROON_FIELD_LOCATION);
+  const location = locationBytes === null ? null :
+    macaroonUtf8(locationBytes, 'The macaroon location');
+  const identifier = field(MACAROON_FIELD_IDENTIFIER);
+  field(MACAROON_FIELD_EOS);
+  const caveats = [];
+  while (optional(MACAROON_FIELD_EOS) === null) {
+    const cavLocation = optional(MACAROON_FIELD_LOCATION);
+    const cavIdentifier = field(MACAROON_FIELD_IDENTIFIER);
+    const vid = optional(MACAROON_FIELD_VID);
+    field(MACAROON_FIELD_EOS);
+    caveats.push({
+      identifier: cavIdentifier,
+      location: cavLocation === null ? '' :
+        macaroonUtf8(cavLocation, 'A caveat location'),
+      vid: vid
+    });
+  }
+  const signature = field(MACAROON_FIELD_SIGNATURE);
+  if (at !== buf.length) {
+    log.debug("Leaving macaroonDecodeV2(). Trailing data.");
+    // error-code: none — the callers turn a throw into their own refusal
+    throw new Error('unexpected extra data at end of macaroon');
+  }
+  const view = macaroonViewOf(location, identifier, caveats, signature);
+  log.debug("Leaving macaroonDecodeV2(). " + caveats.length +
+            " caveat(s).");
   return view;
 }
 
@@ -17279,7 +20434,7 @@ function macaroonView(mac) {
  * @param location - its location hint
  * @param caveats - the first-party caveats, in order
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error for an unusable root key, or what the library throws
+ * @throws Error for an unusable root key, or a value of the wrong type
  */
 function macaroonMint(rootKey, identifier, location, caveats) {
   log.debug("Entering macaroonMint(). " + (caveats || []).length +
@@ -17291,16 +20446,21 @@ function macaroonMint(rootKey, identifier, location, caveats) {
     throw new Error('a macaroon root key must be at least ' +
                     MACAROON_MIN_ROOT_KEY_BYTES + ' bytes');
   }
-  const mac = macaroonLib().newMacaroon({
-    identifier: identifier,
-    location: location,
-    rootKey: rootKey,
-    version: 2
+  if (location !== undefined && location !== null &&
+      typeof location !== 'string') {
+    log.debug("Leaving macaroonMint(). Location not text.");
+    // error-code: none — a programming error; the caller passes text
+    throw new TypeError('Macaroon location has the wrong type; want ' +
+                        'string, got ' + typeof location + '.');
+  }
+  const id = macaroonBytes(identifier, 'Macaroon identifier');
+  const links = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
-  });
-  const view = macaroonView(mac);
+  const sig = macaroonChainSignature(rootKey, id, links.map(function (c) {
+    return c.identifier;
+  }));
+  const view = macaroonViewOf(location || '', id, links, sig);
   log.debug("Leaving macaroonMint().");
   return view;
 }
@@ -17310,12 +20470,11 @@ function macaroonMint(rootKey, identifier, location, caveats) {
  *
  * @param bytes - the serialised macaroon
  * @returns `{ location, identifier, caveats, signature }`
- * @throws Error when the bytes are not a v2 macaroon (the library's text)
+ * @throws Error when the bytes are not a v2 macaroon
  */
 function macaroonImport(bytes) {
   log.debug("Entering macaroonImport().");
-  const view = macaroonView(
-      macaroonLib().importMacaroon(new Uint8Array(bytes)));
+  const view = macaroonDecodeV2(bytes);
   log.debug("Leaving macaroonImport().");
   return view;
 }
@@ -17323,7 +20482,8 @@ function macaroonImport(bytes) {
 /**
  * Verifies a macaroon's HMAC chain under its root key. Every first-party
  * caveat is accepted while the chain is walked: what a caveat MEANS is the
- * caller's grammar, read once the chain is known to be good.
+ * caller's grammar, read once the chain is known to be good. A macaroon
+ * carrying a third-party caveat does not verify.
  *
  * @param bytes - the serialised macaroon
  * @param rootKey - the root key
@@ -17335,18 +20495,35 @@ function macaroonVerify(bytes, rootKey) {
     log.debug("Leaving macaroonVerify(). Root key unusable.");
     return false;
   }
+  let view;
   try {
-    macaroonLib().importMacaroon(new Uint8Array(bytes))
-      .verify(rootKey, function () {
-        return null;
-      }, []);
+    view = macaroonDecodeV2(bytes);
   } catch (e) {
     log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
-    log.debug("Leaving macaroonVerify(). The chain does not verify.");
+    log.debug("Leaving macaroonVerify(). Not a V2 macaroon.");
     return false;
   }
-  log.debug("Leaving macaroonVerify(). Verified.");
-  return true;
+  for (const caveat of view.caveats) {
+    if ('vid' in caveat) {
+      log.debug("Leaving macaroonVerify(). A third-party caveat.");
+      return false;
+    }
+    try {
+      macaroonUtf8(caveat.identifier, 'A caveat');
+    } catch (e) {
+      log.debug("Caught in macaroonVerify(): " + ((e && e.message) || e));
+      log.debug("Leaving macaroonVerify(). A caveat is not text.");
+      return false;
+    }
+  }
+  const sig = macaroonChainSignature(rootKey, view.identifier,
+                                     view.caveats.map(function (c) {
+                                       return c.identifier;
+                                     }));
+  const ok = bytesEqualConstantTime(sig, view.signature);
+  log.debug("Leaving macaroonVerify(). " +
+            (ok ? "Verified." : "The chain does not verify."));
+  return ok;
 }
 
 /**
@@ -17356,19 +20533,24 @@ function macaroonVerify(bytes, rootKey) {
  * @param bytes - the serialised macaroon
  * @param caveats - the caveats to append, in order
  * @returns `{ location, identifier, caveats, signature }` of the result
- * @throws Error when the bytes are not a v2 macaroon, or what the library
- *   throws
+ * @throws Error when the bytes are not a v2 macaroon, or a caveat is of the
+ *   wrong type
  */
 function macaroonAttenuate(bytes, caveats) {
   log.debug("Entering macaroonAttenuate(). " + (caveats || []).length +
             " caveat(s).");
-  const mac = macaroonLib().importMacaroon(new Uint8Array(bytes)).clone();
-  (caveats || []).forEach(function (c) {
-    mac.addFirstPartyCaveat(c);
+  const view = macaroonDecodeV2(bytes);
+  let sig = Buffer.from(view.signature);
+  const added = (caveats || []).map(function (c) {
+    return { identifier: macaroonBytes(c, 'Condition') };
   });
-  const view = macaroonView(mac);
+  added.forEach(function (c) {
+    sig = macaroonChainStep(sig, c.identifier);
+  });
+  const out = macaroonViewOf(view.location, view.identifier,
+                             view.caveats.concat(added), sig);
   log.debug("Leaving macaroonAttenuate().");
-  return view;
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -17655,192 +20837,96 @@ async function zcapVerifyDelegation(doc, options) {
 }
 
 // ---------------------------------------------------------------------------
-// BISCUITS (`@biscuit-auth/biscuit-wasm`, Biscuit v3).
+// BISCUITS (Biscuit v3, THIS SERVICE'S OWN ENGINE IN C, #2413).
 //
-// THE LOADER, AND WHY IT IS NOT `require()`. The package is built with
-// wasm-pack's `bundler` target: its entry point is `import * as wasm from
-// "./biscuit_bg.wasm"`, which only a bundler resolves, and its exports map
-// has an `import` condition and nothing else, so `require()` and `import()`
-// of the package both fail in node. `biscuitInstantiate()` does what a
-// bundler would: compile `module/biscuit_bg.wasm`, build the import object
-// by importing every module `WebAssembly.Module.imports()` names (relative
-// to `module/`), instantiate, hand the instance to the glue with
-// `__wbg_set_wasm()` and call `__wbindgen_start()`. The package directory is
-// found by walking this file's own `module.paths`, as `require` would,
-// because the exports map hides `package.json` from `require.resolve`; from
-// `common/` that reaches the package root's `node_modules`.
+// rcbj, 2026-12-01 (ASVS 5.0.0 11.2.1): "implement a custom biscuit
+// algorithm in C code that javascript calls." Until then this section loaded
+// `@biscuit-auth/biscuit-wasm`, the reference Rust crate compiled to
+// WebAssembly, which made its Ed25519 signatures inside the WebAssembly
+// module with no hook for an external signer. Now the format — the protobuf
+// wire format, the symbol and key tables, the signature chain, the Datalog,
+// the authorizer — is `common/crypto_impl/biscuit/`, written here from the
+// specification, and EVERY SIGNATURE IT MAKES OR CHECKS IS OPENSSL'S (EVP
+// Ed25519, ECDSA P-256 with SHA-256). The addon links no libcrypto: its
+// OpenSSL symbols resolve against the node binary, so it is the very library
+// the rest of this file signs with. The wasm package is a test oracle now
+// (tests/tools/biscuit_oracle.js) and is not in the service image.
 //
-// WHY THE WHOLE LOADER MOVED HERE rather than only the key handling: the
-// handle the loader produces IS the library — the key classes, the token
-// parser and the builders are all members of it — so a loader left in
-// `gnap/` would be a second holder of the library and a second place keys
-// could be turned into its key objects. What stays in `gnap/token_biscuit.ts`
-// is everything that is not the library: the Datalog it writes and the
-// queries it reads the model back with, handed in as source, parameters and
-// rule text. The library's objects (tokens, authorizers, builders) are made,
-// used and FREED here, inside one call each.
+// THE CONTRACTS DID NOT CHANGE: `biscuitReady()`, `biscuitMint()`,
+// `biscuitAuthorize()` and `biscuitAttenuate()` answer what they answered,
+// stage for stage, and the errors keep the reference implementation's
+// shapes (`{ FailedLogic: { Unauthorized: { checks } } }`, `{ RunLimit }`,
+// `{ Execution }`, `{ Format }`), so gnap/token_biscuit.ts reads them as it
+// did. Tokens either engine minted verify, authorize and attenuate under the
+// other (tests/biscuit_native_datalog.js).
 //
-// `__wbindgen_start()` prints "biscuit-wasm loading" through `console.log`.
-// It is synchronous, so `console.log` is replaced for exactly that call and
-// put back in a `finally`; the line goes to the debug log instead of stdout.
+// THE WORK IS OFF THE EVENT LOOP: every call is napi_async_work on libuv's
+// thread pool (the pattern `pq_native.js` uses), bounded by the caller's run
+// limits — a monotonic-clock time budget the engine checks inside rule
+// matching, so the first evaluation after load no longer needs priming and
+// `max_time_micro` is a real bound.
 //
-// **Load the module once per process**: a second instance in the same
-// process is not supported, which is one more reason there is one holder.
+// THE SECRET KEY: the root's raw 32 bytes are taken from its KeyObject here,
+// copied into the addon (which makes an EVP_PKEY of them and cleanses its
+// copies with OPENSSL_cleanse) and this file's Buffer is zero-filled as soon
+// as the call has copied it.
 // ---------------------------------------------------------------------------
 
-const BISCUIT_PACKAGE = '@biscuit-auth/biscuit-wasm';
+// Built by build-native.sh in an image build; a path, not a literal
+// specifier, because nothing compiled is in the source tree.
+const BISCUIT_ADDON = ['crypto_impl', 'biscuit', 'biscuit.node'];
 
-// The run limits of the priming evaluation below — `gnap/token_biscuit.ts`'s
-// LIMITS, the bound on every real evaluation, which it passes on each call.
-// The prime's answer is discarded, so these only bound its cost.
-const BISCUIT_PRIME_LIMITS = { max_facts: 10000, max_iterations: 100,
-                               max_time_micro: 250000 };
+/** @type {any} */
+let biscuitAddon = null;
 
-/** @type {Promise<any> | null} */
-let biscuitLoading = null;
-
-// Where the package is installed, walking the directories `require` would.
-function biscuitPackageDir() {
-  log.debug("Entering biscuitPackageDir().");
-  const fs = require('fs');
-  const path = require('path');
-  // `module` is typed as this file's exports by the checker; its `paths`
-  // are node's, the node_modules directories `require` walks from here.
-  const dirs = /** @type {any} */ (module).paths || [];
-  for (let i = 0; i < dirs.length; i++) {
-    const candidate = path.join(dirs[i], BISCUIT_PACKAGE);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      log.debug("Leaving biscuitPackageDir().");
-      return candidate;
-    }
-  }
-  log.debug("Leaving biscuitPackageDir(). Not installed.");
-  return null;
-}
-
-// THE FIRST RULE-APPLYING EVALUATION AFTER LOAD, ABSORBED HERE (#432,
-// 2026-10-03). The library's first evaluation that applies a rule can be
-// refused on its run limits whatever the budget; later ones measure
-// correctly. So the load runs ONE throwaway evaluation that applies a rule,
-// before any token is judged, and discards its answer. The limits are not
-// raised: no budget changes the first answer, and every later evaluation is
-// bounded as before, so the bound on a hostile block stands.
-function biscuitPrime(bg) {
-  log.debug("Entering biscuitPrime().");
-  /** @type {any} */
-  let authorizer = null;
-  try {
-    const builder = new bg.AuthorizerBuilder();
-    builder.addCode('prime(1); primed($x) <- prime($x); allow if true;');
-    authorizer = builder.buildUnauthenticated();
-    authorizer.authorizeWithLimits(BISCUIT_PRIME_LIMITS);
-    log.debug("Leaving biscuitPrime(). It did not time out this time.");
-  } catch (e) {
-    // Expected: the first evaluation may be refused (see above). Anything
-    // else is logged and left — the evaluations that matter report their
-    // own refusals.
-    log.debug("Caught in biscuitPrime(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitPrime(). Primed.");
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-  }
-}
-
-// The library's errors are plain objects; a string for the debug log.
-function biscuitErrorText(e) {
-  log.debug("Entering biscuitErrorText().");
-  if (e instanceof Error) {
-    log.debug("Leaving biscuitErrorText().");
-    return e.message;
-  }
-  try {
-    log.debug("Leaving biscuitErrorText().");
-    return JSON.stringify(e);
-  } catch (err) {
-    log.debug("Caught in biscuitErrorText(): " +
-              ((err && err.message) || err));
-    log.debug("Leaving biscuitErrorText().");
-    // A cyclic or exotic value: String() is the best available description.
-    return String(e);
-  }
-}
-
-async function biscuitInstantiate() {
-  log.debug("Entering biscuitInstantiate().");
-  const fs = require('fs');
-  const path = require('path');
-  const url = require('url');
-  const dir = biscuitPackageDir();
-  if (!dir) {
-    log.debug("Leaving biscuitInstantiate(). Package not installed.");
-    throw new Error(BISCUIT_PACKAGE + ' is not installed');
-  }
-  const moduleDir = path.join(dir, 'module');
-  /** @type {any} */
-  const wasmBytes = fs.readFileSync(path.join(moduleDir, 'biscuit_bg.wasm'));
-  const compiled = await WebAssembly.compile(wasmBytes);
-  /** @type {Record<string, any>} */
-  const imports = {};
-  const wanted = WebAssembly.Module.imports(compiled);
-  for (let i = 0; i < wanted.length; i++) {
-    const name = wanted[i].module;
-    if (!imports[name]) {
-      imports[name] = await import(url.pathToFileURL(
-          path.join(moduleDir, name)).href);
-    }
-  }
-  const bg = imports['./biscuit_bg.js'];
-  if (!bg || typeof bg.__wbg_set_wasm !== 'function') {
-    log.debug("Leaving biscuitInstantiate(). Glue module not found.");
-    throw new Error('the biscuit glue module ./biscuit_bg.js was not ' +
-                    'among the WASM imports');
-  }
-  const instance = await WebAssembly.instantiate(compiled, imports);
-  /** @type {any} */
-  const exported = instance.exports;
-  bg.__wbg_set_wasm(exported);
-  if (typeof exported.__wbindgen_start === 'function') {
-    const original = console.log;
-    console.log = function () {
-      log.debug('biscuit-wasm: ' + Array.prototype.join.call(arguments, ' '));
-    };
-    try {
-      exported.__wbindgen_start();
-    } finally {
-      console.log = original;
-    }
-  }
-  biscuitPrime(bg);
-  log.debug("Leaving biscuitInstantiate(). Loaded.");
-  return bg;
-}
-
-// The one lazy load, shared by every call; a failure allows a new attempt.
+// The addon, required once; a failure is thrown to the caller each time,
+// so a build without it refuses every biscuit and says why.
 function biscuitLibrary() {
   log.debug("Entering biscuitLibrary().");
-  if (!biscuitLoading) {
-    biscuitLoading = biscuitInstantiate().catch(function (e) {
-      log.debug("Caught in biscuitLibrary(): " + ((e && e.message) || e));
-      biscuitLoading = null;
-      throw e;
-    });
+  if (!biscuitAddon) {
+    const nodePath = require('path');
+    biscuitAddon = require(nodePath.join.apply(nodePath,
+      [__dirname].concat(BISCUIT_ADDON)));
   }
   log.debug("Leaving biscuitLibrary().");
-  return biscuitLoading;
+  return biscuitAddon;
 }
 
 /**
- * Loads the biscuit WebAssembly library, once, so a caller can refuse a
- * load failure in its own words before it does anything else.
+ * Loads the biscuit engine, once, so a caller can refuse a load failure in
+ * its own words before it does anything else.
  *
  * @returns a promise that rejects with the load's error
  */
 async function biscuitReady() {
   log.debug("Entering biscuitReady().");
-  await biscuitLibrary();
+  biscuitLibrary();
   log.debug("Leaving biscuitReady().");
+}
+
+/**
+ * What the console says the biscuit format runs on.
+ *
+ * @returns `{ name, version, license }`
+ */
+function biscuitEngineInfo() {
+  log.debug("Entering biscuitEngineInfo().");
+  const fs = require('fs');
+  const nodePath = require('path');
+  let version = null;
+  try {
+    version = JSON.parse(fs.readFileSync(nodePath.join(__dirname, '..',
+                                                       'package.json'),
+                                         'utf8')).version || null;
+  } catch (e) {
+    // The version is decoration on a console row; the row is drawn
+    // without it.
+    log.debug("Caught in biscuitEngineInfo(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving biscuitEngineInfo().");
+  return { name: 'iya-sts Biscuit v3 engine (C, OpenSSL ' +
+                 process.versions.openssl + ')',
+           version: version, license: 'BUSL-1.1' };
 }
 
 // An Ed25519 KeyObject's raw `d` (private) or `x` (public), or null: the
@@ -17857,27 +20943,161 @@ function biscuitRawKey(keyObject, member) {
   return jwk[member] ? Buffer.from(jwk[member], 'base64url') : null;
 }
 
-// The token, verified under the root public key; `{ ok:false, stage }` for
-// a key that is not an Ed25519 public KeyObject ('key') or a token that does
-// not parse or verify ('parse'). The caller frees `token`.
-function biscuitParse(bg, value, publicKey) {
-  log.debug("Entering biscuitParse().");
-  const x = biscuitRawKey(publicKey, 'x');
-  if (!x) {
-    log.debug("Leaving biscuitParse(). Public key unusable.");
-    return { ok: false, stage: 'key', error: null };
+// token_biscuit's `{ name: value }` parameters as the engine's
+// `[name, kind, value]`: a string, a boolean, a safe integer, or a date as
+// `{ date: <ISO string> }` (what the reference engine took). Anything else
+// throws, inside the step that calls it, as a refusal of that step.
+function biscuitParams(params) {
+  log.debug("Entering biscuitParams().");
+  const out = [];
+  const given = params || {};
+  Object.keys(given).forEach(function (name) {
+    const v = given[name];
+    if (typeof v === 'string') {
+      out.push([name, 's', v]);
+    } else if (typeof v === 'boolean') {
+      out.push([name, 'b', v]);
+    } else if (Number.isSafeInteger(v)) {
+      out.push([name, 'i', v]);
+    } else if (v && typeof v === 'object' && typeof v.date === 'string' &&
+               Number.isFinite(Date.parse(v.date))) {
+      out.push([name, 'd', Math.floor(Date.parse(v.date) / 1000)]);
+    } else {
+      log.debug("Leaving biscuitParams(). Unusable parameter.");
+      // error-code: none — a programming error in the caller, answered as
+      // the step's refusal (token_biscuit.ts checks its values first)
+      throw new Error('biscuit parameter "' + name + '" is not a string, ' +
+                      'boolean, integer or date');
+    }
+  });
+  log.debug("Leaving biscuitParams().");
+  return out;
+}
+
+// The engine's JSON terms as JavaScript: a string, a number, a Date, a
+// Buffer, a boolean, null, a Set, an array, a Map. An integer is a number
+// where it is a safe one and a BigInt past 2^53, never a number that lost
+// its low digits (a reader that wants a number refuses a BigInt, as
+// token_biscuit's model reader does); bytes are a Buffer (#2413's
+// integration review: the reference engine's terms() gave a number and a
+// byte array).
+function biscuitTerm(t) {
+  log.debug("Entering biscuitTerm().");
+  let out = t;
+  if (t && typeof t === 'object') {
+    if (t.i !== undefined) {
+      const big = BigInt(t.i);
+      out = big >= BigInt(Number.MIN_SAFE_INTEGER) &&
+            big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : big;
+    } else if (t.d !== undefined) {
+      out = new Date(t.d * 1000);
+    } else if (t.b !== undefined) {
+      out = Buffer.from(t.b, 'hex');
+    } else if (t.set) {
+      out = new Set(t.set.map(biscuitTerm));
+    } else if (t.arr) {
+      out = t.arr.map(biscuitTerm);
+    } else if (t.map) {
+      out = new Map(t.map.map(function (/** @type {any[]} */ kv) {
+        return [biscuitTerm(kv[0]), biscuitTerm(kv[1])];
+      }));
+    }
   }
+  log.debug("Leaving biscuitTerm().");
+  return out;
+}
+
+// HOW MANY BISCUIT JOBS RUN AT ONCE (#2413's integration review, S5).
+// Every engine call is a job on libuv's thread pool, which this process's
+// threads share with scrypt, post-quantum signing, node's file and DNS work
+// and the PKCS#11 calls (STS-KEYS-0210), and an authorization may hold a
+// pool thread for its whole time budget (token_biscuit.ts's LIMITS, 250 ms).
+// So each thread (the front process and every worker thread loads this
+// file) runs at most BISCUIT_SLOTS at once and QUEUES the rest, in order:
+// the cap is floor((UV_THREADPOOL_SIZE - 1) / threads), at least one, so
+// the threads together leave a pool thread free (4 threads, node's
+// default, with three node threads: one each). A queued caller waits; none
+// is refused, and the event loop never blocks.
+let biscuitSlots = null;
+
+function biscuitSlotState() {
+  log.debug("Entering biscuitSlotState().");
+  if (!biscuitSlots) {
+    const pool = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+    let threads = 1;
+    try {
+      threads += (Number(config.value('workers.requestCount')) || 0) +
+                 (Number(config.value('workers.surfaceCount')) || 0);
+    } catch (e) {
+      // A process with no settings table (a tool) counts itself alone.
+      log.debug("Caught in biscuitSlotState(): " +
+                ((e && e.message) || e));
+    }
+    biscuitSlots = { cap: Math.max(1, Math.floor((pool - 1) / threads)),
+                     pool: pool, threads: threads, running: 0, peak: 0,
+                     waiting: [] };
+  }
+  log.debug("Leaving biscuitSlotState().");
+  return biscuitSlots;
+}
+
+/**
+ * The biscuit engine's share of libuv's pool in this thread: the cap, the
+ * jobs running and waiting, and the most that ever ran at once.
+ *
+ * @returns `{ cap, pool, threads, running, waiting, peak }`
+ */
+function biscuitPoolStatus() {
+  log.debug("Entering biscuitPoolStatus().");
+  const st = biscuitSlotState();
+  log.debug("Leaving biscuitPoolStatus().");
+  return { cap: st.cap, pool: st.pool, threads: st.threads,
+           running: st.running, waiting: st.waiting.length, peak: st.peak };
+}
+
+// One engine job in a slot: waits for one, runs `fn` (which may throw or
+// reject), and hands the slot to the next caller.
+async function biscuitInSlot(fn) {
+  log.debug("Entering biscuitInSlot().");
+  const st = biscuitSlotState();
+  if (st.running >= st.cap) {
+    await new Promise(function (resolve) {
+      st.waiting.push(resolve);
+    });
+  } else {
+    st.running++;
+  }
+  st.peak = Math.max(st.peak, st.running);
   try {
-    const root = bg.PublicKey.fromBytes(new Uint8Array(x),
-                                        bg.SignatureAlgorithm.Ed25519);
-    const token = bg.Biscuit.fromBase64(value, root);
-    log.debug("Leaving biscuitParse(). Parsed.");
-    return { ok: true, token: token };
-  } catch (e) {
-    log.debug("Caught in biscuitParse(): " + biscuitErrorText(e));
-    log.debug("Leaving biscuitParse(). Refused.");
-    return { ok: false, stage: 'parse', error: e };
+    const out = await fn();
+    log.debug("Leaving biscuitInSlot().");
+    return out;
+  } finally {
+    const next = st.waiting.shift();
+    if (next) {
+      next();
+    } else {
+      st.running--;
+    }
   }
+}
+
+// The engine's answer, or the load's failure, as `{ stage, error }`.
+async function biscuitCall(fn) {
+  log.debug("Entering biscuitCall().");
+  let lib;
+  try {
+    lib = biscuitLibrary();
+  } catch (e) {
+    log.debug("Caught in biscuitCall(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitCall(). Engine unavailable.");
+    return { ok: false, stage: 'load', error: e };
+  }
+  const answer = JSON.parse(await biscuitInSlot(function () {
+    return fn(lib);
+  }));
+  log.debug("Leaving biscuitCall().");
+  return answer;
 }
 
 /**
@@ -17891,7 +21111,7 @@ function biscuitParse(bg, value, publicKey) {
  * @param prepare - builds `{ source, params }`
  * @returns a promise of `{ ok: true, value, revocationIds }`, or
  *   `{ ok: false, stage, error }` — stage `key` (not an Ed25519 private
- *   KeyObject), `load` (the library could not be loaded) or `library`
+ *   KeyObject), `load` (the engine could not be loaded) or `library`
  */
 async function biscuitMint(privateKey, prepare) {
   log.debug("Entering biscuitMint().");
@@ -17900,34 +21120,25 @@ async function biscuitMint(privateKey, prepare) {
     log.debug("Leaving biscuitMint(). Private key unusable.");
     return { ok: false, stage: 'key', error: null };
   }
-  let bg;
   try {
-    bg = await biscuitLibrary();
+    const answer = await biscuitCall(function (lib) {
+      const p = prepare();
+      return lib.mint(0, d, p.source, biscuitParams(p.params));
+    });
+    if (!answer.ok) {
+      log.debug("Leaving biscuitMint(). " + answer.stage);
+      return answer.stage === 'load' ? answer :
+        { ok: false, stage: 'library', error: answer.error };
+    }
+    log.debug("Leaving biscuitMint(). Minted.");
+    return { ok: true, value: answer.value,
+             revocationIds: answer.revocationIds };
   } catch (e) {
     log.debug("Caught in biscuitMint(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitMint(). Library unavailable.");
-    return { ok: false, stage: 'load', error: e };
-  }
-  try {
-    const root = bg.PrivateKey.fromBytes(new Uint8Array(d),
-                                         bg.SignatureAlgorithm.Ed25519);
-    const p = prepare();
-    const builder = bg.Biscuit.builder();
-    builder.addCodeWithParameters(p.source, p.params, {});
-    const token = builder.build(root);
-    const value = token.toBase64();
-    // One revocation identifier per block, the authority block's first.
-    const revocationIds = [].concat(token.getRevocationIdentifiers() || [])
-      .map(function (/** @type {unknown} */ one) {
-        return String(one);
-      });
-    token.free();
-    log.debug("Leaving biscuitMint(). Minted.");
-    return { ok: true, value: value, revocationIds: revocationIds };
-  } catch (e) {
-    log.debug("Caught in biscuitMint(): " + biscuitErrorText(e));
     log.debug("Leaving biscuitMint(). Library failure.");
     return { ok: false, stage: 'library', error: e };
+  } finally {
+    d.fill(0);
   }
 }
 
@@ -17936,9 +21147,9 @@ async function biscuitMint(privateKey, prepare) {
  * it: the caller's Datalog facts and policies, then each query in order,
  * then the authorization itself, every evaluation bounded by `limits`.
  *
- * A query that throws stops the run (the queries after it and the
- * authorization are not run). The library's errors come back as they were
- * thrown, for the caller to read (`RunLimit`, `FailedLogic`).
+ * A query that fails stops the run (the queries after it and the
+ * authorization are not run). The engine's errors come back in the
+ * reference implementation's shapes (`RunLimit`, `FailedLogic`).
  *
  * @param value - the token, URL-safe base64
  * @param publicKey - an Ed25519 public KeyObject
@@ -17946,82 +21157,142 @@ async function biscuitMint(privateKey, prepare) {
  *   `{ source, params }` (called inside the build step), `queries` the
  *   rule texts, `limits` the run limits
  * @returns a promise of `{ ok: false, stage, error }` — stage `key`,
- *   `load`, `parse` or `build` — or `{ ok: true, rows, queryError,
- *   authorizeError, blocks }`: `rows[i]` the terms of each fact query `i`
- *   produced; `authorizeError` undefined when authorization was not run,
- *   null when it passed
+ *   `load`, `parse`, `build` (the authorizer, its parameters or the run
+ *   limits could not be built or handed over) or `library` (the engine's
+ *   work failed outside its own answer) — or `{ ok: true, rows,
+ *   queryError, authorizeError, blocks, work }`: `rows[i]` the terms of
+ *   each fact query `i` produced; `authorizeError` undefined when
+ *   authorization was not run, null when it passed; `work` the expression
+ *   work done, in the engine's `max_ops` units. It never rejects.
  */
 async function biscuitAuthorize(value, publicKey, run) {
   log.debug("Entering biscuitAuthorize().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAuthorize(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAuthorize(). Library unavailable.");
+    log.debug("Leaving biscuitAuthorize(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
-  if (!parsed.ok) {
-    log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
-    return parsed;
+  const text = String(value);
+  // The addon copies at most 1 MiB of a string argument and throws past it;
+  // a token that long is not one (the engine's own cap is 64 KiB), and is
+  // refused as one that does not parse.
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAuthorize(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
   }
-  const token = parsed.token;
-  /** @type {any} */
-  let authorizer = null;
+  // ONE VERIFICATION (#2413's integration review, S4): the engine's
+  // authorize() verifies the chain before it runs anything and answers
+  // stage `parse` when it does not, so the token is not inspected first.
+  // The authorizer is built first, here, as it always was; when it cannot
+  // be, the token is inspected after all, so a token that does not verify
+  // is still answered `parse` whatever the authorizer would have been.
+  let p;
+  let params;
+  let buildError = null;
   try {
-    try {
-      const p = run.authorizer();
-      const builder = new bg.AuthorizerBuilder();
-      builder.addCodeWithParameters(p.source, p.params, {});
-      authorizer = builder.buildAuthenticated(token);
-    } catch (e) {
-      log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
-      return { ok: false, stage: 'build', error: e };
+    p = run.authorizer();
+    params = biscuitParams(p.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAuthorize(): " + ((e && e.message) || e));
+    buildError = e;
+  }
+  if (buildError) {
+    const parsed = await biscuitEngineStep('inspect', function () {
+      return lib.inspect(text, 0, x);
+    });
+    if (!parsed.ok) {
+      log.debug("Leaving biscuitAuthorize(). " + parsed.stage);
+      return { ok: false, stage: parsed.stage, error: parsed.error };
     }
-    const rows = [];
-    let queryError = null;
-    const queries = run.queries || [];
-    for (let i = 0; i < queries.length; i++) {
+    log.debug("Leaving biscuitAuthorize(). Authorizer not built.");
+    return { ok: false, stage: 'build', error: buildError };
+  }
+  const answer = await biscuitEngineStep('build', function () {
+    return lib.authorize(text, 0, x, p.source, params, run.queries || [],
+                         run.limits || {});
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAuthorize(). " + answer.stage);
+    return { ok: false,
+             stage: answer.stage === 'parse' ? 'parse' :
+               answer.stage === 'library' ? 'library' : 'build',
+             error: answer.error };
+  }
+  const rows = answer.rows.map(function (/** @type {any[]} */ facts) {
+    return facts.map(function (/** @type {any[]} */ terms) {
+      return terms.map(biscuitTerm);
+    });
+  });
+  const out = { ok: true, rows: rows, queryError: answer.queryError,
+                authorizeError: answer.authorizeError,
+                blocks: answer.blocks, work: answer.work };
+  log.debug("Leaving biscuitAuthorize(). blocks=" + answer.blocks);
+  return out;
+}
+
+// The most an addon string argument may hold (bsc_napi.c's MAX_ARG_TEXT).
+const BISCUIT_MAX_ARGUMENT = CommonProperties.BISCUIT_MAX_ARGUMENT;
+
+// One engine call, in a slot, as `{ ok, ... }` whatever happens to it
+// (#2413's integration review, S3). The addon THROWS a TypeError while it
+// copies its arguments (a string over 1 MiB, a date before 1970, more than
+// 4096 parameters, an integer it cannot hold) and REJECTS when the work
+// itself fails outside the engine's own answer (its arena or the queue);
+// the reference engine answered `{ ok: false, stage }` for all of it, and a
+// caller (gnap_rs.ts's authenticate()) awaits this without a catch. A throw
+// is the step's own stage (`thrown`, the arguments a caller built); a
+// rejection is `library`. JSON the engine cannot have written is `library`
+// too.
+async function biscuitEngineStep(thrown, call) {
+  log.debug("Entering biscuitEngineStep().");
+  let text;
+  try {
+    text = await biscuitInSlot(function () {
+      let promise;
       try {
-        rows.push(authorizer.queryWithLimits(bg.Rule.fromString(queries[i]),
-                                             run.limits)
-          .map(function (/** @type {any} */ f) {
-            return f.terms();
-          }));
+        promise = call();
       } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        queryError = e;
-        break;
+        // A synchronous throw: the arguments.
+        log.debug("Caught in biscuitEngineStep(): " +
+                  ((e && e.message) || e));
+        return Promise.resolve({ thrownSync: e });
       }
-    }
-    let authorizeError;
-    if (!queryError) {
-      try {
-        authorizer.authorizeWithLimits(run.limits);
-        authorizeError = null;
-      } catch (e) {
-        log.debug("Caught in biscuitAuthorize(): " + biscuitErrorText(e));
-        authorizeError = e;
-      }
-    }
-    const blocks = token.countBlocks();
-    log.debug("Leaving biscuitAuthorize(). blocks=" + blocks);
-    return { ok: true, rows: rows, queryError: queryError,
-             authorizeError: authorizeError, blocks: blocks };
-  } finally {
-    if (authorizer) {
-      authorizer.free();
-    }
-    token.free();
+      return promise;
+    });
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Rejected.");
+    return { ok: false, stage: 'library', error: e };
+  }
+  if (text && typeof text === 'object' && text.thrownSync) {
+    log.debug("Leaving biscuitEngineStep(). Thrown.");
+    return { ok: false, stage: thrown, error: text.thrownSync };
+  }
+  try {
+    const answer = JSON.parse(text);
+    log.debug("Leaving biscuitEngineStep().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in biscuitEngineStep(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitEngineStep(). Unreadable answer.");
+    return { ok: false, stage: 'library', error: e };
   }
 }
 
 /**
  * Appends a block to a biscuit — the attenuation a resource server makes
  * without the authorization server. The token is verified first: the
- * library will not open one it has not verified.
+ * engine will not open one it has not verified.
  *
  * `prepare()` is called once the token has parsed, and answers the block
  * (`{ source, params }`) or `{ refusal }`, which is passed back untouched.
@@ -18035,44 +21306,63 @@ async function biscuitAuthorize(value, publicKey, run) {
  */
 async function biscuitAttenuate(value, publicKey, prepare) {
   log.debug("Entering biscuitAttenuate().");
-  let bg;
+  const x = biscuitRawKey(publicKey, 'x');
+  if (!x) {
+    log.debug("Leaving biscuitAttenuate(). Public key unusable.");
+    return { ok: false, stage: 'key', error: null };
+  }
+  let lib;
   try {
-    bg = await biscuitLibrary();
+    lib = biscuitLibrary();
   } catch (e) {
     log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
-    log.debug("Leaving biscuitAttenuate(). Library unavailable.");
+    log.debug("Leaving biscuitAttenuate(). Engine unavailable.");
     return { ok: false, stage: 'load', error: e };
   }
-  const parsed = biscuitParse(bg, value, publicKey);
+  const text = String(value);
+  if (Buffer.byteLength(text) > BISCUIT_MAX_ARGUMENT) {
+    log.debug("Leaving biscuitAttenuate(). Token too long.");
+    return { ok: false, stage: 'parse',
+             error: { Format: { DeserializationError: 'the token is ' +
+                                'too long' } } };
+  }
+  // The token is verified BEFORE prepare() is called, which is the
+  // contract (the caller's parameter check answers only for a token that
+  // parsed), so an attenuation still verifies the chain twice: once here
+  // and once in the engine's attenuate(). A resource server attenuates
+  // rarely; an authorization, which is every presentation, verifies once.
+  const parsed = await biscuitEngineStep('parse', function () {
+    return lib.inspect(text, 0, x);
+  });
   if (!parsed.ok) {
     log.debug("Leaving biscuitAttenuate(). " + parsed.stage);
-    return parsed;
+    return { ok: false, stage: parsed.stage, error: parsed.error };
   }
+  let block;
+  let params;
   try {
-    const block = prepare();
+    block = prepare();
     if (block.refusal) {
       log.debug("Leaving biscuitAttenuate(). Refused by the caller.");
       return { ok: false, stage: 'prepare', refusal: block.refusal };
     }
-    let out;
-    try {
-      const builder = bg.Biscuit.block_builder();
-      builder.addCodeWithParameters(block.source, block.params, {});
-      const next = parsed.token.appendBlock(builder);
-      out = next.toBase64();
-      next.free();
-    } catch (e) {
-      log.debug("Caught in biscuitAttenuate(): " + biscuitErrorText(e));
-      log.debug("Leaving biscuitAttenuate(). Library refused.");
-      return { ok: false, stage: 'library', error: e };
-    }
-    log.debug("Leaving biscuitAttenuate(). Appended.");
-    return { ok: true, value: out };
-  } finally {
-    parsed.token.free();
+    params = biscuitParams(block.params);
+  } catch (e) {
+    log.debug("Caught in biscuitAttenuate(): " + ((e && e.message) || e));
+    log.debug("Leaving biscuitAttenuate(). Library refused.");
+    return { ok: false, stage: 'library', error: e };
   }
+  const answer = await biscuitEngineStep('library', function () {
+    return lib.attenuate(text, 0, x, block.source, params);
+  });
+  if (!answer.ok) {
+    log.debug("Leaving biscuitAttenuate(). Engine refused.");
+    return { ok: false, stage: answer.stage === 'parse' ? 'parse' :
+             'library', error: answer.error };
+  }
+  log.debug("Leaving biscuitAttenuate(). Appended.");
+  return { ok: true, value: answer.value };
 }
-
 // --- #453 group A: end ---
 
 // (separator between group regions)
@@ -18162,7 +21452,8 @@ const PKCS8_SIGNING_ALGORITHMS = ['ECDSA', 'Ed25519', 'RSA-PSS',
  * Imports a PKCS#8 private key as a non-extractable Web Crypto signing key,
  * for pkijs to sign a CRL or an OCSP response with.
  *
- * @param pkcs8 - the DER (an ArrayBuffer or a Buffer)
+ * @param pkcs8 - the DER (an ArrayBuffer or a Buffer), or the private key
+ *   as a KeyObject
  * @param algorithm - the Web Crypto import parameters; `name` is one of
  *   PKCS8_SIGNING_ALGORITHMS
  * @returns {Promise<any>} a promise of the CryptoKey
@@ -18180,24 +21471,29 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
                     PKCS8_SIGNING_ALGORITHMS.join(', ') + ', not "' +
                     (algorithm && algorithm.name) + '"');
   }
+  // A KeyObject (#2361's review: a CA tier's key as `keystore.js` holds it)
+  // is handed to Web Crypto as it is, so no PEM and no DER is made of it.
+  if (pkcs8 instanceof nodeCrypto.KeyObject) {
+    log.debug("Leaving importPkcs8SigningKey(). From a KeyObject.");
+    return Promise.resolve(/** @type {any} */ (pkcs8).toCryptoKey(
+      algorithm, false, ['sign']));
+  }
   log.debug("Leaving importPkcs8SigningKey().");
   return /** @type {any} */ (nodeCrypto.webcrypto).subtle.importKey(
     'pkcs8', pkcs8, algorithm, false, ['sign']);
 }
 
-// COMPARE TWO BYTE STRINGS IN CONSTANT TIME. `constantTimeEquals()` above
-// compares two SECRETS given as text — it reads each through `String()`, so
-// two Buffers would be compared as their UTF-8 decodings, and two different
-// byte strings that decode to the same replacement characters would compare
+// COMPARE TWO BYTE STRINGS. `constantTimeEquals()` above compares two
+// SECRETS given as text — it reads each through `String()`, so two Buffers
+// would be compared as their UTF-8 decodings, and two different byte
+// strings that decode to the same replacement characters would compare
 // equal. This one takes bytes as bytes: a digest against a digest, an AAD
-// binding against what was unwrapped. A length difference is a plain false
-// (node's `timingSafeEqual()` throws on one), found in variable time, which
-// is not a hole for the reason `constantTimeEquals()` gives.
+// binding against what was unwrapped. The compare always runs; see
+// `paddedTimingSafeEqual()`.
 // HOT PATH: a presented secret's digest is compared per enrollment request,
 // so no Entering/Leaving pair.
 /**
- * Compares two byte strings in constant time; only a length difference is
- * found in variable time.
+ * Compares two byte strings. The compare always runs.
  *
  * @param a - one value (a Buffer or a typed array)
  * @param b - the other
@@ -18206,8 +21502,7 @@ function importPkcs8SigningKey(pkcs8, algorithm) {
 function bytesEqualConstantTime(a, b) {
   const left = Buffer.from(/** @type {any} */ (a || []));
   const right = Buffer.from(/** @type {any} */ (b || []));
-  return left.length === right.length &&
-         nodeCrypto.timingSafeEqual(left, right);
+  return paddedTimingSafeEqual(left, right);
 }
 
 // --- #453 group B: end ---
@@ -18592,18 +21887,55 @@ function httpDigestHash(hash, text) {
 //     what is here is the hashing. Both are held to RFC 8636 section 8's
 //     vectors by `tests/kerberos_pkinit.js`.
 //
-// **POST-QUANTUM.** No post-quantum PKINIT is standardised. The two places
-// one would go are named here so the next reader does not have to find them:
-// the KEY AGREEMENT (`pkinitKeyAgreement()`) is the quantum-exposed part — a
-// recorded exchange is broken by whoever can later solve the discrete log —
-// and an ML-KEM encapsulation to a key in the clientPublicValue would replace
-// it, with the reply key derived from the shared secret through the same RFC
-// 8636 KDF; and the SIGNATURES (`pkinitVerifySignedData()`,
-// `pkinitSignedData()`) would take ML-DSA through CMS (RFC 9882) where the
-// table `PKINIT_CMS_SIGNATURES` lists the classical ones. Neither is offered
-// until a client exists to send it.
+// **POST-QUANTUM, FROM THE EDITOR'S COPY.** No PKINIT RFC has replaced RFC
+// 4556's Diffie-Hellman. What is implemented here follows the editor's copy
+// of draft-ietf-kitten-pkinit-pqc (the working copy in the kitten
+// repository, which superseded draft-bokovoy-kitten-pkinit-pqc-02) plus the
+// published CMS rules in RFC 9882. The bytes that draft fixes are the ones
+// used; if the RFC moves an OID or a tag, these constants move with it and
+// nothing else in this section is a second dialect.
 //
-// It stays a LEAF: node's `crypto` and `asn1js`, nothing of this service.
+//   * KEY AGREEMENT. A clientPublicValue whose algorithm is pure ML-KEM-512,
+//     ML-KEM-768 or ML-KEM-1024 (FIPS 203; OIDs 2.16.840.1.101.3.4.4.1, .2
+//     and .3) is encapsulated with this service's one ML-KEM
+//     (`crypto_impl/pqc.js`'s `KEM_ALGS`). The reply key is HKDF-SHA-512
+//     (id-alg-hkdf-with-sha512, 1.2.840.113549.1.9.16.3.30, parameters
+//     absent) with no salt and with info the DER of PkinitKEMSuppPubInfo.
+//     That info is NOT transmitted. It covers the enctype, the AS-REQ and
+//     the CMS ContentInfo bytes of kemSignedData — not the whole
+//     PA-PK-AS-REP, and not RFC 8636's OtherInfo. Node's crypto.hkdf
+//     refuses an info longer than 1024 bytes, and this info already is,
+//     so the derivation is the RFC 5869 Extract and Expand the HPKE path
+//     uses, not a second KDF. SHA-1 is not a KEM KDF.
+//     Composite KEMs (the editor's copy's id-MLKEM768-X25519, id-MLKEM768-
+//     ECDH-P256 and id-MLKEM1024-ECDH-P384) are refused. A classical
+//     Diffie-Hellman request is still answered; a realm that accepts KEM
+//     does not refuse DH.
+//   * THE REPLY. id-pkinit-KEMKeyData is { id-pkinit 7 },
+//     1.3.6.1.5.2.3.7, the value the editor's copy records as already
+//     allocated. kemInfo is EXPLICIT [2] KEMRepInfo, so the padata value
+//     is A2 / 30 / 80 around the CMS ContentInfo. KDCKEMInfo's fields are
+//     explicit. serverNonce is absent for pure ML-KEM. The PA-PK-AS-REQ
+//     hint the draft says a KDC SHOULD send is not sent: `offers()` still
+//     returns RFC 4556's empty PA-PK-AS-REQ, because that is the value
+//     every current client is written against.
+//   * SIGNATURES. RFC 9882: when signed attributes are present, ML-DSA
+//     signs the complete DER of SignedAttrs with the SET OF tag (0x31),
+//     not the IMPLICIT [0] and not HashML-DSA. The KDC's own ML-DSA reply
+//     uses SHA-512 as the message-digest. On verify, Table 1 applies:
+//     ML-DSA-44 accepts SHA-256, SHA-384 and SHA-512; ML-DSA-65 accepts
+//     SHA-384 and SHA-512; ML-DSA-87 accepts SHA-512 only. An EC or RSA
+//     KDC key still signs SHA-256, and those reply bytes do not change.
+//     An ML-KEM exchange signed by the default EC P-256 KDC key is
+//     confidentiality only. Full resistance needs
+//     `krb5.pkinitKdcKeyAlgorithm` set to an ML-DSA id.
+//
+// No shipping MIT, Heimdal or Windows client sends this yet. TCP (RFC
+// 5021) is required for an ML-KEM AuthPack; this service already accepts
+// it and invents no size workaround.
+//
+// It stays a LEAF of the protocol modules. The post-quantum primitives are
+// `crypto_impl/pqc.js`, which does not require this file.
 // ===========================================================================
 
 // The OIDs PKINIT's CMS uses.
@@ -18614,9 +21946,48 @@ const PKINIT_OID = {
   messageDigest: '1.2.840.113549.1.9.4',
   authData: '1.3.6.1.5.2.3.1',
   dhKeyData: '1.3.6.1.5.2.3.2',
+  // { id-pkinit 7 }, recorded by the editor's copy of
+  // draft-ietf-kitten-pkinit-pqc as allocated for id-pkinit-KEMKeyData.
+  // The constant moves if that registry entry moves before the RFC.
+  kemKeyData: '1.3.6.1.5.2.3.7',
   dhPublicNumber: '1.2.840.10046.2.1',
-  ecPublicKey: '1.2.840.10045.2.1'
+  ecPublicKey: '1.2.840.10045.2.1',
+  // id-alg-hkdf-with-sha512 (RFC 8619). Parameters MUST be absent.
+  hkdfSha512: '1.2.840.113549.1.9.16.3.30'
 };
+
+// Pure ML-KEM, by the SubjectPublicKeyInfo's algorithm OID. Lengths come
+// from `KEM_ALGS`, the one implementation, not from a second table.
+const PKINIT_KEM_BY_OID = {
+  '2.16.840.1.101.3.4.4.1': 'ML-KEM-512',
+  '2.16.840.1.101.3.4.4.2': 'ML-KEM-768',
+  '2.16.840.1.101.3.4.4.3': 'ML-KEM-1024'
+};
+
+// Composite KEMs the editor's copy names and this KDC refuses on purpose.
+// They are not in `pqc_x509`'s algorithm table, so the refusal is by OID.
+// The OIDs may move before the RFC; the refusal moves with them.
+const PKINIT_KEM_COMPOSITE = {
+  '1.3.6.1.5.5.7.6.58': 'id-MLKEM768-X25519-SHA3-256',
+  '1.3.6.1.5.5.7.6.59': 'id-MLKEM768-ECDH-P256-SHA3-256',
+  '1.3.6.1.5.5.7.6.63': 'id-MLKEM1024-ECDH-P384-SHA3-256'
+};
+
+// RFC 9882 Table 1, the message-digests an ML-DSA CMS signature may name
+// when signed attributes are present. The KDC's own ML-DSA reply uses
+// SHA-512, which every row accepts.
+const PKINIT_ML_DSA = {
+  'ml-dsa-44': { name: 'ML-DSA-44', oid: '2.16.840.1.101.3.4.3.17',
+                 digests: ['sha256', 'sha384', 'sha512'] },
+  'ml-dsa-65': { name: 'ML-DSA-65', oid: '2.16.840.1.101.3.4.3.18',
+                 digests: ['sha384', 'sha512'] },
+  'ml-dsa-87': { name: 'ML-DSA-87', oid: '2.16.840.1.101.3.4.3.19',
+                 digests: ['sha512'] }
+};
+
+// Already loaded by `pqc_x509` above. Required here for the KEM and the
+// ML-DSA CMS signature; `pqc.js` does not require this file.
+const pqc = require('./crypto_impl/pqc');
 
 // The digests a CMS signature here may be made over, by OID, in the order
 // the KDC prefers them — the order TD-CMS-DIGEST-ALGORITHMS lists.
@@ -18670,6 +22041,24 @@ const PKINIT_DH_GROUPS = [
   { id: 'modp18', kind: 'modp', node: 'modp18', bits: 8192,
     label: 'RFC 3526 group 18 (8192-bit MODP)' }
 ];
+
+// The groups a realm accepts now. The constant stays the whole table. A
+// MODP group under keys.peerRsaMinBits is dropped (#2461; the setting since
+// #2479): product's 3072 drops group 14 (about 112-bit security),
+// development's 2048 keeps it, and so does an installation upgraded from
+// 1.1.x, whose store keeps 2048. A client that offered group 14 is sent
+// TD-DH-PARAMETERS naming these (RFC 4556 section 3.2.2,
+// `krb5_pkinit.ts`) and retries with one of them. Asked at the exchange,
+// not at load: the setting is the request's realm's.
+function pkinitAcceptedGroups() {
+  log.debug("Entering pkinitAcceptedGroups().");
+  const floor = peerRsaFloorBits();
+  const groups = PKINIT_DH_GROUPS.filter(function (one) {
+    return one.kind !== 'modp' || one.bits >= floor;
+  });
+  log.debug("Leaving pkinitAcceptedGroups(). " + groups.length);
+  return groups;
+}
 
 // RFC 8636 section 6's KDFs, strongest first — the order the KDC picks from
 // the client's unordered set.
@@ -18956,6 +22345,11 @@ function pkinitReadSignedData(contentInfoDer) {
           attrs.contentType = pkinitOidOf(values[0]);
         } else if (type === PKINIT_OID.messageDigest) {
           attrs.messageDigest = pkinitOctets(values[0]);
+        } else if (type === CMS_COMPOSITE_OID.algorithmProtection) {
+          // RFC 6211 section 2: at most one. A second is kept as a
+          // marker the verifier refuses, not silently overwritten.
+          attrs.algorithmProtection = attrs.algorithmProtection
+            ? 'repeated' : pkinitRaw(values[0]);
         }
       });
       k++;
@@ -18966,10 +22360,15 @@ function pkinitReadSignedData(contentInfoDer) {
         : { issuer: pkinitRaw(pkinitKids(sid)[0]),
             serial: pkinitRaw(pkinitKids(sid)[1]) },
       digestAlg: pkinitOidOf(pkinitKids(f[2])[0]),
+      // Whether each AlgorithmIdentifier carries parameters, which RFC
+      // 10082 (#2636) requires absent for a composite and its digest.
+      digestAlgHasParams: pkinitKids(f[2]).length > 1,
       signedAttrsRaw: signedAttrsRaw,
       contentTypeAttr: attrs.contentType || '',
       messageDigestAttr: attrs.messageDigest || null,
+      algorithmProtection: attrs.algorithmProtection || null,
       signatureAlg: pkinitOidOf(pkinitKids(f[k])[0]),
+      signatureAlgHasParams: pkinitKids(f[k]).length > 1,
       signature: pkinitOctets(f[k + 1])
     };
   });
@@ -19041,6 +22440,21 @@ function pkinitVerifySignedData(signed, certDer) {
                    'an unknown digest (' + signer.digestAlg + ')') +
                   '; this KDC accepts SHA-256, SHA-384 and SHA-512' };
   }
+  const pqSig = PKINIT_CMS_SIGNATURES[signer.signatureAlg];
+  if (pqSig && pqSig.key === 'composite') {
+    // RFC 10082 (#2636). RFC 4556 section 3.2.1 item 2 requires the
+    // content-type signed attribute, so signed attributes are required.
+    const composite = cmsCompositeVerify(signed, signer, certDer,
+                                         { requireSignedAttrs: true });
+    log.debug("Leaving pkinitVerifySignedData(). Composite.");
+    return composite;
+  }
+  if (pqSig && pqSig.key === 'pq') {
+    const checked = pkinitVerifyMlDsaSignedData(signed, signer, certDer,
+                                                digest, pqSig);
+    log.debug("Leaving pkinitVerifySignedData(). ML-DSA.");
+    return checked;
+  }
   let x509 = null;
   try {
     x509 = new nodeCrypto.X509Certificate(Buffer.from(certDer));
@@ -19071,8 +22485,7 @@ function pkinitVerifySignedData(signed, certDer) {
   const computed = nodeCrypto.createHash(digest.id)
     .update(signed.eContent || Buffer.alloc(0)).digest();
   const claimed = signer.messageDigestAttr;
-  if (!claimed || claimed.length !== computed.length ||
-      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+  if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
     log.debug("Leaving pkinitVerifySignedData(). message-digest.");
     return { ok: false, reason: 'signature',
              why: 'the message-digest signed attribute is not the ' +
@@ -19132,6 +22545,17 @@ function pkinitSignedData(opts) {
                          pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
         pkinitTlv(0x31, [])])])]);
   }
+  if (/^ml-dsa-(44|65|87)$/.test(String(opts.keyAlg || ''))) {
+    const signed = pkinitSignedDataMlDsa(opts, content);
+    log.debug("Leaving pkinitSignedData(). ML-DSA.");
+    return signed;
+  }
+  if (cmsCompositeForKeyAlg(opts.keyAlg)) {
+    // RFC 10082 (#2636): the one composite signer, SHA-512.
+    const composite = cmsCompositeSignedData(opts);
+    log.debug("Leaving pkinitSignedData(). Composite.");
+    return composite;
+  }
   const key = nodeCrypto.createPrivateKey(opts.privateKey);
   const kind = key.asymmetricKeyType;
   if (kind !== 'rsa' && kind !== 'ec') {
@@ -19179,6 +22603,575 @@ function pkinitSignedData(opts) {
                           pkinitTlv(0xa0, [signedData])]);
 }
 
+// The ML-DSA row whose JOSE name the CMS engine recorded.
+function pkinitMlDsaRow(name) {
+  log.debug("Entering pkinitMlDsaRow(). " + name);
+  const ids = Object.keys(PKINIT_ML_DSA);
+  let found = null;
+  for (let i = 0; i < ids.length; i++) {
+    if (PKINIT_ML_DSA[ids[i]].name === name) {
+      found = PKINIT_ML_DSA[ids[i]];
+    }
+  }
+  log.debug("Leaving pkinitMlDsaRow().");
+  return found;
+}
+
+// The 32-byte seed an ML-DSA KDC key signs with. OpenSSL 3.5's PKCS#8 is
+// the 'both' arm; decodePkcs8 returns the seed as `priv`. An expanded-only
+// key cannot be signed with, and this does not invent a second signer.
+function pkinitMlDsaSeed(privateKeyPem, expectedName) {
+  log.debug("Entering pkinitMlDsaSeed(). " + expectedName);
+  const der = Buffer.from(stripPem(privateKeyPem), 'base64');
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(der);
+  } catch (e) {
+    // A private key that is not one of RFC 9881's three arms cannot sign.
+    // The caller records STS-KRB-0197.
+    log.debug("Caught in pkinitMlDsaSeed(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== expectedName || !decoded.priv ||
+      decoded.priv.length !== 32) {
+    log.debug("Leaving pkinitMlDsaSeed(). No seed.");
+    // error-code: none — a programming error; the caller records STS-KRB-0197
+    throw new Error('pkinit: an ML-DSA KDC key signs from its 32-byte ' +
+                    'seed, and this ' +
+                    ((decoded && decoded.alg) || 'key') + ' has none');
+  }
+  log.debug("Leaving pkinitMlDsaSeed().");
+  return decoded.priv;
+}
+
+// RFC 9882: ML-DSA signs the SET OF (tag 0x31) of the signed attributes.
+// The message-digest is SHA-512, which Table 1 allows for every parameter
+// set. signatureAlgorithm is the parameter set's OID with parameters absent.
+function pkinitSignedDataMlDsa(opts, content) {
+  log.debug("Entering pkinitSignedDataMlDsa(). " + opts.keyAlg);
+  const row = PKINIT_ML_DSA[opts.keyAlg];
+  if (!row) {
+    log.debug("Leaving pkinitSignedDataMlDsa(). Unknown.");
+    // error-code: none — the caller matched /^ml-dsa-(44|65|87)$/
+    throw new Error('pkinit: ' + opts.keyAlg + ' is not an ML-DSA KDC key');
+  }
+  const seed = pkinitMlDsaSeed(opts.privateKey, row.name);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer('2.16.840.1.101.3.4.2.3')]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const hashed = nodeCrypto.createHash('sha512').update(content).digest();
+  const attrs = [
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04, hashed)])])
+  ];
+  const signedAttrs = pkinitSetOf(attrs);
+  let signature;
+  try {
+    signature = Buffer.from(pqc.signWithPriv(row.name, signedAttrs, seed));
+  } catch (e) {
+    log.debug("Caught in pkinitSignedDataMlDsa(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitSignedDataMlDsa(). Signing failed.");
+    // error-code: none — the caller records STS-KRB-0197
+    throw e;
+  }
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving pkinitSignedDataMlDsa().");
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// RFC 9882 Table 1, then the same content-type and message-digest checks
+// the classical path makes, then the signature over the 0x31 attributes.
+// The signer's key is the certificate's SubjectPublicKeyInfo, which node
+// may not be able to load.
+function pkinitVerifyMlDsaSignedData(signed, signer, certDer, digest, sig) {
+  log.debug("Entering pkinitVerifyMlDsaSignedData(). " + sig.alg);
+  const row = pkinitMlDsaRow(sig.alg);
+  if (!row) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Unknown.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an ML-DSA parameter set this KDC verifies' };
+  }
+  if (row.digests.indexOf(digest.id) < 0) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.name + ' accepts ' + row.digests.join(', ') +
+                  ' as the CMS message-digest when signed attributes are ' +
+                  'present (RFC 9882 Table 1); this SignerInfo names ' +
+                  digest.label };
+  }
+  if (!signer.signedAttrsRaw || signer.contentTypeAttr !==
+      signed.eContentType) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). content-type.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignedData carries no content-type signed attribute ' +
+                  'naming its content (' + signed.eContentType + ')' };
+  }
+  const computed = nodeCrypto.createHash(digest.id)
+    .update(signed.eContent || Buffer.alloc(0)).digest();
+  const claimed = signer.messageDigestAttr;
+  if (!claimed || claimed.length !== computed.length ||
+      !nodeCrypto.timingSafeEqual(claimed, computed)) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). message-digest.");
+    return { ok: false, reason: 'signature',
+             why: 'the message-digest signed attribute is not the ' +
+                  digest.label + ' of the signed content' };
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // The certificate's key is read from its SubjectPublicKeyInfo. A
+    // certificate that is not a certificate fails closed as a bad signature.
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.name || !decoded.pub) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry an ' + row.name +
+                  ' public key' };
+  }
+  const signedBytes = Buffer.from(signer.signedAttrsRaw);
+  signedBytes[0] = 0x31;
+  let verified = false;
+  try {
+    verified = pqc.verifyWithPub(row.name, signer.signature ||
+                                 Buffer.alloc(0), signedBytes, decoded.pub);
+  } catch (e) {
+    log.debug("Caught in pkinitVerifyMlDsaSignedData(): " +
+              ((e && e.message) || e));
+    verified = false;
+  }
+  if (!verified) {
+    log.debug("Leaving pkinitVerifyMlDsaSignedData(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ML-DSA signature over the signed attributes does ' +
+                  'not verify with the signer\'s certificate' };
+  }
+  log.debug("Leaving pkinitVerifyMlDsaSignedData(). " + digest.label);
+  return { ok: true, digest: digest.id };
+}
+
+// ---------------------------------------------------------------------------
+// COMPOSITE ML-DSA IN CMS (RFC 10082, #2636): ML-DSA-87-ES384,
+// ML-DSA-65-ES384 and ML-DSA-65-ES256, the three rows whose registry entry
+// has a `cms` member. One signer and one verifier, which PKINIT and the
+// passkey evidence's timestamp tokens both call; neither has a composite
+// path of its own.
+//
+// WHAT RFC 10082 FIXES, AND WHERE IT IS ENFORCED BELOW:
+//
+//   * Section 2: the signatureAlgorithm is RFC 10073's OID with the
+//     parameters ABSENT. A SignerInfo whose AlgorithmIdentifier carries
+//     parameters is refused.
+//   * Section 3.1: a composite is pre-hash only, and CMS's digest SHALL be
+//     the composite's own pre-hash. Section 3.4 and Table 1: the
+//     SignerInfo's digestAlgorithm MUST be that digest (SHA-512 for all
+//     three), with its parameters omitted. Section 5 lets a verifier take a
+//     mismatch "for backwards compatibility"; there is nothing here to be
+//     compatible with, so a mismatch is refused, as a `digest` reason the
+//     caller can name (PKINIT's KDC_ERR_DIGEST_IN_SIGNED_DATA_NOT_ACCEPTED).
+//   * Section 3.2: the SignedData's digestAlgorithms SHOULD list it. The
+//     signer lists it; the verifier does not require it, because a one-pass
+//     reader is the only party it helps.
+//   * Section 3.3: with signed attributes the signature is over their
+//     complete DER with the SET OF tag (0x31), as RFC 9882 has ML-DSA do;
+//     without them, over the eContent's octets. The content-type and
+//     message-digest attributes are required, and the message-digest is
+//     recomputed. The composite's own context string is EMPTY, which is the
+//     X.509 form `pq_jose.js` already signs: M' is "CompositeAlgorithm
+//     Signatures2025" || Label || 0x00 || SHA-512(signed bytes), the ML-DSA
+//     half signs it with the Label as its context, the ECDSA half signs it
+//     with SHA-384 (P-384) or SHA-256 (P-256) and is a DER Ecdsa-Sig-Value.
+//   * Section 5: CMSAlgorithmProtection (RFC 6211) SHOULD be signed. The
+//     signer always signs it; the verifier checks it whenever it is there
+//     (RFC 6211 section 3: it MUST then agree with the SignerInfo).
+//
+// **THE ECDSA HALF IS HELD TO RFC 10073's DER.** `pq_jose.verify()` also
+// reads draft -03's raw r || s and raw x || y, for JOSE tokens signed before
+// #2545. CMS never had those forms, so the verifier below requires the
+// certificate's 0x04 point and a DER signature before it asks `pq_jose`.
+//
+// **`keys.postQuantumSigning` IS THE SWITCH, BOTH WAYS**, as #2632 asks of
+// every hybrid surface: while it is off in the ambient realm nothing is
+// signed with a composite here and none is accepted (`disabled`). Pure
+// ML-DSA in CMS (RFC 9882) is not under it and is not moved by this.
+//
+// No state: every call is pure over its arguments, so a worker or a node
+// verifies what any other would.
+// ---------------------------------------------------------------------------
+
+/** The OIDs the composite signer writes beyond PKINIT's. */
+const CMS_COMPOSITE_OID = {
+  data: '1.2.840.113549.1.7.1',
+  // RFC 6211's id-aa-CMSAlgorithmProtection.
+  algorithmProtection: '1.2.840.113549.1.9.52',
+  sha512: '2.16.840.1.101.3.4.2.3'
+};
+
+/**
+ * The composite rows of `PKINIT_CMS_SIGNATURES`, by signatureAlgorithm OID:
+ * `{ key: 'composite', digest, label, alg, pki }`.
+ */
+const CMS_COMPOSITE_SIGNATURES = (function compositeRows() {
+  log.debug("Entering compositeRows().");
+  const out = {};
+  Object.keys(PKINIT_CMS_SIGNATURES).forEach(function (oid) {
+    if (PKINIT_CMS_SIGNATURES[oid].key === 'composite') {
+      out[oid] = PKINIT_CMS_SIGNATURES[oid];
+    }
+  });
+  log.debug("Leaving compositeRows().");
+  return Object.freeze(out);
+})();
+
+/**
+ * The RFC 10082 composite a CMS signatureAlgorithm OID names, or null.
+ *
+ * @param oid - the dotted OID
+ * @returns `{ oid, key, digest, label, alg, pki }`, or null
+ */
+function cmsCompositeSignature(oid) {
+  log.debug("Entering cmsCompositeSignature(). " + oid);
+  const row = Object.prototype.hasOwnProperty.call(CMS_COMPOSITE_SIGNATURES,
+                                                   String(oid))
+    ? Object.assign({ oid: String(oid) }, CMS_COMPOSITE_SIGNATURES[oid])
+    : null;
+  log.debug("Leaving cmsCompositeSignature(). " + !!row);
+  return row;
+}
+
+/**
+ * The RFC 10082 composite a key-material id (`mldsa87-ecdsa-p384-sha512`)
+ * signs CMS with, or null.
+ *
+ * @param keyAlg - a key-material id
+ * @returns the row, as `cmsCompositeSignature()` answers it, or null
+ */
+function cmsCompositeForKeyAlg(keyAlg) {
+  log.debug("Entering cmsCompositeForKeyAlg(). " + keyAlg);
+  const wanted = String(keyAlg || '').toLowerCase();
+  const oid = Object.keys(CMS_COMPOSITE_SIGNATURES).filter(function (one) {
+    return CMS_COMPOSITE_SIGNATURES[one].pki === wanted;
+  })[0];
+  log.debug("Leaving cmsCompositeForKeyAlg(). " + (oid || 'none'));
+  return oid ? cmsCompositeSignature(oid) : null;
+}
+
+// RFC 6211's CMSAlgorithmProtection as this signer writes it: the digest
+// AlgorithmIdentifier, then the signature one under IMPLICIT [1]; both with
+// their parameters absent, as RFC 10082 and RFC 5754 require.
+function cmsAlgorithmProtectionValue(digestOid, signatureOid) {
+  log.debug("Entering cmsAlgorithmProtectionValue().");
+  const out = pkinitTlv(0x30, [
+    pkinitTlv(0x30, [pkinitOidDer(digestOid)]),
+    pkinitTlv(0xa1, [pkinitOidDer(signatureOid)])
+  ]);
+  log.debug("Leaving cmsAlgorithmProtectionValue().");
+  return out;
+}
+
+// The composite private key a PKCS #8 PEM holds: the 32-byte ML-DSA seed
+// followed by the RFC 5915 ECPrivateKey (RFC 10073 section 5.1), which is
+// the form `pq_jose.sign()` takes for a -07 key.
+function cmsCompositePrivateKey(privateKeyPem, row) {
+  log.debug("Entering cmsCompositePrivateKey(). " + row.pki);
+  let decoded = null;
+  try {
+    decoded = pqcX509.decodePkcs8(Buffer.from(stripPem(privateKeyPem),
+                                              'base64'));
+  } catch (e) {
+    // Not a key pqc_x509 reads: answered as the refusal below.
+    log.debug("Caught in cmsCompositePrivateKey(): " +
+              ((e && e.message) || e));
+    decoded = null;
+  }
+  if (!decoded || decoded.alg !== row.pki || !decoded.priv) {
+    log.debug("Leaving cmsCompositePrivateKey(). Not this composite.");
+    // error-code: none — a programming error; the caller records its own
+    throw new Error('cms: this private key is not a ' + row.label +
+                    ' key (it is ' + ((decoded && decoded.alg) ||
+                                     'not a composite') + ')');
+  }
+  log.debug("Leaving cmsCompositePrivateKey().");
+  return Buffer.from(decoded.priv);
+}
+
+// ---------------------------------------------------------------------------
+// WRITE a SignedData with one composite signer: SHA-512, the content-type,
+// message-digest and CMSAlgorithmProtection signed attributes, the signer's
+// certificate and the chain handed in.
+// ---------------------------------------------------------------------------
+/**
+ * Writes a CMS ContentInfo holding a SignedData over `content`, signed by
+ * one RFC 10082 composite signer.
+ *
+ * @param opts - `contentType` (an OID), `content` (bytes), `signerCertDer`,
+ *   `chainDers` (more certificates), `privateKey` (the composite's PKCS #8
+ *   PEM) and `keyAlg` (its key-material id)
+ * @returns the ContentInfo's DER
+ * @throws Error when `keyAlg` is not an RFC 10082 composite, the key is not
+ *   one, or `keys.postQuantumSigning` is off
+ */
+function cmsCompositeSignedData(opts) {
+  log.debug("Entering cmsCompositeSignedData(). " + opts.keyAlg);
+  const row = cmsCompositeForKeyAlg(opts.keyAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeSignedData(). Not a composite.");
+    // error-code: none — a programming error; the caller chose the key
+    throw new Error('cms: ' + opts.keyAlg + ' is not a composite this ' +
+                    'service signs CMS with');
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeSignedData(). Switched off.");
+    // error-code: none — the caller records its own (PKINIT: STS-KRB-0197)
+    throw new Error('cms: a ' + row.label + ' signature is not made ' +
+                    'while keys.postQuantumSigning is off');
+  }
+  const priv = cmsCompositePrivateKey(opts.privateKey, row);
+  const content = Buffer.from(opts.content);
+  const sha512 = pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.sha512)]);
+  const signatureAlg = pkinitTlv(0x30, [pkinitOidDer(row.oid)]);
+  const signedAttrs = pkinitSetOf([
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.contentType),
+                     pkinitSetOf([pkinitOidDer(opts.contentType)])]),
+    pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.messageDigest),
+                     pkinitSetOf([pkinitTlv(0x04,
+                       nodeCrypto.createHash('sha512').update(content)
+                         .digest())])]),
+    pkinitTlv(0x30, [pkinitOidDer(CMS_COMPOSITE_OID.algorithmProtection),
+                     pkinitSetOf([cmsAlgorithmProtectionValue(
+                       CMS_COMPOSITE_OID.sha512, row.oid)])])
+  ]);
+  const signature = Buffer.from(pqJose.sign(row.alg, priv, signedAttrs));
+  const ids = pkinitCertificateIds(opts.signerCertDer);
+  const signerInfo = pkinitTlv(0x30, [
+    pkinitUnsignedIntegerDer([1]),
+    pkinitTlv(0x30, [ids.issuer, ids.serial]),
+    sha512,
+    Buffer.concat([Buffer.from([0xa0]), signedAttrs.subarray(1)]),
+    signatureAlg,
+    pkinitTlv(0x04, signature)
+  ]);
+  const certificates = [opts.signerCertDer].concat(opts.chainDers || []);
+  const signedData = pkinitTlv(0x30, [
+    // RFC 5652 section 5.1: 3 when the content is not id-data, else 1.
+    pkinitUnsignedIntegerDer([opts.contentType === CMS_COMPOSITE_OID.data
+      ? 1 : 3]),
+    pkinitSetOf([sha512]),
+    pkinitTlv(0x30, [pkinitOidDer(opts.contentType),
+                     pkinitTlv(0xa0, [pkinitTlv(0x04, content)])]),
+    pkinitTlv(0xa0, certificates.map(function (one) {
+      return Buffer.from(one);
+    })),
+    pkinitSetOf([signerInfo])
+  ]);
+  log.debug("Leaving cmsCompositeSignedData(). " + row.label);
+  return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.signedData),
+                          pkinitTlv(0xa0, [signedData])]);
+}
+
+// Is this an Ecdsa-Sig-Value in DER, and nothing after it: a SEQUENCE of
+// exactly two INTEGERs? `pq_jose.verify()` would also read -03's r || s.
+function cmsEcdsaHalfIsDer(half) {
+  log.debug("Entering cmsEcdsaHalfIsDer().");
+  let node = null;
+  try {
+    node = pkinitReadOne(half, 'the ECDSA half');
+  } catch (e) {
+    // Not one DER value: the answer is no.
+    log.debug("Caught in cmsEcdsaHalfIsDer(): " + ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const ok = !!node && pkinitIs(node, 1, 16) && kids.length === 2 &&
+    pkinitIs(kids[0], 1, 2) && pkinitIs(kids[1], 1, 2);
+  log.debug("Leaving cmsEcdsaHalfIsDer(). " + ok);
+  return ok;
+}
+
+// RFC 6211 section 3: a CMSAlgorithmProtection that is present must name
+// the SignerInfo's digestAlgorithm and signatureAlgorithm, and no MAC.
+function cmsAlgorithmProtectionAgrees(raw, signer) {
+  log.debug("Entering cmsAlgorithmProtectionAgrees().");
+  let node = null;
+  try {
+    node = pkinitReadOne(raw, 'the CMSAlgorithmProtection');
+  } catch (e) {
+    // Unreadable: it does not agree.
+    log.debug("Caught in cmsAlgorithmProtectionAgrees(): " +
+              ((e && e.message) || e));
+    node = null;
+  }
+  const kids = pkinitKids(node);
+  const digestOk = kids.length >= 1 && pkinitIs(kids[0], 1, 16) &&
+    pkinitOidOf(pkinitKids(kids[0])[0]) === signer.digestAlg;
+  const sig = kids.filter(function (one) {
+    return pkinitIs(one, 3, 1);
+  });
+  const mac = kids.filter(function (one) {
+    return pkinitIs(one, 3, 2);
+  });
+  const ok = !!node && pkinitIs(node, 1, 16) && digestOk &&
+    sig.length === 1 && mac.length === 0 && kids.length === 2 &&
+    pkinitOidOf(pkinitKids(sig[0])[0]) === signer.signatureAlg;
+  log.debug("Leaving cmsAlgorithmProtectionAgrees(). " + ok);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// VERIFY one composite SignerInfo of a `pkinitReadSignedData()` answer with
+// the signer's certificate. `{ ok: true, digest }`, or `{ ok: false,
+// reason, why }` with a reason of `disabled` (the switch is off), `digest`
+// (Table 1) or `signature` (everything else).
+// ---------------------------------------------------------------------------
+/**
+ * Verifies an RFC 10082 composite SignerInfo: the switch, the parameters,
+ * Table 1's digest, the content-type, message-digest and
+ * CMSAlgorithmProtection attributes, the certificate's composite key and
+ * both halves of the signature.
+ *
+ * @param signed - a `pkinitReadSignedData()` answer
+ * @param signer - one of its `signerInfos`
+ * @param certDer - the signer's certificate
+ * @param options - `requireSignedAttrs` (PKINIT's rule) when set
+ * @returns `{ ok: true, digest }`, or `{ ok: false, reason, why }`
+ */
+function cmsCompositeVerify(signed, signer, certDer, options) {
+  log.debug("Entering cmsCompositeVerify(). " + signer.signatureAlg);
+  const opts = options || {};
+  const row = cmsCompositeSignature(signer.signatureAlg);
+  if (!row) {
+    log.debug("Leaving cmsCompositeVerify(). Not a composite.");
+    return { ok: false, reason: 'signature',
+             why: 'the signature algorithm (' + signer.signatureAlg +
+                  ') is not an RFC 10082 composite this service verifies' };
+  }
+  if (!postQuantumSigningOn()) {
+    log.debug("Leaving cmsCompositeVerify(). Switched off.");
+    return { ok: false, reason: 'disabled',
+             why: 'a ' + row.label + ' signature is not accepted while ' +
+                  'keys.postQuantumSigning is off' };
+  }
+  if (signer.signatureAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Parameters present.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signatureAlgorithm carries ' +
+                  'parameters, which RFC 10082 section 2 requires absent' };
+  }
+  const digest = PKINIT_CMS_DIGEST_OIDS[signer.digestAlg];
+  if (!digest || digest.id !== row.digest || signer.digestAlgHasParams) {
+    log.debug("Leaving cmsCompositeVerify(). Table 1.");
+    return { ok: false, reason: 'digest',
+             why: row.label + ' requires SHA-512, parameters omitted, as ' +
+                  'the SignerInfo digestAlgorithm (RFC 10082 section 3.4, ' +
+                  'Table 1); this one names ' +
+                  (digest ? digest.label : signer.digestAlg) +
+                  (signer.digestAlgHasParams ? ' with parameters' : '') };
+  }
+  let signedBytes;
+  if (signer.signedAttrsRaw) {
+    if (signer.contentTypeAttr !== signed.eContentType) {
+      log.debug("Leaving cmsCompositeVerify(). content-type.");
+      return { ok: false, reason: 'signature',
+               why: 'the SignedData carries no content-type signed ' +
+                    'attribute naming its content (' + signed.eContentType +
+                    ')' };
+    }
+    const computed = nodeCrypto.createHash('sha512')
+      .update(signed.eContent || Buffer.alloc(0)).digest();
+    const claimed = signer.messageDigestAttr;
+    if (!claimed || !paddedTimingSafeEqual(claimed, computed)) {
+      log.debug("Leaving cmsCompositeVerify(). message-digest.");
+      return { ok: false, reason: 'signature',
+               why: 'the message-digest signed attribute is not the ' +
+                    'SHA-512 of the signed content' };
+    }
+    if (signer.algorithmProtection &&
+        (signer.algorithmProtection === 'repeated' ||
+         !cmsAlgorithmProtectionAgrees(signer.algorithmProtection, signer))) {
+      log.debug("Leaving cmsCompositeVerify(). CMSAlgorithmProtection.");
+      return { ok: false, reason: 'signature',
+               why: 'the CMSAlgorithmProtection signed attribute does not ' +
+                    'name this SignerInfo\'s digest and signature ' +
+                    'algorithms (RFC 6211 section 3)' };
+    }
+    signedBytes = Buffer.from(signer.signedAttrsRaw);
+    signedBytes[0] = 0x31;
+  } else if (opts.requireSignedAttrs) {
+    log.debug("Leaving cmsCompositeVerify(). No signed attributes.");
+    return { ok: false, reason: 'signature',
+             why: 'the SignerInfo carries no signed attributes' };
+  } else {
+    signedBytes = Buffer.from(signed.eContent || Buffer.alloc(0));
+  }
+  let decoded = null;
+  try {
+    const spki = certificateSpkiDer(Buffer.from(certDer).toString('base64'));
+    decoded = pqcX509.decodeSpki(new Uint8Array(spki));
+  } catch (e) {
+    // A certificate that is not one fails closed, as a bad signature.
+    log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+    decoded = null;
+  }
+  const cfg = pqJose.COMPOSITES[row.alg];
+  const trad = cfg && pqJose.TRAD[cfg.trad];
+  const mlPub = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.publicKey;
+  const mlSig = cfg && pqc.SIGNATURE_ALGS[cfg.ml].lengths.signature;
+  const pub = decoded && decoded.pub ? Buffer.from(decoded.pub) : null;
+  if (!decoded || decoded.alg !== row.pki || !pub || !trad ||
+      pub.length !== mlPub + 1 + trad.pubLen || pub[mlPub] !== 0x04) {
+    log.debug("Leaving cmsCompositeVerify(). No public key.");
+    return { ok: false, reason: 'signature',
+             why: 'the signer\'s certificate does not carry a ' + row.label +
+                  ' public key' };
+  }
+  const signature = Buffer.from(signer.signature || Buffer.alloc(0));
+  let verified = false;
+  if (signature.length > mlSig &&
+      cmsEcdsaHalfIsDer(signature.subarray(mlSig))) {
+    try {
+      verified = pqJose.verify(row.alg, pub, signedBytes, signature);
+    } catch (e) {
+      log.debug("Caught in cmsCompositeVerify(): " + ((e && e.message) || e));
+      verified = false;
+    }
+  }
+  if (!verified) {
+    log.debug("Leaving cmsCompositeVerify(). Does not verify.");
+    return { ok: false, reason: 'signature',
+             why: 'the ' + row.label + ' signature does not verify with ' +
+                  'the signer\'s certificate: both halves must' };
+  }
+  log.debug("Leaving cmsCompositeVerify(). " + row.label);
+  return { ok: true, digest: 'sha512' };
+}
+
 // ---------------------------------------------------------------------------
 // THE KEY AGREEMENT. The client's SubjectPublicKeyInfo names the group and
 // carries its public value; the KDC makes an ephemeral key in the same
@@ -19205,8 +23198,10 @@ function pkinitSignedData(opts) {
  * `PKINIT_DH_GROUPS`, the client's value checked, an ephemeral key made.
  *
  * @param clientSpkiDer - the AuthPack's clientPublicValue
- * @returns `{ ok: true, group, secret, kdcPublicValue }`, or `{ ok: false,
- *   reason, why }` with a reason of `params` or `value`
+ * @returns `{ ok: true, group, secret, kdcPublicValue }` for
+ *   Diffie-Hellman, `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }` for pure ML-KEM, or `{ ok: false, reason, why }` with a
+ *   reason of `params` or `value`
  */
 function pkinitKeyAgreement(clientSpkiDer) {
   log.debug("Entering pkinitKeyAgreement().");
@@ -19259,6 +23254,21 @@ function pkinitKeyAgreement(clientSpkiDer) {
              kdcPublicValue: Buffer.from(ecdh.getPublicKey(null,
                                                             'uncompressed')) };
   }
+  if (PKINIT_KEM_BY_OID[oid]) {
+    const kem = pkinitKemEncapsulate(PKINIT_KEM_BY_OID[oid], oid,
+                                    publicBits);
+    log.debug("Leaving pkinitKeyAgreement(). " +
+              (kem.ok ? kem.algorithm : "KEM refused"));
+    return kem;
+  }
+  if (PKINIT_KEM_COMPOSITE[oid]) {
+    log.debug("Leaving pkinitKeyAgreement(). Composite KEM.");
+    return { ok: false, reason: 'params',
+             why: 'the clientPublicValue is a composite KEM (' +
+                  PKINIT_KEM_COMPOSITE[oid] + '); this KDC accepts pure ' +
+                  'ML-KEM-512, ML-KEM-768 and ML-KEM-1024 only ' +
+                  '(draft-ietf-kitten-pkinit-pqc, editor\'s copy)' };
+  }
   if (oid !== PKINIT_OID.dhPublicNumber) {
     log.debug("Leaving pkinitKeyAgreement(). Not DH.");
     return { ok: false, reason: 'params',
@@ -19281,7 +23291,8 @@ function pkinitKeyAgreement(clientSpkiDer) {
   };
   const p = stripped(domain[0]);
   const g = stripped(domain[1]);
-  const group = PKINIT_DH_GROUPS.filter(function (one) {
+  const accepted = pkinitAcceptedGroups();
+  const group = accepted.filter(function (one) {
     if (one.kind !== 'modp') {
       return false;
     }
@@ -19291,10 +23302,17 @@ function pkinitKeyAgreement(clientSpkiDer) {
   })[0];
   if (!group) {
     log.debug("Leaving pkinitKeyAgreement(). Group refused.");
+    // Named from the list just asked, so the sentence follows the setting.
+    const named = accepted.filter(function (one) {
+      return one.kind === 'modp';
+    }).map(function (one) {
+      return one.id.replace('modp', '');
+    }).join(', ');
     return { ok: false, reason: 'params',
              why: 'the Diffie-Hellman group (' + (p.length * 8) + '-bit ' +
-                  'modulus) is not one of RFC 3526\'s groups 14 to 18; ' +
-                  'group 2 and any group of the client\'s own are refused' };
+                  'modulus) is not one of RFC 3526\'s groups ' + named +
+                  ' (keys.peerRsaMinBits); group 2 and any group of the ' +
+                  'client\'s own are refused' };
   }
   const dh = nodeCrypto.getDiffieHellman(group.node);
   const prime = BigInt('0x' + dh.getPrime().toString('hex'));
@@ -19327,6 +23345,120 @@ function pkinitKeyAgreement(clientSpkiDer) {
            kdcPublicValue: pkinitUnsignedIntegerDer(dh.getPublicKey()) };
 }
 
+// Pure ML-KEM (draft-ietf-kitten-pkinit-pqc, editor's copy). The
+// encapsulation key is the SubjectPublicKeyInfo's BIT STRING. asn1js
+// sometimes leaves the unused-bits octet on the front; a leading zero
+// that makes the value one byte too long is that octet and is stripped.
+// The ciphertext and the shared secret are checked against FIPS 203's
+// lengths before they are answered. A composite KEM never reaches here.
+/**
+ * Encapsulates to a pure ML-KEM encapsulation key.
+ *
+ * @param name - `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`
+ * @param oid - the SubjectPublicKeyInfo's algorithm OID
+ * @param publicBits - the BIT STRING's contents
+ * @returns `{ ok: true, kind: 'kem', algorithm, oid, secret,
+ *   ciphertext }`, or `{ ok: false, reason, why }`
+ */
+function pkinitKemEncapsulate(name, oid, publicBits) {
+  log.debug("Entering pkinitKemEncapsulate(). " + name);
+  const alg = pqc.KEM_ALGS[name];
+  const expected = alg && alg.lengths && alg.lengths.publicKey;
+  if (!alg || !expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Unknown.");
+    return { ok: false, reason: "params",
+             why: (name || "the KEM") +
+                  " is not one this KDC encapsulates" };
+  }
+  let ek = Buffer.from(publicBits);
+  if (ek.length === expected + 1 && ek[0] === 0) {
+    ek = ek.subarray(1);
+  }
+  if (ek.length !== expected) {
+    log.debug("Leaving pkinitKemEncapsulate(). Length.");
+    return { ok: false, reason: "params",
+             why: name + "'s encapsulation key is " + expected +
+                  " bytes; this clientPublicValue carries " +
+                  ek.length };
+  }
+  let enc;
+  try {
+    enc = alg.encapsulate(new Uint8Array(ek));
+  } catch (e) {
+    // A key of the right length that the KEM still refuses is a bad
+    // value, the same answer a point off the curve gets.
+    log.debug("Caught in pkinitKemEncapsulate(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pkinitKemEncapsulate(). Refused.");
+    return { ok: false, reason: "value",
+             why: "the " + name + " encapsulation key was refused" };
+  }
+  const ct = enc && enc.cipherText ? Buffer.from(enc.cipherText)
+                                    : null;
+  const ss = enc && enc.sharedSecret
+    ? Buffer.from(enc.sharedSecret) : null;
+  if (!ct || ct.length !== alg.lengths.cipherText || !ss ||
+      ss.length !== alg.lengths.sharedSecret) {
+    log.debug("Leaving pkinitKemEncapsulate(). Bad sizes.");
+    return { ok: false, reason: "value",
+             why: name + " did not encapsulate to its ciphertext and " +
+                  "shared-secret lengths" };
+  }
+  log.debug("Leaving pkinitKemEncapsulate(). " + name);
+  return { ok: true, kind: "kem", algorithm: name, oid: oid,
+           secret: ss, ciphertext: ct };
+}
+
+// HKDF-SHA-512 (RFC 5869) with the salt not provided, which is HashLen
+// zeros. An empty salt and 64 zero bytes derive the same key on the
+// runtime this service ships, which is what "salt not provided" means.
+// The info is the DER of PkinitKEMSuppPubInfo and is not transmitted.
+// The output is the AS reply key.
+/**
+ * Derives an ML-KEM PKINIT reply key with HKDF-SHA-512.
+ *
+ * @param secret - the shared secret
+ * @param info - the DER of PkinitKEMSuppPubInfo
+ * @param etype - the reply key's enctype
+ * @returns `{ etype, key }`
+ */
+function pkinitKemHkdf(secret, info, etype) {
+  log.debug("Entering pkinitKemHkdf(). " + etype);
+  // Node's hkdf refuses an info longer than 1024 bytes. The draft's info
+  // is the AS-REQ plus the CMS reply, which an ML-KEM AuthPack already
+  // exceeds. Extract and Expand are RFC 5869, the HMAC the HPKE path
+  // uses; an empty salt is HashLen zeros, which is "salt not provided".
+  const kdf = HPKE_KDFS[0x0003];
+  const prk = hkdfExtract(kdf, Buffer.alloc(0), secret);
+  const out = hkdfExpand(kdf, prk, Buffer.from(info || []),
+                          pkinitSeedBytes(etype));
+  log.debug("Leaving pkinitKemHkdf().");
+  return { etype: Number(etype), key: new Uint8Array(out) };
+}
+
+// TD-EPHEMERAL-KEY-PARAMETERS reuses TD-DH-PARAMETERS (109). The groups
+// this KDC already agrees over come first, so a client that takes the
+// first entry stays on ECDH P-256. The pure ML-KEM AlgorithmIdentifiers
+// follow, parameters absent: ML-KEM-768 (MUST), ML-KEM-1024 (SHOULD),
+// ML-KEM-512 (MAY). No composite OID is listed.
+/**
+ * Returns the AlgorithmIdentifiers offered when a PKINIT parameter is
+ * refused: the Diffie-Hellman groups, then pure ML-KEM.
+ *
+ * @returns the DER of each
+ */
+function pkinitEphemeralParameters() {
+  log.debug("Entering pkinitEphemeralParameters().");
+  const oids = ["2.16.840.1.101.3.4.4.2", "2.16.840.1.101.3.4.4.3",
+                "2.16.840.1.101.3.4.4.1"];
+  const kems = oids.map(function (oid) {
+    return pkinitTlv(0x30, [pkinitOidDer(oid)]);
+  });
+  const out = pkinitDhParameters().concat(kems);
+  log.debug("Leaving pkinitEphemeralParameters().");
+  return out;
+}
+
 // The groups this KDC takes, as the AlgorithmIdentifiers TD-DH-PARAMETERS
 // lists (RFC 4556 section 3.2.2; RFC 3279 section 2.3.3 for a MODP group,
 // its DomainParameters p, g and q; RFC 5349 section 4 for a curve).
@@ -19338,7 +23470,7 @@ function pkinitKeyAgreement(clientSpkiDer) {
  */
 function pkinitDhParameters() {
   log.debug("Entering pkinitDhParameters().");
-  const out = PKINIT_DH_GROUPS.map(function (group) {
+  const out = pkinitAcceptedGroups().map(function (group) {
     if (group.kind === 'ec') {
       return pkinitTlv(0x30, [pkinitOidDer(PKINIT_OID.ecPublicKey),
                               pkinitOidDer(group.oid)]);
@@ -19390,9 +23522,9 @@ function pkinitPaChecksumMatches(reqBodyBytes, claimed) {
   const computed = sha1Digest('pkinit-pachecksum',
                               Buffer.from(reqBodyBytes || []));
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksumMatches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // MS-PKCA SECTION 2.2.3's PAChecksum2 (#2125, ASVS 5.0.0 11.4.3): Microsoft's
@@ -19451,9 +23583,9 @@ function pkinitPaChecksum2Matches(reqBodyBytes, oid, claimed) {
     ? sha1Digest('pkinit-pachecksum2', body)
     : digest(algorithm.id, body);
   const given = Buffer.from(claimed || []);
+  const same = paddedTimingSafeEqual(given, computed);
   log.debug("Leaving pkinitPaChecksum2Matches().");
-  return given.length === computed.length &&
-         nodeCrypto.timingSafeEqual(given, computed);
+  return same;
 }
 
 // The key-generation seed length of an AS reply key's enctype, which is its
@@ -19561,7 +23693,7 @@ function pkinitKdf(kdfOid, z, otherInfo, etype) {
 // section 7.1 compares it (`certificateNameRdns()`, #1242): `pki.js`'s path
 // rules and the client truststore's issuer-lookup question share it.
 //
-// **PARSED SYNCHRONOUSLY, WITH pkijs ONLY FOR THE EXTENSIONS.** The vendored
+// **PARSED SYNCHRONOUSLY, WITH pkijs ONLY FOR THE EXTENSIONS.** `x509.js`'s
 // `describeCertificate()` is asynchronous because of its key import and its
 // digests, and two doors the door serves are synchronous.
 // ===========================================================================
@@ -19604,19 +23736,30 @@ const CERT_SHA1_SIGNATURES = ['1.2.840.113549.1.1.5', '1.3.14.3.2.29',
                               '1.2.840.10045.4.1', '1.2.840.10040.4.3'];
 const CERT_RSASSA_PSS = '1.2.840.113549.1.1.10';
 const CERT_SHA1 = '1.3.14.3.2.26';
-const CERT_MINIMUM_RSA_BITS = 2048;
+const CERT_MINIMUM_RSA_BITS = CommonProperties.CERT_MINIMUM_RSA_BITS;
 const CERT_EDWARDS_KEYS = ['ed25519', 'ed448'];
 
-// The first value of an extension's OCTET STRING, or an Error for bytes that
-// are not BER.
+// The ONE value of an extension's OCTET STRING, or an Error for bytes that
+// are not BER or that carry anything after that value. RFC 5280 section
+// 4.1 makes extnValue the DER encoding of the extension's value, and bytes
+// riding behind it are bytes another reader may parse differently: one
+// value and nothing after it, as `pkinitReadOne()` and
+// `certificateEncodedName()` read.
 function certificateExtensionNode(ext) {
   log.debug("Entering certificateExtensionNode().");
-  const parsed = asn1js.fromBER(
-    new Uint8Array(ext.extnValue.valueBlock.valueHexView));
-  if (parsed.offset === -1) {
+  const bytes = new Uint8Array(ext.extnValue.valueBlock.valueHexView);
+  const parsed = asn1js.fromBER(bytes);
+  if (parsed.offset === -1 || parsed.result.error) {
     log.debug("Leaving certificateExtensionNode(). Not BER.");
     // error-code: none — the caller reports it as the check it was reading
     throw new Error('the extension ' + ext.extnID + ' is not DER');
+  }
+  if (parsed.offset !== bytes.length) {
+    log.debug("Leaving certificateExtensionNode(). Trailing bytes.");
+    // error-code: none — the caller reports it as the check it was reading
+    throw new Error('the extension ' + ext.extnID + ' carries ' +
+                    (bytes.length - parsed.offset) + ' byte(s) after its ' +
+                    'value');
   }
   log.debug("Leaving certificateExtensionNode().");
   // A cast for asn1js's declared union, which names no member every block has.
@@ -19692,6 +23835,198 @@ function certificateWeakSignature(signatureAlgorithm) {
   return weak;
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE SIGNED OVER A 224-BIT HASH (#3070, ASVS 5.0.0 11.4.3).
+//
+// SHA-224 and SHA3-224 give 112 bits of collision resistance, where a
+// signature is owed a hash of at least 256 bits; #3037 made them weak for an
+// XML signature. OpenSSL judges a TLS client certificate's chain at the
+// handshake at its default security level, which allows 112 bits — and so
+// does level 2 — so the handshake's verdict says nothing about them, and
+// `tls/tls_server.js` asks this of every link instead.
+//
+// Read from the DER by hand rather than through asn1js or pkijs: it runs once
+// per certificate of every client chain a product listener verifies, before
+// any request on the connection is read, and the Certificate's second element
+// is all it needs (RFC 5280 section 4.1.1.2). pkijs could not have answered
+// anyway: it has no row for these algorithms and throws "Unsupported
+// signature algorithm" for them (#3049), which would make a refusal an
+// accident of the library. RSASSA-PSS names its hash in its parameters
+// (RFC 4055 section 3.1), so they are read too.
+// ---------------------------------------------------------------------------
+const CERT_224_SIGNATURES = {
+  // sha224WithRSAEncryption (RFC 4055), ecdsa-with-SHA224 (RFC 5758),
+  // dsa-with-sha224 (RFC 5758)
+  '1.2.840.113549.1.1.14': 'SHA-224',
+  '1.2.840.10045.4.3.1': 'SHA-224',
+  '2.16.840.1.101.3.4.3.1': 'SHA-224',
+  // id-dsa-with-sha3-224, id-ecdsa-with-sha3-224,
+  // id-rsassa-pkcs1-v1_5-with-sha3-224 (NIST CSOR)
+  '2.16.840.1.101.3.4.3.5': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.9': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.13': 'SHA3-224'
+};
+// RSASSA-PSS's hashAlgorithm: id-sha224 and id-sha3-224 (NIST CSOR).
+const CERT_224_HASHES = {
+  '2.16.840.1.101.3.4.2.4': 'SHA-224',
+  '2.16.840.1.101.3.4.2.7': 'SHA3-224'
+};
+
+// One DER TLV at `at`: `{ tag, start, end }`, the contents' bounds, or null
+// when the bytes there are not one that fits. A hot path (every link of
+// every client chain), so no Entering/Leaving pair.
+function derElementAt(der, at, limit) {
+  if (at + 2 > limit) {
+    return null;
+  }
+  const tag = der[at];
+  let length = der[at + 1];
+  let start = at + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count < 1 || count > 4 || start + count > limit) {
+      return null;
+    }
+    length = 0;
+    for (let i = 0; i < count; i++) {
+      length = length * 256 + der[start + i];
+    }
+    start += count;
+  }
+  const end = start + length;
+  return end > limit ? null : { tag: tag, start: start, end: end };
+}
+
+// An OBJECT IDENTIFIER's contents, dotted. A hot path, as above.
+function derOidText(der, start, end) {
+  const arcs = [];
+  let value = 0;
+  for (let i = start; i < end; i++) {
+    value = value * 128 + (der[i] & 0x7f);
+    if (!(der[i] & 0x80)) {
+      if (!arcs.length) {
+        const first = value < 80 ? Math.floor(value / 40) : 2;
+        arcs.push(first, value - first * 40);
+      } else {
+        arcs.push(value);
+      }
+      value = 0;
+    }
+  }
+  return arcs.join('.');
+}
+
+/**
+ * Names the 224-bit hash a certificate's own signature is over, if it is.
+ *
+ * @param cert - the DER, or anything with its DER as `raw` (an
+ *   X509Certificate, node's legacy peer object)
+ * @returns `SHA-224` or `SHA3-224`; '' for any other algorithm, and for bytes
+ *   that are not a certificate (whose signature nothing verified)
+ */
+function certificate224BitSignature(cert) {
+  log.debug("Entering certificate224BitSignature().");
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const der = Buffer.isBuffer(raw) ? raw
+    : (raw instanceof Uint8Array ? Buffer.from(raw) : null);
+  const outer = der ? derElementAt(der, 0, der.length) : null;
+  const tbs = outer && outer.tag === 0x30
+    ? derElementAt(der, outer.start, outer.end) : null;
+  const algorithm = tbs ? derElementAt(der, tbs.end, outer.end) : null;
+  const oid = algorithm && algorithm.tag === 0x30
+    ? derElementAt(der, algorithm.start, algorithm.end) : null;
+  if (!oid || oid.tag !== 0x06) {
+    log.debug("Leaving certificate224BitSignature(). Not a certificate.");
+    return '';
+  }
+  const dotted = derOidText(der, oid.start, oid.end);
+  if (CERT_224_SIGNATURES[dotted]) {
+    log.debug("Leaving certificate224BitSignature(). " +
+              CERT_224_SIGNATURES[dotted]);
+    return CERT_224_SIGNATURES[dotted];
+  }
+  if (dotted !== CERT_RSASSA_PSS) {
+    log.debug("Leaving certificate224BitSignature(). " + dotted);
+    return '';
+  }
+  // RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] EXPLICIT
+  // AlgorithmIdentifier DEFAULT sha1, ... }; absent, the hash is SHA-1,
+  // which is not this function's question.
+  const params = derElementAt(der, oid.end, algorithm.end);
+  const first = params && params.tag === 0x30
+    ? derElementAt(der, params.start, params.end) : null;
+  const hashAlgorithm = first && first.tag === 0xa0
+    ? derElementAt(der, first.start, first.end) : null;
+  const hashOid = hashAlgorithm && hashAlgorithm.tag === 0x30
+    ? derElementAt(der, hashAlgorithm.start, hashAlgorithm.end) : null;
+  const hash = hashOid && hashOid.tag === 0x06
+    ? CERT_224_HASHES[derOidText(der, hashOid.start, hashOid.end)] || ''
+    : '';
+  log.debug("Leaving certificate224BitSignature(). RSASSA-PSS " +
+            (hash || 'over another hash'));
+  return hash;
+}
+
+// ---------------------------------------------------------------------------
+// THE ONE WAY TO ADMIT SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20).
+//
+// `tls.acceptSha224ClientCertificates`, off by default in every mode, is for
+// a partner whose CA still signs with SHA-224 and cannot re-issue yet. Every
+// door #3070 closed asks this before it refuses a link: the listeners'
+// `demoteWeakHashChain()`, the SPIRE Server and Broker APIs
+// (`spiffe/spiffe_auth.ts`) and an RFC 9440 forwarded certificate
+// (`common/forwarded_client_certificate.ts`). So the setting cannot open one
+// door and leave another shut. A link it admits is never admitted silently:
+// a warning (STS-TLS-0105) names it, once per certificate and process, so
+// the log says which partner still depends on it without a line on every
+// connection. Development never asks this: it admits these chains as it
+// always did (`mode.usesBrokenAlgorithms()`), and says nothing.
+//
+// Shared state: the set of certificates already announced, per process and
+// per worker thread, written only from the thread that owns it. It is
+// bounded (`WEAK_HASH_ADMITTED_ENTRIES`, the oldest forgotten first): a
+// certificate forgotten is announced again, which costs one more line.
+// ---------------------------------------------------------------------------
+const weakHashAdmitted = new Set();
+const WEAK_HASH_ADMITTED_ENTRIES = CommonProperties.WEAK_HASH_ADMITTED_ENTRIES;
+
+/**
+ * Whether a client certificate signed over a 224-bit hash, which product
+ * mode would otherwise refuse, is admitted because
+ * `tls.acceptSha224ClientCertificates` is on; warns once when it is.
+ *
+ * @param cert - the certificate (its DER, or anything with it as `raw`)
+ * @param hash - `certificate224BitSignature()`'s answer for it
+ * @param where - the door asking, for the warning
+ * @returns true when the setting admits it
+ */
+function admit224BitClientSignature(cert, hash, where) {
+  log.debug("Entering admit224BitClientSignature(). " + hash);
+  if (config.value('tls.acceptSha224ClientCertificates') !== true) {
+    log.debug("Leaving admit224BitClientSignature(). Refused.");
+    return false;
+  }
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const key = Buffer.isBuffer(raw) || raw instanceof Uint8Array
+    ? digest('sha256', raw, 'hex') : String(raw);
+  if (!weakHashAdmitted.has(key)) {
+    if (weakHashAdmitted.size >= WEAK_HASH_ADMITTED_ENTRIES) {
+      weakHashAdmitted.delete(weakHashAdmitted.values().next().value);
+    }
+    weakHashAdmitted.add(key);
+    log.warn(errorCodes.tag('STS-TLS-0105') + 'A client certificate ' +
+             'signed over ' + hash + ', a 224-bit hash, was accepted in ' +
+             'product mode at ' + where + ' because ' +
+             'tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint ' +
+             key + '). Turn the setting off once the issuing CA signs with ' +
+             'SHA-256 or better. Said once per certificate and process.');
+  }
+  log.debug("Leaving admit224BitClientSignature(). Admitted.");
+  return true;
+}
+
 /**
  * Reads one certificate's facts: the one reader every page, the inventory and
  * the field checks use.
@@ -19702,7 +24037,8 @@ function certificateWeakSignature(signatureAlgorithm) {
  *   fingerprint256, spkiSha256, ski, sigAlg, weakSignature, keyAlg, keyBits,
  *   curve, spkiOid }`; `keyUsage` and `eku` are null where the extension is
  *   absent, which is not the same as empty
- * @throws Error when the input is not a certificate
+ * @throws Error when the input is not a certificate, repeats an extension,
+ *   or carries bytes after an extension's value
  */
 function certificateFacts(cert) {
   log.debug("Entering certificateFacts().");
@@ -19731,59 +24067,92 @@ function certificateFacts(cert) {
     keyAlg: '', keyBits: 0, curve: '',
     spkiOid: pk.subjectPublicKeyInfo.algorithm.algorithmId
   };
+  // RFC 5280 section 4.2: "A certificate MUST NOT include more than one
+  // instance of a particular extension." Read one at a time, a second
+  // basicConstraints or keyUsage would replace the first and a second
+  // subjectAltName add to it, so what this reports would be one reading
+  // among several a relying party might take. Refused, as OpenSSL marks
+  // such a certificate invalid for every purpose (EXFLAG_INVALID).
+  const seen = {};
+  (pk.extensions || []).forEach(function (ext) {
+    if (seen[ext.extnID]) {
+      log.debug("Leaving certificateFacts(). Extension " + ext.extnID +
+                " repeated.");
+      // error-code: none — the caller reports an unreadable certificate
+      throw new Error('the certificate carries the extension ' +
+                      ext.extnID + ' more than once (RFC 5280 section 4.2)');
+    }
+    seen[ext.extnID] = true;
+  });
   (pk.extensions || []).forEach(function (ext) {
     if (ext.critical) {
       facts.critical.push(ext.extnID);
     }
-    if (ext.extnID === '2.5.29.19') {
-      const node = certificateExtensionNode(ext);
-      facts.hasBasicConstraints = true;
-      (node.valueBlock.value || []).forEach(function (field) {
-        if (field instanceof asn1js.Boolean) {
-          facts.ca = !!field.getValue();
-        } else if (field instanceof asn1js.Integer) {
-          facts.pathLen = field.valueBlock.valueDec;
-        }
-      });
-    } else if (ext.extnID === '2.5.29.15') {
-      const raw = Buffer.from(
-        certificateExtensionNode(ext).valueBlock.valueHexView || []);
-      facts.keyUsage = KEY_USAGE_BITS.filter(function (name, bit) {
-        return raw.length > (bit >> 3) &&
-               ((raw[bit >> 3] >> (7 - (bit & 7))) & 1) === 1;
-      });
-    } else if (ext.extnID === '2.5.29.37') {
-      facts.eku = (certificateExtensionNode(ext).valueBlock.value || [])
-        .map(function (purpose) {
-          return purpose.getValue();
-        });
-    } else if (ext.extnID === '2.5.29.17') {
-      (certificateExtensionNode(ext).valueBlock.value || [])
-        .forEach(function (name) {
-          const tag = name.idBlock.tagNumber;
-          const raw = Buffer.from(name.valueBlock.valueHexView || []);
-          if (tag === 1) {
-            facts.san.email.push(raw.toString('latin1'));
-          } else if (tag === 2) {
-            facts.san.dns.push(raw.toString('latin1'));
-          } else if (tag === 6) {
-            facts.san.uri.push(raw.toString('latin1'));
-          } else if (tag === 7) {
-            facts.san.ip.push(certificateIpText(raw));
-          } else if (tag === 0) {
-            // AN otherName (#2012): the Microsoft UPN (1.3.6.1.4.1.311.20.2.3)
-            // is the one read, a UTF8String inside its [0] EXPLICIT value —
-            // what a smart-card logon certificate names its holder by.
-            const upn = certificateUpnOf(name);
-            if (upn) {
-              facts.san.upn.push(upn);
-            }
+    switch (ext.extnID) {
+      case '2.5.29.19': {
+        const node = certificateExtensionNode(ext);
+        facts.hasBasicConstraints = true;
+        (node.valueBlock.value || []).forEach(function (field) {
+          if (field instanceof asn1js.Boolean) {
+            facts.ca = !!field.getValue();
+          } else if (field instanceof asn1js.Integer) {
+            facts.pathLen = field.valueBlock.valueDec;
           }
         });
-    } else if (ext.extnID === '2.5.29.14') {
-      facts.ski = Buffer.from(
-        certificateExtensionNode(ext).valueBlock.valueHexView || [])
-        .toString('hex');
+        break;
+      }
+      case '2.5.29.15': {
+        const raw = Buffer.from(
+          certificateExtensionNode(ext).valueBlock.valueHexView || []);
+        facts.keyUsage = KEY_USAGE_BITS.filter(function (name, bit) {
+          return raw.length > (bit >> 3) &&
+                 ((raw[bit >> 3] >> (7 - (bit & 7))) & 1) === 1;
+        });
+        break;
+      }
+      case '2.5.29.37':
+        facts.eku = (certificateExtensionNode(ext).valueBlock.value || [])
+          .map(function (purpose) {
+            return purpose.getValue();
+          });
+        break;
+      case '2.5.29.17':
+        (certificateExtensionNode(ext).valueBlock.value || [])
+          .forEach(function (name) {
+            const tag = name.idBlock.tagNumber;
+            const raw = Buffer.from(name.valueBlock.valueHexView || []);
+            switch (tag) {
+              case 1:
+                facts.san.email.push(raw.toString('latin1'));
+                break;
+              case 2:
+                facts.san.dns.push(raw.toString('latin1'));
+                break;
+              case 6:
+                facts.san.uri.push(raw.toString('latin1'));
+                break;
+              case 7:
+                facts.san.ip.push(certificateIpText(raw));
+                break;
+              case 0: {
+                // AN otherName (#2012): the Microsoft UPN
+                // (1.3.6.1.4.1.311.20.2.3)
+                // is the one read, a UTF8String inside its [0] EXPLICIT value —
+                // what a smart-card logon certificate names its holder by.
+                const upn = certificateUpnOf(name);
+                if (upn) {
+                  facts.san.upn.push(upn);
+                }
+                break;
+              }
+            }
+          });
+        break;
+      case '2.5.29.14':
+        facts.ski = Buffer.from(
+          certificateExtensionNode(ext).valueBlock.valueHexView || [])
+          .toString('hex');
+        break;
     }
   });
   try {
@@ -19805,8 +24174,11 @@ function certificateFacts(cert) {
 }
 
 // Is this key strong enough to rely on, whatever mode the realm is in: '' or a
-// sentence.
-function certificateKeyStrengthProblem(parsed, facts) {
+// sentence. `rfcRsaFloor` holds an RSA key to 2048 rather than
+// keys.peerRsaMinBits: a WebAuthn attestation chain (#2479), whose TPM
+// attestation keys are RSA-2048 by the TPM's design, as `verifyCoseSignature()`
+// argues for the credential's own key.
+function certificateKeyStrengthProblem(parsed, facts, rfcRsaFloor) {
   log.debug("Entering certificateKeyStrengthProblem().");
   let problem = '';
   if (!facts.keyAlg) {
@@ -19816,9 +24188,23 @@ function certificateKeyStrengthProblem(parsed, facts) {
     }
   } else if (facts.keyAlg === 'rsa' || facts.keyAlg === 'rsa-pss') {
     problem = rsaKeyProblem(parsed.publicKey, 0);
-    if (!problem && facts.keyBits < CERT_MINIMUM_RSA_BITS) {
-      problem = 'a ' + facts.keyBits + '-bit RSA key, where ' +
-                CERT_MINIMUM_RSA_BITS + ' bits or more are required';
+    // Under 2048 is refused in every mode, as before. Above that a new
+    // certificate is held to keys.peerRsaMinBits (3072 in product, 2048 in
+    // development and in a store upgraded from 1.1.x), and only a
+    // grandfathered key that still meets the RFC floor is waived. A key
+    // under 2048 that the 3072 pass also recorded is not waived here.
+    const certFloor = rfcRsaFloor ? CERT_MINIMUM_RSA_BITS
+      : Math.max(CERT_MINIMUM_RSA_BITS, peerRsaFloorBits());
+    if (!problem && facts.keyBits < certFloor &&
+        !(facts.keyBits >= CERT_MINIMUM_RSA_BITS &&
+          peerRsaGrandfathered(parsed.publicKey))) {
+      problem = certFloor > CERT_MINIMUM_RSA_BITS &&
+                facts.keyBits >= CERT_MINIMUM_RSA_BITS
+        ? 'a ' + facts.keyBits + '-bit RSA key, under the ' + certFloor +
+          '-bit floor keys.peerRsaMinBits holds a new certificate to (NIST ' +
+          'SP 800-57 puts about 128 bits of security at RSA-3072)'
+        : 'a ' + facts.keyBits + '-bit RSA key, where ' + certFloor +
+          ' bits or more are required';
     }
   } else if (facts.keyAlg === 'ec') {
     if (XML_ECDSA_CURVES.indexOf(facts.curve) === -1) {
@@ -19850,8 +24236,10 @@ function certificateKeyStrengthProblem(parsed, facts) {
  * @param cert - PEM text, DER bytes or a parsed certificate
  * @param options - `{ role, now, skewMs, keyUsage (any of; empty asks
  *   nothing), eku: { oids, required } | null, mayBeCa, allowSha1,
- *   allowCritical (OIDs), validityAt }`; `validityAt` replaces `now` for the
- *   window alone, which is sigstore's rule
+ *   allowCritical (OIDs), validityAt, rfcRsaFloor }`; `validityAt`
+ *   replaces `now` for the window alone, which is sigstore's rule;
+ *   `rfcRsaFloor` holds an RSA key to 2048 rather than keys.peerRsaMinBits
+ *   (a WebAuthn attestation chain, #2479)
  * @returns an array of `{ check, code, why }`, empty when all hold
  * @throws Error when the input is not a certificate
  */
@@ -19920,7 +24308,8 @@ function certificateFieldProblems(cert, options) {
     refuse('signature-strength', FIELD_CHECK_CODES['signature-strength'],
            'is signed with a broken hash (' + facts.sigAlg + ')');
   }
-  const weakKey = certificateKeyStrengthProblem(parsed, facts);
+  const weakKey = certificateKeyStrengthProblem(parsed, facts,
+    opts.rfcRsaFloor === true);
   if (weakKey) {
     refuse('key-strength', FIELD_CHECK_CODES['key-strength'],
            'holds ' + weakKey);
@@ -20213,11 +24602,22 @@ function presentedAnchorProblem(cert, purpose) {
 //     which `helpers.js` makes through `pkcs11SigningKey()` and every signing
 //     choke point in this file recognises by `isHsmKey()`.
 //
-// STILL A LEAF. The binding (`pkcs11js`) is loaded by `secrets.js`, which
-// owns the missing-package sentence, and handed in; the engine requires node,
-// bunyan and `error_codes.js`.
+// STILL A LEAF. The binding (`pkcs11js`) is loaded by the key-encryption
+// key's door (`crypto_impl/door_kek.js`, `kekSdk('pkcs11')`, #2647 P4),
+// which `secrets.js` asks — it owns the missing-package sentence — and hands
+// in here; the engine requires node, bunyan and `error_codes.js`.
 // ===========================================================================
 const pkcs11Engine = require('./crypto_impl/pkcs11');
+// #2647 P1: the small consumers' door (crypto_impl/door_keys.js's header).
+const doorKeys = require('./crypto_impl/door_keys');
+// #2647 P4: every call on a remote key service or a PKCS#11 token for the
+// key-encryption key (`secrets.js`), and the packages they need. A leaf.
+const kekDoor = require('./crypto_impl/door_kek');
+// #2647 P2: every Kerberos operation (door_kerberos.js says why).
+const kerberosDoor = require('./crypto_impl/door_kerberos');
+// #2647 P3: the PKI layer's door (x509.js, key_material.js, pqc.js,
+// pqc_x509.js), and rule 4's methods of a cryptographic object.
+const doorPki = require('./crypto_impl/door_pki');
 
 /**
  * Opens a PKCS#11 token: loads the module once per path and thread, finds
@@ -20398,6 +24798,58 @@ function forgetHsmKeys() {
   log.debug('Leaving forgetHsmKeys().');
 }
 
+// ---------------------------------------------------------------------------
+// A SUPERSEDED KEY DESTROYED IN ITS TOKEN (#2354). `common/pki.js`'s
+// `pki.hsm-key-destroy` job decides WHICH key and WHEN (a CA key nothing
+// holds any more, past its grace and its certificate's validity); this is
+// only the act: every object under the reference's CKA_ID — the private
+// and the public half, and for a composite (#2637) both pairs — destroyed
+// with C_DestroyObject on the token's control thread, off the event loop.
+// The token is found through the resolver slot asked `tokenOnly`, so a key
+// already gone is not a failure to find it: it answers 0 objects. What this
+// thread held for the reference is forgotten either way.
+// ---------------------------------------------------------------------------
+/**
+ * Destroys every object of one HSM key in its token: both halves of the
+ * pair, and both pairs of a composite. Irreversible.
+ *
+ * @param text - the key's reference (`pkcs11-key:v1:…`)
+ * @returns a promise of how many objects were destroyed (0: already gone)
+ * @throws STS-KEYS-0206 for a value that is not a reference, or a token
+ *   this thread cannot reach; the module's own error for a refusal
+ */
+async function destroyHsmKeyAsync(text) {
+  log.debug('Entering destroyHsmKeyAsync().');
+  const ref = hsmRefOf(text);
+  if (!ref || !pkcs11KeyResolver) {
+    log.debug('Leaving destroyHsmKeyAsync(). Not a reference here.');
+    throw errorCodes.mark(new Error('a key in the HSM was named to be ' +
+      'destroyed and ' + (ref ? 'this process holds no PKCS#11 token'
+                              : 'the value is not an HSM key reference')),
+      'STS-KEYS-0206');
+  }
+  const ids = ref.composite
+    ? [String(ref.composite.ml || ''), String(ref.composite.trad || '')]
+    : [String(ref.id || '')];
+  if (ids.some(function (id) {
+    return !/^[0-9a-f]{2,}$/i.test(id);
+  })) {
+    log.debug('Leaving destroyHsmKeyAsync(). No CKA_ID.');
+    throw errorCodes.mark(new Error('the HSM key reference names no ' +
+      'CKA_ID to destroy'), 'STS-KEYS-0206');
+  }
+  const found = await pkcs11KeyResolver(ref, { async: true,
+                                               tokenOnly: true });
+  let destroyed = 0;
+  for (const id of ids) {
+    destroyed += Number(await found.token.destroyByIdAsync(
+      Buffer.from(id, 'hex'))) || 0;
+  }
+  hsmKeys.delete(String(text));
+  log.debug('Leaving destroyHsmKeyAsync(). ' + destroyed + ' object(s).');
+  return destroyed;
+}
+
 function hsmRefText(ref) {
   log.debug('Entering hsmRefText().');
   log.debug('Leaving hsmRefText().');
@@ -20545,13 +24997,13 @@ const OPENPGP_PQ_NAMES = Object.freeze([
   'ML-KEM-768+X25519', 'ML-KEM-1024+X448']);
 
 /** The smallest RSA key the allow list ever accepts, whatever is asked. */
-const OPENPGP_MIN_RSA_BITS = 3072;
+const OPENPGP_MIN_RSA_BITS = CommonProperties.OPENPGP_MIN_RSA_BITS;
 
 // The largest armored key and signed message this section reads: a key with
 // every third-party certification a keyserver ever attached can be large,
 // and a challenge is a few lines.
-const OPENPGP_MAX_KEY_BYTES = 65536;
-const OPENPGP_MAX_SIGNED_BYTES = 16384;
+const OPENPGP_MAX_KEY_BYTES = CommonProperties.OPENPGP_MAX_KEY_BYTES;
+const OPENPGP_MAX_SIGNED_BYTES = CommonProperties.OPENPGP_MAX_SIGNED_BYTES;
 
 /**
  * The name the allow list is written in: `algorithm` or `algorithm/curve`.
@@ -20887,8 +25339,11 @@ async function openpgpVerifyChallenge(signedText, key, options) {
   // A stored post-quantum key is verified by the leaf. pqcOnly is not
   // passed: it narrowed registration, and this proof is of a key already
   // held. An unchecked ML-DSA half is a refusal, not a pass on EdDSA alone.
+  // Both paths judge the key AT `at` (revocation, expiry, the binding of
+  // its flags); the leaf was handed no instant until 2026-12-02, so a key
+  // object read earlier carried its old answer to the proof.
   const verified = key && key.pqc
-    ? openpgpPqc.verifyCleartext(text, key)
+    ? openpgpPqc.verifyCleartext(text, key, at)
     : await openpgpEngine.verifyCleartext(text, key, at);
   if (!verified.ok) {
     log.debug("Leaving openpgpVerifyChallenge(). " + verified.reason);
@@ -20967,6 +25422,42 @@ async function openpgpEncrypt(bytes, armoredKey, at) {
   }
   const out = openpgpPqc.encryptTo(Buffer.from(bytes || []), pq.key);
   log.debug("Leaving openpgpEncrypt().");
+  return out;
+}
+
+/**
+ * WHETHER MAIL ENCRYPTED TO A STORED OpenPGP KEY IS AEAD-PROTECTED (ASVS
+ * 5.0.0 11.3.5; rcbj: keep the encryption as it is, and SHOW it). Asked the
+ * way `openpgpEncrypt()` above chooses its path, so the answer is about the
+ * message that function writes: a key openpgp.js reads gets a v2 SEIPD only
+ * when it advertises SEIPD version 2 (`advertisesSeipdV2()`), and an RFC 9980
+ * key read by `openpgp_pqc.js` always gets one. A key that reads neither way
+ * answers false; nothing is encrypted to it.
+ *
+ * @param armoredKey - the stored key
+ * @param at - the instant the self-signature is chosen at (a Date)
+ * @returns whether a message encrypted to it is a v2 SEIPD
+ */
+async function openpgpWritesAead(armoredKey, at) {
+  log.debug("Entering openpgpWritesAead().");
+  const text = String(armoredKey || '');
+  const when = at instanceof Date ? at : new Date();
+  if (!text) {
+    log.debug("Leaving openpgpWritesAead(). No key.");
+    return false;
+  }
+  const read = await openpgpEngine.readPublicKey(text);
+  if (read.ok) {
+    const out = await openpgpEngine.advertisesSeipdV2(read.key, when);
+    log.debug("Leaving openpgpWritesAead(). " + out);
+    return out;
+  }
+  // The same reading `openpgpBinaryKey()` takes: a key stored after its
+  // self-signature was checked still names what `encryptTo()` would write.
+  const pq = openpgpPqc.readPublicKey(text, when);
+  const out = !!((pq.ok || pq.reason === 'unchecked') && pq.description &&
+                 pq.description.aead === true);
+  log.debug("Leaving openpgpWritesAead(). Post-quantum: " + out);
   return out;
 }
 
@@ -21066,7 +25557,7 @@ function wkdHash(localPart) {
 // ---------------------------------------------------------------------------
 const SMIME_EMAIL_PROTECTION = '1.3.6.1.5.5.7.3.4';
 const SMIME_ANY_EKU = '2.5.29.37.0';
-const SMIME_MIN_RSA_BITS = 2048;
+const SMIME_MIN_RSA_BITS = CommonProperties.SMIME_MIN_RSA_BITS;
 const SMIME_CURVES = { '1.2.840.10045.3.1.7': 'P-256',
                        '1.3.132.0.34': 'P-384', '1.3.132.0.35': 'P-521' };
 // RFC 9935: an ML-KEM key in a certificate, parameters absent, and
@@ -21102,8 +25593,8 @@ const SMIME_ID_AUTH_ENVELOPED = '1.2.840.113549.1.9.16.1.23';
 const SMIME_AES256_GCM = '2.16.840.1.101.3.4.1.46';
 // RFC 5084 section 3.2 recommends a 12-octet nonce; the ICV is the full 16
 // octets, which GCMParameters must then name (its DEFAULT is 12).
-const SMIME_GCM_NONCE_BYTES = 12;
-const SMIME_GCM_ICV_BYTES = 16;
+const SMIME_GCM_NONCE_BYTES = CommonProperties.SMIME_GCM_NONCE_BYTES;
+const SMIME_GCM_ICV_BYTES = CommonProperties.SMIME_GCM_ICV_BYTES;
 /**
  * The content encryptions `mail.smimeContentEncryption` may name, the
  * default first (#2124).
@@ -21201,6 +25692,11 @@ function hsmKeyOf(key) {
 // token's C_Sign behind it.
 function makeHsmKey(token, engineKey, publicKey, ref) {
   log.debug('Entering makeHsmKey().');
+  if (ref && ref.composite) {
+    // Two token keys under one reference (#2637).
+    log.debug('Leaving makeHsmKey(). A composite.');
+    return makeHsmCompositeKey(token, engineKey, publicKey, ref);
+  }
   const text = hsmRefText(ref);
   const kind = publicKey.asymmetricKeyType;
   const out = Object.freeze({
@@ -21380,6 +25876,16 @@ function ecPointOf(publicKey) {
 // is called in the engine (`crypto_impl/pkcs11.js`'s SIGNING).
 function hsmSigningAlg(key, jwsAlg) {
   log.debug('Entering hsmSigningAlg(). ' + jwsAlg);
+  // A COMPOSITE IN THE HSM (#2637) signs its own algorithm and nothing
+  // else; its object assembles the two halves.
+  if (key.composite) {
+    if (key.composite !== jwsAlg) {
+      throw errorCodes.mark(new Error('the HSM key (' + key.composite +
+        ') does not sign ' + jwsAlg), 'STS-KEYS-0206');
+    }
+    log.debug('Leaving hsmSigningAlg(). A composite.');
+    return jwsAlg;
+  }
   const spec = JWS_ALGS[jwsAlg];
   const kind = key.asymmetricKeyType;
   const details = key.asymmetricKeyDetails || {};
@@ -21404,8 +25910,8 @@ function hsmSigningAlg(key, jwsAlg) {
   if (!fits || signing === undefined) {
     throw errorCodes.mark(new Error('the HSM key (' + kind + ') does not ' +
       'sign ' + jwsAlg + '; ML-DSA and SLH-DSA are asked of the HSM only ' +
-      'for a key of that parameter set, and the composites, HMAC and ' +
-      'Ed448 stay in software'), 'STS-KEYS-0206');
+      'for a key of that parameter set, a composite only of a composite ' +
+      'key there, and HMAC and Ed448 stay in software'), 'STS-KEYS-0206');
   }
   log.debug('Leaving hsmSigningAlg().');
   return jwsAlg;
@@ -21456,10 +25962,7 @@ function hsmSigningInput(payload, key, algorithm, spec, options) {
   }
   if (spec.ownSigner) {
     const header = protectedHeaderFor(algorithm, asked);
-    const body = Object.assign({}, payload);
-    if (body.iat === undefined) {
-      body.iat = Math.floor(Date.now() / 1000);
-    }
+    const body = framedBody(payload, asked);
     log.debug('Leaving hsmSigningInput(). signJws()\'s own framing.');
     return b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' +
            b64u(Buffer.from(JSON.stringify(body), 'utf8'));
@@ -21926,6 +26429,641 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
   return { privateKey: key, publicKey: made.publicKey };
 }
 
+// ---------------------------------------------------------------------------
+// COMPOSITE KEYS IN THE HSM (#2637, umbrella #2632; rcbj, 2026-12-11:
+// "implement, not only design").
+//
+// PKCS#11 has no composite mechanism, so a composite ML-DSA-87-ES384 or
+// ML-DSA-65-ES384 key in the token is TWO token keys: an ML-DSA key
+// (CKM_ML_DSA_KEY_PAIR_GEN, the parameter set on the key) and an EC P-384
+// key, each sensitive, non-extractable and sign-only, each signing its own
+// half there, and the composite signature assembled here
+// (`pq_jose.compositeFromHalves()`):
+//
+//   M'  = "CompositeAlgorithmSignatures2025" || Label || 0x00 || SHA-512(M)
+//   sig = CKM_ML_DSA(M', ctx = Label) || DER(CKM_ECDSA(SHA-384(M')))
+//
+// which is draft-ietf-jose-pq-composite-sigs-07's JWS signature and RFC
+// 10073's X.509 one byte for byte, so one key serves the JWKS and a CA.
+//
+// ONE REFERENCE NAMES BOTH HALVES, and it is the unit everything holds:
+// `pkcs11-key:v1:<b64url {token, kty: 'AKP', alg, id, composite: {ml,
+// trad, pub}}>` — the algorithm by its NAME, the two CKA_IDs, and SHA-256
+// of the composite public key. A reference without `composite` is the
+// single key it always was, read as before, so nothing stored changes. A
+// key set, a CA tier row, the pool's channel and the store carry the one
+// string; a rotation replaces it whole (`helpers.js`'s generations, under
+// the realm's compare-and-swap); so no process, worker or node can ever
+// hold one new half and one old. The fingerprint is what makes a
+// resolution refuse a pair that is not the pair it was made as.
+//
+// REFUSED, NEVER HALF-SIGNED (each with its code):
+//   * STS-KEYS-0291 — the token cannot take the ML-DSA half's context
+//     string (no CKM_ML_DSA, or a binding that cannot pass
+//     CK_SIGN_ADDITIONAL_CONTEXT; pkcs11js 2.1.7 cannot), checked before
+//     any C_SignInit and before a generation;
+//   * STS-KEYS-0292 — a half is not on the token, found missing at a
+//     resolution or at a signature;
+//   * STS-KEYS-0293 — the halves found are not the pair the reference
+//     names (the fingerprint differs, or a half is of another parameter set
+//     or curve), or a half's signature is not the length its algorithm
+//     makes;
+//   * STS-KEYS-0294 — a generation that failed after its first half was
+//     made: that half is destroyed, and logged where it could not be.
+// The two halves are signed concurrently and the composite exists only when
+// both answered; either failing fails the whole, and nothing of the other
+// is returned.
+//
+// OFF BY DEFAULT: nothing makes one unless `keys.pkcs11CompositeKeys` is on
+// (`helpers.js` for a realm's published set, `pki.js` for a CA key whose
+// algorithm an administrator chose). Only these two algorithms: the other
+// composites' traditional halves (P-256, Ed25519, Ed448) are not offered.
+// ---------------------------------------------------------------------------
+const HSM_COMPOSITE_ALGS = Object.freeze(['ML-DSA-87-ES384',
+                                          'ML-DSA-65-ES384']);
+
+/**
+ * Whether a JOSE algorithm is one whose composite key can be held in an HSM
+ * as two token keys (#2637).
+ *
+ * @param alg - a JOSE algorithm name
+ * @returns true for ML-DSA-87-ES384 and ML-DSA-65-ES384
+ */
+function isHsmCompositeAlg(alg) {
+  log.debug('Entering isHsmCompositeAlg(). ' + alg);
+  const out = HSM_COMPOSITE_ALGS.indexOf(String(alg)) >= 0;
+  log.debug('Leaving isHsmCompositeAlg(). ' + out);
+  return out;
+}
+
+// The composite's halves: its pq_jose row, the ML-DSA set, the curve and
+// JOSE name of its ECDSA half, its Label as bytes, and its X.509 id.
+function hsmCompositeParts(alg) {
+  log.debug('Entering hsmCompositeParts(). ' + alg);
+  const cfg = pqJose.COMPOSITES[alg];
+  const trad = cfg ? pkcs11Engine.SIGNING[cfg.trad] : null;
+  if (!isHsmCompositeAlg(alg) || !cfg || !trad) {
+    throw errorCodes.mark(new Error('no composite key of "' + alg + '" is ' +
+      'held in an HSM; only ' + HSM_COMPOSITE_ALGS.join(' and ') +
+      ' are'), 'STS-KEYS-0291');
+  }
+  log.debug('Leaving hsmCompositeParts().');
+  return { cfg: cfg, ml: cfg.ml, trad: cfg.trad, crv: trad.crv,
+           label: Buffer.from(cfg.label, 'utf8'),
+           x509: algorithmRegistry.spelling(alg, 'x509') };
+}
+
+/**
+ * Why a composite key of this algorithm cannot be made and signed in this
+ * token, or null where it can: both generation mechanisms, CKM_ECDSA with
+ * CKF_SIGN, and an ML-DSA signature with a context string
+ * (`Pkcs11Token.contextSigning()`).
+ *
+ * @param token - the token
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @returns a STS-KEYS-0291 error, or null
+ */
+function hsmCompositeProblem(token, alg) {
+  log.debug('Entering hsmCompositeProblem(). ' + alg);
+  let parts;
+  try {
+    parts = hsmCompositeParts(alg);
+  } catch (e) {
+    log.debug('Caught in hsmCompositeProblem(): ' + ((e && e.message) || e));
+    log.debug('Leaving hsmCompositeProblem(). Not one.');
+    return e;
+  }
+  const CK = pkcs11Engine.CK;
+  const missing = [];
+  if (!token.canGenerate({ kty: 'AKP', alg: parts.ml })) {
+    missing.push('CKM_ML_DSA_KEY_PAIR_GEN and CKM_ML_DSA for ' + parts.ml);
+  }
+  if (!token.canGenerate({ kty: 'EC', crv: parts.crv }) ||
+      !token.offers(CK.CKM_ECDSA, CK.CKF_SIGN)) {
+    missing.push('CKM_EC_KEY_PAIR_GEN and CKM_ECDSA for ' + parts.crv);
+  }
+  if (!token.contextSigning()) {
+    missing.push('an ML-DSA context string (CKM_ML_DSA with ' +
+                 'CK_SIGN_ADDITIONAL_CONTEXT, through a binding that can ' +
+                 'pass it)');
+  }
+  if (!missing.length) {
+    log.debug('Leaving hsmCompositeProblem(). None.');
+    return null;
+  }
+  log.debug('Leaving hsmCompositeProblem(). ' + missing.length + '.');
+  return errorCodes.mark(new Error('a ' + alg + ' key cannot be held in ' +
+    token.describe() + ' as two token keys: it lacks ' +
+    missing.join('; ')), 'STS-KEYS-0291');
+}
+
+// SHA-256 of a composite public key, as the reference carries it.
+function compositeFingerprint(raw) {
+  log.debug('Entering compositeFingerprint().');
+  log.debug('Leaving compositeFingerprint().');
+  return b64u(nodeCrypto.createHash('sha256').update(raw).digest());
+}
+
+// The composite public key from its two halves' public keys — the raw
+// ML-DSA key (`raw`, as the engine answers it) and the P-384 KeyObject —
+// held to their lengths (STS-KEYS-0293): a half of another parameter set
+// or curve is not this composite's.
+function compositeRawPublic(alg, mlPublic, ecPublic) {
+  log.debug('Entering compositeRawPublic(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const mlRaw = Buffer.from((mlPublic && mlPublic.raw) || []);
+  const details = (ecPublic && ecPublic.asymmetricKeyDetails) || {};
+  const setOk = String((mlPublic && mlPublic.asymmetricKeyDetails &&
+                        mlPublic.asymmetricKeyDetails.parameterSet) || '') ===
+                parts.ml && mlRaw.length === pqJose.ML_SIZES[parts.ml].pub;
+  if (!setOk || details.namedCurve !== 'secp384r1') {
+    log.debug('Leaving compositeRawPublic(). Not this pair.');
+    throw errorCodes.mark(new Error('the token keys named as the halves of ' +
+      'a ' + alg + ' key are not an ' + parts.ml + ' key and a P-384 key'),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeRawPublic().');
+  return Buffer.concat([mlRaw, ecPointOf(ecPublic)]);
+}
+
+// The composite public key as the rest of the service reads a public key:
+// its raw octets (the AKP JWK's `pub`), and an `export()` that answers the
+// RFC 10073 SubjectPublicKeyInfo (DER or PEM) or the AKP JWK.
+function compositePublicKey(alg, raw) {
+  log.debug('Entering compositePublicKey(). ' + alg);
+  const parts = hsmCompositeParts(alg);
+  const bytes = Buffer.from(raw);
+  const out = Object.freeze({
+    raw: bytes,
+    type: 'public',
+    asymmetricKeyType: 'ml-dsa-composite',
+    asymmetricKeyDetails: Object.freeze({ parameterSet: alg }),
+    export: function (opts) {
+      log.debug('Entering compositePublic.export().');
+      const o = opts || {};
+      if (o.format === 'jwk') {
+        log.debug('Leaving compositePublic.export(). The AKP JWK.');
+        return pqJose.akpPublicJwk(alg, bytes);
+      }
+      if (o.format === 'pem') {
+        log.debug('Leaving compositePublic.export(). PEM.');
+        return pqcX509.publicPem(parts.x509, bytes);
+      }
+      log.debug('Leaving compositePublic.export(). The SPKI.');
+      return Buffer.from(pqcX509.encodeSpki(parts.x509, bytes));
+    }
+  });
+  log.debug('Leaving compositePublicKey().');
+  return out;
+}
+
+// A half's refusal at a signature, said as the composite's: a key gone
+// from the token (STS-KEYS-0203) is STS-KEYS-0292 naming the half; any
+// other refusal passes through with its own code.
+function compositeHalfRefusal(alg, which, e) {
+  log.debug('Entering compositeHalfRefusal(). ' + which);
+  // CKR_KEY_HANDLE_INVALID (0x60) and CKR_OBJECT_HANDLE_INVALID (0x82): the
+  // module's own word for a key destroyed under a handle held.
+  const ckr = Number((e && (e.ckr || e.code)) || 0);
+  if (errorCodes.codeOf(e) !== 'STS-KEYS-0203' && ckr !== 0x60 &&
+      ckr !== 0x82) {
+    log.debug('Leaving compositeHalfRefusal(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfRefusal().');
+  return errorCodes.mark(new Error('the ' + which + ' half of a ' + alg +
+    ' key is not on the token, so no ' + alg + ' signature is made: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+// The two halves' signatures as one, or STS-KEYS-0293.
+function compositeAssembled(alg, mlSig, ecSig) {
+  log.debug('Entering compositeAssembled(). ' + alg);
+  let out;
+  try {
+    out = pqJose.compositeFromHalves(alg, mlSig, ecSig);
+  } catch (e) {
+    log.debug('Caught in compositeAssembled(): ' + ((e && e.message) || e));
+    throw errorCodes.mark(new Error('the token\'s halves of a ' + alg +
+      ' signature are not this composite\'s: ' + ((e && e.message) || e)),
+      'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeAssembled().');
+  return out;
+}
+
+// The key object of a composite in the HSM: a KeyObject's shape where a
+// check reads one, both halves' C_Sign behind it, and nothing else — it
+// decrypts and agrees nothing.
+function makeHsmCompositeKey(token, halves, publicKey, ref) {
+  log.debug('Entering makeHsmCompositeKey(). ' + ref.alg);
+  const text = hsmRefText(ref);
+  const alg = String(ref.alg);
+  const parts = hsmCompositeParts(alg);
+  const asked = function (signAlg) {
+    if (signAlg !== alg) {
+      throw errorCodes.mark(new Error('a ' + alg + ' key in the HSM signs ' +
+        alg + ' only, not ' + signAlg), 'STS-KEYS-0206');
+    }
+    if (!token.contextSigning()) {
+      throw hsmCompositeProblem(token, alg) ||
+        errorCodes.mark(new Error('no ML-DSA context string'),
+                        'STS-KEYS-0291');
+    }
+  };
+  const refuseUse = function () {
+    throw errorCodes.mark(new Error('a composite key in the HSM only ' +
+      'signs'), 'STS-KEYS-0206');
+  };
+  const out = Object.freeze({
+    hsm: true,
+    type: 'private',
+    composite: alg,
+    asymmetricKeyType: publicKey.asymmetricKeyType,
+    asymmetricKeyDetails: publicKey.asymmetricKeyDetails,
+    publicKey: publicKey,
+    ref: text,
+    token: token.describe(),
+    export: function (opts) {
+      log.debug('Entering hsmCompositeKey.export().');
+      if (opts && opts.format === 'jwk') {
+        throw errorCodes.mark(new Error('a signing key in the HSM has no ' +
+          'private JWK; it does not leave the HSM'), 'STS-KEYS-0206');
+      }
+      log.debug('Leaving hsmCompositeKey.export(). The reference.');
+      return text;
+    },
+    // Both halves at once, off the event loop; the composite only when
+    // both answered.
+    sign: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.sign(). ' + signAlg);
+      let mPrime;
+      try {
+        asked(signAlg);
+        mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.sign(): ' +
+                  ((e && e.message) || e));
+        return Promise.reject(e);
+      }
+      const half = function (which, run) {
+        return Promise.resolve().then(run).catch(function (e) {
+          throw compositeHalfRefusal(alg, which, e);
+        });
+      };
+      log.debug('Leaving hsmCompositeKey.sign().');
+      return Promise.all([
+        half('ML-DSA', function () {
+          return token.sign(halves.ml, parts.ml, mPrime,
+                            { context: parts.label });
+        }),
+        half('ECDSA', function () {
+          return token.sign(halves.trad, parts.trad, mPrime);
+        })
+      ]).then(function (sigs) {
+        return compositeAssembled(alg, sigs[0], sigs[1]);
+      });
+    },
+    // The blocking door, only where keys.pkcs11SynchronousSign is on.
+    signSync: function (signAlg, data) {
+      log.debug('Entering hsmCompositeKey.signSync(). ' + signAlg);
+      asked(signAlg);
+      const mPrime = pqJose.compositeMessage(parts.cfg, Buffer.from(data));
+      let mlSig;
+      let ecSig;
+      try {
+        mlSig = token.signSync(halves.ml, parts.ml, mPrime,
+                               { context: parts.label });
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ML-DSA', e);
+      }
+      try {
+        ecSig = token.signSync(halves.trad, parts.trad, mPrime);
+      } catch (e) {
+        log.debug('Caught in hsmCompositeKey.signSync(): ' +
+                  ((e && e.message) || e));
+        throw compositeHalfRefusal(alg, 'ECDSA', e);
+      }
+      log.debug('Leaving hsmCompositeKey.signSync().');
+      return compositeAssembled(alg, mlSig, ecSig);
+    },
+    decryptOaep: refuseUse,
+    deriveEcdh: refuseUse
+  });
+  hsmKeys.set(text, out);
+  log.debug('Leaving makeHsmCompositeKey().');
+  return out;
+}
+
+// The reference a composite is stored under (see the block above).
+function hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw) {
+  log.debug('Entering hsmCompositeRefFor(). ' + alg);
+  const ml = Buffer.from(mlId).toString('hex');
+  const trad = Buffer.from(tradId).toString('hex');
+  log.debug('Leaving hsmCompositeRefFor().');
+  return { token: String(tokenUri), kty: 'AKP', alg: String(alg),
+           id: ml + '+' + trad,
+           composite: { ml: ml, trad: trad,
+                        pub: compositeFingerprint(raw) } };
+}
+
+// A first half destroyed because its partner could not be made; logged,
+// with STS-KEYS-0294, where even that fails (an orphan in the token, which
+// no reference names and nothing signs with).
+function compositeOrphanSaid(token, alg, id, e) {
+  log.debug('Entering compositeOrphanSaid().');
+  log.error(errorCodes.tag('STS-KEYS-0294') + 'crypto: the ML-DSA half of ' +
+            'a ' + alg + ' key (CKA_ID ' + Buffer.from(id).toString('hex') +
+            ') was made in ' + token.describe() + ', its P-384 half was ' +
+            'not, and the ML-DSA half could not be destroyed: ' +
+            ((e && e.message) || e) + '. No reference names it; remove it ' +
+            'with the token\'s own tool.');
+  log.debug('Leaving compositeOrphanSaid().');
+}
+
+// The refusal a generation whose second half failed is answered with,
+// after the first half is gone.
+function compositeHalfMadeAlone(alg, e) {
+  log.debug('Entering compositeHalfMadeAlone().');
+  log.warn(errorCodes.tag('STS-KEYS-0294') + 'crypto: a ' + alg + ' key\'s ' +
+           'P-384 half could not be made after its ML-DSA half was; the ' +
+           'ML-DSA half was destroyed and no key was made: ' +
+           ((e && e.message) || e));
+  // Re-marked: the token's own code (a full token, a device error) is the
+  // CAUSE, and a caller that falls back to software asks for this one.
+  const out = errorCodes.mark(new Error('The ' + alg + ' key\'s P-384 half ' +
+    'could not be made; its ML-DSA half was destroyed: ' +
+    ((e && e.message) || e)), 'STS-KEYS-0294');
+  /** @type {any} */ (out).cause = e;
+  log.debug('Leaving compositeHalfMadeAlone().');
+  return out;
+}
+
+/**
+ * Generates a composite ML-DSA + P-384 key in an HSM token as two token
+ * keys under one reference, synchronously (#2637). Refused with
+ * STS-KEYS-0291 before anything is made where the token cannot hold one;
+ * a second half that cannot be made takes the first with it.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL, `-ml` and `-ec` appended per half
+ * @returns `{ privateKey, publicKey }`: the HSM key and the composite
+ *   public key
+ */
+function generatePkcs11CompositeKeyPair(token, tokenUri, alg, label) {
+  log.debug('Entering generatePkcs11CompositeKeyPair(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPair(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = token.generateKeyPair({ kty: 'AKP', alg: parts.ml,
+                                     signOnly: true },
+                                   (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = token.generateKeyPair({ kty: 'EC', crv: parts.crv,
+                                   signOnly: true },
+                                 (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    try {
+      token.destroyById(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPair(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPair().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+/**
+ * `generatePkcs11CompositeKeyPair()`, off the event loop.
+ *
+ * @param token - the token
+ * @param tokenUri - its PKCS#11 URI
+ * @param alg - ML-DSA-87-ES384 or ML-DSA-65-ES384
+ * @param label - CKA_LABEL
+ * @returns a promise of `{ privateKey, publicKey }`
+ */
+async function generatePkcs11CompositeKeyPairAsync(token, tokenUri, alg,
+                                                   label) {
+  log.debug('Entering generatePkcs11CompositeKeyPairAsync(). ' + alg);
+  const problem = hsmCompositeProblem(token, alg);
+  if (problem) {
+    log.debug('Leaving generatePkcs11CompositeKeyPairAsync(). Refused.');
+    throw problem;
+  }
+  const parts = hsmCompositeParts(alg);
+  const mlId = nodeCrypto.randomBytes(16);
+  const tradId = nodeCrypto.randomBytes(16);
+  const ml = await token.generateKeyPairAsync(
+    { kty: 'AKP', alg: parts.ml, signOnly: true },
+    (String(label) + '-ml').slice(0, 64), mlId);
+  let trad;
+  try {
+    trad = await token.generateKeyPairAsync(
+      { kty: 'EC', crv: parts.crv, signOnly: true },
+      (String(label) + '-ec').slice(0, 64), tradId);
+  } catch (e) {
+    log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    try {
+      await token.destroyByIdAsync(mlId);
+    } catch (gone) {
+      log.debug('Caught in generatePkcs11CompositeKeyPairAsync(): ' +
+                ((gone && gone.message) || gone));
+      compositeOrphanSaid(token, alg, mlId, gone);
+    }
+    throw compositeHalfMadeAlone(alg, e);
+  }
+  const raw = compositeRawPublic(alg, ml.publicKey, trad.publicKey);
+  const ref = hsmCompositeRefFor(tokenUri, alg, mlId, tradId, raw);
+  const publicKey = compositePublicKey(alg, raw);
+  const key = makeHsmCompositeKey(token, { ml: ml.key, trad: trad.key },
+                                  publicKey, ref);
+  log.debug('Leaving generatePkcs11CompositeKeyPairAsync().');
+  return { privateKey: key, publicKey: publicKey };
+}
+
+// A composite's halves found on the token (`findPkcs11KeyPair()`'s, for a
+// reference with `composite`): either missing is STS-KEYS-0292, a pair that
+// is not the one the reference names STS-KEYS-0293.
+function compositeFound(token, ref, mlFound, tradFound) {
+  log.debug('Entering compositeFound().');
+  const raw = compositeRawPublic(String(ref.alg), mlFound.publicKey,
+                                 tradFound.publicKey);
+  if (compositeFingerprint(raw) !== String(ref.composite.pub || '')) {
+    log.debug('Leaving compositeFound(). Not the pair.');
+    throw errorCodes.mark(new Error('the two token keys a ' + ref.alg +
+      ' reference names (' + ref.composite.ml + ', ' + ref.composite.trad +
+      ') are not the pair it was made as: their public key is not the ' +
+      'one it records'), 'STS-KEYS-0293');
+  }
+  log.debug('Leaving compositeFound().');
+  return { token: token, key: { composite: true, ml: mlFound.key,
+                                trad: tradFound.key },
+           publicKey: compositePublicKey(String(ref.alg), raw) };
+}
+
+// A half's search refused as the composite's: not on the token
+// (STS-KEYS-0203) is STS-KEYS-0292; a key there that is not of the half's
+// parameter set or curve (the engine's STS-KEYS-0207 on its public key) is
+// STS-KEYS-0293; anything else (the token away) passes through.
+function compositeHalfMissing(ref, which, e) {
+  log.debug('Entering compositeHalfMissing(). ' + which);
+  const code = errorCodes.codeOf(e);
+  if (code === 'STS-KEYS-0207') {
+    log.debug('Leaving compositeHalfMissing(). Not this half.');
+    return errorCodes.mark(new Error('the ' + which + ' half the ' +
+      ref.alg + ' key ' + String(ref.id) + ' names is not a key of that ' +
+      'half\'s kind: ' + ((e && e.message) || e)), 'STS-KEYS-0293');
+  }
+  if (code !== 'STS-KEYS-0203') {
+    log.debug('Leaving compositeHalfMissing(). Its own.');
+    return e;
+  }
+  log.debug('Leaving compositeHalfMissing().');
+  return errorCodes.mark(new Error('the ' + which + ' half of the ' +
+    ref.alg + ' key ' + String(ref.id) + ' is not on the token, so the ' +
+    'key is not used: ' + ((e && e.message) || e)), 'STS-KEYS-0292');
+}
+
+function findPkcs11CompositeKeyPair(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPair(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = token.keyPair(Buffer.from(String(ref.composite.ml), 'hex'),
+                            { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = token.keyPair(Buffer.from(String(ref.composite.trad), 'hex'),
+                              { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPair(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPair().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+async function findPkcs11CompositeKeyPairAsync(token, ref) {
+  log.debug('Entering findPkcs11CompositeKeyPairAsync(). ' + ref.alg);
+  const parts = hsmCompositeParts(String(ref.alg));
+  let mlFound;
+  let tradFound;
+  try {
+    mlFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.ml), 'hex'),
+      { kty: 'AKP', alg: parts.ml });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ML-DSA', e);
+  }
+  try {
+    tradFound = await token.keyPairAsync(
+      Buffer.from(String(ref.composite.trad), 'hex'),
+      { kty: 'EC', crv: parts.crv });
+  } catch (e) {
+    log.debug('Caught in findPkcs11CompositeKeyPairAsync(): ' +
+              ((e && e.message) || e));
+    throw compositeHalfMissing(ref, 'ECDSA', e);
+  }
+  log.debug('Leaving findPkcs11CompositeKeyPairAsync().');
+  return compositeFound(token, ref, mlFound, tradFound);
+}
+
+// ---------------------------------------------------------------------------
+// A CERTIFICATE AUTHORITY'S SIGNATURE IN THE HSM (ASVS 5.0.0 13.3.3,
+// 2026-11-30). `pki.js` makes the Root, Intermediate and Issuing CA keys in
+// the token where `pki.caKeysInHsm` resolves on, and every certificate, CRL
+// and OCSP answer they sign is encoded by `crypto_impl/x509.js` and
+// `pki_revocation.js`, which hand THIS function the bytes to be signed (the
+// TBSCertificate, TBSCertList or ResponseData) through x509.js's
+// `setExternalSigner()` slot. The reference is resolved off the event loop
+// first, so a thread's first use of a CA key makes no blocking PKCS#11 call
+// (K20's rule), and the signature is C_SignAsync. What comes back is the
+// token's own form — PKCS#1 or PSS octets, raw r||s for ECDSA, the Ed25519
+// octets — and the X.509 encoding (an Ecdsa-Sig-Value) is x509.js's.
+// ---------------------------------------------------------------------------
+// The token's algorithm for an X.509 signature algorithm (x509.js's SIG_ALGS
+// entry): RSA PKCS#1 v1.5 and PSS, ECDSA and Ed25519 over SHA-2.
+// Anything else — SHA-1, a post-quantum or composite algorithm — is refused,
+// never made in software: the key is not here.
+function hsmAlgForX509(sig) {
+  log.debug('Entering hsmAlgForX509().');
+  const s = sig || {};
+  const bits = { 'SHA-256': '256', 'SHA-384': '384', 'SHA-512': '512' }[
+    String(s.hash || '')];
+  let alg = '';
+  if (s.kind === 'okp' && String(s.name || 'Ed25519') === 'Ed25519') {
+    alg = 'EdDSA';
+  } else if (s.kind === 'rsa' && bits) {
+    alg = (s.pss ? 'PS' : 'RS') + bits;
+  } else if (s.kind === 'ec' && bits) {
+    alg = 'ES' + bits;
+  } else if (s.kind === 'pqc' && s.pqc) {
+    // A composite CA key in the HSM (#2637): RFC 10073's signature is the
+    // JOSE composite's, byte for byte, so the key signs it by its JOSE name.
+    const row = algorithmRegistry.bySpelling('x509', String(s.pqc));
+    alg = row && isHsmCompositeAlg(row.jose) ? String(row.jose) : '';
+  }
+  if (!alg) {
+    throw errorCodes.mark(new Error('a certificate authority key in the HSM ' +
+      'signs with RSA, RSA-PSS or ECDSA over SHA-256, SHA-384 or SHA-512, ' +
+      'or Ed25519, or a composite ML-DSA-87 or ML-DSA-65 with ECDSA ' +
+      'P-384, only (' + String(s.id || s.label || 'this algorithm') +
+      ' is not one)'), 'STS-KEYS-0206');
+  }
+  log.debug('Leaving hsmAlgForX509(). ' + alg);
+  return alg;
+}
+
+/**
+ * Signs the octets of an X.509 structure (a TBSCertificate, a TBSCertList,
+ * an OCSP ResponseData) with a key in the HSM, off the event loop.
+ *
+ * @param key - the HSM key's reference or object
+ * @param sig - the signature algorithm, `crypto_impl/x509.js`'s SIG_ALGS
+ *   entry
+ * @param data - the octets to sign
+ * @returns a promise of the signature in the token's form (ECDSA as r||s)
+ */
+async function hsmX509SignatureAsync(key, sig, data) {
+  log.debug('Entering hsmX509SignatureAsync().');
+  const alg = hsmAlgForX509(sig);
+  if (typeof key === 'string') {
+    await resolveHsmKeysAsync([key]);
+  }
+  const out = await hsmKeyOf(key).sign(alg, Buffer.from(data));
+  log.debug('Leaving hsmX509SignatureAsync(). ' + alg);
+  return out;
+}
+
 /**
  * Makes an HSM key object for a key pair found on a token — what the
  * resolver answers, for `secrets.js`.
@@ -21943,6 +27081,10 @@ async function generatePkcs11KeyPairAsync(token, tokenUri, spec, label) {
  */
 async function findPkcs11KeyPairAsync(token, ref) {
   log.debug('Entering findPkcs11KeyPairAsync().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPairAsync(). A composite.');
+    return findPkcs11CompositeKeyPairAsync(token, ref);
+  }
   const found = await token.keyPairAsync(Buffer.from(String(ref.id), 'hex'),
                                          { kty: ref.kty, crv: ref.crv,
                                            alg: ref.alg });
@@ -21952,6 +27094,10 @@ async function findPkcs11KeyPairAsync(token, ref) {
 
 function findPkcs11KeyPair(token, ref) {
   log.debug('Entering findPkcs11KeyPair().');
+  if (ref && ref.composite) {
+    log.debug('Leaving findPkcs11KeyPair(). A composite.');
+    return findPkcs11CompositeKeyPair(token, ref);
+  }
   const found = token.keyPair(Buffer.from(String(ref.id), 'hex'),
                               { kty: ref.kty, crv: ref.crv, alg: ref.alg });
   log.debug('Leaving findPkcs11KeyPair().');
@@ -22025,6 +27171,23 @@ function smimeRecipientProblem(certificate, at) {
       log.debug("Leaving smimeRecipientProblem(). Short RSA.");
       return 'an RSA key of ' + bits + ' bits is shorter than ' +
         SMIME_MIN_RSA_BITS;
+    }
+    // THE EXPONENT AND ROCA, AS EVERY OTHER RSA DOOR ASKS (2026-12-02):
+    // mail sealed to e = 1 is the padded content key in the clear, and a
+    // ROCA modulus is factorable. The size was asked above, so none here.
+    let weak = '';
+    try {
+      weak = rsaKeyProblem(nodeCrypto.createPublicKey({
+        key: Buffer.from(c.subjectPublicKeyInfo.toSchema().toBER(false)),
+        format: 'der', type: 'spki' }), 0);
+    } catch (e) {
+      log.debug("Caught in smimeRecipientProblem(): " +
+                ((e && e.message) || e));
+      weak = 'an RSA public key OpenSSL cannot read';
+    }
+    if (weak) {
+      log.debug("Leaving smimeRecipientProblem(). Weak RSA.");
+      return 'its key is ' + weak;
     }
   } else if (oid === '1.2.840.10045.2.1') {
     kind = 'ec';
@@ -22849,7 +28012,180 @@ async function smimeEnvelope(mimeBytes, certificateDer, contentEncryption) {
  * may never require `helpers` back.
  * @namespace
  */
+
+/**
+ * Verifies a certificate chain with pkijs's
+ * `CertificateChainValidationEngine`. A composite CMS time-stamp token
+ * cannot ask `SignedData.verify()` for the chain (#2636): the caller
+ * parsed the certificates, and this runs the engine.
+ *
+ * @param options - the engine's options (`trustedCerts`, `certs`,
+ *   `checkDate`)
+ * @returns a promise of the engine's answer
+ */
+function verifyPkijsCertificateChain(options) {
+  log.debug("Entering verifyPkijsCertificateChain().");
+  const pkijs = require('pkijs');
+  const engine = new pkijs.CertificateChainValidationEngine(options);
+  const out = engine.verify();
+  log.debug("Leaving verifyPkijsCertificateChain().");
+  return out;
+}
+
 module.exports = {
+  // #2647 P1: the small consumers. What feature modules took from the
+  // engines themselves until then — certificate key pairs, X.509 and
+  // post-quantum tables, post-quantum JOSE keys, Kerberos's etype tables,
+  // RDF canonicalization and a pkijs SignedData's verify — each the same
+  // engine call (`crypto_impl/door_keys.js`). `X509_DN_ATTRS` and
+  // `X509_EKU_OIDS` are the P3 door's exports of the same tables.
+  certificateKeyAlgorithmIds: doorKeys.certificateKeyAlgorithmIds,
+  certificateKeyAlgorithm: doorKeys.certificateKeyAlgorithm,
+  generateCertificateKeyPair: doorKeys.generateCertificateKeyPair,
+  describePublicKeyPem: doorKeys.describePublicKeyPem,
+  exportCertificateKeyPair: doorKeys.exportCertificateKeyPair,
+  keystoreFormats: doorKeys.keystoreFormats,
+  distinguishedNameText: doorKeys.distinguishedNameText,
+  certificateProfile: doorKeys.certificateProfile,
+  x509SignatureAlgorithmForOid: doorKeys.x509SignatureAlgorithmForOid,
+  describeCertificateFields: doorKeys.describeCertificateFields,
+  extensionValueText: doorKeys.extensionValueText,
+  keyUsagePermits: doorKeys.keyUsagePermits,
+  pqcAlgorithm: doorKeys.pqcAlgorithm,
+  pqcAlgorithmForOid: doorKeys.pqcAlgorithmForOid,
+  pqcAlgorithmLabel: doorKeys.pqcAlgorithmLabel,
+  PQ_JOSE_ALGS: doorKeys.PQ_JOSE_ALGS,
+  PQ_JOSE_COMPOSITES: doorKeys.PQ_JOSE_COMPOSITES,
+  isPqJoseAlg: doorKeys.isPqJoseAlg,
+  generatePqJoseKey: doorKeys.generatePqJoseKey,
+  generatePqJoseKeyAsync: doorKeys.generatePqJoseKeyAsync,
+  generatePqJoseKeyFromSeed: doorKeys.generatePqJoseKeyFromSeed,
+  akpPublicJwk: doorKeys.akpPublicJwk,
+  kerberosEtypeName: doorKeys.kerberosEtypeName,
+  kerberosEtypeSupported: doorKeys.kerberosEtypeSupported,
+  KERBEROS_DEFAULT_ETYPE_PREFERENCE: doorKeys.KERBEROS_DEFAULT_ETYPE_PREFERENCE,
+  jsonldCanonize: doorKeys.jsonldCanonize,
+  jsonldToRdf: doorKeys.jsonldToRdf,
+  jsonldExpand: doorKeys.jsonldExpand,
+  jsonldCompact: doorKeys.jsonldCompact,
+  verifySignedDataObject: doorKeys.verifySignedDataObject,
+  verifyPkijsCertificateChain: verifyPkijsCertificateChain,
+  // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).
+  setKekSdkLoader: kekDoor.setKekSdkLoader,
+  kekSdkPackage: kekDoor.kekSdkPackage,
+  kekSdk: kekDoor.kekSdk,
+  kekVaultClient: kekDoor.kekVaultClient,
+  kekTransitKey: kekDoor.kekTransitKey,
+  kekTransitEncrypt: kekDoor.kekTransitEncrypt,
+  kekTransitDecrypt: kekDoor.kekTransitDecrypt,
+  kekTransitRotate: kekDoor.kekTransitRotate,
+  kekAwsKmsConnect: kekDoor.kekAwsKmsConnect,
+  kekAwsKmsDescribeKey: kekDoor.kekAwsKmsDescribeKey,
+  kekAwsKmsEncrypt: kekDoor.kekAwsKmsEncrypt,
+  kekAwsKmsDecrypt: kekDoor.kekAwsKmsDecrypt,
+  kekAwsKmsRotateOnDemand: kekDoor.kekAwsKmsRotateOnDemand,
+  kekAwsKmsListRotations: kekDoor.kekAwsKmsListRotations,
+  kekAwsKmsRotationStatus: kekDoor.kekAwsKmsRotationStatus,
+  kekGcpKmsClient: kekDoor.kekGcpKmsClient,
+  kekGcpKmsGetKey: kekDoor.kekGcpKmsGetKey,
+  kekGcpKmsEncrypt: kekDoor.kekGcpKmsEncrypt,
+  kekGcpKmsDecrypt: kekDoor.kekGcpKmsDecrypt,
+  kekGcpKmsNewVersion: kekDoor.kekGcpKmsNewVersion,
+  kekGcpKmsSetPrimary: kekDoor.kekGcpKmsSetPrimary,
+  kekAzureConnect: kekDoor.kekAzureConnect,
+  kekAzureCryptoClient: kekDoor.kekAzureCryptoClient,
+  kekAzureGetKey: kekDoor.kekAzureGetKey,
+  kekAzureRotateKey: kekDoor.kekAzureRotateKey,
+  kekAzureRotationPolicy: kekDoor.kekAzureRotationPolicy,
+  kekAzureEncrypt: kekDoor.kekAzureEncrypt,
+  kekAzureDecrypt: kekDoor.kekAzureDecrypt,
+  kekAzureWrapKey: kekDoor.kekAzureWrapKey,
+  kekAzureUnwrapKey: kekDoor.kekAzureUnwrapKey,
+  kekPkcs11Key: kekDoor.kekPkcs11Key,
+  kekPkcs11Mechanism: kekDoor.kekPkcs11Mechanism,
+  kekPkcs11Wrap: kekDoor.kekPkcs11Wrap,
+  kekPkcs11Unwrap: kekDoor.kekPkcs11Unwrap,
+  kekPkcs11KeyFacts: kekDoor.kekPkcs11KeyFacts,
+  closePkcs11Token: kekDoor.closePkcs11Token,
+  // #2647 P2: Kerberos.
+  KRB5_KEY_USAGE: kerberosDoor.KRB5_KEY_USAGE,
+  KRB5_DEFAULT_ETYPE_PREFERENCE: kerberosDoor.KRB5_DEFAULT_ETYPE_PREFERENCE,
+  KRB5_ETYPE_IDS: kerberosDoor.KRB5_ETYPE_IDS,
+  krb5Etype: kerberosDoor.krb5Etype,
+  krb5EtypeName: kerberosDoor.krb5EtypeName,
+  krb5IsSupportedEtype: kerberosDoor.krb5IsSupportedEtype,
+  krb5Encrypt: kerberosDoor.krb5Encrypt,
+  krb5Decrypt: kerberosDoor.krb5Decrypt,
+  krb5Checksum: kerberosDoor.krb5Checksum,
+  krb5VerifyChecksum: kerberosDoor.krb5VerifyChecksum,
+  krb5StringToKey: kerberosDoor.krb5StringToKey,
+  krb5RandomBytes: kerberosDoor.krb5RandomBytes,
+  krb5RandomKey: kerberosDoor.krb5RandomKey,
+  // #2647 P3: the PKI layer, and the methods of a cryptographic object
+  // (common/crypto_impl/door_pki.js).
+  X509_SIG_ALGS: doorPki.X509_SIG_ALGS,
+  X509_DN_ATTRS: doorPki.X509_DN_ATTRS,
+  X509_EXT_OIDS: doorPki.X509_EXT_OIDS,
+  X509_KEY_USAGE_BITS: doorPki.X509_KEY_USAGE_BITS,
+  X509_EKU_OIDS: doorPki.X509_EKU_OIDS,
+  X509_AIA_METHODS: doorPki.X509_AIA_METHODS,
+  X509_NS_CERT_TYPE_BITS: doorPki.X509_NS_CERT_TYPE_BITS,
+  X509_DEFAULT_DN: doorPki.X509_DEFAULT_DN,
+  x509SigAlg: doorPki.x509SigAlg,
+  x509SignatureAlgorithmsFor: doorPki.x509SignatureAlgorithmsFor,
+  x509DefaultSignatureAlgorithm: doorPki.x509DefaultSignatureAlgorithm,
+  x509SigAlgForOid: doorPki.x509SigAlgForOid,
+  x509Profile: doorPki.x509Profile,
+  x509ProfileIds: doorPki.x509ProfileIds,
+  x509DefaultExtensions: doorPki.x509DefaultExtensions,
+  x509DefaultSubjectCN: doorPki.x509DefaultSubjectCN,
+  x509IsDefaultSubjectCN: doorPki.x509IsDefaultSubjectCN,
+  x509DefaultSubjectAltName: doorPki.x509DefaultSubjectAltName,
+  x509IsDefaultSubjectAltName: doorPki.x509IsDefaultSubjectAltName,
+  x509RandomSerialHex: doorPki.x509RandomSerialHex,
+  x509IssueCertificate: doorPki.x509IssueCertificate,
+  x509CertificationRequest: doorPki.x509CertificationRequest,
+  x509DescribeCertificate: doorPki.x509DescribeCertificate,
+  x509KeyUsagePermits: doorPki.x509KeyUsagePermits,
+  x509VerifyChain: doorPki.x509VerifyChain,
+  x509VerifySignature: doorPki.x509VerifySignature,
+  x509VerifyBytes: doorPki.x509VerifyBytes,
+  x509SignBytes: doorPki.x509SignBytes,
+  x509HeldAlgorithmIdentifier: doorPki.x509HeldAlgorithmIdentifier,
+  x509HeldExternally: doorPki.x509HeldExternally,
+  x509SetExternalSigner: doorPki.x509SetExternalSigner,
+  KEY_MATERIAL_KEY_ALGS: doorPki.KEY_MATERIAL_KEY_ALGS,
+  keyMaterialKeyAlg: doorPki.keyMaterialKeyAlg,
+  keyMaterialKeyAlgIds: doorPki.keyMaterialKeyAlgIds,
+  keyMaterialGenerateKeyPair: doorPki.keyMaterialGenerateKeyPair,
+  keyMaterialPubToJwk: doorPki.keyMaterialPubToJwk,
+  keyMaterialKeysToJwk: doorPki.keyMaterialKeysToJwk,
+  keyMaterialDescribePublicPem: doorPki.keyMaterialDescribePublicPem,
+  keyMaterialKeystoreFormats: doorPki.keyMaterialKeystoreFormats,
+  keyMaterialExportKeyPair: doorPki.keyMaterialExportKeyPair,
+  keyMaterialAsPublicPem: doorPki.keyMaterialAsPublicPem,
+  keyMaterialAsPrivatePem: doorPki.keyMaterialAsPrivatePem,
+  PQC_X509_COMPOSITE_ALGS: doorPki.PQC_X509_COMPOSITE_ALGS,
+  PQC_SIGNATURE_ALGS: doorPki.PQC_SIGNATURE_ALGS,
+  pqcX509DecodeSpki: doorPki.pqcX509DecodeSpki,
+  pqcX509DecodePkcs8: doorPki.pqcX509DecodePkcs8,
+  pqcX509PublicPem: doorPki.pqcX509PublicPem,
+  pqcX509PrivatePem: doorPki.pqcX509PrivatePem,
+  pqcX509PublicFromPrivate: doorPki.pqcX509PublicFromPrivate,
+  pqcX509Alg: doorPki.pqcX509Alg,
+  pqcSignatureAlg: doorPki.pqcSignatureAlg,
+  pqcAkpPublicJwk: doorPki.pqcAkpPublicJwk,
+  exportSpkiPem: doorPki.exportSpkiPem,
+  exportSpkiDer: doorPki.exportSpkiDer,
+  exportJwk: doorPki.exportJwk,
+  exportPkcs8Pem: doorPki.exportPkcs8Pem,
+  exportPem: doorPki.exportPem,
+  exportSecretKey: doorPki.exportSecretKey,
+  certificateHoldsPrivateKey: doorPki.certificateHoldsPrivateKey,
+  pkijsSignCrl: doorPki.pkijsSignCrl,
+  pkijsSignOcspResponse: doorPki.pkijsSignOcspResponse,
+  pkijsVerifyCrl: doorPki.pkijsVerifyCrl,
+  pkijsVerifyCertificationRequest: doorPki.pkijsVerifyCertificationRequest,
   // --- section 19: OpenPGP and S/MIME (#1955 P6) ---
   OPENPGP_SIGNING_ALGORITHMS: OPENPGP_SIGNING_ALGORITHMS,
   OPENPGP_ENCRYPTION_ALGORITHMS: OPENPGP_ENCRYPTION_ALGORITHMS,
@@ -22866,6 +28202,7 @@ module.exports = {
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
+  openpgpWritesAead: openpgpWritesAead,
   openpgpBinaryKey: openpgpBinaryKey,
   openpgpLibraryVersion: openpgpLibraryVersion,
   zBase32: zBase32,
@@ -22895,10 +28232,18 @@ module.exports = {
   hsmRefOf: hsmRefOf,
   generatePkcs11KeyPair: generatePkcs11KeyPair,
   generatePkcs11KeyPairAsync: generatePkcs11KeyPairAsync,
+  HSM_COMPOSITE_ALGS: HSM_COMPOSITE_ALGS,
+  isHsmCompositeAlg: isHsmCompositeAlg,
+  hsmCompositeProblem: hsmCompositeProblem,
+  generatePkcs11CompositeKeyPair: generatePkcs11CompositeKeyPair,
+  generatePkcs11CompositeKeyPairAsync: generatePkcs11CompositeKeyPairAsync,
+  hsmX509SignatureAsync: hsmX509SignatureAsync,
   findPkcs11KeyPair: findPkcs11KeyPair,
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,
   hsmRefsIn: hsmRefsIn,
   resolveHsmKeysAsync: resolveHsmKeysAsync,
+  // A superseded CA key destroyed in its token (#2354).
+  destroyHsmKeyAsync: destroyHsmKeyAsync,
   forgetHsmKeys: forgetHsmKeys,
   pkcs11Capabilities: pkcs11Capabilities,
   // --- section 18: certificate field checks (#1360) ---
@@ -22908,6 +28253,8 @@ module.exports = {
   CERTIFICATE_UNDERSTOOD_CRITICAL: CERTIFICATE_UNDERSTOOD_CRITICAL,
   FIELD_CHECK_CODES: FIELD_CHECK_CODES,
   certificateFacts: certificateFacts,
+  certificate224BitSignature: certificate224BitSignature,
+  admit224BitClientSignature: admit224BitClientSignature,
   certificateFieldProblems: certificateFieldProblems,
   certificateFieldProblem: certificateFieldProblem,
   certificateNameMatches: certificateNameMatches,
@@ -22946,6 +28293,8 @@ module.exports = {
   // GNAP's three token libraries, held here and nowhere else (#453).
   MACAROON_MIN_ROOT_KEY_BYTES: MACAROON_MIN_ROOT_KEY_BYTES,
   macaroonRootKeyUsable: macaroonRootKeyUsable,
+  macaroonChainSignature: macaroonChainSignature,
+  macaroonImplementation: macaroonImplementation,
   macaroonMint: macaroonMint,
   macaroonImport: macaroonImport,
   macaroonVerify: macaroonVerify,
@@ -22956,9 +28305,11 @@ module.exports = {
   zcapDelegate: zcapDelegate,
   zcapVerifyDelegation: zcapVerifyDelegation,
   biscuitReady: biscuitReady,
+  biscuitEngineInfo: biscuitEngineInfo,
   biscuitMint: biscuitMint,
   biscuitAuthorize: biscuitAuthorize,
   biscuitAttenuate: biscuitAttenuate,
+  biscuitPoolStatus: biscuitPoolStatus,
   // --- #453 group A exports: end ---
   //
   // --- #453 group B exports: begin ---
@@ -23001,14 +28352,23 @@ module.exports = {
   PKINIT_CMS_DIGEST_OIDS: PKINIT_CMS_DIGEST_OIDS,
   PKINIT_CMS_SIGNATURES: PKINIT_CMS_SIGNATURES,
   PKINIT_DH_GROUPS: PKINIT_DH_GROUPS,
+  pkinitAcceptedGroups: pkinitAcceptedGroups,
   PKINIT_KDFS: PKINIT_KDFS,
   pkinitCertificateIds: pkinitCertificateIds,
   pkinitReadSignedData: pkinitReadSignedData,
   pkinitSignerIdentifies: pkinitSignerIdentifies,
   pkinitVerifySignedData: pkinitVerifySignedData,
   pkinitSignedData: pkinitSignedData,
+  // RFC 10082's composites in CMS (#2636), for every consumer.
+  CMS_COMPOSITE_SIGNATURES: CMS_COMPOSITE_SIGNATURES,
+  cmsCompositeSignature: cmsCompositeSignature,
+  cmsCompositeForKeyAlg: cmsCompositeForKeyAlg,
+  cmsCompositeSignedData: cmsCompositeSignedData,
+  cmsCompositeVerify: cmsCompositeVerify,
   pkinitKeyAgreement: pkinitKeyAgreement,
+  pkinitKemHkdf: pkinitKemHkdf,
   pkinitDhParameters: pkinitDhParameters,
+  pkinitEphemeralParameters: pkinitEphemeralParameters,
   pkinitDigestAlgorithms: pkinitDigestAlgorithms,
   pkinitPaChecksumMatches: pkinitPaChecksumMatches,
   pkinitPaChecksum2Algorithm: pkinitPaChecksum2Algorithm,
@@ -23021,6 +28381,8 @@ module.exports = {
   kerberosTokenKeyIdentifier: kerberosTokenKeyIdentifier,
   credentialDigest: credentialDigest,
   hkdf: hkdf,
+  xmlCompositeIds: xmlCompositeIds,
+  recipientPublicKey: recipientPublicKey,
   publicKeyFromJwk: publicKeyFromJwk,
   certificateSpkiDer: certificateSpkiDer,
   verifyCompactJwsWithCertificate: verifyCompactJwsWithCertificate,
@@ -23065,6 +28427,7 @@ module.exports = {
   PLACEMENT: PLACEMENT,
   signXml: signXml,
   verifyXmlSignature: verifyXmlSignature,
+  verifyXmlElementSignature: verifyXmlElementSignature,
   readWsSecuritySignature: readWsSecuritySignature,
   verifyWsSecuritySignature: verifyWsSecuritySignature,
   verifyWsSecurityHmac: verifyWsSecurityHmac,
@@ -23078,6 +28441,10 @@ module.exports = {
   xmlSignatureAlgorithms: xmlSignatureAlgorithms,
   xmlAlgorithmVerdict: xmlAlgorithmVerdict,
   xmlSignatureKeyProblem: xmlSignatureKeyProblem,
+  xmlRsaFloorRegistrationProblem: xmlRsaFloorRegistrationProblem,
+  xmlRsaKeyFacts: xmlRsaKeyFacts,
+  setXmlRsaGrandfathered: setXmlRsaGrandfathered,
+  xmlRsaExemptKeysMalformed: xmlRsaExemptKeysMalformed,
   xmlSignatureKeyTypeUsable: xmlSignatureKeyTypeUsable,
   verifyXmlSignatureValue: verifyXmlSignatureValue,
   sha1SignaturesAllowed: sha1Allowed,
@@ -23096,6 +28463,7 @@ module.exports = {
   // --- JWS / JWT ---
   signJws: signJws,
   verifyJws: verifyJws,
+  jwsAlgorithmsForKey: jwsAlgorithmsForKey,
   // The three that compute a post-quantum signature on libuv's thread pool
   // and resolve with exactly what their synchronous namesakes return. See
   // signJwsAsync() for which callers use them and why the others do not.
@@ -23114,11 +28482,15 @@ module.exports = {
   jwsSpec: jwsSpec,
   protectedHeaderFor: protectedHeaderFor,
   verifyCompactJws: verifyCompactJws,
+  akpPublicKeyProblem: akpPublicKeyProblem,
   postQuantumSigningOn: postQuantumSigningOn,
   isPqJwsAlg: isPqJwsAlg,
   // The byte-level halves of the JOSE doors (#202): what external test
   // vectors are held to. See each function's head.
   jwsSignatureValid: jwsSignatureValid,
+  // `crit` (RFC 7515 section 4.1.11), for a caller that reads its own header
+  // and verifies through jwsSignatureValid(): GNAP's `jws` and `jwsd`.
+  joseCritProblem: joseCritProblem,
   jwsSignatureOver: jwsSignatureOver,
   sealJweContent: sealJweContent,
   openJweContent: openJweContent,
@@ -23151,6 +28523,9 @@ module.exports = {
   // see that.
   pbes2Key: pbes2Key,
   pbes2KeyAsync: pbes2KeyAsync,
+  // A database role's password verifier (#2412).
+  scramSha256Verifier: scramSha256Verifier,
+  mysqlNativePasswordHash: mysqlNativePasswordHash,
   JWE_SYMMETRIC_ALGS: JWE_SYMMETRIC_ALGS,
   JWE_ENCS: JWE_ENCS,
   encryptJweCompact: encryptJweCompact,
@@ -23181,6 +28556,7 @@ module.exports = {
   hpke: {
     KEMS: HPKE_KEMS,
     KDFS: HPKE_KDFS,
+    kdfUsable: hpkeKdfUsable,
     AEADS: HPKE_AEADS,
     deriveKeyPair: hpkeDeriveKeyPair,
     generateKeyPair: hpkeGenerateKeyPair,
@@ -23221,6 +28597,12 @@ module.exports = {
   certificateSerial: certificateSerial,
   selfSignedRsaCertificate: selfSignedRsaCertificate,
   selfSignedMlDsaCertificate: selfSignedMlDsaCertificate,
+  selfSignedServerCertificate: selfSignedServerCertificate,
+  TLS_CERTIFICATE_ALGORITHMS: TLS_CERTIFICATE_ALGORITHMS,
+  tlsCertificateAlgorithm: tlsCertificateAlgorithm,
+  tlsCertificateAlgorithmIds: tlsCertificateAlgorithmIds,
+  tlsCertificateAlgorithmsProblem: tlsCertificateAlgorithmsProblem,
+  generateTlsServerKeyPair: generateTlsServerKeyPair,
   mlDsaAvailable: mlDsaAvailable,
   ML_DSA_OIDS: ML_DSA_OIDS,
   stripPem: stripPem,
@@ -23229,12 +28611,14 @@ module.exports = {
   JWK_THUMBPRINT_URI_PREFIX: JWK_THUMBPRINT_URI_PREFIX,
   jwkThumbprintUri: jwkThumbprintUri,
   SIGNING_JWK_PAIR_ALGS: SIGNING_JWK_PAIR_ALGS,
+  PQ_SIGNING_JWK_PAIR_ALGS: PQ_SIGNING_JWK_PAIR_ALGS,
   generateSigningJwkPair: generateSigningJwkPair,
   generatePqKeyPair: generatePqKeyPair,
   certificateThumbprint: certificateThumbprint,
   wssThumbprintSha1: wssThumbprintSha1,
   wssIssuerName: wssIssuerName,
   wssCertificateHandles: wssCertificateHandles,
+  wssKeyValueHandle: wssKeyValueHandle,
   wssIssuerSerialHandle: wssIssuerSerialHandle,
   decryptionKeyPairProblem: decryptionKeyPairProblem,
   tlsClientKeyPairProblem: tlsClientKeyPairProblem,
@@ -23271,6 +28655,8 @@ module.exports = {
   encryptWithDek: encryptWithDek,
   decryptWithDek: decryptWithDek,
   dekIdOf: dekIdOf,
+  bindingDigest: bindingDigest,
+  envelopeBindingOf: envelopeBindingOf,
   generateDek: generateDek,
   generateDekId: generateDekId,
   wrapDek: wrapDek,
@@ -23286,6 +28672,14 @@ module.exports = {
   aesCmac: aesCmac,
   dekAlgOf: dekAlgOf,
   kekBytes: kekBytes,
+  kekKeyObject: kekKeyObject,
+  secretKeyObject: secretKeyObject,
+  secureHeapUsed: secureHeapUsed,
+  dekKeyObject: dekKeyObject,
+  // CA keys sealed in memory between uses (#2361's follow-up).
+  memorySealKey: memorySealKey,
+  sealInMemory: sealInMemory,
+  openFromMemory: openFromMemory,
   verifySecret: verifySecret,
   verifySecretAsync: verifySecretAsync,
   // A hash no password matches, for a refusal that needed no comparison.
@@ -23313,6 +28707,7 @@ module.exports = {
   olpcCanonicalJson: olpcCanonicalJson,
   jcsCanonicalJson: jcsCanonicalJson,
   spkiFromPublicKeyPem: spkiFromPublicKeyPem,
+  canonicalSpki: canonicalSpki,
   publicKeyPemOfSpki: publicKeyPemOfSpki,
   verifyWithPublicKey: verifyWithPublicKey,
   tufKeySpki: tufKeySpki,
@@ -23320,6 +28715,7 @@ module.exports = {
   verifyRekorSet: verifyRekorSet,
   dssePae: dssePae,
   sha256Hex: sha256Hex,
+  sha256Base64Url: sha256Base64Url,
   sha512Hex: sha512Hex,
   ecdsaIntegersToP1363: ecdsaIntegersToP1363,
   tpmKdfa: tpmKdfa,
@@ -23359,7 +28755,7 @@ module.exports = {
   tpm2bContents: tpm2bContents,
   tcgTpmCertifyStatement: tcgTpmCertifyStatement,
   // --- the algorithm URIs, so that there is one spelling of each in the
-  //     process. Taken from the vendored module rather than re-declared.
+  //     process. Taken from `xmldsig.js` rather than re-declared.
   /** The XML Signature namespace. */
   DS_NS: xmldsig.DS_NS,
   /** The XML Encryption namespace. */
@@ -23374,7 +28770,7 @@ module.exports = {
   SIG_RSA_SHA256: xmldsig.SIG_ALG_RSA_SHA256,
   /** The SHA-256 digest method URI. */
   DIGEST_SHA256: xmldsig.XENC_NS + 'sha256',
-  // The vendored engine itself, for the two pages that expose a general XML
+  // `xmldsig.js` itself, for the two pages that expose a general XML
   // signature tool and need its algorithm tables. Everything else here should
   // use the six functions above.
   xmldsig: xmldsig

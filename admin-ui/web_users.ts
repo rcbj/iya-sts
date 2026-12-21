@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
 import SettingsForms = require('./web_settings');
 import ApplicationsPage = require('./web_applications');
 import GroupsPage = require('./web_groups');
@@ -1255,7 +1256,8 @@ class UsersPage {
         { id: 'utab-attributes',
           label: t.text('consoleUsers.detail.tabAttributes'), html:
           UsersPage.personFieldsSection(t, key, json.attributeEditor, gate,
-                                   back, json.state, page.fieldGroups) },
+                                   back, json.state, page.fieldGroups,
+                                   UsersPage.claimsDocument(json)) },
         { id: 'utab-credentials',
           label: t.text('consoleUsers.detail.tabCredentials'), html:
           kit.subTabbedPanels(t.text('consoleUsers.detail.tabCredentials'), [
@@ -1429,8 +1431,13 @@ class UsersPage {
         ? t.html('consoleUsers.sessionBlock.deviceBoundYes',
                  { alg: binding.alg || '' })
         : t.html('consoleUsers.sessionBlock.deviceBoundNo'));
+    // The shortened sid is the audit filter for this session (#1332).
+    const sidHref = '/admin/audit' +
+      kit.queryWith({ session: session.id }, {}) + '#audit-tab-events';
     const html = '<h3>' + t.html('consoleUsers.sessionBlock.session') + ' ' +
-      kit.shortened(session.id, 12) + ' &mdash; ' +
+      '<a href="' + kit.esc(sidHref) + '" title="' +
+      kit.esc(t.text('consoleUsers.sessionBlock.auditTitle')) + '">' +
+      kit.shortened(session.id, 12) + '</a> &mdash; ' +
       '<span class="' + (session.expired ? 'state-expired' : 'state-valid') +
       '">' +
       (session.expired ? t.html('consoleUsers.sessionBlock.expired')
@@ -1618,7 +1625,14 @@ class UsersPage {
         '<td>' + kit.esc(event.amr || '—') + '</td>' +
         '<td>' + kit.esc(event.acr || '—') + '</td>' +
         '<td>' + kit.esc(event.client_id || '—') + '</td>' +
-        '<td>' + (event.sessionId ? kit.shortened(event.sessionId, 10) : '—') +
+        '<td>' + (event.sessionId
+          ? '<a href="' + kit.esc('/admin/audit?session=' +
+            encodeURIComponent(event.sessionId) +
+            '#audit-tab-events') + '" title="' +
+            kit.esc(t.text(
+              'consoleUsers.authenticationTable.sessionTitle')) +
+            '">' + kit.shortened(event.sessionId, 10) + '</a>'
+          : '—') +
         '</td><td>' + kit.esc(event.note || '') + '</td></tr>';
     }).join('');
     return nav.head + '<table><tr><th>' +
@@ -3393,31 +3407,38 @@ class UsersPage {
     const key = 'consoleUsers.mfaSection.siopLocation';
     let shown = '';
     let tip = '';
-    if (kind === 'web') {
-      let host = '';
-      try {
-        host = new URL(value).host;
-      } catch (e) {
-        // Not an address: the short label stands in, the tooltip still has
-        // what was stored.
-        host = '';
+    switch (kind) {
+      case 'web': {
+        let host = '';
+        try {
+          host = new URL(value).host;
+        } catch {
+          // Not an address: the short label stands in, the tooltip still has
+          // what was stored.
+          host = '';
+        }
+        shown = host || t.text(key + 'Web');
+        tip = t.text(key + 'WebTip', { url: value });
+        break;
       }
-      shown = host || t.text(key + 'Web');
-      tip = t.text(key + 'WebTip', { url: value });
-    } else if (kind === 'app') {
-      shown = value || t.text(key + 'AppUnnamed');
-      tip = value ? t.text(key + 'AppTip', { name: value })
-                  : t.text(key + 'AppUnnamedTip');
-    } else if (kind === 'dc_api') {
-      shown = t.text(key + 'DcApi');
-      tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
-                  : t.text(key + 'DcApiTip');
-    } else if (kind === 'admin') {
-      shown = t.text(key + 'Admin');
-      tip = t.text(key + 'AdminTip');
-    } else {
-      shown = t.text(key + 'None');
-      tip = t.text(key + 'NoneTip');
+      case 'app':
+        shown = value || t.text(key + 'AppUnnamed');
+        tip = value ? t.text(key + 'AppTip', { name: value })
+                    : t.text(key + 'AppUnnamedTip');
+        break;
+      case 'dc_api':
+        shown = t.text(key + 'DcApi');
+        tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
+                    : t.text(key + 'DcApiTip');
+        break;
+      case 'admin':
+        shown = t.text(key + 'Admin');
+        tip = t.text(key + 'AdminTip');
+        break;
+      default:
+        shown = t.text(key + 'None');
+        tip = t.text(key + 'NoneTip');
+        break;
     }
     return '<span class="oneline" title="' + kit.esc(tip) + '">' +
       kit.esc(shown) + '</span>';
@@ -4460,6 +4481,25 @@ class UsersPage {
               t.html('consoleUsers.secondFactorCell.none') + '</span>') +
           '</td></tr>'
         : '') +
+      (kerberos.keytab
+        ? '<tr id="keytab-state" data-status="' +
+          kit.esc(kerberos.keytab.status) + '"><th>' +
+          t.html('consoleUsers.userKerberosSection.keytab') + '</th><td>' +
+          (kerberos.keytab.status === 'current' ? '' :
+            '<span class="state-invalid">') +
+          t.html(kerberos.keytab.status === 'out-of-date'
+            ? 'consoleUsers.userKerberosSection.keytabOutOfDate'
+            : (kerberos.keytab.status === 'will-expire'
+              ? 'consoleUsers.userKerberosSection.keytabWillExpire'
+              : (kerberos.keytab.status === 'may-expire'
+                ? 'consoleUsers.userKerberosSection.keytabMayExpire'
+                : 'consoleUsers.userKerberosSection.keytabCurrent')), {
+            kvno: String(kerberos.keytab.exportedKvno),
+            current: String(kerberos.keytab.currentKvno),
+            at: String(kerberos.keytab.exportedAt || '') }) +
+          (kerberos.keytab.status === 'current' ? '' : '</span>') +
+          '</td></tr>'
+        : '') +
       (kerberos.disabled
         ? '<tr><th>' + t.html('consoleUsers.userKerberosSection.account') +
           '</th><td><strong class="state-expired">' +
@@ -4507,6 +4547,161 @@ class UsersPage {
     return kit.frame(heading + state + why + kit.frame(form));
   }
 
+  /**
+   * The person's language document, parsed from the directory dump.
+   * A browser module has no logger: an unreadable document is drawn as
+   * unreadable so the page still opens.
+   *
+   * @param json - `GET /admin-api/users`'s answer for one person
+   * @returns the document, `{ unreadable: true }`, or null
+   */
+  static claimsDocument(json) {
+    const attrs = json && json.ldap && json.ldap.entry &&
+      json.ldap.entry.attributes;
+    const raw = attrs && attrs.stslocalizedclaims;
+    if (raw == null || raw === '') {
+      return null;
+    }
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (!text) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(String(text));
+      if (parsed && typeof parsed === 'object' &&
+          !Array.isArray(parsed)) {
+        return parsed;
+      }
+      return { unreadable: true };
+    } catch {
+      // A browser module has no logger. The card draws the sentence.
+      return { unreadable: true };
+    }
+  }
+
+  /**
+   * The claim-language card on a person's Contact tab (#1328). One cell
+   * at a time. The fields are flat, so an address's six members are
+   * always shown and the note says when they apply.
+   *
+   * @param t - the page's translator
+   * @param key - the person's key
+   * @param gate - the gate state; `write` draws the forms
+   * @param back - the list to return to after an action
+   * @param localized - `claimsDocument()`'s answer
+   * @returns the card as HTML
+   */
+  static localizedClaimsCard(t, key, gate, back, localized) {
+    const names = ['name', 'given_name', 'family_name', 'middle_name',
+      'nickname', 'address', 'profile', 'website'];
+    const members = ['formatted', 'street_address', 'locality', 'region',
+      'postal_code', 'country'];
+    const hidden = '<input type="hidden" name="action" ' +
+      'value="set-localized-claims">' +
+      '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+      '<input type="hidden" name="from" value="user">' +
+      '<input type="hidden" name="back" value="' + kit.esc(back) + '">';
+    let rows = '';
+    if (localized && localized.unreadable) {
+      rows = '<p class="sub">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesUnreadable') +
+        '</p>';
+    } else if (localized) {
+      names.forEach(function (claim) {
+        const bag = localized[claim];
+        if (!bag || typeof bag !== 'object') {
+          return;
+        }
+        Object.keys(bag).forEach(function (tag) {
+          const value = bag[tag];
+          let shown = '';
+          if (claim === 'address' && value && typeof value === 'object') {
+            shown = members.map(function (member) {
+              return value[member]
+                ? kit.esc(member) + ': ' + kit.esc(String(value[member]))
+                : '';
+            }).filter(Boolean).join('<br>');
+          } else if (typeof value === 'string') {
+            shown = kit.esc(value);
+          }
+          if (!shown) {
+            return;
+          }
+          rows += '<tr><td><code>' + kit.esc(claim) + '</code></td>' +
+            '<td><code>' + kit.esc(tag) + '</code></td><td>' + shown +
+            '</td><td>' + (gate.write
+              ? '<form method="post" action="/admin/users">' + hidden +
+                '<input type="hidden" name="claim" value="' +
+                kit.esc(claim) + '">' +
+                '<input type="hidden" name="locale" value="' +
+                kit.esc(tag) + '">' +
+                '<input type="hidden" name="remove" value="true">' +
+                '<button type="submit">' +
+                t.html('consoleUsers.personFieldsSection.' +
+                       'claimLocalesRemove') +
+                '</button></form>'
+              : '') + '</td></tr>';
+        });
+      });
+    }
+    const options = names.map(function (claim) {
+      return '<option value="' + claim + '">' + claim + '</option>';
+    }).join('');
+    const addressLabels = {
+      formatted: 'claimLocalesFormatted',
+      street_address: 'claimLocalesStreet',
+      locality: 'claimLocalesLocality',
+      region: 'claimLocalesRegion',
+      postal_code: 'claimLocalesPostal',
+      country: 'claimLocalesCountry'
+    };
+    const address = members.map(function (member) {
+      return '<label for="clc-' + member + '">' +
+        t.html('consoleUsers.personFieldsSection.' +
+               addressLabels[member]) +
+        '</label><input type="text" id="clc-' + member + '" name="' +
+        member + '" maxlength="4000" autocomplete="off">';
+    }).join('');
+    const table = rows && rows.charAt(0) === '<' &&
+      rows.indexOf('<tr>') === 0
+      ? '<table><tr><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</th><th></th></tr>' + rows + '</table>'
+      : (rows || '<p class="sub">' +
+         t.html('consoleUsers.personFieldsSection.claimLocalesNone') +
+         '</p>');
+    const form = gate.write
+      ? '<form method="post" action="/admin/users">' + hidden +
+        '<div class="formrow"><label for="clc-claim">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</label><select id="clc-claim" name="claim" required>' +
+        options + '</select></div>' +
+        '<div class="formrow"><label for="clc-locale">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</label><input type="text" id="clc-locale" name="locale" ' +
+        'size="16" maxlength="64" required autocomplete="off"></div>' +
+        '<div class="formrow"><label for="clc-value">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</label><input type="text" id="clc-value" name="value" ' +
+        'size="34" maxlength="4000" autocomplete="off"></div>' +
+        '<p class="note">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesAddressNote') +
+        '</p>' + address +
+        '<p><button type="submit">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesSave') +
+        '</button></p></form>'
+      : '';
+    return '<h3 id="claim-languages">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesHeading') +
+      '</h3><p class="sub">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesIntro') +
+      '</p>' + table + form;
+  }
+
   // ---------------------------------------------------------------------------
   // A PERSON'S ATTRIBUTES AS A TYPED FIELD GRID (rcbj, 2026-10-01), the
   // application page's model: one sub-tab per group of
@@ -4538,9 +4733,13 @@ class UsersPage {
    * @param state - a redraw: `draft` (the posted form) and `error`; null
    *   for none
    * @param groups - `personEditor.FIELD_GROUPS`, the sub-tabs in order
+   * @param localized - the parsed `stsLocalizedClaims` document, or
+   *   `{ unreadable: true }` when the attribute is not JSON; null when
+   *   the person has none
    * @returns the section as HTML
    */
-  static personFieldsSection(t, key, editor, gate, back, state, groups) {
+  static personFieldsSection(t, key, editor, gate, back, state, groups,
+                             localized) {
     const heading = '<h2 id="person-fields">' +
       t.html('consoleUsers.personFieldsSection.heading') + '</h2>';
     if (!editor) {
@@ -4685,9 +4884,13 @@ class UsersPage {
           t.html('consoleUsers.personFieldsSection.pseudonymCap') +
           '</span></div></form>'
         : '');
+    const localeCard = UsersPage.localizedClaimsCard(t, key, gate, back,
+                                                     localized);
     // EACH BLOCK A FRAME (`secframe`, rcbj 2026-11-16): the address, the
-    // sign-in names and each group's form, as Key pairs' blocks are.
-    const contactHead = kit.frame(mailForm) + kit.frame(aliasCard);
+    // sign-in names, the claim languages and each group's form, as Key
+    // pairs' blocks are.
+    const contactHead = kit.frame(mailForm) + kit.frame(aliasCard) +
+      kit.frame(localeCard);
     // The Policies tab (#1235) only where some kind a person selects has
     // declared its reference: an empty tab would offer nothing to set.
     const panels = groups.filter(function (group) {
@@ -4712,9 +4915,11 @@ class UsersPage {
               return '<tr><td><code>' + kit.esc(row.name) + '</code></td>' +
                 '<td>' + kit.esc(row.label) + '</td><td>' +
                 (row.values.length
-                  ? row.values.map(function (one) {
-                    return '<code>' + kit.esc(one) + '</code>';
-                  }).join('<br>')
+                  // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6).
+                  ? WebMask.cell(row.name, row.values,
+                      row.values.map(function (one) {
+                        return '<code>' + kit.esc(one) + '</code>';
+                      }).join('<br>'), { entry: editor.dn, t: t })
                   : '<span class="state-none">' +
                     t.html('consoleUsers.secondFactorCell.none') +
                     '</span>') + '</td></tr>';
@@ -4739,9 +4944,11 @@ class UsersPage {
               });
             }).length, t);
       const cells = rows.map(function (row) {
+        // `entry`: a masked field's Show is recorded against this person
+        // (ASVS 5.0.0 14.2.6, `kit.fieldGridCell()`).
         return kit.fieldGridCell(row, values,
                                   { redraw: '/admin/users/edit',
-                                    views: views }, t);
+                                    views: views, entry: editor.dn }, t);
       }).join('');
       return { id: 'ufg-' + group.id, label: group.label,
         html: contact + kit.frame(kit.note(kit.esc(group.what)) +
@@ -5310,7 +5517,7 @@ class UsersPage {
                        { at: account.rotation.nextDueAt }) : '')
           : '<span class="state-none">' +
             t.html('consoleUsers.serviceAccountSection.off', {
-              where: account.rotation.enabled ? 'account' : 'realm' }) +
+              where: 'account' }) +
             '</span>') +
           (account.rotation.failures
             ? ' — <strong' + (account.rotation.alarm

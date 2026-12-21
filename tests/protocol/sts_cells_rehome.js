@@ -47,6 +47,7 @@ const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -90,7 +91,7 @@ async function holds(realmBase, username) {
   log.debug("Entering holds(). " + username);
   const got = await kit.api(realmBase, "GET", "/users?user=" +
                             encodeURIComponent(username));
-  assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   const body = got.body || {};
   const yes = !!(body.ldap && body.ldap.found === true);
   log.debug("Leaving holds(). " + yes);
@@ -101,7 +102,7 @@ async function holds(realmBase, username) {
 async function relayedAt(realmBase) {
   log.debug("Entering relayedAt().");
   const view = await kit.api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   log.debug("Leaving relayedAt().");
   return Number((view.body && view.body.placement &&
                  view.body.placement.relayed) || 0);
@@ -111,7 +112,7 @@ async function relayedAt(realmBase) {
 async function conflictsAt(realmBase) {
   log.debug("Entering conflictsAt().");
   const view = await kit.api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   log.debug("Leaving conflictsAt().");
   return Number((view.body && view.body.store && view.body.store.routing &&
                  view.body.store.routing.conflicts) || 0);
@@ -125,7 +126,8 @@ async function signInAt(realmBase, state) {
   const pair = kit.pkce();
   const start = kit.authorizeUrl(realmBase, CLIENT, REDIRECT, pair, state);
   const signed = await kit.signInScreen(jar, start, PERSON, PASSWORD);
-  assert.ok(signed.posted.status >= 300 && signed.posted.status < 400 &&
+  assert.ok(signed.posted.status >= HttpStatus.MULTIPLE_CHOICES && signed.posted
+    .status < HttpStatus.BAD_REQUEST &&
             signed.posted.location,
     "the login POST at " + realmBase + " answered " + signed.posted.status +
     " " + kit.said(signed.posted.text));
@@ -138,7 +140,8 @@ async function signInAt(realmBase, state) {
     grant_type: "authorization_code", code: flow.code,
     redirect_uri: REDIRECT, client_id: CLIENT,
     code_verifier: pair.verifier });
-  assert.strictEqual(tokens.status, 200, "the code did not redeem at " +
+  assert.strictEqual(tokens.status, HttpStatus.OK,
+                     "the code did not redeem at " +
     realmBase + ": " + tokens.raw.slice(0, 300));
   log.debug("Leaving signInAt().");
   return { jar: jar, hops: flow.hops, tokens: tokens.body };
@@ -149,7 +152,7 @@ async function publishedAt(realmBase) {
   log.debug("Entering publishedAt().");
   const r = await kit.api(realmBase, "GET", "/users/published-dids?user=" +
                           encodeURIComponent(PERSON));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving publishedAt().");
   return (r.body && r.body.dids) || [];
 }
@@ -213,7 +216,8 @@ async function publishAtB(realm) {
                       .slice(0, 300));
           assert.ok(/^[A-Za-z0-9_-]{34}$/.test(String(mine.rid || "")),
                     JSON.stringify(mine));
-          assert.strictEqual(before.status, 200, before.text.slice(0, 300));
+          assert.strictEqual(before.status, HttpStatus.OK, before.text.slice(0,
+            300));
           assert.strictEqual(before.body.id, mine.did, before.text);
         });
   log.debug("Leaving publishAtB().");
@@ -232,7 +236,7 @@ async function didAfterTheMove(realm, did) {
   check("fetched at cell A, the DID minted at cell B is answered — relayed " +
         "there by its tag, and fetched back from cell A, where they live",
         function () {
-          assert.strictEqual(atA.status, 200, atA.text.slice(0, 300));
+          assert.strictEqual(atA.status, HttpStatus.OK, atA.text.slice(0, 300));
           assert.strictEqual(atA.body.id, did.did, atA.text.slice(0, 300));
           assert.strictEqual(keysOf(atA.body), did.keys, atA.text);
           assert.ok(relayedAfter > relayedBefore,
@@ -240,7 +244,7 @@ async function didAfterTheMove(realm, did) {
                     relayedAfter);
         });
   check("fetched at cell B, the same document", function () {
-    assert.strictEqual(atB.status, 200, atB.text.slice(0, 300));
+    assert.strictEqual(atB.status, HttpStatus.OK, atB.text.slice(0, 300));
     assert.strictEqual(JSON.stringify(atB.body), JSON.stringify(atA.body));
   });
   const listed = (await publishedAt(realm.a)).filter(function (one) {
@@ -260,9 +264,9 @@ async function didAfterTheMove(realm, did) {
           assert.ok(rotated.json && rotated.json.ok,
                     String(rotated.text || JSON.stringify(rotated.json))
                       .slice(0, 300));
-          assert.strictEqual(v2.status, 200, v2.text.slice(0, 300));
+          assert.strictEqual(v2.status, HttpStatus.OK, v2.text.slice(0, 300));
           assert.notStrictEqual(keysOf(v2.body), did.keys, v2.text);
-          assert.strictEqual(v1.status, 200, v1.text.slice(0, 300));
+          assert.strictEqual(v1.status, HttpStatus.OK, v1.text.slice(0, 300));
           assert.strictEqual(keysOf(v1.body), did.keys, v1.text);
         });
   log.debug("Leaving didAfterTheMove().");
@@ -277,11 +281,12 @@ async function setUp(cells) {
                     const got = await kit.api(realm.b, "GET",
                       "/applications?application=" +
                       encodeURIComponent(CLIENT));
-                    return got.status === 200 && got.body && got.body.found;
+                    return got.status === HttpStatus.OK && got.body && got.body
+                      .found;
                   });
   const made = await kit.createPerson(realm.b, PERSON, PASSWORD, "");
   check("the person is created at cell B, homed there", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   });
   await kit.homed(realm.a, REALM, cells.ids.b, 1);
   log.debug("Leaving setUp().");
@@ -327,7 +332,8 @@ async function test() {
                               { username: PERSON, target: cells.ids.a });
   check("POST /admin-api/cells/rehome at cell B answers 200 naming " +
         cells.ids.a, function () {
-          assert.strictEqual(moved.status, 200, moved.raw.slice(0, 300));
+          assert.strictEqual(moved.status, HttpStatus.OK, moved.raw.slice(0,
+            300));
           assert.ok(moved.body && moved.body.ok === true, moved.raw);
           assert.strictEqual(moved.body.target, cells.ids.a, moved.raw);
         });
@@ -338,7 +344,7 @@ async function test() {
     client_id: CLIENT });
   check("the refresh token held before the move is refused invalid_grant",
         function () {
-          assert.strictEqual(refreshed.status, 400,
+          assert.strictEqual(refreshed.status, HttpStatus.BAD_REQUEST,
                              refreshed.raw.slice(0, 300));
           assert.strictEqual(refreshed.body && refreshed.body.error,
                              "invalid_grant", refreshed.raw.slice(0, 300));
@@ -348,7 +354,7 @@ async function test() {
     client_id: CLIENT });
   check("and presented at cell A, where they are homed now, too",
         function () {
-          assert.strictEqual(refreshedAtA.status, 400,
+          assert.strictEqual(refreshedAtA.status, HttpStatus.BAD_REQUEST,
                              refreshedAtA.raw.slice(0, 300));
           assert.strictEqual(refreshedAtA.body && refreshedAtA.body.error,
                              "invalid_grant", refreshedAtA.raw.slice(0, 300));
@@ -416,7 +422,8 @@ async function test() {
                                 { username: PERSON, target: cells.ids.a });
   check("a move asked of cell B, which no longer holds them, is refused",
         function () {
-          assert.strictEqual(notHere.status, 400, notHere.raw.slice(0, 300));
+          assert.strictEqual(notHere.status, HttpStatus.BAD_REQUEST, notHere.raw
+            .slice(0, 300));
           assert.ok(/not homed in this cell/i.test(notHere.raw),
                     notHere.raw.slice(0, 300));
         });
@@ -434,7 +441,8 @@ async function test() {
   check("with the realm pinned to " + cells.jurisdictions.a + ", a move " +
         "to " + cells.ids.b + " (" + cells.jurisdictions.b + ") is refused " +
         "naming the jurisdiction", function () {
-          assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+          assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+            .slice(0, 300));
           assert.ok(refused.body && refused.body.ok === false, refused.raw);
           assert.ok(!("code" in refused.body), refused.raw.slice(0, 300));
           assert.ok(new RegExp("jurisdiction \"" + cells.jurisdictions.b +

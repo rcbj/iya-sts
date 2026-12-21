@@ -366,6 +366,9 @@ const VOCABULARY = Object.freeze({
   // The catalog item the approved request chose (#1204, the CATALOG
   // companion), present only when it chose one.
   AUTHZEN_APPROVED_ENTITLEMENT: 'urn:sts:xacml:authzen:approved-entitlement',
+  // Its item of the dependent catalog (#2022, scope_params).
+  AUTHZEN_APPROVED_ENTITLEMENT_SCOPE:
+    'urn:sts:xacml:authzen:approved-entitlement-scope',
   // THE FACTS OF A FINE-GRAINED AUTHORIZATION QUESTION (#564): one RFC 9396
   // authorization detail, asked of the policy of the RESOURCE application
   // that declares its type. Written by `xacml/fga_map.ts` alone, through
@@ -433,9 +436,10 @@ const VOCABULARY = Object.freeze({
   UMA_CLAIM_ISSUER_DECLARED: 'urn:sts:xacml:uma:claim-issuer-declared',
   // access-subject: the DNs of the groups the requesting party is a DIRECT
   // member of, normalised, computed by the UMA endpoint from the directory
-  // (#1192). A fact rather than `memberOf`, which nothing here maintains —
-  // `ldap_server.js` says so — so a share with a group reads what the
-  // group lists, as the console's rosters do.
+  // (#1192). Read from what the group lists, as the console's rosters do:
+  // the directory keeps `memberOf` from the same lists since #1622, but a
+  // value from before then that the upgrade could not promote is a claim,
+  // and a share is decided on the group's side alone.
   UMA_REQUESTING_PARTY_GROUP: 'urn:sts:xacml:uma:requesting-party-group',
   UMA_CLIENT_GRANT_DECLARED: 'urn:sts:xacml:uma:client-grant-declared',
   // access-subject: EACH GATHERED CLAIM, after this prefix under its own
@@ -498,10 +502,12 @@ const VOCABULARY = Object.freeze({
   // recorded none); a boolean saying whether that algorithm is
   // post-quantum (RFC 9964's ML-DSA-44, -65 or -87), computed in ONE place,
   // `passkey_policy.ts`'s `question()`, never by a door; and the LANE the
-  // key was created in (#643, `classical` or `pqc`). The rule is on the
-  // ALGORITHM: with #643's switch off an ML-DSA key is made in the one
-  // lane and its row carries no lane, so a rule on the lane would refuse a
-  // post-quantum key. The lane is here for a realm's own rules.
+  // key was created in (#643, `primary` or `pqc`; the primary lane was
+  // `classical` until #2444, and is sent as a bag holding BOTH names, so a
+  // realm's own rule written against `classical` still fires). The rule
+  // is on the ALGORITHM: with #643's switch off an ML-DSA key is made in
+  // the one lane and its row carries no lane, so a rule on the lane would
+  // refuse a post-quantum key. The lane is here for a realm's own rules.
   PASSKEY_ALGORITHM: 'urn:sts:xacml:passkey:algorithm',
   PASSKEY_POST_QUANTUM: 'urn:sts:xacml:passkey:post-quantum',
   PASSKEY_LANE: 'urn:sts:xacml:passkey:lane',
@@ -1082,7 +1088,14 @@ class AuthorizationRequest {
       this.resource(V.PASSKEY_ALGORITHM, one(given.algorithm));
       this.resource(V.PASSKEY_POST_QUANTUM, [given.postQuantum === true],
                     T.BOOLEAN);
-      this.resource(V.PASSKEY_LANE, one(given.lane));
+      // THE PRIMARY LANE CARRIES ITS OLD NAME TOO (#2444). A realm's own
+      // rule matching `classical` was written against 1.1.0's value, and
+      // backwards compatibility is required: sending `primary` alone would
+      // make a Deny on `classical` stop firing with nothing to say so,
+      // which fails open. A target match or ALFA's `==` is any-of over the
+      // bag, so a rule on either name matches; `pqc` is sent alone.
+      this.resource(V.PASSKEY_LANE, given.lane === 'primary'
+        ? ['primary', 'classical'] : one(given.lane));
     }
     // WHAT THE ATTESTATION WAS SIGNED WITH (#941). The verdict is sent as
     // a boolean always with its group, false for anything but true, for
@@ -1321,7 +1334,8 @@ class AuthorizationRequest {
   //                       trusted, from the authenticated caller
   //   supplied            the paths of every member the caller sent
   //   approval            a VERIFIED approval (#1180), { approvalId,
-  //                       approvedUntil, approver, approvedEntitlement },
+  //                       approvedUntil, approver, approvedEntitlement,
+  //                       approvedEntitlementScope },
   //                       or null
   //   attributes          [{ category, attributeId, dataType, values }],
   //                       each a catalogue row's, the values lexical
@@ -1363,6 +1377,10 @@ class AuthorizationRequest {
       if (approval.approvedEntitlement) {
         this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT,
                          one(approval.approvedEntitlement));
+      }
+      if (approval.approvedEntitlementScope) {
+        this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT_SCOPE,
+                         one(approval.approvedEntitlementScope));
       }
     }
     const self = this;

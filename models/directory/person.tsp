@@ -22,7 +22,7 @@ namespace IyaSts.Directory;
   container: "ou=users",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md People",
+  section: "docs/v1.2.x/ldap-schema.md People",
   note: "No SCHEMA export. One person is one entry, RDN uid.",
   objectClasses: #[
     #{
@@ -48,10 +48,13 @@ namespace IyaSts.Directory;
   ]
 })
 model Person {
+  @protectedField(#{why: "It names the entry and is what every sign-in finds the person by."})
   @attr(#{what: "The username, which names the entry (uid=<username>) and which every sign-in finds the person by, released as the preferred_username claim. Written when the entry is created; a rename is not an attribute edit."})
   uid?: (string)[];
+  @protectedField(#{why: "On person's MUST list (RFC 4519), and released as the name claim."})
   @attr(#{what: "The person's common name, released as the name claim. On person's MUST list, so it cannot be emptied. An administrator, the person on /portal, SCIM or a federated sign-in writes it; in development an entry this service creates gets an invented one."})
   cn?: (string)[];
+  @protectedField(#{why: "On person's MUST list (RFC 4519), and released as the family_name claim."})
   @attr(#{what: "The person's surname. On person's MUST list, so it cannot be emptied. Written as cn is, and released as the family_name claim."})
   sn?: (string)[];
   @attr(#{what: "The person's given name, released as the given_name claim. Written as cn is."})
@@ -281,6 +284,17 @@ model Person {
   stsDefaultDelegationSemantics?: string;
   @attr(#{kind: "single"})
   stsMailVerified?: string;
+  // Self-registration (#1395). Absent status means the person may
+  // authenticate. Written only by setRegistrationFacts. An LDAP modify is
+  // refused the way stsProvisionedBy is.
+  @attr(#{kind: "single", what: "Whether a self-registered person may authenticate: pending, pending-verification, pending-approval, inactive, active or rejected (#1395). Absent means they may. Written by setRegistrationFacts only."})
+  stsRegistrationStatus?: string;
+  @attr(#{kind: "single", what: "When an administrator approved a self-registration before mail was verified, or activated an inactive one (#1395). Generalized time. Written by setRegistrationFacts only."})
+  stsRegistrationApprovedAt?: DirectoryTime;
+  @attr(#{kind: "multi", what: "Terms, privacy and marketing lines a self-registration recorded, one versioned line each, the same shape as oauthConsent (#1395). A withdrawal appends; it does not delete the earlier line. Written by setRegistrationFacts only."})
+  stsRegistrationConsent?: (string)[];
+  @attr(#{kind: "single", what: "When the person asked for their account to be deleted (#1395). Generalized time. The HTTP request does not delete the entry. Written by setRegistrationFacts only."})
+  stsDeletionRequestedAt?: DirectoryTime;
   @attr(#{kind: "single"})
   stsMailVerifyToken?: string;
   @attr(#{kind: "single"})
@@ -329,4 +343,6 @@ model Person {
   stsAudSub?: (string)[];
   @attr(#{kind: "single"})
   stsClaimSourceTokens?: DirectoryJson;
+  @attr(#{kind: "single", what: "Per-language values of the eight OpenID Connect claims that take a language (name, given_name, family_name, middle_name, nickname, address, profile, website), one JSON object (#1328, Core 5.2). Written only by the localized-claims door. Absent means the directory default, untagged."})
+  stsLocalizedClaims?: DirectoryJson;
 }

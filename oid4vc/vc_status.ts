@@ -38,6 +38,17 @@
 // and the aggregation document are unchanged: the aggregation still
 // names the one JOSE list, and the mdoc names its own URI.
 //
+// **ONE mdoc LIST PER MSO ALGORITHM (#2687).** An mdoc whose MSO is signed
+// with ML-DSA or a composite names `/oid4vci/status-lists/mdoc?alg=<name>`:
+// the same bitstring, signed by THAT algorithm's document signer, so a list
+// is signed in the algorithm of the mdocs that name it, as the JOSE list is
+// in the credentials' (draft-ietf-oauth-status-list section 11.3), and an
+// ES256 mdoc's list stays what a stock reader verifies. A query, not a path
+// of its own, because it is one list in several signatures and one route.
+// It answers only for an algorithm a document signer is held for, or the
+// one `oid4vci.mdocSigningAlgorithm` names, so a request cannot mint a key
+// (STS-VC-0196 otherwise), and not while the realm may not sign in it.
+//
 // **ONE INDEX PER CREDENTIAL, THE SAME IN EVERY LIST.** A credential is given
 // one random index (draft section 13.2: an index that counts up says how many
 // credentials came before), and that index is its position in the Token
@@ -85,14 +96,17 @@ import stats = require('../common/admin_stats');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 import fedHttp = require('../federation/federation_http');
 import codec = require('./vc_status_codec');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 // The Data Integrity signer, for the JSON-LD form of the Bitstring Status
 // List credential (#197). A library that requires nothing in this directory
 // but `vc_jsonld.ts`.
 import vcDataIntegrity = require('./vc_data_integrity');
 // The wallet compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
+import HttpStatus = require('../common/http_status');
 
 type RouteApp = typeof app;
 
@@ -104,9 +118,13 @@ type RouteApp = typeof app;
  * The number of indexes in a list: the Bitstring Status List's minimum, and a
  * Token Status List of the same length.
  */
-const LIST_SIZE = 131072;
+import Oid4vcProperties = require('./properties');
+const LIST_SIZE = Oid4vcProperties.LIST_SIZE;
+const DEFAULT_STATUS_MS = Oid4vcProperties.DEFAULT_STATUS_MS;
+// An earlier allocation with no end, in the merge's record of it.
+const NEVER_MS = Number.MAX_SAFE_INTEGER;
 // Two bits: VALID, INVALID and SUSPENDED all fit (draft section 7.1).
-const TSL_BITS = 2;
+const TSL_BITS = Oid4vcProperties.TSL_BITS;
 /**
  * The VALID status value.
  */
@@ -118,21 +136,22 @@ const INVALID = 1;
 /**
  * The SUSPENDED status value.
  */
-const SUSPENDED = 2;
+const SUSPENDED = Oid4vcProperties.SUSPENDED;
 /**
  * Each status value's name.
  */
 const STATUS_NAMES = { 0: 'VALID', 1: 'INVALID', 2: 'SUSPENDED' };
 // A UTC day, the unit the entries are indexed by (`entries`' `indexBy`).
 const DAY_MS = 86400000;
+const HOUR_MS = Oid4vcProperties.HOUR_MS;
 // How many days back the console's count looks for an entry past its expiry
 // and still held: `caches.eject-expired` removes those, so this is a margin
 // for a job that was switched off, not a window anything relies on
 // (2026-10-22, #820).
-const EXPIRED_LOOKBACK_DAYS = 7;
+const EXPIRED_LOOKBACK_DAYS = Oid4vcProperties.EXPIRED_LOOKBACK_DAYS;
 // How many days back a page of the newest entries walks, by allocation day:
 // past every credential lifetime this service issues (#820).
-const ALLOCATED_LOOKBACK_DAYS = 800;
+const ALLOCATED_LOOKBACK_DAYS = Oid4vcProperties.ALLOCATED_LOOKBACK_DAYS;
 
 // The paths, under a realm's prefix.
 /**
@@ -170,15 +189,29 @@ const VC_JWT_TYPE = 'application/vc+jwt';
 
 // A claim outlives the credential by the skew the other single-use values
 // allow.
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 // How long a failed fetch is remembered, so a partner that is down is not
 // dialled on every presentation.
-const NEGATIVE_CACHE_MS = 30 * 1000;
+const NEGATIVE_CACHE_MS = Oid4vcProperties.NEGATIVE_CACHE_MS;
 // How many foreign lists one process remembers.
-const MAX_FETCHED = 256;
+const MAX_FETCHED = Oid4vcProperties.MAX_FETCHED;
+
+// ONE CHANGE FROM ONE STATUS (#1590): the scope of the claim a suspension or
+// a reinstatement takes, in the GLOBAL tier as the list is
+// (`persistence/tiers.js`), and how long it is held. Every node has the new
+// count long before that, so the claim is only for two changes at once.
+const CHANGE_SCOPE = 'oid4vci.status-change';
+const CHANGE_CLAIM_MS = Oid4vcProperties.STATUS_CHANGE_CLAIM_MS;
 
 // idx -> { status, format, configId, artifactKey, expiresAt, allocatedAt,
-//          changedAt, via }
+//          changedAt, via, gen }
+// `gen` counts the changes of `status`; a row without one was written before
+// #1590, or was never changed. `earlier` is set only when one index was given
+// to two credentials (`mergeEntries()`): per earlier allocation, whether it
+// was revoked and when it expires; a revoked one that still lives keeps the
+// bit they share INVALID (`revokedUntilOf()`).
+// `expiresAt` IS THE CREDENTIAL'S OWN EXPIRY (#1590), whatever its format:
+// an entry that ended first let the revoked credential read VALID after it.
 // PER TRUST REALM, persisted: every process and node publishes the same list.
 //
 // INDEXED (2026-10-22, #820), so Monitoring → Verifiable Credentials counts
@@ -190,6 +223,12 @@ const MAX_FETCHED = 256;
 // would stay filed under its old values.
 const entries = realms.map({
   persist: 'vc_status.entries',
+  // ONE INDEX IS CHANGED AT SEVERAL NODES (#1590), so their copies are
+  // merged, at the save and at the apply. Hot paths: no debug pair.
+  mergeRow: function (mine: any, theirs: any): any {
+    return VcStatus.mergeEntries(mine, theirs);
+  },
+  mergeOnApply: true,
   indexBy: function (row: any): string[] {
     const out: string[] = [];
     if (!row) {
@@ -222,7 +261,7 @@ const signedTokens = new Map<string, any>();
 // A few documents per realm (one per kind of list), so the bound is only ever
 // met by a process serving a great many realms; the oldest then goes and is
 // signed again when it is next asked for (2026-09-18).
-const MAX_SIGNED_TOKENS = 1024;
+const MAX_SIGNED_TOKENS = Oid4vcProperties.MAX_SIGNED_TOKENS;
 
 const entriesCount = cacheRegistry.register({
   name: 'oid4vci.status-entries',
@@ -250,7 +289,7 @@ const entriesCount = cacheRegistry.register({
   // that, so ejecting it changes nothing a verifier may rely on (#49 P5).
   eject: cacheRegistry.realmMapEjector(realms, entries,
     function (row: any, idx: unknown, now: number): boolean {
-      return !!(row && row.expiresAt && row.expiresAt <= now);
+      return !!(row && VcStatus.liveUntil(row) <= now);
     }),
   entries: function (): unknown[] {
     return cacheRegistry.realmMapRows(realms, entries,
@@ -497,11 +536,13 @@ class VcStatus {
    * @param base - the credential issuer's URL, realm prefix included
    * @returns the URI
    */
-  tslMdocUri(base: string): string {
+  tslMdocUri(base: string, alg?: string): string {
     const { log } = this.deps;
-    log.debug("Entering VcStatus.tslMdocUri().");
+    log.debug("Entering VcStatus.tslMdocUri(). " + (alg || 'ES256'));
+    const pq = !!alg && alg !== 'ES256' && alg !== 'ESP256';
     log.debug("Leaving VcStatus.tslMdocUri().");
-    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH;
+    return String(base).replace(/\/+$/, '') + MDOC_TSL_PATH +
+      (pq ? '?alg=' + encodeURIComponent(String(alg)) : '');
   }
 
   /**
@@ -542,8 +583,17 @@ class VcStatus {
     const { log, config, STS, signingKeyForAsync, publishedKidFor,
             credentialSignerForAsync } = this.deps;
     log.debug("Entering VcStatus.signerAsync().");
-    const alg = stsCrypto.signaturePolicy.underPqcOnly(String(chosen ||
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    const alg = chosen
+      ? stsCrypto.signaturePolicy.underPqcOnly(String(chosen))
+      : VcAlgorithms.credentialAlg();
+    // NOT ONE `keys.signingAlgorithms` LEAVES OUT (#2771): asked here, where
+    // every credential and every list signed with it gets its key.
+    const refused = VcAlgorithms.credentialRefusal(alg, chosen
+      ? 'the offer\'s signingAlg' : 'oid4vci.credentialSigningAlgorithm');
+    if (refused) {
+      log.debug("Leaving VcStatus.signerAsync(). Not a listed algorithm.");
+      throw refused;
+    }
     // THE DEDICATED CREDENTIAL SIGNER (#1880), unless the realm asked for
     // 1.0.0's `realm-key`: a key of its own whose certificate names the
     // issuer, for the credentials and the lists alike.
@@ -584,16 +634,24 @@ class VcStatus {
                          expiresAt: number }): Promise<any> {
     const { log, entries, clusterClaims, errorCodes, now } = this.deps;
     log.debug("Entering VcStatus.allocate(). format=" + opts.format);
-    const expiresAt = Number(opts.expiresAt) || (now() + 365 * 86400000);
+    // 0 IS NEVER (#1590): a credential with no end of its own (the VC API's,
+    // with no `validUntil`) holds its index for good, so a revocation can
+    // never lapse into the bit reading 0. It costs one of LIST_SIZE indexes
+    // each, and a list with none free is STS-VC-0075. Absent is a year, as
+    // it always was.
+    const never = opts.expiresAt === 0;
+    const expiresAt = never ? 0
+      : Number(opts.expiresAt) || (now() + DEFAULT_STATUS_MS);
     for (let attempt = 0; attempt < 32; attempt++) {
       const idx = stsCrypto.randomInt(0, LIST_SIZE);
       const held = entries.get(String(idx));
-      if (held && (!held.expiresAt || held.expiresAt > now())) {
+      if (held && VcStatus.liveUntil(held) > now()) {
         continue;
       }
       const claimed = await clusterClaims.claim({
         scope: 'oid4vci.status-index', value: String(idx),
-        ttlMs: Math.max(0, expiresAt - now()) + CLAIM_SKEW_MS });
+        ttlMs: (never ? DEFAULT_STATUS_MS
+          : Math.max(0, expiresAt - now())) + CLAIM_SKEW_MS });
       if (!claimed.ok) {
         if (claimed.reason !== 'used') {
           log.error(errorCodes.tag('STS-VC-0075') + 'vc_status: the claim ' +
@@ -644,14 +702,17 @@ class VcStatus {
    * @param key - the entry's key
    * @param artifactKey - the issued-register row's key
    */
-  attach(key: string, artifactKey: string): void {
+  attach(key: string, artifactKey: string, expiresAt?: number): void {
     const { log, entries } = this.deps;
     log.debug("Entering VcStatus.attach().");
     const row = entries.get(String(key));
     if (row) {
-      // A copy, so the index files it under its artifact (#820).
+      // A copy, so the index files it under its artifact (#820). The entry
+      // lasts at least as long as the credential that was signed.
       entries.set(String(key), Object.assign({}, row, {
-        artifactKey: String(artifactKey || '') }));
+        artifactKey: String(artifactKey || ''),
+        expiresAt: expiresAt === undefined ? row.expiresAt
+          : VcStatus.laterExpiry(row.expiresAt, expiresAt) }));
     }
     log.debug("Leaving VcStatus.attach().");
   }
@@ -675,17 +736,23 @@ class VcStatus {
       return INVALID;
     }
     entriesCount.hit();
-    if (row.expiresAt && row.expiresAt <= now()) {
+    if (VcStatus.liveUntil(row) <= now()) {
       log.debug("Leaving VcStatus.statusOf(). Expired.");
+      return INVALID;
+    }
+    // A revocation, wherever it was made, before a suspension: a verifier
+    // that reads only the revocation bits must find it (#1590).
+    if (row.artifactKey && artifactRevokedByKey(row.artifactKey)) {
+      log.debug("Leaving VcStatus.statusOf(). Revoked in the register.");
+      return INVALID;
+    }
+    if (VcStatus.revokedUntilOf(row) > now()) {
+      log.debug("Leaving VcStatus.statusOf(). Shared with a revoked one.");
       return INVALID;
     }
     if (row.status !== VALID) {
       log.debug("Leaving VcStatus.statusOf(). " + row.status + ".");
       return Number(row.status);
-    }
-    if (row.artifactKey && artifactRevokedByKey(row.artifactKey)) {
-      log.debug("Leaving VcStatus.statusOf(). Revoked in the register.");
-      return INVALID;
     }
     log.debug("Leaving VcStatus.statusOf(). Valid.");
     return VALID;
@@ -715,11 +782,230 @@ class VcStatus {
              via: String(row.via || 'unstated') };
   }
 
+  /**
+   * Merges two nodes' copies of one index (#1590). INVALID wins whoever says
+   * it and whatever the other copy counts; otherwise the copy that counts
+   * more changes does. Pure, and the same whichever copy is given first.
+   *
+   * @param mine - one copy
+   * @param theirs - the other
+   * @returns the entry both nodes end with
+   */
+  // A hot path (every entry a flush or an apply touches): no
+  // Entering/Leaving pair.
+  static mergeEntries(mine: any, theirs: any): any {
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    // NOT THE SAME CREDENTIAL. An index is allocated again only once the
+    // credential that had it has expired, and then the later one is kept.
+    // When the earlier one still lived — two cells, or two builds, each
+    // gave it away — and was revoked, the bit they share stays INVALID
+    // until it expires: a verifier cannot tell them apart, and a revoked
+    // credential must not read VALID. The expiry is not part of the
+    // allocation, because `attach()` raises it.
+    const allocated = [mine, theirs].map(function (one: any): string {
+      return String(Number(one.allocatedAt) || 0).padStart(16, '0') +
+        JSON.stringify([one.format, one.configId]);
+    });
+    if (allocated[0] !== allocated[1]) {
+      const later = allocated[0] > allocated[1] ? mine : theirs;
+      const earlier = later === mine ? theirs : mine;
+      // Each earlier allocation by its id, merged as one copy is with
+      // another: revoked if any copy was, and its latest expiry.
+      const own: any = {};
+      own[allocated[later === mine ? 1 : 0]] =
+        [Number(earlier.status) === INVALID ? 1 : 0,
+         Number(earlier.expiresAt) || NEVER_MS];
+      const known = VcStatus.mergeEarlier(VcStatus.mergeEarlier(
+        later.earlier, earlier.earlier), own);
+      const out = Object.assign({}, later, { earlier: known });
+      const until = VcStatus.revokedUntilOf(out);
+      if (until > Number(later.allocatedAt) &&
+          until > VcStatus.revokedUntilOf(later)) {
+        helpers.log.error(errorCodes.tag('STS-VC-0199') + 'vc_status: ' +
+          'status-list index allocated at ' + earlier.allocatedAt + ' and ' +
+          'at ' + later.allocatedAt + ' to two credentials that both live; ' +
+          'the first was revoked, so the index reads INVALID for both ' +
+          (until >= NEVER_MS ? 'for good'
+            : 'until ' + new Date(until).toISOString()) + '.');
+      }
+      return out;
+    }
+    const revoked = [mine, theirs].filter(function (one: any): boolean {
+      return Number(one.status) === INVALID;
+    });
+    // The first revocation is the one that says when and by what; of two
+    // other changes the later one, by count and never by a clock. A node
+    // that counts no change writes its time, which decides between two of
+    // one count, and a suspension stands where even that is the same.
+    const order = function (one: any): string {
+      return [revoked.length ? 0 : Number(one.gen) || 0,
+              Number(one.changedAt) || 0, Number(one.status) || 0]
+        .map(function (n: number): string {
+          return String(n).padStart(16, '0');
+        }).join('') + String(one.via || '');
+    };
+    const sides = (revoked.length ? revoked : [mine, theirs])
+      .sort(function (a: any, b: any): number {
+        return order(a) < order(b) ? -1 : 1;
+      });
+    const said = revoked.length ? sides[0] : sides[sides.length - 1];
+    const keys = [mine, theirs].map(function (one: any): string {
+      return String(one.artifactKey || '');
+    }).sort();
+    const out = Object.assign({}, said, { artifactKey: keys[1],
+      expiresAt: VcStatus.laterExpiry(mine.expiresAt, theirs.expiresAt) });
+    const known = VcStatus.mergeEarlier(mine.earlier, theirs.earlier);
+    if (known) {
+      out.earlier = known;
+    } else {
+      delete out.earlier;
+    }
+    const gen = Math.max(Number(mine.gen) || 0, Number(theirs.gen) || 0);
+    if (gen) {
+      out.gen = gen;
+    }
+    return out;
+  }
+
+  // Until when an entry's index is not free: the credential's own expiry,
+  // or that of a revoked credential it shares its index with. An entry made
+  // before #1590 holds the plain credential lifetime, which an mdoc and a
+  // JWT outlive, so each format's own is read from it: an mdoc's validity
+  // from its allocation, a JWT's expiry rounded up to the hour as its `exp`
+  // was. A hot path: no debug pair.
+  static liveUntil(row: any): number {
+    if (!row) {
+      return 0;
+    }
+    const own = Number(row.expiresAt);
+    if (!own) {
+      return Infinity;
+    }
+    let until = own;
+    if (row.format === 'mso_mdoc') {
+      const days = Number(config.value('oid4vci.mdocValidityDays'));
+      until = Math.max(until, (Number(row.allocatedAt) || 0) +
+        (Number.isFinite(days) && days >= 1 ? Math.floor(days) : 365) *
+          DAY_MS);
+    } else if (row.format === 'dc+sd-jwt' || row.format === 'jwt_vc_json') {
+      // An entry made before the fix holds the credential's expiry before
+      // `exp` was rounded up to the hour, and `exp` was taken a moment
+      // later: the hour after the rounding covers both.
+      until = Math.max(until, Math.ceil(own / HOUR_MS) * HOUR_MS + HOUR_MS);
+    }
+    return Math.max(until, VcStatus.revokedUntilOf(row));
+  }
+
+  // The later of two expiries of one entry, where 0 is never (a credential
+  // with no end, #1590): never wins. A hot path.
+  static laterExpiry(a: any, b: any): number {
+    const x = Number(a) || 0;
+    const y = Number(b) || 0;
+    return x && y ? Math.max(x, y) : 0;
+  }
+
+  // Until when an earlier, revoked credential holds this index INVALID: the
+  // latest expiry of the revoked ones `earlier` records, or 0. A hot path.
+  static revokedUntilOf(row: any): number {
+    let until = 0;
+    Object.keys((row && row.earlier) || {}).forEach(function (id: string) {
+      const one = row.earlier[id];
+      if (one[0]) {
+        until = Math.max(until, Number(one[1]) || 0);
+      }
+    });
+    return until;
+  }
+
+  // Two records of earlier allocations, id by id. A hot path.
+  static mergeEarlier(a: any, b: any): any {
+    const ids = Object.keys(a || {}).concat(Object.keys(b || {}));
+    if (!ids.length) {
+      return undefined;
+    }
+    const out: any = {};
+    ids.sort().forEach(function (id: string) {
+      const x = (a && a[id]) || [0, 0];
+      const y = (b && b[id]) || [0, 0];
+      out[id] = [Math.max(x[0], y[0]), Math.max(x[1], y[1])];
+    });
+    return out;
+  }
+
+  /**
+   * Changes an entry's explicit status for somebody who is told whether it
+   * was (#1590): of two changes made from one status at the same moment, on
+   * any nodes, one is made and the other is refused. A REVOCATION IS NEVER
+   * REFUSED FOR ANOTHER CHANGE, nor for a claim store that cannot be asked:
+   * it stands whatever else was made (`mergeEntries()`).
+   *
+   * @param key - the entry's key
+   * @param value - the status value
+   * @param via - who set it
+   * @returns `{ ok: true }` (a revocation of a revoked one included), or
+   *   `{ ok: false, reason }`: `unchanged` (no such entry, or the status it
+   *   has), `revoked` (a suspension or a reinstatement of a revoked one,
+   *   wherever it was revoked), `raced` (another change was first) or
+   *   `store` (the claim store could not be asked)
+   */
+  async changeStatus(key: unknown, value: number, via: string):
+    Promise<{ ok: boolean; reason?: string }> {
+    const { log, entries, clusterClaims } = this.deps;
+    log.debug("Entering VcStatus.changeStatus(). " + key + " -> " + value);
+    const before = entries.get(String(key));
+    const revoking = Number(value) === INVALID;
+    if (before && revoking && Number(before.status) === INVALID) {
+      log.debug("Leaving VcStatus.changeStatus(). Revoked already.");
+      return { ok: true };
+    }
+    if (before && !revoking && this.statusOf(key) === INVALID) {
+      log.debug("Leaving VcStatus.changeStatus(). Revoked.");
+      return { ok: false, reason: 'revoked' };
+    }
+    if (!before || Number(before.status) === Number(value)) {
+      log.debug("Leaving VcStatus.changeStatus(). Nothing to change.");
+      return { ok: false, reason: 'unchanged' };
+    }
+    const claimed: any = await clusterClaims.claim({ scope: CHANGE_SCOPE,
+      value: [key, before.allocatedAt, Number(before.gen) || 0].join('|'),
+      ttlMs: CHANGE_CLAIM_MS });
+    if (!claimed.ok && !revoking) {
+      log.debug("Leaving VcStatus.changeStatus(). " + claimed.reason + ".");
+      return { ok: false,
+               reason: claimed.reason === 'used' ? 'raced' : 'store' };
+    }
+    const giveBack = function (): Promise<unknown> {
+      return Promise.resolve(clusterClaims.release(claimed.handle));
+    };
+    // What another node changed can have arrived while the claim was asked.
+    const now = entries.get(String(key));
+    const moved = !now || now.allocatedAt !== before.allocatedAt ||
+      (Number(now.gen) || 0) !== (Number(before.gen) || 0) ||
+      now.status !== before.status;
+    if ((moved && !revoking) || !this.setStatus(key, value, via)) {
+      if (claimed.ok) {
+        await giveBack();
+      }
+      log.debug("Leaving VcStatus.changeStatus(). It had changed.");
+      return { ok: false, reason: moved && !revoking ? 'raced'
+                                                     : 'unchanged' };
+    }
+    if (claimed.ok && !revoking) {
+      // Undone with the operation, the change can be made again.
+      writeScope.compensate(giveBack);
+    }
+    log.debug("Leaving VcStatus.changeStatus(). Changed.");
+    return { ok: true };
+  }
+
   // Sets an entry's explicit status. INVALID is final (the draft's "revoked,
   // annulled"); VALID and SUSPENDED move freely between each other.
   /**
    * Sets an entry's explicit status. INVALID is final; VALID and SUSPENDED move
-   * freely between each other.
+   * freely between each other. A caller that answers somebody whether a
+   * suspension or a reinstatement was made uses `changeStatus()`.
    *
    * @param key - the entry's key
    * @param value - the status value
@@ -745,8 +1031,18 @@ class VcStatus {
     }
     // A copy, so the index files it under its new status (#820).
     const changed = Object.assign({}, row, {
-      status: wanted, changedAt: now(), via: String(via || 'unstated') });
-    entries.set(String(key), changed);
+      status: wanted, changedAt: now(), via: String(via || 'unstated'),
+      gen: (Number(row.gen) || 0) + 1 });
+    if (wanted === INVALID) {
+      // A REVOCATION STANDS though the operation that asked for it fails and
+      // is rolled back, as a GNAP grant's does: it is only ever the safe
+      // answer, and whoever asked may not ask again.
+      writeScope.independent(function () {
+        entries.set(String(key), changed);
+      });
+    } else {
+      entries.set(String(key), changed);
+    }
     log.info('vc_status: status-list index ' + key + ' is now ' +
              STATUS_NAMES[wanted] + ' (' + changed.via + ').');
     log.debug("Leaving VcStatus.setStatus(). Changed.");
@@ -765,7 +1061,7 @@ class VcStatus {
     const out: any[] = [];
     const t = now();
     entries.forEach((row: any, idx: string) => {
-      if (row.expiresAt && row.expiresAt <= t) {
+      if (VcStatus.liveUntil(row) <= t) {
         return;
       }
       const effective = this.statusOf(idx);
@@ -837,7 +1133,7 @@ class VcStatus {
     log.debug("Entering VcStatus.counts().");
     const t = now();
     const live = function (row: any): boolean {
-      return !!row && !(row.expiresAt && row.expiresAt <= t);
+      return !!row && VcStatus.liveUntil(row) > t;
     };
     const today = Math.floor(t / DAY_MS);
     let expiredHeld = 0;
@@ -854,13 +1150,15 @@ class VcStatus {
         return live(entries.get(idx));
       }).length;
     };
-    const suspended = liveWith('s:' + SUSPENDED);
+    let suspended = liveWith('s:' + SUSPENDED);
     let invalid = liveWith('s:' + INVALID);
+    // A revocation in the register comes before a suspension (`statusOf()`).
     (revokedArtifactKeys() || []).forEach(function (key: string) {
       entries.lookup('a:' + key).forEach(function (idx: string) {
         const row = entries.get(idx);
-        if (live(row) && row.status === VALID) {
+        if (live(row) && row.status !== INVALID) {
           invalid++;
+          suspended -= row.status === SUSPENDED ? 1 : 0;
         }
       });
     });
@@ -897,7 +1195,7 @@ class VcStatus {
       const day = entries.lookup('d:' + d).map(function (idx: string) {
         return { idx: idx, row: entries.get(idx) };
       }).filter(function (e: any) {
-        return e.row && !(e.row.expiresAt && e.row.expiresAt <= t);
+        return e.row && VcStatus.liveUntil(e.row) > t;
       });
       if (seen + day.length <= skip) {
         seen += day.length;
@@ -1050,16 +1348,70 @@ class VcStatus {
       return slot.token;
     }
     const signer = await this.signerAsync();
+    const refusal = this.cwtRefusal(signer.alg);
+    if (refusal) {
+      log.debug("Leaving VcStatus.tslCwt(). Not as a CWT: " + refusal.code);
+      // The refusal's own code, marked on the error here and on the
+      // response by `failed()`, which answers 406.
+      throw errorCodes.mark(Object.assign(new Error(refusal.message),
+                                          { notAcceptable: true }),
+                            refusal.code);
+    }
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
       sub: this.tslUri(this.deps.baseUrlOf(req)), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: this.deps.baseUrlOf(req) + AGGREGATION_PATH,
-      key: signer.key, alg: signer.alg, kid: signer.headerKid });
+      key: signer.key, alg: signer.alg, kid: signer.headerKid,
+      signContext: { chosenBy: 'oid4vci.credentialSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslCwt().");
     return token;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHY THE LIST IS NOT PUBLISHED AS A CWT IN THIS REALM (#2686), or null.
+  //
+  // The CWT is signed with the key and algorithm the credentials are
+  // (draft-ietf-oauth-status-list section 11.3, `signerAsync()`). Most of
+  // those algorithms have a COSE identifier, the five composites of
+  // draft-ietf-jose-pq-composite-sigs-07 among them since #2686, and those
+  // sign it. SLH-DSA has none (draft-ietf-cose-sphincs-plus requests one
+  // and IANA has assigned none), nor have the two -03 composites, which no
+  // COSE draft names. FALLING BACK to another algorithm was considered and
+  // refused: the list would then be signed with a key other than the
+  // credentials', which is what section 11.3 asks an issuer not to make a
+  // verifier resolve, and it would be signed in an algorithm this realm's
+  // administrator did not choose. So the CWT form is REFUSED, 406 with the
+  // code, and the JWT form, signed in the credentials' algorithm, is what
+  // this realm publishes; a verifier of these credentials reads JOSE
+  // already. The policy's own refusal (a `cose.algorithms` that names other
+  // algorithms, `keys.postQuantumSigning` off) is answered the same way,
+  // under the policy's code, rather than as a failure to build the list.
+  // ---------------------------------------------------------------------------
+  /**
+   * Says why the Token Status List is not published as a CWT in the
+   * ambient realm, signed in `alg`.
+   *
+   * @param alg - the algorithm the credentials are signed in
+   * @returns `{ code, message }`, or null where the CWT may be signed
+   */
+  cwtRefusal(alg: string): { code: string; message: string } | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtRefusal(). " + alg);
+    if (codec.COSE_ALGS[String(alg)] === undefined) {
+      log.debug("Leaving VcStatus.cwtRefusal(). No COSE identifier.");
+      return { code: 'STS-VC-0189',
+               message: 'this realm signs its credentials with ' + alg +
+                 ', which has no COSE identifier, so its Token Status List ' +
+                 'is published as ' + JWT_TYPE + ' only.' };
+    }
+    const cause = stsCrypto.signaturePolicy.signCause('cose', String(alg),
+      { chosenBy: 'oid4vci.credentialSigningAlgorithm' });
+    log.debug("Leaving VcStatus.cwtRefusal(). " +
+              (cause ? cause.code : 'Signable.'));
+    return cause;
   }
 
   // The same bitstring, signed by the document signer with its
@@ -1075,25 +1427,65 @@ class VcStatus {
   async tslMdocCwt(req: any): Promise<Buffer> {
     const { log, now, baseUrlOf } = this.deps;
     log.debug("Entering VcStatus.tslMdocCwt().");
+    const alg = this.mdocListAlg(req);
     const bytes = this.tslBytes();
-    const slot = this.reuse('tsl-mdoc-cwt', bytes);
+    const slot = this.reuse('tsl-mdoc-cwt' + (alg ? '|' + alg : ''), bytes);
     if (slot.token) {
       log.debug("Leaving VcStatus.tslMdocCwt(). Reused.");
       return slot.token;
     }
     const authority = require('./mdoc_authority');
     const base = String(baseUrlOf(req) || '').replace(/\/+$/, '');
-    const ensured = await authority.ensure(helpers.stsKeysFor(), base);
+    const ensured = await authority.ensure(helpers.stsKeysFor(), base,
+                                           alg || undefined);
     const iat = Math.floor(now() / 1000);
     const token = await codec.statusListCwtAsync({
-      sub: this.tslMdocUri(base), iat: iat,
+      sub: this.tslMdocUri(base, alg), iat: iat,
       exp: iat + this.lifetimeSeconds(), ttl: this.ttlSeconds(),
       bits: TSL_BITS, bytes: bytes,
       aggregationUri: base + AGGREGATION_PATH,
-      key: ensured.dsKey, alg: 'ES256', x5chain: ensured.dsDer });
+      key: ensured.dsKey, alg: alg || 'ES256', x5chain: ensured.dsDer,
+      signContext: { chosenBy: 'oid4vci.mdocSigningAlgorithm' } });
     this.remember(slot, token);
     log.debug("Leaving VcStatus.tslMdocCwt().");
     return token;
+  }
+
+  // THE ALGORITHM AN mdoc LIST IS ASKED FOR IN (#2687), '' for the P-256
+  // document signer's, or a refusal marked `notServed`: an algorithm that is
+  // not a post-quantum mdoc one, one no document signer is held for and the
+  // realm's setting does not name (STS-VC-0196), or one the realm may not
+  // sign in now (`vc_mdoc_issue.ts`'s refusal, under its own code).
+  private mdocListAlg(req: any): string {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering VcStatus.mdocListAlg().");
+    const asked = req && req.query && req.query.alg !== undefined
+      ? String(req.query.alg) : '';
+    if (!asked || asked === 'ES256' || asked === 'ESP256') {
+      log.debug("Leaving VcStatus.mdocListAlg(). P-256.");
+      return '';
+    }
+    const authority = require('./mdoc_authority');
+    const mdocIssue = require('./vc_mdoc_issue');
+    const configured = String(this.deps.config.value(
+      'oid4vci.mdocSigningAlgorithm') || 'ES256');
+    if (!authority.isPostQuantum(asked) ||
+        (asked !== configured &&
+         !authority.holds(helpers.stsKeysFor(), asked))) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Not one signed here.");
+      throw errorCodes.mark(Object.assign(new Error('no mdoc of this ' +
+        'realm is signed with ' + asked.slice(0, 40) + ', so it publishes ' +
+        'no status list signed in it.'), { notServed: true }),
+        'STS-VC-0196');
+    }
+    const refused = mdocIssue.signingRefusal(
+      mdocIssue.postQuantumAlgs()[asked]);
+    if (refused) {
+      log.debug("Leaving VcStatus.mdocListAlg(). Refused: " + refused.code);
+      throw Object.assign(refused, { notServed: true });
+    }
+    log.debug("Leaving VcStatus.mdocListAlg(). " + asked);
+    return asked;
   }
 
   // The BitstringStatusListCredential for one purpose, as a VC-JOSE-COSE
@@ -1242,6 +1634,19 @@ class VcStatus {
   // Status List Token in CWT form, signed by a certificate in the token's
   // own `x5chain` that chains to the mdoc's anchors, so the key is not known
   // until the token is in hand: `cwtKeyFor` finds it.
+  //
+  // AN mdoc THIS REALM ISSUED IS LOOKED UP, NOT FETCHED (#2716), by the
+  // rule in this file's header. `own` does not say so for an mdoc — its
+  // MSO is signed by a document signer's certificate, as a foreign one's
+  // is — so the Verifier says it separately: `ownCose`, true where the
+  // mdoc chained to one of this realm's own IACAs (`vc_verifier.ts`). Its
+  // list is the realm's bitstring under another signature, so the index is
+  // read from the entries, as `ownTsl()` reads a JOSE one. Until #2716 it
+  // was fetched from this realm's own public URL, which refused this
+  // realm's mdoc wherever the service does not trust its own listener's
+  // certificate or cannot reach its own public name — the first wallet to
+  // present one over the wire (`tests/protocol/sts_oid4vp_mdoc_pq.js`) met
+  // SELF_SIGNED_CERT_IN_CHAIN.
   // ---------------------------------------------------------------------------
   /**
    * Checks a presented credential's status: this realm's own from its store, a
@@ -1250,8 +1655,9 @@ class VcStatus {
    *
    * @param opts - `own`, `format`, `claims`, `credentialStatus`, `key`, `algs`,
    *   `policy` (`all`, `own-only` or `off`) and `exempt`; for an mdoc,
-   *   `coseReference` (`{ idx, uri }`) and `cwtKeyFor`, which answers the
-   *   key a fetched CWT is verified with
+   *   `coseReference` (`{ idx, uri }`), `cwtKeyFor`, which answers the
+   *   key a fetched CWT is verified with, and `ownCose`, true for an mdoc
+   *   that chained to this realm's own IACA, whose index is read here
    * @returns `{ checked, ok, status, detail, errorCode }`
    */
   async checkPresented(opts: { own: boolean; format: string; claims?: any;
@@ -1260,7 +1666,8 @@ class VcStatus {
                                exempt?: boolean;
                                coseReference?: { idx: number; uri: string }
                                  | null;
-                               cwtKeyFor?: (cwt: Buffer) => Promise<any>
+                               cwtKeyFor?: (cwt: Buffer) => Promise<any>;
+                               ownCose?: boolean
                              }): Promise<any> {
     const { log } = this.deps;
     log.debug("Entering VcStatus.checkPresented(). own=" + opts.own +
@@ -1294,7 +1701,8 @@ class VcStatus {
                             : await this.foreignTsl(tsl, opts));
     }
     if (cose) {
-      answers.push(await this.foreignCwt(cose, opts));
+      answers.push(opts.ownCose ? this.ownCwt(cose)
+                                : await this.foreignCwt(cose, opts));
     }
     for (let i = 0; i < bitstrings.length; i++) {
       answers.push(opts.own ? this.ownBitstring(bitstrings[i])
@@ -1385,6 +1793,24 @@ class VcStatus {
     const value = this.statusOf(ref.idx);
     const name = STATUS_NAMES[value] || String(value);
     log.debug("Leaving VcStatus.ownTsl(). " + name);
+    return { ok: value === VALID, status: name,
+             detail: 'Token Status List index ' + ref.idx + ' is ' + name };
+  }
+
+  // An mdoc's reference to this realm's own CWT list (#2716): its path
+  // must be this realm's mdoc list (the `?alg=` of a post-quantum one is a
+  // query, the same bitstring), and the answer is the entry itself.
+  private ownCwt(ref: any): any {
+    const { log } = this.deps;
+    log.debug("Entering VcStatus.ownCwt().");
+    if (!this.ownPathOk(ref.uri, MDOC_TSL_PATH)) {
+      log.debug("Leaving VcStatus.ownCwt(). Not this realm's list.");
+      return { ok: false, status: '', detail: 'its Token Status List "' +
+               ref.uri + '" is not one this realm publishes' };
+    }
+    const value = this.statusOf(ref.idx);
+    const name = STATUS_NAMES[value] || String(value);
+    log.debug("Leaving VcStatus.ownCwt(). " + name);
     return { ok: value === VALID, status: name,
              detail: 'Token Status List index ' + ref.idx + ' is ' + name };
   }
@@ -1515,12 +1941,38 @@ class VcStatus {
                      ' is ' + name };
   }
 
+  // The algorithms a fetched Token Status List CWT may be signed in: the
+  // status list's own, a post-quantum one — ML-DSA or a provisional
+  // composite — only while `keys.postQuantumSigning` is on (#2686). ML-DSA
+  // was accepted with the switch off until the review of #2737, while the
+  // mdoc that names the list was refused in it (`VcMdoc.coseAlgs()`): the
+  // one switch now decides both.
+  /**
+   * Returns the algorithms a fetched Token Status List CWT may be signed in.
+   *
+   * @returns the JOSE names
+   */
+  cwtAlgorithmsAccepted(): string[] {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcStatus.cwtAlgorithmsAccepted().");
+    const provisional = algorithmRegistry.provisionalCoseIds().ids;
+    const pqOn = stsCrypto.signaturePolicy.postQuantumOn();
+    const out = Object.keys(codec.COSE_ALGS).filter(function (name) {
+      const row = algorithmRegistry.byId(name);
+      return pqOn || (provisional[name] === undefined &&
+                      !(row && row.pqc !== null && row.pqc !== undefined));
+    });
+    log.debug("Leaving VcStatus.cwtAlgorithmsAccepted(). " + out.length);
+    return out;
+  }
+
   // An mdoc's Token Status List, in CWT form (#935): fetched as
   // `application/statuslist+cwt`, its key the leaf of its own `x5chain`
   // once that chains to the mdoc's anchors (`opts.cwtKeyFor`), and read as
   // the JWT form is — `sub` the URI, the expiry, the index.
   private async foreignCwt(ref: any, opts: any): Promise<any> {
     const { log, now } = this.deps;
+    const self = this;
     log.debug("Entering VcStatus.foreignCwt().");
     const list = await this.fetchList(ref.uri, CWT_TYPE,
       async function (body: Buffer): Promise<any> {
@@ -1529,8 +1981,11 @@ class VcStatus {
                           'signed with here');
         }
         const key = await opts.cwtKeyFor(body);
+        // A POST-QUANTUM LIST IS ACCEPTED WHILE `keys.postQuantumSigning`
+        // IS ON (#2686, "accept on"; ML-DSA too since #2737), as a JWS in
+        // one is.
         const read = await codec.readStatusListCwtAsync(body, key,
-          { algorithms: Object.keys(codec.COSE_ALGS),
+          { algorithms: self.cwtAlgorithmsAccepted(),
             now: Math.floor(now() / 1000) });
         if (read.sub !== ref.uri) {
           throw new Error('the list\'s sub is "' + read.sub + '", not "' +
@@ -1646,11 +2101,48 @@ class VcStatus {
   private failed(res: any, e: any): void {
     const { log, errorCodes } = this.deps;
     log.debug("Entering VcStatus.failed().");
-    log.error(errorCodes.tag('STS-VC-0076') + 'vc_status: a status list ' +
+    // NOT A FAILURE (#2686): the CWT form asked for, in a realm whose
+    // credentials' algorithm cannot sign one (`cwtRefusal()`). 406, the
+    // refusal's own code, and where the list is.
+    if (e && e.notAcceptable) {
+      log.warn(errorCodes.tag(errorCodes.codeOf(e) || 'STS-VC-0189') +
+               'vc_status: the Token Status List was asked for as a CWT ' +
+               'and is not published as one here: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-VC-0189');
+        res.status(HttpStatus.NOT_ACCEPTABLE)
+          .set('Vary', 'Accept').type('text/plain')
+          .send('This issuer publishes its Token Status List as ' +
+                JWT_TYPE + ' only: the algorithm its credentials are ' +
+                'signed with is not signed as a CWT here.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not acceptable.");
+      return;
+    }
+    // NOT SERVED (#2687): an mdoc list asked for in an algorithm no mdoc
+    // here is signed in, or one the realm may not sign in now. 404, the
+    // refusal's own code.
+    if (e && e.notServed) {
+      const code = errorCodes.codeOf(e) || 'STS-VC-0196';
+      log.warn(errorCodes.tag(code) + 'vc_status: ' + e.message);
+      if (!res.headersSent) {
+        errorCodes.mark(res, code);
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
+          .send('This issuer publishes no mdoc status list signed in that ' +
+                'algorithm.\n');
+      }
+      log.debug("Leaving VcStatus.failed(). Not served.");
+      return;
+    }
+    // The realm does not sign with the credentials' algorithm (#2771): the
+    // same answer, recorded under the refusal's own code.
+    const code = e && e.code === 'STS-KEYS-0166' ? e.code : 'STS-VC-0076';
+    log.error(errorCodes.tag(code) + 'vc_status: a status list ' +
               'could not be served: ' + ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
-      errorCodes.mark(res, 'STS-VC-0076');
-      res.status(500).type('text/plain').send('The status list could not ' +
+      errorCodes.mark(res, code);
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The status list could not ' +
                                               'be built.\n');
     }
     log.debug("Leaving VcStatus.failed().");
@@ -1664,7 +2156,8 @@ class VcStatus {
     log.debug("Entering VcStatus.historical().");
     if (req.query && req.query.time !== undefined) {
       errorCodes.mark(res, 'STS-VC-0077');
-      res.status(501).type('text/plain').send('This issuer keeps no ' +
+      res.status(HttpStatus.NOT_IMPLEMENTED).type('text/plain')
+        .send('This issuer keeps no ' +
         'historical status lists (draft-ietf-oauth-status-list section ' +
         '8.4).\n');
       log.debug("Leaving VcStatus.historical(). Refused.");
@@ -1733,7 +2226,7 @@ class VcStatus {
          accept.indexOf(CWT_TYPE) < accept.indexOf(JWT_TYPE));
       const work = cwt ? self.tslCwt(req) : self.tslJwt(req);
       work.then(function (token: any) {
-        res.status(200).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', cwt ? CWT_TYPE : JWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1751,7 +2244,7 @@ class VcStatus {
         return;
       }
       self.tslMdocCwt(req).then(function (token: any) {
-        res.status(200).set('Content-Type', CWT_TYPE)
+        res.status(HttpStatus.OK).set('Content-Type', CWT_TYPE)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
           .send(token);
@@ -1764,7 +2257,7 @@ class VcStatus {
     });
     app.get(AGGREGATION_PATH, function (req, res) {
       log.debug('Entering GET ' + AGGREGATION_PATH + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
         .set('Cache-Control', 'max-age=' + self.ttlSeconds())
         .send(JSON.stringify({
           status_lists: [self.tslUri(self.deps.baseUrlOf(req))] }));
@@ -1775,7 +2268,8 @@ class VcStatus {
       const purpose = String(req.params.purpose || '');
       if (PURPOSES.indexOf(purpose) < 0) {
         self.deps.errorCodes.mark(res, 'STS-VC-0078');
-        res.status(404).type('text/plain').send('This issuer publishes ' +
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
+          .send('This issuer publishes ' +
           'Bitstring Status Lists for ' + PURPOSES.join(' and ') + '.\n');
         log.debug('Leaving GET ' + BITSTRING_PATH + '/:purpose. Unknown.');
         return;
@@ -1786,7 +2280,7 @@ class VcStatus {
         ? self.bitstringJwt(req, purpose)
         : self.bitstringLdp(req, purpose);
       work.then(function (body: any) {
-        res.status(200)
+        res.status(HttpStatus.OK)
           .set('Content-Type', form === 'jwt' ? VC_JWT_TYPE : form)
           .set('Cache-Control', 'max-age=' + self.ttlSeconds())
           .set('Vary', 'Accept')
@@ -1850,6 +2344,8 @@ export = {
   attach: slot.forward('attach'),
   statusOf: slot.forward('statusOf'),
   setStatus: slot.forward('setStatus'),
+  changeStatus: slot.forward('changeStatus'),
+  mergeEntries: VcStatus.mergeEntries,
   changeOf: slot.forward('changeOf'),
   rows: slot.forward('rows'),
   summary: slot.forward('summary'),
@@ -1860,5 +2356,7 @@ export = {
   tslMdocCwt: slot.forward('tslMdocCwt'),
   bitstringUri: slot.forward('bitstringUri'),
   checkPresented: slot.forward('checkPresented'),
-  forgetFetched: slot.forward('forgetFetched')
+  forgetFetched: slot.forward('forgetFetched'),
+  cwtRefusal: slot.forward('cwtRefusal'),
+  cwtAlgorithmsAccepted: slot.forward('cwtAlgorithmsAccepted')
 };

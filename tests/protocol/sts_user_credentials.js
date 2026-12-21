@@ -21,7 +21,7 @@
 //     ENDPOINT ACCEPTS — about that person, and about nobody else. Until this
 //     date a person could not hold one at all; the refusal is retired.
 //   * THE PERSON'S RFC 7523 KEY PAIR DOES NOT SIGN FOR RFC 7522, which is the
-//     crossing `tests/vendored/sts_saml2_bearer_grant.js` already asserts for
+//     crossing `tests/protocol/sts_saml2_bearer_grant.js` already asserts for
 //     an application.
 //   * AN EXTERNAL CERTIFICATE WITH ITS FULL CHAIN REPLACES A PERSON'S KEY PAIR:
 //     the key the service issued before is refused afterwards and the key the
@@ -49,6 +49,7 @@ const { usernameFor } = require("./random_username.js");
 // This suite's own XML Signature — canonical by construction — so a document
 // built by the module that verifies it is never what is under test.
 const signer = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -56,7 +57,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -203,7 +204,7 @@ async function post(url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -247,7 +248,8 @@ async function credentialsOf(username) {
   log.debug("Entering credentialsOf().");
   const r = await send(realmApi + "/users?user=" +
                        encodeURIComponent(username));
-  assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, JSON.stringify(r.body).slice(0,
+    300));
   const byPurpose = {};
   (((r.body || {}).credentials || {}).keyPairs || []).forEach(function (one) {
     byPurpose[one.purpose] = one;
@@ -280,12 +282,15 @@ async function externalHierarchy() {
   const lists = require("./test_crl_host.js");
   const rootList = await lists.reserve("external-root");
   const interList = await lists.reserve("external-intermediate");
-  const rootPair = await keys.generateKeyPair("rsa-2048");
+  // RSA-3072 throughout: product holds a new peer certificate, and a key
+  // that signs XML, to 3072 (keys.peerRsaMinBits, saml.xmlSignatureMinRsaBits;
+  // #2479).
+  const rootPair = await keys.generateKeyPair("rsa-3072");
   const root = await x509.issueCertificate({
     subject: [{ name: "CN", value: "Usercreds External Root" }],
     subjectPublicKey: rootPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "root-ca",
-    issuer: { privateKeyPem: rootPair.privatePem, keyAlg: "rsa-2048" },
+    issuer: { privateKeyPem: rootPair.privatePem, keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: null },
@@ -293,13 +298,13 @@ async function externalHierarchy() {
                   usages: ["keyCertSign", "cRLSign"] }
     }
   });
-  const interPair = await keys.generateKeyPair("rsa-2048");
+  const interPair = await keys.generateKeyPair("rsa-3072");
   const inter = await x509.issueCertificate({
     subject: [{ name: "CN", value: "Usercreds External Intermediate" }],
     subjectPublicKey: interPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "intermediate-ca",
     issuer: { certificatePem: root.pem, privateKeyPem: rootPair.privatePem,
-              keyAlg: "rsa-2048" },
+              keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: 0 },
@@ -309,13 +314,13 @@ async function externalHierarchy() {
                                urls: [rootList.url] }
     }
   });
-  const leafPair = await keys.generateKeyPair("rsa-2048");
+  const leafPair = await keys.generateKeyPair("rsa-3072");
   const leaf = await x509.issueCertificate({
     subject: [{ name: "CN", value: PERSON }],
     subjectPublicKey: leafPair.publicPem, signatureAlg: "sha256-rsa",
     profile: "digital-signature",
     issuer: { certificatePem: inter.pem,
-              privateKeyPem: interPair.privatePem, keyAlg: "rsa-2048" },
+              privateKeyPem: interPair.privatePem, keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: false },
       keyUsage: { present: true, critical: true,
@@ -401,9 +406,11 @@ async function test() {
 
   // -------------------------------------------------------------------------
   log.info("=== 1. an RFC 7522 key pair issued to a person ===");
+  // 3072: product holds a key that signs XML to
+  // saml.xmlSignatureMinRsaBits (#2479).
   const samlIssued = await ok(realmApi + "/pki/issue",
     { identifier: PERSON, target: "person", purpose: "saml",
-      keyAlg: "rsa-2048" }, "issued an RFC 7522 key pair to a PERSON");
+      keyAlg: "rsa-3072" }, "issued an RFC 7522 key pair to a PERSON");
   check("the reply carries the private key once, a thumbprint and no JWKS",
         function () {
           assert.ok(/PRIVATE KEY/.test(samlIssued.privateKeyPem || ""),
@@ -412,11 +419,12 @@ async function test() {
         });
   let creds = await credentialsOf(PERSON);
   check("GET /admin-api/users?user= reads it as ISSUED, with the private key " +
-        "HELD and not carried", function () {
+        "NOT HELD (#3036) and not carried", function () {
           assert.strictEqual(creds.saml.held, true, creds.raw.slice(0, 300));
           const held = keyOf(creds.saml, samlIssued.thumbprint);
           assert.strictEqual(held.source, "issued", creds.raw.slice(0, 300));
-          assert.strictEqual(held.privateKeyHeld, true);
+          // #3036: a person's private half is handed over, not kept.
+          assert.strictEqual(held.privateKeyHeld, false);
           assert.strictEqual(held.state, "valid");
           assert.strictEqual(creds.jwt.held, false);
           assert.ok(creds.raw.indexOf("PRIVATE KEY") < 0,
@@ -426,7 +434,7 @@ async function test() {
                                    samlIssued.certificatePem);
   check("A SAML ASSERTION THE PERSON SIGNED ABOUT THEMSELVES IS ACCEPTED at " +
         "the token endpoint", function () {
-          assert.strictEqual(samlSelf.status, 200,
+          assert.strictEqual(samlSelf.status, HttpStatus.OK,
             JSON.stringify(samlSelf.body).slice(0, 400));
           assert.ok(samlSelf.body.access_token);
         });
@@ -434,7 +442,7 @@ async function test() {
                                     samlIssued.certificatePem);
   check("and one naming SOMEBODY ELSE as <Subject> is refused invalid_grant, " +
         "saying why", function () {
-          assert.strictEqual(samlOther.status, 400);
+          assert.strictEqual(samlOther.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(samlOther.body.error, "invalid_grant");
           assert.ok(/only be about themselves/
                       .test(samlOther.body.error_description || ""),
@@ -445,18 +453,18 @@ async function test() {
   log.info("=== 2. the RFC 7523 key pair beside it ===");
   const jwtIssued = await ok(realmApi + "/pki/issue",
     { identifier: PERSON, target: "person", purpose: "jwt",
-      keyAlg: "rsa-2048" }, "issued an RFC 7523 key pair to the person");
+      keyAlg: "rsa-3072" }, "issued an RFC 7523 key pair to the person");
   const jwtSelf = await jwtGrant(PERSON, PERSON, jwtIssued.kid,
                                  jwtIssued.privateKeyPem);
   check("a JWT the person signed about themselves is accepted", function () {
-    assert.strictEqual(jwtSelf.status, 200,
+    assert.strictEqual(jwtSelf.status, HttpStatus.OK,
       JSON.stringify(jwtSelf.body).slice(0, 400));
   });
   const crossed = await samlGrant(PERSON, PERSON, jwtIssued.privateKeyPem,
                                   jwtIssued.certificatePem);
   check("THE RFC 7523 KEY DOES NOT SIGN A SAML ASSERTION for the same person",
         function () {
-          assert.strictEqual(crossed.status, 400,
+          assert.strictEqual(crossed.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(crossed.body).slice(0, 300));
           assert.strictEqual(crossed.body.error, "invalid_grant");
         });
@@ -475,7 +483,7 @@ async function test() {
       certificate: ext.leafPem, chain: ext.interPem });
   check("without its root it is refused 400 as an incomplete chain",
         function () {
-          assert.strictEqual(incomplete.status, 400,
+          assert.strictEqual(incomplete.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(incomplete.body).slice(0, 300));
           assert.ok(/incomplete/
                       .test((incomplete.body.errors || []).join(" ")));
@@ -516,7 +524,7 @@ async function test() {
                                    samlIssued.certificatePem);
   check("an assertion signed with the issued key is STILL accepted — an " +
         "upload adds, and no longer replaces", function () {
-          assert.strictEqual(oldStill.status, 200,
+          assert.strictEqual(oldStill.status, HttpStatus.OK,
             JSON.stringify(oldStill.body).slice(0, 300));
         });
   await ok(realmApi + "/pki/revoke",
@@ -526,14 +534,14 @@ async function test() {
   const oldSaml = await samlGrant(PERSON, PERSON, samlIssued.privateKeyPem,
                                   samlIssued.certificatePem);
   check("AN ASSERTION SIGNED WITH THE REVOKED KEY IS REFUSED", function () {
-    assert.strictEqual(oldSaml.status, 400,
+    assert.strictEqual(oldSaml.status, HttpStatus.BAD_REQUEST,
       JSON.stringify(oldSaml.body).slice(0, 300));
   });
   const ownSaml = await samlGrant(PERSON, PERSON, ext.leafPrivatePem,
                                   ext.leafPem);
   check("AND ONE SIGNED WITH THE KEY THE PERSON HOLDS — whose private half " +
         "this service never saw — IS ACCEPTED", function () {
-          assert.strictEqual(ownSaml.status, 200,
+          assert.strictEqual(ownSaml.status, HttpStatus.OK,
             JSON.stringify(ownSaml.body).slice(0, 400));
         });
 
@@ -550,7 +558,7 @@ async function test() {
       certificate: appCert });
   check("AN APPLICATION'S CERTIFICATE FROM THIS REALM IS REFUSED FOR A " +
         "PERSON, naming whom it was issued to", function () {
-          assert.strictEqual(asApp.status, 400,
+          assert.strictEqual(asApp.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(asApp.body).slice(0, 300));
           assert.ok(/urn:sts:application:/
                       .test((asApp.body.errors || []).join(" ")));
@@ -576,7 +584,7 @@ async function test() {
                                     jwtIssued.privateKeyPem);
   check("THE PERSON STILL SIGNS WITH THE KEY THEY WERE GIVEN, verified " +
         "against the certificate they registered", function () {
-          assert.strictEqual(stillSigns.status, 200,
+          assert.strictEqual(stillSigns.status, HttpStatus.OK,
             JSON.stringify(stillSigns.body).slice(0, 400));
         });
 
@@ -594,9 +602,9 @@ async function test() {
   check("THE SAML ASSERTION IS REFUSED AND THE JWT ONE STILL ACCEPTED — " +
         "revoking one profile's key pairs leaves the other", function () {
           assert.strictEqual(creds.saml.held, false);
-          assert.strictEqual(samlGone.status, 400,
+          assert.strictEqual(samlGone.status, HttpStatus.BAD_REQUEST,
             JSON.stringify(samlGone.body).slice(0, 300));
-          assert.strictEqual(jwtStays.status, 200,
+          assert.strictEqual(jwtStays.status, HttpStatus.OK,
             JSON.stringify(jwtStays.body).slice(0, 300));
         });
 

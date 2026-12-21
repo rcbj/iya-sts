@@ -156,6 +156,21 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
     resources = [local.kek_key_arn_any_region]
   }
+  # AND ITS ROTATION, so the service's `keys.kek-age` job can make new key
+  # material once the key is `keys.kekMaxAgeDays` old: the one call
+  # rotateKek() makes for `aws-kms` (common/secrets.js), on the PRIMARY only
+  # — KMS rotates a multi-region key through its primary, and the replicas
+  # follow; a node in a replica's region dials the primary's. An
+  # environment's task role carries it unless that environment sets
+  # `kek_rotation_grant = false` (environment/kek.tf). And ListKeyRotations
+  # on the same primary, which `keys.kek-age` asks before rotating, so a
+  # rotation made by another cell or by KMS's own schedule restarts its clock
+  # (environment/iam.tf, `ReadTheKeyEncryptionKeyRotations`).
+  statement {
+    sid       = "RotateTheKeyEncryptionKey"
+    actions   = ["kms:RotateKeyOnDemand", "kms:ListKeyRotations"]
+    resources = [aws_kms_key.kek.arn]
+  }
   statement {
     sid       = "PullTheProjectImage"
     actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
@@ -1398,8 +1413,11 @@ data "aws_iam_policy_document" "deploy_cloudfront" {
   # DENIAL THERE COMES BACK AS InvalidViewerCertificate, "doesn't exist, isn't
   # in us-east-1, isn't valid". The same certificate and the same request
   # succeeded with an administrator's credentials (#1336, 2026-11-05), so the
-  # deployer's tag-conditioned ACM statements were not enough on that path. So
+  # deployer's tag-conditioned ACM statements were suspected on that path, and
   # these reads carry no tag condition: all of them return only public material.
+  # THEY WERE NOT THE CAUSE (#1343, 2026-12-12): the denial was the region
+  # fence's, on the KMS calls ACM makes in the caller's name — `region_fence`,
+  # below. They are kept, being harmless, rather than proven unnecessary.
   statement {
     sid = "CloudFrontReadsTheCertificate"
     actions = [
@@ -1530,10 +1548,12 @@ resource "aws_iam_role_policy_attachment" "deployer" {
 data "aws_iam_policy_document" "region_fence" {
   # Route53 is global, and its requests carry us-east-1.
   statement {
-    sid         = "OnlyPermittedRegionsForRegionalServices"
-    effect      = "Deny"
-    not_actions = concat(local.fence_exempt, local.edge_services)
-    resources   = ["*"]
+    sid    = "OnlyPermittedRegionsForRegionalServices"
+    effect = "Deny"
+    not_actions = concat(
+      local.fence_exempt, local.edge_services, local.acm_forwarded_kms,
+    )
+    resources = ["*"]
     condition {
       test     = "StringNotEquals"
       variable = "aws:RequestedRegion"
@@ -1553,6 +1573,38 @@ data "aws_iam_policy_document" "region_fence" {
       test     = "StringNotEquals"
       variable = "aws:RequestedRegion"
       values   = distinct(concat(local.regions, ["us-east-1"]))
+    }
+  }
+  # WHEN CLOUDFRONT TAKES AN ACM CERTIFICATE, ACM ASKS KMS, IN THE CALLER'S
+  # NAME, FOR `kms:DescribeKey` AND `kms:CreateGrant` ON THE AWS-MANAGED
+  # `aws/acm` KEY IN us-east-1 (#1343, 2026-12-12). The first statement denied
+  # them, being KMS outside the permitted regions, and CloudFront reported the
+  # denial as InvalidViewerCertificate. Found by bisecting this policy live as
+  # the deployer and confirmed in CloudTrail (kms.amazonaws.com, us-east-1,
+  # `invokedBy` acm.amazonaws.com, AccessDenied). The call carries a region, so
+  # `...IfExists` would not have helped; the action was the problem.
+  #
+  # So the two actions leave the first statement and are fenced here instead:
+  # denied outside the permitted regions UNLESS ACM in us-east-1 asks
+  # (`kms:ViaService`, which a direct call does not carry, so a direct call in
+  # us-east-1 is still denied — checked both ways). The Allows were already
+  # there (`deploy_data`: DescribeKey, CreateGrant for an AWS resource). Not
+  # `kms:*` among the edge services: that would open every KMS action in
+  # us-east-1 for a need of two, and only through one service.
+  statement {
+    sid       = "AcmForwardedKmsOnlyThroughAcm"
+    effect    = "Deny"
+    actions   = local.acm_forwarded_kms
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regions
+    }
+    condition {
+      test     = "StringNotEquals"
+      variable = "kms:ViaService"
+      values   = ["acm.us-east-1.amazonaws.com"]
     }
   }
 }

@@ -60,6 +60,8 @@ import stepUp = require('../oauth-oidc/step_up');
 // page does. A static utility class that loads nothing of GNAP's engine.
 import LimitsForm = require('../common/limits_form');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
+import PortalProperties = require('./properties');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -195,6 +197,7 @@ class PortalCiba {
         (token.access || []).forEach(function (right: Json,
                                                r: number): void {
           rights.push(Object.assign({ field: 't' + k + 'r' + r,
+            bearer: !!token.bearer,
             limitsHtml: LimitsForm.controls(right, k, r, PortalCiba.esc) },
             self.rightOf(right)));
         });
@@ -203,7 +206,8 @@ class PortalCiba {
                declared: !!one.declared,
                requestedBy: String(one.requestedBy || ''),
                acr: (one.acr || []).slice(0), subject: !!one.subject,
-               expiresAt: one.expiresAt, rights: rights };
+               expiresAt: one.expiresAt, rights: rights,
+               shown: String(one.shown || '') };
     });
     log.debug("Leaving PortalCiba.gnapWaiting(). " + out.length);
     return out;
@@ -381,6 +385,14 @@ class PortalCiba {
       // The tokens are issued ON this session (#239), so its end revokes
       // their refresh token as a sign-out does every grant's.
       sessionId: proved.id || '' });
+    // THE STORE COULD NOT BE ASKED (STS-OAUTH-1033, the #2927 review): a
+    // 503 with Retry-After, not the 400 of a refusal. Nothing was recorded.
+    if (!answered.ok && answered.errorCode === 'STS-OAUTH-1033') {
+      res.set('Retry-After', String(PortalProperties.ANSWER_RETRY_AFTER_S));
+      log.debug("Leaving PortalCiba.answer(). The store could not be asked.");
+      return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-OAUTH-1033',
+                        answered.why);
+    }
     if (!answered.ok) {
       log.debug("Leaving PortalCiba.answer(). Refused.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0089', answered.why);
@@ -428,7 +440,7 @@ class PortalCiba {
     const answered = await gnapApproval().answer(who, signOn,
       String(body.id || ''),
       { approve: approve, ticked: ticked, subject: body.subject === 'yes',
-        req: req,
+        shown: String(body.shown || ''), req: req,
         form: {
           value: function (name: string): string | undefined {
             return typeof raw[name] === 'string' ? raw[name] : undefined;

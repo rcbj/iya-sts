@@ -50,6 +50,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_api_recent_sign_in',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -103,7 +104,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -152,7 +153,8 @@ function childMain() {
       '/admin-api/kerberos/trusts/:action',
       '/admin-api/kerberos/claims/:action',
       '/admin-api/claim-providers/:action', '/admin-api/ssf/:action',
-      '/admin-api/listeners/:action', '/admin-api/audit-export/:action'];
+      '/admin-api/listeners/:action', '/admin-api/audit-export/:action',
+      '/admin-api/registration/:action'];
     // Every tag and route above must name something that is there, or a
     // rename would leave its family empty and this table green.
     const tagsSeen = {};
@@ -330,7 +332,7 @@ function childMain() {
     // exists.
     const present = async function (urlPath, what) {
       const r = await call(port, 'GET', urlPath, fresh);
-      if (r.status !== 200 || !r.json) {
+      if (r.status !== HttpStatus.OK || !r.json) {
         return false;
       }
       if (/^\/admin-api\/(applications|groups|federation)\?/
@@ -410,7 +412,7 @@ function childMain() {
     for (const one of FAMILIES) {
       const r = await call(port, 'POST', one.path, stale, one.body);
       const challenge = String(r.headers['www-authenticate'] || '');
-      note(r.status === 401 &&
+      note(r.status === HttpStatus.UNAUTHORIZED &&
            /error="insufficient_user_authentication"/.test(challenge) &&
            /max_age=900/.test(challenge) && !(await one.changed()),
            'B. ' + one.name + ' on a sign-in an hour old is asked to sign ' +
@@ -424,13 +426,13 @@ function childMain() {
         continue;
       }
       const r = await call(port, 'POST', one.path, fresh, one.body);
-      const reached = r.status !== 401 &&
+      const reached = r.status !== HttpStatus.UNAUTHORIZED &&
         !/insufficient_user_authentication/.test(r.text);
       // A serial nobody issued, and data keys this store does not keep,
       // are the handler's own refusals: what matters is that it ran.
       const expected = one.reachedIsEnough
-        ? reached && r.status < 500
-        : reached && r.status === 200 && (await one.changed());
+        ? reached && r.status < HttpStatus.INTERNAL_SERVER_ERROR
+        : reached && r.status === HttpStatus.OK && (await one.changed());
       note(expected, 'C. ' + one.name + ' on a sign-in a minute old reaches ' +
            'its handler', r.status + ' ' + r.text.slice(0, 300));
     }
@@ -443,6 +445,67 @@ function childMain() {
          AdminApi.signInIsStale({ kind: 'person',
            authTime: Math.floor(Date.now() / 1000) - 3600 }) === true,
          'D. a program is never asked; a person an hour ago is');
+    // A SERVICE ACCOUNT IS A PROGRAM TOO (#2762): its caller's kind is
+    // `person`, and its client-credentials token has no auth_time.
+    const accounts = require(ROOT_DIR + '/common/service_accounts');
+    const realIsService = accounts.isServiceAccountName;
+    accounts.isServiceAccountName = function (name) {
+      return name === 'arsi-pep-service';
+    };
+    let serviceAsked = true;
+    try {
+      serviceAsked = AdminApi.signInIsStale({ kind: 'person',
+                                              name: 'arsi-pep-service' });
+    } finally {
+      accounts.isServiceAccountName = realIsService;
+    }
+    note(serviceAsked === false,
+         'D1. a service account (a person entry, no auth_time) is a ' +
+         'program, and is never asked');
+    // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767): the same name is a
+    // service account in one realm and an administrator in another, and the
+    // request's own realm says nothing about which the caller is.
+    const SA_REALM = 'arssa' + stamp;
+    realms.create({ id: SA_REALM, name: SA_REALM });
+    accounts.isServiceAccountName = function (name) {
+      return name === 'arsi-both' && realms.currentId() === SA_REALM;
+    };
+    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+    const askedIn = function (administered, caller) {
+      return realms.run(realms.get(administered), function () {
+        return AdminApi.signInIsStale(Object.assign({ kind: 'person',
+          name: 'arsi-both' }, caller));
+      });
+    };
+    let crossRealm = {};
+    try {
+      crossRealm = {
+        person: askedIn(SA_REALM, { realm: realms.DEFAULT_ID,
+                                    authTime: hourAgo }),
+        service: askedIn(realms.DEFAULT_ID, { realm: SA_REALM }),
+        goneRealm: askedIn(SA_REALM, { realm: 'ars-no-such-realm' }),
+        recoverKey: realms.run(realms.get(SA_REALM), function () {
+          return require(ROOT_DIR + '/mgmt-api/hardware_tokens_api')
+            .HardwareTokensApi.signInIsStale({ kind: 'person',
+              name: 'arsi-both', realm: SA_REALM });
+        })
+      };
+    } finally {
+      accounts.isServiceAccountName = realIsService;
+      realms.remove(SA_REALM);
+    }
+    note(crossRealm.person === true,
+         'D1a. an administrator is asked under another realm whose service ' +
+         'account has their name', JSON.stringify(crossRealm));
+    note(crossRealm.service === false,
+         'D1b. and that service account is not asked wherever it calls',
+         JSON.stringify(crossRealm));
+    note(crossRealm.goneRealm === true,
+         'D1c. a caller whose realm is gone is a person, and is asked',
+         JSON.stringify(crossRealm));
+    note(crossRealm.recoverKey === false,
+         'D1d. recover-key answers by the same rule: a service account is ' +
+         'not asked', JSON.stringify(crossRealm));
     config.clearOverride('account.recentAuthMinutes');
     note(AdminApi.signInIsStale({ kind: 'person', authTime: 1 }) === false,
          'D2. and with the window at 0 (development) nobody is');
@@ -469,8 +532,14 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
-      env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
+      // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+      // in product, which this child runs; it drives marked operations bare.
+      env: Object.assign(clean, { STS_TRANSACTIONS_ENFORCE: 'warn',
+                                  LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   ARS_ROOT: ROOT, ARS_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
     });

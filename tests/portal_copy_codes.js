@@ -100,8 +100,11 @@ module.exports = {
         documentElement: { getAttribute: function () {
           return '';
         } },
-        querySelectorAll: function () {
-          return [button];
+        // The copy buttons' selector only: a fake answering the button to
+        // every selector wires it as an SSH certificate link too, and that
+        // later listener replaces the copy one.
+        querySelectorAll: function (selector) {
+          return /data-copy/.test(String(selector)) ? [button] : [];
         },
         getElementById: function (id) {
           return id === 'recovery-codes-text' ? area : null;

@@ -66,11 +66,11 @@ const urls = require("./url_match.js");
 const navigation = require("./navigation.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
-const zlib = require("zlib");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -98,7 +98,6 @@ const TAG = STAMP.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
 const REALM = "mac-" + TAG;
 const ALICE = names.usernameFor("ma-alice");
 const BOB = names.usernameFor("ma-bob");
-const NOBODY = names.usernameFor("ma-nobody");
 // The other people a section signs in, each its own (D12).
 function person(tag) {
   log.debug("Entering person(). " + tag);
@@ -176,7 +175,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -284,7 +283,8 @@ async function follow(b, url) {
   log.debug("Entering follow().");
   let r = await b.go("GET", url);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location) {
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location) {
       break;
     }
     if (/\/authn\/login\?/.test(r.location) ||
@@ -293,8 +293,9 @@ async function follow(b, url) {
     }
     if (authnSignin.isConsent(r.location)) {
       r = await authnSignin.consentWithJar(r.location, "allow", b.jar);
-      if (r.status === 303 && r.location) {
-        r = { status: 303, location: new URL(r.location, base + "/")
+      if (r.status === HttpStatus.SEE_OTHER && r.location) {
+        r = { status: HttpStatus.SEE_OTHER, location: new URL(r.location, base +
+          "/")
           .toString(), text: "" };
         if (new URL(r.location).origin !== ORIGIN) {
           break;
@@ -324,7 +325,7 @@ async function signInThere(b, where, username) {
   const r = await authnSignin.signInWithJar(realmBase(), where,
     { action: "login", username: username, password: PASSWORD }, b.jar,
     { ignoreOffer: true });
-  assert.ok(r.status === 303 && r.location,
+  assert.ok(r.status === HttpStatus.SEE_OTHER && r.location,
             "signing in as " + username + " should answer where to go: " +
             r.status + " " + String(r.text).slice(0, 300));
   const on = await follow(b, r.location);
@@ -344,7 +345,8 @@ async function openPicker(b, where) {
   const r = await b.go("GET", realmBase() + "/authn-api/pending/" +
                        encodeURIComponent(id) + "/accounts",
                        { headers: { accept: "application/json" } });
-  assert.ok(shell.status === 200 && r.status === 200 && r.json &&
+  assert.ok(shell.status === HttpStatus.OK && r.status === HttpStatus.OK && r
+    .json &&
             r.json.view,
             "the picker should draw: " + shell.status + " " + r.status + " " +
             String(r.text).slice(0, 300));
@@ -408,7 +410,7 @@ async function atClient(r, verifier) {
       { "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + Buffer.from(APP + ":" + SECRET)
           .toString("base64") });
-    assert.ok(t.status === 200 && t.json && t.json.id_token,
+    assert.ok(t.status === HttpStatus.OK && t.json && t.json.id_token,
               "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
     out.idToken = t.json.id_token;
     out.claims = claimsOf(t.json.id_token);
@@ -430,22 +432,6 @@ async function oidc(b, extra, person) {
   const out = await atClient(r, asked.verifier);
   out.verifier = asked.verifier;
   log.debug("Leaving oidc().");
-  return out;
-}
-
-// The picker chose `username`: its select, and the request it resumes.
-async function choose(b, opened, username, verifier) {
-  log.debug("Entering choose(). " + username);
-  const answer = await pickerAct(b, opened, "select",
-                                 { account: keyOf(opened.view, username) });
-  assert.ok(answer.status === 200 && answer.next === "redirect" &&
-            answer.location,
-            "selecting " + username + " should resume the request: " +
-            answer.status + " " + String(answer.text).slice(0, 300));
-  const r = await follow(b, answer.location);
-  const out = verifier === undefined ? r : await atClient(r, verifier);
-  out.ticketed = /[?&]sts_account=/.test(answer.location);
-  log.debug("Leaving choose().");
   return out;
 }
 
@@ -476,76 +462,6 @@ function samlSpCredential() {
   }
   log.debug("Leaving samlSpCredential().");
   return spCredential;
-}
-
-function samlSso(o) {
-  log.debug("Entering samlSso().");
-  const subject = o.subject
-    ? "<saml:Subject><saml:NameID>" + o.subject +
-      "</saml:NameID></saml:Subject>" : "";
-  const xml = "<samlp:AuthnRequest " +
-    'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ' +
-    'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ' +
-    'ID="_ma' + nodeCrypto.randomBytes(8).toString("hex") + '" ' +
-    'Version="2.0" IssueInstant="' + new Date().toISOString() + '" ' +
-    // A SIGNED request carries its Destination, the URL it is sent to:
-    // saml-bindings-2.0-os 3.4.5.2 requires it, and the service refuses
-    // one without (STS-SAML-0085, #190).
-    'Destination="' + realmBase() + '/saml2/sso" ' +
-    'AssertionConsumerServiceURL="' + ACS + '" ' +
-    'ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"' +
-    (o.passive ? ' IsPassive="true"' : "") + ">" +
-    "<saml:Issuer>" + APP + "</saml:Issuer>" + subject +
-    "</samlp:AuthnRequest>";
-  const request = zlib.deflateRawSync(Buffer.from(xml, "utf8"))
-    .toString("base64");
-  const sigAlg = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
-  const signed = "SAMLRequest=" + encodeURIComponent(request) +
-    "&RelayState=" + encodeURIComponent("ma") +
-    "&SigAlg=" + encodeURIComponent(sigAlg);
-  const signature = nodeCrypto.sign("sha256", Buffer.from(signed),
-    samlSpCredential().privateKeyPem).toString("base64");
-  log.debug("Leaving samlSso().");
-  return realmBase() + "/saml2/sso?" + signed + "&Signature=" +
-    encodeURIComponent(signature);
-}
-
-function unescapeHtml(text) {
-  log.debug("Entering unescapeHtml().");
-  log.debug("Leaving unescapeHtml().");
-  return String(text || "").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-// The Response a POST form carries: its status codes and its XML.
-function samlOf(page) {
-  log.debug("Entering samlOf().");
-  const m = /name="SAMLResponse"\s+value="([^"]*)"/.exec(String(page || ""));
-  if (!m) {
-    log.debug("Leaving samlOf(). No Response.");
-    return null;
-  }
-  const xml = Buffer.from(unescapeHtml(m[1]), "base64").toString("utf8");
-  const codes = [];
-  const re = /StatusCode[^>]*Value="[^"]*:status:([A-Za-z]+)"/g;
-  let one = re.exec(xml);
-  while (one) {
-    codes.push(one[1]);
-    one = re.exec(xml);
-  }
-  log.debug("Leaving samlOf(). " + codes.join(","));
-  return { codes: codes, xml: xml };
-}
-
-// Whose assertion a SAML Response or a WS-Federation token is: the one of
-// the two people its text names, '' where it names neither or both.
-function whose(text) {
-  log.debug("Entering whose().");
-  const t = String(text || "");
-  const a = t.indexOf(ALICE) >= 0;
-  const b = t.indexOf(BOB) >= 0;
-  log.debug("Leaving whose().");
-  return a === b ? "" : (a ? ALICE : BOB);
 }
 
 // ---------------------------------------------------------------------------
@@ -636,7 +552,8 @@ async function sessionsView(q) {
   log.debug("Entering sessionsView().");
   const r = await call("GET", realmBase() + "/admin-api/sessions?per=100" +
                        (q ? "&q=" + encodeURIComponent(q) : ""));
-  assert.strictEqual(r.status, 200, "GET /admin-api/sessions: " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/sessions: " + r
+    .status +
                      " " + r.text.slice(0, 200));
   log.debug("Leaving sessionsView().");
   return r;
@@ -653,16 +570,6 @@ async function liveFor(username) {
   });
   log.debug("Leaving liveFor(). " + ids.length);
   return ids;
-}
-
-// The browser's default session: the session cookie's id.
-function defaultOf(b) {
-  log.debug("Entering defaultOf().");
-  const name = Object.keys(b.jar).filter(function (k) {
-    return /^(?:__Host-)?sts_session$/.test(k);
-  })[0];
-  log.debug("Leaving defaultOf().");
-  return name ? String(b.jar[name]).split(".")[0] : "";
 }
 
 async function codeCount(code) {
@@ -875,7 +782,8 @@ async function partSelections() {
           function () {
       assert.strictEqual(a1.next, "redirect", String(a1.text).slice(0, 300));
       assert.ok(/state=one/.test(a1.location), a1.location);
-      assert.strictEqual(a2.status, 409, String(a2.text).slice(0, 300));
+      assert.strictEqual(a2.status, HttpStatus.CONFLICT, String(a2.text)
+        .slice(0, 300));
       assert.strictEqual(a2.next, "refused");
       assert.strictEqual((a2.setCookies || []).length, 0,
                          JSON.stringify(a2.setCookies));
@@ -944,8 +852,10 @@ async function partSignOuts() {
   takeAnswer(b, tab1);
   const left = { alice: await liveFor(alice), carol: await liveFor(carol) };
   check("3. both sign-outs ended their sessions", function () {
-    assert.strictEqual(tab1.status, 200, String(tab1.text).slice(0, 300));
-    assert.strictEqual(tab2.status, 200, String(tab2.text).slice(0, 300));
+    assert.strictEqual(tab1.status, HttpStatus.OK, String(tab1.text).slice(0,
+      300));
+    assert.strictEqual(tab2.status, HttpStatus.OK, String(tab2.text).slice(0,
+      300));
     assert.strictEqual(left.alice.length + left.carol.length, 0,
                        JSON.stringify(left));
   });

@@ -94,11 +94,20 @@ async function childBody() {
     } });
   await pki.ensureScope(realms.currentId());
 
+  // A RENAME CHANGES A PROTECTED FIELD (#2971): a person's uid, which an
+  // LDAP connection changes only bound as somebody holding Admin Write, in
+  // development too. The renames below are this operator's.
+  ldap.createUser('chr-operator', { invent: false,
+    attributes: { cn: 'Op', givenName: 'Op', sn: 'Op',
+                  mail: 'chr-operator@example.test' } });
+  require(ROOT + '/admin-ui/admin_rbac').grant('chr-operator', 'write',
+    { via: 'test', actor: 'test' });
+  const operatorDn = ldap.objectFor('chr-operator').entry.dn;
   const rename = function (from, to) {
     log.debug("Entering rename().");
     const found = ldap.objectFor(from);
     const r = ldap.performOperation('modifyDN', {
-      dn: found.entry.dn, boundDn: '', channel: 'ldaps',
+      dn: found.entry.dn, boundDn: operatorDn, channel: 'ldaps',
       newRdn: 'uid=' + to, newSuperior: '', deleteOldRdn: true });
     log.debug("Leaving rename().");
     return r;

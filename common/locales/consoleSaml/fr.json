@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "Le point de terminaison propre au protocole :",
   "idpInitiated.missing": "Elle ne peut pas encore fonctionner : l’application n’a pas de <code>{attributes}</code> enregistré, et une connexion démarrée ici n’a donc nulle part où aller.",
   "idpInitiated.opensTitle": "S’ouvre dans un nouvel onglet et démarre la connexion",
-  "idpInitiated.unnamed": "sans nom"
+  "idpInitiated.unnamed": "sans nom",
+  "saml2.grandfatheredIntro": "Ces clés RSA font moins de 2048 bits et ont été enregistrées avant la 1.2.0 (relevé le {at}). Elles continuent de vérifier les signatures XML pendant toute la 1.2.x et sont refusées à partir de la 1.3.0. Demandez au partenaire une clé d’au moins 2048 bits, ou conservez-en une en ajoutant la valeur indiquée à <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong> : une clé RSA de {bits} bits. Ajoutez <code>{value}</code> à <code>saml.xmlSignatureRsaExemptKeys</code> pour la conserver après la 1.2.x.",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> est désactivé : ces clés sont donc refusées dès maintenant."
 }

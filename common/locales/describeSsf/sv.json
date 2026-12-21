@@ -18,7 +18,7 @@
   "state": "Tillstånd",
   "offered": "erbjuds",
   "notOffered": "erbjuds INTE",
-  "signing": "Varje SET signeras med <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), genom samma signerare som varje annan JWT här går igenom — så de postkvantiska algoritmerna är tillgängliga: ML-DSA i tre storlekar, SLH-DSA i två, och de sex sammansatta ML-DSA + traditionella. Det här är det dokument som mest förtjänar att signeras så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att upphöra att gälla, så den läses långt efter att den skrevs.",
+  "signing": "Varje SET signeras med <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), genom samma signerare som varje annan JWT här går igenom — så de postkvantiska algoritmerna är tillgängliga: ML-DSA i tre storlekar, SLH-DSA i två, och de sju sammansatta ML-DSA + traditionella. Det här är det dokument som mest förtjänar att signeras så: en SET registrerar att något hände och RFC 8417 avsnitt 4.1.4 förbjuder den att upphöra att gälla, så den läses långt efter att den skrevs.",
   "formats": "Format för subjektidentifierare (RFC 9493)",
   "format": "format",
   "members": "Medlemmar",

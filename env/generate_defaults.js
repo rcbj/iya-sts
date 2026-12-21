@@ -22,7 +22,7 @@
 // explaining why it is the default. Two copies of a default is one copy that
 // will be wrong — and wrong in the quietest possible way, since the service
 // would then RUN on one value while /admin/config, the OpenAPI document's
-// `default` property and docs/v1.2.0/configuration.md's table all reported the
+// `default` property and docs/v1.2.x/configuration.md's table all reported the
 // other.
 //
 // THE process.exit STUB. Requiring config.js runs requireComplete(), which
@@ -36,8 +36,16 @@
 // the service is meant to enforce is one environment variable away from not
 // existing.
 //
-// FOUR SETTINGS ARE SKIPPED — the `derived` ones. See env/defaults.js's own
-// header, and common/config.js's.
+// EVERY `derived` SETTING IS SKIPPED — a default computed from another (a
+// `strongerInProduct()` value among them), which a fixed line here would
+// freeze. No count is written: this sentence said "four" long after there
+// were more. See env/defaults.js's own header, and common/config.js's.
+//
+// A GROUP IS ONE OBJECT. A key with more than one dot is a property of
+// that object whose name is the rest of the key, quoted, because the
+// shorter key may already be a value: `portalPages.overview` is a
+// boolean, so `overview.updateCore` cannot be a child of it. `dig()`
+// reads that property before it walks the next segment.
 // ---------------------------------------------------------------------------
 'use strict';
 
@@ -87,14 +95,14 @@ const header = `// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // an env/ directory mounted over the image's, say — cannot stop a newer image
 // over a setting it does not carry. The start says so instead (STS-CORE-0177
 // for a setting this file lacks, STS-CORE-0178 for one whose value here is
-// not the image's default), and docs/v1.2.0/configuration.md says what to do.
+// not the image's default), and docs/v1.2.x/configuration.md says what to do.
 //
 // THE VALUES HERE ARE THE \`dflt\` COLUMN OF config.js's TABLE, and this file is
 // GENERATED from it — do not hand-edit a value. Changing a default means
 // changing the table, which is the one place that also carries the reasoning
 // for what the default is; a value edited only here would disagree with what
 // /admin/config reports as the default, with the OpenAPI document's \`default\`
-// property, and with docs/v1.2.0/configuration.md's table, all three of which
+// property, and with docs/v1.2.x/configuration.md's table, all three of which
 // read the table.
 //
 // FOUR SETTINGS ARE DELIBERATELY ABSENT: global.https, oid4vp.walletUrl,
@@ -105,19 +113,15 @@ const header = `// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // this file was written, so they resolve through their neighbour instead and
 // are exempt from the startup refusal for that reason.
 //
-// See common/CLAUDE.md, and docs/v1.2.0/configuration.md's *Every setting*,
+// See common/CLAUDE.md, and docs/v1.2.x/configuration.md's *Every setting*,
 // which lists every setting, its environment variable and its default in one
 // table.
 // ---------------------------------------------------------------------------
 var config = {
 `;
 
-const GROUP_COMMENT = {};
-const lines = [];
-let lastGroup = null;
-
 // Order: the table's own order, which is the order /admin/config renders and
-// the order docs/v1.2.0/configuration.md's table is generated in.
+// the order docs/v1.2.x/configuration.md's table is generated in.
 const rows = c.SETTINGS.filter(function (s) { return !s.derived; });
 
 // Group by the appconfig path's first segment, since that is what the file's
@@ -143,6 +147,15 @@ function literal(setting) {
   return JSON.stringify(v);
 }
 
+// An identifier can be a bare key. Anything else — a dot, which a
+// setting past the group's one object carries — is quoted.
+function propertyName(leaf) {
+  log.debug("Entering propertyName().");
+  const plain = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(leaf);
+  log.debug("Leaving propertyName().");
+  return plain ? leaf : JSON.stringify(leaf);
+}
+
 // Width for the trailing label comment, per section, so the comments line up.
 // The top-level bucket (there is exactly one key in it, `logLevel`) is emitted
 // first, where every appconfig file in this directory already carries it.
@@ -161,14 +174,14 @@ sections.forEach(function (name, i) {
     const path = s.path || s.key;
     const leaf = section.top === null ? path :
                  path.slice(section.top.length + 1);
-    return { leaf: leaf, lit: literal(s), s: s };
+    return { name: propertyName(leaf), lit: literal(s), s: s };
   });
   const width = entries.reduce(function (w, e) {
-    return Math.max(w, (e.leaf + ': ' + e.lit).length);
+    return Math.max(w, (e.name + ': ' + e.lit).length);
   }, 0);
   const body = entries.map(function (e, j) {
     const last = j === entries.length - 1;
-    const pair = e.leaf + ': ' + e.lit +
+    const pair = e.name + ': ' + e.lit +
                  ((last && section.top !== null) ? '' : ',');
     const pad = ' '.repeat(Math.max(1, width + 2 - pair.length));
     const note = e.s.label + (e.s.runtime ? '' : '; restart to apply');

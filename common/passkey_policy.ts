@@ -76,7 +76,7 @@
 //                            said no. `allow` is the default because most
 //                            passkeys people hold are synced, and refusing
 //                            them is a realm's deliberate choice of
-//                            device-bound keys (docs/v1.2.0/authentication.md).
+//                            device-bound keys (docs/v1.2.x/authentication.md).
 //
 // #529 (2026-10-08) added three rows for a security key's PIN, CTAP 2.1
 // section 12.4's minPinLength extension:
@@ -388,6 +388,9 @@ import issuanceGate = require('./issuance_gate');
 // THE BUILT-IN DEFAULT OF `recoveryAssurance` (#724), which differs by mode.
 // A leaf over `config` and `error_codes`, both already below this module.
 import mode = require('./mode');
+// THE COMPOSITES' NAMES (#2686): the registry is a leaf of the crypto layer,
+// already below `config`, so requiring it moves nothing.
+import algorithmRegistry = require('./crypto_impl/algorithm_registry');
 // THE AMBIENT SELECTION (#535), for the rest of a request.
 // The selection every policy kind shares (#1235, rule 3cx): a leaf.
 import PolicySelection = require('./policy_selection');
@@ -512,7 +515,8 @@ interface ClientParts {
 /**
  * The most client rules one profile holds (#1112).
  */
-const MAX_CLIENT_RULES = 20;
+import CommonProperties = require('./properties');
+const MAX_CLIENT_RULES = CommonProperties.MAX_CLIENT_RULES;
 
 // The rows a registration's algorithms are resolved from (#940), handed to
 // `webauthn_policy.ts` where they are not the selected profile's own.
@@ -733,15 +737,34 @@ const RP_NAME_EXTRAS = ['none', 'realm', 'organisation',
 const POST_QUANTUM_REQUIRED_VALUES = ['off', 'sign-in',
                                       'registration-and-sign-in'];
 /**
- * The post-quantum WebAuthn signature algorithms (#718): RFC 9964's ML-DSA,
- * as JOSE names. THE ONE COPY: `authn/webauthn_policy.ts`'s `PQC_ALGS` is
- * this list, because that module requires this one and this one, a leaf,
- * cannot require it back. IN PREFERENCE ORDER, strongest first (#1078): it is
- * what a post-quantum-only or pq-first request offers when its list names no
- * ML-DSA, so it follows `webauthn.algorithms`' default.
+ * The post-quantum WebAuthn signature algorithms requested when a list names
+ * none (#718): RFC 9964's ML-DSA, as JOSE names. THE ONE COPY:
+ * `authn/webauthn_policy.ts`'s `PQC_DEFAULT_ALGS` is this list, because that
+ * module requires this one and this one, a leaf, cannot require it back. IN
+ * PREFERENCE ORDER, strongest first (#1078): it is what a post-quantum-only
+ * or pq-first request offers when its list names no post-quantum algorithm,
+ * so it follows `webauthn.algorithms`' default.
+ */
+const POST_QUANTUM_DEFAULT_ALGORITHMS: ReadonlyArray<string> =
+  Object.freeze(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+/**
+ * EVERY post-quantum WebAuthn signature algorithm, as JOSE names: the
+ * ML-DSA three and the hybrid composites of
+ * draft-ietf-jose-pq-composite-sigs-07 — ML-DSA-87-ES384 and ML-DSA-65-ES384
+ * (#2630), and since #2686 ML-DSA-65-ES256, ML-DSA-44-ES256 and
+ * ML-DSA-44-Ed25519, every composite the registry gives a COSE identifier,
+ * read from it. A composite is post-quantum because its ML-DSA half must
+ * verify too, so it counts wherever a post-quantum passkey is asked for (the
+ * `postQuantumRequired` rule, `webauthn.pqcOnly`, the post-quantum lane, the
+ * report). It is NOT in `POST_QUANTUM_DEFAULT_ALGORITHMS`: its COSE
+ * identifier is still a draft's request, and nothing asks a browser for one
+ * that an administrator did not tick. The order is the WebAuthn discussion's
+ * (w3c/webauthn#2521), strongest first; `webauthn_policy.ts` reads it as
+ * `PQC_ALGS`.
  */
 const POST_QUANTUM_ALGORITHMS: ReadonlyArray<string> =
-  Object.freeze(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+  Object.freeze(Object.keys(algorithmRegistry.provisionalCoseIds().ids)
+    .concat(POST_QUANTUM_DEFAULT_ALGORITHMS));
 /**
  * What `attestationAlgorithms` may list (#941): `post-quantum` allows any
  * post-quantum signature (ML-DSA, SLH-DSA, composite ML-DSA), the others
@@ -1171,20 +1194,6 @@ class PasskeyPolicy {
     }
     log.debug("Leaving PasskeyPolicy.parseField().");
     return { value: text };
-  }
-
-  // Every value of an attribute, as strings (#535's selectors are lists).
-  private allValues(attributes: Record<string, unknown>,
-                    name: string): string[] {
-    const { log } = this.deps;
-    log.debug("Entering PasskeyPolicy.allValues().");
-    const found = attributes[name] !== undefined ? attributes[name]
-      : attributes[name.toLowerCase()];
-    log.debug("Leaving PasskeyPolicy.allValues().");
-    return (Array.isArray(found) ? found : (found === undefined ||
-                                            found === null || found === ''
-                                              ? [] : [found]))
-      .map(String).filter(Boolean);
   }
 
   // -------------------------------------------------------------------------
@@ -1660,7 +1669,9 @@ class PasskeyPolicy {
 
   /**
    * Says whether a signature algorithm is post-quantum (#718): one of RFC
-   * 9964's ML-DSA-44, ML-DSA-65 and ML-DSA-87, by its JOSE name.
+   * 9964's ML-DSA-44, ML-DSA-65 and ML-DSA-87, or a hybrid composite of one
+   * with a COSE identifier (the five of draft -07; #2630, #2686), by its
+   * JOSE name.
    *
    * @param algorithm - the algorithm's JOSE name
    * @returns true where it is
@@ -2426,9 +2437,20 @@ class PasskeyPolicy {
       return ok;
     };
     const statements = Array.isArray(f.statements) ? f.statements : [];
+    // A STATEMENT'S FAMILY FROM THE REGISTRY (#2686): a composite statement
+    // (ML-DSA-87-ES384, ML-DSA-44-Ed25519, ...) is `Composite ML-DSA`, as a
+    // composite certificate's is, so `composite-ml-dsa` allows it. Read as
+    // a prefix it was `ML-DSA`, and that value refused it.
+    const familyOf = function (name: string): string {
+      log.debug("Entering attestationAlgorithmAllowed() familyOf().");
+      const row = algorithmRegistry.byId(String(name));
+      const out = row && row.pqc === 'composite' ? 'Composite ML-DSA'
+        : (/^ML-DSA-/.test(String(name)) ? 'ML-DSA' : '');
+      log.debug("Leaving attestationAlgorithmAllowed() familyOf(). " + out);
+      return out;
+    };
     const out = statements.every(function (name: string) {
-      return one(name, /^ML-DSA-/.test(String(name)) ? 'ML-DSA' : '',
-                 PasskeyPolicy.isPostQuantum(name));
+      return one(name, familyOf(name), PasskeyPolicy.isPostQuantum(name));
     }) && certificates.every(function (c: Record<string, any>) {
       return one(String((c && c.algorithm) || ''),
                  String((c && c.family) || ''),
@@ -2644,7 +2666,9 @@ class PasskeyPolicy {
         .trim();
       out.algorithm = algorithm;
       out.postQuantum = PasskeyPolicy.isPostQuantum(algorithm);
-      out.lane = given.lane === 'pqc' ? 'pqc' : 'classical';
+      // `primary` for anything not post-quantum (#2444; `classical` until
+      // then, which `xacml_request.js` still sends beside it).
+      out.lane = given.lane === 'pqc' ? 'pqc' : 'primary';
     }
     // THE ALGORITHMS THE KEY'S ATTESTATION WAS SIGNED WITH (#941), and
     // whether they satisfy the profile's list — decided HERE, as
@@ -2832,67 +2856,83 @@ class PasskeyPolicy {
     // an English fragment passed in.
     const stage = registering ? 'registration' : 'sign-in';
     let why: string | Sentence;
-    if (reason === 'backup-eligible') {
-      why = Sentence.say('refusals.passkey.backupEligible', { at: stage });
-    } else if (reason === 'pin-length') {
-      const value = asked.minPinLength;
-      why = value === null || value === undefined
-        ? Sentence.say('refusals.passkey.pinLengthUnreported', {
-            at: stage, min: String(policy.minPinLength) })
-        : Sentence.say('refusals.passkey.pinLengthShort', {
-            at: stage, value: String(value),
-            min: String(policy.minPinLength) });
-    } else if (reason === 'cred-protect') {
-      // #1955 P7: CTAP 2.1 section 12.1, at registration only.
-      why = Sentence.say('refusals.passkey.credProtect', {
-        level: String(asked.credProtect || 1),
-        note: asked.credProtectUnattested === true ? 'unattested'
-          : (asked.credProtectReported === false ? 'unreported' : 'none'),
-        required: String(policy.credProtectLevel || '') });
-    } else if (reason === 'serial-missing') {
-      why = Sentence.say('refusals.passkey.serialMissing');
-    } else if (reason === 'post-quantum') {
-      why = Sentence.say('refusals.passkey.postQuantum', {
-        at: stage, algorithm: String(asked.algorithm || ''),
-        known: String(asked.algorithm || '') ? 'yes' : 'no',
-        setting: String(policy.postQuantumRequired || '') });
-    } else if (reason === 'attestation-algorithm') {
-      const a = asked.attestationAlgorithm || {};
-      const signed = [].concat(a.statements || [], a.certificates || [])
-        .filter(Boolean).slice(0, 8).join(', ');
-      const required = (policy.attestationAlgorithms || []).join(', ');
-      why = Sentence.say('refusals.passkey.attestationAlgorithm', {
-        at: stage,
-        state: !a.verified || !a.trusted ? 'untrusted'
-          : (!(a.certificates || []).length ? 'nocert'
-            : (signed ? 'signed' : 'unrecorded')),
-        signed: signed, required: required,
-        anyRequired: required ? 'yes' : 'no' });
-    } else if (reason === 'profile-algorithm') {
-      // #940: the population's own list, by the profile's name, so the
-      // person and the operator read which profile said no.
-      const offered = (policy.registrationAlgorithms || []).join(', ');
-      why = Sentence.say('refusals.passkey.profileAlgorithm', {
-        algorithm: String(asked.algorithm || ''),
-        known: String(asked.algorithm || '') ? 'yes' : 'no',
-        profile: String(asked.profile || DEFAULT_PROFILE),
-        offered: offered, anyOffered: offered ? 'yes' : 'no',
-        mode: String(policy.registrationMode || '') });
-    } else if (reason === 'serial-not-held') {
-      why = Sentence.say('refusals.passkey.serialNotHeld', {
-        serial: String(asked.serial || '').slice(0, 64),
-        attribute: String(policy.enterpriseSerialAttribute) });
-    } else if (reason === 'recovery-self-service') {
-      why = Sentence.say('refusals.passkey.recoverySelfService');
-    } else if (reason === 'recovery-enrol-first') {
-      why = Sentence.say('refusals.passkey.recoveryEnrolFirst');
-    } else {
-      // An attestation rule's own sentence stays as the attestation module
-      // wrote it (text); the issuance policy's catch-all is a sentence.
-      const sentences = (facts.attestationSentences || {}) as
-        Record<string, string>;
-      why = sentences[reason] ||
-        Sentence.say('refusals.passkey.issuancePolicy', { at: stage });
+    switch (reason) {
+      case 'backup-eligible':
+        why = Sentence.say('refusals.passkey.backupEligible', { at: stage });
+        break;
+      case 'pin-length': {
+        const value = asked.minPinLength;
+        why = value === null || value === undefined
+          ? Sentence.say('refusals.passkey.pinLengthUnreported', {
+              at: stage, min: String(policy.minPinLength) })
+          : Sentence.say('refusals.passkey.pinLengthShort', {
+              at: stage, value: String(value),
+              min: String(policy.minPinLength) });
+        break;
+      }
+      case 'cred-protect':
+        // #1955 P7: CTAP 2.1 section 12.1, at registration only.
+        why = Sentence.say('refusals.passkey.credProtect', {
+          level: String(asked.credProtect || 1),
+          note: asked.credProtectUnattested === true ? 'unattested'
+            : (asked.credProtectReported === false ? 'unreported' : 'none'),
+          required: String(policy.credProtectLevel || '') });
+        break;
+      case 'serial-missing':
+        why = Sentence.say('refusals.passkey.serialMissing');
+        break;
+      case 'post-quantum':
+        why = Sentence.say('refusals.passkey.postQuantum', {
+          at: stage, algorithm: String(asked.algorithm || ''),
+          known: String(asked.algorithm || '') ? 'yes' : 'no',
+          setting: String(policy.postQuantumRequired || '') });
+        break;
+      case 'attestation-algorithm': {
+        const a = asked.attestationAlgorithm || {};
+        const signed = [].concat(a.statements || [], a.certificates || [])
+          .filter(Boolean).slice(0, 8).join(', ');
+        const required = (policy.attestationAlgorithms || []).join(', ');
+        why = Sentence.say('refusals.passkey.attestationAlgorithm', {
+          at: stage,
+          state: !a.verified || !a.trusted ? 'untrusted'
+            : (!(a.certificates || []).length ? 'nocert'
+              : (signed ? 'signed' : 'unrecorded')),
+          signed: signed, required: required,
+          anyRequired: required ? 'yes' : 'no' });
+        break;
+      }
+      case 'profile-algorithm': {
+        // #940: the population's own list, by the profile's name, so the
+        // person and the operator read which profile said no.
+        const offered = (policy.registrationAlgorithms || []).join(', ');
+        why = Sentence.say('refusals.passkey.profileAlgorithm', {
+          algorithm: String(asked.algorithm || ''),
+          known: String(asked.algorithm || '') ? 'yes' : 'no',
+          profile: String(asked.profile || DEFAULT_PROFILE),
+          offered: offered, anyOffered: offered ? 'yes' : 'no',
+          mode: String(policy.registrationMode || '') });
+        break;
+      }
+      case 'serial-not-held':
+        why = Sentence.say('refusals.passkey.serialNotHeld', {
+          serial: String(asked.serial || '').slice(0, 64),
+          attribute: String(policy.enterpriseSerialAttribute) });
+        break;
+      case 'recovery-self-service':
+        why = Sentence.say('refusals.passkey.recoverySelfService');
+        break;
+      case 'recovery-enrol-first':
+        why = Sentence.say('refusals.passkey.recoveryEnrolFirst');
+        break;
+      default: {
+        // An attestation rule's own sentence stays as the attestation module
+        // wrote it (text); the issuance policy's catch-all is a sentence.
+        const sentences = (facts.attestationSentences || {}) as
+          Record<string, string>;
+        why = sentences[reason] ||
+          Sentence.say('refusals.passkey.issuancePolicy', { at: stage });
+        break;
+      }
     }
     log.debug("Leaving PasskeyPolicy.sentenceFor().");
     return why;
@@ -3502,6 +3542,7 @@ export = {
   SCHEMA: PasskeyPolicy.SCHEMA,
   SENTENCES: PasskeyPolicy.SENTENCES,
   POST_QUANTUM_ALGORITHMS: POST_QUANTUM_ALGORITHMS,
+  POST_QUANTUM_DEFAULT_ALGORITHMS: POST_QUANTUM_DEFAULT_ALGORITHMS,
   POST_QUANTUM_REQUIRED_VALUES: POST_QUANTUM_REQUIRED_VALUES,
   isPostQuantum: PasskeyPolicy.isPostQuantum,
   requiresPostQuantum: slot.forward('requiresPostQuantum'),

@@ -17,8 +17,8 @@
 // cluster by a claimed attempt, retried with a doubling backoff by any node
 // across restarts, dead-lettered after `cells.deliveryAttempts`, and retried
 // by hand from /admin/deliveries — whose TRANSPORT is the channel
-// (`send()`) rather than the public outbound policy: a peer cell is a
-// private address the policy's internal-address refusal exists to refuse.
+// (`send()`) rather than the public outbound policy. The policy vets an
+// address; this row names a cell.
 //
 // The row names a cell, an operation and a body — never an address; the
 // channel resolves the cell (`cells.peers`). What it carries is what the
@@ -34,6 +34,7 @@ import bunyan = require('bunyan');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import outbound = require('../oauth-oidc/outbound_delivery');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-cell-deliveries' });
 
@@ -97,7 +98,7 @@ class CellDeliveries {
                                               String(row.op), row.body || {})
           .then(function () {
             log.debug("Leaving the inter-cell delivery's send(). Sent.");
-            return { ok: true, status: 200 };
+            return { ok: true, status: HttpStatus.OK };
           }, function (err: any) {
             const why = String((err && err.message) || err);
             log.debug("Leaving the inter-cell delivery's send(). " + why);

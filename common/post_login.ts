@@ -33,7 +33,7 @@
 //     post-quantum passkey. (Until #1135 this was asked per role, `primary`
 //     first; a key has no role now.) Post-quantum is the key's algorithm
 //     (`credentials.keyAlgorithm().postQuantum`, ML-DSA), not its lane: a
-//     realm with one lane makes ML-DSA keys in the classical lane.
+//     realm with one lane makes ML-DSA keys in the primary lane.
 //   * A person holding NO passkey is due one only as the profile's
 //     `noPasskey` says (`invite` or `require`).
 //   * A person holding a post-quantum key is due nothing.
@@ -341,13 +341,13 @@ class PostLogin {
    * algorithm there).
    *
    * @param method - the due's `method`
-   * @returns `pqc` or `classical`
+   * @returns `pqc` or `primary` (#2444; `classical` until then)
    */
   lane(method?: string): string {
     const { log, webauthnPolicy } = this.deps;
     log.debug("Entering PostLogin.lane().");
     const out = method !== 'upgrade' && webauthnPolicy.alongsideClassical()
-      ? 'pqc' : 'classical';
+      ? 'pqc' : 'primary';
     log.debug("Leaving PostLogin.lane(). " + out);
     return out;
   }

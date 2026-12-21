@@ -234,6 +234,13 @@ function singleCellStore(hooks) {
   s.put('sts_cluster_secrets', [
     { name: 'tls.ticket', material: '$aesgcm$1$d', created_by: 'x',
       created_at: '5' }]);
+  s.put('sts_transactions', [
+    { id_hash: 'h1', status_hash: 's1', type: 'api', realm: 'default',
+      client_id: 'c', subject: 'urn:uuid:alice', session_id: '',
+      operation: 'postTransactionsProbe', resource: '',
+      redemption: 'ISSUED', outcome: '', redemption_id: '',
+      created_at: '1', expires_at: '2', redeemed_at: '0', finished_at: '0',
+      revoked_at: '0', tombstoned_at: '0', origin: '' }]);
   const entry = function (dnKey, attrs) {
     return { realm: 'default', dn_key: dnKey, dn: dnKey, attrs: attrs,
              origin: 'console', created_at: '2026-09-01T00:00:00Z',
@@ -320,7 +327,7 @@ async function split(t) {
   const result = await run1(cell, g);
   t.equal(result.state, 'converted', 'a single-cell store is converted');
   ['sts_realms', 'sts_appconfig', 'sts_keys', 'sts_used_assertions',
-   'sts_cluster_secrets'].forEach(function (table) {
+   'sts_cluster_secrets', 'sts_transactions'].forEach(function (table) {
     const was = JSON.parse(before).data[table];
     t.equal(convertTool.canonical(g.all(table)),
             convertTool.canonical(Object.keys(was).sort().map(function (k) {
@@ -721,7 +728,7 @@ async function asTheConvertTask(t) {
   fs.writeFileSync(kek, require('crypto').randomBytes(32).toString('hex'));
   const riskDir = path.join(dir, 'risk-uploads-not-mounted');
   const env = Object.assign({}, process.env, {
-    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', STS_PERSISTENCE_MODE: 'postgres',
+    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', STS_PERSISTENCE_MODE: 'postgres',
     STS_KEYS_SOURCE: 'persisted', STS_KEYS_KEK_PROVIDER: 'file',
     STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true',
     STS_KEYS_KEK_REF: kek, STS_CELL_ID: 'usw2', STS_CELL_JURISDICTION: 'us',

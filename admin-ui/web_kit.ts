@@ -49,6 +49,7 @@
 // here may require.
 import webMessages = require('../common/web_messages');
 import DocLinks = require('../common/web_doc_links');
+import WebMask = require('../common/web_mask');
 
 // About one rendered line of `.note` text in this console's content column.
 // The column is 62rem at `.note`'s .78em, so a line is nearer 130 characters
@@ -870,6 +871,27 @@ class WebKit {
     }).join('<br>') + '</span>';
   }
 
+  // ONE ATTRIBUTE'S VALUES, MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0
+  // 14.2.6): `clippedValues()`'s drawing, behind a masked text and a Show
+  // button for an attribute `common/web_mask.ts`'s policy names, with the
+  // entry's DN for the console's audited Show. Every other attribute is
+  // drawn exactly as `clippedValues()` draws it.
+  /**
+   * Draws one attribute's values, masked where the realm masks it.
+   *
+   * @param name - the attribute
+   * @param values - its value, or its values
+   * @param entry - the DN of the entry they are on
+   * @param t - the page's translator
+   * @returns the HTML
+   */
+  static maskedValues(name, values, entry,
+                      t = webMessages.WebTranslator.fallback()) {
+    const list = Array.isArray(values) ? values : [values];
+    return WebMask.cell(name, list, WebKit.clippedValues(values, undefined, t),
+                        { entry: String(entry || ''), t: t });
+  }
+
   // The paging control. Drawn above and below the table both, because the
   // reason to want the next page is usually that you have just read to the
   // bottom of this one.
@@ -1110,10 +1132,19 @@ class WebKit {
    *
    * @param value - the text the button copies
    * @param t - optional; the translator (#539), the default when left out
+   * @param opts - optional; `id`, the button's id, and `select`, the id of
+   *   a field the runtime selects when the browser refuses to copy, so the
+   *   reader can copy it by hand
    * @returns the markup
    */
-  static copyButton(value, t = webMessages.WebTranslator.fallback()) {
-    return ' <button type="button" class="copybtn" hidden data-copy="' +
+  static copyButton(value, t = webMessages.WebTranslator.fallback(),
+                    opts = null) {
+    const o = opts || {};
+    return ' <button type="button" class="copybtn" hidden' +
+      (o.id ? ' id="' + WebKit.esc(String(o.id)) + '"' : '') +
+      (o.select ? ' data-copy-select="' + WebKit.esc(String(o.select)) +
+        '"' : '') +
+      ' data-copy="' +
       WebKit.esc(String(value == null ? '' : value)) + '" title="' +
       WebKit.esc(t.text('consoleKit.copy.title')) + '">' +
       t.html('consoleKit.copy') + '</button>';
@@ -1665,7 +1696,7 @@ class WebKit {
     let params = null;
     try {
       params = new URLSearchParams(String(raw || '').replace(/^\?/, ''));
-    } catch (e) {
+    } catch {
       // Unparseable; the bare list is the right answer and is what a form
       // carrying no `back` at all gets anyway.
       return {};
@@ -1795,6 +1826,84 @@ class WebKit {
         'consoleKit.grant.deviceCode'
     }
   };
+
+  // WHAT A RETURN ADDRESS IS USED FOR (#1649).
+  //
+  // The schema `what` says how the value is stored and which request it is
+  // matched against. It does not say what the address is FOR, and on this
+  // grid that sentence is only a truncated `title`. A title is unreachable
+  // from a keyboard, invisible on a touch screen and unread by most screen
+  // readers (`tip()`, above). A setting's description may live only in a
+  // tooltip, because the same text is on the config JSON, the management
+  // API and the configuration page. These sentences have no such door, so
+  // the cell draws them.
+  //
+  // English on purpose, the way `row.what` is drawn (#539). The words around
+  // a field are translated; the attribute's own sentence is not. A catalog
+  // key here would have to be copied into every locale for eight lines of
+  // operator prose.
+  //
+  // The four `redirectAttribute` values, then the two other browser returns
+  // and the two logout endpoints. A family with an empty redirect attribute
+  // is absent: inventing a redirect URI for it would invent a fact.
+  static readonly FIELD_USE_NOTES: Record<string, string> = {
+    oauthRedirectUri:
+      'Where the browser is sent back after authorization, with the ' +
+      'code, the tokens, or the error. OAuth 2.0 and OpenID Connect ' +
+      'call it redirect_uri. OpenID4VCI uses the same list.',
+    samlAssertionConsumerService:
+      'Where the browser is sent back with the SAML response. SAML ' +
+      '2.0\'s assertion consumer service. SAML 1.1 posts the assertion ' +
+      'to the same address.',
+    wsfedReplyUrl:
+      'Where the browser is sent back with the sign-in response. ' +
+      'WS-Federation calls it wreply.',
+    gnapFinishUri:
+      'Where the browser is sent, or a finish push is delivered, when ' +
+      'the person finishes approving a grant. GNAP\'s interaction ' +
+      'finish URI.',
+    oauthPostLogoutRedirectUri:
+      'Where the browser is sent after sign-out, when the client ' +
+      'asked. OpenID Connect\'s post_logout_redirect_uri. Once the ' +
+      'client lists any, the address must be one of them, in every ' +
+      'mode. While it lists none, only development mode outside ' +
+      'OAuth 2.1 follows the address asked for.',
+    oauthClaimsRedirectUri:
+      'Where the browser is sent after claims are gathered for a UMA ' +
+      'permission ticket. UMA\'s claims_redirect_uri. Not an OAuth ' +
+      'redirect_uri unless it is also listed on oauthRedirectUri.',
+    samlSingleLogoutService:
+      'Where a SAML logout request or response is sent. The single ' +
+      'logout service, not the assertion consumer service.',
+    wsfedSignOutUri:
+      'Where a WS-Federation sign-out cleanup is sent ' +
+      '(wsignoutcleanup1.0). Not wreply.'
+  };
+
+  /**
+   * The sentence that says what a return address is used for, or '' when
+   * the attribute is not one.
+   *
+   * @param attribute - the attribute name
+   * @returns the sentence, or ''
+   */
+  static fieldUseNote(attribute): string {
+    return WebKit.FIELD_USE_NOTES[String(attribute || '')] || '';
+  }
+
+  /**
+   * That sentence as a visible line under the field's name, escaped, or ''
+   * when the attribute is not a return address.
+   *
+   * @param attribute - the attribute name
+   * @returns the line as HTML, or ''
+   */
+  static fieldUseHtml(attribute): string {
+    const text = WebKit.fieldUseNote(attribute);
+    return text
+      ? '<div class="fg-use">' + WebKit.esc(text) + '</div>'
+      : '';
+  }
 
   /**
    * The label a choice is drawn with: a URN's last two sections, any other
@@ -1952,7 +2061,8 @@ class WebKit {
   }
 
   /**
-   * Draws one field of the grid: its name (with its sentence as a tooltip),
+   * Draws one field of the grid: its name (with its storage sentence as a
+   * tooltip), what a return address is used for when it is one (#1649),
    * the families it belongs to, and the control its type needs.
    *
    * @param row - the field's row, typed by `gridFieldTyped()`
@@ -2078,6 +2188,13 @@ class WebKit {
             (opts.secretLifetime || '')
           : '');
     }
+    // A MASKED FIELD (ASVS 5.0.0 14.2.6): the control the cell would draw,
+    // behind a masked text and a Show button, for an attribute the realm
+    // masks and that holds a value. Hidden, it is still in the form, so a
+    // Save posts it unchanged. `opts.entry` names whose value it is, for
+    // the console's audited Show.
+    control = WebMask.cell(row.attribute, held, control,
+                           { entry: String(opts.entry || ''), t: t });
     const labels = row.forText !== undefined ? String(row.forText)
       : row.everyFamily ? t.text('consoleKit.grid.everyProtocol')
       : row.families.map(function (family) {
@@ -2139,6 +2256,9 @@ class WebKit {
       // A FIELD A CREATE MUST FILL (#396): the realm's attribute policy.
       (row.required ? t.html('consoleKit.grid.required') : '') +
       '</span>' +
+      // #1649: what the address is FOR, on the page. The tooltip above is
+      // the storage sentence, and a title is not a place this can live.
+      WebKit.fieldUseHtml(row.attribute) +
       control +
       // #488: a value the service will not use as written, said beside the
       // field that holds it — the page data's `fieldWarnings`, one line each.
@@ -2643,60 +2763,69 @@ class WebKit {
           ? ' placeholder="' + WebKit.esc(row.placeholder) + '"' : '') +
         (active ? ' required aria-required="true"' : '');
       let control;
-      if (row.type === 'checkbox') {
-        // A YES AND A NO (#1132). One checkbox whose unticked state meant
-        // "no" reads as nothing chosen. No is checked unless the field
-        // holds the yes value, so the pair always posts an answer and is
-        // not marked required.
-        const yesValue = String(row.checkedValue || 'true');
-        const noValue = row.uncheckedValue === undefined ? 'false'
-          : String(row.uncheckedValue);
-        const yesLabel = row.boxLabel || t.text('consoleKit.create.yes');
-        const noLabel = row.uncheckedLabel ||
-          t.text('consoleKit.create.no');
-        const yes = ticked.indexOf(yesValue) >= 0;
-        const radio = function (value, label, checked) {
-          return '<label class="fg-radio"><input type="radio" name="' +
-            WebKit.esc(row.name) + '" value="' + WebKit.esc(value) + '"' +
-            (checked ? ' checked' : '') + '> ' + WebKit.esc(label) +
-            '</label>';
-        };
-        control = '<div class="fg-checks" role="radiogroup" ' +
-          'aria-labelledby="' + WebKit.esc(id) + '-name">' +
-          radio(yesValue, yesLabel, yes) +
-          radio(noValue, noLabel, !yes) + '</div>';
-      } else if (row.type === 'checks') {
-        // A BOX PER CHOICE: a ticked box posts its value and an unticked
-        // one posts nothing, so the group is never marked required.
-        const boxes = row.choices || [];
-        control = '<div class="fg-checks" role="group" aria-labelledby="' +
-          WebKit.esc(id) + '-name">' + boxes.map(function (one) {
-            return '<label class="fg-radio"><input type="checkbox" name="' +
-              WebKit.esc(row.name) + '" value="' + WebKit.esc(one.value) +
-              '"' + (ticked.indexOf(String(one.value)) >= 0 ? ' checked'
-                                                            : '') + '>' +
-              WebKit.esc(one.label) + '</label>';
-          }).join('') + '</div>';
-      } else if (row.type === 'select') {
-        control = '<select id="' + WebKit.esc(id) + '" name="' +
-          WebKit.esc(row.name) + '"' + attrs + '>' +
-          (row.choices || []).map(function (one) {
-            return '<option value="' + WebKit.esc(one.value) + '"' +
-              (String(one.value) === shown ? ' selected' : '') + '>' +
-              WebKit.esc(one.label) + '</option>';
-          }).join('') + '</select>';
-      } else if (row.type === 'long') {
-        control = '<textarea id="' + WebKit.esc(id) + '" name="' +
-          WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
-          WebKit.esc(value) + '</textarea>';
-      } else {
-        const type = ['email', 'number', 'password'].indexOf(row.type) >= 0
-          ? row.type : 'text';
-        // A password is never drawn back into its box.
-        control = '<input type="' + type + '" id="' + WebKit.esc(id) +
-          '" name="' + WebKit.esc(row.name) + '"' +
-          (type === 'password' ? '' : ' value="' + WebKit.esc(value) + '"') +
-          attrs + '>';
+      switch (row.type) {
+        case 'checkbox': {
+          // A YES AND A NO (#1132). One checkbox whose unticked state meant
+          // "no" reads as nothing chosen. No is checked unless the field
+          // holds the yes value, so the pair always posts an answer and is
+          // not marked required.
+          const yesValue = String(row.checkedValue || 'true');
+          const noValue = row.uncheckedValue === undefined ? 'false'
+            : String(row.uncheckedValue);
+          const yesLabel = row.boxLabel || t.text('consoleKit.create.yes');
+          const noLabel = row.uncheckedLabel ||
+            t.text('consoleKit.create.no');
+          const yes = ticked.indexOf(yesValue) >= 0;
+          const radio = function (value, label, checked) {
+            return '<label class="fg-radio"><input type="radio" name="' +
+              WebKit.esc(row.name) + '" value="' + WebKit.esc(value) + '"' +
+              (checked ? ' checked' : '') + '> ' + WebKit.esc(label) +
+              '</label>';
+          };
+          control = '<div class="fg-checks" role="radiogroup" ' +
+            'aria-labelledby="' + WebKit.esc(id) + '-name">' +
+            radio(yesValue, yesLabel, yes) +
+            radio(noValue, noLabel, !yes) + '</div>';
+          break;
+        }
+        case 'checks': {
+          // A BOX PER CHOICE: a ticked box posts its value and an unticked
+          // one posts nothing, so the group is never marked required.
+          const boxes = row.choices || [];
+          control = '<div class="fg-checks" role="group" aria-labelledby="' +
+            WebKit.esc(id) + '-name">' + boxes.map(function (one) {
+              return '<label class="fg-radio"><input type="checkbox" name="' +
+                WebKit.esc(row.name) + '" value="' + WebKit.esc(one.value) +
+                '"' + (ticked.indexOf(String(one.value)) >= 0 ? ' checked'
+                                                              : '') + '>' +
+                WebKit.esc(one.label) + '</label>';
+            }).join('') + '</div>';
+          break;
+        }
+        case 'select':
+          control = '<select id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '"' + attrs + '>' +
+            (row.choices || []).map(function (one) {
+              return '<option value="' + WebKit.esc(one.value) + '"' +
+                (String(one.value) === shown ? ' selected' : '') + '>' +
+                WebKit.esc(one.label) + '</option>';
+            }).join('') + '</select>';
+          break;
+        case 'long':
+          control = '<textarea id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
+            WebKit.esc(value) + '</textarea>';
+          break;
+        default: {
+          const type = ['email', 'number', 'password'].indexOf(row.type) >= 0
+            ? row.type : 'text';
+          // A password is never drawn back into its box.
+          control = '<input type="' + type + '" id="' + WebKit.esc(id) +
+            '" name="' + WebKit.esc(row.name) + '"' +
+            (type === 'password' ? '' : ' value="' + WebKit.esc(value) + '"') +
+            attrs + '>';
+          break;
+        }
       }
       // A box list's name heads the cell; a label names one control.
       const grouped = row.type === 'checkbox' || row.type === 'checks';

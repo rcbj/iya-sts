@@ -22,5 +22,10 @@
   "saveNow": "<strong>請立即儲存。</strong>它只在此頁面上顯示一次，之後無法再次顯示——本服務不會保存它。",
   "devKeytab": "這是一個開發服務：keytab 中保存的是其 KDC 為您使用的金鑰，該金鑰來自共用的開發密碼，而不是您的密碼。",
   "save": "儲存 {file}",
-  "pasteNote": "或者將下面的文字貼到 <code>{decode}</code> 中，然後用 <code>{list}</code> 查看，用 <code>{use}</code> 使用。"
+  "pasteNote": "或者將下面的文字貼到 <code>{decode}</code> 中，然後用 <code>{list}</code> 查看，用 <code>{use}</code> 使用。",
+  "keytab": "已匯出的 keytab",
+  "keytabCurrent": "kvno {kvno}，建立於 {at}；仍可用於登入。",
+  "keytabWillExpire": "kvno {kvno}，建立於 {at}。你下次用密碼登入後，Kerberos 金鑰會重新衍生，已匯出的 keytab 將失效。之後請匯出新的 keytab。",
+  "keytabOutOfDate": "你的 keytab 已過期（kvno {kvno}，目前 {current}），已無法登入。請匯出新的 keytab。",
+  "keytabMayExpire": "如果你在本服務開始記錄匯出之前匯出過 keytab，那麼你下次用密碼登入後，Kerberos 金鑰會重新衍生，該 keytab 將失效。之後請匯出新的 keytab。"
 }

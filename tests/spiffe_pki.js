@@ -248,10 +248,24 @@ async function run(t) {
           'what it can produce rather than as what signed it',
           issuer.signatureAlg + ' (it was signed with ' + issuer.signedWith +
           ')');
-  t.check(issuer.signedWith !== issuer.signatureAlg,
-          'and those two really are different here, which is what makes the ' +
-          'assertion above a check rather than a coincidence',
-          issuer.signedWith + ' vs ' + issuer.signatureAlg);
+  // **THE CROSS-FAMILY CASE NEEDS AN RSA PARENT** (#2529). Since ec-p384
+  // became the default an Intermediate built here is EC and signs its SPIFFE
+  // CA with sha256-ecdsa — the algorithm the CA signs with itself — so the
+  // two coincide and the check above proves nothing on its own. An install
+  // upgraded from 1.1 keeps its RSA hierarchy and is the case the bug was;
+  // where this run has one, the two must differ. Overriding
+  // `pki.keyAlgorithm` to make one is no use: an operator's choice switches
+  // the SPIFFE use case's EC preference off.
+  const parentIsRsa = /rsa/.test(String(issuer.signedWith));
+  if (parentIsRsa) {
+    t.check(issuer.signedWith !== issuer.signatureAlg,
+            'and those two really are different here, which is what makes ' +
+            'the assertion above a check rather than a coincidence',
+            issuer.signedWith + ' vs ' + issuer.signatureAlg);
+  } else {
+    t.log.info('  (the Intermediate is EC, ' + issuer.signedWith + ', so ' +
+               'the cross-family case does not arise in this run)');
+  }
 
   // -------------------------------------------------------------------------
   // 2. THE `pathLen` ARITHMETIC, WHICH HAS TO BE RIGHT IN TWO PLACES.

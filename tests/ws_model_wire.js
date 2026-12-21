@@ -68,6 +68,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'ws_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'ws_model_wire.snapshot.json');
@@ -123,7 +124,8 @@ function childMain() {
           out['location.param.' + name] = value;
         });
         out['location.path'] = url.origin + url.pathname;
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         out['location.unparsed'] = location;
       }
     }
@@ -563,6 +565,11 @@ function normalise(record) {
   const opaque = new RegExp('(<(?:[A-Za-z0-9]+:)?(?:' + OPAQUE.join('|') +
                             ')(?:\\s[^>]*)?>)[^<]*(</)', 'g');
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.
@@ -656,6 +663,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -665,6 +680,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

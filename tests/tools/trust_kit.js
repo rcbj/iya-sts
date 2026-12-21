@@ -22,16 +22,24 @@ const keys = require('../../common/crypto_impl/key_material');
 
 const log = require('bunyan').createLogger({ name: 'trust_kit',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NOT_FOUND: 404 };
 
 const DAY = 86400000;
 // One key per run, shared by every certificate that does not ask for its own:
 // RSA generation is the slow part, and no assertion here is about the key.
+// RSA-3072, because product holds a new peer certificate and a key that signs
+// XML to 3072 (keys.peerRsaMinBits, saml.xmlSignatureMinRsaBits; #2479), and
+// a 2048-bit key made every paranoid-PKI job fail its setup there.
 let shared = null;
 
 async function keyPair() {
   log.debug("Entering keyPair().");
   if (!shared) {
-    shared = await keys.generateKeyPair('rsa-2048');
+    shared = await keys.generateKeyPair('rsa-3072');
   }
   log.debug("Leaving keyPair().");
   return shared;
@@ -51,7 +59,9 @@ function generalName(text) {
  *
  * @param spec - `{ cn, ca, pathLen, usages, eku, san, crls, notBefore,
  *   notAfter, issuer, selfSigned, signatureAlg, pair, critical (an OID),
- *   permittedDns, noKeyUsage, noEku }`; `issuer` omitted means self-signed
+ *   permittedDns, excludedDns, permitted, excluded (constraints of any form,
+ *   written as `san` is), noKeyUsage, noEku }`; `issuer` omitted means
+ *   self-signed
  * @returns a promise of `{ pem, key, keyAlg, serialHex, cn }`
  */
 async function mint(spec) {
@@ -81,12 +91,20 @@ async function mint(spec) {
     extensions.cRLDistributionPoints = { present: true, critical: false,
                                          urls: spec.crls };
   }
-  if (spec.permittedDns) {
+  if (spec.permittedDns || spec.excludedDns || spec.permitted ||
+      spec.excluded) {
+    // Written as given, so a test can mint a constraint whose base is
+    // malformed (#2744): the engine encodes a dNSName without judging it.
+    const dns = function (d) {
+      return generalName('DNS:' + d);
+    };
     extensions.nameConstraints = { present: true, critical: true,
-                                   permitted: spec.permittedDns.map(
-                                     function (d) {
-                                       return generalName('DNS:' + d);
-                                     }), excluded: [] };
+                                   permitted: (spec.permittedDns || [])
+                                     .map(dns).concat((spec.permitted || [])
+                                       .map(generalName)),
+                                   excluded: (spec.excludedDns || [])
+                                     .map(dns).concat((spec.excluded || [])
+                                       .map(generalName)) };
   }
   if (spec.critical) {
     extensions.custom = [{ oid: spec.critical, critical: true,
@@ -177,11 +195,11 @@ function crlServer() {
   const server = http.createServer(function (req, res) {
     const body = routes[req.url];
     if (!body) {
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/pkix-crl' });
+    res.writeHead(HttpStatus.OK, { 'content-type': 'application/pkix-crl' });
     res.end(body);
   });
   log.debug("Leaving crlServer().");

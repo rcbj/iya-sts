@@ -263,7 +263,8 @@ const KEPT_FORMATS = ['dc+sd-jwt', 'jwt_vc_json', 'ldp_vc', 'mso_mdoc'];
 // How many credentials one Data Integrity row lists. A wallet re-issuing
 // every few minutes for a year is the case this bounds; the oldest go first,
 // which are the ones nearest expiry.
-const MAX_PER_ROW = 64;
+import Oid4vcProperties = require('./properties');
+const MAX_PER_ROW = Oid4vcProperties.MAX_PER_ROW;
 
 // key -> { key, kind, subject, jkt, format, configId, credentials: Issued[],
 //          expiresAt, issuedAt, disownedAt, disownedVia }

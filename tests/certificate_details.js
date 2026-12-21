@@ -128,9 +128,16 @@ async function inProcess(t) {
   t.equal(new Date(tbs.validity.notAfter.iso).getTime(),
           new Date(node.validTo).getTime(),
           'notAfter is the date OpenSSL reads');
-  t.equal(tbs.subjectPublicKeyInfo.key.modulusBits,
-          node.publicKey.asymmetricKeyDetails.modulusLength,
-          'the RSA modulus size is the one OpenSSL reads');
+  // Whichever the key is (EC P-384 by default since #2529): an RSA key's
+  // modulus size or an EC key's curve, as OpenSSL reads it. Not both
+  // undefined, which would compare equal and check nothing.
+  const keyFacts = tbs.subjectPublicKeyInfo.key;
+  const nodeFacts = node.publicKey.asymmetricKeyDetails;
+  t.check(nodeFacts.modulusLength
+    ? keyFacts.modulusBits === nodeFacts.modulusLength
+    : (!!nodeFacts.namedCurve && keyFacts.namedCurve === nodeFacts.namedCurve),
+          'the RSA modulus size, or the EC curve, is the one OpenSSL reads',
+          JSON.stringify(keyFacts) + ' vs ' + JSON.stringify(nodeFacts));
   t.check(tbs.version.value === 3 && tbs.version.encoded === 2,
           'a v3 certificate, encoded as the integer 2');
   t.check(tbs.subject.attributes.some(function (one) {
@@ -141,9 +148,16 @@ async function inProcess(t) {
           tbs.signature.oid === described.fields.signatureAlgorithm.oid,
           'the signature algorithm inside tbsCertificate and outside it are ' +
           'both reported, and agree');
-  t.check(described.fields.signatureValue.octets === 256 &&
-          described.fields.signatureValue.hex.length === 512,
-          'the signature value is carried whole — 256 octets for RSA-2048');
+  // The length pkijs reads from the DER, not a constant: the JOSE CA is
+  // signed by an EC P-384 Intermediate on a new install since #2529, whose
+  // DER ECDSA signature varies in length by a byte or two.
+  const pkijs = require('pkijs');
+  const derSignature = pkijs.Certificate.fromBER(new Uint8Array(
+    node.raw)).signatureValue.valueBlock.valueHexView.length;
+  t.check(described.fields.signatureValue.octets === derSignature &&
+          described.fields.signatureValue.hex.length === 2 * derSignature,
+          'the signature value is carried whole — every octet the DER holds',
+          described.fields.signatureValue.octets + ' vs ' + derSignature);
   t.check(tbs.validity.notBefore.type === 'UTCTime',
           'each validity bound says which ASN.1 time type it is written in');
   const ski = tbs.extensions.filter(function (one) {

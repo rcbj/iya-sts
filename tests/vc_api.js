@@ -38,11 +38,12 @@ const crypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'vc_api_test',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A response that records what a handler did.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', codes: [],
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', codes: [],
                 headersSent: false };
   res.status = function (code) {
     res.statusCode = code;
@@ -68,18 +69,6 @@ function fakeRes() {
   return res;
 }
 
-function jsonOf(res) {
-  log.debug("Entering jsonOf().");
-  try {
-    log.debug("Leaving jsonOf().");
-    return JSON.parse(res.body);
-  } catch (e) {
-    log.debug("Caught in jsonOf(): " + ((e && e.message) || e));
-    log.debug("Leaving jsonOf(). Not JSON.");
-    return null;
-  }
-}
-
 async function run(t) {
   log.debug("Entering run().");
   const vcApi = require('../oid4vc/vc_api');
@@ -97,7 +86,7 @@ async function run(t) {
   const token = function token(claims, verified) {
     log.debug("Entering token().");
     log.debug("Leaving token().");
-    return function (req, res) {
+    return function (_req, _res) {
       return { verified: verified !== false, claims: claims,
                scheme: 'bearer' };
     };
@@ -149,7 +138,7 @@ async function run(t) {
     return res;
   });
   t.check(!asked && offAnswers.every(function (res) {
-    return res.statusCode === 501 &&
+    return res.statusCode === HttpStatus.NOT_IMPLEMENTED &&
       errorCodes.codeOf(res) === 'STS-VC-0120';
   }), 'A2. off, every route answers 501 STS-VC-0120 and no token is read',
           offAnswers.map(function (res) {
@@ -190,7 +179,7 @@ async function run(t) {
     realmId: function () { return 'r1'; } }));
   const tooMany = fakeRes();
   const tooManyOk = await limited.admitted({}, tooMany, 'vc-api:issue');
-  t.check(!tooManyOk && tooMany.statusCode === 429 &&
+  t.check(!tooManyOk && tooMany.statusCode === HttpStatus.TOO_MANY_REQUESTS &&
           errorCodes.codeOf(tooMany) === 'STS-VC-0121' &&
           tooMany.headers['retry-after'] === '42' &&
           limitedOn === 'vc-api:r1 c1 3',
@@ -208,13 +197,13 @@ async function run(t) {
   const unknownIssuer = fakeRes();
   await open.issue({ params: { issuer: 'no-such-issuer' }, body: '{}' },
                    unknownIssuer);
-  t.check(unknownIssuer.statusCode === 404 &&
+  t.check(unknownIssuer.statusCode === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(unknownIssuer) === 'STS-VC-0104',
           'B1. an unknown issuer is 404 STS-VC-0104');
   const notJson = fakeRes();
   await open.issue({ params: { issuer: 'eddsa-rdfc-2022' },
                      body: 'not json' }, notJson);
-  t.check(notJson.statusCode === 400 &&
+  t.check(notJson.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(notJson) === 'STS-VC-0108',
           'B2. a body that is not JSON is 400 STS-VC-0108');
   const another = fakeRes();
@@ -223,7 +212,7 @@ async function run(t) {
       '@context': ['https://www.w3.org/ns/credentials/v2'],
       type: ['VerifiableCredential'], issuer: 'did:example:someone-else',
       credentialSubject: { id: 'did:example:subject' } } }) }, another);
-  t.check(another.statusCode === 400 &&
+  t.check(another.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(another) === 'STS-VC-0102' &&
           /signs as did:key:/.test(another.body),
           'B3. a credential naming another issuer is 400 STS-VC-0102',
@@ -257,7 +246,7 @@ async function run(t) {
   const bypass = await call('POST /vc-api/credentials/verify', {
     verifiableCredential: unsigned,
     options: { securedByEnvelope: true } });
-  t.check(bypass.statusCode === 400 &&
+  t.check(bypass.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(bypass) === 'STS-VC-0122' &&
           /securedByEnvelope/.test(bypass.body),
           'B4. the internal securedByEnvelope is not an option: 400 ' +
@@ -270,7 +259,7 @@ async function run(t) {
   const secret = await call('POST /vc-api/credentials/verify', {
     verifiableCredential: unsigned, options: { verificationMethod: {
       publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: 'AA', d: 'AA' } } } });
-  t.check(secret.statusCode === 400 &&
+  t.check(secret.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(secret) === 'STS-VC-0122',
           'B6. a private member under verificationMethod is refused, not ' +
           'ignored', secret.statusCode + ' ' + secret.body.slice(0, 200));
@@ -278,7 +267,7 @@ async function run(t) {
     'POST /vc-api/issuers/:issuer/credentials/issue',
     { credential: unsigned, options: { frobnicate: true } },
     { issuer: 'eddsa-rdfc-2022' });
-  t.check(unknownOption.statusCode === 400 &&
+  t.check(unknownOption.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(unknownOption) === 'STS-VC-0122',
           'B7. an option the issuer does not understand is 400 STS-VC-0122',
           unknownOption.statusCode + ' ' + unknownOption.body.slice(0, 200));
@@ -293,7 +282,15 @@ async function run(t) {
   });
   const issuers = open.issuers({ protocol: 'https', headers:
     { host: 'vc.test' }, get: function () { return 'vc.test'; } });
-  t.check(issuers.length === Object.keys(vcApi.ISSUERS).length &&
+  // The two hybrid issuers (#2635) are listed only where cose.algorithms
+  // names their algorithm, which it does not by default. The post-quantum
+  // vc+jwt and vc+sd-jwt issuers (#2685) are listed while
+  // keys.postQuantumSigning is on, as it is by default.
+  t.check(issuers.length === Object.keys(vcApi.ISSUERS).filter(
+            function (name) {
+              return !vcApi.ISSUERS[name].alg ||
+                     vcApi.ISSUERS[name].form !== 'cose';
+            }).length &&
           issuers.every(function (one) {
             const key = open.issuerFor(one.name).key;
             return realmDids.indexOf(one.id) < 0 &&
@@ -362,12 +359,12 @@ async function run(t) {
 
   t.log.info('=== E. the status-list publish is an /admin-api act ===');
   const vcStatusAdmin = require('../admin-ui/vc_status_admin');
-  const published = vcStatusAdmin.statusAction({ action: 'publish',
+  const published = await vcStatusAdmin.statusAction({ action: 'publish',
     purpose: 'revocation' }, 'tests/vc_api.js');
   t.check(published.ok === true && published.purpose === 'revocation',
           'E1. publish names a purpose and answers that the list is current',
           JSON.stringify(published));
-  const badPurpose = vcStatusAdmin.statusAction({ action: 'publish',
+  const badPurpose = await vcStatusAdmin.statusAction({ action: 'publish',
     purpose: 'message' }, 'tests/vc_api.js');
   t.check(badPurpose.ok === false &&
           errorCodes.codeOf(badPurpose) === 'STS-VC-0082',

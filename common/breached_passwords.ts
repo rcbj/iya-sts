@@ -26,7 +26,9 @@
 // path segment computed here. It goes through `federation_http.ts`'s
 // `fetchPublished()`, so `federation.outbound` switches it off with every
 // other outbound request and product mode verifies its TLS (#171). The root
-// CLAUDE.md's list of addresses the service dials names it.
+// CLAUDE.md's list of addresses the service dials names it. Its host is
+// admitted for this request by the setting itself (`ownDownload`, #2619),
+// never for another caller dialling the same host.
 //
 // **HOW IT IS USED, WITHOUT MAKING EVERY PASSWORD DOOR ASYNCHRONOUS.**
 // `screen(password)` asks (a range answer is cached per prefix for
@@ -41,8 +43,37 @@
 //
 // **PRODUCT MODE ONLY**, as the password policy is (`mode.verifiesCredentials()`):
 // development checks no password anywhere.
+//
+// **A BUNDLED LIST OF THE MOST COMMON PASSWORDS IS CHECKED HERE FIRST, AND
+// NEEDS NOTHING TO ANSWER** (#3040, rcbj's decision of 2026-12-19, ASVS
+// 5.0.0 6.2.4 and 16.5.3). Without it an air-gapped or egress-blocked
+// deployment, or an outage of the range API, checked nothing at all. The
+// list is `common_passwords.txt` beside this module: SecLists'
+// `Passwords/Common-Credentials/10k-most-common.txt` (MIT, Daniel
+// Miessler; `REUSE.toml` and `LICENSE.md` record it), the ten thousand
+// passwords most often seen, copied byte for byte. It is read once per
+// process, on first use, into a set that is never written again — each
+// worker thread holds its own copy and nothing is shared. A password is
+// matched IN LOWER CASE: the list is mostly lower case, and `Dragon` or
+// `PASSWORD` is guessed in the same first thousand tries as `dragon` or
+// `password`. A listed password is refused with the breach refusal
+// (STS-AUTHN-0222) — it IS on a list people guess from, which is the
+// whole of that refusal's meaning — and is never asked about: the API
+// would only say the same. `listed()` is also read by
+// `credentials.preparePassword()` directly, so a door that did not screen
+// still refuses one.
+//
+// **AN UNANSWERED API SETS THE PASSWORD UNLESS THE OPERATOR SAYS
+// OTHERWISE** (#3040): `risk.breachCheckFailClosed`, off by default in
+// every mode, refuses a password the range API could not be asked about
+// (STS-AUTHN-0646), saying to try again. The verdict an unanswered screen
+// leaves is `unanswered`, so `preparePassword()` can tell it from a door
+// that never screened (STS-AUTHN-0223), which is a defect in that door
+// and not an outage.
 // ===========================================================================
 
+import fs = require('fs');
+import path = require('path');
 import bunyan = require('bunyan');
 import config = require('./config');
 import stsCrypto = require('./crypto');
@@ -57,13 +88,15 @@ type Json = any;
 
 // How long a password's verdict stands for `preparePassword()` to read: the
 // time between a door screening it and the same request setting it.
-const VERDICT_MS = 5 * 60 * 1000;
+import CommonProperties = require('./properties');
+const VERDICT_MS = CommonProperties.VERDICT_MS;
 // The most verdicts one process holds; the oldest go first.
-const MAX_VERDICTS = 1000;
+const MAX_VERDICTS = CommonProperties.MAX_VERDICTS;
+const COMMON_PASSWORDS_FILE = CommonProperties.COMMON_PASSWORDS_FILE;
 
 // prefix -> { at, counts: Map<suffix, count> }
 const ranges = new Map<string, Json>();
-// full digest -> { at, breached, count }
+// full digest -> { at, breached, count, listed?, unanswered? }
 const verdicts = new Map<string, Json>();
 
 const rangesCount = cacheRegistry.register({
@@ -127,7 +160,8 @@ const verdictsCount = cacheRegistry.register({
     verdicts.forEach(function (row: Json, key: string): void {
       out.push({ key: cacheRegistry.digestKey(key),
                  validUntil: Number(row.at) + VERDICT_MS,
-                 basis: row.breached ? 'breached' : 'not found' });
+                 basis: row.breached ? 'breached'
+                   : (row.unanswered ? 'unanswered' : 'not found') });
     });
     return out;
   }
@@ -146,6 +180,8 @@ interface BreachedPasswordsDeps {
   mode(): Json;
   // The outbound request: `federation_http.ts`'s `fetchPublished()`.
   fetch(url: string, opts: Json): Promise<Json>;
+  // The bundled list's text (#3040), one password a line.
+  readCommonPasswords(): string;
 }
 
 /**
@@ -157,6 +193,10 @@ interface BreachedPasswordsDeps {
  * to read.
  */
 class BreachedPasswords {
+  // The bundled list, lower-cased, read on first use and never written
+  // again (#3040).
+  private common: Set<string> | null = null;
+
   /**
    * Builds the screener.
    *
@@ -188,8 +228,54 @@ class BreachedPasswords {
       fetch: function (url: string, opts: Json): Promise<Json> {
         return require('../federation/federation_http').fetchPublished(url,
                                                                        opts);
+      },
+      readCommonPasswords: function (): string {
+        return fs.readFileSync(path.join(__dirname, COMMON_PASSWORDS_FILE),
+                               'utf8');
       }
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // IS IT ON THE BUNDLED LIST? (#3040) Synchronous, so the password rules
+  // can ask it too. The list is read the first time it is asked for; a list
+  // that cannot be read is logged (STS-AUTHN-0647) and is empty for the life
+  // of the process — the range API still screens, and asking the disk again
+  // on every password would only repeat the same line.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a password is on the bundled list of the most common
+   * passwords, compared in lower case.
+   *
+   * @param password - the prospective password
+   * @returns true when it is listed
+   */
+  listed(password: string): boolean {
+    const { log, readCommonPasswords } = this.deps;
+    log.debug("Entering BreachedPasswords.listed().");
+    if (!this.common) {
+      const words = new Set<string>();
+      try {
+        String(readCommonPasswords()).split(/\r?\n/)
+          .forEach(function (line: string): void {
+            if (line) {
+              words.add(line.toLowerCase());
+            }
+          });
+      } catch (e) {
+        log.debug("Caught in BreachedPasswords.listed(): " +
+                  ((e && e.message) || e));
+        log.warn(errorCodes.tag('STS-AUTHN-0647') + 'breached passwords: ' +
+                 'the bundled list of common passwords (' +
+                 COMMON_PASSWORDS_FILE + ') could not be read (' +
+                 String((e && e.message) || e) + '); only the range API ' +
+                 'screens passwords in this process.');
+      }
+      this.common = words;
+    }
+    const found = !!password && this.common.has(password.toLowerCase());
+    log.debug("Leaving BreachedPasswords.listed().");
+    return found;
   }
 
   // The counts above, and whether screening is on.
@@ -238,8 +324,10 @@ class BreachedPasswords {
   /**
    * Screens one password and remembers the verdict for `verdictOf()`.
    *
-   * Never rejects: a range API that does not answer yields `checked: false`,
-   * logged under STS-AUTHN-0224, and the password is set unscreened.
+   * Never rejects. A password on the bundled list (#3040) is breached
+   * without asking. A range API that does not answer yields `checked:
+   * false` and `unanswered: true`, logged under STS-AUTHN-0224; the
+   * password is set unscreened unless `risk.breachCheckFailClosed` is on.
    *
    * @param password - the prospective password
    * @returns a promise of `checked`, `breached`, the breach count and `why`
@@ -254,6 +342,15 @@ class BreachedPasswords {
                why: 'breached-password screening is off' };
     }
     const digest = stsCrypto.pwnedPasswordDigest(password);
+    if (this.listed(password)) {
+      this.remember(digest, { at: now(), breached: true, count: 0,
+                              listed: true });
+      tally.screened++;
+      tally.breached++;
+      log.debug("Leaving BreachedPasswords.screen(). On the bundled list.");
+      return { checked: true, breached: true, count: 0, listed: true,
+               why: '' };
+    }
     const prefix = digest.slice(0, 5);
     const suffix = digest.slice(5);
     const ttl = Number(config.value('risk.breachCacheMinutes')) * 60000;
@@ -266,21 +363,32 @@ class BreachedPasswords {
       const base = String(config.value('risk.breachApiUrl') || '');
       let answer: Json = null;
       try {
+        // `ownDownload` (#2619): this setting admits its own host for this
+        // request, whether or not `security.outboundAllowedHosts` names it;
+        // every other rule of `fetchPublished()` still applies.
         answer = await fetch(base + prefix, { accept: 'text/plain',
-          timeoutMs: Number(config.value('risk.breachTimeoutMs')) });
+          timeoutMs: Number(config.value('risk.breachTimeoutMs')),
+          ownDownload: 'risk.breachApiUrl' });
       } catch (e) {
         log.debug("Caught in BreachedPasswords.screen(): " +
                   ((e && e.message) || e));
         answer = { ok: false, why: String((e && e.message) || e) };
       }
       if (!answer || !answer.ok) {
+        const closed = config.value('risk.breachCheckFailClosed') === true;
         log.warn(errorCodes.tag('STS-AUTHN-0224') + 'breached passwords: ' +
                  'the range API at ' + base + ' did not answer (' +
                  String((answer && answer.why) || 'no answer') + '); the ' +
-                 'password is set unscreened.');
+                 'password ' + (closed ? 'is refused ' +
+                 '(risk.breachCheckFailClosed).' : 'is set unscreened.'));
         tally.unanswered++;
+        // Remembered, so `preparePassword()` tells an outage from a door
+        // that never screened, and applies the operator's choice.
+        this.remember(digest, { at: now(), breached: false, count: 0,
+                                unanswered: true });
         log.debug("Leaving BreachedPasswords.screen(). No answer.");
         return { checked: false, breached: false, count: 0,
+                 unanswered: true,
                  why: 'the breached-password service did not answer' };
       }
       const counts = new Map<string, number>();
@@ -302,16 +410,32 @@ class BreachedPasswords {
     // zero; a zero is not a breach.
     const count = Number(range.counts.get(suffix) || 0);
     const verdict = { at: now(), breached: count > 0, count: count };
-    verdicts.delete(digest);
-    cacheRegistry.makeRoom(verdicts, MAX_VERDICTS,
-      { name: 'passwords.breach-verdicts', counter: verdictsCount });
-    verdicts.set(digest, verdict);
+    this.remember(digest, verdict);
     tally.screened++;
     tally.breached += verdict.breached ? 1 : 0;
     log.debug("Leaving BreachedPasswords.screen(). " +
               (verdict.breached ? 'Breached.' : 'Not found.'));
     return { checked: true, breached: verdict.breached, count: count,
              why: '' };
+  }
+
+  // One verdict for `verdictOf()`, replacing any earlier one for the same
+  // password, within the bound. The map is this process's alone and is
+  // read and written on its one thread.
+  /**
+   * Records a verdict for a password's digest.
+   *
+   * @param digest - the password's SHA-1, as `pwnedPasswordDigest()` gives it
+   * @param verdict - what was decided, and when
+   */
+  private remember(digest: string, verdict: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering BreachedPasswords.remember().");
+    verdicts.delete(digest);
+    cacheRegistry.makeRoom(verdicts, MAX_VERDICTS,
+      { name: 'passwords.breach-verdicts', counter: verdictsCount });
+    verdicts.set(digest, verdict);
+    log.debug("Leaving BreachedPasswords.remember().");
   }
 
   // Every password a request carries, screened in turn — for a door whose
@@ -343,7 +467,8 @@ class BreachedPasswords {
    * fresh.
    *
    * @param password - the password being set
-   * @returns the verdict (`breached`, `count`, `at`), or null
+   * @returns the verdict (`breached`, `count`, `at`, and `listed` or
+   *   `unanswered` when either holds), or null
    */
   verdictOf(password: string): Json | null {
     const { now } = this.deps;
@@ -388,6 +513,7 @@ export = {
   enabled: slot.forward('enabled'),
   screen: slot.forward('screen'),
   screenAll: slot.forward('screenAll'),
+  listed: slot.forward('listed'),
   verdictOf: slot.forward('verdictOf'),
   metrics: slot.forward('metrics'),
   // For the tests: forget every range and verdict.

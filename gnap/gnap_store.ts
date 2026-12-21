@@ -63,6 +63,8 @@ import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
+import util = require('util');
+import writeScope = require('../persistence/write_scope');
 // THE CLUSTER CLAIM (2026-09-14, #46) — see spend() below. A LIBRARY that
 // registers no route and requires persistence lazily, so this file stays a
 // leaf of the family.
@@ -80,10 +82,16 @@ import clusterSecrets = require('../cluster/cluster_secrets');
 // under the shared secret, cut to the length `handle(18)` mints (18 bytes,
 // 24 base64url characters), so a derived one has the shape of a random one.
 const INSTANCE_ID_LABEL = 'gnap-instance-id';
-const INSTANCE_ID_LENGTH = 24;
+import GnapProperties = require('./properties');
+import GrantMerge = require('./grant_merge');
+const INSTANCE_ID_LENGTH = GnapProperties.INSTANCE_ID_LENGTH;
 // A record used by reference is refreshed at most this often, so a client
 // polling with its instance identifier does not write the store each time.
-const INSTANCE_TOUCH_S = 60;
+const INSTANCE_TOUCH_S = GnapProperties.INSTANCE_TOUCH_S;
+// How long to look for what another request or node made of a question whose
+// claim it holds, and how often.
+const ANSWER_WAIT_MS = GnapProperties.ANSWER_WAIT_MS;
+const ANSWER_POLL_MS = GnapProperties.ANSWER_POLL_MS;
 
 // The parts of a `realms.map()` store this module uses. Rows are JSON
 // (header), so `any`.
@@ -143,6 +151,15 @@ interface GnapStoreDeps {
 // outlives — whichever is later (keptUntil()).
 const grants = realms.map({
   persist: 'gnap.grants',
+  // ONE GRANT IS WRITTEN WHOLE BY SEVERAL PEOPLE (#1590): `grant_merge.ts`
+  // says which copy stands, and a grant only moves forward, so an arriving
+  // row is merged too.
+  mergeRow: GrantMerge.merge,
+  mergeOnApply: true,
+  // Every change edits the held grant, so one made by an operation that is
+  // rolled back is undone from the text it was last saved as (#1590), except
+  // a revocation (`saveContinued()`).
+  editedInPlace: true,
   // WHICH APPLICATION A PERSON APPROVED A GRANT TO, as an index (#2234): an
   // application's Shared Signals stream carries events about a person only
   // while that person has an active session on the application, and for a
@@ -198,6 +215,9 @@ const resources = realms.map({ persist: 'gnap.resources' });
 // cache is: across request workers a proof refused by one and accepted by
 // another is the replay the cache exists to stop.
 const replay = realms.map({ persist: 'gnap.replay', retain: 'age',
+                            // #1590 P2: a seen signature stays seen.
+                            independent: 'a signed request is seen ' +
+                              'when it arrives',
                             // #333: its `until`, epoch seconds.
                             expiresAt: realms.expiryField('until', 1000) });
 
@@ -211,6 +231,8 @@ const replay = realms.map({ persist: 'gnap.replay', retain: 'age',
 // until the token's own `exp`, after which every verifier refuses it anyway.
 const biscuitRevocations = realms.map({
   persist: 'gnap.biscuitRevocations',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked biscuit stays revoked',
   expiresAt: realms.expiryField('exp', 1000) });
 
 const biscuitRevocationCount = cacheRegistry.register({
@@ -296,8 +318,8 @@ const STATE = { PROCESSING: 'processing', PENDING: 'pending',
 // SPENDING A SINGLE-USE VALUE ACROSS THE CLUSTER — the two lifetimes; see
 // spend() below.
 // ---------------------------------------------------------------------------
-const CLAIM_SKEW_S = 60;
-const UNBOUNDED_LIFETIME_S = 24 * 60 * 60;
+const CLAIM_SKEW_S = GnapProperties.CLAIM_SKEW_S;
+const UNBOUNDED_LIFETIME_S = GnapProperties.UNBOUNDED_LIFETIME_S;
 
 /**
  * Everything GNAP mints, per trust realm, in one place: the grant as the
@@ -442,24 +464,110 @@ class GnapStore {
    * Saves a changed grant — every change to one passes through here — and
    * appends `note` to its history.
    *
+   * **An ended grant is never saved live again** (#1590). The caller may hold
+   * the object across an await in which the grant was ended: in this process,
+   * on this very object, or by another node's change, which put another
+   * object in the store. So what is saved is the merge with what is held, and
+   * `grant` itself is brought up to it.
+   *
    * @param grant - the grant
    * @param note - the transition to record
    * @returns the grant
    */
   saveGrant(grant: any, note?: unknown): any {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.saveGrant().");
+    grant.rev = (Number(grant.rev) || 0) + 1;
+    log.debug("Leaving GnapStore.saveGrant().");
+    return this.saveContinued(grant, note);
+  }
+
+  /**
+   * Sets, or clears, the resource owner's decision on a grant: the only way
+   * to. Counted, so that of two copies the one decided last is known
+   * (`grant_merge.ts`). The caller saves the grant.
+   *
+   * @param grant - the grant
+   * @param decision - the decision, or null for one still to be made
+   */
+  decide(grant: any, decision: any): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.decide().");
+    grant.decision = decision;
+    grant.decisionSeq = (Number(grant.decisionSeq) || 0) + 1;
+    log.debug("Leaving GnapStore.decide().");
+  }
+
+  /**
+   * Saves a grant a request changed nothing about but its continuation token
+   * (a poll, or one refused) or its tokens (a rotation). It gives way to any
+   * other change made at another node at the same time (`grant_merge.ts`).
+   *
+   * @param grant - the grant
+   * @param note - the transition to record
+   * @returns the grant
+   */
+  saveContinued(grant: any, note?: unknown): any {
     const { log, nowSec } = this.deps;
     const { grants } = this.deps.stores;
-    log.debug("Entering GnapStore.saveGrant().");
+    log.debug("Entering GnapStore.saveContinued().");
     grant.updatedAt = nowSec();
     if (note) {
       grant.history = (grant.history || []).concat(
           [{ at: grant.updatedAt, state: grant.state,
              note: String(note).slice(0, 200) }])
-        .slice(-40);
+        .slice(-GnapProperties.GRANT_HISTORY);
     }
-    grants.set(grant.id, grant);
-    log.debug("Leaving GnapStore.saveGrant().");
+    const held = grants.get(grant.id);
+    if (held && held !== grant) {
+      const merged = GrantMerge.merge(grant, held);
+      // What only the copy that gave way had goes with it.
+      Object.keys(grant).forEach(function (name) {
+        if (!(name in merged)) {
+          delete grant[name];
+        }
+      });
+      Object.assign(grant, merged);
+    }
+    if (GrantMerge.ended(grant)) {
+      grant.state = STATE.FINALIZED;
+      this.dropContinuation(grant);
+    }
+    // A REVOCATION STANDS WHATEVER BECOMES OF THE OPERATION THAT MADE IT
+    // (#1590), as its tokens' does: whoever asked is told of a failure, and
+    // a grant that is ended although its revocation was answered 500 is the
+    // safe one of the two. Any other change of a grant is undone with its
+    // operation.
+    if (GrantMerge.ended(grant) && grant.finalization &&
+        grant.finalization.reason === 'revoked') {
+      writeScope.independent(function () {
+        grants.set(grant.id, grant);
+      });
+    } else {
+      grants.set(grant.id, grant);
+    }
+    log.debug("Leaving GnapStore.saveContinued().");
     return grant;
+  }
+
+  /**
+   * Whether a grant has been ended, by what the store holds now as well as by
+   * the object a handler has carried across an await (#1590). One finalized
+   * as `issued` has not: its tokens are live.
+   *
+   * @param grant - the grant
+   * @returns true when nothing more may be given under it
+   */
+  endedSince(grant: any): boolean {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.endedSince().");
+    const ended = [grant, this.getGrant(grant && grant.id)]
+      .some(function (one) {
+        return GrantMerge.ended(one) &&
+          !(one.finalization && one.finalization.reason === 'issued');
+      });
+    log.debug("Leaving GnapStore.endedSince(). " + ended);
+    return ended;
   }
 
   // The index key of a grant one person approved to one client instance's
@@ -681,6 +789,8 @@ class GnapStore {
     }
     const value = this.mint(24);
     grant.continuationHash = this.digest(value);
+    // Which of two copies has the live token (`grant_merge.ts`).
+    grant.continuationSeq = (Number(grant.continuationSeq) || 0) + 1;
     continuations.set(grant.continuationHash,
                       { grantId: grant.id, issuedAt: nowSec() });
     log.debug("Leaving GnapStore.issueContinuation().");
@@ -1141,10 +1251,30 @@ class GnapStore {
     const key = this.digest(instanceId);
     const held = instances.get(key);
     const now = nowSec();
-    instances.set(key, Object.assign({ createdAt: (held && held.createdAt) ||
-                                                  now },
-                                     fields, { seenAt: now }));
+    const record = Object.assign({ createdAt: (held && held.createdAt) ||
+                                              now },
+                                 fields, { seenAt: now });
+    const write = function () {
+      instances.set(key, record);
+    };
+    // The same key come back changes only when it was seen (#1590), and
+    // every grant of the client says so.
+    if (held && util.isDeepStrictEqual(
+      JSON.parse(JSON.stringify(Object.assign({}, record, { seenAt: 0 }))),
+      JSON.parse(JSON.stringify(Object.assign({}, held, { seenAt: 0 }))))) {
+      writeScope.touch('m', this.instanceKeyId(key), write);
+    } else {
+      write();
+    }
     log.debug("Leaving GnapStore.putInstance().");
+  }
+
+  // An instance row's key as `writeScope` names it.
+  private instanceKeyId(key: string): string {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.instanceKeyId().");
+    log.debug("Leaving GnapStore.instanceKeyId().");
+    return ['gnap.instances', realms.currentId(), key].join('\u0000');
   }
 
   /**
@@ -1207,7 +1337,10 @@ class GnapStore {
     if (record && !this.instanceExpired(record, now) &&
         now - (Number(record.seenAt || record.createdAt) || 0) >=
           INSTANCE_TOUCH_S) {
-      instances.set(key, Object.assign({}, record, { seenAt: now }));
+      // Used, and nothing else (#1590): every request of the client writes it.
+      writeScope.touch('m', this.instanceKeyId(key), function () {
+        instances.set(key, Object.assign({}, record, { seenAt: now }));
+      });
     }
     log.debug("Leaving GnapStore.touchInstance().");
   }
@@ -1500,6 +1633,46 @@ class GnapStore {
       });
   }
 
+  /**
+   * What a grant's resource owner is being asked, and whether it has been
+   * answered, as text to compare.
+   *
+   * @param grant - the grant
+   * @returns the text
+   */
+  questionOf(grant: any): string {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.questionOf().");
+    const page = grant.interaction || {};
+    const owner = grant.ownerApproval || {};
+    log.debug("Leaving GnapStore.questionOf().");
+    return JSON.stringify([grant.state, !!grant.decision, page.approvalId,
+                           !!page.decided, owner.id, !!owner.answered]);
+  }
+
+  /**
+   * Waits until a question that somebody else has claimed is answered or
+   * replaced here, or for ANSWER_WAIT_MS.
+   *
+   * @param grant - the grant
+   * @param question - `questionOf()` it, taken before the claim was asked for
+   * @returns the grant as it then stands
+   */
+  async questionEnded(grant: any, question: string): Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.questionEnded().");
+    const until = Date.now() + ANSWER_WAIT_MS;
+    let held = this.getGrant(grant.id) || grant;
+    while (this.questionOf(held) === question && Date.now() < until) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, ANSWER_POLL_MS);
+      });
+      held = this.getGrant(grant.id) || grant;
+    }
+    log.debug("Leaving GnapStore.questionEnded().");
+    return held;
+  }
+
   // Gives a claim back when what it guarded did not happen — see the callers,
   // which release only where the value is still live in this process's map.
   /**
@@ -1513,6 +1686,24 @@ class GnapStore {
     log.debug("Entering GnapStore.unspend().");
     log.debug("Leaving GnapStore.unspend().");
     return clusterClaims.release(handle);
+  }
+
+  /**
+   * Gives a claim back if the operation that took it is rolled back (#1590):
+   * the grant is then as it was before, so the act must be possible again.
+   * Every claim that guards a change to a GRANT says so; a proof's nonce
+   * does not, being spent by the request that showed it.
+   *
+   * @param handle - the claim's handle
+   * @returns true when it will be given back on a rollback
+   */
+  unspendOnRollback(handle: unknown): boolean {
+    const { log, clusterClaims } = this.deps;
+    log.debug("Entering GnapStore.unspendOnRollback().");
+    log.debug("Leaving GnapStore.unspendOnRollback().");
+    return writeScope.compensate(function () {
+      return clusterClaims.release(handle);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1653,7 +1844,10 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   STATE: GnapStore.STATE,
   spend: slot.forward('spend'),
+  questionOf: slot.forward('questionOf'),
+  questionEnded: slot.forward('questionEnded'),
   unspend: slot.forward('unspend'),
+  unspendOnRollback: slot.forward('unspendOnRollback'),
   digest: slot.forward('digest'),
   mint: slot.forward('mint'),
   handle: slot.forward('handle'),
@@ -1665,6 +1859,9 @@ export = {
   newGrant: slot.forward('newGrant'),
   getGrant: slot.forward('getGrant'),
   saveGrant: slot.forward('saveGrant'),
+  saveContinued: slot.forward('saveContinued'),
+  decide: slot.forward('decide'),
+  endedSince: slot.forward('endedSince'),
   listGrants: slot.forward('listGrants'),
   grantsApprovedTo: slot.forward('grantsApprovedTo'),
   grantKey: GnapStore.grantKey,

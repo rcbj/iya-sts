@@ -23,8 +23,9 @@
 // what a function dropped, which over HTTP is the absence of a string.
 //
 // What is NOT re-asserted is the encoder: `common/crypto_impl/x509.js`'s
-// preTBSCertificate arithmetic is the parent project's file and is held to
-// its own tests there. What is asserted is that `pki.js` REACHES it — each
+// preTBSCertificate arithmetic is this service's own since #1280, not
+// re-asserted here, and is held by the parent's tests there. What is
+// asserted is that `pki.js` REACHES it — each
 // tier carries the key it was asked for and a signature its issuer's
 // alternative key verifies — and what `pki.js` decides on top of it.
 // ===========================================================================
@@ -151,6 +152,10 @@ async function everyTierIsHybrid(t) {
           }),
           'and every tier carries an alternative signature, the Root\'s by ' +
           'its own key and each other\'s by its issuer\'s');
+  // What *Post-quantum readiness* reads for the SPIFFE row (#2767): the
+  // Issuing CA that signs, with both of its keys.
+  t.equal((pki.describeIssuer(REALM, 'spiffe') || {}).altKeyAlg, 'ml-dsa-87',
+          'describeIssuer() names the SPIFFE Issuing CA\'s alternative key');
   t.check(JSON.stringify(built.chain).indexOf('PRIVATE KEY') < 0,
           'no PRIVATE KEY block — classical OR alternative — is anywhere in ' +
           'the public view');
@@ -278,6 +283,8 @@ async function aClassicalBranchStillVerifies(t) {
   const issuing = built.chain.tiers[2];
   t.check(!intermediate.altKeyAlg && !issuing.altKeyAlg,
           'neither of its tiers holds an alternative key');
+  t.equal((pki.describeIssuer(CLASSICAL, 'spiffe') || {}).altKeyAlg, null,
+          'and describeIssuer() names none for its SPIFFE Issuing CA');
   t.equal(intermediate.altSignatureAlg, 'ml-dsa-87',
           'but the Intermediate still carries the hybrid ROOT\'s alternative ' +
           'signature — the signature is the issuer\'s to make');

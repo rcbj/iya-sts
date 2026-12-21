@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Utelämnad (optional)",
   "listener.clientAuthNote": "none ber inte om något certifikat; optional ber om ett och godtar en handskakning utan; required avvisar en handskakning utan ett som kedjar till klientens förtroendelager.",
   "listener.filesNote": "Båda filerna eller ingen: utan dem utfärdar den här sfärens certifikatutfärdare lyssnarens certifikat och förnyar det.",
+  "listener.certificateAlgorithms": "Certifikatalgoritmer",
+  "listener.certificateAlgorithmsNote": "Utan certifikatfiler: ett utfärdat certifikat per nyckel, högst en RSA-storlek och en ECDSA-kurva — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Tomt är ec-p256. Varje klient får det som dess signaturalgoritmer godtar.",
   "listener.tlsHeading": "Egna TLS-inställningar",
   "listener.tlsNote": "En TLS-inställning per lyssnare med sitt korta namn (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) och sitt värde. En utelämnad ärver tjänstens inställning.",
   "listener.tlsName": "Inställning",

@@ -976,93 +976,103 @@ class CaepRegister {
       return { ok: true, errors: errors, warnings: warnings };
     }
 
-    if (short === 'session-established') {
-      if (row.state === 'revoked') {
-        warnings.push('This session was revoked and is being established ' +
-            'again. That is legitimate — the same identifier can be reused ' +
-            '— and a receiver that kept the revocation will ignore ' +
-            'everything about it from here on, so it is worth seeing.');
-      }
-      row.state = 'established';
-      if (typeof body.acr === 'string') {
-        row.acr = body.acr;
-      }
-      if (Array.isArray(body.amr)) {
-        row.amr = body.amr.slice();
-      }
-    } else if (short === 'session-presented') {
-      if (row.state === 'revoked') {
-        errors.push('This session is REVOKED, so it cannot have been ' +
-            'presented and honoured. That sentence is either a transmitter ' +
-            'contradicting itself or a receiver about to be told to trust ' +
-            'something it was told to stop trusting, and it is the one ' +
-            'thing this register refuses outright.');
-      } else {
-        row.state = 'presented';
-      }
-    } else if (short === 'session-revoked') {
-      if (row.state === 'revoked') {
-        warnings.push('This session was already revoked. A second ' +
-            'revocation is harmless and a receiver should be idempotent ' +
-            'about it, which is exactly the thing worth testing.');
-      }
-      row.state = 'revoked';
-    } else if (short === 'token-claims-change') {
-      if (row.state === 'revoked') {
-        warnings.push('The claims behind a REVOKED session changed. Nothing ' +
-            'is wrong with saying so and there is nothing left to apply it ' +
-            'to, which is what makes it worth noticing.');
-      }
-      if (body.claims && typeof body.claims === 'object') {
-        // MERGED and not replaced, which is what `claims` means: the member
-        // carries only what moved, with its NEW value. A receiver that
-        // replaced would drop every claim the event did not mention.
-        Object.assign(row.claims, body.claims);
-      }
-    } else if (short === 'credential-change') {
-      row.credentials.unshift({
-        at: iso(),
-        credentialType: String(body.credential_type || ''),
-        changeType: String(body.change_type || ''),
-        friendlyName: String(body.friendly_name || '')
-      });
-      row.credentials = row.credentials.slice(0, this.historyPerSession());
-    } else if (short === 'assurance-level-change') {
-      if (row.assurance.level && typeof body.previous_level === 'string' &&
-          body.previous_level !== row.assurance.level) {
-        warnings.push('This event says the previous assurance level was "' +
-            body.previous_level + '" and this register holds "' +
-            row.assurance.level + '". One event about this session has ' +
-            'been missed, or two transmitters are talking about it.');
-      }
-      row.assurance = {
-        namespace: String(body.namespace || row.assurance.namespace || ''),
-        level: String(body.current_level || ''),
-        previousLevel: String(body.previous_level ||
-                              row.assurance.level || '')
-      };
-    } else if (short === 'device-compliance-change') {
-      if (row.compliance && typeof body.previous_status === 'string' &&
-          body.previous_status !== row.compliance) {
-        warnings.push('This event says the device was "' +
-            body.previous_status + '" and this register holds "' +
-            row.compliance + '". THAT GAP IS INVISIBLE FROM EITHER EVENT ON ' +
-            'ITS OWN, and it is the whole reason CAEP makes previous_status ' +
-            'required.');
-      }
-      row.compliance = String(body.current_status || row.compliance || '');
-    } else if (short === 'risk-level-change') {
-      if (row.risk.level && typeof body.previous_level === 'string' &&
-          body.previous_level !== row.risk.level) {
-        warnings.push('This event says the previous risk level was "' +
-            body.previous_level + '" and this register holds "' +
-            row.risk.level + '". One event has been missed.');
-      }
-      row.risk = {
-        level: String(body.current_level || ''),
-        previousLevel: String(body.previous_level || row.risk.level || ''),
-        reason: String(body.risk_reason || '')
-      };
+    switch (short) {
+      case 'session-established':
+        if (row.state === 'revoked') {
+          warnings.push('This session was revoked and is being established ' +
+              'again. That is legitimate — the same identifier can be reused ' +
+              '— and a receiver that kept the revocation will ignore ' +
+              'everything about it from here on, so it is worth seeing.');
+        }
+        row.state = 'established';
+        if (typeof body.acr === 'string') {
+          row.acr = body.acr;
+        }
+        if (Array.isArray(body.amr)) {
+          row.amr = body.amr.slice();
+        }
+        break;
+      case 'session-presented':
+        if (row.state === 'revoked') {
+          errors.push('This session is REVOKED, so it cannot have been ' +
+              'presented and honoured. That sentence is either a transmitter ' +
+              'contradicting itself or a receiver about to be told to trust ' +
+              'something it was told to stop trusting, and it is the one ' +
+              'thing this register refuses outright.');
+        } else {
+          row.state = 'presented';
+        }
+        break;
+      case 'session-revoked':
+        if (row.state === 'revoked') {
+          warnings.push('This session was already revoked. A second ' +
+              'revocation is harmless and a receiver should be idempotent ' +
+              'about it, which is exactly the thing worth testing.');
+        }
+        row.state = 'revoked';
+        break;
+      case 'token-claims-change':
+        if (row.state === 'revoked') {
+          warnings.push('The claims behind a REVOKED session changed. Nothing ' +
+              'is wrong with saying so and there is nothing left to apply it ' +
+              'to, which is what makes it worth noticing.');
+        }
+        if (body.claims && typeof body.claims === 'object') {
+          // MERGED and not replaced, which is what `claims` means: the member
+          // carries only what moved, with its NEW value. A receiver that
+          // replaced would drop every claim the event did not mention.
+          Object.assign(row.claims, body.claims);
+        }
+        break;
+      case 'credential-change':
+        row.credentials.unshift({
+          at: iso(),
+          credentialType: String(body.credential_type || ''),
+          changeType: String(body.change_type || ''),
+          friendlyName: String(body.friendly_name || '')
+        });
+        row.credentials = row.credentials.slice(0, this.historyPerSession());
+        break;
+      case 'assurance-level-change':
+        if (row.assurance.level && typeof body.previous_level === 'string' &&
+            body.previous_level !== row.assurance.level) {
+          warnings.push('This event says the previous assurance level was "' +
+              body.previous_level + '" and this register holds "' +
+              row.assurance.level + '". One event about this session has ' +
+              'been missed, or two transmitters are talking about it.');
+        }
+        row.assurance = {
+          namespace: String(body.namespace || row.assurance.namespace || ''),
+          level: String(body.current_level || ''),
+          previousLevel: String(body.previous_level ||
+                                row.assurance.level || '')
+        };
+        break;
+      case 'device-compliance-change':
+        if (row.compliance && typeof body.previous_status === 'string' &&
+            body.previous_status !== row.compliance) {
+          warnings.push('This event says the device was "' +
+              body.previous_status + '" and this register holds "' +
+              row.compliance +
+                '". THAT GAP IS INVISIBLE FROM EITHER EVENT ON ' +
+              'ITS OWN, and it is the whole reason CAEP makes previous_status ' +
+              'required.');
+        }
+        row.compliance = String(body.current_status || row.compliance || '');
+        break;
+      case 'risk-level-change':
+        if (row.risk.level && typeof body.previous_level === 'string' &&
+            body.previous_level !== row.risk.level) {
+          warnings.push('This event says the previous risk level was "' +
+              body.previous_level + '" and this register holds "' +
+              row.risk.level + '". One event has been missed.');
+        }
+        row.risk = {
+          level: String(body.current_level || ''),
+          previousLevel: String(body.previous_level || row.risk.level || ''),
+          reason: String(body.risk_reason || '')
+        };
+        break;
     }
 
     row.updatedAt = iso();
@@ -1338,23 +1348,28 @@ class CaepRegister {
     log.debug("Entering CaepRegister.reasonFor(). " + act);
     const via = String((notice || {}).via || 'this service');
     let text = '';
-    if (act === 'established') {
-      text = 'A session was created at ' + via + '.';
-    } else if (act === 'presented') {
-      text = 'An existing session was presented at ' + via + ' and ' +
-        'honoured without a new authentication.';
-    } else if (act === 'reauthenticated') {
-      text = 'The person re-authenticated at ' + via + ' on a session they ' +
-        'already held, and its assurance changed. The session was not ended.';
-    } else {
-      // WHAT ENDED IT, as a noun phrase every door states (#294): "the Sign
-      // out button on the user portal", "an administrator disabling the
-      // account", "a SAML 2.0 Single Logout request from <sp>". It said
-      // "ended at" until #294, which read as a sentence for a place and not
-      // for an act — "ended at the account was disabled by an
-      // administrator". The same phrase finishes the mail notice's "were
-      // ended at <when> by <by>", so the two read alike.
-      text = 'The session was ended by ' + via + '.';
+    switch (act) {
+      case 'established':
+        text = 'A session was created at ' + via + '.';
+        break;
+      case 'presented':
+        text = 'An existing session was presented at ' + via + ' and ' +
+          'honoured without a new authentication.';
+        break;
+      case 'reauthenticated':
+        text = 'The person re-authenticated at ' + via + ' on a session they ' +
+          'already held, and its assurance changed. The session was not ended.';
+        break;
+      default:
+        // WHAT ENDED IT, as a noun phrase every door states (#294): "the Sign
+        // out button on the user portal", "an administrator disabling the
+        // account", "a SAML 2.0 Single Logout request from <sp>". It said
+        // "ended at" until #294, which read as a sentence for a place and not
+        // for an act — "ended at the account was disabled by an
+        // administrator". The same phrase finishes the mail notice's "were
+        // ended at <when> by <by>", so the two read alike.
+        text = 'The session was ended by ' + via + '.';
+        break;
     }
     log.debug("Leaving CaepRegister.reasonFor().");
     return text;
@@ -1372,12 +1387,16 @@ class CaepRegister {
       return 'Your session expired. Sign in again to carry on.';
     }
     let text = 'You are still signed in.';
-    if (act === 'revoked') {
-      text = 'You have been signed out.';
-    } else if (act === 'established') {
-      text = 'You signed in.';
-    } else if (act === 'reauthenticated') {
-      text = 'You confirmed who you are again, and you are still signed in.';
+    switch (act) {
+      case 'revoked':
+        text = 'You have been signed out.';
+        break;
+      case 'established':
+        text = 'You signed in.';
+        break;
+      case 'reauthenticated':
+        text = 'You confirmed who you are again, and you are still signed in.';
+        break;
     }
     log.debug("Leaving CaepRegister.reasonForUser().");
     return text;

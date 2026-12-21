@@ -981,7 +981,7 @@
    },
    "body": {
     "type": "urn:ietf:params:acme:error:badSignatureAlgorithm",
-    "detail": "The JWS is signed with \"none\", which this server does not accept for an account key. It accepts RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA.",
+    "detail": "The JWS is signed with \"none\", which this server does not accept for an account key. It accepts RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448.",
     "status": 400,
     "algorithms": [
      "RS256",
@@ -993,7 +993,19 @@
      "ES256",
      "ES384",
      "ES512",
-     "EdDSA"
+     "EdDSA",
+     "ML-DSA-44",
+     "ML-DSA-65",
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ]
    }
   },
@@ -1097,7 +1109,7 @@
    },
    "body": {
     "type": "urn:ietf:params:acme:error:badPublicKey",
-    "detail": "The \"jwk\" header is not a ES256 public key: an RS or PS algorithm takes an RSA key, ES256/ES384/ES512 an EC key on P-256/P-384/P-521, and EdDSA an Ed25519 key.",
+    "detail": "The \"jwk\" header is not a ES256 public key: an RS or PS algorithm takes an RSA key, ES256/ES384/ES512 an EC key on P-256/P-384/P-521, EdDSA an Ed25519 key, and a post-quantum algorithm an AKP key naming it.",
     "status": 400
    }
   },
@@ -3295,6 +3307,12 @@
       "oid": "2.16.840.1.101.3.4.3.19"
      },
      {
+      "oid": "1.3.6.1.5.5.7.6.49"
+     },
+     {
+      "oid": "1.3.6.1.5.5.7.6.46"
+     },
+     {
       "oid": "1.2.840.113549.1.9.14"
      },
      {
@@ -3349,6 +3367,12 @@
      },
      {
       "oid": "2.16.840.1.101.3.4.3.19"
+     },
+     {
+      "oid": "1.3.6.1.5.5.7.6.49"
+     },
+     {
+      "oid": "1.3.6.1.5.5.7.6.46"
      },
      {
       "oid": "1.2.840.113549.1.9.14"

@@ -60,6 +60,7 @@ const dockerAttestor = require('../spiffe/spiffe_workload_attestor_docker');
 
 const log = require('bunyan').createLogger({
   name: 'spiffe_sigstore', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-sigstore-'));
 const REGISTRY = 'reg.test';
@@ -371,7 +372,8 @@ function registry(images, asked) {
     asked.push(url);
     const headers = (options && options.headers) || {};
     const reply = function (status, body, extra) {
-      return Promise.resolve({ ok: status >= 200 && status < 300,
+      return Promise.resolve({ ok: status >= HttpStatus.OK &&
+                             status < HttpStatus.MULTIPLE_CHOICES,
                                status: status, headers: extra || {},
                                body: Buffer.from(body || ''),
                                why: 'HTTP ' + status });
@@ -826,8 +828,10 @@ async function tuf(t, m) {
         const name = url.replace('https://tuf.test/', '');
         const body = repo.files[name];
         return Promise.resolve(body === undefined
-          ? { ok: false, status: 404, body: Buffer.alloc(0), why: 'HTTP 404' }
-          : { ok: true, status: 200, body: Buffer.from(body), why: '' });
+          ? { ok: false, status: HttpStatus.NOT_FOUND, body: Buffer.alloc(0),
+            why: 'HTTP 404' }
+          : { ok: true, status: HttpStatus.OK, body: Buffer.from(body), why:
+            '' });
       } }));
   repo.publish({ timestamp: 5, snapshot: 5, targets: 5 });
   let got = await client.refresh();
@@ -912,11 +916,13 @@ async function attestor(t, m) {
   const engine = {
     requestLocalSocket: function (socketPath, requestPath) {
       if (requestPath.indexOf('/containers/') >= 0) {
-        return Promise.resolve({ ok: true, status: 200, body: Buffer.from(
+        return Promise.resolve({ ok: true, status: HttpStatus.OK, body: Buffer
+          .from(
           JSON.stringify({ Config: { Labels: {}, Env: [],
                                      Image: REGISTRY + '/' + REPO } })) });
       }
-      return Promise.resolve({ ok: true, status: 200, body: Buffer.from(
+      return Promise.resolve({ ok: true, status: HttpStatus.OK, body: Buffer
+        .from(
         JSON.stringify({ Id: 'sha256:' + 'b'.repeat(64),
                          RepoDigests: [REPO_DIGEST] })) });
     }

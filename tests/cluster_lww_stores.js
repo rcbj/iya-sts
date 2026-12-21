@@ -113,9 +113,14 @@ function fakeDatabase() {
       return rows([row]);
     }
     if (/^INSERT INTO sts_changes/.test(text)) {
-      for (let i = 0; i + 3 < p.length; i += 4) {
+      // A row is five parameters since `txn` (#1590 P5): counted from
+      // the statement's column list, so either shape reads.
+      const width = /sts_changes \(([^)]*)\)/.exec(text)[1].split(',')
+        .length;
+      for (let i = 0; i + width - 1 < p.length; i += width) {
         db.log.push({ seq: db.log.length + 1, origin: p[i], kind: p[i + 1],
-                      realm: p[i + 2], key: p[i + 3] });
+                      realm: p[i + 2], key: p[i + 3],
+                      txn: width > 4 ? p[i + 4] : null });
       }
       db.changes += 1;
       return rows([]);
@@ -315,7 +320,8 @@ function fakeDatabase() {
       });
       return rows([]);
     }
-    if (/^SELECT body FROM sts_minted/.test(text)) {
+    if (/^SELECT ([a-z_]+, )*body\b.* FROM sts_minted WHERE handle = /
+        .test(text)) {
       const one = db.minted.get(eid(p[0], eid(p[1], p[2])));
       return rows(one ? [{ body: one.body }] : []);
     }
@@ -968,6 +974,299 @@ async function sectionE(t, db, dir) {
                                          nowMs: Date.now() });
   t.check(!rows.some(function (row) { return row.body === TOMBSTONE; }),
           'and no reader ever sees one: a restore skips it');
+
+  // A SHARED SIGNALS STREAM (#1590): the store as ssf_streams.ts declares it.
+  const ssfStreams = require('../ssf/ssf_streams');
+  const SSF = 'ssf_streams.streams';
+  const streamRow = function (id) {
+    return db.minted.get(at(SSF, id));
+  };
+  const openRow = function (id) {
+    return JSON.parse(keystore.open(streamRow(id).body, 'minted-rows'));
+  };
+  const makeStream = async function (context) {
+    const made = ssfStreams.createStream(
+      { delivery: { method: 'urn:ietf:rfc:8936' } },
+      Object.assign({ issuer: 'https://sts.test', principal: 'lww-receiver',
+                      audience: 'https://receiver.test/lww' }, context));
+    await minted.flush();
+    return made.stream;
+  };
+  const stream = await makeStream({});
+  // NODE A pauses it: what its own setStatus() stores.
+  const paused = JSON.parse(JSON.stringify(stream));
+  paused.status = 'paused';
+  ssfStreams.revised(paused, ['status']);
+  paused.counters.acknowledged = 7;
+  streamRow(stream.stream_id).body =
+    keystore.seal(JSON.stringify(paused), 'minted-rows');
+  // This node, a moment behind, records what became of a push.
+  stream.counters.delivered = 3;
+  ssfStreams.note(stream, 'push', 'Delivered one');
+  await minted.flush();
+  const after = openRow(stream.stream_id);
+  t.equal([after.status, after.counters.delivered,
+           after.counters.acknowledged].join(' '), 'paused 3 7',
+          'A PUSH RECORDED BY A NODE THAT HAD NOT HEARD OF A PAUSE LEAVES ' +
+          'THE STREAM PAUSED, with both nodes\' counts');
+  t.equal(ssfStreams.getStream(stream.stream_id).status, 'paused',
+          'and this node now holds it paused');
+  // ITS ROW ARRIVES WHILE A CHANGE MADE HERE IS NOT SAVED YET: the two-node
+  // protocol job's finding, over a real PostgreSQL. The older row replaced
+  // the copy in memory and was then saved in the change's place, after the
+  // change had been answered 200.
+  const arrives = function () {
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(SSF).toString('base64url') + '.' +
+        Buffer.from(stream.stream_id).toString('base64url') });
+  };
+  const writeScope = require('../persistence/write_scope');
+  ssfStreams.setStatus(stream.stream_id, 'enabled', 'here');
+  await arrives();
+  const kept = ssfStreams.getStream(stream.stream_id).status;
+  await minted.flush();
+  t.equal(kept + ' ' + openRow(stream.stream_id).status, 'enabled enabled',
+          'A CHANGE NOT SAVED YET SURVIVES ANOTHER NODE\'S OLDER ROW ' +
+          'ARRIVING, here and in the store');
+  const changedThere = openRow(stream.stream_id);
+  changedThere.description = 'changed at node A';
+  ssfStreams.revised(changedThere, ['description']);
+  streamRow(stream.stream_id).body =
+    keystore.seal(JSON.stringify(changedThere), 'minted-rows');
+  const unit = writeScope.begin('a pause that fails', null);
+  writeScope.run(unit, function () {
+    ssfStreams.setStatus(stream.stream_id, 'paused', 'here');
+  });
+  await arrives();
+  t.equal(writeScope.end(unit, 'abort', 'the test').state, 'rolledBack',
+          'an operation another node\'s row arrived during is rolled back');
+  const undone = ssfStreams.getStream(stream.stream_id);
+  t.equal(undone.status + ', ' + undone.description,
+          'enabled, changed at node A',
+          'WHICH UNDOES ITS OWN CHANGE AND KEEPS THE OTHER NODE\'S');
+  await minted.flush();
+  // NODE A deletes it.
+  const ended = ssfStreams.getStream(stream.stream_id);
+  streamRow(stream.stream_id).body = TOMBSTONE;
+  ssfStreams.note(ended, 'push', 'Delivered another');
+  await minted.flush();
+  t.check(streamRow(stream.stream_id).body === TOMBSTONE &&
+          !ssfStreams.getStream(stream.stream_id),
+          'nor does one bring back a stream another node deleted');
+  // DELETED HERE, AND AN OLDER ROW OF IT ARRIVES: first while the delete is
+  // not saved, then with the row read before the delete was and applied
+  // after it.
+  const doomed = await makeStream({});
+  const older = Object.assign({}, streamRow(doomed.stream_id));
+  const lateRow = function () {
+    streamRow(doomed.stream_id).body = older.body;
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(SSF).toString('base64url') + '.' +
+        Buffer.from(doomed.stream_id).toString('base64url') });
+  };
+  const failed = writeScope.begin('a delete that fails', null);
+  writeScope.run(failed, function () {
+    ssfStreams.removeStream(doomed.stream_id);
+  });
+  await lateRow();
+  const during = ssfStreams.getStream(doomed.stream_id);
+  writeScope.end(failed, 'abort', 'the test');
+  t.check(!during && ssfStreams.getStream(doomed.stream_id),
+          'a row arriving during a delete does not undo it, and a delete ' +
+          'rolled back does');
+  ssfStreams.removeStream(doomed.stream_id);
+  await minted.flush();
+  const atRest = streamRow(doomed.stream_id).body;
+  await lateRow();
+  t.check(atRest === TOMBSTONE && !ssfStreams.getStream(doomed.stream_id),
+          'A STREAM DELETED HERE IS NOT PUT BACK BY A ROW READ BEFORE THE ' +
+          'DELETE AND APPLIED AFTER IT');
+  const OWN = { internalSurface: 'lww', streamId: 'ssf-internal-lww' };
+  await makeStream(OWN);
+  ssfStreams.removeStream(OWN.streamId);
+  await minted.flush();
+  await makeStream(OWN);
+  t.check(streamRow(OWN.streamId) &&
+          streamRow(OWN.streamId).body !== TOMBSTONE &&
+          ssfStreams.getStream(OWN.streamId),
+          'and this service\'s own receiver stream is made again under the ' +
+          'id it had');
+  // ENDED AT NODE A WHILE AN OPERATION HERE IS OPEN, WHICH IS THEN ROLLED
+  // BACK (#1590). `arrives()` is the change-log page that says so.
+  const endedAtA = function (handle, name) {
+    db.minted.get(at(handle, name)).body = TOMBSTONE;
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(handle).toString('base64url') + '.' +
+        Buffer.from(name).toString('base64url') });
+  };
+  const touched = function (name) {
+    const held = Object.assign({}, store.get(name));
+    held.lastSeenAt = Date.now();
+    store.set(name, held);
+  };
+  store.set('signed-out', Object.assign({}, signedIn, { id: 'signed-out' }));
+  codes.set('code-2', { client: 'app1' });
+  await minted.flush();
+  const failing = writeScope.begin('an operation that fails', null);
+  writeScope.run(failing, function () {
+    touched('signed-out');
+    codes.set('code-2', { client: 'app1', touched: true });
+  });
+  const held = store.has('signed-out') && codes.has('code-2');
+  await endedAtA('test.lww.sessions', 'signed-out');
+  await endedAtA('test.lww.codes', 'code-2');
+  t.equal(writeScope.end(failing, 'abort', 'the test').state, 'rolledBack',
+          'an operation another node ended its session during is rolled back');
+  t.check(held && !store.has('signed-out') && !codes.has('code-2'),
+          'A ROLLBACK DOES NOT BRING BACK A SESSION SIGNED OUT, OR A CODE ' +
+          'SPENT, AT ANOTHER NODE MEANWHILE — before any save of this node');
+  await minted.flush();
+  t.check(db.minted.get(at('test.lww.sessions', 'signed-out')).body ===
+            TOMBSTONE && !store.has('signed-out'), 'nor does its next save');
+
+  // CONCURRENCY: twenty such operations at once, every other session signed
+  // out at node A while they are open; a savepoint in each, and half of them
+  // commit.
+  const names = Array.from({ length: 20 }, function (_none, i) {
+    return 'at-once-' + i;
+  });
+  names.forEach(function (name) {
+    store.set(name, Object.assign({}, signedIn, { id: name,
+                                                  lastSeenAt: 1 }));
+  });
+  await minted.flush();
+  await Promise.all(names.map(async function (name, i) {
+    const unit = writeScope.begin(name, null);
+    await tick(i % 4);
+    writeScope.run(unit, function () {
+      touched(name);
+    });
+    const inner = writeScope.begin(name + ', a savepoint', unit);
+    writeScope.run(inner, function () {
+      touched(name);
+    });
+    if (i % 2) {
+      await endedAtA('test.lww.sessions', name);
+    }
+    await tick(i % 3);
+    writeScope.end(inner, 'commit');
+    writeScope.end(unit, i % 4 < 2 ? 'abort' : 'commit', 'the test');
+  }));
+  const wrong = function () {
+    return names.filter(function (name, i) {
+      const now = store.get(name);
+      return i % 2 ? !!now : !now || (now.lastSeenAt === 1) !== (i % 4 < 2);
+    });
+  };
+  const atOnce = wrong();
+  await minted.flush();
+  t.equal(JSON.stringify([atOnce, wrong()]), '[[],[]]',
+          'of twenty at once, the ten signed out stay so and the other ten ' +
+          'are kept, undone where their operation was');
+
+  // AN ON-DEMAND ROW THIS NODE NO LONGER HOLDS (a refresh token's shape):
+  // the operation deleted it, and node A ended it meanwhile. Its change is
+  // not read for a row held nowhere, except where a rollback would put one
+  // back.
+  const REFRESH = 'test.lww.refresh';
+  const refresh = realms.map({ persist: REFRESH, tombstone: true,
+                               onDemand: { maxEntries: 50 } });
+  const handles = Array.from({ length: 20 }, function (_none, i) {
+    return 'refresh-' + i;
+  });
+  handles.forEach(function (name) {
+    refresh.set(name, { rotated: false });
+  });
+  await minted.flush();
+  await Promise.all(handles.map(async function (name, i) {
+    const unit = writeScope.begin(name, null);
+    await tick(i % 4);
+    writeScope.run(unit, function () {
+      refresh.delete(name);
+    });
+    if (i % 2) {
+      await endedAtA(REFRESH, name);
+    }
+    await tick(i % 3);
+    writeScope.end(unit, 'abort', 'the test');
+  }));
+  const heldHere = realms.handleFor(REFRESH);
+  const back = handles.map(function (name) {
+    return heldHere.read('default', name).present ? 'held' : 'gone';
+  });
+  t.equal(back.join(' '), handles.map(function (_none, i) {
+    return i % 2 ? 'gone' : 'held';
+  }).join(' '), 'A TOKEN ENDED AT ANOTHER NODE WHILE AN OPERATION HERE HAD ' +
+          'DELETED IT is not put back by that operation\'s rollback, and ' +
+          'one nobody ended is, twenty at once');
+  t.check(!realms.handleFor('oauth2_bcp.refreshTokens') ||
+          realms.handleFor('oauth2_bcp.refreshTokens').onDemand,
+          'and refresh tokens are such a store');
+
+  // A REVOCATION KEPT AS A VALUE: an opaque access token's own store.
+  const opaque = require('../oauth-oidc/opaque_access_token');
+  const OPAQUE = 'oauth2.opaqueAccessTokens';
+  const seconds = Math.floor(Date.now() / 1000);
+  const token = opaque.mint({ jti: 'lww-opaque', sub: 'alice', iat: seconds,
+                              exp: seconds + 3600 }, {});
+  await minted.flush();
+  const revoking = writeScope.begin('a revocation that fails', null);
+  writeScope.run(revoking, function () {
+    opaque.markRevoked(token);
+  });
+  const row = Array.from(db.minted.values()).find(function (one) {
+    return one.handle === OPAQUE;
+  });
+  row.body = keystore.seal(JSON.stringify(Object.assign(
+    JSON.parse(keystore.open(row.body, 'minted-rows')), { revokedAt: 77 })),
+                           'minted-rows');
+  const digest = require('../common/crypto').digest('sha256', token,
+                                                    'base64url');
+  await minted.applyChange({ realm: 'default', origin: 'node-a',
+    kind: 'minted', key: Buffer.from(OPAQUE).toString('base64url') + '.' +
+      Buffer.from(digest).toString('base64url') });
+  writeScope.end(revoking, 'abort', 'the test');
+  t.equal(opaque.lookup(token).kind, 'inactive', 'AN OPAQUE TOKEN REVOKED ' +
+          'AT ANOTHER NODE IS STILL REVOKED after a revocation here that ' +
+          'failed is rolled back, before any save');
+  // EDITED IN PLACE, AS A SESSION IS: the image taken from what was last
+  // saved is ended too, with the session window on and off.
+  for (const on of [false, true]) {
+    config.setOverride('authn.sessionWindow', on ? 'on' : 'off');
+    const IN_PLACE = 'authn.sessions';
+    const inPlace = authn.sessions;
+    const windowed = require('../authn/session_window').active
+      ? require('../authn/session_window').active() : 'unknown';
+    const ids = Array.from({ length: 20 }, function (_none, i) {
+      return 'in-place-' + on + i;
+    });
+    ids.forEach(function (name) {
+      inPlace.set(name, Object.assign({}, signedIn, { id: name, acr: '1',
+        expires: Date.now() + 3600000 }));
+    });
+    await minted.flush();
+    await Promise.all(ids.map(async function (name, i) {
+      const unit = writeScope.begin(name, null);
+      await tick(i % 4);
+      writeScope.run(unit, function () {
+        const held = inPlace.get(name);
+        held.acr = 'mfa';
+        inPlace.set(name, held);
+      });
+      if (i % 2) {
+        await endedAtA(IN_PLACE, name);
+      }
+      await tick(i % 3);
+      writeScope.end(unit, 'abort', 'the test');
+    }));
+    t.equal(ids.map(function (name) {
+      const row = inPlace.get(name);
+      return row ? row.acr : '-';
+    }).join(''), '1-'.repeat(10), 'A SESSION EDITED IN PLACE, SIGNED OUT AT ' +
+            'ANOTHER NODE AND ROLLED BACK HERE STAYS SIGNED OUT, and one ' +
+            'nobody signed out is as it was (session window ' +
+            (on ? 'on' : 'off') + ', active: ' + windowed + ')');
+  }
   log.debug("Leaving sectionE().");
 }
 

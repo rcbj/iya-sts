@@ -47,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'admin_users_delete',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -107,7 +108,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -266,13 +267,13 @@ function childMain() {
     };
     const honoured = async function (b) {
       const r = await authorize(b);
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
         urls.isAt(String(r.headers.location || ''), REDIRECT);
     };
     const authnScreen = require(ROOT_DIR + '/tests/tools/authn_screen');
     const signIn = async function (b, username) {
       let r = await authorize(b);
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
           at: String(r.headers.location),
@@ -284,7 +285,7 @@ function childMain() {
         r = await b.go('GET', String(sent.location || ''));
       }
       const loc = String(r.headers.location || '');
-      const code = r.status === 302 && urls.isAt(loc, REDIRECT)
+      const code = r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
       if (!code) {
         return null;
@@ -335,7 +336,7 @@ function childMain() {
       ? (await introspect(victim, issued.access_token)).active : null;
 
     let r = await del({ user: VICTIM });
-    note(r.status === 200 && r.json && r.json.ok === true &&
+    note(r.status === HttpStatus.OK && r.json && r.json.ok === true &&
          r.json.changed === true && r.json.username === VICTIM &&
          String(r.json.dn).toLowerCase() === String(victimDn).toLowerCase() &&
          /deleted/.test(String(r.json.message || '')),
@@ -354,7 +355,7 @@ function childMain() {
         noCookies: true, headers: { authorization: basic },
         form: { grant_type: 'refresh_token',
                 refresh_token: issued.refresh_token } });
-      note(refreshed.status === 400 && refreshed.json &&
+      note(refreshed.status === HttpStatus.BAD_REQUEST && refreshed.json &&
            refreshed.json.error === 'invalid_grant',
            'A5. their refresh token is refused (invalid_grant)',
            refreshed.status + ' ' + refreshed.text.slice(0, 200));
@@ -390,7 +391,7 @@ function childMain() {
           return row.action === 'user.delete';
         });
       return { answer: answer,
-               ok: answer.status === 400 && answer.json &&
+               ok: answer.status === HttpStatus.BAD_REQUEST && answer.json &&
                    answer.json.ok === false &&
                    pattern.test((answer.json.errors || []).join(' ')) &&
                    !/STS-/.test(answer.text) &&
@@ -431,7 +432,8 @@ function childMain() {
       function (row) {
         return row.errorCode === 'STS-LDAP-0077' && row.outcome === 'refused';
       });
-    note(!!bootEntry && r.status === 403 && bootAct.ok === false &&
+    note(!!bootEntry && r.status === HttpStatus.FORBIDDEN && bootAct
+      .ok === false &&
          errorCodes.codeOf(bootAct) === 'STS-LDAP-0077' &&
          /bootstrap administrator/.test(bootAct.errors.join(' ')) &&
          bootRows.length === 1 && !!entryOf(bootName),
@@ -475,6 +477,28 @@ function childMain() {
            'B6. with a second holder, the same delete goes through',
            JSON.stringify(answer));
 
+      // B7 (the merger's review of #2375): a delete naming the subject it
+      // expects is refused when the name now belongs to somebody else —
+      // the account review's job deleting a namesake in a renamed or
+      // deleted person's place — and the entry stays.
+      const NAMESAKE = 'aud-namesake';
+      ldap.createUser(NAMESAKE, { invent: false });
+      const elsewhere = 'urn:uuid:00000000-0000-4000-8000-00000000b007';
+      answer = adminActions.usersAction({ action: 'delete', user: NAMESAKE },
+        { via: 'job', actor: 'scheduler: account.delete-dormant',
+          expectSubject: elsewhere });
+      note(answer.ok === false &&
+           errorCodes.codeOf(answer) === 'STS-RETAIN-0009' &&
+           !/STS-/.test(answer.errors.join(' ')) && !!entryOf(NAMESAKE),
+           'B7. a delete expecting another subject is refused, ' +
+           'STS-RETAIN-0009, and the entry stays', JSON.stringify(answer));
+      answer = adminActions.usersAction({ action: 'delete', user: NAMESAKE },
+        { via: 'job', actor: 'scheduler: account.delete-dormant',
+          expectSubject: subjectOf(NAMESAKE) });
+      note(answer.ok === true && !entryOf(NAMESAKE),
+           'B7b. expecting its own subject, the same delete goes through',
+           JSON.stringify(answer));
+
       // --- D (half). The default realm's administrator is not the trust
       // realm's namesake.
       ldap.createUser(WRITER, { invent: false });
@@ -501,7 +525,7 @@ function childMain() {
       rbac.grant(GUARD, 'security', { via: 'test' });
     });
     r = await del({ user: GUARD });
-    note(r.status === 403 && !!entryOf(GUARD),
+    note(r.status === HttpStatus.FORBIDDEN && !!entryOf(GUARD),
          'C1. a Security Administrator is not deleted by Admin Write ' +
          'alone: 403, and they stay', r.status + ' ' + r.text.slice(0, 200));
     config.setOverride('account.recentAuthMinutes', 15);
@@ -509,7 +533,7 @@ function childMain() {
                                                    1000) - 3600 });
     r = await del({ user: ONLY_DEFAULT }, stale);
     config.clearOverride('account.recentAuthMinutes');
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /insufficient_user_authentication/.test(String(
            r.headers['www-authenticate'] || '')) && !!entryOf(ONLY_DEFAULT),
          'C2. a sign-in an hour old is asked to sign in again (RFC 9470), ' +
@@ -521,7 +545,7 @@ function childMain() {
     r = await call(port, 'POST', '/realm/' + lastId +
                    '/admin-api/users/delete', '', { user: ONLY_DEFAULT });
     config.clearOverride('adminApi.authRequired');
-    note(r.status === 400 && /Nobody called/.test(r.text) &&
+    note(r.status === HttpStatus.BAD_REQUEST && /Nobody called/.test(r.text) &&
          !!entryOf(ONLY_DEFAULT),
          'D1. under a trust realm\'s prefix, a name only the default realm ' +
          'holds is nobody, and the default realm\'s person stays',
@@ -573,7 +597,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AUD_ROOT: ROOT, AUD_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

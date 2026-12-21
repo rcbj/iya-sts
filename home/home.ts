@@ -29,7 +29,7 @@
 // hand-written list of highlights here would be a second, unchecked copy of it
 // — wrong within a month, on the page most likely to be read first and least
 // likely to be re-read. The documentation site makes the same argument in
-// `docs/v1.2.0/endpoints.md` and this page holds to it: LINK to the thing that
+// `docs/v1.2.x/endpoints.md` and this page holds to it: LINK to the thing that
 // generates the list.
 //
 // ---------------------------------------------------------------------------
@@ -96,7 +96,8 @@
 // SCRIPT IS REQUIRED (rcbj on #569): with script blocked the shell's
 // `<noscript>` says what the page is, and links the documentation, since a
 // front door that answers nothing at all is the state 2026-08-24 ended. The
-// policy is the shell's: `script-src 'self'`, `style-src 'self'` (no inline
+// policy is the shell's: `script-src` its scripts by hash and nonce
+// (`common/script_integrity.ts`), `style-src 'self'` (no inline
 // style any more), `connect-src 'self'` plus the sign-in service's origin
 // where it is elsewhere, `img-src 'self'` for the logo, and
 // `frame-ancestors` re-added by `app.contentSecurityPolicy()` whatever is
@@ -166,11 +167,16 @@ import PageLocale = require('../common/page_locale');
 // THE SHELL AND THE BUNDLE (#570). A LIBRARY (rule 3): `helpers` and node's
 // modules; it takes the express app as an argument and registers nothing.
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 
 // WHICH LISTENER ANSWERS WHICH APPLICATION (#472). A LIBRARY that `helpers`
 // already loads; the console's, the portal's and reports' links, and the
 // chooser's sign-in service, are addressed where they are answered.
 import listenerMap = require('../common/listener_map');
+import HttpStatus = require('../common/http_status');
+
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
 
 type Json = any;
 
@@ -200,7 +206,7 @@ const REPO_URL = 'https://github.com/rcbj/iya-sts';
 
 const ISSUES_URL = REPO_URL + '/issues';
 
-const DOCS_URL = 'https://rcbj.github.io/iya-sts/v1.2.0/';
+const DOCS_URL = 'https://rcbj.github.io/iya-sts/v1.2.x/';
 
 // Relative on purpose. This service is reached as localhost, as `sts` on a
 // compose network and through a published port, and `baseUrlOf()` exists
@@ -240,9 +246,10 @@ const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
 const LOGO_ROUTE = '/logo.png';
 
 // The logo's own size: drawn at half of it, so it is sharp on a 2x display.
-const LOGO_WIDTH = 906;
+import HomeProperties = require('./properties');
+const LOGO_WIDTH = HomeProperties.LOGO_WIDTH;
 
-const LOGO_HEIGHT = 269;
+const LOGO_HEIGHT = HomeProperties.LOGO_HEIGHT;
 
 // ---------------------------------------------------------------------------
 // THE STATIC SURFACE'S PATHS (#579). Each is EXACT or under `/home-api`, all
@@ -256,6 +263,11 @@ const LOGO_HEIGHT = 269;
 // this module compiled (`build-typescript.sh`, `bundle_surface`).
 // ---------------------------------------------------------------------------
 const API_BASE = '/home-api';
+
+// The front page of a realm that hides the product (#3010): white, empty,
+// and nothing in it to read.
+const BLANK_PAGE = '<!doctype html><html><head><meta charset="utf-8">' +
+  '<title></title></head><body></body></html>';
 
 const FRONT_OPERATION = API_BASE + '/front';
 
@@ -310,7 +322,12 @@ const HOME_CSS =
   // and centered is the header above the card, as on the sign-in screen.
   'html[data-sts-layout=banner] .sts-brand,' +
   'html[data-sts-layout=split] .sts-brand{margin:-2rem -1rem 2rem;' +
-  'padding:14px 24px;flex-direction:row;justify-content:center}';
+  'padding:14px 24px;flex-direction:row;justify-content:center}' +
+  // THE BAND IN A DARK SCHEME (#1324). The light band stays the logo's own
+  // background (`#fbfaf8`); replacing it with a custom property would change
+  // the light page. The dark rule only repaints it with the card's tint.
+  '@media (prefers-color-scheme: dark){.hero{background:var(--sts-tint,' +
+  '#242430);border-bottom-color:var(--sts-border,#444450)}}';
 
 // Read once, at require time. See the header for why a failure here is recorded
 // rather than thrown.
@@ -400,6 +417,29 @@ class Home {
    *
    * @param app - the shared express application
    */
+  /**
+   * Whether the ambient realm hides the product (`branding.hideProduct`,
+   * #3010): then `/` is a blank page and the front door's other pieces are
+   * not there. A setting that cannot be read hides nothing, the default.
+   *
+   * @returns whether the product is hidden
+   */
+  productHidden(): boolean {
+    const { config } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Home.productHidden().");
+    let hidden = false;
+    try {
+      hidden = config.value('branding.hideProduct') === true;
+    } catch (e) {
+      log.debug("Caught in Home.productHidden(): " +
+                ((e && (e as Error).message) || e));
+      hidden = false;
+    }
+    log.debug("Leaving Home.productHidden(). " + hidden);
+    return hidden;
+  }
+
   registerRoutes(app: typeof import('../common/app')): void {
     const { config, errorCodes, realms } = this.deps;
     const { baseUrlOf, log } = this.deps.helpers;
@@ -409,20 +449,60 @@ class Home {
     // its stylesheet, and the API its one page is drawn from.
     app.get('/', function (req, res) {
       log.debug('Entering the front page endpoint.');
+      // A REALM THAT HIDES THE PRODUCT (rcbj, 2026-12-19, #3010): a blank
+      // white page and a 200 — no title, no script, no stylesheet, nothing
+      // that says which identity provider answers here.
+      if (self.productHidden()) {
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
+          .type('html').send(BLANK_PAGE);
+        log.debug('Leaving the front page endpoint. Blank: the realm hides ' +
+                  'the product.');
+        return;
+      }
       const authnAt = self.authnElsewhere(req);
       // The policy through `app.contentSecurityPolicy()` (frame-ancestors
       // and base-uri re-added whatever is asked), `no-store`, and the
       // document uncompressed so `app.js`'s `send()` puts the realm's prefix
       // on its links as on every page.
-      ShellDocument.serve(app, req, res, self.shellDocument(req, authnAt), {
+      const shellScripts = ShellDocument.scripts();
+      ShellDocument.serve(app, req, res,
+                          self.shellDocument(req, authnAt, shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([authnAt]),
         csp: { 'style-src': "'self'" }
       });
       log.debug('Leaving the front page endpoint.');
     });
 
-    app.get(SCRIPT_ROUTE, function (req, res) {
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SCRIPT_ROUTE, function () {
+      return self.bundle().raw;
+    });
+    // THE FRONT DOOR'S OTHER PIECES ANSWER NOTHING where the realm hides
+    // the product (#3010): each names it — the view carries the project's
+    // links, the logo is its mark — so each handler below hands the request
+    // to the router's own 404 (`hidden()`), the answer of an address that
+    // is not there. In each handler rather than a route of its own, so the
+    // router — which `/admin/sts-metadata` reads — is unchanged.
+    const hidden = function (req: any, next: (how?: string) => void):
+      boolean {
+      log.debug("Entering hidden().");
+      if (!self.productHidden()) {
+        log.debug("Leaving hidden(). Shown.");
+        return false;
+      }
+      next('router');
+      log.debug("Leaving hidden(). " + req.path + ' is not there (#3010).');
+      return true;
+    };
+
+    app.get(SCRIPT_ROUTE, function (req, res, next) {
       log.debug("Entering the front door's script.");
+      if (hidden(req, next)) {
+        log.debug("Leaving the front door's script. Hidden.");
+        return;
+      }
       // Brotli, gzip or neither, by the request's Accept-Encoding, from the
       // build's precompressed files (`ShellDocument.sendFile()`, #570).
       ShellDocument.sendFile(req, res, self.bundle(),
@@ -430,8 +510,12 @@ class Home {
       log.debug("Leaving the front door's script.");
     });
 
-    app.get(STYLE_ROUTE, function (req, res) {
+    app.get(STYLE_ROUTE, function (req, res, next) {
       log.debug("Entering the front door's stylesheet.");
+      if (hidden(req, next)) {
+        log.debug("Leaving the front door's stylesheet. Hidden.");
+        return;
+      }
       res.set('Cache-Control', 'no-cache').type('text/css').send(HOME_CSS);
       log.debug("Leaving the front door's stylesheet.");
     });
@@ -439,15 +523,23 @@ class Home {
     // THE API: its index — `/account-api`'s convention, which the surface's
     // runtime reads to find the operation a form mirrors; the front door
     // has no form, so nothing it lists is a POST — and the page's view.
-    app.get(API_BASE, function (req, res) {
+    app.get(API_BASE, function (req, res, next) {
       log.debug('Entering the front door API index.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the front door API index. Hidden.');
+        return;
+      }
       res.set('Cache-Control', 'no-store').type('application/json')
          .send(JSON.stringify(self.apiIndex(), null, 2));
       log.debug('Leaving the front door API index.');
     });
 
-    app.get(FRONT_OPERATION, function (req, res) {
+    app.get(FRONT_OPERATION, function (req, res, next) {
       log.debug('Entering the front page view.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the front page view. Hidden.');
+        return;
+      }
       // `no-store`: the mode and the listeners can change while the process
       // runs, and the page is drawn from what is true now.
       res.set('Cache-Control', 'no-store').type('application/json')
@@ -533,8 +625,12 @@ class Home {
                 body.realms.length + ' realm(s).');
     });
 
-    app.get(LOGO_ROUTE, function (req, res) {
+    app.get(LOGO_ROUTE, function (req, res, next) {
       log.debug('Entering the logo endpoint.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the logo endpoint. Hidden.');
+        return;
+      }
       if (!logoBytes) {
         // 404 in this service's own words rather than Express's. The difference
         // is load-bearing for the link check in the parent project's
@@ -542,7 +638,7 @@ class Home {
         // passes on an endpoint answering for itself — and it is the more
         // useful answer anyway.
         errorCodes.mark(res, 'STS-CORE-0038');
-        res.status(404).type('text/plain')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
           .send('The logo could not be read from disk at startup. The ' +
                 'service log says why; nothing else about this service is ' +
                 'affected.\n');
@@ -719,16 +815,23 @@ class Home {
    *
    * @param req - the request for it
    * @param authnAt - `authnElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(req: Json, authnAt: string): string {
+  shellDocument(req: Json, authnAt: string,
+                scripts?: ShellScripts): string {
     const { realms } = this.deps;
     const { log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Home.shellDocument().");
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator();
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'IYA STS',
+      leavingNotice: true,
       attributes: [['data-sts-prefix', realms.currentPrefix()],
                    ['data-sts-authn', authnAt] as [string, string]]
         .concat(PageLocale.shellAttributes(req, '')) as

@@ -45,6 +45,7 @@
 
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_refresh_rotation_policy");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const ID = "rrp-client";
@@ -101,7 +102,7 @@ async function issue(realm, scope, byCode) {
       scope: scope || "openid offline_access", client_id: ID,
       client_secret: SECRET } });
   }
-  assert.ok(r.status === 200 && r.json.refresh_token,
+  assert.ok(r.status === HttpStatus.OK && r.json.refresh_token,
             realm + ": no refresh token issued: " + K.shown(r));
   log.debug("Leaving issue().");
   return r.json.refresh_token;
@@ -128,16 +129,16 @@ async function plain(P) {
   const b = await refresh(P, t);
   check("1a. with rotation off a refresh token is spent and still works",
         function () {
-    assert.strictEqual(a.status, 200, K.shown(a));
+    assert.strictEqual(a.status, HttpStatus.OK, K.shown(a));
   });
   check("1b. and works AGAIN: the state OAuth 2.1 section 4.3.1 is about",
         function () {
-    assert.strictEqual(b.status, 200, K.shown(b));
+    assert.strictEqual(b.status, HttpStatus.OK, K.shown(b));
   });
   const anon = await refresh(P, await issue(P), { anonymous: true });
   check("3c. a realm with neither switch refuses a refresh naming no " +
         "client nothing", function () {
-    assert.strictEqual(anon.status, 200, K.shown(anon));
+    assert.strictEqual(anon.status, HttpStatus.OK, K.shown(anon));
   });
   const wide = await K.coded(P, "STS-OAUTH-0142", async function () {
     return refresh(P, await issue(P, "openid offline_access"),
@@ -146,7 +147,8 @@ async function plain(P) {
   check("4. a refresh widening the scope is refused invalid_scope " +
         "(STS-OAUTH-0142) with no mode on — RFC 6749 section 6 (#187)",
         function () {
-    assert.strictEqual(wide.answer.status, 400, K.shown(wide.answer));
+    assert.strictEqual(wide.answer.status, HttpStatus.BAD_REQUEST, K.shown(wide
+      .answer));
     assert.strictEqual(wide.answer.json.error, "invalid_scope");
     assert.strictEqual(wide.rose, 1, "STS-OAUTH-0142 rows: " + wide.rose);
     assert.ok(noCode(wide.answer));
@@ -161,7 +163,7 @@ async function rotation(R) {
   const r = await refresh(R, first);
   const second = String((r.json && r.json.refresh_token) || "");
   check("2a. a refresh hands back a NEW refresh token", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(second && second !== first, K.shown(r));
   });
   const intro = await K.send(K.rb(R) + "/oauth2/introspect", { form: {
@@ -169,7 +171,7 @@ async function rotation(R) {
     client_secret: SECRET } });
   check("2b. the one it replaced introspects inactive at once",
         function () {
-    assert.strictEqual(intro.status, 200, K.shown(intro));
+    assert.strictEqual(intro.status, HttpStatus.OK, K.shown(intro));
     assert.strictEqual(intro.json.active, false, intro.text);
   });
   const replay = await K.coded(R, "STS-OAUTH-0138", function () {
@@ -178,7 +180,8 @@ async function rotation(R) {
   check("2c. presenting the spent one again is refused invalid_grant, as a " +
         "detected replay (STS-OAUTH-0138), with no code on the wire",
         function () {
-    assert.strictEqual(replay.answer.status, 400, K.shown(replay.answer));
+    assert.strictEqual(replay.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(replay.answer));
     assert.strictEqual(replay.answer.json.error, "invalid_grant");
     assert.strictEqual(replay.rose, 1, "STS-OAUTH-0138 rows: " +
                        replay.rose);
@@ -187,12 +190,13 @@ async function rotation(R) {
   const sibling = await refresh(R, second);
   check("2d. the replay revoked the whole family: the sibling is refused",
         function () {
-    assert.strictEqual(sibling.status, 400, K.shown(sibling));
+    assert.strictEqual(sibling.status, HttpStatus.BAD_REQUEST, K
+      .shown(sibling));
   });
   const anon = await refresh(R, await issue(R), { anonymous: true });
   check("3a. the client binding stays behind the mode: rotation alone " +
         "answers a refresh naming no client", function () {
-    assert.strictEqual(anon.status, 200, K.shown(anon));
+    assert.strictEqual(anon.status, HttpStatus.OK, K.shown(anon));
   });
   log.debug("Leaving rotation().");
 }
@@ -206,7 +210,8 @@ async function mode9700(M) {
   });
   check("3b. in RFC 9700 mode the same request IS refused " +
         "(STS-OAUTH-0140): a split, not a move", function () {
-    assert.ok(seen.answer.status >= 400, K.shown(seen.answer));
+    assert.ok(seen.answer.status >= HttpStatus.BAD_REQUEST, K.shown(seen
+      .answer));
     assert.strictEqual(seen.rose, 1, "STS-OAUTH-0140 rows: " + seen.rose +
                        " " + K.shown(seen.answer));
     assert.ok(noCode(seen.answer));
@@ -223,7 +228,8 @@ async function oauth21(O) {
   });
   check("5a. a refresh naming no client at all is refused invalid_client " +
         "(STS-OAUTH-0297)", function () {
-    assert.ok(seen.answer.status === 400 || seen.answer.status === 401,
+    assert.ok(seen.answer.status === HttpStatus.BAD_REQUEST || seen.answer
+      .status === HttpStatus.UNAUTHORIZED,
               K.shown(seen.answer));
     assert.strictEqual(seen.answer.json.error, "invalid_client");
     assert.strictEqual(seen.rose, 1, "STS-OAUTH-0297 rows: " + seen.rose);
@@ -242,7 +248,8 @@ async function oauth21(O) {
   });
   check("5b. a JWT bearer grant naming an undeclared client is refused " +
         "(STS-OAUTH-0299)", function () {
-    assert.ok(stranger.answer.status >= 400, K.shown(stranger.answer));
+    assert.ok(stranger.answer.status >= HttpStatus.BAD_REQUEST, K.shown(stranger
+      .answer));
     assert.strictEqual(stranger.rose, 1, "STS-OAUTH-0299 rows: " +
                        stranger.rose + " " + K.shown(stranger.answer));
     assert.ok(noCode(stranger.answer));

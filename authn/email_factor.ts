@@ -80,8 +80,10 @@ import authnPolicy = require('../common/authn_policy');
 import mailFactor = require('../common/mail_factor');
 import websecurity = require('../common/websecurity');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 // THE SESSION, and the reason this file is below #8 in the require order.
 import authn = require('./authn');
+import HttpStatus = require('../common/http_status');
 
 const { log, xmlEscape } = helpers;
 
@@ -94,11 +96,12 @@ const BINDING_COOKIE = 'sts_email_binding';
 
 // How often the waiting page of a link asks again whether it was opened —
 // the `<meta>` refresh it had, a poll in the browser since #573.
-const WAIT_REFRESH_S = 4;
+import AuthnProperties = require('./properties');
+const WAIT_REFRESH_S = AuthnProperties.WAIT_REFRESH_S;
 
 // A claim outlives the step by the clock disagreement other single-use values
 // allow.
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = AuthnProperties.CLAIM_SKEW_MS;
 
 // THE FORMS ARE GONE (#573): the bodies of the acts are `/authn-api`'s,
 // declared and checked in `authn/authn_api.ts`.
@@ -484,12 +487,14 @@ class EmailFactor {
       // the sign-in went on in the tab the link opened (D3). Not a
       // refusal — the usual end of a waiting tab — so it is translated.
       log.debug("Leaving EmailFactor.view(). Elsewhere.");
-      return Object.assign({ status: 200, view: { state: 'elsewhere' } },
+      return Object.assign({ status: HttpStatus.OK, view: { state:
+                           'elsewhere' } },
                            lang);
     }
     if (!live) {
       log.debug("Leaving EmailFactor.view(). No step.");
-      return Object.assign({ status: 400, code: 'STS-AUTHN-0019',
+      return Object.assign({ status: HttpStatus.BAD_REQUEST, code:
+                           'STS-AUTHN-0019',
         view: this.endView(Sentence.say('refusals.authn.emailEndExpired'),
           Sentence.say('refusals.authn.emailNoStep', { kind: kind })) },
         lang);
@@ -498,18 +503,19 @@ class EmailFactor {
     if (page === 'email-link-open') {
       if (!this.boundHere(req, step)) {
         log.debug("Leaving EmailFactor.view(). Another browser.");
-        return Object.assign({ status: 400, code: 'STS-AUTHN-0266',
+        return Object.assign({ status: HttpStatus.BAD_REQUEST, code:
+                             'STS-AUTHN-0266',
           view: this.endView(
             Sentence.say('refusals.authn.emailEndElsewhere'),
             Sentence.say('refusals.authn.emailOtherBrowserCopy')) }, lang);
       }
       log.debug("Leaving EmailFactor.view(). The link opened.");
-      return Object.assign({ status: 200, view: { state: 'open',
+      return Object.assign({ status: HttpStatus.OK, view: { state: 'open',
         id: String(mfaId), username: String(step.username) } }, lang);
     }
     log.debug("Leaving EmailFactor.view().");
     // WHO IS ASKING (#1300), as on the screen.
-    return Object.assign({ status: 200, view: Object.assign(
+    return Object.assign({ status: HttpStatus.OK, view: Object.assign(
       this.stepFacts(mfaId, step, kind,
                      armed ? (kind === 'code' ? 'code' : 'wait') : 'ask'),
       { clientDisplay: authn.clientDisplay(record.application) }) },
@@ -724,7 +730,8 @@ class EmailFactor {
                '" was already used (' + (claimed.reason || 'store') + ').');
       errorCodes.mark(res, claimed.reason === 'used' ? 'STS-AUTHN-0262'
                                                      : 'STS-AUTHN-0263');
-      this.endAnswer(res, 400, Sentence.say('refusals.authn.emailEndUsed'),
+      this.endAnswer(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.authn.emailEndUsed'),
         claimed.reason === 'used'
           ? Sentence.say('refusals.authn.emailUsed', { kind: kind })
           : Sentence.say('refusals.authn.emailUnchecked', { kind: kind }));
@@ -744,7 +751,7 @@ class EmailFactor {
       const done = await authn.finishEmailFirstFactor(req, res, step, kind);
       if (done && done.refused) {
         errorCodes.mark(res, done.errorCode || 'STS-AUTHN-0009');
-        this.endAnswer(res, 403,
+        this.endAnswer(res, HttpStatus.FORBIDDEN,
           Sentence.say('refusals.authn.emailEndNotSignedIn'), done.why);
       }
       log.debug("Leaving EmailFactor.spend(). First factor.");
@@ -766,20 +773,33 @@ class EmailFactor {
     state.attempts += 1;
     const limit = authnPolicy.emailSettings().attempts;
     if (!step.decoy) {
-      mailFactor.noteFailure(step.username);
+      // Counted where every node counts it too (#2903).
+      await mailFactor.noteFailureShared(step.username);
     }
+    // A WRONG EMAILED CODE OR LINK AFTER A FIRST FACTOR (ASVS 5.0.0 6.3.5)
+    // is told to the person; as a first factor, or for a decoy, it is not
+    // (`noteSecondFactorRefused()` checks both).
+    authn.noteSecondFactorRefused(step, 'email');
     audit.audit({ action: 'authn.mail-factor.refused', outcome: 'failure',
       actor: step.username, target: step.username, channel: 'http',
       protocol: 'Authentication', errorCode: 'STS-AUTHN-0264',
       summary: 'a wrong emailed ' + kind + ' for ' + step.username,
       detail: { kind: kind, attempt: state.attempts, limit: limit } });
     errorCodes.mark(res, 'STS-AUTHN-0264');
+    // OUTSIDE THE REQUEST'S UNIT (#1590): the count limits guesses, so it
+    // stands whatever becomes of the request that made the guess, and so
+    // does the end of a step that has used them up. Undone with a request
+    // that failed, it would hand each one back.
     if (state.attempts >= limit) {
-      authn.dropMfaStep(mfaId);
+      writeScope.independent(function () {
+        authn.dropMfaStep(mfaId);
+      });
       log.debug("Leaving EmailFactor.countWrong(). The step ended.");
       return 'ended';
     }
-    authn.saveMfaStep(mfaId, step);
+    writeScope.independent(function () {
+      authn.saveMfaStep(mfaId, step);
+    });
     log.debug("Leaving EmailFactor.countWrong(). " + state.attempts + " of " +
               limit + ".");
     return Sentence.say('refusals.authn.emailWrong',
@@ -794,7 +814,7 @@ class EmailFactor {
     const step = authn.mfaStepFor(mfaId);
     if (!step || !this.kindAllowedOn(step, kind)) {
       errorCodes.mark(res, 'STS-AUTHN-0019');
-      this.endAnswer(res, 400,
+      this.endAnswer(res, HttpStatus.BAD_REQUEST,
                      Sentence.say('refusals.authn.emailEndExpired'),
                      Sentence.say('refusals.authn.emailNoStep',
                                   { kind: kind }));
@@ -837,7 +857,7 @@ class EmailFactor {
     const armed = await this.arm(req, res, mfaId, step, kind);
     if (!armed.ok) {
       errorCodes.mark(res, armed.code);
-      this.stayRefused(res, 400, armed.why);
+      this.stayRefused(res, HttpStatus.BAD_REQUEST, armed.why);
       log.debug("Leaving EmailFactor.sendAct(). Not sent.");
       return;
     }
@@ -869,7 +889,7 @@ class EmailFactor {
     const state = step.emailState;
     if (!state || state.kind !== 'code') {
       errorCodes.mark(res, 'STS-AUTHN-0039');
-      this.stayRefused(res, 400,
+      this.stayRefused(res, HttpStatus.BAD_REQUEST,
                        Sentence.say('refusals.authn.emailNoCodeYet'));
       log.debug("Leaving EmailFactor.codeAct(). Nothing sent.");
       return;
@@ -878,13 +898,14 @@ class EmailFactor {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.stayRefused(res, 429, allowed.said || allowed.detail);
+      this.stayRefused(res, HttpStatus.TOO_MANY_REQUESTS, allowed.said ||
+                       allowed.detail);
       log.debug("Leaving EmailFactor.codeAct(). Rate limited.");
       return;
     }
     if (now() > state.expiresAt) {
       errorCodes.mark(res, 'STS-AUTHN-0265');
-      this.stayRefused(res, 400,
+      this.stayRefused(res, HttpStatus.BAD_REQUEST,
                        Sentence.say('refusals.authn.emailCodeExpired'));
       log.debug("Leaving EmailFactor.codeAct(). Expired.");
       return;
@@ -895,11 +916,11 @@ class EmailFactor {
     if (!right) {
       const said = await this.countWrong(res, mfaId, step, 'code');
       if (said === 'ended') {
-        this.endAnswer(res, 400,
+        this.endAnswer(res, HttpStatus.BAD_REQUEST,
                        Sentence.say('refusals.authn.emailEndTooManyWrong'),
                        Sentence.say('refusals.authn.emailEnded'));
       } else {
-        this.stayRefused(res, 400, said);
+        this.stayRefused(res, HttpStatus.BAD_REQUEST, said);
       }
       log.debug("Leaving EmailFactor.codeAct(). Wrong.");
       return;
@@ -932,7 +953,7 @@ class EmailFactor {
     const state = step.emailState || {};
     if (!this.boundHere(req, step)) {
       errorCodes.mark(res, 'STS-AUTHN-0266');
-      this.endAnswer(res, 400,
+      this.endAnswer(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.emailEndElsewhere'),
         Sentence.say('refusals.authn.emailOtherBrowser'));
       log.debug("Leaving EmailFactor.openAct(). Another browser.");
@@ -942,7 +963,7 @@ class EmailFactor {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.endAnswer(res, 429,
+      this.endAnswer(res, HttpStatus.TOO_MANY_REQUESTS,
         Sentence.say('refusals.authn.emailEndTooManyAttempts'),
         allowed.said || allowed.detail);
       log.debug("Leaving EmailFactor.openAct(). Rate limited.");
@@ -950,7 +971,7 @@ class EmailFactor {
     }
     if (state.kind !== 'link' || now() > state.expiresAt) {
       errorCodes.mark(res, 'STS-AUTHN-0265');
-      this.endAnswer(res, 400,
+      this.endAnswer(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.emailEndLinkExpired'),
         Sentence.say('refusals.authn.emailAskNewLink'));
       log.debug("Leaving EmailFactor.openAct(). Expired.");
@@ -960,7 +981,7 @@ class EmailFactor {
                   await mailFactor.matches(String(token), state.hash);
     if (!right) {
       const said = await this.countWrong(res, mfaId, step, 'link');
-      this.endAnswer(res, 400,
+      this.endAnswer(res, HttpStatus.BAD_REQUEST,
         Sentence.say('refusals.authn.emailEndLinkWrong'), said === 'ended'
           ? Sentence.say('refusals.authn.emailEnded')
           : Sentence.say('refusals.authn.emailLinkNotLatest'));

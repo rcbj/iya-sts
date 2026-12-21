@@ -62,6 +62,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -239,7 +240,7 @@ async function relationshipView(api, id) {
   log.debug("Entering relationshipView(). " + id);
   const r = await oidf.send(api + "/federation?relationship=" +
                             encodeURIComponent(id));
-  assert.ok(r.status === 200 && r.body, "the relationship " + id +
+  assert.ok(r.status === HttpStatus.OK && r.body, "the relationship " + id +
             " answered " + r.status + " " + String(r.raw).slice(0, 300));
   log.debug("Leaving relationshipView().");
   return r.body;
@@ -479,7 +480,8 @@ async function nudgeRefresh(prepared, id, nudged) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ job: "federation.partner-refresh",
                            realm: prepared.realm.id }) });
-  if (!((r.status === 200 || r.status === 202) && r.body &&
+  if (!((r.status === HttpStatus.OK || r.status === HttpStatus.ACCEPTED) && r
+    .body &&
         r.body.ok !== false)) {
     // Not fatal: the scheduled run still comes, only later.
     log.warn("Queueing federation.partner-refresh in " + prepared.realm.id +
@@ -503,7 +505,8 @@ async function runOnePlan(plan) {
       encodeURIComponent(plan.name) + "&variant=" +
       encodeURIComponent(JSON.stringify(plan.variant)),
       prepared.configuration);
-    assert.ok(created.status === 201 || created.status === 200,
+    assert.ok(created.status === HttpStatus.CREATED || created
+      .status === HttpStatus.OK,
               "creating " + plan.name + ": " +
               String(created.raw).slice(0, 400));
     planId = created.body.id;

@@ -189,15 +189,45 @@ async function run(t) {
   const certified = await pki.certifyKeySet(KEY_REALM, keys);
   t.check(certified.ok, 'a realm\'s key set certifies',
           (certified.failed || []).join('; '));
-  t.equal(certified.certified, 2 + keys.extraKeys.length,
+  // THE CURRENT KEYS, BY KID, AND NOT A COUNT (#1392). Every unit also has
+  // a NEXT key from the moment its set is made, certified in a generation
+  // slot of its own once its mint lands, so how many certificates a set has
+  // depends on whether that mint has landed yet: run alone it has not, run
+  // after other files in one process it has (16 where 8 was expected).
+  const currentKeys = [
+    { useCase: 'jose', slot: 'RS256', kid: keys.kid },
+    { useCase: 'xml', slot: 'RS256',
+      kid: (keys.xmlKey && keys.xmlKey.kid) || keys.kid }
+  ].concat(keys.extraKeys.map(function (one) {
+    const jwk = one.publicJwk || {};
+    return { useCase: 'jose', slot: jwk.crv ? one.alg + ':' + jwk.crv
+                                            : one.alg, kid: jwk.kid };
+  }));
+  const uncovered = currentKeys.filter(function (one) {
+    return !pki.certificateFor(KEY_REALM, one.useCase, one.slot, one.kid);
+  });
+  t.check(certified.certified >= 2 + keys.extraKeys.length &&
+          uncovered.length === 0,
           'one certificate per curve key, and TWO for the RSA key — it signs ' +
           'JWTs and it signs XML documents, and those are two use cases with ' +
           'two authorities, so a relying party that trusts this service for ' +
-          'SAML has said nothing about its OAuth tokens');
+          'SAML has said nothing about its OAuth tokens',
+          JSON.stringify({ certified: certified.certified,
+                           uncovered: uncovered }));
 
   const root = pki.serviceRoot().certificatePem;
   const underJose = pki.certificatesFor(KEY_REALM, 'jose');
-  t.equal(underJose.length, 1 + keys.extraKeys.length,
+  const joseKids = currentKeys.filter(function (one) {
+    return one.useCase === 'jose';
+  }).map(function (one) {
+    return one.kid;
+  });
+  const coveredKids = joseKids.filter(function (kid) {
+    return underJose.some(function (one) {
+      return one.kid === kid;
+    });
+  });
+  t.equal(coveredKids.length, 1 + keys.extraKeys.length,
           'the JOSE Issuing CA certified the RSA key and every curve key');
   let verified = 0;
   underJose.forEach(function (one) {

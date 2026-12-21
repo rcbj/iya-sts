@@ -44,6 +44,7 @@ import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -317,7 +318,7 @@ class OidfedRp {
       const signed = await fedHttp().fetchPublished(op.signed_jwks_uri,
         { accept: 'application/jwk-set+jwt' });
       const chain = got.resolved.chain || [];
-      const verified = signed.ok && signed.status === 200
+      const verified = signed.ok && signed.status === HttpStatus.OK
         ? EntityStatement.verify(String(signed.body || '').trim(),
             (chain[0] || {}).jwks, EntityStatement.TYP.JWK_SET)
         : { ok: false, why: 'it answered ' + signed.status };

@@ -590,12 +590,18 @@ class GnapRevocation {
          described.format === 'cert#S256') && described.thumbprint) {
       out.push(String(described.thumbprint));
     }
-    if (described.publicKey) {
+    if (described.publicKey && described.publicKey.kty === 'AKP') {
+      // A post-quantum key, which is its AKP JWK and no KeyObject (#2709):
+      // a certificate's matches a device's `jwk` key by the JWK thumbprint.
+      if (described.format !== 'jwk') {
+        out.push(stsCrypto.jwkThumbprint(described.publicKey));
+      }
+    } else if (described.publicKey) {
       try {
         // A certificate's key, matched to a device's `jwk` key too.
         if (described.format !== 'jwk') {
           out.push(stsCrypto.jwkThumbprint(
-            described.publicKey.export({ format: 'jwk' })));
+            stsCrypto.exportJwk(described.publicKey)));
         }
         out.push(stsCrypto.publicKeySpkiThumbprint(described.publicKey));
       } catch (e) {

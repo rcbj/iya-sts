@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "L’authentification a échoué.",
   "refusal.STS-RISK-0017": "L’authentification a échoué : cette connexion exige une étape supplémentaire que cette adresse ne peut pas demander.",
   "refusal.STS-RISK-0018": "L’authentification a échoué : cette connexion exige une étape supplémentaire, et le compte n’a aucun moyen de l’effectuer.",
-  "refusal.STS-ATTR-0012": "Des informations nécessaires à cette connexion n’ont pas pu être lues : elle a été refusée."
+  "refusal.STS-ATTR-0012": "Des informations nécessaires à cette connexion n’ont pas pu être lues : elle a été refusée.",
+  "refusal.STS-CORE-0173": "Cette requête a fourni le même paramètre plus d'une fois — dans son adresse, dans son formulaire ou dans les deux — et chaque paramètre ne peut être fourni qu'une seule fois."
 }

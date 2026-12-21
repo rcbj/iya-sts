@@ -28,6 +28,8 @@ import ConsentsPages = require('./web_consents');
 import GnapPages = require('./web_gnap');
 import MailPages = require('./web_mail');
 import PseudonymPages = require('./web_pseudonyms');
+import ClaimLocalePages = require('./web_claim_locales');
+import SelfServicePages = require('./web_self_service');
 import OwnedPages = require('./web_owned');
 import SharedPages = require('./web_shared');
 import PasswordPages = require('./web_password');
@@ -65,6 +67,8 @@ const PAGES: PortalPage[] = [].concat(
   GnapPages.PAGES,
   MailPages.PAGES,
   PseudonymPages.PAGES,
+  ClaimLocalePages.PAGES,
+  SelfServicePages.PAGES,
   OwnedPages.PAGES,
   SharedPages.PAGES,
   PasswordPages.PAGES,

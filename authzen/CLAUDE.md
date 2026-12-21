@@ -116,7 +116,7 @@ searches send neither property.
 ## The mapping, in one table
 
 **The public statement of the conversion, and the guidelines for a realm's
-conversion rules and the policies that read them, is `docs/v1.2.0/authzen.md`**
+conversion rules and the policies that read them, is `docs/v1.2.x/authzen.md`**
 (#1182). This file is why the code is the way it is; that page is what a
 policy author relies on, and `tests/authzen_map.js` X holds its worked
 example (the ALFA policy and the request) to the code.
@@ -149,7 +149,10 @@ with no store of its own. **Every write goes through `authzen_catalogue.ts`'s
 `parse()`** — `applications.js`'s `authzenAttributeProblem()` requires it
 LAZILY at the write, so a reserved row is refused where it is written
 (`STS-AUTHZEN-0010`–`0012`), and the request reads rows through the same
-function. A value that is somehow not a row (written by hand) is left out of
+function. **A row naming an operator error code is refused at both write
+doors** (`operatorCodeProblem()`, `STS-AUTHZEN-0172`, #3020, #1426's rule):
+the row is sent back on every read of the catalogue. Not in `parse()`, which
+the remote PEP's port mirrors; a row stored by hand is still read. A value that is somehow not a row (written by hand) is left out of
 the reading and named, never thrown: a catalogue is read on every request.
 
 **That lazy require is not owed to the parent project's Kerberos COPY
@@ -360,6 +363,19 @@ than failing the document: the plain members are the metadata.
 While the API is off the document answers 403 rather than advertising an
 endpoint that does not.
 
+**THE DECISION ENDPOINTS FOLLOW THE CERTIFICATE (#1342, #2478).** Behind a
+CDN a certificate reaches only the direct name (`global.mtlsBaseUrl`,
+`oauth-oidc/CLAUDE.md` 3an). Where caller authentication asks for one —
+`mtls` (the default) or `mtls+bearer`, whose bearer token is checked as
+well as, not instead of, the certificate — and the base is set, every
+decision endpoint is named on the direct base plus the realm prefix:
+`access_evaluation_endpoint`, `access_evaluations_endpoint` and the three
+search endpoints, one rule (`evalBase`), so a PEP never has to guess which
+of them moved. `bearer` keeps all five on the public name.
+`policy_decision_point` stays the public identifier, section 9.2.3's
+match with the URL a PEP built. Until #2478 only the single endpoint
+moved, and only for `mtls`.
+
 **EVERY SWITCHED-OFF PART OF THE API IS A 403 (#2208, 2026-11-25).** rcbj:
 "Follow the spec, but return 403 otherwise", and then, for this service,
 "Go ahead and make those 403s as well under the same conditions".
@@ -479,7 +495,7 @@ it may perform an RFC 8693 exchange (rcbj, 2026-10-30, decision 1).
 Direction B — this authorization server consulting an external PDP — is
 *Asking an external PDP* below (#1200). The
 binding's draft and the Token Issuance Profile it builds on are on the
-ticket; `docs/v1.2.0/authzen.md` is the public statement, with the fixed-rule
+ticket; `docs/v1.2.x/authzen.md` is the public statement, with the fixed-rule
 table (`authzen_exchange.ts`'s `FIXED_RULES`, which
 `tests/authzen_token_exchange.js` F3 holds to that page).
 
@@ -773,7 +789,7 @@ or the two drift with both suites green.
   `0046` included (`xacml-pep/CLAUDE.md` has the status mapping). Until the
   edge's next poll an application just switched on is still decided there
   from the root: the same convergence as the caller list, stated in
-  `docs/v1.2.0/remote-pep.md`. An embedded FGA PDP in the edge remains future work;
+  `docs/v1.2.x/remote-pep.md`. An embedded FGA PDP in the edge remains future work;
   forwarding rules it out no more than it did.
 
 ### The forward on the PEP's token (#1827's follow-up)
@@ -920,7 +936,10 @@ header argues each. What a maintainer needs quickly:
   callbacks would have broken on upgrade, so the review restored it. A
   per-URL override is an application's only (`0137` for a person). Delivery is
   `federation_http.deliverJson()` under the SENDABLE attribute
-  `authzenCallbackEndpoint`, with a 300-second JWT as the Bearer. A network
+  `authzenCallbackEndpoint`, with a 300-second JWT as the Bearer. It is first
+  tried once the decision has COMMITTED (#1590, `afterCommit()` in
+  `finish()`) and never for one that rolled back; a process that stops in
+  between leaves the delivery owed on the task, and the job below sends it. A network
   error, a timeout or an HTTP 5xx is tried again by this file's
   `authzen.access-requests` job, up to `authzen.callbackAttempts` (the
   first included), the first wait `authzen.callbackBackoffS` and each
@@ -993,7 +1012,10 @@ header argues each. What a maintainer needs quickly:
   `authzen.accessRequestMaxPending` bounds — eligibility is computed at
   the read, so a per-approver list could not be exact. `save()` writes
   both; two processes can lose each other's id, and the sweep, which walks
-  every task already, puts it back within a minute.
+  every task already, puts it back within a minute. **The index is written
+  outside the request's unit (#1590)**, because every request writes its
+  rows, so a request that was rolled back can leave its id in one until the
+  row lapses. A reader looks the task up and skips an id that has none.
   The requester is mailed (`authzen-access-revoked`) when the channel can
   address their own entry; a failure to mail is `0138` and the revocation
   stands. An emergency approval, whose approver is the door rather than a
@@ -1057,13 +1079,173 @@ header argues each. What a maintainer needs quickly:
   `bundle:<digest of arb_ id>`, removed by the sweep at its `until`.
   `bundleBody()` builds the handle from its items when it is read: 3.4's
   aggregate, `partial` included, each item's own `result`, no top-level
-  one. `STATES` leaves `partial` out, so no task, and no callback event,
-  is ever `partial`. A callback on a bulk submission is 0160.
-* Not built: of BULK, a bundle denial and a bulk callback; of ACTOR,
-  routing by an actor; of CATALOG, `scope_params`, `granted`,
-  `risk_level`, `owner` and agent-protocol catalogs.
-  `tests/authzen_access_request.js` holds it in process and
-  `tests/protocol/sts_authzen.js` section 9 over HTTP.
+  one. `STATES` leaves `partial` out, so no task is ever `partial`. A
+  callback on a bulk submission is 0160 unless the next bullet's switch
+  is on.
+* **A BULK REQUEST'S CALLBACK (#2022)**, behind
+  `authzen.accessRequestBulkCallbacks` (off by default). Its spec is
+  `bundleCallback` on the FIRST item's row (`openTask()`), and its
+  deliveries `bundleDeliveries`, a map by AGGREGATE status: the carrying
+  row's own status is not the event, so the single-task slot cannot hold
+  it, and `mergeTasks()` keeps each status's furthest (`deliveryRank()`),
+  `taskRank()` leaving the map out of the identity. Every delivery
+  function takes a `bundle` flag beside the task's own path: `notify()`,
+  `deliver()`, `ensureDelivery()`, `sendCallback()` (the payload is
+  `bundleBody(…, null)`, no display), `settleDelivery()`, `giveUp()`,
+  `callbackDue()`, `horizonS()`. The event is `bundleEvent()`,
+  `aggregateOf()` over the items, `pending` while any is. `finish()`
+  tries the carrier after commit for every item (`notifyBundleOf()`),
+  since any item may be the last. **The FIRST attempt of an event takes
+  a claim** (`authzen.bundle-callback`, bundle id and event,
+  `claimBundleEvent()`): two nodes finishing the last two items at once
+  each see the bundle finished; a store that cannot be asked is 0162 and
+  the job asks again. A later attempt is ordered by the record. The
+  sweep keeps the carrier past its `keepUntil` while its bundle is
+  pending or the delivery is still tried (`bundleHeld()`), the latter
+  bounded from the delivery's `since`, and writes the final 0135 for an
+  open one before the carrier goes. The console's row shows the
+  carrier's own `callbackDelivery` only.
+* **ROUTING BY AN ACTOR (#2022)**, behind
+  `authzen.accessRequestActorRouting` (off by default, needs the ACTOR
+  switch). The advice's `approver-actor-owners=true` is
+  `Terms.actorOwners` (present only when true, so other tokens' terms
+  are unchanged). `actorOwnersOf()` resolves each chain link whose index
+  is in `actor.local` (no issuer, or one of this realm's, recorded by
+  `actorOf()` at verification and left out of `viewOf()`) through
+  `AuthzenAdmin.callerOf()` (identifier, username or DN); an
+  application's or service account's owners are eligible, walked and
+  mailed exactly as `approver-owners`' are. A person has no owners; a
+  link another issuer vouched for names nothing here. `approverWalk()`
+  counts them as NAMED only when it found a routable actor, so advice
+  naming only them on a request with no actor is an administrator's,
+  never "certainly nobody" (0143).
+* **CATALOG ITEM FIELDS (#2022)**, behind
+  `authzen.accessRequestCatalogItemFields` (off by default, needs the
+  CATALOG switch). The advice's `entitlement-risk` and
+  `entitlement-owner` (`value|text`, the first per value kept) are
+  joined onto `Terms.entitlements` as `risk` and `owner` once the advice
+  is read, so they are inside the signed terms and cannot drift between
+  the catalog call and the submission. The Catalog Endpoint adds
+  `risk_level`, `owner`, and `granted: true` from `grantedValues()`: the
+  subject index, never a walk, and only a live approval this caller
+  could present now (same requester, application and tuple, not revoked
+  or expired). Never a decision, here or at the PEP.
+* **THE DEPENDENT CATALOG (#2022, rcbj 2026-12-19: `scope_params`,
+  `entitlement` only)**, behind `authzen.accessRequestCatalogScopes`
+  (off, needs CATALOG). The advice's `entitlement-scope`
+  (`entitlement|value|label`) is `Terms.entitlementScopes`, signed with
+  the rest; one under an unlisted entitlement is dropped at the read. The
+  field is `/requested_access/entitlement_scope`, its endpoint
+  `…/entitlement-scopes`, its ONE scope param `entitlement` (anything
+  else ignored, as the draft says); missing or unlisted is 0163, off is
+  0164, and the cursor's tag includes the entitlement, so a cursor of
+  one list does not page another. `requestedAccess()` refuses a missing
+  or foreign scope (0165, section 10.3) — except on the hosted form,
+  which does not offer the field and records no scope rather than
+  refusing for a field it never showed. Fact
+  `approved-entitlement-scope`.
+* **AN ACTOR ASSERTION (#2022, rcbj 2026-12-19; THIS SERVICE'S OWN
+  DESIGN, the draft names no carrier)**, behind
+  `authzen.accessRequestActorAssertions` (off, needs ACTOR).
+  `client.actor.assertion` is verified by `actorAssertionOf()` BEFORE
+  the synchronous submit (the route awaits it): `crypto.js` only, against
+  pasted key sets bound to `actor-issuer:<iss>` that the
+  `authzen-actor-assertion` truststore use case names (its default
+  `registered-keys` holds nothing for an actor issuer, and the
+  `registered` flag is never read); `aud` this realm's request
+  endpoint, `azp` the caller, `exp`/`iat`/`jti` with at most ten minutes;
+  0166 otherwise. SPENT ONCE across nodes by a claim on
+  `iss + jti` (`authzen.actor-assertion`): used is 0167, a store that
+  cannot be asked 0168. Only its digest is held. It is kept out of the
+  idempotency fingerprint (`withoutAssertion()`), so a retry with a fresh
+  assertion is the same request. The asserted chain's links carry the
+  assertion's `iss`, so they are never local and never route. The task
+  records `verifiedBy: 'assertion'`, but `viewOf()` answers it as
+  `assertedBy: <iss>` with no `verifiedBy`: the published enum of
+  `verifiedBy` stays `caller | token`, because every way of widening it
+  (a third value, an open union, `x-extensible-enum`) fails the
+  openapi-breaking gate (`response-property-enum-value-added`,
+  `-any-of-added`/`-type-changed`, `-became-not-enum`).
+* **STANDING SUBSCRIPTIONS (#2022, rcbj 2026-12-19; THIS SERVICE'S OWN
+  DESIGN, pending the drafts)**, two switches. (a)
+  `authzen.accessRequestStandingCallbacks`: an application's
+  `appAuthzenCallbackConfig` line may carry `subscribe` (an application's
+  only, 0137; one URL, 0169); `openTask()` gives a request that names no
+  callback that URL for every event (`callback.standing`), and its first
+  attempt per event is claimed like a bundle's (scope
+  `authzen.standing-callback`, 0170 when the store cannot be asked).
+  (b) `authzen.accessRequestSignals`: `signal()` sends this service's own
+  `access-request-finished` through `ssf/service_signals.ts` to the
+  streams the requesting application owns — claimed per task and status
+  (`authzen.access-request-signal`), recorded in `signalled` (merged as a
+  union), retried by the job within `SIGNAL_WINDOW_S` only when the claim
+  could not be asked (0171). A person PEP's request sends nothing.
+* Not built, by rcbj's decision of 2026-12-19 (WAIT): of BULK, a bundle
+  denial and the bulk `binding_hash` (the draft says a batch evaluation
+  CAN produce one but gives it no place in the Access Evaluations
+  response, and AuthZEN 1.0's has none); of CATALOG, agent-protocol
+  catalogs (the draft defines neither transport nor discovery). Of
+  ACTOR, deployment policies as a proof. `docs/v1.2.x/authzen.md`, *What
+  is not built yet, and why*, links the central roadmap.
+  `tests/authzen_access_request.js` holds it in process (sections N, I,
+  J, SC, AS, ST and SG for #2022) and `tests/protocol/sts_authzen.js`
+  section 9 over HTTP.
+
+### One decision per request, on every node (#1590, 2026-12-17)
+
+**`decide()` read the task, saw it pending and wrote it whole**, so an
+approval at one node and a denial at another were both answered OK, and the
+later flush stood: a denial its approver was told had worked could be
+overturned into access. Three parts close it.
+
+* **Every door that ends a pending task by a person's act takes the task's
+  one claim first** (`cluster_claims`, scope `authzen.access-request`, the
+  task id), `admin-core/dual_control.ts`'s arrangement:
+  `decideOnce()` (the portal's door and `/admin-api`'s approve and deny),
+  `cancelByAdministratorOnce()` and the PEP's own cancellation, a bulk
+  request's included (each item claimed in turn). The second is refused
+  STS-AUTHZEN-0089 (a PEP's cancellation 409), and a claim store that cannot
+  be asked decides nothing: STS-AUTHZEN-0161, 503 at every door (`/admin-api`,
+  `/account-api` and the PEP's). A refused act, one that THREW, or one rolled
+  back with its unit gives the claim back; one that stands keeps it until
+  the task is gone. The PEP's cancellation route hands a throw to Express's
+  error path. So the three doors answer a promise now,
+  and `AuthzenAdmin.act()` answers one for an access request's act.
+  `decide()` itself is unchanged, and a test or the emergency path may still
+  call it.
+* **Two nodes' copies of a task are MERGED** (`mergeTasks()`, `mergeRow`
+  and `mergeOnApply`), associatively, so three or more copies settle the
+  same in any order. WHICH TASK STANDS is decided over its identity alone
+  (`taskRank()`): the finished over the pending; of two finished, the one
+  decided under the claim (`finish()` marks it `decidedOnce`), then the one
+  that grants nothing, then the earlier, then a fixed order of statuses.
+  What the merge carries is kept whichever copy stands: every approval's
+  earliest revocation before the subject's deletion (`revokedAt` on the
+  standing one, the others in `revokedApprovals`), every approval's signed
+  `state`, which `approvalStateLater()` writes after the approval when the
+  realm's keys are in the HSM (on the standing one, the others in
+  `approvalStates`), and the callback delivery per status it was made for
+  (`forStatus`; the standing status's in `callbackDelivery`, the others in
+  `otherDeliveries`), so an expiry's delivered callback is never taken for
+  an approval's.
+* **A person deleted from the directory ends their tasks on every node**
+  (#1612): `forgetSubject()` takes no claim, and marks each task
+  `subjectForgottenAt`. The merge carries the earliest, and revokes the
+  standing approval at that instant (derived, never recorded as a
+  revocation), so an approval decided at a node that had not heard of the
+  deletion does not verify.
+  This is what keeps a revocation against `settleDelivery()`'s write-back of
+  the copy it read before, and what settles the expiry and the sweep's
+  `failed`, which take no claim: a claimed decision was made before the
+  deadline, and after it nothing can decide.
+* **`verify()` counts an approval only on an `approved` task**, so a copy a
+  denial or a cancellation overtook, still carrying its approval, permits
+  nothing.
+
+A revocation takes no claim: it only ever ends an approval, and the merge
+keeps it. **The guarantee holds once every node runs this build**: an older
+node decides without a claim, and its decision loses the merge to a claimed
+one. `tests/authzen_access_request_nodes.js` holds it.
 
 ## THE REQUEST SHAPES ARE THE MODEL'S (#1579, 2026-11-10)
 
@@ -1182,4 +1364,23 @@ missing or not listed, 0153 the catalogs off; 0154–0155 the actor
 malformed `client.actor` or `client.source`; 0156–0160 the bulk request
 (#1204): 0156 a top-level resource or action, 0157 items out of bounds,
 0158 a bundle denial or an item without its own, 0159 items about different
-applications, 0160 a callback.
+applications, 0160 a callback while bulk callbacks are off; 0161 a
+decision whose one claim could not be asked for (#1590); 0162 a bulk
+callback's first-attempt claim that could not be asked for (#2022);
+0163–0171 the second #2022 round: 0163 the dependent catalog without a
+listed entitlement, 0164 it off, 0165 a submission's scope, 0166 an actor
+assertion that does not verify, 0167 one already spent, 0168 one that
+could not be spent, 0169 two `subscribe` URLs, 0170 a standing callback's
+claim, 0171 a Shared Signals event's claim; 0172 a catalogue row
+whose text names an operator error code, refused at the write (#3020).
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AuthzenProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

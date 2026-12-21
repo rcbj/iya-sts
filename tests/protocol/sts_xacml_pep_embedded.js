@@ -30,6 +30,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_pep_embedded");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -71,7 +72,7 @@ function embedded(extra) {
 async function row() {
   log.debug("Entering row().");
   const r = await K.send(api("/xacml/peps?pep=" + encodeURIComponent(PEP)));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving row().");
   return ((r.json && r.json.peps) || []).filter(function (one) {
     return one.name === PEP;
@@ -114,7 +115,7 @@ async function setUp() {
   for (const scope of Object.keys(audiences)) {
     const got = await credentials.pepAccessToken(K.rb(realm), PEP,
       key.privateKeyPem, scope, audiences[scope]);
-    assert.ok(got.status === 200 && got.token, "the PEP's " + scope +
+    assert.ok(got.status === HttpStatus.OK && got.token, "the PEP's " + scope +
               " token answered " + got.status + " " +
               String(got.text).slice(0, 300));
     tokens[scope] = got.token;
@@ -130,7 +131,8 @@ async function registration() {
   });
   check("R1. embedded with the entry bound to nothing is refused 403 " +
         "STS-XACML-0340", function () {
-    assert.strictEqual(unbound.answer.status, 403, K.shown(unbound.answer));
+    assert.strictEqual(unbound.answer.status, HttpStatus.FORBIDDEN, K
+      .shown(unbound.answer));
     assert.strictEqual(unbound.answer.json.error, "access_denied");
     assert.ok(unbound.rose >= 1, String(unbound.rose));
   });
@@ -140,7 +142,7 @@ async function registration() {
   });
   check("R2. embedded naming an application other than its binding is " +
         "refused 403 STS-XACML-0341", function () {
-    assert.strictEqual(elsewhere.answer.status, 403,
+    assert.strictEqual(elsewhere.answer.status, HttpStatus.FORBIDDEN,
                        K.shown(elsewhere.answer));
     assert.ok(elsewhere.rose >= 1, String(elsewhere.rose));
   });
@@ -151,7 +153,8 @@ async function registration() {
   });
   check("R3. an unsupported protocolVersion is refused 400 STS-XACML-0342",
         function () {
-    assert.strictEqual(version.answer.status, 400, K.shown(version.answer));
+    assert.strictEqual(version.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(version.answer));
     assert.strictEqual(version.answer.json.error, "invalid_request");
     assert.ok(version.rose >= 1, String(version.rose));
   });
@@ -161,7 +164,8 @@ async function registration() {
   });
   check("R4. mode with a container is refused 400 STS-XACML-0343",
         function () {
-    assert.strictEqual(mode.answer.status, 400, K.shown(mode.answer));
+    assert.strictEqual(mode.answer.status, HttpStatus.BAD_REQUEST, K.shown(mode
+      .answer));
     assert.ok(mode.rose >= 1, String(mode.rose));
   });
   const before = await row();
@@ -172,7 +176,8 @@ async function registration() {
         "accepted, and /admin-api/xacml/peps says embedded in its " +
         "application, central, protocol 1", function () {
     assert.strictEqual(before, null, JSON.stringify(before));
-    assert.ok(good.status === 201 || good.status === 200, K.shown(good));
+    assert.ok(good.status === HttpStatus.CREATED || good
+      .status === HttpStatus.OK, K.shown(good));
     assert.ok(after, "no row for " + PEP);
     assert.strictEqual(after.kind, "embedded");
     assert.strictEqual(after.application, APP_A);
@@ -192,7 +197,7 @@ async function heartbeat() {
                policyEvents: "excluded" }));
   const held = await row();
   check("H1. a heartbeat's policyEvents is on the row", function () {
-    assert.strictEqual(beat.status, 200, K.shown(beat));
+    assert.strictEqual(beat.status, HttpStatus.OK, K.shown(beat));
     assert.strictEqual(typeof beat.json.current, "boolean");
     assert.strictEqual(held.policyEvents, "excluded");
   });
@@ -202,7 +207,8 @@ async function heartbeat() {
   });
   check("H2. once the binding moves, the next heartbeat is refused 403 " +
         "STS-XACML-0341", function () {
-    assert.strictEqual(moved.answer.status, 403, K.shown(moved.answer));
+    assert.strictEqual(moved.answer.status, HttpStatus.FORBIDDEN, K.shown(moved
+      .answer));
     assert.ok(moved.rose >= 1, String(moved.rose));
   });
   await bindTo(APP_A);
@@ -225,7 +231,7 @@ async function authzen() {
                           "/access/v1/evaluation", question(APP_A));
   check("Z1. the bound PEP, in no AuthZEN group, is admitted for its own " +
         "application", function () {
-    assert.strictEqual(own.status, 200, K.shown(own));
+    assert.strictEqual(own.status, HttpStatus.OK, K.shown(own));
     assert.strictEqual(typeof own.json.decision, "boolean", K.shown(own));
   });
   const other = await K.coded(realm, "STS-AUTHZEN-0025", function () {
@@ -234,7 +240,8 @@ async function authzen() {
   });
   check("Z2. another application is refused 403 STS-AUTHZEN-0025",
         function () {
-    assert.strictEqual(other.answer.status, 403, K.shown(other.answer));
+    assert.strictEqual(other.answer.status, HttpStatus.FORBIDDEN, K.shown(other
+      .answer));
     assert.ok(other.rose >= 1, String(other.rose));
   });
   const batch = await asPep("authzen:evaluate", "POST",
@@ -246,11 +253,11 @@ async function authzen() {
       evaluations: [{ action: { name: "read" } }] }));
   check("Z3. the batch is admitted for its own application and refused " +
         "for another", function () {
-    assert.strictEqual(batch.status, 200, K.shown(batch));
+    assert.strictEqual(batch.status, HttpStatus.OK, K.shown(batch));
     assert.ok(Array.isArray(batch.json.evaluations), K.shown(batch));
     // A batch answers 200 with each item's own refusal (AuthZEN 1.0).
     const item = (batchOther.json.evaluations || [])[0] || {};
-    assert.strictEqual(batchOther.status, 200, K.shown(batchOther));
+    assert.strictEqual(batchOther.status, HttpStatus.OK, K.shown(batchOther));
     assert.strictEqual(item.decision, false, K.shown(batchOther));
     assert.strictEqual(((item.context || {}).error || {}).status, 403,
                        K.shown(batchOther));

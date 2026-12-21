@@ -81,5 +81,21 @@
   "defaultsNote": "What every TLS listener inherits unless its own tab or definition says otherwise.",
   "tabCertSignIn": "Certificate sign-in",
   "certSignInNote": "Certificate sign-in profiles, the revocation a sign-in needs, the handoff to a custom listener that asks for a certificate, and a TLS-terminating proxy in front of one. The same settings are on Protocols → PIV.",
-  "customTabNote": "Set in the listener's definition, on the Custom listeners tab."
+  "customTabNote": "Set in the listener's definition, on the Custom listeners tab.",
+  "tabOutbound": "Outbound TLS",
+  "outboundNote": "What this service offers when it opens a TLS connection — to a partner, a database, a secret store, a mail relay or anything else — as named profiles in the listeners' own terms, and which target uses which. The most specific rule wins: a URL prefix, then a host, then a domain suffix, then a CIDR, then the default.",
+  "outboundDefault": "Default profile: <code>{setting}</code>, in force here as <code>{profile}</code>.",
+  "thProfile": "Profile",
+  "thVersions": "Versions",
+  "thProfileMore": "Also",
+  "nodeOwn": "Node.js default",
+  "noResumption": "no session resumption",
+  "noRenegotiation": "no renegotiation",
+  "plusTruststore": "plus truststore {name}",
+  "clientCertificate": "client certificate",
+  "builtIn": "built in",
+  "headRules": "Rules",
+  "thTarget": "Target",
+  "thKind": "Kind",
+  "noRules": "No rules: every connection gets the default profile."
 }

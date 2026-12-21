@@ -51,6 +51,7 @@
 import helpers = require('./helpers');
 import version = require('./version');
 import mode = require('./mode');
+import config = require('./config');
 import PageLocale = require('./page_locale');
 import WebFooter = require('./web_footer');
 
@@ -84,6 +85,27 @@ class PageFooter {
   }
 
   /**
+   * Whether the ambient realm draws the footer — not where it set
+   * `branding.hideProduct` (#3010). A setting that cannot be read
+   * draws it, the default.
+   *
+   * @returns whether a footer is drawn
+   */
+  static shown(): boolean {
+    log.debug("Entering PageFooter.shown().");
+    let hidden = false;
+    try {
+      hidden = config.value('branding.hideProduct') === true;
+    } catch (e) {
+      log.debug("Caught in PageFooter.shown(): " +
+                ((e && (e as Error).message) || e));
+      hidden = false;
+    }
+    log.debug("Leaving PageFooter.shown(). " + !hidden);
+    return !hidden;
+  }
+
+  /**
    * The footer's markup, in the page's language.
    *
    * @param t - optional; the page's translator, the ambient request's when
@@ -92,6 +114,15 @@ class PageFooter {
    */
   static html(t?: Json): string {
     log.debug("Entering PageFooter.html().");
+    // NO FOOTER AT ALL WHERE THE REALM LEAVES THE PRODUCT OUT (#3010):
+    // not an empty one, so nothing on the page — the markup, its facts,
+    // the `/web/footer.css` link a shell adds only beside a footer — names
+    // the product, and a runtime, which draws a footer only where its
+    // shell drew one (`WebFooter.drawnIn()`), draws none either.
+    if (!PageFooter.shown()) {
+      log.debug("Leaving PageFooter.html(). The realm hides it.");
+      return '';
+    }
     let translator = t || null;
     if (!translator) {
       try {

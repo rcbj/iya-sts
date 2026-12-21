@@ -31,6 +31,7 @@ const assert = require("assert");
 
 const log = require("bunyan").createLogger({ name: "client_lab",
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const WORK = "/run/client-lab/work";
 // The readers (tests/client-lab/card-lib.sh).
@@ -78,7 +79,7 @@ async function ready(timeoutMs) {
     try {
       const r = await fetch(url() + "/health");
       const body = await r.text();
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving ready().");
         return JSON.parse(body);
       }
@@ -117,7 +118,8 @@ async function run(program, args, o) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(spec) });
   const text = await r.text();
-  assert.strictEqual(r.status, 200, "the lab would not run " + program +
+  assert.strictEqual(r.status, HttpStatus.OK, "the lab would not run " +
+                     program +
                      ": " + r.status + " " + text.slice(0, 300));
   const answer = JSON.parse(text);
   log.info("lab: " + program + " " + JSON.stringify(spec.args).slice(0, 200) +
@@ -158,7 +160,8 @@ async function put(path, data) {
     headers: { "content-type": "application/octet-stream" },
     body: Buffer.isBuffer(data) ? data : Buffer.from(String(data)) });
   const text = await r.text();
-  assert.strictEqual(r.status, 200, "PUT " + path + ": " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "PUT " + path + ": " + r.status +
+                     " " +
                      text.slice(0, 200));
   log.debug("Leaving put().");
   return work(path);
@@ -175,7 +178,8 @@ async function get(path) {
   const r = await fetch(url() + "/files/" + encodeURIComponent(path)
     .replace(/%2F/g, "/"));
   const body = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "GET " + path + ": " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + path + ": " + r.status +
+                     " " +
                      body.toString("utf8").slice(0, 200));
   log.debug("Leaving get().");
   return body;

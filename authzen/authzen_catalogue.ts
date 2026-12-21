@@ -173,6 +173,39 @@ class AuthzenCatalogue {
     return out;
   }
 
+  // AN OPERATOR ERROR CODE IN A ROW (#3020, #1426's rule). A row's
+  // description is returned on every page and answer that lists the
+  // catalogue — `/admin-api/xacml/authzen`'s `catalogue.rows[]`, and the
+  // stored value on `/admin-api/ldap/applications` and `/ldap/directory` —
+  // and a code is recorded, never sent. The fuzzer pasted a setting's help
+  // text (`profilePhoto.maxStoredBytes`, naming STS-PORTAL-0631) into one.
+  // So a WRITE is refused when any member names a code; the sentence quotes
+  // nothing, because a refusal body is scanned raw too. Not in `parse()`:
+  // the read is shared with the remote PEP's port (`authzen_catalogue.rs`)
+  // and its case table, and a row cannot be stored any more except by
+  // hand. The pattern is the union of `CODE_IN_TEXT` and the fuzz check's.
+  static readonly OPERATOR_CODE = /STS-[A-Z][A-Z0-9]*-[0-9]{4}/;
+
+  /**
+   * Refuses a row to be written whose text names an operator error code.
+   *
+   * @param value - the row: its stored text, or its members as an object
+   * @returns the refusal sentence, or null
+   */
+  static operatorCodeProblem(value: unknown): string | null {
+    log.debug("Entering AuthzenCatalogue.operatorCodeProblem().");
+    const text = typeof value === 'string' ? value
+      : JSON.stringify(value === undefined ? null : value);
+    if (AuthzenCatalogue.OPERATOR_CODE.test(String(text))) {
+      log.debug("Leaving AuthzenCatalogue.operatorCodeProblem(). A code.");
+      return 'a catalogue row may not contain an operator error code: the ' +
+             'row is returned on every page that lists the catalogue, and ' +
+             'a code is recorded rather than sent';
+    }
+    log.debug("Leaving AuthzenCatalogue.operatorCodeProblem().");
+    return null;
+  }
+
   /**
    * Reads one stored value as a catalogue row, or says why it is not one.
    *
@@ -250,7 +283,7 @@ class AuthzenCatalogue {
       return { code: 'STS-AUTHZEN-0011',
                problem: 'context.' + segments[0] + ' is read by the OAuth ' +
                         'token-exchange binding\'s fixed conversion rules ' +
-                        '(docs/v1.2.0/authzen.md), which a catalogue row ' +
+                        '(docs/v1.2.x/authzen.md), which a catalogue row ' +
                         'may add to but never override' };
     }
     const attributeId = text('attributeId');
@@ -390,5 +423,6 @@ export = {
   valueOf: AuthzenCatalogue.valueOf,
   keyOf: AuthzenCatalogue.keyOf,
   rowsOf: AuthzenCatalogue.rowsOf,
+  operatorCodeProblem: AuthzenCatalogue.operatorCodeProblem,
   reservedProblem: AuthzenCatalogue.reservedProblem
 };

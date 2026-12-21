@@ -23,6 +23,10 @@
     "en": "b5aedc901f3aa327",
     "text": "Se añadió o quitó un sujeto de un flujo"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "Se ha revertido una operación y se han deshecho sus escrituras"
+  },
   "audit.actions.admin.user.attribute.label": {
     "en": "52f81d95b080366d",
     "text": "Un administrador estableció, añadió o quitó un atributo de una persona"

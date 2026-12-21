@@ -44,6 +44,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import outbound = require('../federation/federation_http');
@@ -263,7 +264,8 @@ class DockerWorkloadAttestor {
         log.debug("Leaving DockerWorkloadAttestor.engine().");
         return JSON.parse(last.body.toString('utf8'));
       }
-      if (last.status >= 400 && last.status < 500) break;
+      if (last.status >= HttpStatus.BAD_REQUEST && last
+        .status < HttpStatus.INTERNAL_SERVER_ERROR) break;
     }
     log.debug("Leaving DockerWorkloadAttestor.engine(). Failed.");
     // error-code: none — reported by the table under STS-SPIFFE-0111

@@ -75,6 +75,7 @@
   "cellHeading": "Cell <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>Den här cellen svarade inte.</strong> {error} Dess medlemmar kan vara igång; kanalen mellan cellerna kunde inte fråga dem.",
   "cellNotClustered": "Svarade på {ms}ms; den är inte klustrad (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Svarade på {ms}ms, men den kör bygget <code>{build}</code>, inte det här, så dess klustersammanfattning visas inte: det här byggets modell av en sammanfattning är inte det byggets. Den visas igen när båda cellerna kör samma bygge.",
   "cellSummary": "Läge {mode}; svarade på {ms}ms. Tiderna är den cellens databasklocka, relativt till när den svarade.",
   "labelCellRunning": "Medlemmar som körs i cell {cell}",
   "labelCellGone": "Lämnat eller utgått i cell {cell}",

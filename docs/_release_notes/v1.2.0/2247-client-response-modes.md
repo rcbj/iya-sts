@@ -2,6 +2,8 @@
 title: "An application can be held to the response modes it needs"
 kind: security
 issue: 2247
+pr: 2252
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 A new application attribute, `oauthResponseMode`, lists the `response_mode`

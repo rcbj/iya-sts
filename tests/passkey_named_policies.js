@@ -38,6 +38,7 @@ const ldap = require('../ldap/ldap_server');
 
 const log = require('bunyan').createLogger({ name: 'passkey_named_policies',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -327,9 +328,7 @@ function childMain() {
     const passkeyPolicy = require(ROOT + '/common/passkey_policy');
     const applications = require(ROOT + '/common/applications');
     const credentials = require(ROOT + '/common/credentials');
-    const errorCodes = require(ROOT + '/common/error_codes');
     const ldap = require(ROOT + '/ldap/ldap_server');
-    const audit = require(ROOT + '/common/audit');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -352,17 +351,6 @@ function childMain() {
         credentials.setPassword(name, PASSWORD);
       });
 
-    const sessionRefused = function (name, code) {
-      return audit.list().some(function (row) {
-        return row.action === 'session.refuse' && row.errorCode === code &&
-               String(row.actor) === name;
-      });
-    };
-    const codeRecorded = function (code) {
-      return audit.list().some(function (row) {
-        return row.errorCode === code;
-      });
-    };
     const policy = function (fields, name, selectors) {
       return passkeyPolicy.save(name || 'default', Object.assign({},
         passkeyPolicy.DEFAULTS, fields, selectors || {}));
@@ -402,7 +390,7 @@ function childMain() {
       const loc = String(a.location || '');
       const goes = a.next === 'redirect' || a.next === 'mfa' ||
         (a.next === 'refused' && !!loc);
-      return { status: goes ? 303 : a.apiStatus,
+      return { status: goes ? HttpStatus.SEE_OTHER : a.apiStatus,
                headers: goes ? { location: loc } : {},
                text: (a.errors || []).length ? a.errors.join(' ')
                                              : String(a.text || ''),
@@ -421,24 +409,8 @@ function childMain() {
         return key.register(c.challenge, c.user.id);
       });
     };
-    const signIn = async function (name, key, passwordless) {
-      const f = await firstStep(name, passwordless);
-      return ceremony(f, function (c) {
-        return key.assert(c.challenge);
-      });
-    };
-    const usernameless = async function (key) {
-      const s = await screenFor();
-      // Armed and sent as the screen's page does (#571).
-      const armed = await authnScreen.passkeyOptions({ port: port,
-        jar: s.b.jar, opened: s.opened });
-      return authnScreen.act({ port: port, jar: s.b.jar, opened: s.opened,
-        path: '/authn-api/pending/' + encodeURIComponent(s.opened.id) +
-              '/passkey',
-        body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
-    };
     const redirected = function (r) {
-      return r.status === 302 || r.status === 303;
+      return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;
     };
 
     ldap.createGroup('pkn-admins');
@@ -451,7 +423,7 @@ function childMain() {
          'group names it', JSON.stringify([ok.errors, grouped.errors]));
     let r = await register('pkn-admin', makeAuthenticator(RPID, ORIGIN,
                                                           'synced'));
-    note(r.status === 400 && !redirected(r) &&
+    note(r.status === HttpStatus.BAD_REQUEST && !redirected(r) &&
          /device-bound passkeys/.test(r.text) &&
          credentials.keysOf('pkn-admin').length === 0,
          'B2. the group\'s member: a synced passkey is refused by the ' +
@@ -465,7 +437,7 @@ function childMain() {
     applications.updateApplication('pkn-public',
       { attribute: 'appPasskeyPolicy', mode: 'set', value: 'strict-app' });
     const s = await screenFor();
-    note(s.screen.status === 200 && s.view.passkey === false,
+    note(s.screen.status === HttpStatus.OK && s.view.passkey === false,
          'B4. the application\'s profile decides what its sign-in screen ' +
          'offers: no usernameless passkey, where the default allows one',
          s.screen.status);
@@ -495,7 +467,10 @@ function overHttp(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

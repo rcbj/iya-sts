@@ -35,8 +35,6 @@
   "done.deniedTitle": "Not approved",
   "done.approved": "You approved the request",
   "done.denied": "The request was not approved",
-  "done.told": "{name} has been told.",
-  "done.notTold": "{name} could not be told directly; it will find out when it next checks.",
   "done.returnTo": "Return to {name}; it will pick up the answer.",
   "sent.title": "Sent for approval",
   "sent.heading": "Sent to the person it names",

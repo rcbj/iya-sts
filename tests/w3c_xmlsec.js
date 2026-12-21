@@ -59,8 +59,10 @@
 // defaults (SHA-1 refused, STS-KEYS-0062), development with
 // `saml.allowSha1Signatures` on (the old SHA-1 cases really verified), and
 // product with the setting on (still refused: `mode.valueInForce()` makes it
-// development's alone). Every encryption case runs in development and in
-// product, where rsa-1_5 is never unwrapped (STS-KEYS-0070).
+// development's alone; and a RIPEMD-160 or SHA-224 digest or method refused
+// too, STS-KEYS-0275, #2584 and #3037). Every encryption case runs in
+// development and in product, where rsa-1_5 is never unwrapped
+// (STS-KEYS-0070).
 //
 // WHY IN PROCESS: the cases are documents, not requests. crypto.js answers
 // them without a port, a realm or a clock, and the settings the modes need
@@ -94,9 +96,7 @@ const LIST = path.join(__dirname, 'tools', 'w3c-xmlsec.sha256');
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const MORE = 'http://www.w3.org/2001/04/xmldsig-more#';
 const XENC = 'http://www.w3.org/2001/04/xmlenc#';
-const XENC11 = 'http://www.w3.org/2009/xmlenc11#';
 const C14N11 = 'http://www.w3.org/2006/12/xml-c14n11';
-const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';
 const TRANSFORM_XPATH = 'http://www.w3.org/TR/1999/REC-xpath-19991116';
 const TRANSFORM_XSLT = 'http://www.w3.org/TR/1999/REC-xslt-19991116';
 const TRANSFORM_BASE64 = DS + 'base64';
@@ -104,9 +104,9 @@ const TRANSFORM_ENVELOPED = DS + 'enveloped-signature';
 
 // ---------------------------------------------------------------------------
 // THE EXCEPTIONS: every reason a case is not expected to verify or decrypt,
-// each a deliberate property of this service or a documented limit of the
-// vendored engine it may not edit (common/crypto_impl/CLAUDE.md). A case is
-// filed under the FIRST that applies, in this order.
+// each a deliberate property of this service or a documented limit of
+// `common/crypto_impl/xmldsig.js` (this service's own since #363). A case
+// is filed under the FIRST that applies, in this order.
 // ---------------------------------------------------------------------------
 const EXCEPTIONS = {
   c14n11: 'Canonical XML 1.1 is not implemented: the vendored engine offers ' +
@@ -325,68 +325,78 @@ function keysOfKeyInfo(keyInfo, doc, published) {
   let byReference = false;
   childElements(keyInfo).forEach(function (el) {
     const name = el.localName;
-    if (name === 'X509Data') {
-      byLocal(el, 'X509Certificate').forEach(function (c) {
-        add(new nodeCrypto.X509Certificate(b64(c.textContent)).publicKey);
-      });
-      if (!byLocal(el, 'X509Certificate').length) {
-        byReference = true;
-      }
-    } else if (name === 'DEREncodedKeyValue') {
-      add(nodeCrypto.createPublicKey({ key: b64(el.textContent),
-                                       format: 'der', type: 'spki' }));
-    } else if (name === 'KeyValue') {
-      const rsa = byLocal(el, 'RSAKeyValue')[0];
-      const dsa = byLocal(el, 'DSAKeyValue')[0];
-      const ec = byLocal(el, 'ECKeyValue')[0];
-      const ec4050 = byLocal(el, 'ECDSAKeyValue')[0];
-      if (rsa) {
-        add(nodeCrypto.createPublicKey({ format: 'jwk', key: { kty: 'RSA',
-          n: b64(byLocal(rsa, 'Modulus')[0].textContent)
-            .toString('base64url'),
-          e: b64(byLocal(rsa, 'Exponent')[0].textContent)
-            .toString('base64url') } }));
-      } else if (dsa) {
-        add(dsaPublicKey(dsa));
-      } else if (ec) {
-        const curve = byLocal(ec, 'NamedCurve')[0];
-        const point = b64(byLocal(ec, 'PublicKey')[0].textContent);
-        const spec = EC_CURVES[curve ? curve.getAttribute('URI') : ''];
-        if (spec && point[0] === 4) {
-          add(ecPublicKey(curve.getAttribute('URI'),
-                          point.subarray(1, 1 + spec.bytes),
-                          point.subarray(1 + spec.bytes)));
+    switch (name) {
+      case 'X509Data':
+        byLocal(el, 'X509Certificate').forEach(function (c) {
+          add(new nodeCrypto.X509Certificate(b64(c.textContent)).publicKey);
+        });
+        if (!byLocal(el, 'X509Certificate').length) {
+          byReference = true;
         }
-      } else if (ec4050) {
-        // RFC 4050: the curve by URN and the point as two decimal integers.
-        const curve = byLocal(ec4050, 'NamedCurve')[0];
-        const urn = curve ? curve.getAttribute('URN') : '';
-        const spec = EC_CURVES[urn];
-        if (spec) {
-          add(ecPublicKey(urn, fixedBytes(
-            byLocal(ec4050, 'X')[0].getAttribute('Value'), spec.bytes),
-          fixedBytes(byLocal(ec4050, 'Y')[0].getAttribute('Value'),
-                     spec.bytes)));
+        break;
+      case 'DEREncodedKeyValue':
+        add(nodeCrypto.createPublicKey({ key: b64(el.textContent),
+                                         format: 'der', type: 'spki' }));
+        break;
+      case 'KeyValue': {
+        const rsa = byLocal(el, 'RSAKeyValue')[0];
+        const dsa = byLocal(el, 'DSAKeyValue')[0];
+        const ec = byLocal(el, 'ECKeyValue')[0];
+        const ec4050 = byLocal(el, 'ECDSAKeyValue')[0];
+        if (rsa) {
+          add(nodeCrypto.createPublicKey({ format: 'jwk', key: { kty: 'RSA',
+            n: b64(byLocal(rsa, 'Modulus')[0].textContent)
+              .toString('base64url'),
+            e: b64(byLocal(rsa, 'Exponent')[0].textContent)
+              .toString('base64url') } }));
+        } else if (dsa) {
+          add(dsaPublicKey(dsa));
+        } else if (ec) {
+          const curve = byLocal(ec, 'NamedCurve')[0];
+          const point = b64(byLocal(ec, 'PublicKey')[0].textContent);
+          const spec = EC_CURVES[curve ? curve.getAttribute('URI') : ''];
+          if (spec && point[0] === 4) {
+            add(ecPublicKey(curve.getAttribute('URI'),
+                            point.subarray(1, 1 + spec.bytes),
+                            point.subarray(1 + spec.bytes)));
+          }
+        } else if (ec4050) {
+          // RFC 4050: the curve by URN and the point as two decimal integers.
+          const curve = byLocal(ec4050, 'NamedCurve')[0];
+          const urn = curve ? curve.getAttribute('URN') : '';
+          const spec = EC_CURVES[urn];
+          if (spec) {
+            add(ecPublicKey(urn, fixedBytes(
+              byLocal(ec4050, 'X')[0].getAttribute('Value'), spec.bytes),
+            fixedBytes(byLocal(ec4050, 'Y')[0].getAttribute('Value'),
+                       spec.bytes)));
+          }
         }
+        break;
       }
-    } else if (name === 'KeyInfoReference') {
-      const id = String(el.getAttribute('URI') || '').replace(/^#/, '');
-      const target = byIdAttribute(doc, id);
-      if (target) {
-        keysOfKeyInfo(target, doc, published).forEach(add);
+      case 'KeyInfoReference': {
+        const id = String(el.getAttribute('URI') || '').replace(/^#/, '');
+        const target = byIdAttribute(doc, id);
+        if (target) {
+          keysOfKeyInfo(target, doc, published).forEach(add);
+        }
+        break;
       }
-    } else if (name === 'KeyName') {
-      byReference = true;
-    } else if (name === 'RetrievalMethod') {
-      const uri = String(el.getAttribute('URI') || '');
-      const target = uri.indexOf('#') === 0
-        ? byIdAttribute(doc, uri.slice(1)) : null;
-      if (target && target.localName === 'X509Data') {
-        const holder = doc.createElementNS(DS, 'KeyInfo');
-        holder.appendChild(target.cloneNode(true));
-        keysOfKeyInfo(holder, doc, published).forEach(add);
-      } else if (uri.indexOf('#') === 0) {
+      case 'KeyName':
         byReference = true;
+        break;
+      case 'RetrievalMethod': {
+        const uri = String(el.getAttribute('URI') || '');
+        const target = uri.indexOf('#') === 0
+          ? byIdAttribute(doc, uri.slice(1)) : null;
+        if (target && target.localName === 'X509Data') {
+          const holder = doc.createElementNS(DS, 'KeyInfo');
+          holder.appendChild(target.cloneNode(true));
+          keysOfKeyInfo(holder, doc, published).forEach(add);
+        } else if (uri.indexOf('#') === 0) {
+          byReference = true;
+        }
+        break;
       }
     }
   });
@@ -498,9 +508,13 @@ function signatureAlgorithmClass(uri) {
     out = 'refused';
   } else if (/#(rsa-sha1|dsa-sha1|ecdsa-sha1)$/.test(uri)) {
     out = 'sha1';
-  } else if (/#(rsa|ecdsa)-sha(224|256|384|512)$/.test(uri) ||
+  } else if (/#(rsa|ecdsa)-sha(256|384|512)$/.test(uri) ||
              /#dsa-sha256$/.test(uri)) {
     out = 'verified';
+  } else if (/#(rsa|ecdsa)-sha224$/.test(uri)) {
+    // Verified in development; refused in product unless a list names it
+    // (#3037), as RIPEMD-160 is.
+    out = 'weak';
   } else {
     out = 'refused';
   }
@@ -513,9 +527,13 @@ function digestClass(uri) {
   let out = 'refused';
   if (uri === DS + 'sha1') {
     out = 'sha1';
-  } else if ([XENC + 'sha256', XENC + 'sha512', MORE + 'sha224',
-              MORE + 'sha384', XENC + 'ripemd160'].indexOf(uri) >= 0) {
+  } else if ([XENC + 'sha256', XENC + 'sha512',
+              MORE + 'sha384'].indexOf(uri) >= 0) {
     out = 'verified';
+  } else if (uri === XENC + 'ripemd160' || uri === MORE + 'sha224') {
+    // Verified in development; refused in product unless a list names it
+    // (#2584, and SHA-224 since #3037), and no mode here names it.
+    out = 'weak';
   }
   log.debug("Leaving digestClass(). " + out);
   return out;
@@ -602,13 +620,15 @@ function signatureException(a, keys) {
 
 // What this table expects of a case in a mode: 'verified', 'rejected',
 // or a refusal code.
-function signatureExpectation(file, a, sha1On) {
+function signatureExpectation(file, a, sha1On, product) {
   log.debug("Entering signatureExpectation().");
   const classes = [signatureAlgorithmClass(a.signatureMethod)]
     .concat(a.digests.map(digestClass));
   let out;
   if (classes.indexOf('refused') >= 0) {
     out = 'STS-KEYS-0061';
+  } else if (classes.indexOf('weak') >= 0 && product) {
+    out = 'STS-KEYS-0275';
   } else if (classes.indexOf('sha1') >= 0 && !sha1On) {
     out = 'STS-KEYS-0062';
   } else {
@@ -620,7 +640,7 @@ function signatureExpectation(file, a, sha1On) {
   return out;
 }
 
-// The key text crypto.js strips from a Signature before the vendored engine
+// The key text crypto.js strips from a Signature before xmldsig.js
 // sees it, for the same reason: the engine would read a certificate with
 // forge, which reads RSA only, and the key here is already decided.
 function withoutCertificateText(xml) {
@@ -636,7 +656,7 @@ function withoutCertificateText(xml) {
 // one has no such element, and that function is element-bound BY DESIGN (the
 // signature-wrapping defence its header argues), so it is driven through
 // exactly the pieces verifyXmlSignature() is built from: the algorithm
-// verdict, the vendored engine, and crypto.js's verifier primitive.
+// verdict, xmldsig.js, and crypto.js's verifier primitive.
 function verifyWithKey(stsCrypto, a, xml, key) {
   log.debug("Entering verifyWithKey().");
   const pem = key.export({ type: 'spki', format: 'pem' }).toString();
@@ -695,7 +715,7 @@ function verifyCase(stsCrypto, a, xml, keys) {
       break;
     }
     last = verifyWithKey(stsCrypto, a, xml, tried[i]);
-    if (last.ok || /^STS-KEYS-006[12]$/.test(last.code)) {
+    if (last.ok || /^STS-KEYS-(006[12]|0275)$/.test(last.code)) {
       break;
     }
   }
@@ -761,11 +781,11 @@ function c14nCase(t, stsCrypto, counts, id, file, expectedFiles) {
   if (outcome === 'fail' && a.c14n.indexOf('xml-exc-c14n') < 0) {
     // THE ONE KNOWN ENGINE DEFECT, CONFIRMED RATHER THAN ASSUMED: C14N 1.0
     // section 2.4 renders the xml:* attributes of the apex's ancestors on
-    // the apex, and the vendored canonicalizer does not. If adding them —
-    // on a copy, here — makes the output the published one, that is the
-    // whole difference, and it is recorded as the parent's to fix; the
-    // engine's SIGNER omits them the same way, so a verifier-only fix in
-    // crypto.js would break this service's own inclusive signatures.
+    // the apex, and xmldsig.js does not. If adding them — on a copy, here —
+    // makes the output the published one, that is the whole difference (the
+    // engine is this service's own since #363). The engine's SIGNER omits
+    // them the same way, so a verifier-only fix in crypto.js would break
+    // this service's own inclusive signatures.
     const copy = parse(xml);
     const copySig = byLocal(copy, 'Signature').filter(function (el) {
       return el.namespaceURI === DS;
@@ -809,12 +829,13 @@ function c14nCase(t, stsCrypto, counts, id, file, expectedFiles) {
     // and the canonicalizer under test is handed its node-set: a document
     // parsed afresh for each Reference, with COMMENTS REMOVED for the two
     // bare-name forms ("" and "#id") and kept for #xpointer(id('id')). The
-    // vendored engine does not remove them for "" and "#id" under a
+    // xmldsig.js does not remove them for "" and "#id" under a
     // #WithComments method — on its signing side as well as its verifying
     // one, so the two agree with each other and not with the specification
-    // (recorded on #193 for the parent project). #xpointer(/) is the
-    // DOCUMENT node, whose comments and PIs outside the document element
-    // an element-apex canonicalizer cannot emit: an exception.
+    // (recorded on #193; the engine is this service's own since #363).
+    // #xpointer(/) is the DOCUMENT node, whose comments and PIs outside
+    // the document element an element-apex canonicalizer cannot emit:
+    // an exception.
     const fresh = parse(xml);
     const target = uri === '#xpointer(/)' ? null
       : referenceTarget(fresh, uri);
@@ -1115,10 +1136,10 @@ function withMode(config, pairs, fn) {
 }
 
 const SIGNATURE_MODES = [
-  { name: 'development', sha1: false, pairs: {} },
-  { name: 'development+sha1', sha1: true,
+  { name: 'development', sha1: false, product: false, pairs: {} },
+  { name: 'development+sha1', sha1: true, product: false,
     pairs: { 'saml.allowSha1Signatures': true } },
-  { name: 'product+sha1', sha1: false,
+  { name: 'product+sha1', sha1: false, product: true,
     pairs: { 'global.mode': 'product', 'saml.allowSha1Signatures': true } }
 ];
 
@@ -1180,7 +1201,7 @@ function runSignatures(t, stsCrypto, config, root, counts) {
 function judgeSignature(t, stsCrypto, counts, c, m) {
   log.debug("Entering judgeSignature(). " + c.name);
   const label = c.name + ' [' + m.name + ']';
-  const expect = signatureExpectation(c.file, c.a, m.sha1);
+  const expect = signatureExpectation(c.file, c.a, m.sha1, m.product);
   const got = verifyCase(stsCrypto, c.a, c.xml, c.keys);
   if (/^STS-/.test(expect)) {
     tally(t, counts, 'signature', got.code === expect && !got.ok

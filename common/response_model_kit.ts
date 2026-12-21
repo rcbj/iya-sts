@@ -23,7 +23,9 @@
 //   * `freeForm('why')`: the service relays something whose shape is not its
 //     own to state (an OpenAPI document, a token's claims as a person
 //     configured them). The reason is required and is published as
-//     `x-free-form`, so `tests/openapi_response_models.js` can list every one.
+//     `x-free-form`, so `tests/openapi_response_models.js` can list every one
+//     and hold the list (`tests/free_form_models.json`, #2669): a new reason
+//     fails that test until the list is rebuilt in the same change.
 //     **It is the exception and it is argued each time.**
 //
 // **A MEMBER IS `required` ONLY WHERE EVERY BRANCH SENDS IT.** The management
@@ -35,11 +37,14 @@
 // **`nullable()` IS WRITTEN WHEREVER A MEMBER CAN BE NULL**, which is common in
 // these views. A nullable schema is `type: ['x', 'null']`, OpenAPI 3.1's form.
 //
-// A LIBRARY of static helpers (rule 3) with no dependency: it may be required
-// from anywhere, including a browser-free schema module required at any point
-// in the require order. It logs nothing, because each helper runs only while a
-// document's tables are built and a line per schema would drown that log.
+// A LIBRARY of static helpers (rule 3). Its one dependency is `http_status`,
+// which requires nothing, so it may be required from anywhere, including a
+// browser-free schema module required at any point in the require order. It
+// logs nothing, because each helper runs only while a document's tables are
+// built and a line per schema would drown that log.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -302,7 +307,8 @@ class ResponseModelKit {
       delete operation.responses['400'].content;
     }
     Object.keys(operation.responses).forEach(function (status) {
-      if (Number(status) >= 300 && !operation.responses[status].content) {
+      if (Number(status) >= HttpStatus.MULTIPLE_CHOICES && !operation
+        .responses[status].content) {
         operation.responses[status].content = {
           'application/json': { schema: error } };
       }

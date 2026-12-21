@@ -90,7 +90,7 @@ model PolicyServiceAccount {
   stsSvcAcctAllowPasswordGrant?: DirectoryBoolean;
   @attr(#{
     kind: "single",
-    what: "OFF BY DEFAULT. On, the service-accounts.rotate job gives every service account that names a push destination a new generated password each interval: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. Cannot be turned on while this realm has no push destination.",
+    what: "OFF BY DEFAULT, so a realm with nowhere to push does not claim that rotation is configured. The hourly service-accounts.rotate job still gives every service account that names a push destination a new generated password each interval, whether or not this is on: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. This switch cannot be turned on while this realm has no push destination. Clear an account's destination to stop rotating it.",
     field: #{key: "rotationEnabled", type: "bool", dflt: false, label: "Rotate service-account passwords automatically"}
   })
   stsSvcAcctRotationEnabled?: boolean;

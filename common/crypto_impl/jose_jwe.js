@@ -47,8 +47,8 @@
 //   * a PEM string                SPKI (public) or PKCS#8 (private)
 //
 // which is the difference between reusable and "reusable if you reformat
-// first": jwt_tools has PEM/JWK text in a textarea, the OID4VCI panes have a
-// JWK object from a metadata document.
+// first": a caller may hold PEM or JWK text, and the OID4VCI panes have
+// a JWK object from a metadata document.
 // ---------------------------------------------------------------------------
 
 var bunyan = require("bunyan");
@@ -139,7 +139,8 @@ var ECDH_KW_BYTES = { 'ECDH-ES+A128KW': 16, 'ECDH-ES+A192KW': 24,
 
 // The curve used when THIS side chooses: P-256. Decryption follows the epk.
 var ECDH_CURVE = 'P-256';
-var ECDH_CURVE_BITS = 256;
+const CryptoImplProperties = require("./properties");
+var ECDH_CURVE_BITS = CryptoImplProperties.ECDH_CURVE_BITS;
 var CURVE_BITS = { 'P-256': 256, 'P-384': 384, 'P-521': 521 };
 
 function isEcdh(alg) {
@@ -157,20 +158,16 @@ function isEcdh(alg) {
 // browser. A192GCM, A192CBC-HS384 and ECDH-ES+A192KW are not exotic — they are
 // simply the middle size.
 //
-// So the AES-192 operations are performed HERE, in JavaScript, on the same
-// node-forge engine `symmetric_crypto.js` already uses for the Encryption
-// page's ciphers and the Digital Signature page's block-cipher MACs — an
-// engine `tests/crypto_engines.js` drives against the RFCs' own vectors and
-// against OpenSSL. This is the same trade `jws.js` makes for secp256k1 and
-// Ed448, and for the same reason: an algorithm the tool cannot perform is a
-// case it cannot debug.
+// So the AES-192 operations are performed HERE, in JavaScript, on the
+// node-forge engine `symmetric_crypto.js` (no DOM; bytes in and bytes
+// out). An algorithm Web Crypto refuses is still one this service
+// performs.
 //
 // THE RULE IS BY KEY SIZE AND NOT BY A CAPABILITY PROBE, deliberately: 192
 // always goes through the JavaScript path and 128/256 always go through Web
 // Crypto. A probe would make the code path depend on the browser, so a defect
 // in the JavaScript path would be invisible in node (where Web Crypto does 192)
-// and appear only in Chrome. This way both paths are exercised everywhere, and
-// `tests/jose_jwe_encryption.js` checks the two against each other.
+// and appear only in Chrome. This way both paths are exercised everywhere.
 // ---------------------------------------------------------------------------
 var symmetric = require("./symmetric_crypto");
 
@@ -394,7 +391,7 @@ function probeAesSupport() {
 // one place they were most likely to be needed. An algorithm this file can do
 // is never reported as unavailable.
 // ---------------------------------------------------------------------------
-function algUnsupportedReason(alg, support) {
+function algUnsupportedReason(alg, _support) {
   log.debug("Entering algUnsupportedReason(). alg=" + alg);
   if (supportedAlgs().indexOf(alg) === -1) {
     log.debug("Leaving algUnsupportedReason(). Not offered at all.");
@@ -404,7 +401,7 @@ function algUnsupportedReason(alg, support) {
   return "";
 }
 
-function encUnsupportedReason(enc, support) {
+function encUnsupportedReason(enc, _support) {
   log.debug("Entering encUnsupportedReason(). enc=" + enc);
   if (!ENC_KEY_BYTES[enc]) {
     log.debug("Leaving encUnsupportedReason(). Unknown.");
@@ -657,7 +654,7 @@ async function cbcHmacDecrypt(cekBytes, enc, iv, aad, ciphertext, tag) {
 // as.
 //
 // `deriveCek()` / `unwrapCek()` below are the older CryptoKey-shaped entry
-// points, kept because jwt_tools.js has called them since before this file
+// points. The parent's jwt_tools.js called them before this file
 // existed. They are AES-GCM only and say so.
 // ---------------------------------------------------------------------------
 async function deriveCekBytes(alg, enc, protectedHeader, recipientPublicKey) {
@@ -1053,9 +1050,10 @@ async function decryptCompact(options) {
 // The one JWE `alg` in this file that wraps with something derived from a
 // PASSWORD rather than from a key pair, and the reason it is here rather than
 // beside the code that calls it: it is what password-protects a downloaded
-// JWK set, and THREE places wanted that — jwt_tools and the PKI page through
-// key_material.js, and both key-pair panes on the Digital Signature and
-// Encryption pages. It was written twice before it was written here.
+// JWK set. The parent's jwt_tools page and its Digital Signature and
+// Encryption panes wanted it, and this service's PKI page wants it
+// through key_material.js. It was written twice before it was written
+// here.
 //
 // PBES2-HS256+A128KW over A256GCM, `PBKDF2_EXPORT_ITERATIONS` (600,000)
 // iterations. Note the salt Web Crypto is given is not p2s: RFC 7518 says the
@@ -1073,7 +1071,7 @@ async function decryptCompact(options) {
 // because this file is a leaf `crypto.js` rests on, and its minimum of 1000
 // (RFC 7518 section 4.8.1.2) is what a JWE made here must also clear to be
 // opened there.
-var PBKDF2_EXPORT_ITERATIONS = 600000;
+var PBKDF2_EXPORT_ITERATIONS = CryptoImplProperties.PBKDF2_EXPORT_ITERATIONS;
 
 async function pbes2JweEncrypt(plaintext, password) {
   log.debug("Entering pbes2JweEncrypt().");
@@ -1138,8 +1136,8 @@ module.exports = {
   deriveCekBytes: deriveCekBytes,
   unwrapCekBytes: unwrapCekBytes,
   isCbcHmac: isCbcHmac,
-  // The JavaScript AES paths, exported so tests/jose_jwe_encryption.js can
-  // check them against Web Crypto directly rather than only through a JWE.
+  // The JavaScript AES paths, so a check can compare them with Web
+  // Crypto directly rather than only through a JWE.
   webCryptoDoesAes: webCryptoDoesAes,
   aesKwWrapJs: aesKwWrapJs,
   aesKwUnwrapJs: aesKwUnwrapJs,

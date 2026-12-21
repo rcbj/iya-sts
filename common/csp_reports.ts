@@ -72,6 +72,7 @@ import config = require('./config');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -86,17 +87,19 @@ const PAGE = '/admin/csp-reports';
 /** The largest body read. A browser's report is a few hundred bytes. */
 const MAX_BODY_BYTES = 16 * 1024;
 /** Reports one address may send in a window. */
-const PER_ADDRESS_PER_WINDOW = 60;
+import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const PER_ADDRESS_PER_WINDOW = CommonProperties.PER_ADDRESS_PER_WINDOW;
 /** The window, in milliseconds. */
-const WINDOW_MS = 60 * 1000;
+const WINDOW_MS = CommonProperties.WINDOW_MS;
 /** Rows in the limiter's table before the oldest are dropped. */
 const MAX_ADDRESSES = 10000;
 /** Reports in one Reporting API batch that are looked at. */
-const MAX_BATCH = 32;
+const MAX_BATCH = CommonProperties.MAX_BATCH;
 /** Distinct directives counted a realm; the rest are `other`. */
-const MAX_DIRECTIVES = 64;
+const MAX_DIRECTIVES = CommonProperties.MAX_DIRECTIVES;
 /** Forwards outstanding at once. */
-const MAX_IN_FLIGHT = 8;
+const MAX_IN_FLIGHT = CommonProperties.MAX_IN_FLIGHT;
 
 // The content types a report arrives as. `application/json` too: a
 // Reporting API polyfill and some older browsers send it.
@@ -477,7 +480,11 @@ class CspReports {
              JSON.stringify(one.documentPath) + ' blocked=' +
              JSON.stringify(one.blocked) + ' disposition=' + one.disposition);
     this.count(one);
-    this.forward(one);
+    // Once the request that carried the report has committed (#1590): the
+    // forward is a write at another service.
+    writeScope.afterCommit(() => {
+      this.forward(one);
+    });
     log.debug("Leaving CspReports.record().");
   }
 
@@ -525,7 +532,8 @@ class CspReports {
       body: body,
       timeoutMs: 5000
     }).then(function (answer: Json): void {
-      const ok = !!(answer && answer.status >= 200 && answer.status < 300);
+      const ok = !!(answer && answer.status >= HttpStatus.OK && answer
+        .status < HttpStatus.MULTIPLE_CHOICES);
       settle(ok, ok ? '' : String((answer && (answer.why ||
         ('it answered ' + answer.status))) || 'no answer'));
     }, function (e: Json): void {
@@ -549,14 +557,14 @@ class CspReports {
     const reports = this.parse(req.body);
     if (!reports.length) {
       errorCodes.mark(res, 'STS-HTTP-0030');
-      res.status(400).end();
+      res.status(HttpStatus.BAD_REQUEST).end();
       log.debug("Leaving CspReports.receive(). No report.");
       return;
     }
     reports.forEach(function (one) {
       self.record(one);
     });
-    res.status(204).end();
+    res.status(HttpStatus.NO_CONTENT).end();
     log.debug("Leaving CspReports.receive().");
   }
 

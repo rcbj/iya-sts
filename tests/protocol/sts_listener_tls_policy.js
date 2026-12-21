@@ -72,6 +72,7 @@ const forge = require("node-forge");
 const names = require("./random_username.js");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -198,7 +199,7 @@ function probe(o) {
       }
       const m = /^HTTP\/1\.1 (\d{3})/.exec(text);
       out.status = m ? Number(m[1]) : 0;
-      out.accepted = out.status === 200;
+      out.accepted = out.status === HttpStatus.OK;
       // Any HTTP answer at all: the handshake completed and the listener
       // read a request, whatever its router made of the path.
       out.answered = out.status > 0;
@@ -287,7 +288,7 @@ async function setSetting(key, value, tlsOptions) {
 async function mustSet(key, value) {
   log.debug("Entering mustSet(). " + key);
   const r = await setSetting(key, value);
-  assert.strictEqual(r.status, 200, "config/set " + key + "=" +
+  assert.strictEqual(r.status, HttpStatus.OK, "config/set " + key + "=" +
                      JSON.stringify(value) + ": " + r.raw.slice(0, 300));
   // Applied at the next handshake; the applier runs on the write's turn.
   await sleep(200);
@@ -298,7 +299,7 @@ async function resetSetting(key, tlsOptions) {
   log.debug("Entering resetSetting(). " + key);
   const r = await api("POST", "/admin-api/config/reset", { key: key },
                       tlsOptions);
-  if (r.status !== 200 && !/no runtime override/.test(r.raw)) {
+  if (r.status !== HttpStatus.OK && !/no runtime override/.test(r.raw)) {
     log.warn("config/reset " + key + " answered " + r.status + " " +
              r.raw.slice(0, 200));
   }
@@ -336,7 +337,8 @@ async function presented(cert) {
   const r = await probe({ path: "/admin-api/tls-connection",
                           cert: cert.cert, key: cert.key,
                           token: process.env.STS_ADMIN_API_TOKEN });
-  assert.strictEqual(r.status, 200, "GET /admin-api/tls-connection: " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/tls-connection: " +
                      r.status + " " + r.body.slice(0, 200));
   const view = JSON.parse(r.body);
   log.debug("Leaving presented().");
@@ -418,7 +420,8 @@ async function sectionsAtoD() {
   const saw43 = await sawCode("", "STS-TLS-0043", before43);
   check("C. an empty list is refused at the write, recorded STS-TLS-0043",
         function () {
-    assert.strictEqual(empty.status, 400, empty.raw.slice(0, 300));
+    assert.strictEqual(empty.status, HttpStatus.BAD_REQUEST, empty.raw.slice(0,
+      300));
     assert.ok(saw43, "no STS-TLS-0043 row after an empty suite list");
   });
   const afterEmpty = await probe({ version: "1.3",
@@ -456,7 +459,8 @@ async function sectionsAtoD() {
   const saw43b = await sawCode("", "STS-TLS-0043", before43b);
   check("D. post-quantum only with no 256-bit suite chosen is refused at " +
         "the write, STS-TLS-0043", function () {
-    assert.strictEqual(pqNoSuite.status, 400, pqNoSuite.raw.slice(0, 300));
+    assert.strictEqual(pqNoSuite.status, HttpStatus.BAD_REQUEST, pqNoSuite.raw
+      .slice(0, 300));
     assert.ok(saw43b, "no STS-TLS-0043 row for pqcOnly without a suite");
   });
   await resetSetting("tls.pqcOnly");
@@ -519,7 +523,7 @@ async function sectionF() {
   log.info("=== F. a realm's own listener on " + REALM_PORT + " ===");
   const made = await api("POST", "/admin-api/realms/create",
     { id: REALM, domain: REALM + ".example.net", name: "TLS policy " + STAMP });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const realmApi = "/realm/" + REALM + "/admin-api";
   const ownBase = "https://" + HOST + ":" + REALM_PORT;
   const define = function (tlsBlock) {
@@ -529,7 +533,7 @@ async function sectionF() {
   };
   try {
     const set = await define({ disableTls12: "off" });
-    assert.strictEqual(set.status, 200, set.raw.slice(0, 400));
+    assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 400));
     let there = { answered: false };
     const path = "/realm/" + REALM + "/.well-known/openid-configuration";
     for (let i = 0; i < 40 && !there.answered; i += 1) {
@@ -546,7 +550,8 @@ async function sectionF() {
       assert.strictEqual(mainStill.accepted, false, why(mainStill));
     });
     const inherit = await define({ disableTls12: "inherit" });
-    assert.strictEqual(inherit.status, 200, inherit.raw.slice(0, 400));
+    assert.strictEqual(inherit.status, HttpStatus.OK, inherit.raw.slice(0,
+      400));
     let back = { answered: true };
     for (let i = 0; i < 40 && back.answered; i += 1) {
       await sleep(250);
@@ -564,13 +569,14 @@ async function sectionF() {
     const saw = await sawCode("/realm/" + REALM, "STS-TLS-0043", before43);
     check("F. the listener's own pqcOnly with no 256-bit suite is refused " +
           "at the write, STS-TLS-0043", function () {
-      assert.strictEqual(pqBad.status, 400, pqBad.raw.slice(0, 300));
+      assert.strictEqual(pqBad.status, HttpStatus.BAD_REQUEST, pqBad.raw
+        .slice(0, 300));
       assert.ok(saw, "no STS-TLS-0043 row on the realm's audit");
     });
   } finally {
     const cleared = await api("POST", realmApi + "/listeners/set-listeners",
                               { value: [] });
-    if (cleared.status !== 200) {
+    if (cleared.status !== HttpStatus.OK) {
       log.warn("Could not remove the realm listener: " +
                cleared.raw.slice(0, 200));
     }

@@ -56,6 +56,7 @@ const gnap = require("./gnap_client.js");
 const serviceTrust = require("../tools/service_trust.js");
 const facts = require("./service_facts.js");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 // The foreign CA this job posts. Removed when it finishes, pass or fail
 // (#335). The truststore is service-wide and holds 32. tests/CLAUDE.md.
 const addedAnchors = [];
@@ -226,7 +227,7 @@ async function refusedAs(code, what, fn) {
   }
   check(what + " — invalid_client, " + code, function () {
     h.refused(r, "invalid_client", what);
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
     assert.ok(after > before, "no new audit row carries " + code + ": " +
               before + " before, " + after + " after; the response was " +
               r.status + " " + String(r.text).slice(0, 300));
@@ -238,7 +239,7 @@ async function refusedAs(code, what, fn) {
 function issued(r, what) {
   log.debug("Entering issued().");
   check(what, function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json && r.json.access_token, r.text);
   });
   log.debug("Leaving issued().");
@@ -435,7 +436,7 @@ async function test() {
   let r = null;
   for (let attempt = 0; attempt < 8; attempt += 1) {
     r = await grant({ key: certKey(foreign.pem) }, foreignTls);
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       break;
     }
     await new Promise(function (done) { setTimeout(done, 250); });
@@ -486,7 +487,7 @@ async function test() {
   }
   check("an entry may not pin itself in a pki realm (weaker): refused on " +
         "write, STS-REG-0196", function () {
-    assert.strictEqual(weaker.status, 400, weaker.raw);
+    assert.strictEqual(weaker.status, HttpStatus.BAD_REQUEST, weaker.raw);
     assert.ok(after > before, "no audit row carries STS-REG-0196");
   });
 

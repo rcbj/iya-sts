@@ -210,12 +210,13 @@ interface ClusterSecretsDeps {
 // store many times over before anything is MACed under it. Constants, not
 // settings: they order two steps of one mechanism, and the length an
 // operator may want to choose is the overlap, `cluster.secretOverlapS`.
-const ACTIVATION_LEAD_MS = 10 * 60 * 1000;
-const REFRESH_MS = 15 * 1000;
+import ClusterProperties = require('./properties');
+const ACTIVATION_LEAD_MS = ClusterProperties.ACTIVATION_LEAD_MS;
+const REFRESH_MS = ClusterProperties.REFRESH_MS;
 // The scheduler jobs (#2220).
 const ROTATE_JOB = 'cluster.secret-rotate';
 const REFRESH_JOB = 'cluster.secret-refresh';
-const ROTATE_EVERY_MS = 60 * 1000;
+const ROTATE_EVERY_MS = ClusterProperties.ROTATE_EVERY_MS;
 // The environment variables a front process hands its request workers: the
 // names it read from the store, and what a rotation keeps beside each.
 const STORED_VAR = 'STS_CLUSTER_SECRETS_STORED';
@@ -268,6 +269,11 @@ const DECLARED: Record<string, DeclaredSecret> = {
   'dbsc': { bytes: 32, env: 'STS_DBSC_SECRET',
     what: 'The key a Device Bound Session Credentials challenge and bound ' +
           'cookie are MACed with (authn/device_bound_sessions.ts).' },
+  // #1395: a self-registration slot records its client's address as a MAC
+  // under this, counted by every node (selfService.maxSignupsPerHourPerClient).
+  'registration-client': { bytes: 32, env: 'STS_REGISTRATION_CLIENT_SECRET',
+    what: 'The key a native self-registration slot\'s client address is ' +
+          'MACed with (authn/registration_signups.ts).' },
   // #2220: the generated bootstrap administrator's name was derived from
   // the CSRF key, which rotates now. An IDENTIFIER, first offered as the
   // CSRF value this store already holds, so the name does not change. LAST,
@@ -834,8 +840,9 @@ class ClusterSecrets {
     return { steps: steps };
   }
 
-  // Why the two jobs have nothing to do in this process, or ''.
-  private jobsOff(): string {
+  // Why the two jobs have nothing to do in this process, or ''. Not
+  // private: the two jobs' `off` reach it through the instance slot.
+  jobsOff(): string {
     const { log } = this.deps;
     log.debug("Entering ClusterSecrets.jobsOff().");
     const theStore = this.deps.clusterStore();

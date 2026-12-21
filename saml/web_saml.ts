@@ -31,8 +31,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws the two SAML identity providers' console pages, `/admin/saml2` and
  * `/admin/saml11`, and their service-provider drill-downs, from the answers of
@@ -202,6 +200,8 @@ class SamlPage {
       'placeholder="https://sp.example.com/saml"><button>' +
       t.html('consoleSaml.saml2.import') + '</button>' +
       '</div></form>') +
+      SamlPage.grandfatheredKeys(t, json.xmlRsaGrandfathered,
+                                 'consoleSaml.saml2') +
       kit.frame('<h2>' + t.html('consoleSaml.saml2.hRefused') + '</h2><p ' +
       'class="sub">' + t.html('consoleSaml.saml2.refusedIntro') + '</p>' +
       (refusedRows
@@ -223,6 +223,36 @@ class SamlPage {
                        '', {});
 
     return inner;
+  }
+
+  /**
+   * Draws the keys under the XML RSA floor that keep verifying through
+   * 1.2.x (#2404): each service provider holding one, the key's size and
+   * the exact value to add to saml.xmlSignatureRsaExemptKeys to keep it.
+   * Nothing when there is none.
+   *
+   * @param t - the page's translator
+   * @param view - the answer's `xmlRsaGrandfathered`
+   * @param ns - the catalog prefix the page's words are under
+   * @returns the warning as HTML
+   */
+  static grandfatheredKeys(t, view, ns) {
+    const keys = view && Array.isArray(view.keys) ? view.keys : [];
+    if (!keys.length) {
+      return '';
+    }
+    return kit.warn('<p>' + t.html(ns + '.grandfatheredIntro', {
+      at: String(view.recordedAt || '') }) + '</p><ul>' +
+      keys.map(function (one) {
+        return '<li>' + t.html(ns + '.grandfatheredRow', {
+          partners: (one.partners || []).map(function (partner) {
+            return String(partner.name);
+          }).join(', '),
+          bits: String(one.bits), value: String(one.exemptValue) }) +
+          '</li>';
+      }).join('') + '</ul>' +
+      (view.honoured ? ''
+        : '<p>' + t.html(ns + '.grandfatheredOff') + '</p>'));
   }
 
   /**

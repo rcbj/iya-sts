@@ -13,6 +13,7 @@
   "userIds": "Användar-ID:n",
   "registered": "Registrerad",
   "expires": "Upphör",
+  "notAead": "E-post som krypteras till den här nyckeln är inte AEAD-skyddad (nyckeln anger inte stöd för SEIPD version 2); en nyare OpenPGP-nyckel kan aktivera det.",
   "noKey": "Ingen OpenPGP-nyckel är registrerad.",
   "remove": "Ta bort nyckeln",
   "wkdHeading": "Web Key Directory (nyckelkatalog)",

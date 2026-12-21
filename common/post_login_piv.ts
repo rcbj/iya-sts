@@ -9,12 +9,15 @@
 // THE PIV CERTIFICATE RE-ISSUE AS A POST-LOGIN ACTIVITY (#2009 P3, design
 // X5): `piv-reissue`.
 //
-// A YubiKey's PIV slots hold classical keys (no PIV card makes a
-// post-quantum key today), so what a post-quantum migration can move is the
-// ISSUER: a slot certificate a classical CA signed can be forged once that
-// CA's key falls, and one this realm's post-quantum EST Issuing CA signs
-// cannot. The same step renews a certificate that is about to lapse. So a
-// person holding a PIV slot certificate this realm issued is asked, after
+// `reissue` moves the ISSUER: a slot certificate a classical CA signed can
+// be forged once that CA's key falls, and one this realm's post-quantum EST
+// Issuing CA signs cannot. The same step renews a certificate that is about
+// to lapse. `rekey` asks for a post-quantum SUBJECT key in a signature slot
+// (9a, 9c, 9e) when the card can generate an ML-DSA or SLH-DSA key there.
+// Slot 9d is not asked: its key is a KEM, and a KEM cannot sign the
+// certificate request this enrolment takes (RFC 9935). A card that cannot
+// generate the key leaves the activity due when the operator chose rekey.
+// A person holding a PIV slot certificate this realm issued is asked, after
 // signing in, to enrol a new one through the PIV enrolment form
 // (`common/piv_enrolment.ts`), unchanged: the request from `ykman piv keys
 // generate` and `ykman piv certificates request`, the slot's attestation and
@@ -33,8 +36,10 @@
 //   * `expiring`: it expires within `pivRenewDays`;
 //   * a slot whose profile `est.allowedProfiles` leaves out is never asked
 //     (the enrolment would be refused);
-//   * `pivTarget` `rekey` — a post-quantum key ON the card — asks nobody:
-//     nothing can make one today.
+//   * `pivTarget` `rekey` asks for a post-quantum subject key in each
+//     signature slot whose subject key is still classical. A subject key
+//     that is already ML-DSA, SLH-DSA, a composite or a KEM is not asked.
+//     Slot 9d is not asked.
 //
 // D5 (rcbj's decision on #2009): THE CERTIFICATE A RE-ISSUE SUPERSEDES IS
 // REVOKED (`superseded`) WHEN THE NEW ONE IS FIRST USED AT A SIGN-IN, not
@@ -254,6 +259,78 @@ class PostLoginPiv {
   }
 
   /**
+   * Slots whose subject key is still classical, for `pivTarget` `rekey`.
+   * Signature slots only. Slot 9d stays out: a key-management key is a
+   * KEM, and this enrolment's certificate request is something a KEM
+   * cannot sign.
+   *
+   * @param username - the person
+   * @param rules - the profile's rules
+   * @returns the due's facts, or null
+   */
+  rekeyDue(username: string, rules: Record<string, any>): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering PostLoginPiv.rekeyDue().");
+    const held: Json[] = this.deps.enrollment()
+      .enrolledOf({ kind: 'person', id: username }) || [];
+    const at = now();
+    const slots: Json[] = [];
+    this.slotsOf(rules).forEach((slot) => {
+      if (slot === '9d') {
+        return;
+      }
+      const profile = SLOT_PROFILES[slot];
+      if (!profile || !this.canIssue(profile)) {
+        return;
+      }
+      const newest = held.filter(function (one: Json) {
+        return one && one.profile === profile && !one.revoked &&
+          new Date(one.notAfter).getTime() > at;
+      })[0];
+      if (!newest ||
+          this.subjectPostQuantum(String(newest.certificatePem || ''))) {
+        return;
+      }
+      slots.push({ slot: slot, profile: profile,
+                   serialHex: String(newest.serialHex || ''),
+                   notAfter: String(newest.notAfter || ''),
+                   reason: 'classical-subject' });
+    });
+    if (!slots.length) {
+      log.debug("Leaving PostLoginPiv.rekeyDue(). None.");
+      return null;
+    }
+    log.debug("Leaving PostLoginPiv.rekeyDue(). " + slots.length);
+    return { reason: 'classical-subject', enforceable: true,
+             method: 'rekey', fallback: 'none', slots: slots };
+  }
+
+  /**
+   * Whether a certificate's subject key is post-quantum, composite or a
+   * KEM. A hybrid whose primary key is classical is not: the card's key
+   * is the primary.
+   *
+   * @param pem - the certificate
+   * @returns true when the subject key is already post-quantum
+   */
+  subjectPostQuantum(pem: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PostLoginPiv.subjectPostQuantum().");
+    let out = false;
+    try {
+      const info = this.deps.pqc().ofCertificate(pem);
+      out = !!info && (info.kind === 'pq' || info.kind === 'composite' ||
+                       info.kind === 'kem');
+    } catch (e) {
+      log.debug("Caught in PostLoginPiv.subjectPostQuantum(): " +
+                ((e && e.message) || e));
+      out = false;
+    }
+    log.debug("Leaving PostLoginPiv.subjectPostQuantum(). " + out);
+    return out;
+  }
+
+  /**
    * Whether a certificate's issuer signed it with a post-quantum or
    * composite algorithm.
    *
@@ -315,9 +392,10 @@ class PostLoginPiv {
     const { log, now } = this.deps;
     log.debug("Entering PostLoginPiv.due(). " + (application ? 'app' : ''));
     if (String(rules.pivTarget || 'reissue') === 'rekey') {
-      // Nothing can make a post-quantum key on a PIV card today.
-      log.debug("Leaving PostLoginPiv.due(). Rekey cannot be done.");
-      return null;
+      const rekey = this.rekeyDue(username, rules);
+      log.debug("Leaving PostLoginPiv.due(). " +
+                (rekey ? "Rekey." : "No slot needs a new key."));
+      return rekey;
     }
     const trigger = String(rules.pivTrigger || 'both');
     const renewMs = Math.max(1, Number(rules.pivRenewDays) || 30) * 86400000;

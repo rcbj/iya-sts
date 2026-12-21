@@ -3,6 +3,7 @@
   "title.signOut": "Cette demande de déconnexion n’a pas pu aboutir",
   "title.busy": "Ce service est occupé",
   "refusal.general": "La requête SAML de l’application n’a pas pu recevoir de réponse.",
+  "refusal.signingFailed": "Ce service n’a pas pu signer sa réponse ; rien n’a donc été envoyé à l’application.",
   "refusal.STS-SAML-0001": "Cette demande de connexion a expiré : elle a été conservée pendant que vous étiez sur l’écran de connexion, et trop longtemps.",
   "refusal.STS-SAML-0002": "Le SAMLRequest envoyé à cette page n’est pas un AuthnRequest que ce service peut lire.",
   "refusal.STS-SAML-0003": "L’AuthnRequest n’indique pas quel fournisseur de services l’a envoyé (il n’a pas d’Issuer).",
@@ -48,10 +49,12 @@
   "refusal.STS-SAML-0120": "Vous avez choisi de ne pas vous connecter à cette application, donc rien ne lui a été envoyé.",
   "refusal.STS-RISK-0017": "Cette connexion exige un second facteur ou une clé de sécurité, et cette page ne peut pas en demander.",
   "refusal.STS-CORE-0121": "Cette partie du service est en cours de suppression ; elle n’émet donc plus rien.",
+  "refusal.STS-CORE-0173": "Cette requête a fourni le même paramètre plus d'une fois — dans son adresse, dans son formulaire ou dans les deux — et chaque paramètre ne peut être fourni qu'une seule fois.",
   "background.saml2": "Il s’agit d’une page plutôt que d’une Response SAML, car la requête n’est jamais allée jusqu’à désigner un endroit où ce service peut en envoyer une. Une fois un service consommateur d’assertions connu, un échec y est remis sous forme de Response portant un code de statut, comme l’exige la section 3.2.2 de saml-core-2.0-os.",
   "background.saml11": "Il s’agit d’une page plutôt que d’une Response SAML, car les profils de navigateur SAML 1.1 n’ont pas de message de requête : le navigateur est arrivé ici sans sollicitation ; il n’y a donc rien à quoi répondre et aucun InResponseTo à indiquer. Un échec envoyé à la partie de confiance serait un document qu’elle n’a jamais demandé.",
   "background.paos": "Elle est refusée plutôt que traitée discrètement par HTTP POST, car un fournisseur de services qui a demandé PAOS et a reçu un envoi de formulaire en conclurait que PAOS a fonctionné.",
   "background.authnFailed": "Le profil SAML 2.0 y répond par une Response portant AuthnFailed, remise au fournisseur de services. SAML 1.1 ne le peut pas : il n’y a pas de requête à laquelle répondre.",
   "background.noAuthnContext": "SAML 1.1 n’a pas de RequestedAuthnContext. Le paramètre non standard authnContextClassRef désignait une classe résistante à l’hameçonnage, et cette connexion ne l’a pas obtenue. Le profil SAML 2.0 répond au même fait par NoAuthnContext.",
-  "background.policy": "Les rôles qu’exige une application figurent sur son entrée d’application. Le profil SAML 2.0 y répond par une Response portant RequestDenied, remise au fournisseur de services ; SAML 1.1 ne le peut pas, car il n’y a pas de requête à laquelle répondre."
+  "background.policy": "Les rôles qu’exige une application figurent sur son entrée d’application. Le profil SAML 2.0 y répond par une Response portant RequestDenied, remise au fournisseur de services ; SAML 1.1 ne le peut pas, car il n’y a pas de requête à laquelle répondre.",
+  "background.signingFailed": "Ceci est une page et non un message SAML, car la réponse que ce service n’a pas pu signer est celle que le profil exige signée. L’envoyer sans signature remettrait à l’application quelque chose auquel elle ne devrait pas se fier ; rien n’a donc été envoyé. Un administrateur en trouvera la raison dans le journal."
 }

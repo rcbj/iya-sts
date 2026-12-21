@@ -28,8 +28,8 @@
     "text": "服务的自定义监听器"
   },
   "listeners.custom|description": {
-    "en": "581b3de6168d5695",
-    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
+    "en": "58489abeaf4f22ee",
+    "text": "主端口之外的 HTTPS 监听器，在每个节点上绑定，以各领域的前缀应答所有领域：一个 JSON 数组，形如 { \"id\", \"port\", \"publicBaseUrl\", \"hostnames\", \"certificateFile\", \"privateKeyFile\", \"certificateAlgorithms\", \"clientAuth\", \"tls\" }。id 由小写字母、数字和连字符组成；publicBaseUrl 是其负载均衡器应答所用的 https 源，公布在该监听器上的每个应用的 URL 都以它为基础构建；hostnames 是所签发证书携带的 DNS 名称（省略时为 publicBaseUrl 的主机）；certificateFile 和 privateKeyFile 是运维人员提供的证书（两者都提供或都不提供——不提供时由默认领域的证书颁发机构签发一张并负责续期）；certificateAlgorithms 为此时签发证书所用的密钥，可取 tls.certificateAlgorithms 的任意值，最多一种 RSA 长度和一条 ECDSA 曲线（省略时为 ec-p256）；clientAuth 可为 none、optional（默认）或 required，后者会拒绝没有链接到信任库的客户端证书的握手；tls 是按短名称指定的单个监听器 TLS 设置（minVersion、disableTls12、tls13CipherSuites、pqcOnly、sessionTimeoutS 等），省略的每一项都继承服务范围的设置。留空（默认）表示没有：主端口应答一切。被 listeners.applications 引用的监听器不能删除。示例：[{\"id\":\"admin\",\"port\":9443,\"publicBaseUrl\":\"https://admin.example.com:9443\",\"clientAuth\":\"required\"}]。"
   },
   "listeners.realm|label": {
     "en": "16e2d0a15946289c",
@@ -92,8 +92,8 @@
     "text": "信任转发标头"
   },
   "global.trustProxy|description": {
-    "en": "4369282d9208f4aa",
-    "text": "相信 X-Forwarded-Proto 和 X-Forwarded-Host——终止 TLS 的反向代理会设置它们，以说明客户端实际使用的是什么。当本服务前面有其他组件时请开启，否则元数据会向通过 https 访问的客户端发布 http:// URL，并且每个 DPoP 证明都会因指向真实端点而被拒绝。前面没有任何组件时请保持关闭：没有代理时，这些只是任何客户端都能设置的普通标头，相信它们就等于让调用方决定本服务认为自己的颁发者和端点是什么。监控 → TLS 连接显示请求实际携带了什么，以及其中哪些被采信。请注意，在任何模式下，本服务都绝不会从标头（X-Client-Cert 及类似标头）中读取客户端证书——转发而来的证书是任何人都能伪造的证书。"
+    "en": "d44f516181f84aa3",
+    "text": "相信 X-Forwarded-Proto 和 X-Forwarded-Host——终止 TLS 的反向代理会设置它们，以说明客户端实际使用的是什么。当本服务前面有其他组件时请开启，否则元数据会向通过 https 访问的客户端发布 http:// URL，并且每个 DPoP 证明都会因指向真实端点而被拒绝。前面没有任何组件时请保持关闭：没有代理时，这些只是任何客户端都能设置的普通标头，相信它们就等于让调用方决定本服务认为自己的颁发者和端点是什么。监控 → TLS 连接显示请求实际携带了什么，以及其中哪些被采信。客户端证书从 TLS 连接读取。RFC 9440 的转发证书仅从同时由 tls.trustedProxyCertificates 和 tls.trustedProxyAddresses 钉住的代理读取。global.edgeProxies 中的地址绝不是该代理：来自 CDN 边缘的证书标头不是客户端证书。"
   },
   "global.edgeProxies|label": {
     "en": "591313440f888675",
@@ -199,6 +199,14 @@
     "en": "c6a5bafc2817dc61",
     "text": "访问本服务所用的协议方案、主机和端口，按客户端应使用的形式书写——https://idp.example.com，不带路径。留空（默认）则从每个请求中读取，这使得一个进程无论以哪个名称被访问都能正确应答。设置后，无论请求携带什么 Host 标头，它都是本服务构建的每个颁发者、元数据 URL、重定向和源的基础——这正是已部署的身份提供方所需要的，而且它也优先于 global.trustProxy。信任领域的路径前缀仍会被追加。"
   },
+  "global.mtlsBaseUrl|label": {
+    "en": "05b49a9e5aded93c",
+    "text": "双向 TLS 基本 URL"
+  },
+  "global.mtlsBaseUrl|description": {
+    "en": "5930437178681f92",
+    "text": "客户端出示证书的 https 来源——方案和主机，无路径，省略默认端口 443。空（默认）把 RFC 8705 的 mtls_endpoint_aliases 留在公共颁发者上，当该颁发者的握手请求证书时这是对的，而在终止 TLS 的 CDN 之后则是错的。设置后，每个 RFC 8705 别名都使用该来源加上领域前缀：令牌、吊销、自省、PAR 和 userinfo，以及在开启时的设备授权、CIBA 和授权管理。它属于服务，绝不属于单个领域。颁发者仍是 global.publicBaseUrl（或钉住的 oauth2.issuer）。仍请求证书的自定义监听器仍然优先。主机必须不同于公共颁发者，列在 tls.hostnames 中，并且是请求证书的门。它不放宽登录 cookie。浏览器的证书控件仍要求 certSignIn.handoff。"
+  },
   "global.corsOrigins|label": {
     "en": "fa1c0f0704aa6f45",
     "text": "视为本服务自身的源"
@@ -234,6 +242,14 @@
   "admin.logBootstrapPassword|description": {
     "en": "8591cfda7dde139a",
     "text": "仅限产品模式。默认关闭时，为首位管理员生成的密码写入 persistence.dataDir 中仅此服务可读的 bootstrap-admin-password 文件，日志说明位置。开启时写入服务日志。警告：开启后不满足 ASVS 5.0.0 要求 16.2.5，因为凭据进入了日志。 信任领域的文件在该名称后加上连字符和领域 ID。之后的启动会在文件中的密码不再能打开其账户时删除该文件。"
+  },
+  "security.freeFormCredentials|label": {
+    "en": "20b3ebaffe3c709c",
+    "text": "转发值中的凭据"
+  },
+  "security.freeFormCredentials|description": {
+    "en": "1e2a391548409be8",
+    "text": "当管理、账户、登录和报告 API 的应答转发一个形状不属于本服务的值（例如合作方的元数据或 JWK Set），而该值包含以凭据命名的成员或 JWK 的私有成员时，如何处理该应答。block（默认）：不发送该应答，调用方收到 500，日志记录 STS-API-0149 及该成员的名称，绝不记录其值。log：发送该应答并记录同一行日志。无论哪种情况，该请求的审计记录都带有此代码。"
   },
   "oauth2.allowConfidentialWithoutPkce|label": {
     "en": "c33a0a31a1d623b1",
@@ -272,8 +288,8 @@
     "text": "进行敏感更改所需的登录新近程度（分钟）"
   },
   "account.recentAuthMinutes|description": {
-    "en": "b20d406d9605d06f",
-    "text": "要更改某人的登录方式，必须在多少分钟内登录过。在门户上：本人的第二因素、恢复代码、通行密钥、应用密码、证书、签名密钥、自签发 ID、电子邮件地址或钱包凭据提供，以及结束本人的其他会话；须先重新登录。对管理员而言：通过控制台或 /admin-api 更改某人的密码、第二因素、通行密钥、恢复代码、电子邮件地址或应用密码，/admin-api 会以 RFC 9470 的 insufficient_user_authentication 作答。管理员授予或移除角色，创建、更改或删除信任域，操作 PKI、签名密钥、密钥加密密钥或机密推送目标，或更改任何设置时，同样如此（#2161）。更改应用程序、联合关系、SAML 服务提供方、访问策略、组、命名策略、令牌所带的声明，或其他任何决定谁能登录、向其签发什么或发往何处的内容时，同样如此（#2247）。0 表示不要求，这是开发模式的默认值。产品模式默认 15。"
+    "en": "50195669868268b3",
+    "text": "要更改某人的登录方式，必须在多少分钟内登录过。在门户上：本人的第二因素、恢复代码、通行密钥、应用密码、证书、签名密钥、自签发 ID、电子邮件地址或钱包凭据提供；须先重新登录。对管理员而言：通过控制台或 /admin-api 更改某人的密码、第二因素、通行密钥、恢复代码、电子邮件地址或应用密码，/admin-api 会以 RFC 9470 的 insufficient_user_authentication 作答。管理员授予或移除角色，创建、更改或删除信任域，操作 PKI、签名密钥、密钥加密密钥或机密推送目标，或更改任何设置时，同样如此（#2161）。更改应用程序、联合关系、SAML 服务提供方、访问策略、组、命名策略、令牌所带的声明，或其他任何决定谁能登录、向其签发什么或发往何处的内容时，同样如此（#2247）。0 表示不要求，这是开发模式的默认值。产品模式默认 15。"
   },
   "account.writesPerSubject|label": {
     "en": "90cb891002b3f2f1",
@@ -290,6 +306,22 @@
   "account.writeWindowS|description": {
     "en": "738a3bd11ca86499",
     "text": "计数 account.writesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
+  },
+  "account.burstWritesPerSubject|label": {
+    "en": "cceee16825f478bd",
+    "text": "每人突发账户更改次数"
+  },
+  "account.burstWritesPerSubject|description": {
+    "en": "8d9c0d54a690e3c7",
+    "text": "已登录的个人在 account.burstWindowS 时间窗口内可通过 /account-api 对自己的账户进行多少次更改，与 account.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 account.writesPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 20。"
+  },
+  "account.burstWindowS|label": {
+    "en": "9679f9a3ac3d036c",
+    "text": "账户更改突发时间窗口（秒）"
+  },
+  "account.burstWindowS|description": {
+    "en": "bf2f00b6b8959008",
+    "text": "计数 account.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 account.writeWindowS 的值按该窗口计数。"
   },
   "persistence.allowDefaultDatabasePassword|label": {
     "en": "24634837693652d6",
@@ -336,8 +368,8 @@
     "text": "PBES2 JWE 接受的最少 PBKDF2 迭代次数"
   },
   "security.pbes2MinIterations|description": {
-    "en": "c6f00e313b689b2b",
-    "text": "以密码加密的 JWE（PBES2，RFC 7518 第 4.8 节）自行声明迭代次数，低于此值的会在派生任何内容之前被拒绝。产品模式默认 600000，即 OWASP 对 PBKDF2-HMAC-SHA256 给出的数值（ASVS 5.0.0 11.4.4）；开发模式默认 RFC 7518 推荐的 1000。使用某个库较小默认值的发送方在产品模式下会被拒绝，直到调低此值。密钥在 libuv 的线程池中派生，绝不在事件循环上，超过 1000000 次迭代会被拒绝。"
+    "en": "edcd93d0891b1487",
+    "text": "以密码加密的 JWE（PBES2，RFC 7518 第 4.8 节）自行声明迭代次数，低于此值的会在派生任何内容之前被拒绝。产品模式默认 600000，即 OWASP 对 PBKDF2-HMAC-SHA256 给出的数值（ASVS 5.0.0 11.4.4）；开发模式默认 RFC 7518 推荐的 1000。使用某个库较小默认值的发送方在产品模式下会被拒绝，直到调低此值。密钥在 libuv 的线程池中派生，绝不在事件循环上，超过 600000 次迭代会被拒绝。"
   },
   "audit.allowPlainSyslog|label": {
     "en": "1401e9d7380768e3",
@@ -352,8 +384,48 @@
     "text": "此服务可连接的主机"
   },
   "security.outboundAllowedHosts|description": {
-    "en": "f1d0447a0b56f74e",
-    "text": "如果设置，合作方、客户端或调用方可影响的出站请求只能访问这些主机。以逗号分隔：精确名称，或以点开头表示整个域，如 .example.com。默认为空，允许任何公共主机。产品模式下始终拒绝内部地址。"
+    "en": "12ca580d1902dd76",
+    "text": "本服务发出的每一个出站调用都会查询此列表。精确名称，或以点开头表示整个域（如 .example.com），用来指定主机：域名只有列在其中才会被连接。公共 IP 地址只有在它本身或包含它的 CIDR（203.0.113.0/24）列在其中时才会被连接。在产品模式下，专用、环回、链路本地或保留地址，无论是直接写出的还是由名称解析得到的，只有在列表允许时才会被连接：通过其分组（`private`、`loopback`、`link-local`、`reserved`）、CIDR 或地址本身。`*` 允许任何主机名和所有内部地址，并且是开发模式的默认值；它并不表示公共 IP 地址。产品模式默认为 `private,loopback`，因此为产品模式编写的列表应保留这两个词，才能继续连接这些地址。开发模式无论内部地址是否列出都会连接它。有三个设置各自只为自己的下载允许自己的主机：`devices.androidStatusUrl` 用于 Android 密钥证明状态列表，`risk.mdsUrl` 用于 FIDO 元数据 BLOB，`risk.breachApiUrl` 用于 Pwned Passwords 范围 API。对该主机的任何其他调用都需要在此列出，并且在产品模式下，它解析到的专用地址仍须得到允许。清空其中某个 URL 即关闭其下载。产品模式下从不连接云元数据地址。云提供商的 SDK 无需列出即可访问该提供商自己的服务域。格式错误的条目会被拒绝。不受其约束的有：本服务启动所依赖的数据库和机密存储、Google Cloud 的 gRPC 客户端、云凭据提供程序、其自身任务的元数据，以及其对等单元。"
+  },
+  "security.outboundEmptyMeansAny|label": {
+    "en": "df08f0d61302051b",
+    "text": "将空主机列表视为任意主机"
+  },
+  "security.outboundEmptyMeansAny|description": {
+    "en": "fbed7e88b98bb513",
+    "text": "开启时，`security.outboundAllowedHosts` 按 1.1.x 版本的读法读取，并会发出一次警告说明这一点：未列出任何主机名、域或公网 IP 地址的列表被读作 `*`，即任意主机名；列出了主机但未列出内部地址的列表则允许所有内部地址。1.1.x 的升级脚本会开启它；新安装保持关闭。无论哪种情况，两者都列出的列表都按原样使用。关闭（默认）时，列表按原样读取。若要收紧已升级的安装，请将其关闭，或列出主机和内部地址。"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|label": {
+    "en": "0edf443619ca0920",
+    "text": "对本服务可连接的主机跳过离开提示"
+  },
+  "security.leavingNoticeTrustsOutboundHosts|description": {
+    "en": "028bb16ce14ef0be",
+    "text": "门户、首页、报表应用或控制台上指向本服务之外站点的链接，会先显示其去向，并提供继续和取消。开启后，指向“本服务可连接的主机”中所列主机的链接将不显示提示直接打开，且该列表会写入这些页面供浏览器读取。单个星号表示每一台主机，因此在列表为单个星号时开启此项会信任每一个外部站点。该星号是开发模式的默认值；产品模式将该列表默认为 `private,loopback`，它不表示任何主机。关闭（默认）时，每个外部站点都会先询问。"
+  },
+  "security.protocolLeavingNotice|label": {
+    "en": "9240e7245ac4c42d",
+    "text": "在协议重定向离开本服务之前先询问"
+  },
+  "security.protocolLeavingNotice|description": {
+    "en": "04e34ff1f243978f",
+    "text": "开启时，将离开本服务、前往已注册信赖方或联合伙伴的浏览器导航会停在显示该地址的页面上，并提供继续和取消。这包括授权重定向、表单提交、SAML 或 WS-Federation 应答、联合交接以及注销后的重定向。关闭时，这些跳转立即离开，这是开发模式的默认值。不发送浏览器导航标头的程序无论哪种情况都会被送走，本服务上的地址不会询问。产品模式默认为开启。"
+  },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "允许用户对所选站点跳过离开提示"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "开启时，在链接或协议重定向离开本服务之前显示的提示中有一个未勾选的复选框；用户勾选后继续，则在本次会话的剩余时间内对该站点跳过提示。它针对该站点（其方案、主机和端口）、已登录的用户，并且仅针对本次登录会话保存，注销时即被忘记。“取消”从不保存。关闭时，不显示复选框，每次提示都会再次询问。"
+  },
+  "security.maskSensitiveValues|label": {
+    "en": "b348c1e0e4552861",
+    "text": "在控制台和门户中遮蔽敏感值"
+  },
+  "security.maskSensitiveValues|description": {
+    "en": "3cdccc9f4fd84f21",
+    "text": "开启（默认）时，控制台和用户门户将电话号码、出生日期或出生地、家庭住址、身份证明以及任何标记为遮蔽的自定义属性显示为圆点，并附有一个“显示”按钮，仅揭示该值。遮蔽只是让值不出现在屏幕上；它不会对浏览器隐瞒该值，浏览器已经持有它。在控制台中对他人条目的值按下“显示”会作为一次请求记入审计日志，而不是作为对数据的访问。关闭时，每个值按原样显示。无论哪种情况，API 和导出都返回完整的值。"
   },
   "security.hstsIncludeSubDomains|label": {
     "en": "1ac0e6ab8c38092f",
@@ -378,6 +450,38 @@
   "security.hstsPreload|description": {
     "en": "ee9334d5a57de03e",
     "text": "在 Strict-Transport-Security 中添加 preload(仅产品模式发送该标头),以便可以在 hstspreload.org 将主机名提交到浏览器的预加载列表。预加载会使整个可注册域及其每个子域在所有浏览器中都只能使用 HTTPS,而退出该列表需要数月。仅在“对子域应用 HSTS”开启时发送。"
+  },
+  "account.dormantAfterDays|label": {
+    "en": "736a3224376379e5",
+    "text": "帐户在以下天数后视为休眠（无活动天数）"
+  },
+  "account.dormantAfterDays|description": {
+    "en": "35eda736831a72bf",
+    "text": "Directory > Account review 列出在这么多天内未登录、未兑换刷新令牌、未回到单点登录会话、未继续 GNAP 授权、也未续订 Kerberos 票据的人员。自本服务开始记录以来未见其活动的人员，从其最后一次多因素登录或其创建时起计算，列表会注明是哪一种。列出不会删除任何内容。"
+  },
+  "account.disabledReviewAfterDays|label": {
+    "en": "638fcd21cc44399f",
+    "text": "已停用帐户在多少天后复核"
+  },
+  "account.disabledReviewAfterDays|description": {
+    "en": "40deed9aa32dddce",
+    "text": "Directory > Account review 列出停用超过这么多天的帐户。在本服务记录停用时间之前就已停用的帐户，从开始记录时起计算。列出不会删除任何内容。"
+  },
+  "account.deleteDormantAfterDays|label": {
+    "en": "0bd005d4f1e2c17a",
+    "text": "再过多少天后删除列出的帐户"
+  },
+  "account.deleteDormantAfterDays|description": {
+    "en": "cb3b437db109a544",
+    "text": "0（默认值）从不删除任何人。大于 0 时，每日作业会删除在休眠或停用列表上又停留了这么多天的帐户，使用与管理员相同的删除（其组、角色和会话随之删除），从不删除服务帐户、仍持有会话或令牌的人员、引导管理员或控制台角色的最后一位持有者，也不删除（除非 account.deleteIncludes 指明）管理员或由 SCIM 或合作方预配的人员，并审计每一次删除。本服务开始记录活动之前的时间不计入。"
+  },
+  "account.deleteIncludes|label": {
+    "en": "caaea1ab97b5a78b",
+    "text": "删除作业还可以删除"
+  },
+  "account.deleteIncludes|description": {
+    "en": "3a7e6069f94ecfd2",
+    "text": "为空（默认值）：删除作业从不删除控制台管理员（某个控制台角色组的成员）、由 SCIM 客户端预配的人员或由联合合作方预配的人员；他们仍会被列出。填写 administrators、scim 或 federated（以逗号分隔），即可让作业也删除他们。持有单点登录会话或令牌的人员以及服务帐户永远不会被删除。"
   },
   "cspReports.forwardUrl|label": {
     "en": "74e7e76b0277e92e",
@@ -459,6 +563,14 @@
     "en": "4f841a3ff50e4a00",
     "text": "仅限产品模式。默认关闭时，无论身份验证策略如何，所有人（包括管理员）都需要第二因素，未持有的人员在登录时注册。豁免的服务账户仍然豁免。开启时由身份验证策略决定。警告：开启后，除非策略要求，否则不满足 ASVS 5.0.0 要求 6.3.3。"
   },
+  "authn.allowOptionalAttestedHardware|label": {
+    "en": "a7a5d603db4657d8",
+    "text": "允许在没有防钓鱼硬件因素的情况下登录"
+  },
+  "authn.allowOptionalAttestedHardware|description": {
+    "en": "d8a7e4a76d5396f3",
+    "text": "仅限产品模式。开启（默认）时，由身份验证策略决定浏览器登录接受哪些第二因素，与 1.2.0 之前相同：身份验证器应用（TOTP）、恢复码、通过电子邮件发送的代码或链接、通行密钥或安全密钥，以及策略允许的其他因素。关闭时，浏览器登录需要本人操作的防钓鱼硬件因素：通行密钥或安全密钥，或智能卡。未持有的人员在登录屏幕注册安全密钥。联合登录、内置管理员、豁免的服务账户和程序会话不会被要求。无法询问的入口会拒绝登录。只有在此项关闭，或策略要求经证明的硬件时，才满足 ASVS 5.0.0 要求 6.3.3 第 3 级。"
+  },
   "crypto.allowCbcJwe|label": {
     "en": "47b44d2ca23a7a17",
     "text": "允许 JWE CBC-HMAC 内容加密"
@@ -526,6 +638,14 @@
   "gnap.accessTokenFormat|description": {
     "en": "4c24e750f8d05ea3",
     "text": "在没有更具体的因素决定时签发的 RFC 9767 令牌格式。按顺序，起决定作用的是：指明其资源服务器接受哪些格式的已注册资源集、资源服务器的 gnapAccessTokenFormat、客户端的 gnapAccessTokenFormat，最后是此项。"
+  },
+  "gnap.accessTokenSigningAlg|label": {
+    "en": "885f3038a87468fe",
+    "text": "JWT 访问令牌签名算法"
+  },
+  "gnap.accessTokenSigningAlg|description": {
+    "en": "41ad34ec4ce3f5f2",
+    "text": "jwt-signed 和 jwt-encrypted 访问令牌（RFC 9767）所用的 JWS 算法，使用本领域对应该算法的密钥；GET /gnap/keys 给出 alg 和 kid，密钥位于 /oauth2/jwks 中。default 为本领域的默认算法（RS256，或在 keys.pqcOnly 下为后量子算法），与以前相同。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。已签发的令牌按其指明的算法验证。"
   },
   "gnap.tokenFormats|label": {
     "en": "14497186e4fe4bf9",
@@ -1131,6 +1251,38 @@
     "en": "86f81fcb12b03b41",
     "text": "卡片上文字的颜色。写作 #rgb 或 #rrggbb。较弱的文字（注释、提示）由它与卡片颜色混合而成，绝不低于 WCAG 2.2 AA 对比度。相对于卡片低于 4.5:1 的颜色会被拒绝（STS-AUTHN-0544）。"
   },
+  "branding.darkAccentColor|label": {
+    "en": "c587848f536f6c50",
+    "text": "深色强调色"
+  },
+  "branding.darkAccentColor|description": {
+    "en": "a2ea767ff18bbf05",
+    "text": "当浏览器请求深色方案时，此域公共页面上按钮、链接和焦点环的颜色，以及分栏面板和横幅的颜色。写作 #rgb 或 #rrggbb。按钮上的文字是黑色或白色，取更易读的一种。链接相对于深色卡片颜色会低于 WCAG 2.2 AA 对比度（4.5:1）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkPageColor|label": {
+    "en": "74c5a89a4f332464",
+    "text": "深色页面背景色"
+  },
+  "branding.darkPageColor|description": {
+    "en": "ca52b8486b56254a",
+    "text": "当浏览器请求深色方案时，此域公共页面上卡片背后的背景。写作 #rgb 或 #rrggbb。浅色调色板不变。"
+  },
+  "branding.darkCardColor|label": {
+    "en": "6f36a646b477e676",
+    "text": "深色卡片颜色"
+  },
+  "branding.darkCardColor|description": {
+    "en": "60a16ce0124d377a",
+    "text": "当浏览器请求深色方案时，登录表单所在卡片的背景。写作 #rgb 或 #rrggbb。深色文本和深色强调色都必须相对它保持 WCAG 2.2 AA 对比度（4.5:1），否则更改会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
+  "branding.darkTextColor|label": {
+    "en": "4a33bae396b0b550",
+    "text": "深色文本颜色"
+  },
+  "branding.darkTextColor|description": {
+    "en": "d68f8c0ef0d58979",
+    "text": "当浏览器请求深色方案时，卡片上文本的颜色。写作 #rgb 或 #rrggbb。较淡的文本由它和深色卡片颜色混合而成，从不低于 WCAG 2.2 AA 对比度。低于 4.5:1（相对于深色卡片）的颜色会被拒绝（STS-AUTHN-0544）。浅色调色板不变。"
+  },
   "branding.displayName|label": {
     "en": "2b7f6a84de917e38",
     "text": "显示名称"
@@ -1154,6 +1306,14 @@
   "branding.logoLinkUrl|description": {
     "en": "3cd6daaebb2a7ea6",
     "text": "点击徽标时前往的位置，必须是绝对 https URL（否则为 STS-AUTHN-0551）。为空时徽标不是链接，这是默认值：没有可向外跳转之处的登录页面更安全。"
+  },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "隐藏产品"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "此领域的任何页面都不说明这是哪个身份提供者。每个页面都不绘制页脚（没有文档、联系或关于链接，没有社交媒体图标，没有版权行，也没有版本），位于 / 的首页返回一个空白页面。关闭（每种模式下的默认值）时，每个页面都带有页脚，/ 是服务的首页。在绘制下一个页面时生效。"
   },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
@@ -1488,8 +1648,8 @@
     "text": "提供的算法"
   },
   "webauthn.algorithms|description": {
-    "en": "d5e0c4a5c20494f6",
-    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求六种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。默认不请求 `ES384`，因为 Windows 上的某些浏览器与它不兼容。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为 ML-DSA。"
+    "en": "76eceec573347508",
+    "text": "`pubKeyCredParams`，按优先顺序排列——本服务接受凭据所用的 COSE 算法。名称采用 JOSE 拼写，由验证签名的模块 `authn/webauthn.js` 自己的表映射为 COSE 标识符：RFC 9964 的后量子 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）；RFC 9864 的完全指定算法 `ESP256`（-9）、`ESP384`（-51）、`ESP512`（-52）、`Ed25519`（-19）和 `Ed448`（-53），其曲线会根据密钥检查；`ES256`（-7）、`ES384`（-35）、`ES512`（-36）、`EdDSA`（-8）；RFC 8812 的 `ES256K`（-47，secp256k1）；以及 `PS256`（-37）、`PS384`（-38）、`PS512`（-39）、`RS256`（-257）、`RS384`（-258）和 `RS512`（-259）。算法不在此列表中的凭据会被拒绝（WebAuthn Level 3 第 7.1 节）。表外的名称会被丢弃并发出警告，而不是被发送，因为提供本服务无法验证的算法会产生一个能注册却永远无法使用的凭据。**默认按此顺序请求七种算法：`ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, `ES384`, `EdDSA`, `ES256`, `RS256`**；身份验证器采用它支持的第一个，因此顺序就是偏好，其他任何算法都可以勾选。Windows 上的某些浏览器与 `ES384` 不兼容；在使用这些浏览器的地方，请取消勾选它。SHA-1 的 `RS1`（-65535）可以列出，但只有在 `webauthn.insecureAlgorithms` 开启时（仅限开发）才会被提供和接受；`webauthn.pqcOnly` 将列表收窄为其中的后量子算法。**五种混合组合算法 `ML-DSA-87-ES384` (-57)、`ML-DSA-65-ES384` (-56)、`ML-DSA-65-ES256` (-55)、`ML-DSA-44-ES256` (-54) 和 `ML-DSA-44-Ed25519` (-58)**（draft-ietf-jose-pq-composite-sigs-07）默认从不请求，可以勾选：只有当签名的 ML-DSA 部分和经典部分（ECDSA P-384、ECDSA P-256 或 Ed25519）都验证通过时，该签名才算验证通过。它们的 COSE 标识符是该草案申请的值，尚未由 IANA 分配，目前能生成此类通行密钥的身份验证器也很少。"
   },
   "webauthn.algorithms|csvValueNotes|ML-DSA-44": {
     "en": "0fed17862f33fa73",
@@ -1571,6 +1731,26 @@
     "en": "2c37c2e2ef9e4e62",
     "text": "COSE -65535 · SHA-1，不安全——仅在 webauthn.insecureAlgorithms 开启时请求（仅限开发）"
   },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-87-ES384": {
+    "en": "e60867dfb90d059e",
+    "text": "COSE -57（暂定） · 混合后量子：ML-DSA-87 和 ECDSA P-384，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES384": {
+    "en": "c7f28aecf84704b3",
+    "text": "COSE -56（暂定） · 混合后量子：ML-DSA-65 和 ECDSA P-384，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-65-ES256": {
+    "en": "f03806072614e9ac",
+    "text": "COSE -55（暂定） · 混合后量子：ML-DSA-65 和 ECDSA P-256，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-ES256": {
+    "en": "49e82058b336dc06",
+    "text": "COSE -54（暂定） · 混合后量子：ML-DSA-44 和 ECDSA P-256，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
+  "webauthn.algorithms|csvValueNotes|ML-DSA-44-Ed25519": {
+    "en": "bebfb553f156bad3",
+    "text": "COSE -58（暂定） · 混合后量子：ML-DSA-44 和 Ed25519，两者均须验证通过（draft-ietf-jose-pq-composite-sigs-07）"
+  },
   "webauthn.insecureAlgorithms|label": {
     "en": "94463f4928f9814c",
     "text": "使用不安全的算法（仅限开发）"
@@ -1584,8 +1764,8 @@
     "text": "仅请求后量子算法"
   },
   "webauthn.pqcOnly|description": {
-    "en": "fb33eabeb83379da",
-    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50）——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取全部三个。此后新的通行密钥必须是 ML-DSA：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
+    "en": "b3a8ae4631520d83",
+    "text": "开启后只请求后量子通行密钥算法——RFC 9964 的 `ML-DSA-44`（-48）、`ML-DSA-65`（-49）和 `ML-DSA-87`（-50），以及五种混合组合算法（`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256` 和 `ML-DSA-44-Ed25519`）——取 `webauthn.algorithms` 列出的其中那些，若一个都未列出则取三个 ML-DSA。此后新的通行密钥必须是后量子的：用其他算法创建的会在注册时被拒绝（WebAuthn 第 7.1 节）。它收窄的是请求的内容：已注册的经典密钥仍可继续登录。大多数身份验证器尚不支持 ML-DSA，此项开启时无法注册。"
   },
   "webauthn.pqcAlongsideClassical|label": {
     "en": "664b4753cc8439b0",
@@ -1815,13 +1995,41 @@
     "en": "3720ea42acafeead",
     "text": "在 `keys.plaintextRetention: timed` 下，解密后的签名密钥在被丢弃前可以闲置的时长。每次使用都会重新计时，因此繁忙的领域会保留其密钥，空闲的领域则会将其释放。零的行为与 `per-use` 相同。在其他任何保留方式下读取时，它没有意义，控制台会说明这一点。"
   },
+  "keys.dataKeyIdleS|label": {
+    "en": "d778449f269bdbee",
+    "text": "未使用的数据加密密钥从内存中丢弃的时间（秒）"
+  },
+  "keys.dataKeyIdleS|description": {
+    "en": "85c264bc53ee05a3",
+    "text": "数据加密密钥在一个进程中可以闲置多久，然后才会从该进程的内存中丢弃；下次使用时会在密钥加密密钥下重新解包。持续使用的密钥永远不会被丢弃。只有此进程无需网络调用即可重新解包的密钥才会被丢弃：由密钥管理服务或 HSM 包装的密钥会一直保留。零表示在进程的整个生命周期内保留每个数据密钥。密钥加密密钥本身永远不会被丢弃。"
+  },
+  "keys.caKeyIdleS|label": {
+    "en": "77a2205176156822",
+    "text": "解封的证书颁发机构密钥保留时长（秒）"
+  },
+  "keys.caKeyIdleS|description": {
+    "en": "aaf4d3ade032c66e",
+    "text": "证书颁发机构的私钥（根 CA、每个中间 CA 和每个签发 CA）在每个进程的内存中以密封形式保存，使用为该进程随机生成的密钥加密，并在需要它的证书、CRL 或 OCSP 应答时解封。解封后的密钥在最后一次使用后保留这么长时间，因此应答大量请求的响应程序只解封一次，之后会重新密封（其字节被清零）。设为零表示每次签名都解封密钥。HSM 中的密钥从不进入内存。"
+  },
+  "keys.secureHeapBytes|label": {
+    "en": "f3735d2f21ba8443",
+    "text": "OpenSSL 安全堆（字节）"
+  },
+  "keys.secureHeapBytes|description": {
+    "en": "cf9da9c00370523d",
+    "text": "OpenSSL 保存其解析的私钥的区域大小（node 的 --secure-heap）：带保护页、不包含在核心转储中、释放时清零，并在 RLIMIT_MEMLOCK 允许时锁定在内存中。向下取整为 2 的幂。区域满时私钥无法解析，因此请按每个线程同时持有的所有密钥来确定大小；使用率达到 80 % 时会记录警告。从未触及的页面不占用任何内存。零表示关闭。命令行或 NODE_OPTIONS 中的 --secure-heap 保持不变。在打开存储之前读取。"
+  },
+  "keys.secureHeapBytes|restartReason": {
+    "en": "37fda7233174fa4f",
+    "text": "node 在进程启动时接受 --secure-heap：前端进程在加载任何内容之前带着它重新启动自身，每个请求工作线程都共享它"
+  },
   "keys.signerModel|label": {
     "en": "17137ba3db73fa6c",
     "text": "签名者模型"
   },
   "keys.signerModel|description": {
-    "en": "2cfc3f704d76eaf9",
-    "text": "此领域的签名密钥如何划分。`per-algorithm`（默认）为每种 JWS 算法一个密钥（一个 RSA 密钥、六个曲线密钥和十一个后量子密钥），由每种 JOSE 用途共享，并为所有 XML 签名使用一个 RSA 密钥。`hybrid-groups` 为五个签名者组——OAuth/OIDC 令牌、可验证凭据、Security Event Token、WS-Trust 和 GNAP、XML——各自提供专属密钥，采用选定的一组算法：RSA-3072、P-256 和 P-384，每个都与一个 ML-DSA 密钥（65、44 和 87）一起在一张混合证书中认证（ITU-T X.509 第 9.8 条），以及单独的 SLH-DSA-SHA2-128s。组用途中的签名使用该组对应算法的密钥；不在该组算法集中的算法仍使用按算法划分的密钥签名。每个密钥都是独立的密钥对；混合证书共享的是证书。"
+    "en": "b61c6dc1dabf15dc",
+    "text": "此领域的签名密钥如何划分。`per-algorithm`（默认）为每种 JWS 算法一个密钥（一个 RSA 密钥、六个曲线密钥和十二个后量子密钥），由每种 JOSE 用途共享，并为所有 XML 签名使用一个 RSA 密钥。`hybrid-groups` 为五个签名者组——OAuth/OIDC 令牌、可验证凭据、Security Event Token、WS-Trust 和 GNAP、XML——各自提供专属密钥，采用选定的一组算法：RSA-3072、P-256 和 P-384，每个都与一个 ML-DSA 密钥（65、44 和 87）一起在一张混合证书中认证（ITU-T X.509 第 9.8 条），以及单独的 SLH-DSA-SHA2-128s。组用途中的签名使用该组对应算法的密钥；不在该组算法集中的算法仍使用按算法划分的密钥签名。每个密钥都是独立的密钥对；混合证书共享的是证书。"
   },
   "keys.credentialSigner|label": {
     "en": "550ef73b0777ea78",
@@ -1879,6 +2087,30 @@
     "en": "0a6b412c599e2c7d",
     "text": "此领域是否签名、发布并验证后量子及复合 JWS 算法（ML-DSA、SLH-DSA 以及复合 ML-DSA 算法）。**默认开启。**关闭时：`/oauth2/jwks` 和 DID 文档中没有任何后量子签名密钥（包括备用密钥、固定密钥和签名者组密钥）；发现文档、授权服务器、OpenID Federation、OpenID4VCI 和 OpenID4VP 文档的任何 `*_alg_values_supported` 或 `*_alg_values` 列表中都没有后量子算法；以其中之一签名的 JWS 在此领域验证 JWS 的任何地方都会被拒绝；客户端不能注册其中之一；仍需要其中之一的签名——此项开启期间注册的客户端，或 HTTP 消息签名——会被拒绝，而不是用一个无人能获取的密钥来签名。它是为 JOSE 库无法解析 AKP 密钥或不认识这些算法的客户端和测试套件而设的，OpenID 一致性测试套件即是其一。**不受影响：**COSE（通行密钥）、XML 签名、TLS、证书算法、ML-KEM 加密密钥（`keys.encryptionKemAlgs`）、`hybrid-groups` 证书在 `x5c` 中携带的 ML-DSA 替代密钥（单独的 ML-DSA 密钥被移除，证书不会重新签发）。指定 ML-DSA 的 `oidfed.signingAlg` 改用此领域的默认算法签名。"
   },
+  "keys.peerRsaMinBits|label": {
+    "en": "4d632ed875395b27",
+    "text": "新的对方密钥允许的最小 RSA 密钥（位）"
+  },
+  "keys.peerRsaMinBits|description": {
+    "en": "09e580c0a785e8cd",
+    "text": "此领域从他方接受的最小 RSA 密钥：JWS（客户端断言、DPoP 证明、请求对象、合作方的 ID Token）、HTTP 消息签名、其所依赖的证书（TLS 或 PKINIT 客户端证书、智能卡、信任库锚点），以及 PKINIT 提供的最小 RFC 3526 Diffie-Hellman 组。1.2.0 首次运行时已注册的密钥，在 keys.peerRsaHonourGrandfathered 开启期间按 2048 保留。产品模式默认 3072（NIST SP 800-57：约 128 位安全强度），开发模式为 2048，即 RFC 7518 和 RFC 8230 的下限；产品模式不接受低于 2048 的密钥。从 1.1.x 升级的安装保留 2048（升级脚本会存储该值），直到运维人员调高。WebAuthn 通行密钥（COSE）不在此列：RFC 8230 将其保持在 2048，Windows Hello 和 TPM 的证明密钥为 RSA-2048。XML 签名有自己的下限 saml.xmlSignatureMinRsaBits。"
+  },
+  "keys.peerRsaHonourGrandfathered|label": {
+    "en": "b3ef4a856090f9f8",
+    "text": "继续接受在下限之前注册的对方 RSA 密钥"
+  },
+  "keys.peerRsaHonourGrandfathered|description": {
+    "en": "cdcefa182210697e",
+    "text": "在此领域中 1.2.0 首次运行时已注册的、至少 2048 位的对方 RSA 密钥（应用上的 JWK、合作方或人员上的证书）是否在 keys.peerRsaMinBits 下继续通过验证。在领域的记录生成之前，所有此类密钥都会被接受。默认值跟随 saml.xmlSignatureRsaHonourGrandfathered，在此设置有自己的名称之前由它控制。"
+  },
+  "keys.storedCertificateRsaFloor|label": {
+    "en": "f85e6411b03a28ee",
+    "text": "对存储的证书执行 RSA 下限"
+  },
+  "keys.storedCertificateRsaFloor|description": {
+    "en": "c3c68fb8ddd4b8bf",
+    "text": "在人员或应用程序上存储外部证书（add-certificate，通过控制台或 /admin-api）时，是否拒绝 RSA 密钥低于 keys.peerRsaMinBits 或 saml.xmlSignatureMinRsaBits 的证书，这两个下限是该证书在证书登录和已签名的 WS-Trust 请求中会遇到的。默认开启，因此不会存储每次使用都会被拒绝的证书。关闭时按原样存储，每次使用仍会拒绝它。已存储的证书永远不会被重新判定。"
+  },
   "keys.eddsaSigning|label": {
     "en": "743f659a7fcaa776",
     "text": "EdDSA 签名"
@@ -1892,8 +2124,8 @@
     "text": "此领域使用的签名算法"
   },
   "keys.signingAlgorithms|description": {
-    "en": "6ca0d3f207d8dcd4",
-    "text": "此领域用于签名并为其发布密钥的 JWS 算法。**默认值为空，保留领域原有的所有算法。** 列表必须包含 RS256：OpenID Connect Discovery 要求它出现在 `id_token_signing_alg_values_supported` 中，它也是 ID 令牌和访问令牌的默认算法。设置列表后：`/oauth2/jwks` 中不含未列出算法的签名密钥（包括备用密钥、固定密钥和签名者组密钥；一个 RSA 密钥可用于所有 RS 和 PS 算法，因此会保留）；未列出的算法不会出现在发现文档的 ID 令牌、UserInfo、内省或 JARM 签名列表中；客户端不能为这些响应注册或被分配该算法；仍要求使用该算法的签名会被拒绝，而不是用无人能获取的密钥签名；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 签名。使用 FAPI 1.0 Advanced 时还需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某个算法不会开启其算法系列。**不变的内容：**此领域从客户端接受的内容（客户端断言、DPoP 证明、请求对象、钱包证明）；纯 JSON 的 UserInfo 响应；加密密钥；COSE、XML 签名、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg`、`oidfed.signingAlg` 和 OpenID4VCI 凭证算法所配置的算法，因此请在这些设置中指定已列出的算法。"
+    "en": "9c46d146b9b3c413",
+    "text": "此领域用于签名并为其发布密钥的 JWS 算法。**默认值为空，保留领域原有的所有算法。** 列表必须包含 RS256：OpenID Connect Discovery 要求它出现在 `id_token_signing_alg_values_supported` 中，它也是 ID 令牌和访问令牌的默认算法。设置列表后：`/oauth2/jwks` 中不含未列出算法的签名密钥（包括备用密钥、固定密钥和签名者组密钥；一个 RSA 密钥可用于所有 RS 和 PS 算法，因此会保留）；未列出的算法不会出现在发现文档的 ID 令牌、UserInfo、内省或 JARM 签名列表中；客户端不能为这些响应注册或被分配该算法；仍要求使用该算法的签名会被拒绝，而不是用无人能获取的密钥签名；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 签名。使用 FAPI 1.0 Advanced 时还需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某个算法不会开启其算法系列。**不变的内容：**此领域从客户端接受的内容（客户端断言、DPoP 证明、请求对象、钱包证明）；纯 JSON 的 UserInfo 响应；加密密钥；COSE、XML 签名、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg` 和 `oidfed.signingAlg` 所配置的算法，因此请在这些设置中指定已列出的算法。**凭证会被拒绝签发**：只要 `oid4vci.credentialSigningAlgorithm` 指定的是未列出的算法（包括其默认值 ES384），因此在签发凭证的领域中也请更改该设置。"
   },
   "keys.pqcOnly|label": {
     "en": "d27c2ce62f5e2d05",
@@ -1916,8 +2148,8 @@
     "text": "用于签名的 COSE 算法"
   },
   "cose.algorithms|description": {
-    "en": "fb657d7568044786",
-    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
+    "en": "dac80132fe715a07",
+    "text": "此领域按顺序用于签名状态列表 CWT 和 `vc+cose` 凭证的 COSE 算法。**留空（默认）时保持每个用例当前的做法。**混合算法（draft-ietf-jose-pq-composite-sigs-07 的五种组合算法，`ML-DSA-87-ES384`、`ML-DSA-65-ES384`、`ML-DSA-65-ES256`、`ML-DSA-44-ES256`、`ML-DSA-44-Ed25519`）仅在 `keys.postQuantumSigning` 开启时才用于签名，并且仅在此列表列出它时，或对状态列表 CWT 而言，在 `oid4vci.credentialSigningAlgorithm` 选定它时：CWT 以凭证的算法签名。VC API 的后量子 `vc+cose` 签发方（ML-DSA 和五种组合算法）仅在此列表列出其算法时提供。mdoc 从不使用组合算法。通行密钥不在此管理：请参阅 `webauthn.algorithms`。"
   },
   "cose.acceptedAlgorithms|label": {
     "en": "de35db5c8aac8926",
@@ -1940,16 +2172,16 @@
     "text": "接受的 XML 算法"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "2bf9046fd2019c80",
-    "text": "此领域在 SP 请求和元数据、RFC 7522 断言、合作方断言及 WS-Security 上接受的 XML SignatureMethod。**留空（默认）时接受其原本验证的全部算法。**SHA-1 仍由 `saml.allowSha1Signatures` 决定，该设置关闭时列出的 SHA-1 方法会被拒绝。"
+    "en": "489aab85994dfd63",
+    "text": "此领域在 SP 请求和元数据、RFC 7522 断言、合作方断言及 WS-Security 上接受的 XML SignatureMethod。**留空（默认）时接受其原本验证的全部算法。**但在产品模式下，弱方法（RIPEMD-160、SHA-224、SHA3-224）会被拒绝，除非此列表列出了它。SHA-1 仍由 `saml.allowSha1Signatures` 决定，该设置关闭时列出的 SHA-1 方法会被拒绝。"
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "接受的 XML 摘要"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "0e9213b8012dea7a",
-    "text": "此领域接受的 XML DigestMethod。**留空（默认）时接受其计算的全部摘要。**SHA-1 仍由 `saml.allowSha1Signatures` 决定。"
+    "en": "a436dda86f1a984a",
+    "text": "此领域接受的 XML DigestMethod。**留空（默认）时接受其计算的全部摘要。**但在产品模式下，RIPEMD-160、SHA-224、SHA3-224 会被拒绝，除非此列表列出了它。SHA-1 仍由 `saml.allowSha1Signatures` 决定。"
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
@@ -2010,6 +2242,14 @@
   "keys.kekProvider|restartReason": {
     "en": "0956d2f97d1df86a",
     "text": "密钥加密密钥在启动时、签名密钥解密之前读取一次"
+  },
+  "keys.kekMaxAgeDays|label": {
+    "en": "70e28f648e70a379",
+    "text": "在（天）后轮换密钥管理服务中的密钥加密密钥"
+  },
+  "keys.kekMaxAgeDays|description": {
+    "en": "ae0970ce6e395d8d",
+    "text": "当前密钥加密密钥可以使用多久，之后每日的 keys.kek-age 作业才轮换它（默认 365）。0 把这次轮换留给你：keys.kek-rotate-now 作业，或者 keys.kek* 中的新密钥和 keys.previousKek* 中的旧密钥。大于 0 时，提供 rotate 的密钥管理服务中的密钥，在本进程见到它达到这么多天之后轮换一次。读入本进程的密钥和 PKCS#11 密钥不轮换；作业记录 STS-KEYS-0219 并留下该密钥。第一次见到一把密钥时开始计时，一次成功的轮换重新开始计时。"
   },
   "secrets.allowLocalSecrets|label": {
     "en": "b746acd0225ed6a2",
@@ -2327,6 +2567,14 @@
     "en": "328ad6368a172a36",
     "text": "关闭（默认）：用 HSM 中领域密钥所做的任何事都不会在事件循环上等待。每个入口（JWS 或访问令牌、XML 签名、SAML 断言、WS-Federation 响应、WS-Trust 令牌、XML 或 JWE 解密、密钥集的证书）都使用绑定的异步 `C_SignAsync`、`C_DecryptAsync` 和 `C_DeriveKeyAsync`。阻塞调用会被拒绝（`STS-KEYS-0209`）：没有异步调用的模块得到的就是这个结果。开启：明确同意阻塞调用——这样的模块调用 `C_Sign`、`C_Decrypt` 或 `C_DeriveKey`，事件循环等待令牌。可按领域设置。"
   },
+  "keys.pkcs11CompositeKeys|label": {
+    "en": "3c9eadcfcfe76ddb",
+    "text": "在 HSM 中生成组合密钥"
+  },
+  "keys.pkcs11CompositeKeys|description": {
+    "en": "b4148f3d829f277c",
+    "text": "关闭（默认）：每个组合 ML-DSA 密钥都在软件中生成。开启后，ML-DSA-87-ES384 或 ML-DSA-65-ES384 密钥在 HSM 中以两个令牌密钥生成，即一个 ML-DSA 密钥和一个 EC P-384 密钥，共用一个引用：每一半在令牌内签名，组合签名由两者拼成，任何私钥一半都不会离开令牌。它适用于 keys.signingKeyStore 为 `pkcs11` 时领域发布的组合密钥，以及 pki.caKeysInHsm 将 CA 密钥放入令牌时使用上述算法之一的证书颁发机构密钥。令牌必须通过能够传递上下文字符串的绑定提供带上下文字符串（CK_SIGN_ADDITIONAL_CONTEXT）的 CKM_ML_DSA；做不到时（`STS-KEYS-0291`），密钥在软件中生成，日志会说明原因。适用于更改后生成的密钥。可按领域设置。"
+  },
   "keys.cellKekProvider|label": {
     "en": "9103eeef061197fd",
     "text": "单元密钥加密密钥的读取来源"
@@ -2410,6 +2658,22 @@
   "keys.dataKeyActivationLeadSeconds|description": {
     "en": "d27fba1d0f0e1c96",
     "text": "轮换后的数据加密密钥在用于密封值之前先发布的时长，使每个进程和每个节点在读取任何由它密封的内容之前都已持有它。只有在存储的变更日志能更快到达每个进程时才调低此值。"
+  },
+  "keys.dataKeyMaxEncryptions|label": {
+    "en": "2f91dab18ffaac76",
+    "text": "一个 AES-GCM 数据加密密钥下的最多加密次数"
+  },
+  "keys.dataKeyMaxEncryptions|description": {
+    "en": "74ad57cc793b8211",
+    "text": "一个 AES-GCM 数据加密密钥可以封装多少个值。随机 96 位 IV 在一个密钥下最多可安全用于 2^32 次加密（NIST SP 800-38D 第 8.3 节），因此默认值是其一半 2^31，且此设置不能超过 2^32 减 2^24，这是为进程在下一次预留到达前可封装的少量值留出的余量。每个进程从其在存储中预留的加密块中计数，因此计数在所有进程和节点之间都成立。一旦预留达到上限的四分之三就会请求轮换，超过上限的封装会被拒绝（STS-KEYS-0245）而不会执行。没有无限制的值。若降低到某个密钥已封装的数量以下，该密钥下的每次封装都会被拒绝，直到其后继密钥生效，即 keys.dataKeyActivationLeadSeconds 之后（默认 300 秒）。AES-SIV 密钥在此不受限：SIV 能抵御误用。"
+  },
+  "keys.dataKeyEncryptionBlock|label": {
+    "en": "0d8d43c5171db28d",
+    "text": "进程每次预留的加密次数"
+  },
+  "keys.dataKeyEncryptionBlock|description": {
+    "en": "bf38349e62256a79",
+    "text": "进程每次在存储中为一个数据加密密钥预留多少次加密，计入 keys.dataKeyMaxEncryptions。块越大，写入数据密钥行的次数越少；进程预留而未使用的次数按已使用计算。每次预留绝不超过上限的六十四分之一。"
   },
   "keys.dataKeyRetireAfterDays|label": {
     "en": "06889c14ac9aa128",
@@ -2844,8 +3108,8 @@
     "text": "访问令牌签名算法"
   },
   "oauth2.accessTokenSigningAlg|description": {
-    "en": "e1cb6b236d5adc8b",
-    "text": "访问令牌（以及刷新令牌）签名所用的 JWS 算法，由此领域对应该算法的密钥签名——每个密钥都发布在 JWKS 中。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，后者还会拒绝 PS256 或 ES256 以外的任何算法。已命名的授权服务器可以携带自己的值（access_token_signing_alg）。"
+    "en": "d4a144d325a65d54",
+    "text": "访问令牌（以及在 oauth2.refreshTokenSigningAlg 为 access-token 时的刷新令牌）签名所用的 JWS 算法，使用本领域对应该算法的密钥——每个密钥都发布在 JWKS 中。默认为 ES384（#2529，CNSA 1.0 的经典签名；从 1.1 升级的安装保留 default）。default 为 RS256，在 FAPI 1.0 Advanced 下为 PS256，且该模式还拒绝 PS256 或 ES256 以外的任何算法。具名授权服务器可以有自己的设置（access_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时改用本领域的默认算法签名。"
   },
   "oauth2.accessTokenFormat|label": {
     "en": "c7e15a626ed4371b",
@@ -2886,6 +3150,14 @@
   "oauth2.delegatedPermissionsEnforced|description": {
     "en": "42aec2a5fc3b3ef7",
     "text": "在开发模式下，拒绝请求客户端未被授予的权限的授权或令牌请求——产品模式无论此项如何设置都会拒绝。权限定义在资源应用上——一个基础 URI 和一个名称，组合为 `https://example.com/write`——并在客户端应用自身的条目上授予它；/admin/delegation 是其登记处，并定义两者。此项关闭时（默认），在开发模式下未授予的权限仍会被采纳：令牌以基础 URI 为受众，并在其 scope 声明中携带权限名称，与已授予的权限完全相同，请求会被记录为未授予，控制台也会标记它。开启后，同样的请求会在授权端点——此时仍可告知客户端——以 `invalid_scope` 被拒绝，对于从不经过授权端点的授权类型则在令牌端点被拒绝。未指向任何已定义权限的范围在两种模式下都不受影响：它是普通范围，与此处的其他一切一样被授予。它不会重新判定已签发的授权，因此在开启此设置之前获得的授权码的刷新仍然有效。在 client_credentials 上不询问（#551）：令牌背后没有人时，委托授予不算数，由客户端持有的角色决定，在所有模式下都是如此。"
+  },
+  "oauth2.revokeOnAuthorizationChange|label": {
+    "en": "4cbf4ee378c18c80",
+    "text": "撤销授权时吊销令牌"
+  },
+  "oauth2.revokeOnAuthorizationChange|description": {
+    "en": "2464d72d6a359cfa",
+    "text": "撤销某项授权时，是否立即吊销携带该授权的未过期 OAuth 令牌：删除角色、将某人或某组从角色中移除、某人离开组、从角色中移除权限、客户端不再授予角色、将应用从角色中移除、撤销客户端的委托权限、从资源中移除权限，或移除一个范围策略现在会拒绝的允许范围。受影响的访问令牌和刷新令牌通过令牌登记册的索引（个人、客户端）查找，绝不通过遍历，并按 /oauth2/revoke 吊销令牌的方式吊销，因此内省返回非活动，刷新授权被拒绝，/admin-api、/account-api、/report-api 和 UserInfo 拒绝它们；每次变更都连同其数量记入审计（oauth2.authorization-change-revoked）。第三方仅凭签名验证的 JWT 访问令牌无法触及，CAEP token-claims-change 照常发送。**`auto` 在产品模式下开启，在开发模式下关闭**（mode.revokesTokensOnAuthorizationChange()）；`on` 和 `off` 在任一模式下强制设定。"
   },
   "oauth2.tokenExchangeAudience|label": {
     "en": "c46816bd0124e69f",
@@ -3188,8 +3460,8 @@
     "text": "签名响应算法"
   },
   "oauth2.httpSignatureResponseAlg|description": {
-    "en": "bdd8fe69364e82e4",
-    "text": "由领域的哪个签名密钥签名资源响应，按其 JWS 算法指定（RFC 9421 第 3.3.7 节）。签名以已发布的 kid 指明密钥，该密钥以此 alg 列在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允许的三种之一；EdDSA 仅限其 Ed25519 变体（oauth2.eddsaCurve 必须为 Ed25519）。ML-DSA 选项是后量子算法，客户端必须支持 RFC 9964 才能验证。"
+    "en": "5e44b8590c6df0a9",
+    "text": "由本领域的哪个签名密钥对资源响应签名，按其 JWS 算法指定（RFC 9421 第 3.3.7 节）。签名通过已发布的 kid 指明密钥，该密钥以此 alg 出现在 /oauth2/jwks 中。ES256 是 FAPI 2.0 允许的三种之一；EdDSA 仅限其 Ed25519 变体（oauth2.eddsaCurve 必须为 Ed25519）。ML-DSA 选项是后量子算法，客户端必须支持 RFC 9964 才能验证。复合 ML-DSA 选项（draft-ietf-jose-pq-composite-sigs）是混合算法，客户端必须支持该草案。FAPI 2.0 不允许任何后量子选项，因此 FAPI 2.0 客户端在此期望 ES256 或 EdDSA。"
   },
   "oauth2.accessTokenRequireDpop|label": {
     "en": "badffdb011ed446a",
@@ -3254,6 +3526,14 @@
   "oauth2.softwareStatementLifetimeS|description": {
     "en": "c94aa6306d1eaa03",
     "text": "此领域签发的软件声明的有效时长——其 `exp`，以签发后的秒数表示——除非签发请求指定了自己的有效期。默认为一年，因为声明随软件的某个版本一起发布，而不是每次注册时获取。零签发完全不带 `exp` 的声明，这是 RFC 7591 所允许的。更改此项不会改变已签发的声明；其 `exp` 在其签名之内。"
+  },
+  "oauth2.softwareStatementSigningAlg|label": {
+    "en": "a41f5abd6ea05687",
+    "text": "签发的软件声明签名算法"
+  },
+  "oauth2.softwareStatementSigningAlg|description": {
+    "en": "97aaa785eab3017c",
+    "text": "本领域签发的软件声明（RFC 7591 第 2.3 节）所用的 JWS 签名算法，使用本领域对应该算法的密钥。默认为 RS256，与以前相同。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。只有本服务会验证它签发的声明，并按声明指明的算法验证，因此更改不会使任何已签发的声明失效。"
   },
   "oauth2.clientSecretOverlapS|label": {
     "en": "96c58176a7ca4226",
@@ -3332,16 +3612,16 @@
     "text": "授权码有效期（秒）"
   },
   "oauth2.authorizationCodeTtlS|description": {
-    "en": "396e7864ebd44274",
-    "text": "授权码等待兑换的最长时间：最多五分钟（默认），设置后可更短。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
+    "en": "3057b3611351b2f6",
+    "text": "授权码等待兑换的最长时间：最多五分钟，设置后可更短。默认值在产品模式下为 60 秒（ASVS 5.0.0 10.4.3），在开发模式下为 300 秒；在此设置的值在两种模式下都会保留。RFC 6749 第 4.1.2 节建议最多十分钟；本服务只允许一半。FAPI 2.0 将其限制为 60 秒。授权码也只能出示一次：它的第一个令牌请求即会将其用掉，无论该请求的结果如何（oauth2.codeReplayIdempotent 会放宽这一点）。它同时也是 RFC 9700 模式交易记忆的度量基准——PKCE 质询或 nonce 会被记住此值的两倍时长——因此两者不会脱节。已签发的授权码保留其生成时的到期时间。"
   },
   "oauth2.redeemedCodeCacheSize|label": {
     "en": "8abe4f2284bb77da",
     "text": "记住的已兑换授权码数（每领域）"
   },
   "oauth2.redeemedCodeCacheSize|description": {
-    "en": "c0f52e807a0302de",
-    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。"
+    "en": "f161f49a13a2d2eb",
+    "text": "信任领域记住的已兑换授权码的数量。重复出示被记住的授权码在所有模式下都会被拒绝，并指明其兑换时间和兑换它的客户端（或不同的字段），用它换得的令牌也会被吊销（RFC 6749 第 10.5 节）；只有在 oauth2.codeReplayIdempotent 开启时，完全相同的重复才会以已获得的令牌应答。超出上限时最旧的会被遗忘：授权码本身在兑换时已被移除，因此对被遗忘授权码的重放仍会作为未知授权码被拒绝，但它换得的令牌不再被吊销。兑换记录最多保留 oauth2.authorizationCodeTtlS 的两倍时间（授权码剩余的寿命再加一个寿命），因此只要一个信任领域在这段时间内兑换的授权码少于此数量，就不会有记录被提前遗忘：默认值 10000 在产品模式 60 秒授权码下约可覆盖每秒 83 个，在 300 秒下约每秒 16 个。请将其至少提高到每秒峰值兑换数乘以授权码寿命的两倍。"
   },
   "oauth2.codeReplayIdempotent|label": {
     "en": "e431044fedd1e173",
@@ -3380,16 +3660,24 @@
     "text": "允许未列出授权类型的客户端使用任何授权"
   },
   "oauth2.allowUndeclaredGrants|description": {
-    "en": "dad6e01199413088",
-    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权和响应类型。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+    "en": "715ff26db82a599d",
+    "text": "仅限产品模式。默认关闭时，未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，未声明响应类型（且未声明隐式授权）的客户端只能使用 response_type=code。开启时，可使用本服务提供的任何授权并请求任何响应类型；但仍只以其已声明响应类型所需的响应模式应答（未声明时为 code 的模式），因此除非同时开启 oauth2.emptyResponseModesMeanAny，隐式或混合响应会被拒绝。警告：ASVS 5.0.0 要求 10.4.4 将客户端限制为其所需的授权，因此除测试环境外请保持关闭。"
+  },
+  "oauth2.emptyResponseModesMeanAny|label": {
+    "en": "61c1231b927d258b",
+    "text": "允许没有响应模式列表的客户端使用任何模式"
+  },
+  "oauth2.emptyResponseModesMeanAny|description": {
+    "en": "c2ea7fc47c4d3079",
+    "text": "仅限生产模式。关闭（默认）时，oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型所需的响应模式（未声明任何响应类型时为 code），在其请求时派生；存储的内容不变。开启时，它可以使用本服务提供的任何响应模式，与 1.2.0 之前相同。警告：ASVS 5.0.0 要求 10.4.12 将客户端限制为其所需的响应模式，因此仅在编写客户端列表期间开启此项。"
   },
   "oauth2.signedMetadataAlgorithm|label": {
     "en": "71fb31f9a62ec657",
     "text": "signed_metadata 签名算法"
   },
   "oauth2.signedMetadataAlgorithm|description": {
-    "en": "9620585b777c5b3f",
-    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。后量子算法有意不提供：发现是此处被获取最频繁的端点，并且在请求线程上签名。"
+    "en": "d0f3b3c743e84a4a",
+    "text": "RFC 8414 文档、OpenID Provider Configuration 和 OID4VCI 颁发者元数据中 `signed_metadata` 成员所用的 JWS 算法。每个值都是此领域持有密钥的算法，每个密钥都以各自的 kid 列在 /oauth2/jwks 中。提供 ML-DSA-44、-65 和 -87 以及七种复合 ML-DSA 算法；不提供 SLH-DSA，因为部分签名元数据在请求线程上签名。后量子值需要开启 keys.postQuantumSigning。此领域不能用来签名的值（keys.pqcOnly 下的 RS256、keys.signingAlgorithms 未列出的算法）改用此领域的默认算法签名。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oauth2.accessTokenCertificateHeader|label": {
     "en": "47077c89914b0216",
@@ -3503,6 +3791,14 @@
     "en": "72d46974270d0c03",
     "text": "此领域为“监控 → 设备”保留多少条设备创建、移除、逐出和合规性变更记录。超出后记录新事件时，最旧的一条会被丢弃。"
   },
+  "hardwareTokens.offered|label": {
+    "en": "f6305506472892c4",
+    "text": "提供硬件令牌"
+  },
+  "hardwareTokens.offered|description": {
+    "en": "eed8c365cd79f3a8",
+    "text": "用户门户是否向尚未持有任何硬件令牌的人提供“令牌与密钥”的硬件令牌选项卡（`/portal/tokens-and-keys`）。默认开启。条目上已有的令牌保留，`hardwareTokens.hardwareClaims` 仍说明一次登录可以声明什么。这不是身份验证策略的机制。"
+  },
   "hardwareTokens.hardwareClaims|label": {
     "en": "8373111eef4bf812",
     "text": "凭什么获得硬件密钥声明"
@@ -3518,6 +3814,14 @@
   "pskc.allowPlaintextImport|description": {
     "en": "7efe34e872e4772e",
     "text": "在产品模式下，管理员是否可以导入令牌密钥未加密的 PSKC 种子文件（RFC 6030）。默认关闭：这样的文件在其经过的每个磁盘和邮箱中都是一份可用第二因素的清单，而供应商可以用预共享密钥或密码对其加密（第 6.1 和 6.2 节）。开发模式无论如何都会接受。"
+  },
+  "piv.offered|label": {
+    "en": "6422d33f6944a5d9",
+    "text": "提供 PIV 证书"
+  },
+  "piv.offered|description": {
+    "en": "be4a32341840230a",
+    "text": "用户门户是否提供“令牌与密钥”的 PIV 选项卡（`/portal/tokens-and-keys`）。默认开启。条目上已有的 PIV 证书保留。用智能卡登录属于身份验证策略（`smartCard`、`smartCardCardAuth`）和 `piv.cardAuthSignIn`，不是这个开关。"
   },
   "piv.attestationAnchors|label": {
     "en": "ebc10f6a7dcbbf58",
@@ -3583,6 +3887,14 @@
     "en": "2398931e8d58f5c4",
     "text": "外部卡的证书必须声明其中之一才能按其卡 UUID 映射的证书策略：默认为 id-fpki-common-authentication（Federal PKI Common Policy 的 PIV Authentication）和 id-fpki-certpcy-pivi-hardware（PIV-I）。请在此添加 CAC 签发者自己的硬件策略。"
   },
+  "openpgp.offered|label": {
+    "en": "13250216c522a67d",
+    "text": "提供 OpenPGP 密钥"
+  },
+  "openpgp.offered|description": {
+    "en": "0a6e9fe687be6a8d",
+    "text": "用户门户是否在“令牌与密钥”（`/portal/tokens-and-keys`）上提供 OpenPGP 密钥以及加入 Web 密钥目录的选项。默认开启。条目上已有的密钥保留，S/MIME 仍属于邮件通道。`openpgp.wkd` 决定是否发布该目录，在设置之前保持关闭。"
+  },
   "openpgp.wkd|label": {
     "en": "1f05a7518c3d2275",
     "text": "在 Web 密钥目录中发布密钥"
@@ -3644,8 +3956,8 @@
     "text": "最小 RSA OpenPGP 密钥"
   },
   "openpgp.minRsaBits|description": {
-    "en": "cd16018c848ce538",
-    "text": "OpenPGP 注册所接受的最短 RSA 密钥（主密钥或子密钥）。接受 Ed25519、Ed448、P-256、P-384 和 P-521 上的 ECDSA 和 ECDH、X25519 和 X448，以及 openpgp.algorithms 点名时的 RFC 9980 复合算法 ML-DSA-65+Ed25519、ML-DSA-87+Ed448、ML-KEM-768+X25519 和 ML-KEM-1024+X448。DSA、ElGamal、Brainpool 曲线和 SLH-DSA 一律不接受（STS-OPENPGP-0004）。"
+    "en": "2070d1e2236cc88b",
+    "text": "OpenPGP 注册所接受的最短 RSA 密钥（主密钥或子密钥）。接受 Ed25519、Ed448、P-256、P-384 和 P-521 上的 ECDSA 和 ECDH、X25519 和 X448，以及 openpgp.algorithms 点名时的 RFC 9980 复合算法 ML-DSA-65+Ed25519、ML-DSA-87+Ed448、ML-KEM-768+X25519 和 ML-KEM-1024+X448，以及 v6 密钥上的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s。DSA、ElGamal、Brainpool 曲线一律不接受（STS-OPENPGP-0004）。"
   },
   "yubiotp.allowPlaintextImport|label": {
     "en": "b1c1ac235f98cc47",
@@ -3700,8 +4012,8 @@
     "text": "Android 证明状态列表地址"
   },
   "devices.androidStatusUrl|description": {
-    "en": "cc1020f9a3ee8100",
-    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https，在产品模式下拒绝内部地址），不跟随重定向，并有其自己的大小上限。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
+    "en": "d0287abc7c7ad973",
+    "text": "`devices.android-status-refresh` 作业下载 Google 的 Android 密钥证明状态列表的地址（#256）：默认为 Google 自己的地址。获取时遵循所有已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向，有其自己的大小上限）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。下载被拒绝会使该作业失败（STS-RISK-0046）。留空则不连接任何地址；该列表仍可在“监控 → 风险”上上传。"
   },
   "devices.androidStatusRefreshS|label": {
     "en": "0b6a0a620e108e40",
@@ -3798,6 +4110,14 @@
   "devices.requireCompliantDeviceForAdmin|description": {
     "en": "de625836b2a5c41f",
     "text": "某个人获得管理界面的凭据（管理控制台的令牌，或为 /admin-api 携带 admin:* 范围的令牌）时，是否只能来自其本人（或某个应用）的合规已注册设备；在 devices.compliantDeviceAttested 要求时还须经过证明（STS-DEVICE-0054）。**`auto` 在产品模式下开启，在开发模式下关闭**；`on` 和 `off` 强制设定。在令牌端点询问，每次授权和每次刷新都会询问。程序（客户端凭据、服务账户）从不被询问。不会锁死：当某位控制台管理员首次从合规设备获得此类凭据时，该要求在领域中启用；在此之前每位管理员照旧被放行，一旦启用便保持启用。请在用户门户的“设备”页面注册设备，在 目录 > 设备 中或由您的设备管理系统将其标记为合规，然后使用其上的通行密钥或证书登录。与每项设置一样，按领域设置。"
+  },
+  "devices.adminRequirementArmAfterDays|label": {
+    "en": "dd76fa3c24314f95",
+    "text": "在以下天数后启用管理员设备要求"
+  },
+  "devices.adminRequirementArmAfterDays|description": {
+    "en": "39b40e774c0fff37",
+    "text": "0（默认值）表示关闭：管理员的合规设备要求（devices.requireCompliantDeviceForAdmin）仅在某位控制台管理员首次从合规设备登录时启用，因此在没有人这样做的领域中永远不会执行。大于 0 时，只要该要求有效且尚未启用，第一位获准进入的控制台管理员就会开始一个这么多天的窗口，窗口结束时，无论是否有人证明了合规设备，该要求都会启用；目录 > 设备会显示剩余时间。请先为每位管理员注册并标记一台合规设备：被锁定的领域的恢复途径是部署的管理凭据（一个程序，该规则从不询问它），通过 /admin-api 将设备标记为合规或将 devices.requireCompliantDeviceForAdmin 设为 off。在窗口结束前改回 0，则不会启用；一旦启用便保持启用。按领域设置，与每项设置一样。"
   },
   "devices.compliantDeviceAttested|label": {
     "en": "90baceaf602a2650",
@@ -4135,6 +4455,14 @@
     "en": "6381e314e34a5240",
     "text": "打开（默认值）：使用此领域签发的凭证进行的钱包登录，会为此人条目所认同的已披露声明记录一项 electronic_record 验证；客户端证书登录则为主体的声明记录一项 electronic_signature 验证；每项都替换其上一项，并依据 oauth2.idaTrustFrameworks 中的第一个框架记录。关闭时，只有管理员记录的内容才会作为 verified_claims 发布。"
   },
+  "oauth2.idaEvidenceRetentionDays|label": {
+    "en": "cbbaf32020b58297",
+    "text": "身份验证证据保留天数"
+  },
+  "oauth2.idaEvidenceRetentionDays|description": {
+    "en": "b9bb6f680ffd7aa3",
+    "text": "个人身份验证的证据在验证时间之后保留多久：文件、记录、担保人或签名的详细信息，包括文件编号和序列号。之后每日作业将其删除，保留信任框架、保证级别、时间、过程和已验证的声明，因此依赖方获得的内容不变，并对每个人进行审计。0 表示证据与记录保留同样长的时间。"
+  },
   "pki.crlLifetimeMinutes|label": {
     "en": "d97fab4aaf495d26",
     "text": "CRL 声称的新鲜时长"
@@ -4200,8 +4528,8 @@
     "text": "启动时构建证书颁发机构"
   },
   "pki.autoBuild|description": {
-    "en": "70b348436d2d77fc",
-    "text": "默认打开；关闭它即可让本服务的行为与 2026-09-11 之前相同。\n\n打开时，启动时会为本服务构建一个根 CA，为进程以及每个信任领域各构建一个中间 CA，并在每个中间 CA 下为每种用例构建一个签发 CA——本服务生成的每个密钥对都在其下获得认证。密钥生成本身不受影响：同样的 RSA 密钥、同样的六个曲线密钥、同样的十一个延迟生成的后量子密钥，以同样的顺序、在同样的时刻生成。新增的内容发生在此之后，且只会增加一个证书。\n\n关闭时，在有人于 /admin/pki 上按下“构建”之前不会构建任何内容，本服务自己的密钥携带其生成时附带的自签名证书。"
+    "en": "2ca79ead441eb2d3",
+    "text": "默认打开；关闭它即可让本服务的行为与 2026-09-11 之前相同。\n\n打开时，启动时会为本服务构建一个根 CA，为进程以及每个信任领域各构建一个中间 CA，并在每个中间 CA 下为每种用例构建一个签发 CA——本服务生成的每个密钥对都在其下获得认证。密钥生成本身不受影响：同样的 RSA 密钥、同样的六个曲线密钥、同样的十二个延迟生成的后量子密钥，以同样的顺序、在同样的时刻生成。新增的内容发生在此之后，且只会增加一个证书。\n\n关闭时，在有人于 /admin/pki 上按下“构建”之前不会构建任何内容，本服务自己的密钥携带其生成时附带的自签名证书。"
   },
   "pki.autoBuild|restartReason": {
     "en": "6b7b314d17045ea7",
@@ -4212,8 +4540,8 @@
     "text": "默认 CA 密钥算法"
   },
   "pki.keyAlgorithm|description": {
-    "en": "cc69afa5c623e756",
-    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
+    "en": "591a85a626014340",
+    "text": "当表单未指明时，新证书颁发机构所使用的密钥算法：rsa-2048、rsa-3072、rsa-4096、ec-p256、ec-p384、ec-p521 或 ed25519，或 ML-DSA、SLH-DSA。ML-KEM 不能签名，因此只能作为主体密钥，而绝不能作为颁发机构的密钥。复合 ML-DSA id 会被接受，但不会用于 CA 证书：OpenSSL 无法读取 TLS 监听器证书链上的复合密钥，因此根 CA、进程分支和每个领域分支都会改用经典密钥构建（STS-PKI-0273、STS-PKI-0275）。自 #2529 起默认值为 ec-p384（CNSA 1.0 的经典签名算法；从 1.1 升级的安装在产品模式下保留 rsa-3072）。此前默认值为 RSA，因为此层级结构所要签发的叶证书会签署客户端断言，而该断言须由别人的 OAuth 库验证，RS256 是每个此类库都支持的唯一算法：开发模式下为 rsa-2048，产品模式下为 rsa-3072（ASVS 5.0.0 11.2.3）。该列表读取自 common/crypto_impl/key_material.js——即生成密钥的模块——因此它不认识的值会在构建时被拒绝，并附上该列表。"
   },
   "pki.signatureAlgorithm|label": {
     "en": "43cdf39e69d6fdd4",
@@ -4230,6 +4558,14 @@
   "pki.alternativeKeyAlgorithm|description": {
     "en": "a28c6bc9859fc3aa",
     "text": "本服务构建的证书颁发机构在其经典密钥之外额外携带的后量子密钥，位于 ITU-T X.509 (2019) 第 9.8 条的非关键扩展 subjectAltPublicKeyInfo、altSignatureAlgorithm 和 altSignatureValue 中——即混合证书。**默认关闭（`none`）**（rcbj，2026-09-26）：混合证书对许多产品来说过大或过于陌生——libest 会拒绝任何超过 4 KB 的注册响应，而每个混合叶证书都超过这个大小——因此默认采用原始的层级结构，每种用例、每个签名都使用其自己的经典密钥对。设置一个值后，此后构建的每个颁发机构都会对其签发的每个证书签名两次：在普通字段中以经典方式签名，所有验证器都会读取；并用此密钥对 preTBSCertificate 签名，支持混合证书的验证器会读取。本服务就是这样的验证器：由持有替代密钥的颁发机构签发的证书必须带有有效的替代签名才能在此通过验证（STS-PKI-0201、STS-PKI-0202），因此仅凭经典签名永远无法绕过它。推荐值为 ML-DSA-87（FIPS 204，类别 5），因为颁发机构的寿命比它所认证的密钥更长。该值在某一层的下一次构建时读取；层级结构保留其构建时所用的设置。SLH-DSA（FIPS 205）用于基于哈希的信任锚，每个签名（即每签发一个证书）需要数秒。警告：设为 `none` 时，颁发机构仅使用经典算法，其证书可被具备量子能力的攻击者伪造。"
+  },
+  "pki.sshUserCaOffered|label": {
+    "en": "c1008ee8fc4d35e7",
+    "text": "提供 SSH 用户证书"
+  },
+  "pki.sshUserCaOffered|description": {
+    "en": "6d789757bf337876",
+    "text": "用户门户是否提供“令牌与密钥”的 SSH 选项卡（`/portal/tokens-and-keys`），以便一个人可以向本信任领域的 SSH 用户 CA 申请证书。默认开启。已经签发的证书在到期前仍然有效。SPIFFE SSHPOP 是另一个表面，没有门户页面。"
   },
   "pki.sshUserCaAlgorithms|label": {
     "en": "1fa9bf9eedbabd99",
@@ -4359,6 +4695,22 @@
     "en": "6c9a0f3c0a948b49",
     "text": "pki.ca-renew 在中间 CA 或签发 CA 到期前多久续期它，最多为其有效期的一半。CA 不能比其上级 CA 存活更久，因此上级先到期的 CA 会等待上级续期。"
   },
+  "pki.caKeysInHsm|label": {
+    "en": "8c1cc0ae40564df8",
+    "text": "在 HSM 中生成 CA 密钥"
+  },
+  "pki.caKeysInHsm|description": {
+    "en": "11d8e3956e8375bb",
+    "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
+  },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "在这么多天后销毁 HSM 中已被取代的 CA 密钥"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "当 HSM 中的证书颁发机构密钥已没有任何 CA 持有（重新签发的签发 CA、重建的分支、被替换的根、迁入 HSM 的密钥更换、已删除的信任域）后，在每日作业 pki.hsm-key-destroy 销毁其在令牌中的密钥对象之前等待多久。它还会等到该密钥被认证的最后一张证书过期，因为 CA 签署的任何内容都不会比它存续更久。销毁不可撤销，并按密钥记入审计；0 表示不销毁任何内容，已被取代的密钥像以前一样留在令牌中。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台存储保留的证书和密钥数（每个领域）"
@@ -4388,32 +4740,40 @@
     "text": "每人可持有的 TLS 客户端证书数"
   },
   "pki.personTlsClientCertificateMax|description": {
-    "en": "7fd3b5724d944994",
-    "text": "一个人可以在用户门户上为自己签发多少个仍然有效的 TLS 客户端证书——每个浏览器或设备一个。已吊销或已过期的证书不计入。超出后门户会拒绝（STS-PKI-0170），而不是吊销某人可能仍在使用的较旧证书。签发证书还受 pki.personSelfService 以及上面两项自助服务速率限制的约束。"
+    "en": "7176310ac2ba891e",
+    "text": "一个人可通过用户门户持有的未过期 TLS 客户端证书数量——每个浏览器或设备一个。已吊销的证书在过期前仍计入，因此吊销一个并不能为另一个腾出位置；已持有更多的人可保留它们。超过此数后，门户将拒绝（STS-PKI-0170）。签发还受 pki.personSelfService 和上面两项自助服务速率限制的约束。"
+  },
+  "pki.personSshCertificateMax|label": {
+    "en": "965110ab182911dd",
+    "text": "每人可持有的 SSH 用户证书数"
+  },
+  "pki.personSshCertificateMax|description": {
+    "en": "6563db4f548d86d0",
+    "text": "一个人可持有的未过期 SSH 用户证书数量，无论是本人在用户门户签发的，还是管理员签发的。已吊销的证书在过期前仍计入，因为在此之前它会被保留；同时生成 ML-DSA 证书的一次签发计为两个。超过此数后，签发将被拒绝（STS-SSHCA-0012，HTTP 429），直到有证书过期。"
   },
   "pki.personSigningKeyMax|label": {
     "en": "c0e7cbdfb8a79e59",
     "text": "每人每个配置文件可持有的签名密钥对"
   },
   "pki.personSigningKeyMax|description": {
-    "en": "1d80e5c622370c1b",
-    "text": "一个人对每个配置文件（RFC 7523 JWT 与 RFC 7522 SAML 2.0 分别计算）最多可持有多少个仍然有效的断言签名密钥对——无论是在用户门户上签发、由管理员签发还是上传的。已吊销或已过期的密钥对不计入。超过上限时，门户会把“生成”按钮换成一条说明，每个入口都会拒绝（STS-PKI-0223），而不是吊销某人可能仍在使用的较旧密钥对。"
+    "en": "755b3cf1412e2d5a",
+    "text": "一个人可为每个配置文件持有的未过期断言签名密钥对数量——RFC 7523（JWT）和 RFC 7522（SAML 2.0）分别计数——无论是在用户门户签发、由管理员签发还是上传的。已吊销的密钥对在过期前仍计入，但在签发其替代者的同一操作中被吊销的密钥对（以 revokePrevious 轮换的远程 PEP 密钥）立即不再计入；单独吊销、之后再替换的密钥对仍然计入。超过此数后，门户会用一条说明替换其“生成”按钮，并且每个入口都会拒绝（STS-PKI-0223）。"
   },
   "pki.applicationTlsClientCertificateMax|label": {
     "en": "e59c9133f8c60a2e",
     "text": "每个应用可持有的 TLS 客户端证书数"
   },
   "pki.applicationTlsClientCertificateMax|description": {
-    "en": "286a6641dd93e940",
-    "text": "管理员可以从 /admin/applications 上应用的“凭据”部分或通过 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发多少个仍然有效的 TLS 客户端证书——每个实例一个，或在证书轮换期间两个。已吊销或已过期的证书不计入。超出后签发会被拒绝（STS-PKI-0180），而不是吊销正在运行的实例可能仍在出示的证书。"
+    "en": "d60cf66d5bd72403",
+    "text": "管理员可通过 /admin/applications 上应用的 Credentials 部分或 POST /admin-api/applications/issue-tls-client-certificate 为一个应用签发的未过期 TLS 客户端证书数量——每个实例一个，或在轮换证书期间两个。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0180）。"
   },
   "pki.messageSigningCertificateMax|label": {
     "en": "2078d7e204e3c515",
     "text": "一个持有者可持有的消息签名证书数"
   },
   "pki.messageSigningCertificateMax|description": {
-    "en": "678ad23609f721b2",
-    "text": "管理员可从 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的仍然有效的消息签名证书（WS-Trust 请求者用来签名其请求的证书）数量。已吊销或已过期的证书不计入。超过此数时签发会被拒绝（STS-PKI-0220），而不是吊销某人可能仍在用来签名的证书。"
+    "en": "3ace2d5f62e73554",
+    "text": "管理员可通过 /admin/users、/admin/applications 或 /admin-api 为一个人或一个应用签发的未过期消息签名证书（WS-Trust 请求方用来签名其请求的证书）数量。已吊销的证书在过期前仍计入。超过此数后，签发将被拒绝（STS-PKI-0220）。"
   },
   "pki.pinnedSigners|label": {
     "en": "61f6416af5f10e1b",
@@ -4542,6 +4902,14 @@
   "pki.revocationLdap|description": {
     "en": "3cfca481b7792db4",
     "text": "是否连接 ldap: 或 ldaps: CRL 分发点或 caIssuers 地址。`ldaps`（默认值）只打开基于 TLS 的 LDAP，目录的证书会对照 node 的 CA 存储和 pki.revocationLdapCaFile 进行验证；`ldaps-and-ldap` 还会打开纯 LDAP；`off` 两者都不连接。不连接的地址并不等同于没有地址：颁发者发布了列表，而正是此设置阻止了读取它，因此在 hard-fail 下，唯一的列表位于此类地址的证书会被拒绝（STS-PKI-0188）——其状态无法确定。"
+  },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可从中获取吊销信息的内部主机"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "0891fcf16795e33f",
+    "text": "在产品模式下，当证书所指的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机是专用、环回、链路本地或保留地址时会连接它，并把连接固定到已检查的地址，前提是 `security.outboundAllowedHosts` 允许它；列表不允许的主机会被拒绝（STS-PKI-0326）。此处列出的主机仍会被连接并固定，但若某主机是云元数据地址或解析为云元数据地址，仍会被拒绝：以逗号分隔，填写确切名称，或以点开头表示整个域，例如 .pki.example.internal。列在此处的字面公共 IP 地址会被连接并固定。仅在 `security.outboundAllowedHosts` 中指名的地址在产品模式下会被连接并固定，两个列表都未指名的地址会被拒绝。默认值为空，即不列出任何主机。无论此项如何设置，开发模式都会不固定地连接出站列表允许的地址。"
   },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
@@ -4796,8 +5164,8 @@
     "text": "策略导出的签名算法"
   },
   "pki.policyExportAlgorithm|description": {
-    "en": "ef8edd8df33cb131",
-    "text": "从 Directory → Policies 进行的策略导出所用的 JWS 算法（#1713）。每次导出都由该算法的一把新密钥签名，由本领域的 Policy Export Signing CA 认证，文档在 x5c 中携带该证书及其整条链。默认 RS256：领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
+    "en": "579383bb88f8d8e5",
+    "text": "从“目录 → 策略”导出策略时签名所用的 JWS 算法（#1713）。每次导出都由该算法的新密钥签名，该密钥由本领域的策略导出签名 CA 认证，文档在 x5c 中携带该证书及其完整链。自 #2529 起默认为 ES384（升级的安装保留 RS256）：即本领域自身 JOSE 签名密钥的算法。RSA 密钥为 3072 位；复合 ML-DSA 算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五种）是混合算法，按 RFC 10073 认证。更改适用于下一次导出；已完成的导出保留其签名时的算法。"
   },
   "pki.signerTrustAnchorsFile|label": {
     "en": "9d4fabbc6c6918f1",
@@ -5123,13 +5491,21 @@
     "en": "5ed00b104f42d5a2",
     "text": "访问令牌状态列表在签名后声明自己有效的时长（其 exp）。资源服务器不得在此之后使用该列表。"
   },
+  "oauth2.accessTokenStatusListSigningAlg|label": {
+    "en": "0c2f9d4f0ac78a93",
+    "text": "访问令牌状态列表签名算法"
+  },
+  "oauth2.accessTokenStatusListSigningAlg|description": {
+    "en": "f456182c33ad3ba7",
+    "text": "本领域访问令牌状态列表的签名算法，适用于其 JWT 和 CWT 两种形式，使用本领域对应该算法的密钥；令牌给出 alg 和 kid，密钥位于 /oauth2/jwks 中。默认为 RS256，与以前相同。ML-DSA-44、-65 和 -87 为后量子算法，需要开启 keys.postQuantumSigning，并需要能验证它们的资源服务器；关闭时，或对 RS256 开启了 keys.pqcOnly 时，改用本领域的默认算法签名。具有 COSE 标识符的五种复合 ML-DSA 算法按相同条件提供；不提供 SLH-DSA 和其余两种复合算法：CWT 形式没有它们的标识符。更改后的选择在下次获取时生效。"
+  },
   "oauth2.maxRevokedJtis|label": {
     "en": "3ab4fc47d5656fcb",
     "text": "每个领域保留的最多已吊销令牌 id 数"
   },
   "oauth2.maxRevokedJtis|description": {
-    "en": "29a796836e31f79b",
-    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。一旦令牌过期，其吊销记录无论如何都会被丢弃（每小时运行的 oauth2.expired-token-purge），因此此值只限制尚未过期的令牌以及到期时间未知的令牌的吊销记录。达到上限时，首先丢弃已过期的吊销记录；只有在没有过期记录时，才会遗忘最快到期的令牌的吊销记录——**此后该令牌会再次被每一项只查询此登记簿的检查所接受**（内省、UserInfo、刷新许可），直到其过期。每次此类丢失都会记录为 STS-OAUTH-0787。宁可调高也不要调低：一条吊销记录约一百字节。"
+    "en": "24398e8b4931bb7b",
+    "text": "一个信任领域在每个进程中保留的令牌吊销记录（按 jti）的最大数量。令牌过期后其吊销记录无论如何都会被删除（每小时运行的 oauth2.expired-token-purge），因此此限制只约束尚未过期的令牌以及过期时间未知的令牌的吊销记录。达到上限时会删除已过期的吊销记录（每分钟至多一次）；**未过期的吊销记录永远不会被遗忘**：若没有已过期的记录，登记表会超出上限并记录为 STS-OAUTH-1024，每条吊销记录在其令牌过期时才会删除。宜调高而非调低：一条吊销记录约占一百字节。"
   },
   "oauth2.clockSkewS|label": {
     "en": "6f51034832d25890",
@@ -5155,37 +5531,45 @@
     "en": "767f0fe61c3c910d",
     "text": "在 RFC 9700 模式下，允许已注册的环回重定向 URI（127.0.0.1、[::1] 或 localhost）在任意端口上匹配——依据 RFC 8252 第 7.3 节，因为原生应用无法预留端口。URI 的其他部分仍必须精确匹配，且主机必须是相同的字面值。默认打开，因为 RFC 9700 规定授权服务器必须（MUST）允许这样做；关闭它会使本服务器故意不合规，借此可以向原生应用客户端展示它遇到在这一点上出错的服务器时会发生什么。"
   },
+  "oauth2.refreshTokenSigningAlg|label": {
+    "en": "61d6cfc00c94ff12",
+    "text": "刷新令牌签名：算法（alg）"
+  },
+  "oauth2.refreshTokenSigningAlg|description": {
+    "en": "4a53423b51d7118a",
+    "text": "每个刷新令牌内部已签名 JWT 的 JWS 算法，使用本领域对应该算法的密钥；其外层 JWE 由 oauth2.refreshTokenEncryptionAlg 和 oauth2.refreshTokenEncryptionEnc 决定。默认值 access-token 使用访问令牌的算法签名，与以前相同。具名授权服务器可以有自己的设置（refresh_token_signing_alg）。后量子选项（ML-DSA、SLH-DSA 和复合 ML-DSA 算法）需要开启 keys.postQuantumSigning；关闭时改用本领域的默认算法签名。在 FAPI 1.0 Advanced 下，PS256 或 ES256 以外的任何算法都会被替换为 PS256。已签发的刷新令牌无论此处如何设置都可兑换。"
+  },
   "oauth2.refreshTokenEncryptionAlg|label": {
     "en": "f7aa182446adcb3d",
     "text": "刷新令牌加密：密钥管理（alg）"
   },
   "oauth2.refreshTokenEncryptionAlg|description": {
-    "en": "93e63f4a8c7ba5b2",
-    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。"
+    "en": "9465ee3712af3344",
+    "text": "每个刷新令牌加密所用的 JWE 密钥管理算法。刷新令牌是一个封装给此领域自身密钥的签名 JWT，对其客户端不透明，因此这一选择在本服务之外不可见。RSA-OAEP 算法使用领域的 RSA 密钥，ECDH-ES 算法使用其 EC 密钥，其余算法使用领域自己的密钥材料。不提供 PBES2：该密钥是随机的，把它当作密码进行拉伸毫无益处。更改它只影响此后签发的令牌；已签发的令牌仍可解开，因为领域持有每种类型的密钥。不提供 RSA1_5。ML-KEM 和 HPKE 算法（#82——草案，参见 keys.encryptionKemAlgs）封装给从领域针对该算法的密钥材料派生出的密钥对，该密钥对从不发布，因此在此处选择它们无需任何密钥，也不会改变客户端看到的任何内容；HPKE-10-KE（X-Wing）使今天截获的刷新令牌不仅能抵御经典攻击者，也能抵御未来的量子攻击者。A256KW（默认值）是 AES-256 密钥封装，符合 CNSA 1.0；A128KW、A192KW 及其 GCM 形式低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_alg）。"
   },
   "oauth2.refreshTokenEncryptionEnc|label": {
     "en": "901d0b6a281af825",
     "text": "刷新令牌加密：内容（enc）"
   },
   "oauth2.refreshTokenEncryptionEnc|description": {
-    "en": "84f555c98dac2ec4",
-    "text": "刷新令牌的 JWE 内容加密算法。与上面的 alg 一样，它在每次签发时读取，更改不会使任何已签发的令牌失效。"
+    "en": "c4d43543f2ee3efa",
+    "text": "刷新令牌的 JWE 内容加密算法。默认值 A256GCM 即 AES-256，为 CNSA 1.0 所要求；128 位和 192 位选项低于该标准。具名授权服务器可以有自己的设置（refresh_token_encryption_enc）。与上面的 alg 一样，每次签发时读取，更改不会使任何已签发的令牌失效。"
   },
   "oauth2.refreshTokenEncryptionKeyBits|label": {
     "en": "435a933f5ffc9fab",
     "text": "刷新令牌加密：RSA 密钥长度（位）"
   },
   "oauth2.refreshTokenEncryptionKeyBits|description": {
-    "en": "12498c98e3526efc",
-    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数长度。每个领域都有自己的密钥，随其密钥集生成，因此更改只影响此后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥才能使其生效。"
+    "en": "53590cbb10b71ce6",
+    "text": "每个领域在 RSA-OAEP 下加密刷新令牌所用 RSA 密钥的模数。所有模式下默认均为 3072，即 CNSA 1.0 的最低要求；2048 仍被接受，但低于该标准。每个领域都有自己的密钥，随其密钥集生成，因此更改只作用于之后生成的密钥，绝不影响已存在的密钥——轮换领域的密钥是应用更改的方式，而在被替换密钥下密封的令牌在轮换宽限期内仍可打开。"
   },
   "oauth2.refreshTokenEncryptionCurve|label": {
     "en": "181bdcb25bcbfd40",
     "text": "刷新令牌加密：EC 曲线"
   },
   "oauth2.refreshTokenEncryptionCurve|description": {
-    "en": "af6b82e8d9ed923c",
-    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。与密钥长度一样，更改只影响此后生成的密钥。"
+    "en": "909c03925d8c27e7",
+    "text": "每个领域在 ECDH-ES 下加密刷新令牌所用 EC 密钥的曲线。默认为 P-384，即 CNSA 1.0 的曲线；P-256 低于该标准。与密钥大小一样，更改只作用于之后生成的密钥，而在轮换所替换的密钥下密封的令牌在其宽限期内仍可打开。"
   },
   "oauth2.requireSignedRequestObject|label": {
     "en": "6ab0c82c3014c186",
@@ -5208,8 +5592,8 @@
     "text": "request_uri 获取超时（毫秒）"
   },
   "oauth2.requestUriTimeoutMs|description": {
-    "en": "531a29aadff6926f",
-    "text": "授权端点等待已注册的 request_uri（RFC 9101 第 5.2 节）答复的时长，超时后以 invalid_request_uri 拒绝请求。有浏览器在等待它，这就是设得较短的原因；第 10.4 节明确要求设置超时。"
+    "en": "3bde46bf931f3aca",
+    "text": "授权端点等待已注册的 request_uri（RFC 9101 第 5.2 节）的时长，超时后以 invalid_request_uri 拒绝请求。它限制整个获取过程，从等待连接、握手直到响应的最后一个字节，也包括响应到达期间的任何停顿。有浏览器在等待，因此时间较短；第 10.4 节明确要求设置超时。"
   },
   "oauth2.requestUriMaxBytes|label": {
     "en": "2f2a526c7179c33b",
@@ -5411,6 +5795,14 @@
     "en": "fad892b6e39c3877",
     "text": "将 OpenID Connect Enterprise Extensions 1.0 的 `session_expiry`（单点登录会话的绝对结束时间，在基于会话签发令牌时）和 `tenant`（此领域的 id）放入每个 ID 令牌（#148）。**默认关闭：**只有当客户端在 OpenID Connect Core 5.5 声明请求的 `id_token` 成员中点名时，才会将其放入 ID 令牌，因为无人请求的声明正是 OpenID 一致性测试套件所报告的，而 OpenID Connect 认证运行该套件。两者无论如何都保留在 `claims_supported` 中，`aud_sub` 不受影响（它仅在管理员为该客户端记录了一个时才出现在 ID 令牌中）。"
   },
+  "oauth2.claimsAggregation|label": {
+    "en": "59c887750e9560e0",
+    "text": "声明聚合"
+  },
+  "oauth2.claimsAggregation|description": {
+    "en": "d89c1bd295eb25c3",
+    "text": "用户门户是否提供“已连接的声明来源”（`/portal/claim-sources`），本人可在此关联 Claims Provider，用于 OpenID Connect 声明聚合（#147）。默认开启。关闭时隐藏该页面，并拒绝新的关联及其回调；本人仍可取消关联。它不会停止已建立关联中的声明，也不会停止本领域自行发布的声明。"
+  },
   "oauth2.didClaim|label": {
     "en": "d0b89f9c74f06728",
     "text": "did 声明"
@@ -5418,6 +5810,14 @@
   "oauth2.didClaim|description": {
     "en": "473d9916a85b21bb",
     "text": "在 `did` 范围之后，将某人的首选 DID 作为 `did` 声明放入 ID Token 和 UserInfo 响应中（#693）。开启时，仅在以下条件全部满足时才提供该声明：客户端在其 oauthAllowedScope 上声明了 `did`（两种模式均如此；它不在任何默认集合中），请求要求了该范围，此人亲自为该客户端同意了它（全局同意不算），此人将一个用钱包证明过的 DID 标记为首选（绝不是管理员输入的 DID），并且账户未被禁用。使用成对或临时主体标识符的客户端永远不会被告知，除非其 oauthDidClaimWithPairwise 为 TRUE，因为稳定的 DID 会破坏它们存在所要保障的不可关联性。来自任何其他层的名为 `did` 的声明会被移除。关闭：不公布该范围，也从不提供该声明。"
+  },
+  "oauth2.claimsLocales|label": {
+    "en": "c5b2f2504eba7022",
+    "text": "声明语言"
+  },
+  "oauth2.claimsLocales|description": {
+    "en": "947b4bd71fffbe55",
+    "text": "发现文档在 claims_locales_supported 中列出的语言标签，位于仅存储在某个人身上的标签之前（#1328，OpenID Connect Core 1.0 第 5.2 节）。授权参数 claims_locales 为 name、given_name、family_name、middle_name、nickname、address、profile 和 website 选择一种已存储的语言：一种语言替换不带标签的声明，多种语言还会返回 claim#tag。格式不正确或未存储的标签会被跳过，绝不是错误。标签为 BCP 47，以逗号分隔。空列表视为 en-US。已存储的标签无论是否列在此处都会加入发现文档。"
   },
   "oauth2.sessionManagement|label": {
     "en": "9b2a882aa3250c63",
@@ -5448,8 +5848,8 @@
     "text": "OpenID Connect Back-Channel Logout"
   },
   "oauth2.backchannelLogout|description": {
-    "en": "9401786553c6a654",
-    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下不允许内部地址），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
+    "en": "85efb71ce71daa32",
+    "text": "公布并执行 OpenID Connect Back-Channel Logout 1.0。打开时：发现文档声明 backchannel_logout_supported 和 backchannel_logout_session_supported，在浏览器登录会话上签发的 ID 令牌携带 `sid`，并且当会话因任何注销而结束时——/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、控制台和 /admin-api——会向该会话上每个注册了 backchannel_logout_uri 的依赖方 POST 一个与其 ID 令牌签名方式相同的 Logout Token。这些 POST 在注销响应之后发出，遵循出站策略（federation.outbound，使用 https 并验证证书，在产品模式下，当 security.outboundAllowedHosts 允许时会拨打并固定专用地址；字面公共 IP 地址和云元数据地址一律拒绝），每个结果都是一条审计记录。在 oauth2.backchannelLogoutOnExpiry 打开时，过期的会话也会发送，被管理员禁用的会话同样如此。每次投递都是一条持久化的行，由集群中恰好一个进程发送，可由任何节点跨重启重试，最终失败时转入死信（在 /admin/logout 上列出并可重试）。关闭时，这些都不会发生；在 oauth2.frontchannelLogout 打开时 `sid` 仍会保留。"
   },
   "oauth2.backchannelLogoutOnExpiry|label": {
     "en": "b45d08a1d6cd0c2e",
@@ -5631,6 +6031,22 @@
     "en": "fac34881657f2e55",
     "text": "adminApi.writesPerSubject 和 adminApi.programWritesPerSubject 计数所用的窗口，以秒为单位。固定窗口，与这里的每个速率限制一样。"
   },
+  "adminApi.burstWritesPerSubject|label": {
+    "en": "2ee9cdc4c2a0a1bf",
+    "text": "管理 API 每人突发更改次数"
+  },
+  "adminApi.burstWritesPerSubject|description": {
+    "en": "c4009616880f21cb",
+    "text": "已登录的管理员在 adminApi.burstWindowS 时间窗口内可通过 /admin-api（包括管理控制台）进行多少次更改，与 adminApi.writesPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，更改会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 adminApi.writesPerSubject 开启时生效，且从不适用于程序的令牌。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 40。"
+  },
+  "adminApi.burstWindowS|label": {
+    "en": "6da5e8ebc1ad2a4a",
+    "text": "管理 API 突发时间窗口（秒）"
+  },
+  "adminApi.burstWindowS|description": {
+    "en": "cfb723960118847d",
+    "text": "计数 adminApi.burstWritesPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 adminApi.writeWindowS 的值按该窗口计数。"
+  },
   "admin.openWhenEmpty|label": {
     "en": "942c3548bf198f33",
     "text": "在引导管理员登录之前保持开放"
@@ -5764,7 +6180,7 @@
     "text": "将控制台和此 API 预置为应用"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "在启动时为本服务自己的界面创建应用程序条目，与其他条目一起位于 ou=applications 之下：位于 /admin 的管理控制台、位于 /portal 的用户门户、位于 /report 的报表应用程序、位于 /report-api 的报表 API、位于 /admin-api 的管理 API，以及——在内嵌时——协议调试器的两个客户端。它们以完整的 RFC 7591 注册而不是标签的形式写入种子：控制台和门户是使用授权码授权的机密 OpenID Connect 依赖方，此 API 是使用 client_credentials 的机密 OAuth 客户端，每个都带有密钥——因此它们是可以实际操作的客户端，而不是页面上的行。控制台和门户通过各自的条目登录（/admin/callback 和 /portal/callback），因此关闭此项或删除其中一个，会使该界面无法让任何人登录，直到条目重新存在。此容器就是注册表——对它执行 ldapmodify 就是一次配置变更。默认开启。仅当标识符空闲时才写入种子，因此运维人员删除的条目会一直保持删除，直到下次重启。"
   },
   "applications.seedInternal|restartReason": {
@@ -5840,8 +6256,8 @@
     "text": "反向通道超时（毫秒）"
   },
   "federation.outboundTimeoutMs|description": {
-    "en": "6a4ac147d740738b",
-    "text": "在放弃之前等待合作方答复的时长。它比一般的超时更重要，因为浏览器正在等待它——联合登录意味着有人盯着一个空白标签页，而本服务正在兑换代码——因此它足够短，使失效的合作方产生的是错误页面而不是挂起，并且错误会指明该超时。在 2026-08-30 之前它是 5000，变化在于这里的合作方通常就是本进程：信任领域是本服务的逻辑副本，而任何人向全新领域请求的第一样东西就是它的 JWKS——正是这一请求使该领域的十一个后量子密钥得以生成，其中一个是 SLH-DSA-SHAKE-128s 密钥，生成大约需要五秒。5000 这个预算之所以曾经可行，只是因为本服务过去在响应时会阻塞：事件循环停止时，执行该预算的计时器在响应完成之前无法触发。现在密钥在 libuv 的线程池上生成（common/pq_native.js），并在创建领域时预热，因此普通的获取只需几毫秒——此值是为领域仍在创建过程中时到达的那次获取准备的预算。"
+    "en": "58b726bbc03dbc85",
+    "text": "在放弃之前等待合作方答复的时长。它比一般的超时更重要，因为浏览器正在等待它——联合登录意味着有人盯着一个空白标签页，而本服务正在兑换代码——因此它足够短，使失效的合作方产生的是错误页面而不是挂起，并且错误会指明该超时。在 2026-08-30 之前它是 5000，变化在于这里的合作方通常就是本进程：信任领域是本服务的逻辑副本，而任何人向全新领域请求的第一样东西就是它的 JWKS——正是这一请求使该领域的十二个后量子密钥得以生成，其中一个是 SLH-DSA-SHAKE-128s 密钥，生成大约需要五秒。5000 这个预算之所以曾经可行，只是因为本服务过去在响应时会阻塞：事件循环停止时，执行该预算的计时器在响应完成之前无法触发。现在密钥在 libuv 的线程池上生成（common/pq_native.js），并在创建领域时预热，因此普通的获取只需几毫秒——此值是为领域仍在创建过程中时到达的那次获取准备的预算。"
   },
   "federation.outboundMaxSockets|label": {
     "en": "4d988a6f41b26e78",
@@ -5952,8 +6368,8 @@
     "text": "合作方 JWT 接受的算法"
   },
   "federation.jwtAlgorithms|description": {
-    "en": "7a327f61624316d1",
-    "text": "来自联合合作方的 ID 令牌或 JWT 访问令牌可使用的 JWS 签名算法。它只会收窄而不会放宽：算法族仍由合作方的密钥决定（RSA 密钥只允许 RS*/PS*，EC 密钥只允许 ES*），正是这条规则阻止了指定 HS256 的令牌以公钥作为其密钥进行验证，此处的任何值都无法重新引入 `none` 或 HMAC。移除 RS256 即可要求合作方使用更强的算法。"
+    "en": "cf9695561a162089",
+    "text": "联合伙伴的 ID Token 或 JWT 访问令牌可以使用的 JWS 签名算法。它是收窄而非放宽：算法族仍由伙伴的密钥决定（RSA 密钥只允许 RS*/PS*，EC 密钥只允许 ES*，AKP 密钥只允许其指明的那一个 alg），这条规则防止声称 HS256 的令牌被用公钥当作密钥来验证，此处任何值都不能重新引入 `none` 或 HMAC。移除 RS256 可要求伙伴使用更强的算法。后量子名称（ML-DSA、SLH-DSA 和复合 ML-DSA 算法，即 AKP 密钥的算法）仅在 keys.postQuantumSigning 开启时被接受。"
   },
   "federation.spNameIdFormat|label": {
     "en": "ff2994e594279bda",
@@ -6003,6 +6419,38 @@
     "en": "1b2eed0780a5fd9c",
     "text": "本服务对 SAML 2.0 或 SAML 1.1 断言或响应、SAML 元数据文档、WS-Federation 元数据以及签名的联合 AuthnRequest 所做的每个封装型 XML 签名的 SignatureMethod——也是 HTTP Redirect 绑定查询字符串签名的 SigAlg。摘要算法随签名算法而定。RSA 值使用此领域的 RSA XML 密钥签名。其余值需要 keys.signerModel = hybrid-groups，并使用 XML 签名者组自己的密钥签名：ecdsa-sha256 和 ecdsa-sha384 使用其 P-256 和 P-384 密钥，ml-dsa-44/65/87 和 slh-dsa-sha2-128s 使用其后量子密钥，采用 W3C xmldsig-more 草案标识符——警告：这是草案，目前很少有服务提供方能验证。在没有该密钥的领域中（或在其获得认证之前），领域会改用 rsa-sha256 签名，并说明一次（#68）。`rsa-sha1` 已被攻破，提供它的理由与 rsa-1_5 相同：已部署的服务提供方仍要求使用它，而客户端库有权针对它们进行测试。警告：rsa-sha1 仅限开发模式——在产品模式下，读取它的地方会忽略它（改用 rsa-sha256，记录一次日志，STS-CORE-0106），设置它会被拒绝（STS-CORE-0103）。"
   },
+  "saml2.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "saml2.signatureAlgorithm|description": {
+    "en": "ef5a77405eab9f25",
+    "text": "SAML 2.0 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 saml2.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "saml2.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "saml2.xmlComposites|description": {
+    "en": "629852e2e0430066",
+    "text": "SAML 2.0 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 SAML 2.0 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
+  },
+  "saml11.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "saml11.signatureAlgorithm|description": {
+    "en": "9f4044fc58cf0ccc",
+    "text": "SAML 1.1 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 saml11.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "saml11.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "saml11.xmlComposites|description": {
+    "en": "adc978ce2f0afa49",
+    "text": "SAML 1.1 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 SAML 1.1 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
+  },
   "saml.canonicalizationAlgorithm|label": {
     "en": "49b168487cb54ffd",
     "text": "XML 规范化"
@@ -6018,6 +6466,30 @@
   "saml.allowSha1Signatures|description": {
     "en": "f0760de75bb70e75",
     "text": "本服务验证的 XML 签名是否可以使用 SHA-1——作为其 SignatureMethod（rsa-sha1、ecdsa-sha1、dsa-sha1、sha1-rsa-MGF1）或作为任何 Reference 的 DigestMethod。关闭（默认值，两种模式下均如此）：此类签名会在任何密码运算之前被拒绝（STS-KEYS-0062，针对服务提供方的请求则为 STS-SAML-0073）。打开：它会像其他签名一样被验证，但仍被记录为 `weak`。它管辖所有入站路径——SAML 2.0 服务提供方的请求和元数据、工件解析服务、联合合作方的 Response、RFC 7522 断言、WS-Trust 和 WS-Federation、SAML 1.1——而不管辖本服务签名的任何内容，那由 saml.signatureAlgorithm 决定。警告：打开仅限开发模式——在产品模式下，读取它的地方会忽略它（记录一次日志，STS-CORE-0106），打开它会被拒绝（STS-CORE-0103）。"
+  },
+  "saml.xmlSignatureMinRsaBits|label": {
+    "en": "d1da89f0dfd2368b",
+    "text": "接受 XML 签名的最小 RSA 密钥（位）"
+  },
+  "saml.xmlSignatureMinRsaBits|description": {
+    "en": "73157511d9b3e635",
+    "text": "本服务验证的 XML 签名——SAML 服务提供方的请求或元数据、联合伙伴的 Response、RFC 7522 断言、WS-Trust、WS-Federation、Redirect 绑定——如果由小于此值的 RSA 密钥生成，会在任何密码运算之前被拒绝（STS-KEYS-0255），并按每个密钥记录一次日志，写明证书主题以及可用于豁免该密钥的摘要。产品模式默认 3072，即 JOSE、证书和 PKINIT 已采用的下限；开发模式默认 0，即无下限。要接受某一个旧伙伴，请把它的密钥列入 saml.xmlSignatureRsaExemptKeys，而不是为该领域的所有伙伴降低此值。"
+  },
+  "saml.xmlSignatureRsaExemptKeys|label": {
+    "en": "d46aebf01f46a811",
+    "text": "低于 XML 签名下限仍被接受的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaExemptKeys|description": {
+    "en": "4dee9b7ed9d60dd6",
+    "text": "saml.xmlSignatureMinRsaBits 不适用的密钥，每项为其 SubjectPublicKeyInfo 的小写十六进制 SHA-256（忽略冒号）——即拒绝日志行（STS-KEYS-0255）打印的值。密钥是每条 XML 路径都掌握的信息，因此它同样适用于服务提供方、联合伙伴、WS-Trust 或 WS-Federation 签名方以及 RFC 7522 签发方。不是任何密钥摘要的条目不匹配任何内容。默认为空。"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|label": {
+    "en": "8979878a8cc010d4",
+    "text": "继续接受在下限之前注册的 RSA 密钥"
+  },
+  "saml.xmlSignatureRsaHonourGrandfathered|description": {
+    "en": "5589b471486fadf0",
+    "text": "合作方低于 saml.xmlSignatureMinRsaBits 的 RSA 密钥，若在本领域首次运行 1.2.0 时已注册（保留旧有，STS-SAML-0122），是否仍可验证 XML 签名。之后注册的密钥无论此设置如何都会被拒绝。1.2.x 期间默认开启；1.3.0 将其关闭，因此请将每个保留密钥的摘要加入 saml.xmlSignatureRsaExemptKeys 以继续使用。"
   },
   "saml.organizationName|label": {
     "en": "edfd7f219fb072b5",
@@ -6363,6 +6835,22 @@
     "en": "79f98702ed5854f4",
     "text": "每个信任领域中可以等待解析的 SAML 1.1 工件数量。先清除已过期的工件；仍然满的存储会以一个页面（HTTP 503）拒绝下一次 Browser/Artifact 登录，而不会遗忘依赖方尚未解析的工件。"
   },
+  "wstrust.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "wstrust.signatureAlgorithm|description": {
+    "en": "746f8f38c353da24",
+    "text": "WS-Trust 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wstrust.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "wstrust.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "wstrust.xmlComposites|description": {
+    "en": "95b9bb70a70fb442",
+    "text": "WS-Trust 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Trust 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
+  },
   "wstrust.tokenLifetimeMin|label": {
     "en": "4175ce1d6bae5af4",
     "text": "令牌有效期（分钟）"
@@ -6384,8 +6872,8 @@
     "text": "JWT 签名算法"
   },
   "wstrust.jwtAlgorithm|description": {
-    "en": "628a010c8f8d3213",
-    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。"
+    "en": "66d61368bcf46df1",
+    "text": "此 STS 针对 TokenType urn:ietf:params:oauth:token-type:jwt 返回的 JWT 的 alg，使用此领域针对该算法的密钥签名，并以头部中的 kid 发布在 /oauth2/jwks 中。仅限非对称的经典算法：HMAC 需要此交换中所没有的共享密钥，而后量子签名是在 libuv 的线程池上计算的，这个同步端点无法使用它。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "wstrust.jwtCertificateHeader|label": {
     "en": "e98cfdbd034cb163",
@@ -6507,6 +6995,22 @@
     "en": "58e43975d6e28519",
     "text": "是否可以将 WS-Trust 响应加密给 keyUsage 既不允许 keyEncipherment 也不允许 keyAgreement 的证书——通常是请求的签名证书：本领域的消息签名证书只允许 digitalSignature。只跳过这一项检查；在偏执 PKI 模式检查的地方，仍会检查证书的有效期、路径和吊销状态。默认关闭。应用程序的 wstrustRecipientIgnoresKeyUsage 会覆盖此设置。"
   },
+  "wsfed.signatureAlgorithm|label": {
+    "en": "1bb83e5aeff49310",
+    "text": "XML 签名算法"
+  },
+  "wsfed.signatureAlgorithm|description": {
+    "en": "59cc3e0f1f6b83a0",
+    "text": "WS-Federation 生成的每个 XML 签名的 SignatureMethod。**为空（默认）表示使用 saml.signatureAlgorithm**，它为每个没有自己算法的 XML 接口签名。可取 saml.signatureAlgorithm 接受的任意值（要求相同），另外还有它不接受的两个值：ml-dsa-65-es384 和 ml-dsa-87-es384，即 RFC 10073 的 ML-DSA + ECDSA P-384 组合算法（#2696）。警告：它们的 XML 标识符（http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384、http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384）是临时的——在某项标准命名之前属于本服务自有，并且将会更改——因此目前只有本服务和调试器能验证它们。组合算法只有在 wsfed.xmlComposites 也列出它时才会签名，所用密钥由领域从其 XML 签名密钥派生，并在首次请求时由其 XML 签发 CA 签发证书；在该证书存在之前，或组合算法未列出时，该接口使用 saml.signatureAlgorithm 签名并提示一次（STS-CORE-0190）。"
+  },
+  "wsfed.xmlComposites|label": {
+    "en": "fe763b06abb8efb0",
+    "text": "组合 XML 算法（临时）"
+  },
+  "wsfed.xmlComposites|description": {
+    "en": "e46faf31f2723a6f",
+    "text": "WS-Federation 使用的组合算法（#2696），默认不启用：ML-DSA-65-ES384 和 ML-DSA-87-ES384（RFC 10073）用于签名和接受签名；ml-kem-768-x25519、ml-kem-768-p256 和 ml-kem-1024-p384（draft-ietf-lamps-pq-composite-kem）用于向持有该密钥的接收方证书加密，以及用该密钥解密。此处仅为 WS-Federation 启用，其他地方不启用；未列出某算法的接口会拒绝它（STS-KEYS-0296）。警告：它们所使用的每个 XML 标识符都是临时的——在某项标准命名之前属于本服务自有，位于 draft-eastlake-rfc9231bis-xmlsec-uris 的命名空间中——并且将会更改。经典算法和纯后量子算法不受此列表影响。"
+  },
   "wsfed.idpInitiatedSso|label": {
     "en": "c2e1dbfea3f7b82f",
     "text": "身份提供方发起的登录"
@@ -6620,12 +7124,60 @@
     "text": "服务器证书算法"
   },
   "tls.certificateAlgorithms|description": {
-    "en": "d72109bef4da2504",
-    "text": "主端口和 LDAPS 出示哪些服务器证书：“rsa”（默认值），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87 中的任意一个。设置多个才是有意思的用法——OpenSSL 3.5 会根据客户端提供的签名算法提供与之匹配的证书，因此“rsa,ml-dsa-65”会在同一端口上以 RSA 应答普通客户端，以 ML-DSA 应答后量子客户端，这正是实际迁移的进行方式。它不是默认值，因为 ML-DSA 证书会被所有早于 OpenSSL 3.5 的软件拒绝，包括这些镜像中的 openssl 程序。"
+    "en": "df47aa1db59585c9",
+    "text": "主端口、LDAPS 和调试器的监听器出示哪些服务器证书，按顺序：“rsa”（默认值；长度为 tls.selfSignedKeyBits）、rsa-2048、rsa-3072 或 rsa-4096（即该长度，不论 tls.selfSignedKeyBits 如何设置）、ec-p256、ec-p384 或 ec-p521（ECDSA）、ed25519 和 ed448（EdDSA），以及 ml-dsa-44、ml-dsa-65 和 ml-dsa-87（后量子，RFC 9881）。每一张都由本服务的 TLS 签发 CA 签发。多选才是有意义的设置——OpenSSL 会出示与客户端所提供签名算法相匹配的证书，因此“ec-p384,ml-dsa-87”在同一端口上以 ECDSA P-384 应答普通客户端、以 ML-DSA 应答后量子客户端，迁移正是这样进行的。OpenSSL 每种密钥类型只保存一张证书，所以列表最多只能包含一种 RSA 长度和一条 ECDSA 曲线；出现两个时服务无法启动（STS-TLS-0103）。不提供：SLH-DSA（OpenSSL 3.5 没有对应的 TLS 签名方案）、复合 ML-DSA（OpenSSL 无法在监听器上加载复合密钥，STS-PKI-0273）、brainpool 和 DSA（按策略排除）。密钥交换是后量子连接的另一半，属于 tls.groups。ML-DSA 不是默认值，因为所有早于 OpenSSL 3.5 的软件都会拒绝它。设置了 tls.certificateFile 时忽略此项。"
   },
   "tls.certificateAlgorithms|restartReason": {
     "en": "50cc7c5e884cde2f",
     "text": "证书在监听器绑定时签发"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa": {
+    "en": "183a2ff0a97d7425",
+    "text": "RSA，位数为 tls.selfSignedKeyBits · 所有客户端 · 默认值"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-2048": {
+    "en": "15d17974a3ccf562",
+    "text": "RSA 2048 · 所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-3072": {
+    "en": "ff7897ebc8bcc34d",
+    "text": "RSA 3072 · 所有客户端 · 128 位安全强度的长度"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|rsa-4096": {
+    "en": "c5ac33e003308ca0",
+    "text": "RSA 4096 · 所有客户端 · 握手较慢"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p256": {
+    "en": "789f883530623320",
+    "text": "ECDSA P-256 (ecdsa_secp256r1_sha256) · 几乎所有客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p384": {
+    "en": "4b5533be1dc7f5a9",
+    "text": "ECDSA P-384 (ecdsa_secp384r1_sha384) · 几乎所有客户端 · CNSA 1.0 的曲线，与 ES384 相同"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ec-p521": {
+    "en": "c5f184afc4897a90",
+    "text": "ECDSA P-521 (ecdsa_secp521r1_sha512) · 支持的客户端较少"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed25519": {
+    "en": "56f043a4a3b300cc",
+    "text": "EdDSA Ed25519 (RFC 8410) · OpenSSL 和 Go 客户端，少数浏览器"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ed448": {
+    "en": "5b0ac7c210c9d079",
+    "text": "EdDSA Ed448 (RFC 8410) · 少数客户端"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-44": {
+    "en": "f245c47d1173dd45",
+    "text": "ML-DSA-44 (mldsa44, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-65": {
+    "en": "11b9e2dc94d3c09c",
+    "text": "ML-DSA-65 (mldsa65, RFC 9881) · 后量子 · OpenSSL 3.5 客户端，仅 TLS 1.3"
+  },
+  "tls.certificateAlgorithms|csvValueNotes|ml-dsa-87": {
+    "en": "fe14a77d93217eed",
+    "text": "ML-DSA-87 (mldsa87, RFC 9881) · 后量子，CNSA 2.0 的级别 · OpenSSL 3.5 客户端，仅 TLS 1.3"
   },
   "tls.certificateFile|label": {
     "en": "6a31c730001440c3",
@@ -6675,6 +7227,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "tls.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "tls.groups|label": {
     "en": "223d51086b22cba5",
     "text": "TLS 密钥交换组"
@@ -6686,6 +7322,70 @@
   "tls.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "tls.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "tls.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "tls.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "tls.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "tls.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "tls.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "tls.signatureAlgorithms|label": {
     "en": "38287a052d3a3c82",
@@ -6859,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "已恢复的 TLS 会话只向本服务提供客户端证书本身；其完整握手所验证的证书链会从见到它的节点复制过来。当会话在该证书链到达之前就在此处恢复时，请求最多等待这么多毫秒，期间会拉取存储；此后便在没有证书链的情况下继续，需要证书链的吊销检查会按无法构建证书链的情况作答。设为 0 则从不等待。"
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "接受以 SHA-224 签名的客户端证书"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "产品模式是否接受这样的 TLS 客户端证书链：其中叶证书，或其上方除信任锚以外的某个证书，是基于 SHA-224 或 SHA3-224 签名的。这类哈希只有 112 位抗碰撞强度，而签名需要 256 位（ASVS 5.0.0 11.4.3）。关闭时（默认），这样的证书链被视为未验证（STS-TLS-0104），这样的 X509-SVID 被拒绝（STS-SPIFFE-0160），这样的转发证书被拒绝。开启时，三者都接受它，且以这种方式接受的每张证书都会作为弱证书记录一次日志（STS-TLS-0105）。此设置仅为证书颁发机构暂时无法改用 SHA-256 或更强算法重新签发的合作方而设：请保持关闭，合作方重新签发后请再次关闭。无论此设置如何，开发模式都接受这些证书链。"
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "客户端证书信任锚文件"
@@ -6906,6 +7614,38 @@
   "tls.selfSignedOrganization|restartReason": {
     "en": "f0ccc99bfa33469e",
     "text": "证书在进程启动时生成"
+  },
+  "outboundTls.defaultProfile|label": {
+    "en": "93cc460b85c12e2d",
+    "text": "默认出站 TLS 配置文件"
+  },
+  "outboundTls.defaultProfile|description": {
+    "en": "56a726bdd6cb358a",
+    "text": "当 outboundTls.rules 中没有规则指明某个出站 TLS 连接的目标时，该连接使用的配置文件。auto（默认值）在产品模式下为 forward-secret，在开发模式下为 node-default。forward-secret 提供 TLS 1.2 和 1.3，使用 TLS 1.3 套件，TLS 1.2 仅使用四个 ECDHE AES-GCM 套件（BCP 195），优先采用混合 ML-KEM 密钥交换，并拒绝重新协商；node-default 不做任何设置，因此连接提供 Node.js 自身的列表，其中包括 RSA 密钥交换和 CBC 套件。也可以指定 outboundTls.profiles 中的任何配置文件。"
+  },
+  "outboundTls.profiles|label": {
+    "en": "4c42d4ba825db66d",
+    "text": "出站 TLS 配置文件"
+  },
+  "outboundTls.profiles|description": {
+    "en": "130bc2dca5a9466c",
+    "text": "命名的 TLS 客户端配置文件，以对象的 JSON 数组表示。每个配置文件都有 id，并可设置：base（forward-secret，默认值，或 node-default）、label、minVersion、maxVersion、disableTls12、ciphers（TLS 1.2 列表）、tls13CipherSuites、pqcOnly、groups 和 signatureAlgorithms——每项接受与同名监听器设置相同的取值——以及 sessionResumption、renegotiation、servername（发送并校验的名称）、alpn、truststore（添加到信任锚的命名信任库）和以 certificateFile 与 privateKeyFile 给出的客户端证书。只有服务器才有的设置（例如 honorCipherOrder）会被拒绝。示例：[{\"id\":\"legacy\",\"base\":\"node-default\"}]，用于不支持任何前向保密套件的合作方。"
+  },
+  "outboundTls.rules|label": {
+    "en": "5d7228af57c0c756",
+    "text": "出站 TLS 配置文件规则"
+  },
+  "outboundTls.rules|description": {
+    "en": "0f354ed2c3a26800",
+    "text": "哪个出站目标使用哪个配置文件，以 {\"target\": ..., \"profile\": ...} 的 JSON 数组表示。目标可以是 https URL 前缀、主机名或 IP 地址、以点开头的域名后缀（.example.com：其下的每个名称），或 IP CIDR（192.0.2.0/24、2001:db8::/32）。最具体的优先：URL 前缀（最长者），然后是主机，然后是域名后缀（最长者），然后是 CIDR（最长前缀），最后是 outboundTls.defaultProfile。名称按 A-label 比较，地址按地址比较。"
+  },
+  "oid4vci.enabled|label": {
+    "en": "0d32ca67218b37ec",
+    "text": "提供可验证凭证签发"
+  },
+  "oid4vci.enabled|description": {
+    "en": "a1dc33c879c3b303",
+    "text": "用户门户是否提供“添加到您的钱包”（`/portal/wallet`），本人可在此请求凭证要约并移除颁发给自己的凭证。默认开启。关闭时隐藏该页面，并拒绝门户自身的要约和移除请求。它不会关闭 OpenID4VCI 端点（这些端点继续响应持有要约的钱包），也不会关闭 W3C VC API（`vcApi.enabled`）、钱包登录（`oid4vp.signIn`）或自签发登录（`oid4vp.signInSelfIssued`）。"
   },
   "oid4vci.walletUrl|label": {
     "en": "3108901753a760b2",
@@ -7048,8 +7788,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "3ed3ccddb91c589b",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 COSE ES256（-7）或 ESP256（-9）签名，而不是此算法。"
+    "en": "6e87decb7240a565",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。keys.signingAlgorithms 未列出的算法不会用于签署任何凭证、状态列表或 Domain Linkage Credential。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -7098,6 +7838,14 @@
   "oid4vci.mdocIssuingAuthority|description": {
     "en": "ab81dc9a73b43680",
     "text": "签发机构 CA 通用名中的名称，也是每个 mdoc 的 issuing_authority 元素。钱包登录会请求此元素，它始终存在。"
+  },
+  "oid4vci.mdocSigningAlgorithm|label": {
+    "en": "81d9bf54cfabb0f4",
+    "text": "mdoc 签名算法"
+  },
+  "oid4vci.mdocSigningAlgorithm|description": {
+    "en": "32ee444928665914",
+    "text": "本领域签发的 mso_mdoc 的 Mobile Security Object 所用的 COSE 签名算法，因而也是其文档签名者持有的密钥。默认为 ES256（-7），即 ISO/IEC 18013-5 钱包验证的算法；要约仍可在同一密钥下选择 ESP256（-9）。可以选择 ML-DSA-44、-65 和 -87（RFC 9964，COSE -48 至 -50）以及组合算法 ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ML-DSA-44-ES256 和 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，临时 COSE -57、-56、-55、-54 和 -58）：ISO/IEC 18013-5 未列出其中任何一个，因此普通钱包不会验证这样的 mdoc。后量子选择由持有该密钥的文档签名者签名，该签名者隶属于第二个 ML-DSA-87 签发机构 CA（IACA），在 GET /oid4vci/mdoc-iaca 中列于第一个之后；元数据将其列在最前，位于 -7 和 -9 之前，mdoc 状态列表也用它签名。当 keys.postQuantumSigning 关闭或 oid4vc.walletCompatibility 开启时被拒绝，且不会以其他算法代签。"
   },
   "oid4vci.credentialCertificateHeader|label": {
     "en": "dce4ddde19bfc321",
@@ -7304,8 +8052,8 @@
     "text": "已签名请求的签名算法"
   },
   "oid4vp.requestObjectSigningAlgorithm|description": {
-    "en": "c8e10b889bf92533",
-    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。默认为 RS256，即此设置出现之前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
+    "en": "6977db14d3f8e133",
+    "text": "在 pre-registered、decentralized_identifier、verifier_attestation 和 openid_federation 客户端标识符前缀下，已签名请求对象所用的 JWS 签名算法（x509 前缀使用 oid4vp.x509SigningAlgorithm）。对应的领域密钥就是请求所指明的那把：在 /oauth2/jwks 中、在 DID 文档中、在自签发的 Verifier Attestation 的 cnf 中，以及在 Entity Configuration 的 openid_credential_verifier jwks 中。自 #2529 起默认为 ES384（CNSA 1.0）；从 1.1 升级的安装则为 RS256，即此前所有已签名请求所用的算法。后量子算法和组合算法也提供给接受它们的钱包；oid4vc.walletCompatibility 会拒绝它们，关闭 keys.postQuantumSigning 时也会拒绝。"
   },
   "oid4vc.bbs2023LegacyFormat|label": {
     "en": "48e440849305fead",
@@ -7336,8 +8084,8 @@
     "text": "联合实体密钥算法"
   },
   "oidfed.signingAlg|description": {
-    "en": "fbda6ac7970242f3",
-    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开保存。更改在下一个密钥生成时生效；手动轮换会使其立即生效。默认为 ES256，因为每个联合实现都能验证它；ML-DSA 密钥是后量子的，只有成员都能验证它们的联合才可以选择它们。"
+    "en": "7baecdbe7e5f4d5e",
+    "text": "每个领域签署其联合声明所用密钥的算法（OpenID Federation 1.1 第 3.1.1 节），与协议签名密钥分开。更改在下一个生成的密钥时生效；手动轮换会立即应用。自 #2529 起默认为 ES384（CNSA 1.0；从 1.1 升级的安装保留 ES256）。ES256 是每个联合实现都能验证的算法，因此对于成员只验证它的联合请选择它；ML-DSA 密钥是后量子密钥，成员能够验证它们的联合可以选择它们。复合 ML-DSA 算法（ML-DSA-87-ES384、ML-DSA-65-ES384 以及 draft-ietf-jose-pq-composite-sigs 中的其他五种）是混合算法：只有当其 ML-DSA 部分和传统部分都验证通过时，声明才算验证通过。"
   },
   "oidfed.keyRotationDays|label": {
     "en": "e4cab5171f219bbe",
@@ -7816,8 +8564,8 @@
     "text": "本领域生成的 DID 密钥算法"
   },
   "did.personKeyAlgorithm|description": {
-    "en": "63a8db054fa27772",
-    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519）。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。"
+    "en": "2e492d80e3cda756",
+    "text": "在 `realm` 和 `download` 保管模式下，本领域为个人 DID 生成的密钥所用的算法：ES256（P-256）、ES384（P-384）或 EdDSA（Ed25519），或者 ML-DSA-44、ML-DSA-65、ML-DSA-87 或七种复合 ML-DSA 算法之一，即 AKP 密钥（RFC 9964），它需要开启 keys.postQuantumSigning，关闭期间为 ES384。在 `wallet` 保管模式下，由钱包自行选择密钥。已发布的密钥保持其算法不变。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 ES256，由升级脚本写入。"
   },
   "vcApi.enabled|label": {
     "en": "5c2f9e8aabdd4d3b",
@@ -7926,6 +8674,26 @@
   "krb5.enctypes|restartReason": {
     "en": "e4e644fe32284ba4",
     "text": "每个主体支持的加密类型在启动时固定。但信任领域仍可携带此项：领域的主体数据库在其 Kerberos 开启时构建，并在此项更改时重建，因此启动时并未使用该领域的值"
+  },
+  "krb5.enctypes|csvValueNotes|17": {
+    "en": "9e6e8e5c1f9b4360",
+    "text": "aes128-cts-hmac-sha1-96 · AES-128 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|18": {
+    "en": "3bb1fcab1f3a234c",
+    "text": "aes256-cts-hmac-sha1-96 · AES-256 搭配 HMAC-SHA1（RFC 3962）；在生产模式下仅当开启 krb5.allowSha1Enctypes 时使用"
+  },
+  "krb5.enctypes|csvValueNotes|19": {
+    "en": "6147e2d15727d731",
+    "text": "aes128-cts-hmac-sha256-128 · AES-128 搭配 HMAC-SHA-256（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|20": {
+    "en": "736de770589073ab",
+    "text": "aes256-cts-hmac-sha384-192 · AES-256 搭配 HMAC-SHA-384（RFC 8009）"
+  },
+  "krb5.enctypes|csvValueNotes|23": {
+    "en": "7b81f48fd1a4b53d",
+    "text": "rc4-hmac · 已被 RFC 8429 弃用；仅限开发模式"
   },
   "krb5.kvno|label": {
     "en": "68cc1f7605deb692",
@@ -8119,6 +8887,14 @@
     "en": "497e1cff316db4ba",
     "text": "在 S4U2Self 和 S4U2Proxy（经典或基于资源）下，KDC 用谁的角色去对照服务条目所要求的角色（appRequiredRole）。user（默认值）：票据所属的人——PA-FOR-USER 中指定的用户，或证据票据的客户端——在本领域中按其完整名称查询，若其经由信任而来，则按其经过筛选的 SID 查询。service：发出请求的服务，即 TGT 的客户端，这是此设置出现之前 KDC 所检查的。两种情况下拒绝均为 KDC_ERR_POLICY。普通的 TGS 请求只有一个主体，不受影响。规范对此未作规定：[MS-SFU] 只决定服务是否可以委派。"
   },
+  "krb5.allowPasswordTrustKeys|label": {
+    "en": "e007765ece1696fc",
+    "text": "允许由密码派生的信任密钥"
+  },
+  "krb5.allowPasswordTrustKeys|description": {
+    "en": "61c47d9df42f406f",
+    "text": "在此添加或轮换的 Kerberos 信任是否可以从共享密码派生其密钥。生产环境中关闭，因此信任会获得生成的密钥；对于只能接受密码的伙伴，请将其打开。已持有由密码派生密钥的信任仍可继续使用。"
+  },
   "krb5.requireSidFilteringInProduct|label": {
     "en": "f4bc0b8bb8e18123",
     "text": "要求信任过滤 SID"
@@ -8228,8 +9004,8 @@
     "text": "PKINIT KDC 密钥算法"
   },
   "krb5.pkinitKdcKeyAlgorithm|description": {
-    "en": "fef17523c8355749",
-    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。不提供后量子算法：目前还没有 PKINIT 客户端能验证它。"
+    "en": "3be524cf28c2dfc9",
+    "text": "KDC 签署其 PKINIT 应答所用的密钥，由领域的 Kerberos KDC 签发 CA 认证。更改在进程下次生成其 KDC 证书时生效——即下次启动时，或当前证书过期前一天。自 #2529 起默认为 ec-p384（CNSA 1.0；从 1.1 升级的安装为 ec-p256），之所以是经典密钥，是因为目前还没有已发布的 PKINIT 客户端能验证 ML-DSA 签名，而在该默认值下进行的 ML-KEM 交换仅提供机密性。两种混合复合算法 mldsa87-ecdsa-p384-sha512 和 mldsa65-ecdsa-p384-sha512 按 RFC 10082 签名，且仅在 keys.postQuantumSigning 开启时签名：关闭时 KDC 拒绝签署应答（STS-KRB-0197）。"
   },
   "krb5.anonymousPkinit|label": {
     "en": "7491f072f8c93f1c",
@@ -8252,8 +9028,24 @@
     "text": "发送 s2kparams"
   },
   "krb5.s2kparams|description": {
-    "en": "8377aa5576df5515",
-    "text": "PA-ETYPE-INFO2 是否携带 s2kparams。Windows Server 省略它，而本服务曾发送它，这是捕获的真实 DC 交换中发现的唯一差异；因此默认为省略，并保留发送选项，以便演练会读取它的客户端。"
+    "en": "1bd5c5565066b2e6",
+    "text": "PA-ETYPE-INFO2 是否携带 s2kparams。Windows Server 省略它，而本服务曾发送它，这是捕获的真实 DC 交换中发现的唯一差异；因此默认为省略，并保留发送选项，以便演练会读取它的客户端。省略仅适用于按其加密类型默认次数生成的密钥：按其他次数（krb5.s2kIterations）生成的密钥始终连同其次数一起公布，否则客户端会派生出另一个密钥。"
+  },
+  "krb5.s2kIterations|label": {
+    "en": "c235b9e8d2a58a66",
+    "text": "个人新 AES-SHA2 密钥的 PBKDF2 迭代次数"
+  },
+  "krb5.s2kIterations|description": {
+    "en": "da33ef28fdcb09d9",
+    "text": "派生个人新 Kerberos 密钥所用的 PBKDF2 迭代次数，适用于 RFC 8009 的加密类型（aes128-cts-hmac-sha256-128 和 aes256-cts-hmac-sha384-192）。0 表示 RFC 8009 自身的 32768，即开发模式的默认值；产品模式默认 600000。无论 krb5.s2kparams 如何设置，KDC 都会在 PA-ETYPE-INFO2 的 s2kparams 中公布非默认的次数，使客户端派生出相同的密钥。已存储的密钥保留其生成时的次数，并在下一次于此处设置或验证该人密码时以下一个版本重新派生。RFC 3962 的加密类型保留 4096：保留它们所服务的客户端无论 s2kparams 如何都使用该默认值。"
+  },
+  "krb5.s2kIterationsGraceDays|label": {
+    "en": "0e88646a89ef229f",
+    "text": "旧迭代次数的 Kerberos 密钥被拒绝前的天数"
+  },
+  "krb5.s2kIterationsGraceDays|description": {
+    "en": "2922fd9d85d79fbd",
+    "text": "仅限生产模式。自某个领域首次启动 1.2.0 版本起经过此天数后，KDC 会拒绝使用某人以少于 krb5.s2kIterations 要求的 PBKDF2 迭代次数派生的 AES-SHA2 密钥的 Kerberos 登录；在网页上进行一次经过验证的登录即可重新派生。0 表示从该次启动起即拒绝。"
   },
   "ldap.port|label": {
     "en": "94902c0432b688e5",
@@ -8294,6 +9086,14 @@
   "ldap.maxEntries|description": {
     "en": "e84f5b7fb37b2727",
     "text": "目录最多可以增长到多大。这是上限而不是目标：任何通过此处任何协议进行身份验证的人都会出现条目。按此进程持有的所有领域计数；在 ldap.workerDirectory=postgres-lru 的请求工作线程中，则改为按存储中该领域的行计数。"
+  },
+  "ldap.maxCertificatesPerEntry|label": {
+    "en": "8484a8c80a0e9ce0",
+    "text": "一个条目上存放的证书"
+  },
+  "ldap.maxCertificatesPerEntry|description": {
+    "en": "2325dddbc2fbbfc7",
+    "text": "一个条目可以持有多少个 userCertificate 值，两种 RFC 4522 写法都计算在内。下一张证书被拒绝（STS-LDAP-0228），条目不变；已经存放的不会被丢掉。已经存放的摘要仍然是空操作。8 高于一个普通的人或应用所持有的一两张。"
   },
   "ldap.workerDirectory|label": {
     "en": "d0f2a4d1725d58e0",
@@ -8420,8 +9220,8 @@
     "text": "批量操作上限"
   },
   "scim.bulkMaxOperations|description": {
-    "en": "5ddb6c3971da82e0",
-    "text": "一个 POST /scim/v2/Bulk 可携带的操作数，以 bulk.maxOperations 发布。携带更多操作的请求会以 413 和 payloadTooLarge scimType 被拒绝，这是一个值得拥有的可触发否定路径。"
+    "en": "6b931f759790b0e2",
+    "text": "一个 POST /scim/v2/Bulk 可携带的操作数，以 bulk.maxOperations 发布。携带更多操作的请求会以 413 被拒绝，不带 scimType，这是一个值得拥有的可触发否定路径。"
   },
   "scim.bulkMaxPayloadSize|label": {
     "en": "eb906a0dcaff57cf",
@@ -8446,6 +9246,14 @@
   "scim.inventOnCreate|description": {
     "en": "1ddb11b4d91d1c74",
     "text": "仅限开发模式，且在开发模式下默认开启：SCIM 客户端创建的人员，在客户端未发送相应值的地方，会被赋予虚构的角色值（cn、sn、givenName、displayName 和 mail）以及 /admin/vc 所选的凭证声明属性——使被预配的人员能像已登录的人员一样被签发凭证。关闭时，SCIM 创建只写入客户端发送的内容，读回资源也只返回这些内容，这正是检查自身往返的预配客户端——以及 SCIM 一致性测试工具（#206）——所期望的。无论此项如何，产品模式都不虚构任何内容。"
+  },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "拒绝针对管理员的 SCIM 写入"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "4eb32f124b42b255",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup、roles.authzenPepGroup 和 roles.pivKeyRecoveryGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.2.0 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
   },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
@@ -8710,6 +9518,30 @@
   "xacml.enabled|description": {
     "en": "ac5e5fad7292ff56",
     "text": "开启时，/xacml 下的 XACML 3.0 端点会应答。关闭它会使路由保持注册状态，并让它们应答 501 而不是 404——功能已关闭，而不是 URL 有误。无论如何，ou=policies 中的策略库都不受影响，因此重新开启后，决策依据的仍是之前的同一批策略。"
+  },
+  "conditionalAccess.enabled|label": {
+    "en": "b6238a5142a90b55",
+    "text": "条件访问"
+  },
+  "conditionalAccess.enabled|description": {
+    "en": "495aacca92aac072",
+    "text": "默认关闭。开启后，此领域在开发模式和产品模式下都会执行其条件访问策略。开发模式没有仅观察的开关。report-only 或 audit-only 策略仍然不执行。关闭时，角色策略已允许的签发保持不变。"
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "一个领域可持有的条件访问策略数"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "一个领域可持有多少条条件访问策略，正如 xacml.maxPolicies 限制 XACML 存储库，理由相同：每条策略都会被编译并在每次签发时询问，能够无限保存的调用方可以让每次登录变慢。达到上限时，保存或整个导入会被拒绝且不做任何更改；它从不淘汰任何内容。"
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "共享信号的有效时长"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "为某人记录的 Shared Signals 事件在多少分钟内是条件访问策略读取的事实（signal.type）。在决定读取时检查，因此较旧的信号永远不会被采用；清理作业随后将其删除。管理员可以通过 POST /admin-api/conditional-access/clear 提前解除某人的信号。"
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",
@@ -9039,6 +9871,22 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog 配置文件（#1204）：advice 列出 urn:sts:xacml:advice:access-request:entitlement 值的已记录可申请拒绝携带 request_catalogs_url，其 Catalogs Document 和 Catalog Endpoint 只答复该拒绝所答复的调用方，提交必须在 requested_access.entitlement 中选择其中一项权限，批准会将其作为可信事实带给策略。关闭时忽略 advice 的权限，两个端点返回 403。"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "访问申请中的目录项详情"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog 配置文件第 8 节的 Catalog Item 成员（#2022）：权限的 risk_level 和 owner，取自 advice 的 entitlement-risk 和 entitlement-owner（value|text），以及 granted: true——当主体已持有同一调用方为同一元组申请的该权限的有效批准时。仅供 PEP 参考，从不是决定。需要 authzen.accessRequestCatalogs。关闭时，一个项只有其值和标签。"
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "访问申请的从属目录"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog 配置文件的 scope_params（#2022）：当 advice 给出 entitlement-scope 项（entitlement|value|label）时，Catalogs Document 会指明第二个字段 requested_access.entitlement_scope，其 Catalog Endpoint 按所选权限限定（唯一接受的范围参数），提交时必须为该权限选择其中一项。批准将其作为可信事实带给策略。需要 authzen.accessRequestCatalogs。关闭时，advice 中的项被忽略。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "访问申请中的代理方"
@@ -9046,6 +9894,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation 配置文件（#1204）：访问申请的 client.actor 链依据调用方自己的凭据校验（即调用方本身这一环，或其自身访问令牌的 act 链），否则拒绝；client.source 会被记录。两者都展示给审批人并写入审计日志，均不作为策略事实。关闭时两者都被接受但从不读取。"
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "按代理方路由访问申请"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "按代理方路由审批（#2022，AuthZEN Actor Delegation 配置文件第 3 节）：当可申请拒绝的 advice 指明 approver-actor-owners 时，申请中经校验的 client.actor 链所指明的本领域每个应用程序或服务账户的所有者也是审批人：被列出、收到邮件，并按访问控制策略具备资格。需要 authzen.accessRequestActor。关闭时，该 advice 不路由给任何人。"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "访问申请中的代理方断言"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "在 AuthZEN Actor Delegation 配置文件出台之前，本服务自己对代理方链的证明（#2022）：client.actor.assertion，一个 JWT，其 iss 为该链（sub，然后 act）作担保，受众为本领域的访问申请端点，azp 为提交的 PEP，有效期最多十分钟，只能使用一次。依据 authzen-actor-assertion 信任库用例所指明、且绑定到 actor-issuer:<iss> 的密钥集进行校验。需要 authzen.accessRequestActor。关闭时，该成员被忽略。"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9055,6 +9919,14 @@
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests 配置文件（#1204）：带 items 的提交（每一项都带自己的拒绝）会像单个提交一样逐项检查，并返回一个 Task Handle，其状态汇总各项（各项结局不同时为 partial），每一项都带有自己的结果。每一项单独审批、单独重新评估。关闭时 items 照旧被拒绝。"
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "批量访问申请的回调"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "批量访问申请上的回调（#2022，AuthZEN Callback Notifications 配置文件配合 Bulk Access Requests 配置文件）：与单个申请的回调一样限于调用方注册的 URL，在没有待处理项时发送一次，报告汇总状态（approved、denied、expired、cancelled、failed，或各项结局不同时为 partial），并附带该批的 Task Handle 及其 items。像任何回调一样重试。需要 authzen.accessRequestBulk。关闭时，批量申请上的回调被拒绝。"
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "一个批量访问申请中的项数"
@@ -9062,6 +9934,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "一个批量访问申请最多可携带的项数（#1204）。每一项都计入 authzen.accessRequestMaxPending。"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "访问申请的常设订阅"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "在 AuthZEN 草案出台之前，本服务自己的部署级事件订阅（#2022）：应用程序在 set-callbacks 中标记为 subscribe 的回调 URL（最多一个）会接收该应用程序在未附带自身回调的情况下提交的每个访问申请的每个事件，其发送和重试方式与申请的回调相同，在整个集群中每个事件一次。关闭时，该标记被保留并忽略。"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "通过 Shared Signals 发送的访问申请事件"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "在 AuthZEN 草案出台之前，本服务自己通过 Shared Signals 的部署级事件订阅（#2022）：应用程序提交的每个访问申请在完成后，会向该应用程序拥有的流发送 urn:iya:sts:secevent:event-type:access-request-finished，在整个集群中每个状态一次。它携带任务及其状态端点，从不携带结果。关闭时，不发送任何内容。"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -9268,8 +10156,8 @@
     "text": "SET 签名算法"
   },
   "ssf.signingAlgorithm|description": {
-    "en": "eb1d096432271f91",
-    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及六种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。"
+    "en": "8ea12f946334d99e",
+    "text": "每个安全事件令牌所用的 JWS 签名算法。它使用与此处其他所有 JWT 相同的签名器，因此整张算法表都可用——RS256 以及 PS/ES 系列、EdDSA，以及后量子算法：ML-DSA-44/65/87（FIPS 204）、SLH-DSA（FIPS 205）以及七种 ML-DSA + 传统算法的复合算法。这是本服务中最值得以这种方式签名的文档：SET 记录某件事已经发生，RFC 8417 第 4.1.4 节禁止它过期，因此它在写成很久之后仍会被读取。注意 SLH-DSA 签名需要数秒——它在 libuv 的线程池上运行，因此本服务始终能够应答，但接收方需要等待。默认为 RS256，并且有意没有在 #2529 中随其他签名器改为 ES384：CAEP Interoperability Profile 1.0 要求发送方以 RS256 签署每个 SET，而 OpenID SSF 一致性测试套件会拒绝任何其他算法。"
   },
   "ssf.setCertificateHeader|label": {
     "en": "9292333f83adc3b6",
@@ -9835,6 +10723,38 @@
     "en": "66b5d1a088266f41",
     "text": "每个进程多久刷新一次其正在导入的上传文件和正在构建的报告，并删除已停止进程留下的残留文件（risk.upload-cleanup、report.build-cleanup），以及 risk.stalled-imports 作业多久查找一次被放弃的版本。请将其保持在远低于 risk.importStallMinutes 的值。"
   },
+  "risk.uploadsInProgressPerPerson|label": {
+    "en": "7be81233de5016bd",
+    "text": "每人进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerPerson|description": {
+    "en": "06a8fec6514eb0ef",
+    "text": "一名管理员在其上传所经的领域中可同时进行的数据集上传数量，按所有节点合计。上传从其文件开始传输起，到其导入结束（无论以何种方式结束）为止，都算作进行中。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerPerson|label": {
+    "en": "a5f77d5eb7ee3b94",
+    "text": "每人进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerPerson|description": {
+    "en": "7f9e6bbdc1bab0c0",
+    "text": "一名管理员进行中的上传合计可计入的最大字节数，按所有节点合计。每个上传计入其声明的长度；未声明时计入 risk.uploadMaxBytes。默认值相当于两个默认最大大小的上传。"
+  },
+  "risk.uploadsInProgressPerRealm|label": {
+    "en": "a72cf0345fd35b13",
+    "text": "每个领域进行中的数据集上传数"
+  },
+  "risk.uploadsInProgressPerRealm|description": {
+    "en": "de6ec2195a5acbfd",
+    "text": "经由同一领域上传的所有人可同时进行的数据集上传数量，按所有节点合计。再多一个上传会在存储任何字节之前被拒绝（STS-RISK-0059，HTTP 429）。"
+  },
+  "risk.uploadBytesInProgressPerRealm|label": {
+    "en": "c0198fcf7bad60d4",
+    "text": "每个领域进行中上传的字节数"
+  },
+  "risk.uploadBytesInProgressPerRealm|description": {
+    "en": "fb07c624620028f9",
+    "text": "经由同一领域进行中的上传合计可计入的最大字节数，按所有节点合计。请据此为每个进行上传的领域规划上传目录（risk.uploadDirectory）的容量。"
+  },
   "risk.datasetShrinkLimitPercent|label": {
     "en": "46aea694920bebd6",
     "text": "接受的最大缩减（百分比）"
@@ -9850,6 +10770,14 @@
   "risk.supersededRetentionDays|description": {
     "en": "eb3e5a808a213bc0",
     "text": "被取代的数据集版本的行在被 risk.retention 作业删除之前为回滚保留的时长；版本本身的行作为记录保留。30 是 GeoLite2 许可证的限制——其 EULA 要求在更新版本发布后 30 天内删除数据库——本服务所知的提供方都没有要求更短的时间。"
+  },
+  "risk.maxVersionsKept|label": {
+    "en": "492c4422c72a86c7",
+    "text": "保留的数据集版本数"
+  },
+  "risk.maxVersionsKept|description": {
+    "en": "0bca658dbb8594b7",
+    "text": "一个数据集在每日作业之外保留多少个版本：当前的、已被取代的（回滚的上一个）和准备激活的。最旧的已被取代版本先丢掉，然后是最旧的就绪版本，直到数量落在这个上限之内。上传仍然接受——拒绝它会挡住更新。正在加载、已拒绝和已删除的行不计入。2 保留当前版本和回滚所回到的那一个。8 覆盖 30 天许可窗口内的每月一次地理位置更新，以及大约一周的每日名单。"
   },
   "risk.geoStaleAfterDays|label": {
     "en": "b787142cb5f3f4db",
@@ -9899,6 +10827,14 @@
     "en": "e713922edb22033f",
     "text": "产品模式始终强制执行签发策略基于风险作出的决策（#62 P3）：高风险的认证会被拒绝，中风险的认证会被要求升级认证。开发模式只观察：决策会被作出并记录，但仅由角色决定签发，因此被测客户端不会因为其测试从新地址运行而被拒绝。开启后在开发模式下也会强制执行。规则属于签发策略，位于 ou=policies 中——此项只切换是否保留风险导致的 Deny。"
   },
+  "risk.refuseProtectedHighWithoutStepUp|label": {
+    "en": "a99e95d31dc92775",
+    "text": "拒绝没有第二因素的高风险管理员"
+  },
+  "risk.refuseProtectedHighWithoutStepUp|description": {
+    "en": "709e3447fed00bc1",
+    "text": "默认关闭。签发策略规定风险永远不能锁定的应用（role-issuance 模板的 neverLockOut，默认是管理控制台）在高或中风险时要求升级验证而不是拒绝，而没有第二因素可用于升级的人会被允许并发出警报（STS-RISK-0038）。开启后，没有第二因素的人对这些应用之一进行的高风险身份验证将被拒绝（STS-RISK-0058）；中风险仍保留警报。开启前请为每位管理员注册第二因素：被拒绝的管理员的恢复途径是通过 /admin-api 使用部署的管理凭据（一个程序，任何风险规则都不会询问它）。在执行风险的地方执行（产品模式，或 risk.enforceInDevelopment）。运营方自己的签发策略必须自行声明该规则。按领域设置，与每项设置一样。"
+  },
   "risk.standingValidMinutes|label": {
     "en": "3e87d4939f1fec80",
     "text": "人员风险状况的有效时长（分钟）"
@@ -9912,16 +10848,24 @@
     "text": "登录时采集浏览器指纹"
   },
   "risk.fingerprinting|description": {
-    "en": "c34ba5805bddbb8b",
-    "text": "默认关闭（#62 P6）。开启时，登录界面运行一个脚本 FingerprintJS（MIT；它不会向任何地方发送任何内容），它根据浏览器公开的信息计算一个标识符并放入表单；服务只保留带密钥的摘要，此人从未用其登录过的浏览器会产生 new-device 信号（x2）。浏览器指纹属于个人数据：在开启之前，请完成 docs/v1.2.0/risk-scoring.md 中的隐私影响评估，并告知登录的用户。与每项设置一样，按领域设置。"
+    "en": "c6db23a8c4d1999b",
+    "text": "默认关闭（#62 P6）。开启时，登录界面运行一个脚本 FingerprintJS（MIT；它不会向任何地方发送任何内容），它根据浏览器公开的信息计算一个标识符并放入表单；服务只保留带密钥的摘要，此人从未用其登录过的浏览器会产生 new-device 信号（x2）。浏览器指纹属于个人数据：在开启之前，请完成 docs/v1.2.x/risk-scoring.md 中的隐私影响评估，并告知登录的用户。与每项设置一样，按领域设置。"
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
     "text": "拒绝已知在数据泄露中出现的密码"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
+    "en": "8a3d4d385f3409ba",
+    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。位于随附的一万个最常见密码列表中的密码会被直接拒绝，无需询问任何服务，因此即使没有出站访问，筛查依然有效。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝，除非开启了 risk.breachCheckFailClosed。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "拒绝泄露检查服务无法检查的密码"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "关闭（所有模式下的默认值）时，在 risk.breachApiUrl 无响应期间设置的密码，只要通过了随附的常见密码列表，就会在未经筛查的情况下被设置（STS-AUTHN-0224），因此服务中断绝不会阻止任何人更改密码。开启时，该密码会被拒绝，并提示稍后重试（STS-AUTHN-0646），在该服务无法访问期间任何人都无法设置密码。仅在 risk.breachCheck 开启且处于产品模式时生效。"
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",
@@ -9936,8 +10880,8 @@
     "text": "Pwned Passwords 范围 API"
   },
   "risk.breachApiUrl|description": {
-    "en": "9eb446d420832ce9",
-    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（federation.outbound，在产品模式下验证 TLS）。"
+    "en": "513a9443e9854d73",
+    "text": "五字符前缀的发送地址；前缀会附加在其后。这是运营人员的地址——镜像或该服务的内部副本——绝不是调用方的地址。每个请求都遵循出站规则（`federation.outbound`，在产品模式下验证 TLS）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次请求允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接。请求被拒绝时，密码会在未经检查的情况下设置（STS-AUTHN-0224）。"
   },
   "risk.breachCacheMinutes|label": {
     "en": "be22ea750b031bde",
@@ -9971,13 +10915,21 @@
     "en": "ca66b9e9d43f7790",
     "text": "FIDO MDS3 BLOB 的签名链必须终止于的证书（#62 P5），以 PEM 证书包形式提供。为空（默认值）时使用 FIDO 文档所述的根证书 GlobalSign Root CA - R3，可在 node 自身的根证书存储中找到：本服务未随附任何 FIDO 专用内容。仅在需要固定其他根证书或使用测试 BLOB 时设置。"
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "接受以 RSA-2048 签名的 FIDO 元数据"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "对 FIDO MDS3 BLOB 的签名及其签名证书的密钥，采用 RFC 7518 的 2048 位 RSA 下限，而不是 `keys.peerRsaMinBits`（#3005）。FIDO 使用 RSA-2048 密钥签署 BLOB，任何部署都无法选择该长度；因此开启时（默认）真实的 BLOB 可在产品模式下加载，而产品模式对对方密钥的下限是 3072。关闭时采用 `keys.peerRsaMinBits`，FIDO 当前的 BLOB 将被拒绝。低于 2048 位的密钥在两种情况下都会被拒绝，证书链的其他检查照常进行。"
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "FIDO 元数据 BLOB 地址"
   },
   "risk.mdsUrl|description": {
-    "en": "d07bd120a2594325",
-    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`、https，在产品模式下拒绝内部地址），不跟随重定向，并且只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
+    "en": "6e0bec3dd1265707",
+    "text": "`risk.mds-refresh` 作业下载 FIDO MDS3 BLOB 的地址（#105）——https://mds3.fidoalliance.org/ 是 FIDO 的地址。MDS3 第 3.2 节规定 FIDO 服务器必须能够下载它。为空（默认值）时不连接任何地址，BLOB 仍像以前一样通过上传、数据集目录或安装时加载器到达。获取时遵循每个已发布文档所遵循的出站规则（`federation.outbound`，https，不跟随重定向）：无论 `security.outboundAllowedHosts` 是否列出，此设置都会为本次下载允许其自己的主机；对该主机的其他调用需要一个条目，专用地址也只有在列表允许时才会连接；下载被拒绝会使该作业失败（STS-RISK-0027）。只有在记录了对 `fido-mds3` 条款的接受且通过完整的 MDS3 验证之后才导入；序列号更旧或相同即为回滚，会被拒绝。"
   },
   "risk.mdsRefreshS|label": {
     "en": "4327497df826db23",
@@ -10064,8 +11016,8 @@
     "text": "列表匹配私有和保留地址"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "开启时，Tor、信誉或运营人员拒绝列表会完全按列表所述匹配回环、私有（RFC 1918、RFC 6598、唯一本地）、链路本地或保留地址——而 FireHOL 的 level 1 列表包含了 bogon 地址，其中有 10.0.0.0/8、172.16.0.0/12 和 192.168.0.0/16。关闭时会搁置这些匹配，评估会记录哪些列表被搁置。当服务在单台机器上测试，或每个人都通过地址为私有的同一个网桥、NAT 或代理到达时，请关闭此项：在那种情况下，一个被列出的 bogon 会同时成为所有人身上的信号。运营人员允许列表不受影响。"
+    "en": "8414fb42a9b8f065",
+    "text": "开启时，Tor 列表和运营方拒绝列表会完全按照列表内容匹配环回、私有（RFC 1918、RFC 6598、唯一本地）、链路本地或保留地址。关闭时，这些匹配会被搁置，评估会记录哪些列表被搁置。在单台机器上测试服务时，或当所有人都经由同一个地址为私有的网桥、NAT 或代理到达时，请关闭此项：此时列表中的一个地址就是对所有人的信号。无论此项如何设置，信誉列表都不会匹配此类地址（#3003）：FireHOL 的 level 1 列出了 bogon，其中包括 10.0.0.0/8、172.16.0.0/12 和 192.168.0.0/16。运营方允许列表不受影响。"
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",
@@ -10332,12 +11284,12 @@
     "text": "每个值是组的通用名称（`developers`）还是其完整 DN（`cn=developers,ou=groups,dc=example,dc=com`）。两者都是真实身份提供方的做法——OIDC 提供方通常发送名称，Active Directory 发送 DN——只解析过其中一种的客户端从未走过另一条路径。"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "信任条目自身的 memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "信任条目自身的 memberOf（已停用，忽略）"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "当组条目没有反向列出该人员时，由该人员自身的 `memberOf` 所指明的组是否算作成员关系。此目录中没有任何东西维护 memberOf——它甚至不是标准属性——因此写入它的客户端恰恰会制造这种不一致，而 /admin/groups 的部分存在目的就是展示它。此设置决定令牌信任哪一方。默认开启，因为写入了 memberOf 却没有得到声明的客户端完全不知道原因；关闭则使组条目保持为唯一的权威。无论哪种情况，组都必须在此处存在——指向不存在之物的 memberOf 不会凭空造出一个组放进令牌。"
+    "en": "2fb69449ede4dcb2",
+    "text": "已于 2026-12-19 停用并被忽略。个人自身的 memberOf 从不被信任：目录根据列出此人的组来维护它，任何客户端都不得写入，组声明只携带列出此人的组。该设置仍被接受，因此提到它的配置仍能启动；开启后不会改变任何内容，并且每个进程记录一次（STS-REG-0381）。请将其删除。"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -10456,8 +11408,8 @@
     "text": "保留的最大事件数"
   },
   "audit.maxEvents|description": {
-    "en": "d445bf950215444f",
-    "text": "/admin/audit 在丢弃最旧的事件之前保留多少个审计事件。被丢弃的事件会被计数并显示，因此被截断的日志会说明它已被截断，而不是暗示上限内的内容就是全部。调低此值会在下一个事件时生效，并立即丢弃超出的部分。"
+    "en": "b782ff490e6009af",
+    "text": "/admin/audit 在丢弃最旧事件之前保留多少条审计事件。被丢弃的会被计数并显示，因此被截断的日志会说明已被截断，而不会让人以为上限就是全部。调低后，从下一个事件起影响页面显示的内容。若日志存储在数据库中，保留机制会删除多出的部分，但存储在每个领域中至少保留最新的 1000 条事件以及最近三十天内的所有事件。"
   },
   "audit.protocolCalls|label": {
     "en": "2651b3c5c2096687",
@@ -10482,6 +11434,30 @@
   "auditExport.enabled|description": {
     "en": "2e61f36553b98426",
     "text": "本进程是否把自身的审计事件投递到审计导出上配置的目标。关闭时，每个目标的游标留在原处。投递失败从不会使被审计的操作失败。"
+  },
+  "auditExport.localDatabase|label": {
+    "en": "7ac122026a13acfe",
+    "text": "将本地数据库计为审计导出目标"
+  },
+  "auditExport.localDatabase|description": {
+    "en": "73320070c801fb0c",
+    "text": "开启（默认）时，本服务在其自身存储中保存的审计日志计为审计导出目标，因此产品模式在未启用任何目标时也会启动，且不报告该缺口。只有数据库存储（postgres 或 MariaDB）能在重启后保留该日志。使用 persistence.mode ldif 或 memory 时，日志保存在内存中，进程停止即丢失，但仍然计入。关闭时，如果审计导出已关闭或未启用任何目标，产品模式不会启动，除非开启了 auditExport.allowNone（ASVS 5.0.0 16.4.3）。"
+  },
+  "auditExport.localDatabase|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "产品模式能否在没有目标时启动，只在启动时决定一次"
+  },
+  "auditExport.allowNone|label": {
+    "en": "eafbec374d04ffc6",
+    "text": "允许没有审计导出目标"
+  },
+  "auditExport.allowNone|description": {
+    "en": "844bde13c9ae1fa2",
+    "text": "仅在 auditExport.localDatabase 关闭时才会考虑。关闭（默认）时，如果审计导出已关闭或未启用任何目标，产品模式不会启动（ASVS 5.0.0 16.4.3）。开启时，服务会启动并报告该缺口（STS-AUDIT-0017）。开发模式在任何情况下都会启动。任何已启用的目标（包括文件）即可。"
+  },
+  "auditExport.allowNone|restartReason": {
+    "en": "bb87db89ec540dbf",
+    "text": "产品模式能否在没有目标时启动，只在启动时决定一次"
   },
   "auditExport.intervalS|label": {
     "en": "6a9505dd2d6963e2",
@@ -10586,6 +11562,14 @@
   "auditExport.redactKeys|description": {
     "en": "b538c89d9bed6559",
     "text": "从每个导出事件中移除的明细属性名，以逗号分隔。匹配不区分大小写。目标可以再指定更多。密码、令牌和断言在默认列表上。"
+  },
+  "delegation.enabled|label": {
+    "en": "f6b3278d13f82073",
+    "text": "让一个人指定谁可以代其行事"
+  },
+  "delegation.enabled|description": {
+    "en": "68d18a52e524f305",
+    "text": "用户门户是否提供“谁可以代表您行事”（`/portal/delegate`），本人可在此指定谁可以代表自己行事（`stsMayAct`，即 `may_act` 声明）。默认开启。关闭时隐藏该页面，并拒绝门户自身的搜索和更改请求。已指定的一方仍保持指定，并继续以 `may_act` 发布；令牌交换和其他委托机制不受此开关控制。记录行为的上限仍为 `delegation.maxRecords`；这不是该审计的开关。"
   },
   "delegation.maxRecords|label": {
     "en": "25d78cc6c84e920b",
@@ -11691,6 +12675,30 @@
     "en": "fe511fad2e40a74b",
     "text": "/admin/database 背后任一语句可运行多长时间，作为 PostgreSQL 自己的 statement_timeout 设置在该页面借用的那一个连接上。其中每条语句都是对目录视图的读取；设定此界限是为了让打开控制台页面永远不会占住本服务用于应答协议流量的连接池中的连接。它在服务器上设置，而不是在此处作为计时器，因为计时器会放弃 promise，使语句和连接都原样留在那里。"
   },
+  "persistence.blockReportMs|label": {
+    "en": "4e2c9a312f8f3d0f",
+    "text": "事件循环阻塞报告阈值（毫秒）"
+  },
+  "persistence.blockReportMs|description": {
+    "en": "b7495d9ad12dd1b8",
+    "text": "当某个线程（前端进程或某个请求工作线程）的事件循环在 10 秒窗口内被阻塞超过此毫秒数时，日志会列出该线程当时正在处理的内容（每个请求的方法和路径，不含查询字符串，以及每个调度器作业主体及其领域），以及该窗口内完成的耗时最长的几项（STS-STORE-0192）。这是一条日志诊断，不作任何决定。0 关闭该列表。"
+  },
+  "persistence.atomicUnits|label": {
+    "en": "b524c825c786d259",
+    "text": "整体回滚失败的操作"
+  },
+  "persistence.atomicUnits|description": {
+    "en": "8310454da251b474",
+    "text": "每个 HTTP 请求、LDAP 操作和 KDC 交换都是一个工作单元。当它失败时（异常、5xx 应答、LDAP 或 KDC 失败），它在内存中更改的一切都会被还原，并使存储重新一致；操作自己选择的拒绝（4xx）保留它写入的内容。一个操作如果更改了另一个仍在运行的操作已更改的内容，会等待那个操作，并在那个操作失败时被还原，并以带 Retry-After 的 503 应答。关闭则恢复以前的行为，即只还原存储拒绝的值，用作一个版本内的回退途径。"
+  },
+  "persistence.unitDependencyWaitMs|label": {
+    "en": "f2dd5f04426cb847",
+    "text": "等待本操作在其之后更改的操作（毫秒）"
+  },
+  "persistence.unitDependencyWaitMs|description": {
+    "en": "ec7cb53d7eb65820",
+    "text": "一个操作如果更改了另一个仍在运行的操作已更改的内容，在应答之前等待那个操作完成的时长。超过此时长，该操作被还原，并以带 Retry-After 的 503 应答（STS-STORE-0196）。0 表示不等待。在 persistence.atomicUnits 开启时适用。"
+  },
   "persistence.poolSize|label": {
     "en": "2475a81f21b49c54",
     "text": "每个进程的数据库连接数"
@@ -11846,6 +12854,18 @@
   "persistence.databasePasswordToken|restartReason": {
     "en": "81c3618a73d5aca7",
     "text": "在启动时、连接池打开之前读取一次"
+  },
+  "persistence.databasePasswordWriteCredential|label": {
+    "en": "b4fad671ca8cfe2b",
+    "text": "用于轮换数据库密码的写入凭据"
+  },
+  "persistence.databasePasswordWriteCredential|description": {
+    "en": "e95b49dca11abc2b",
+    "text": "一个可以在 `persistence.databasePasswordProvider` 和 `persistence.databasePasswordRef` 指定的位置写入数据库密码的凭据：对 `vault` 是 Vault 令牌，否则是该提供方的机密目标所接受的 JSON。设置了它且密码从机密存储读取时，本服务会把自己的数据库登录作为默认领域中的服务账户 `sts-database-login` 来轮换：先把新密码推送到存储，再修改数据库角色，默认每 30 天一次（其服务账户配置文件为 `database-login`）。它被密封在机密目标 `sts-database-password` 上，从不显示。留空（默认）则关闭轮换。请以文件（`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`）而非环境变量的方式提供。"
+  },
+  "persistence.databasePasswordWriteCredential|restartReason": {
+    "en": "d6d25f4c5da5bd3e",
+    "text": "启动时读取一次，在设置数据库登录时"
   },
   "persistence.databasePasswordRefreshS|label": {
     "en": "71cad603acb1dbf2",
@@ -12052,8 +13072,8 @@
     "text": "变更日志保留时长（秒）"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "变更日志（sts_changes）中的一行至少保留多长时间，以数据库时钟为准。只有当一行早于此时长，并且低于仍在读取日志的每个进程所报告的最低位置时，才会被删除——一个在此时长内未报告的进程，或其集群节点已不再是成员的进程，会被视为已离开。请将其设得远高于存活进程可能经历的最长暂停，并高于十分钟，这是读取方等待一个延迟提交的更改的时长。0 关闭修剪，日志会无限增长，这是 2026-09-14 之前的行为。"
+    "en": "d2543c02650fd314",
+    "text": "变更日志（sts_changes）中的一行至少保留多长时间，以数据库时钟为准。只有当一行早于此时长，并且低于仍在读取日志的每个进程所报告的最低位置时，才会被删除——一个在此时长内未报告的进程，或其集群节点已不再是成员的进程，会被视为已离开。请将其设得远高于存活进程可能经历的最长暂停，并高于十分钟，这是读取方等待一个延迟提交的更改的时长。低于 60 的值按 60 处理，因为 COMMIT 应答丢失的写入是通过在日志中查找其行来核实的。0 关闭修剪，日志会无限增长，这是 2026-09-14 之前的行为。"
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",
@@ -12363,6 +13383,14 @@
     "en": "d6c12cde42825fbb",
     "text": "刚被替换的密钥继续验证其所签署内容——对于 RSA 密钥，还包括解密加密给它的内容——的时长，之后 `signing.retire` 会将其删除并以 superseded 原因吊销其证书。默认值 0 表示派生的最小值：该密钥可能签署过的任何内容的最长有效期（访问令牌、ID 令牌、刷新令牌、SAML 和 WS-Federation 断言）。低于该最小值的值会被提高到最小值，因为让一个仍有效的令牌失去着落的退役，正是轮换要避免的中断。"
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "在此时间后不再信任已吊销的签名密钥（小时）"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "当管理员以 keyCompromise 以外的任何原因吊销正在使用的签名密钥的证书时，该密钥会立即停止签名，并继续验证它已签发的令牌，使活动会话在其令牌由下一个密钥续签期间仍能正常工作。这是它继续验证的最长时间，无论已退役密钥的宽限期是多少：超过此时间后，该密钥将从 JWKS 和元数据中移除，它签发的令牌被吊销，仍持有这些令牌的会话将在下一次运行 `signing.retire` 时结束。0 表示立即撤下。因 keyCompromise 吊销时总是立即撤下密钥。签发可验证凭证的密钥不受影响。"
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "运行定时作业"
@@ -12472,16 +13500,16 @@
     "text": "邮件传输方式"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下不发送（`off`）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务所配置的传输无法构建，服务将不会启动（STS-MAIL-0002）。"
+    "en": "d873980c0798f671",
+    "text": "本服务发送的消息如何离开本服务。`default` 取决于模式：在开发模式下为捕获传输，它会保留消息并在 监控 → 邮件 上显示，而不是发送；在产品模式下为其设置已配置的传输——`smtp` 由 mail.smtpHost 或 mail.smtpPreset 配置，`ses` 由 mail.sesRegion 或 mail.sesConfigurationSet 配置，`acs` 由 mail.acsEndpoint 或 mail.acsConnectionStringProvider 配置，`gmail` 由 mail.gmailKeyProvider 配置——若一个都未配置或配置了不止一个，则不发送（`off`）（STS-MAIL-0248：请在此指定要使用的传输）。`smtp` 是自托管的中继（或 Google Workspace SMTP 中继，或 Amazon SES SMTP 接口——请参阅 mail.smtpPreset），`ses` 是 Amazon SES v2，`acs` 是 Azure Communication Services Email，`gmail` 是作为 Workspace 邮箱使用的 Gmail API。三种云传输需要安装其 SDK（可选的对等依赖，与机密存储 SDK 一样）。\n\n**`capture` 在产品模式下被拒绝**：捕获的消息包含其正文，而控制台上的密码重置链接是一份展示给任何可能阅读它的人的凭据。若产品服务指定的传输无法构建，服务将不会启动（STS-MAIL-0002）；`default` 发现已配置但无法构建的传输会被记录（STS-MAIL-0249），其消息在能够构建之前都成为无法投递的消息。"
   },
   "mail.from|label": {
     "en": "d465bcfa36956a36",
     "text": "发件人地址"
   },
   "mail.from|description": {
-    "en": "a8b259e6c1037325",
-    "text": "发送每封消息所用的地址。为空表示领域 DNS 域的 `no-reply@`。提供商必须允许以该地址发送：在 SES 中是已验证的身份，在 Azure 中是已连接域的 MailFrom 地址，对于 Gmail 是被模拟的邮箱（或其“以…身份发送”别名之一）——其域的 SPF、DKIM 和 DMARC 是 docs/v1.2.0/mail.md 的主题。"
+    "en": "516eba44a1ff7127",
+    "text": "发送每封消息所用的地址。为空表示领域 DNS 域的 `no-reply@`。提供商必须允许以该地址发送：在 SES 中是已验证的身份，在 Azure 中是已连接域的 MailFrom 地址，对于 Gmail 是被模拟的邮箱（或其“以…身份发送”别名之一）——其域的 SPF、DKIM 和 DMARC 是 docs/v1.2.x/mail.md 的主题。"
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -12616,8 +13644,8 @@
     "text": "DKIM 算法"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "0d88e4862621b8df",
-    "text": "`rsa-sha256`（RFC 6376；按照 RFC 8301，密钥为 2048 位或更大）或 `ed25519-sha256`（RFC 8463）。许多接收方仍然只验证 RSA，因此迁移到 Ed25519 的域会同时发布两者，并在其他地方签名两次。DKIM 尚未注册任何后量子算法；docs/v1.2.0/mail.md 对此有说明。"
+    "en": "ad612be778028551",
+    "text": "`rsa-sha256`（RFC 6376；按照 RFC 8301，密钥为 2048 位或更大）或 `ed25519-sha256`（RFC 8463）。许多接收方仍然只验证 RSA，因此迁移到 Ed25519 的域会同时发布两者，并在其他地方签名两次。DKIM 尚未注册任何后量子算法；docs/v1.2.x/mail.md 对此有说明。"
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -12880,16 +13908,16 @@
     "text": "自助重置需要已验证的地址"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "af24c1ddaf83c884",
-    "text": "只将自助重置链接邮寄到该人员已验证的地址（他们从该地址点击过链接）。默认打开，因为该链接就等同于账户：由导入或配置源写入、从未有人证明过的地址，不是可以发送它的地方。**关闭它是一项较弱的设置**，适用于其地址按写入内容即受信任的目录；docs/v1.2.0/mail.md 载有相关警告。"
+    "en": "67e012b0195da1cf",
+    "text": "只将自助重置链接邮寄到该人员已验证的地址（他们从该地址点击过链接）。默认打开，因为该链接就等同于账户：由导入或配置源写入、从未有人证明过的地址，不是可以发送它的地方。**关闭它是一项较弱的设置**，适用于其地址按写入内容即受信任的目录；docs/v1.2.x/mail.md 载有相关警告。"
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "自助重置需要恢复码"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "f0eccb7bb4055b20",
-    "text": "忘记密码表单要求提供用户名、账户上已验证的地址以及该人员的一个恢复码，只有三者全部正确时才邮寄重置链接——届时该恢复码即被消耗。每种组合都以同一句话作答。**关闭它是一项较弱的设置**：表单会回到单个字段（用户名或地址），此时重置的强度与其发送到的邮箱相同——NIST SP 800-63B-4 允许将其用于恢复，docs/v1.2.0/mail.md 对此有警告。在此项打开时，不持有恢复码的人员无法自行重置密码；管理员可以。"
+    "en": "7ead107e5d7bd5f5",
+    "text": "忘记密码表单要求提供用户名、账户上已验证的地址以及该人员的一个恢复码，只有三者全部正确时才邮寄重置链接——届时该恢复码即被消耗。每种组合都以同一句话作答。**关闭它是一项较弱的设置**：表单会回到单个字段（用户名或地址），此时重置的强度与其发送到的邮箱相同——NIST SP 800-63B-4 允许将其用于恢复，docs/v1.2.x/mail.md 对此有警告。在此项打开时，不持有恢复码的人员无法自行重置密码；管理员可以。"
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",
@@ -12928,16 +13956,16 @@
     "text": "登录提醒"
   },
   "mail.signInAlerts|description": {
-    "en": "2b1f4ddc3568a493",
-    "text": "当某人账户的一次登录成功但看起来异常时通知此人——此人从未用过的设备或浏览器、从未登录过的国家、Tor 等匿名网络、此前刚被拒绝的密码，或风险级别达到或超过 mail.signInAlertLevel——并说明时间、大致地点、使用的设备和方式，附上其最近登录记录的链接；当其账户的密码被拒绝的次数达到登录限制（security.rateLimitWindowS 内 security.rateLimitPerIdentity 次）时也会通知，无论之后是否有人登录。在安全通知关闭或未配置传输方式时不发送任何邮件。"
+    "en": "3001eba0708b1817",
+    "text": "当某人的账户登录成功但看起来异常时通知此人——来自其从未登录过的国家或 Tor 出口节点，无论风险级别如何；来自其从未使用过的设备或浏览器、其他匿名网络、在密码被拒绝之后，或风险级别对该账户而言异常，达到或高于 mail.signInAlertLevel——并附上时间、大致地点、使用什么以及如何登录，以及指向其最近登录的链接；当其账户的密码被拒绝的次数达到登录限制所允许的次数时（security.rateLimitWindowS 内的 security.rateLimitPerIdentity），无论之后是否有人登录；以及当某次登录通过了第一个因素而其第二个因素被拒绝时，每个 mail.secondFactorAlertWindowS 内最多一次。安全通知关闭或未配置传输方式时不发送任何内容。"
   },
   "mail.signInAlertLevel|label": {
     "en": "68c0f4fbb242ea3a",
     "text": "登录提醒级别"
   },
   "mail.signInAlertLevel|description": {
-    "en": "edc21510e7997c0d",
-    "text": "成功登录需达到的最低风险级别，才会通知此人。LOW 时，新设备或新国家无论评分都会通知；MEDIUM（默认）时，通知风险引擎认为异常的登录；HIGH 时，仅通知它认为极可能不是本人的登录。历史不足以评分的登录只会因其表现出的情况而通知：匿名网络或被拒绝的密码。"
+    "en": "ce157d34bc43daae",
+    "text": "成功登录必须达到的最低风险级别，达到后才会就新设备、Tor 以外的匿名网络、刚刚被拒绝的密码或异常风险通知此人。为 LOW 时，无论分数如何都会通知；为 MEDIUM（默认值）时，在风险引擎认为登录异常时通知；为 HIGH 时，仅在其认为很可能不是此人时通知。此人从未登录过的国家和 Tor 出口节点在任何级别都会通知，包括未评分的登录；只有当此人已有 risk.minimumHistory 次登录时，国家才算新的。"
   },
   "mail.signInAlertWindowS|label": {
     "en": "4c8ef34d536096a7",
@@ -12946,6 +13974,14 @@
   "mail.signInAlertWindowS|description": {
     "en": "29547122992cacaf",
     "text": "同一类登录提醒——新设备、新国家、匿名网络、被拒绝的密码——在多长时间内最多通知此人一次。发件箱即为记录，因此长于 mail.retentionS 的窗口实际只持续那么久。"
+  },
+  "mail.secondFactorAlertWindowS|label": {
+    "en": "650e98aa0dec11d0",
+    "text": "第二因素被拒警报窗口（秒）"
+  },
+  "mail.secondFactorAlertWindowS|description": {
+    "en": "d82cc19b62015c92",
+    "text": "在通知某人某次登录通过了第一个因素但在第二个因素处被拒绝之后，要过多久才会再通知此类拒绝：此窗口内最多一封邮件，无论有多少第二因素被拒绝，以免知道密码的人塞满账户所有者的邮箱。发件箱即为记录，因此长于 mail.retentionS 的窗口也只持续那么久。仅在 mail.signInAlerts 开启时发送。"
   },
   "mail.expiryReminders|label": {
     "en": "a20d0db8172e755d",
@@ -13067,6 +14103,38 @@
     "en": "03466784e84b1e2b",
     "text": "计数 report.actsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。"
   },
+  "report.burstActsPerSubject|label": {
+    "en": "9a00a2a35540c1d8",
+    "text": "每人突发报表运行和下载次数"
+  },
+  "report.burstActsPerSubject|description": {
+    "en": "68b401a7357ac3d5",
+    "text": "Reports API 的调用者在 report.burstWindowS 时间窗口内可执行多少次高开销操作，与 report.actsPerSubject 并行：这是速度的上限，而后者是次数的上限。超过后，此类操作会在剩余的秒数内以 429 和 Retry-After 被拒绝。仅在 report.actsPerSubject 开启时生效。0 表示不限制突发，这是开发模式的默认值。产品模式默认为 10。"
+  },
+  "report.burstWindowS|label": {
+    "en": "4a0d8bf9960af13e",
+    "text": "报表突发时间窗口（秒）"
+  },
+  "report.burstWindowS|description": {
+    "en": "a2c810d0b543ac0b",
+    "text": "计数 report.burstActsPerSubject 的时间窗口，单位为秒。与这里的每个速率限制一样，是固定窗口。长于 report.actWindowS 的值按该窗口计数。"
+  },
+  "report.artifactsPerPerson|label": {
+    "en": "1f6a70c2f58c8087",
+    "text": "每人保留的报表结果数"
+  },
+  "report.artifactsPerPerson|description": {
+    "en": "79782cf36c67fda6",
+    "text": "一个人可同时持有的已完成报表结果数量。超过此数后，新作业将被拒绝（STS-REPORT-0063，HTTP 429），直到有结果过期（report.artifactRetentionS）。"
+  },
+  "report.artifactBytesPerPerson|label": {
+    "en": "3e01a3a2dd8c27b5",
+    "text": "每人保留的报表结果字节数"
+  },
+  "report.artifactBytesPerPerson|description": {
+    "en": "17587c49edd53358",
+    "text": "一个人已完成的报表结果合计可占用的最大字节数。当此人已持有这么多时，作业将被拒绝；会超出此限制的结果不会被存储，其作业失败（STS-REPORT-0063）。"
+  },
   "report.artifactRetentionS|label": {
     "en": "ae014cb5ae4ea837",
     "text": "报表结果保留多久（秒）"
@@ -13082,6 +14150,654 @@
   "report.jobRetentionS|description": {
     "en": "dfada581a8c28ca3",
     "text": "已完成报表作业的行在列表中保留多久。仍在运行的作业不会被移除。"
+  },
+  "portalPages.section.owned|label": {
+    "en": "b7bb49b885e18d99",
+    "text": "显示我拥有的资源"
+  },
+  "portalPages.section.owned|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.section.sharing|label": {
+    "en": "a83e3142eaec1ca8",
+    "text": "显示共享"
+  },
+  "portalPages.section.sharing|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.section.signIn|label": {
+    "en": "ace564fb194e512a",
+    "text": "显示我的登录方式"
+  },
+  "portalPages.section.signIn|description": {
+    "en": "aa3410508263a2f8",
+    "text": "开启（默认）时，用户门户可以显示此分区。关闭时，其中每个页面都不出现在栏目中，直接访问也不会绘制它们的任何内容。关闭优先于已开启的页面开关，也优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面，隐藏该分区也不会关闭协议。"
+  },
+  "portalPages.overview|label": {
+    "en": "02c1d481f358b114",
+    "text": "显示概览"
+  },
+  "portalPages.overview|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.overview.updateCore|label": {
+    "en": "8026006845278a4c",
+    "text": "更新核心 LDAP 属性"
+  },
+  "portalPages.overview.updateCore|description": {
+    "en": "b9c92a9b6d9ef1d1",
+    "text": "关闭（默认）时，概览显示账户必须持有的属性，但不允许本人更改。开启时，本人可以更改这些属性，但 uid、dn 和 cn 除外（目录以自己的方式设置它们），访问策略、身份保证或属性策略所依赖的属性也除外。密码、二进制值和 mail 仍在各自的页面上。必需的值仍不能清空。"
+  },
+  "portalPages.overview.updateExtended|label": {
+    "en": "cd25a077a418a9ae",
+    "text": "更新扩展 LDAP 属性"
+  },
+  "portalPages.overview.updateExtended|description": {
+    "en": "e618d0f91868df13",
+    "text": "关闭（默认）时，概览显示它列出的其他属性，但不允许本人更改。开启时，本人可以更改该页面显示的联系信息和其他文本属性，但必需属性、uid、dn 和 cn 除外，访问策略、身份保证或属性策略所依赖的属性也除外：其中包括 employeeType、departmentNumber、ou、o、employeeNumber、title、manager 以及出生信息。密码、二进制值和 mail 仍在各自的页面上。自定义属性只有在其定义允许时才可编辑，无论此处如何设置。"
+  },
+  "portalPages.applications|label": {
+    "en": "9eb8b9fcbebc5816",
+    "text": "显示应用"
+  },
+  "portalPages.applications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signals|label": {
+    "en": "931abaf522f298da",
+    "text": "显示安全活动"
+  },
+  "portalPages.signals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signIns|label": {
+    "en": "17bff34cc6f1c7c2",
+    "text": "显示最近登录"
+  },
+  "portalPages.signIns|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.consents|label": {
+    "en": "f6d17a12dcf295dd",
+    "text": "显示同意"
+  },
+  "portalPages.consents|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.gnap|label": {
+    "en": "6844cc05e18a770a",
+    "text": "显示GNAP 授权"
+  },
+  "portalPages.gnap|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.email|label": {
+    "en": "ecfe23634a97747c",
+    "text": "显示电子邮件"
+  },
+  "portalPages.email|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.pseudonyms|label": {
+    "en": "74ec3bfa39d2c84b",
+    "text": "显示登录名"
+  },
+  "portalPages.pseudonyms|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.claimLanguages|label": {
+    "en": "c00153e19793cbba",
+    "text": "显示声明语言"
+  },
+  "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "显示自助服务"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedRoles|label": {
+    "en": "66ac0bc1b4e61507",
+    "text": "显示您拥有的角色"
+  },
+  "portalPages.ownedRoles|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedGroups|label": {
+    "en": "3dd230fb6e8c959c",
+    "text": "显示您拥有的组"
+  },
+  "portalPages.ownedGroups|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedServiceAccounts|label": {
+    "en": "1771bd81d72be699",
+    "text": "显示您拥有的服务账户"
+  },
+  "portalPages.ownedServiceAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ownedApplications|label": {
+    "en": "bcb29d38f26f9929",
+    "text": "显示您拥有的应用程序"
+  },
+  "portalPages.ownedApplications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.shared|label": {
+    "en": "754463f6c1fde2d1",
+    "text": "显示我共享的"
+  },
+  "portalPages.shared|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.sharedWithMe|label": {
+    "en": "1ec3b140d56c8973",
+    "text": "显示与我共享的"
+  },
+  "portalPages.sharedWithMe|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.password|label": {
+    "en": "81f33754fd8c1c35",
+    "text": "显示密码"
+  },
+  "portalPages.password|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.keys|label": {
+    "en": "c038038ac8985517",
+    "text": "显示通行密钥"
+  },
+  "portalPages.keys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.tokensAndKeys|label": {
+    "en": "c364d93aefa4f006",
+    "text": "显示令牌和密钥"
+  },
+  "portalPages.tokensAndKeys|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.mfa|label": {
+    "en": "c6faa060aaac81b2",
+    "text": "显示身份验证器应用"
+  },
+  "portalPages.mfa|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.signingKey|label": {
+    "en": "b9b092662fb92891",
+    "text": "显示签名密钥"
+  },
+  "portalPages.signingKey|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.certificates|label": {
+    "en": "03aaed264004a394",
+    "text": "显示证书"
+  },
+  "portalPages.certificates|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.appPasswords|label": {
+    "en": "17ba658d2e78fdca",
+    "text": "显示应用专用密码"
+  },
+  "portalPages.appPasswords|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.kerberos|label": {
+    "en": "0fda9554659b28e5",
+    "text": "显示Kerberos"
+  },
+  "portalPages.kerberos|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.delegate|label": {
+    "en": "23675bbc4fbebb8a",
+    "text": "显示谁可以代表您"
+  },
+  "portalPages.delegate|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.selfIssued|label": {
+    "en": "748b8f4598353138",
+    "text": "显示自签发 ID"
+  },
+  "portalPages.selfIssued|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.wallet|label": {
+    "en": "987161237f17e692",
+    "text": "显示添加到钱包"
+  },
+  "portalPages.wallet|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.devices|label": {
+    "en": "af19a85c1ae0ccbe",
+    "text": "显示设备"
+  },
+  "portalPages.devices|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.ciba|label": {
+    "en": "0615e6f24c62acc9",
+    "text": "显示登录请求"
+  },
+  "portalPages.ciba|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.accessRequests|label": {
+    "en": "0f3df92018934399",
+    "text": "显示访问请求"
+  },
+  "portalPages.accessRequests|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.accessRequest|label": {
+    "en": "938e53ea54087136",
+    "text": "显示您的访问请求"
+  },
+  "portalPages.accessRequest|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.device|label": {
+    "en": "45d906b970720a6c",
+    "text": "显示为设备登录"
+  },
+  "portalPages.device|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.claimSources|label": {
+    "en": "3469799897a51f41",
+    "text": "显示声明来源"
+  },
+  "portalPages.claimSources|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.connectedAccounts|label": {
+    "en": "a73c4e1a893e44e3",
+    "text": "显示已连接的账户"
+  },
+  "portalPages.connectedAccounts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "transactions.defaultTtlS|label": {
+    "en": "f4a77120002feb14",
+    "text": "事务的默认有效期（秒）"
+  },
+  "transactions.defaultTtlS|description": {
+    "en": "901edb7b40476ec7",
+    "text": "调用方未指定有效期时，一个新的事务标识还能使用多久。更短的请求会被提高到 60 秒。更长的请求会被截到 transactions.maxTtlS。"
+  },
+  "transactions.maxTtlS|label": {
+    "en": "9d7c0bd7550abecc",
+    "text": "事务的最长有效期（秒）"
+  },
+  "transactions.maxTtlS|description": {
+    "en": "20b8c6ef20355d29",
+    "text": "调用方可以为一个事务标识请求的最长有效期。高于它的请求会被截到它。默认有效期也会被截到它。"
+  },
+  "transactions.bodyRetentionS|label": {
+    "en": "5814caf5bff29609",
+    "text": "已结束的事务保留其内容的时长（秒）"
+  },
+  "transactions.bodyRetentionS|description": {
+    "en": "b6e51d43217e1251",
+    "text": "已结束的事务还会保留它所命名的操作以及它是为谁做的，保留多久。此后该行变成哈希墓碑：标识仍然不能再次使用，状态句柄也不再能找到它。仍在等待的核销从不会被选中。"
+  },
+  "transactions.tombstoneRetentionS|label": {
+    "en": "a2750b043ceb3c72",
+    "text": "事务墓碑的保留时长（秒）"
+  },
+  "transactions.tombstoneRetentionS|description": {
+    "en": "90726e5c3d54e1e6",
+    "text": "一个已使用的事务标识的哈希，在其内容消失之后还保留多久。此后该行被删除，再次出示时是未知而不是重放。31622400 秒是 366 天。"
+  },
+  "transactions.maxLive|label": {
+    "en": "2dd32c6a2f26ea62",
+    "text": "保留的活动事务数"
+  },
+  "transactions.maxLive|description": {
+    "en": "3fff63e999332b1c",
+    "text": "每个领域可以保留多少条活动事务行。活动行是仍已签发且未过期的行，或已兑换且仍待处理的行。已完成、失败或未知的行不是活动行。超过此数后，该领域中的新标识符会以 503 和 Retry-After 被拒绝，其他领域不受影响。已签发的标识符绝不会为腾出空间而被删除。"
+  },
+  "transactions.maxTombstones|label": {
+    "en": "9b037b91acdbfc90",
+    "text": "保留的事务墓碑数"
+  },
+  "transactions.maxTombstones|description": {
+    "en": "4ef5170d8e3162a5",
+    "text": "注册表保留多少条事务墓碑。每日墓碑清理会删除超出此数的最旧墓碑。墓碑使已使用的标识符在其内容被清除后仍能作为重放被拒绝。没有墓碑时，同一标识符会作为未知被拒绝。无论哪种情况都不会再次被接受。"
+  },
+  "transactions.pendingRetireS|label": {
+    "en": "af773b31eb95b588",
+    "text": "未结算的兑换何时变为未知（秒）"
+  },
+  "transactions.pendingRetireS|description": {
+    "en": "b05a5af85aac75c0",
+    "text": "已兑换的事务在停用作业将其结果记录为未知之前，可以保持待处理多长时间。当其进程在响应完成前停止，或结果无法写入时，兑换会保持待处理。标识符仍为已使用。"
+  },
+  "transactions.enforce|label": {
+    "en": "b6f20d81a8f9c955",
+    "text": "事务标识符的强制执行"
+  },
+  "transactions.enforce|description": {
+    "en": "adfec4715f12bfdd",
+    "text": "当标记的操作的调用未携带 Iya-Transaction-ID 时该操作的行为。on：以 400 拒绝。warn：照常运行，审计日志记录 transaction.missing。off：不要求也不兑换任何标识符。在 on 和 warn 下，发送的标识符只兑换一次，第二次使用会被拒绝。本服务自己的页面总会发送一个。默认值在产品模式下为 on，在开发模式下为 warn；从 1.1.x 升级的存储保持 warn，直到管理员更改。按领域设置。"
+  },
+  "transactions.createsPerSubject|label": {
+    "en": "839e4536bdb8d378",
+    "text": "每人每窗口可创建的事务标识数"
+  },
+  "transactions.createsPerSubject|description": {
+    "en": "997348aedd9b2753",
+    "text": "一个主体在一个 transactions.createWindowS 窗口内，除账户写入预算之外，还可以创建多少事务标识。超过后，创建会被拒绝，并返回 429 和 Retry-After。0 关闭这项预算。它不关闭核销。按领域和主体计数。"
+  },
+  "transactions.createWindowS|label": {
+    "en": "e61a27d3a9b00373",
+    "text": "事务创建窗口（秒）"
+  },
+  "transactions.createWindowS|description": {
+    "en": "1dc98b0c8a74b979",
+    "text": "transactions.createsPerSubject 的计数窗口，以秒计。固定窗口，与这里的每一个速率限制相同。"
+  },
+  "selfService.enabled|label": {
+    "en": "466ca18142c063e6",
+    "text": "Self-service"
+  },
+  "selfService.enabled|description": {
+    "en": "86ae868d80439140",
+    "text": "Off, the default, in every realm, including a realm created later. On, the child switches still default off. Existing sign-in, the portal, and federation provisioning are unchanged while this is off."
+  },
+  "selfService.nativeRegistration|label": {
+    "en": "898045ff878a20fa",
+    "text": "Native self-registration"
+  },
+  "selfService.nativeRegistration|description": {
+    "en": "7b99b95ab30f346a",
+    "text": "A person may create an account with a username and a password, email first: the address is mailed a single-use link, and the account is made when the link is opened. Off unless Self-service is also on. It does not turn social registration on. NEEDS A MAIL PROVIDER: it cannot be turned on while this realm has no mail transport, or no global.publicBaseUrl to build the link on (STS-SREG-0033), and a registration is refused while either is missing (STS-SREG-0034)."
+  },
+  "selfService.socialRegistration|label": {
+    "en": "310ec881e1b30d9d",
+    "text": "Social self-registration"
+  },
+  "selfService.socialRegistration|description": {
+    "en": "414c607f4dbc1f52",
+    "text": "A person may create an account through a federation relationship this realm offers for registration. Off unless Self-service is also on. It does not need a mail provider."
+  },
+  "selfService.identityLinking|label": {
+    "en": "5bc85b501dca156e",
+    "text": "Identity linking"
+  },
+  "selfService.identityLinking|description": {
+    "en": "389a9044fb1d3ba5",
+    "text": "A signed-in person may link or unlink a federation subject on the new account operations. The existing connected-accounts page is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.profileManagement|label": {
+    "en": "5a0e68f27b1e3eea",
+    "text": "Profile management"
+  },
+  "selfService.profileManagement|description": {
+    "en": "2e7c49d022d6f463",
+    "text": "A signed-in person may change the profile fields the new account operation allows. Existing portal profile pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.authenticationManagement|label": {
+    "en": "931421979751ffef",
+    "text": "Authentication management"
+  },
+  "selfService.authenticationManagement|description": {
+    "en": "5a1ec13be9f95b28",
+    "text": "A signed-in person may list and remove authentication mechanisms on the new account operations. Existing portal credential pages are unchanged. Off unless Self-service is also on."
+  },
+  "selfService.emailVerificationRequired|label": {
+    "en": "8401d98ed66a9496",
+    "text": "Email verification required"
+  },
+  "selfService.emailVerificationRequired|description": {
+    "en": "561a2c5273d0727c",
+    "text": "A new account stays pending verification until the person proves the address. It does not by itself allow registration. A provider-proved address skips this arm."
+  },
+  "selfService.administratorApprovalRequired|label": {
+    "en": "12b3cb1b81729208",
+    "text": "Administrator approval required"
+  },
+  "selfService.administratorApprovalRequired|description": {
+    "en": "9fb52a714cdd507f",
+    "text": "A new account stays pending approval until an administrator approves it. Approval does not skip an unverified address. It does not by itself allow registration."
+  },
+  "selfService.termsAcceptanceRequired|label": {
+    "en": "7b667c5ef0081a0b",
+    "text": "Terms acceptance required"
+  },
+  "selfService.termsAcceptanceRequired|description": {
+    "en": "64fa14abae21c04d",
+    "text": "Registration must carry the current terms version. It does not record a marketing choice."
+  },
+  "selfService.privacyConsentRequired|label": {
+    "en": "a31dda2eaa8abd9a",
+    "text": "Privacy consent required"
+  },
+  "selfService.privacyConsentRequired|description": {
+    "en": "c1cba2b58ed3655d",
+    "text": "Registration must carry the current privacy-notice version."
+  },
+  "selfService.marketingConsent|label": {
+    "en": "3fbd869cd9a1f070",
+    "text": "Offer marketing consent"
+  },
+  "selfService.marketingConsent|description": {
+    "en": "636c457d9f5ad8eb",
+    "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "条款变更时再次询问"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "如果某人记录的接受所指的条款或隐私声明版本早于现在要求的版本，则在登录屏幕登录后、会话开始之前，会请其接受新版本。拒绝则不会开始任何会话。没有接受记录的人不会被询问。需要开启自助服务。"
+  },
+  "selfService.botProtection|label": {
+    "en": "1b0937939011505a",
+    "text": "Bot protection"
+  },
+  "selfService.botProtection|description": {
+    "en": "165768071eff5e59",
+    "text": "Anonymous registration requires the bot verifier. The shipped verifier is empty, so turning this on refuses registration until a verifier is configured."
+  },
+  "selfService.accountDeletion|label": {
+    "en": "f2a90e6c2fb2d791",
+    "text": "Account deletion"
+  },
+  "selfService.accountDeletion|description": {
+    "en": "14fd4de2ed4bc9b0",
+    "text": "A signed-in person may ask for the account to be deleted. The request disables the account. The entry is removed later by the retention job. Off unless Self-service is also on."
+  },
+  "selfService.sessionManagement|label": {
+    "en": "ea63b4df3b7c537b",
+    "text": "Session management"
+  },
+  "selfService.sessionManagement|description": {
+    "en": "6f06a3e281414515",
+    "text": "A signed-in person may list their sign-on sessions and end one of them on the new account operations. Sign-out itself is unchanged. Off unless Self-service is also on."
+  },
+  "selfService.risk|label": {
+    "en": "61042dc3691c23c0",
+    "text": "Registration risk"
+  },
+  "selfService.risk|description": {
+    "en": "b3c556c0b20071b0",
+    "text": "Anonymous registration asks the risk engine and refuses when it does not allow the create. Off, the engine is not asked. risk.assessSignIns does not turn this on."
+  },
+  "selfService.defaultAccountStatus|label": {
+    "en": "634f62c3afa67926",
+    "text": "Default account status"
+  },
+  "selfService.defaultAccountStatus|description": {
+    "en": "987b16b1548acfe9",
+    "text": "The status of a new account when neither email verification nor administrator approval is required. A required gate wins over active. active is not an administrator. pending and rejected cannot be stored."
+  },
+  "selfService.defaultRoles|label": {
+    "en": "60abfa58c0c902b8",
+    "text": "Default roles"
+  },
+  "selfService.defaultRoles|description": {
+    "en": "42463fff046f4933",
+    "text": "Roles granted to a person who registers, and to nobody else. Empty, the default, grants none. An administrative role is refused (STS-SREG-0012). Nothing is implied."
+  },
+  "selfService.defaultGroups|label": {
+    "en": "0e19a8068915db07",
+    "text": "Default groups"
+  },
+  "selfService.defaultGroups|description": {
+    "en": "de4747f3ef8fc8b5",
+    "text": "Groups a person who registers is put in. Empty, the default, puts them in none. An administrative group is refused (STS-SREG-0012)."
+  },
+  "selfService.registrationExpiration|label": {
+    "en": "3bf672e6f4a55d87",
+    "text": "Incomplete registration lifetime (minutes)"
+  },
+  "selfService.registrationExpiration|description": {
+    "en": "eff9861a9238a618",
+    "text": "How long an unverified pending or pending-verification registration is kept, in minutes. 0 deletes nobody. The job still runs. A later non-zero value takes effect without a restart."
+  },
+  "selfService.maxPendingRegistrations|label": {
+    "en": "35be5567f846abf2",
+    "text": "Unactivated registrations at most"
+  },
+  "selfService.maxPendingRegistrations|description": {
+    "en": "9b33ac5dd45c8e52",
+    "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
+  },
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "每小时原生注册数上限"
+  },
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "一个领域在任意六十分钟内接受多少次原生注册（第 1 步，即要向其发送链接的地址），这是由所有节点共同计数的滚动窗口。每次第 1 步都计数，无论地址为何，也无论其链接结果如何。超过此数后，新的注册将被拒绝，无论地址为何（STS-SREG-0036），直到最早计数的那次已满一小时；不会删除任何更早的内容。这是兜底限制：selfService.maxSignupsPerHourPerClient 是单个客户端最先触及的限制。"
+  },
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "每个客户端每小时原生注册数上限"
+  },
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "一个客户端地址在任意六十分钟内可以进行多少次原生注册，这是由所有节点共同计数的滚动窗口。超过此数后，该客户端的新注册会在查看任何地址之前被拒绝（HTTP 429，STS-SREG-0039），因此单个客户端无法用垃圾地址填满 selfService.maxSignupsPerHour 并向陌生人发送邮件。在代理之后，它是速率限制所读取的地址。"
+  },
+  "selfService.allowedEmailDomains|label": {
+    "en": "4e2b2bebd2f79e6a",
+    "text": "Allowed email domains"
+  },
+  "selfService.allowedEmailDomains|description": {
+    "en": "545452c655be31d9",
+    "text": "Domains an address may use. Empty accepts any syntactically valid domain. A domain not listed is refused when the list is not empty."
+  },
+  "selfService.requiredAttributes|label": {
+    "en": "59a6e795223fdea0",
+    "text": "Required attributes"
+  },
+  "selfService.requiredAttributes|description": {
+    "en": "e4d29641b3a5d05e",
+    "text": "Person attributes a registration must send, besides sn and cn or givenName. Only creatable catalogue names. An operational or administrative name is refused (STS-SREG-0024)."
+  },
+  "selfService.identitiesPerProvider|label": {
+    "en": "0976574ed4e8083a",
+    "text": "Identities per provider"
+  },
+  "selfService.identitiesPerProvider|description": {
+    "en": "a08e1b30ee82d25e",
+    "text": "How many subjects of one federation relationship one person may link. 1, the default, is one. Links already stored above the limit are kept. Further links are refused."
+  },
+  "selfService.deletionRetentionDays|label": {
+    "en": "8a192c3a518ec08a",
+    "text": "Deletion retention (days)"
+  },
+  "selfService.deletionRetentionDays|description": {
+    "en": "bf8b9e648aff1d71",
+    "text": "How many days after a deletion request the account is kept before the job deletes it. 0 means the next run deletes. The HTTP request itself does not delete."
+  },
+  "selfService.attemptsPerAddress|label": {
+    "en": "871f903dd28580df",
+    "text": "Registration attempts per address"
+  },
+  "selfService.attemptsPerAddress|description": {
+    "en": "fdf7bb161a9d8a2e",
+    "text": "How many registration attempts one address may make in the shared attempt window, beside the shared cap. 0 skips only this extra cap."
+  },
+  "selfService.termsVersion|label": {
+    "en": "a08cf78412a7042b",
+    "text": "Terms version"
+  },
+  "selfService.termsVersion|description": {
+    "en": "e5c18d2b7ffd89ba",
+    "text": "The terms version a registration must carry while terms acceptance is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.termsUrl|label": {
+    "en": "c452974dfc90da6f",
+    "text": "Terms URL"
+  },
+  "selfService.termsUrl|description": {
+    "en": "a8283b6192ae2ad5",
+    "text": "Where the terms are published. Public on the discovery document when terms acceptance is required. At most 2048 characters."
+  },
+  "selfService.privacyVersion|label": {
+    "en": "bc6e0bbb8f64248c",
+    "text": "Privacy notice version"
+  },
+  "selfService.privacyVersion|description": {
+    "en": "a9a703d2930ed1e3",
+    "text": "The privacy-notice version a registration must carry while privacy consent is required. Public on the discovery document when that requirement is on."
+  },
+  "selfService.privacyUrl|label": {
+    "en": "d2dca6dc59001e2f",
+    "text": "Privacy notice URL"
+  },
+  "selfService.privacyUrl|description": {
+    "en": "29cb9495be524403",
+    "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",
@@ -13195,6 +14911,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerMain.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerLdaps.ciphers|label": {
     "en": "a936bf85998499a7",
     "text": "LDAPS：TLS 1.2 密码列表"
@@ -13206,6 +15006,90 @@
   "listenerLdaps.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerLdaps.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
   },
   "listenerDebugger.ciphers|label": {
     "en": "323228b7f8c7115a",
@@ -13219,6 +15103,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerDebugger.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerSpiffeServer.ciphers|label": {
     "en": "e3f47edd7965b609",
     "text": "SPIRE Server API：TLS 1.2 密码列表"
@@ -13231,6 +15199,90 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeServer.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
   "listenerSpiffeBroker.ciphers|label": {
     "en": "ea77d6cd96302880",
     "text": "SPIFFE Broker API：TLS 1.2 密码列表"
@@ -13242,6 +15294,90 @@
   "listenerSpiffeBroker.ciphers|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-GCM-SHA256": {
+    "en": "4058d661bbde4b72",
+    "text": "AES-128-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-GCM-SHA256": {
+    "en": "4cd656bc7a860c56",
+    "text": "AES-128-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-GCM-SHA384": {
+    "en": "fe7fd784eec6c8bb",
+    "text": "AES-256-GCM，ECDSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-GCM-SHA384": {
+    "en": "817f016ec49fee33",
+    "text": "AES-256-GCM，RSA 证书 · BCP 195 推荐 · 在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-CHACHA20-POLY1305": {
+    "en": "7a775aeb6758fc20",
+    "text": "ChaCha20-Poly1305，ECDSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-CHACHA20-POLY1305": {
+    "en": "ab8088aa76d266e0",
+    "text": "ChaCha20-Poly1305，RSA 证书 · BCP 195 推荐 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-CCM": {
+    "en": "9918660cb6ef5814",
+    "text": "AES-128-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-CCM": {
+    "en": "64c960ff1b931f78",
+    "text": "AES-256-CCM，ECDSA 证书 · 适用于受限设备的 AEAD · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES128-GCM-SHA256": {
+    "en": "52f809bc38334609",
+    "text": "AES-128-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-AES256-GCM-SHA384": {
+    "en": "7bcc35a65a6438c2",
+    "text": "AES-256-GCM，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|DHE-RSA-CHACHA20-POLY1305": {
+    "en": "13801a8efc4de991",
+    "text": "ChaCha20-Poly1305，有限域密钥交换 · BCP 195 规定 SHOULD NOT（DHE），且速度慢 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA256": {
+    "en": "8040ffc4377bc63e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA256": {
+    "en": "64515eb4c78b4d5e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA256，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA384": {
+    "en": "fb7e6ee38824552c",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，ECDSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA384": {
+    "en": "5492744399bb23b3",
+    "text": "AES-256-CBC 搭配 HMAC-SHA384，RSA 证书 · 不是 AEAD；BCP 195 建议不要使用 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES128-SHA": {
+    "en": "0f616ff77551f47e",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES128-SHA": {
+    "en": "3dcb2590da7ba03c",
+    "text": "AES-128-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-ECDSA-AES256-SHA": {
+    "en": "4f5d9ec63b13a2df",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，ECDSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|ECDHE-RSA-AES256-SHA": {
+    "en": "d662000e1775ac0a",
+    "text": "AES-256-CBC 搭配 HMAC-SHA1，RSA 证书 · 不是 AEAD；仅用于旧客户端 · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES128-GCM-SHA256": {
+    "en": "27387148485fc770",
+    "text": "AES-128-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
+  },
+  "listenerSpiffeBroker.ciphers|csvValueNotes|AES256-GCM-SHA384": {
+    "en": "497e776dac1adee1",
+    "text": "AES-256-GCM，RSA 密钥传输 · 无前向保密；BCP 195 规定 SHOULD NOT · 不在 FAPI 2.0 的列表中"
   },
   "listenerMain.tls13CipherSuites|label": {
     "en": "6348a3d910857dbe",
@@ -13471,6 +15607,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerMain.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerMain.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerMain.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerMain.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerMain.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerLdaps.groups|label": {
     "en": "a26d0335fd04118c",
     "text": "LDAPS：TLS 密钥交换组"
@@ -13482,6 +15682,70 @@
   "listenerLdaps.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerLdaps.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerLdaps.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerLdaps.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerDebugger.groups|label": {
     "en": "701b67581d57318f",
@@ -13495,6 +15759,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerDebugger.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerDebugger.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerDebugger.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerDebugger.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerSpiffeServer.groups|label": {
     "en": "116d70795b398dbc",
     "text": "SPIRE Server API：TLS 密钥交换组"
@@ -13506,6 +15834,70 @@
   "listenerSpiffeServer.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeServer.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerSpiffeBroker.groups|label": {
     "en": "767628e980660319",
@@ -13519,6 +15911,70 @@
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
   },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerSpiffeBroker.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
   "listenerCell.groups|label": {
     "en": "c83c9c94feb26255",
     "text": "单元间通道：TLS 密钥交换组"
@@ -13530,6 +15986,70 @@
   "listenerCell.groups|restartReason": {
     "en": "5f1d549fb813d222",
     "text": "TLS 上下文在创建监听器时构建"
+  },
+  "listenerCell.groups|csvValueNotes|X25519MLKEM768": {
+    "en": "a300b029fd48116e",
+    "text": "混合后量子：ML-KEM-768 搭配 X25519 · 浏览器最先提供的组"
+  },
+  "listenerCell.groups|csvValueNotes|SecP256r1MLKEM768": {
+    "en": "979fae2e77ae878a",
+    "text": "混合后量子：ML-KEM-768 搭配 P-256"
+  },
+  "listenerCell.groups|csvValueNotes|SecP384r1MLKEM1024": {
+    "en": "480475023c049698",
+    "text": "混合后量子：ML-KEM-1024 搭配 P-384 · CNSA 2.0 级别"
+  },
+  "listenerCell.groups|csvValueNotes|X25519": {
+    "en": "aeec4d255a4ad29f",
+    "text": "经典曲线 · 速度快 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-256": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|X448": {
+    "en": "fea1b2ee53ab24b3",
+    "text": "经典曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-384": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|P-521": {
+    "en": "6ed1ef0d69c7c11c",
+    "text": "经典 NIST 曲线 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM512": {
+    "en": "ee0a8da10e39e433",
+    "text": "纯 ML-KEM-512，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM768": {
+    "en": "617ead02358706ef",
+    "text": "纯 ML-KEM-768，无经典部分 · 后量子 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|MLKEM1024": {
+    "en": "ba716d169c240680",
+    "text": "纯 ML-KEM-1024，无经典部分 · 后量子，CNSA 2.0 级别 · 很少有客户端提供"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe2048": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe3072": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe4096": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe6144": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
+  },
+  "listenerCell.groups|csvValueNotes|ffdhe8192": {
+    "en": "4f7da14ccf435d2b",
+    "text": "有限域（RFC 7919） · 比曲线慢得多 · 非后量子"
   },
   "listenerMain.signatureAlgorithms|label": {
     "en": "71a68ce4b4cb4ca5",

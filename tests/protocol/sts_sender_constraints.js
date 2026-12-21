@@ -58,6 +58,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_sender_constraints");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "sc-client-secret-" + K.rand(12);
@@ -149,18 +150,18 @@ async function rotation() {
     if (one[1]) {
       check("R. " + one[0] + ": the refresh rotates — a new refresh token " +
             "is issued and the old one is refused", function () {
-        assert.strictEqual(next.status, 200, K.shown(next));
+        assert.strictEqual(next.status, HttpStatus.OK, K.shown(next));
         assert.ok(next.json.refresh_token &&
                   next.json.refresh_token !== rt, K.shown(next));
-        assert.strictEqual(old.status, 400, K.shown(old));
+        assert.strictEqual(old.status, HttpStatus.BAD_REQUEST, K.shown(old));
         assert.strictEqual(old.json.error, "invalid_grant");
       });
     } else {
       check("R. with neither mode nor the setting, nothing rotates: the " +
             "same refresh token is redeemed again", function () {
-        assert.strictEqual(first.status, 200, K.shown(first));
-        assert.strictEqual(next.status, 200, K.shown(next));
-        assert.strictEqual(old.status, 200, K.shown(old));
+        assert.strictEqual(first.status, HttpStatus.OK, K.shown(first));
+        assert.strictEqual(next.status, HttpStatus.OK, K.shown(next));
+        assert.strictEqual(old.status, HttpStatus.OK, K.shown(old));
       });
     }
   }
@@ -174,7 +175,7 @@ async function refreshDpop() {
   const unboundRefresh = off.json.refresh_token;
   check("D1. with the settings off a plain token request still gets a " +
         "refresh token", function () {
-    assert.strictEqual(off.status, 200, K.shown(off));
+    assert.strictEqual(off.status, HttpStatus.OK, K.shown(off));
     assert.ok(unboundRefresh);
   });
   // The same realm's unbound refresh token is presented in the DPoP realm
@@ -188,7 +189,8 @@ async function refreshDpop() {
   check("D2. with the setting on, a token request carrying no proof is " +
         "refused WHOLE — no access token either (STS-OAUTH-0521)",
         function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_dpop_proof");
     assert.ok(!c.answer.json.access_token);
     assert.ok(c.rose >= 1);
@@ -200,7 +202,7 @@ async function refreshDpop() {
   const bound = await issue(R.dpop, { DPoP: proof(R.dpop) });
   check("D4. the same request with a proof is issued, as a DPoP token set",
         function () {
-    assert.strictEqual(bound.status, 200, K.shown(bound));
+    assert.strictEqual(bound.status, HttpStatus.OK, K.shown(bound));
     assert.ok(bound.json.refresh_token && bound.json.access_token);
     assert.strictEqual(String(bound.json.token_type).toLowerCase(), "dpop");
   });
@@ -210,7 +212,8 @@ async function refreshDpop() {
   check("D5. redeeming a bound refresh token without a proof is refused " +
         "invalid_grant by the binding check that was already there " +
         "(STS-OAUTH-0215)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_grant");
     assert.ok(c.rose >= 1);
   });
@@ -220,7 +223,8 @@ async function refreshDpop() {
   check("D6. AN UNBOUND REFRESH TOKEN IS REFUSED RATHER THAN BOUND to the " +
         "key presenting it, invalid_grant (STS-OAUTH-0523)", function () {
     assert.ok(earlyRefresh, K.shown(early));
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.strictEqual(c.answer.json.error, "invalid_grant");
     assert.ok(c.rose >= 1);
   });
@@ -229,13 +233,14 @@ async function refreshDpop() {
   });
   check("D7. and an unbound one with no proof at all is its own refusal " +
         "(STS-OAUTH-0524)", function () {
-    assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1);
   });
   let r = await refresh(R.dpop, bound.json.refresh_token,
                         { DPoP: proof(R.dpop) });
   check("D8. and the bound one with its own proof is redeemed", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(r.json.access_token);
   });
   r = await issue(R.off, { DPoP: proof(R.off) });
@@ -244,13 +249,13 @@ async function refreshDpop() {
                              { DPoP: proof(R.off, rotated) });
   check("D9. setting off: an authenticated client refreshing with a NEW " +
         "key is issued a DPoP token set (RFC 9449 section 5)", function () {
-    assert.strictEqual(next.status, 200, K.shown(next));
+    assert.strictEqual(next.status, HttpStatus.OK, K.shown(next));
     assert.strictEqual(String(next.json.token_type).toLowerCase(), "dpop");
   });
   r = await issue(R.off);
   check("D10. and the realm next door is untouched: a token request with " +
         "no proof is issued there", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
   log.debug("Leaving refreshDpop().");
   return bound.json.access_token;
@@ -283,7 +288,7 @@ async function refreshMtls() {
   check("M1. a token request with no client certificate is refused " +
         "invalid_client 401, recorded STS-OAUTH-0522 (no certificate) or " +
         "STS-OAUTH-0527 (a port that cannot ask for one)", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.strictEqual(rose.length, 1, JSON.stringify([before, after]));
   });
@@ -325,7 +330,8 @@ async function resources(boundAccess) {
   check("A1. with oauth2.accessTokenRequireDpop on, UserInfo refuses a " +
         "bearer token 401 with a DPoP challenge (STS-OAUTH-0528)",
         function () {
-    assert.strictEqual(refusedBearer.status, 401, K.shown(refusedBearer));
+    assert.strictEqual(refusedBearer.status, HttpStatus.UNAUTHORIZED, K
+      .shown(refusedBearer));
     assert.ok(String(refusedBearer.headers.get("www-authenticate") || "")
       .indexOf("DPoP") === 0,
       refusedBearer.headers.get("www-authenticate"));
@@ -333,22 +339,22 @@ async function resources(boundAccess) {
   });
   check("A2. and a bound token with no proof beside it is refused too " +
         "(STS-OAUTH-0529)", function () {
-    assert.strictEqual(refusedUnproved.status, 401,
+    assert.strictEqual(refusedUnproved.status, HttpStatus.UNAUTHORIZED,
                        K.shown(refusedUnproved));
     assert.ok(rose0529 > n0529);
   });
   check("A3. a proved bound token is answered", function () {
-    assert.strictEqual(proved.status, 200, K.shown(proved));
+    assert.strictEqual(proved.status, HttpStatus.OK, K.shown(proved));
   });
   check("A4. and the realm's own /admin-api still answers the service-wide " +
         "API client's bearer token while the setting is on (#28)",
         function () {
-    assert.strictEqual(ownApi.status, 200, K.shown(ownApi));
+    assert.strictEqual(ownApi.status, HttpStatus.OK, K.shown(ownApi));
   });
   let r = await userinfo(R.atDpop, "Bearer", bearer);
   check("A5. with the setting off the same bearer token is accepted — the " +
         "refusal is the setting and nothing else", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   });
 
   log.info("=== T. oauth2.accessTokenRequireMtls ===");
@@ -366,9 +372,10 @@ async function resources(boundAccess) {
     .access_token);
   check("T1. the mutual TLS row refuses a token carrying no thumbprint " +
         "(STS-OAUTH-0530), and the realm next door does not", function () {
-    assert.strictEqual(unbound.status, 401, K.shown(unbound));
+    assert.strictEqual(unbound.status, HttpStatus.UNAUTHORIZED, K
+      .shown(unbound));
     assert.ok(rose0530 > n0530);
-    assert.strictEqual(next.status, 200, K.shown(next));
+    assert.strictEqual(next.status, HttpStatus.OK, K.shown(next));
   });
 
   log.info("=== G. /admin-api ===");
@@ -376,7 +383,8 @@ async function resources(boundAccess) {
     headers: { Authorization: "Bearer " + boundAccess } });
   check("G1. a DPoP-bound token presented to /admin-api as Bearer is not " +
         "accepted", function () {
-    assert.ok(r.status === 401 || r.status === 403, K.shown(r));
+    assert.ok(r.status === HttpStatus.UNAUTHORIZED || r
+      .status === HttpStatus.FORBIDDEN, K.shown(r));
   });
   log.debug("Leaving resources().");
 }

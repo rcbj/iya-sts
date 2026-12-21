@@ -7,8 +7,10 @@
 # tests/Dockerfile (a Maven + Temurin image), keycloak-uma-driver/build.sh's
 # steps for wss4j-ws-security-dom:
 #
-#   1. Maven resolves the pom's dependencies; every jar is held to its sha256
-#      in jars.sha256, and the directory to exactly that list.
+#   1. Maven resolves the pom's dependencies (offline from the ghcr.io deps
+#      image, or online with backoff when it is not published yet: #2264,
+#      tests/tools/maven-resolve.sh); every jar is held to its sha256 in
+#      jars.sha256, and the directory to exactly that list.
 #   2. javac compiles the one source file against them (release 17, every
 #      lint as an error).
 #   3. jlink makes the smallest runtime the driver needs, so the runner
@@ -23,12 +25,14 @@ set -euo pipefail
 
 SRC="${1:?usage: build.sh <source dir> <output dir>}"
 OUT="${2:?usage: build.sh <source dir> <output dir>}"
-M2="${MAVEN_REPO:-/tmp/m2}"
 
 mkdir -p "${OUT}/lib" "${OUT}/licenses"
-mvn -B -q -f "${SRC}/pom.xml" -Dmaven.repo.local="${M2}" \
-  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
-  -DincludeScope=runtime -DoutputDirectory="${OUT}/lib"
+# The resolution is tests/tools/maven-resolve.sh (#2264), shared with the
+# other two drivers and with the deps image: OFFLINE (`mvn -o`) from
+# ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash> when the stage mounted it at
+# /maven-deps, and from Maven Central with retry and backoff when it did not.
+# It sits beside this directory both here and in the image (/usr/src/).
+"$(dirname "$0")/../maven-resolve.sh" "${SRC}/pom.xml" "${OUT}/lib"
 (cd "${OUT}/lib" && sha256sum -c --strict "${SRC}/jars.sha256")
 expected="$(awk '{print $2}' "${SRC}/jars.sha256" | sort)"
 present="$(cd "${OUT}/lib" && ls -1 | sort)"

@@ -57,7 +57,7 @@
 // KDC.
 // ---------------------------------------------------------------------------
 
-var prim = require("./krb5_primitives.js");
+var kbytes = require("./krb5_bytes.js");
 var bunyan = require("bunyan");
 var logLevelProblem = null;
 var log = bunyan.createLogger({
@@ -77,11 +77,12 @@ if (logLevelProblem) {
   log.debug("Caught in krb5_ndr log level: " + logLevelProblem);
 }
 
-var MAX_NDR_BYTES = 1024 * 1024;
+const KerberosProperties = require("./properties");
+var MAX_NDR_BYTES = KerberosProperties.MAX_NDR_BYTES;
 // A PAC listing more groups than this is not a PAC. Windows' own practical
 // limit is far lower, and an unbounded count is an allocation an attacker
 // chooses.
-var MAX_ARRAY_ELEMENTS = 8192;
+var MAX_ARRAY_ELEMENTS = KerberosProperties.MAX_ARRAY_ELEMENTS;
 
 // ---------------------------------------------------------------------------
 // Reading.
@@ -89,7 +90,7 @@ var MAX_ARRAY_ELEMENTS = 8192;
 
 function createReader(bytes) {
   log.debug("Entering createReader().");
-  var b = prim.toBytes(bytes);
+  var b = kbytes.toBytes(bytes);
   if (b.length > MAX_NDR_BYTES) {
     log.debug("Leaving createReader().");
     throw new Error("krb5: refusing to read " + b.length + " bytes of NDR " +
@@ -205,7 +206,8 @@ function createReader(bytes) {
 // (rule 3). Two sentinel values are meaningful rather than exceptional, and a
 // reader that rendered them as dates in the year 30828 would be technically
 // right and useless.
-var FILETIME_EPOCH_DIFFERENCE_MS = 11644473600000;
+var FILETIME_EPOCH_DIFFERENCE_MS =
+  KerberosProperties.FILETIME_EPOCH_DIFFERENCE_MS;
 
 function readFileTime(r) {
   log.debug("Entering readFileTime().");
@@ -454,7 +456,7 @@ function createWriter() {
     },
     // A hot path: called once per byte run of every NDR stream written, so no
     // Entering/Leaving pair here — it would drown the log.
-    bytes: function (b) { push(prim.toBytes(b)); return w; },
+    bytes: function (b) { push(kbytes.toBytes(b)); return w; },
     // A hot path: called once per padding run of every NDR stream written, so
     // no Entering/Leaving pair here — it would drown the log.
     zeros: function (n) { push(new Uint8Array(n)); return w; },
@@ -564,7 +566,8 @@ function writeConformantSid(w, sid) {
 // is the reliable sign that what follows is NDR rather than DER.
 // ---------------------------------------------------------------------------
 
-var TYPE_MARSHALLING_HEADER_BYTES = 16;
+var TYPE_MARSHALLING_HEADER_BYTES =
+  KerberosProperties.TYPE_MARSHALLING_HEADER_BYTES;
 
 function writeTypeMarshallingHeaders(w) {
   log.debug("Entering writeTypeMarshallingHeaders().");
@@ -609,7 +612,7 @@ function readTypeMarshallingHeaders(r) {
     version: version,
     endianness: endianness,
     objectBufferLength: objectBufferLength,
-    filler: prim.toHex(filler)
+    filler: kbytes.toHex(filler)
   };
 }
 

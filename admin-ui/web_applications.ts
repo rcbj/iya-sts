@@ -27,8 +27,6 @@ import AuditPage = require('./web_audit');
 import DocLinks = require('../common/web_doc_links');
 import WsTrustProtection = require('./web_wstrust_protection');
 
-type Json = any;
-
 // The links the applications pages end with. A function of the translator
 // since #539, where it was the constant APPLICATIONS_LINKS.
 const applicationsLinks = function (t) {
@@ -1254,6 +1252,9 @@ class ApplicationsPage {
         // The two titles were raw text in the markup, an apostrophe and all,
         // so their messages go in unescaped, as `t.html` returns them (#539).
         return '<tr><td><code>' + kit.esc(attr.name) + '</code>' +
+          // #1649: the storage sentence is the third column. What the
+          // address is used for is said here, beside the name.
+          kit.fieldUseHtml(attr.name) +
           (note.sensitive ? ' <span class="state-revoked">' +
            t.html('consoleApplications.a2.credentialBadge') + '</span>' :
            '') +
@@ -2159,6 +2160,31 @@ class ApplicationsPage {
         });
       const samlPanels = group.id === 'saml'
         ? kit.subTabbedPanels(group.label, samlFamilyPanels) : '';
+      // A WS-FEDERATION RELYING PARTY'S METADATA (#2993): the SAML family
+      // panels' form, posting to `/admin/wsfed`, which
+      // `POST /admin-api/wsfed/upload-metadata` mirrors. What it writes —
+      // the encryption certificate, and the passive endpoint where the
+      // entry has no reply address — is `ws-federation/rp_metadata.ts`'s.
+      const wsfedMetadataForm = group.id !== 'wsfed' ? '' : kit.frame(
+        '<h3>' + t.html('consoleSaml.meta.title') + '</h3>' +
+        kit.note(t.html('consoleApplications.a2.wsfedMetadataNote')) +
+        '<form method="post" action="/admin/wsfed#cfg-wsfed" ' +
+        'enctype="multipart/form-data">' + carryBack +
+        '<input type="hidden" name="action" value="upload-metadata">' +
+        '<input type="hidden" name="rp" value="' +
+        kit.esc(row.identifier) + '">' +
+        '<div class="formrow"><label for="cfg-wsfed-document">' +
+        t.html('consoleSaml.meta.upload') +
+        '</label><textarea id="cfg-wsfed-document" name="document" ' +
+        'rows="4" cols="60" placeholder="' +
+        kit.esc(t.text('consoleSaml.meta.paste')) +
+        kit.esc('<md:EntityDescriptor>…') +
+        '"></textarea></div><div class="formrow"><label ' +
+        'for="cfg-wsfed-file">' + t.html('consoleSaml.meta.orFile') +
+        '</label><input type="file" id="cfg-wsfed-file" name="file" ' +
+        'accept=".xml,application/samlmetadata+xml,application/xml,' +
+        'text/xml"><button>' + t.html('consoleSaml.meta.consume') +
+        '</button></div></form>');
       // ON OAUTH AND SAML THE FIELDS COME FIRST (rcbj, 2026-10-07, #500):
       // their simplified view is the attributes most often set, and the
       // claims and lifetimes sections were drawn above it. Elsewhere the
@@ -2195,7 +2221,7 @@ class ApplicationsPage {
         launchCard + observedFlows +
         (group.id === 'saml' ? samlPanels :
           (fieldsFirst ? fieldForm + sections : sections + fieldForm)) +
-        xpathBuilder + passkeyCard + '</div>';
+        wsfedMetadataForm + xpathBuilder + passkeyCard + '</div>';
     }).join('');
     const bar = '<nav class="tabbar subbar" aria-label="' +
       t.html('consoleApplications.a2.tabConfig') + '">' +
@@ -2437,7 +2463,45 @@ class ApplicationsPage {
       ['oauthGrantTypeObserved', 'oauthResponseTypeObserved',
        'appRedirectUriObserved', 'oauthScope', 'appAuthorizationServer'],
       ApplicationsPage.undeclaredScopesLine(row, t) +
-      ApplicationsPage.tokenResponseTypesLine(row, t));
+      ApplicationsPage.tokenResponseTypesLine(row, t) +
+      ApplicationsPage.unrestrictedResponseModesLine(row, t));
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT AN EMPTY RESPONSE-MODE LIST STANDS FOR (ASVS 5.0.0 10.4.12): a
+  // line under the observed ones, drawn only where `oauthResponseMode` lists
+  // nothing, read off the view's `observed.emptyResponseModes` (which
+  // `/admin-api` answers too). In product an empty list is DERIVED at the
+  // authorization endpoint from the client's response types (rcbj,
+  // 2026-11-30, "Derive at request time"), and the line names the modes it
+  // stands for; where development mode or `oauth2.emptyResponseModesMeanAny`
+  // lets it mean any mode, the line says so. A client registered, seeded or
+  // created with response types since #2247 gets a list and no line; one
+  // stored before keeps the empty list until an administrator writes one,
+  // and this line is how they find it.
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws the line saying what a client's empty response-mode list stands
+   * for.
+   *
+   * @param row - the application's view, `page.config.observed` in it
+   * @param t - the page's translator (#539)
+   * @returns the line as HTML, or ''
+   */
+  static unrestrictedResponseModesLine(row, t) {
+    const config = row && row.page ? row.page.config : null;
+    const observed = config && config.observed ? config.observed : null;
+    const state = observed && observed.emptyResponseModes;
+    if (!state) {
+      return '';
+    }
+    const modes: string[] = [].concat(state.modes || []);
+    const sentence = state.derived
+      ? t.html('consoleApplications.a2.responseModesDerived',
+               { modes: modes.join(' ') })
+      : t.html('consoleApplications.a2.responseModesAny');
+    return '<div class="fg-observed-row sub" id="cfg-response-modes">' +
+      '<p>' + sentence + '</p></div>';
   }
 
   // ---------------------------------------------------------------------------
@@ -3543,15 +3607,43 @@ class ApplicationsPage {
     const did = facts.did;
     const url = facts.url;
     const canWrite = ctx.write;
-    const algorithms = ['ES256', 'ES384', 'EdDSA'];
+    // THE ALGORITHMS THE ANSWER OFFERS (#2714): the classical three, ES256
+    // first and checked as the default always was, and — while
+    // keys.postQuantumSigning is on — ML-DSA-44/65/87 and the seven JOSE
+    // composites, each an AKP key (RFC 9964), drawn as more radios of the
+    // same choice on a row of their own. The act refuses what the answer
+    // leaves out, so the page offers exactly what it can do.
+    const offered = Array.isArray(facts.keyAlgorithms) &&
+      facts.keyAlgorithms.length
+      ? facts.keyAlgorithms : ['ES256', 'ES384', 'EdDSA'];
+    const classical = ['ES256', 'ES384', 'EdDSA'];
+    const algorithms = offered.filter(function (alg) {
+      return classical.indexOf(alg) >= 0;
+    });
+    const pqAlgorithms = offered.filter(function (alg) {
+      return classical.indexOf(alg) < 0;
+    });
     // Each algorithm's tooltip, by a literal key apiece: the catalog test
     // reads keys out of the source, so a key built from the name would be
-    // one it could not see (#539).
+    // one it could not see (#539). A post-quantum one is ML-DSA's tooltip
+    // or a composite's, its name telling which set and which half.
     const algorithmTip = function (alg) {
+      if (/^ML-DSA-\d+$/.test(alg)) {
+        return t.html('consoleApplications.a2.tipMlDsa');
+      }
+      if (/^ML-DSA-/.test(alg)) {
+        return t.html('consoleApplications.a2.tipComposite');
+      }
       return alg === 'ES256'
         ? t.html('consoleApplications.a2.tipES256')
         : (alg === 'ES384' ? t.html('consoleApplications.a2.tipES384')
                            : t.html('consoleApplications.a2.tipEdDSA'));
+    };
+    const radio = function (alg, checked) {
+      return '<label' + kit.tip(algorithmTip(alg)) +
+        '><input type="radio" name="algorithm" value="' +
+        kit.esc(alg) + '"' + (checked ? ' checked' : '') + '> ' +
+        kit.esc(alg) + '</label>';
     };
     const anchor = where === 'credentials' ? '#credentials-did' : '#cfg-did';
     const keys = facts.methods;
@@ -3636,11 +3728,15 @@ class ApplicationsPage {
           '<span>' + t.html('consoleApplications.a2.generateKeyPair') +
           '</span> ' +
           algorithms.map(function (alg, index) {
-            return '<label' + kit.tip(algorithmTip(alg)) +
-              '><input type="radio" name="algorithm" value="' +
-              alg + '"' + (index === 0 ? ' checked' : '') + '> ' + alg +
-              '</label>';
+            return radio(alg, index === 0);
           }).join(' ') +
+          (pqAlgorithms.length
+            ? '</div><div class="formrow"><span>' +
+              t.html('consoleApplications.a2.pqKeyPair') + '</span> ' +
+              pqAlgorithms.map(function (alg) {
+                return radio(alg, false);
+              }).join(' ') + '</div><div class="formrow">'
+            : '') +
           ' <label' + kit.tip(t.html('consoleApplications.a2.replaceTip')) +
           '><input ' +
           'type="checkbox" name="replace" value="yes"> ' +
@@ -5085,8 +5181,9 @@ class ApplicationsPage {
   // ---------------------------------------------------------------------------
   // RETURN ADDRESSES A DEVELOPMENT-MODE REQUEST PUT ON THIS ENTRY (2026-09-12).
   //
-  // A SAML ACS URL, a SAML 1.1 `shire`, a WS-Federation `wreply` or this
-  // service's own learnt callback, written by a sighting and marked OBSERVED on
+  // A SAML ACS URL, a SAML 1.1 `shire`, a WS-Federation `wreply`, a GNAP
+  // finish URI or this service's own learnt callback, written by a sighting
+  // and marked OBSERVED on
   // `appReturnAddressObserved`. Product mode refuses a marked address until it
   // is confirmed — `applications.returnAddressesOf()` is the rule — and this is
   // where an operator decides which way each one goes, BEFORE switching a realm
@@ -5134,7 +5231,8 @@ class ApplicationsPage {
           label +
           '</button></form>';
       }
-      return '<tr><td><code>' + kit.esc(one.attribute) + '</code></td>' +
+      return '<tr><td><code>' + kit.esc(one.attribute) + '</code>' +
+        kit.fieldUseHtml(one.attribute) + '</td>' +
         '<td><code>' + kit.esc(one.value) + '</code>' +
         (one.held ? '' : '<div class="sub">' +
                          t.html('consoleApplications.a3.markLeft') +
@@ -5187,7 +5285,6 @@ class ApplicationsPage {
     const identifier = row.identifier;
     // The permissions state is the answer's (`page.permissions`, #446).
     const state = row.page.permissions;
-    const held = state.held;
     const exposes = state.exposes;
     const offerable = state.offerable;
     const heldPage = state.heldPage;

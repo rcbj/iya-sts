@@ -79,6 +79,15 @@ class PortalShell {
    * Selects the column's open sections, for the runtime's `toggle`.
    */
   static readonly OPEN_SECTIONS = '.side details.navsec[open]';
+  /**
+   * The id of the navigation column's card, which the menu button controls
+   * on a phone (#2466).
+   */
+  static readonly NAV_CARD_ID = 'sts-portal-nav-card';
+  /**
+   * The class `.side` carries while the menu is open on a phone (#2466).
+   */
+  static readonly NAV_OPEN = 'navopen';
 
   /**
    * The parameters of a page's query that a redraw of it keeps.
@@ -147,15 +156,118 @@ class PortalShell {
   // are `common/web_nav_sections.ts`'s, shared with `admin-ui/web_shell.ts`;
   // what is drawn open is the runtime's choice (`openSection`), and a caller
   // that names none draws every section closed.
+  //
+  // WHICH PAGES IT DRAWS (#2446, #2452) comes from `me.offers.pages`: a
+  // member that is false is dropped, then a section with nothing left.
+  // `NAV` stays the whole list. Absent offers draw every page, so a caller
+  // from before this answer, and a test that draws the shell with none, is
+  // unchanged. Overview's member is `overview`. A `web_` module logs nothing.
+  /**
+   * The `offers.pages` member of a column path. A path that is not a
+   * column page returns its own rest, which is absent from `pages`, so it
+   * stays shown.
+   *
+   * @param path - a page's path
+   * @returns that member's name
+   */
+  static offerKeyOf(path: string): string {
+    let rest = String(path || '');
+    if (rest.indexOf(kit.BASE) === 0) {
+      rest = rest.slice(kit.BASE.length);
+    }
+    rest = rest.replace(/^\//, '');
+    if (rest === '') {
+      return 'overview';
+    }
+    const named: Record<string, string> = {
+      'sign-ins': 'signIns',
+      'shared-with-me': 'sharedWithMe',
+      'tokens-and-keys': 'tokensAndKeys',
+      'app-passwords': 'appPasswords',
+      'self-issued': 'selfIssued',
+      'access-requests': 'accessRequests',
+      'access-request': 'accessRequest',
+      'claim-sources': 'claimSources',
+      'connected-accounts': 'connectedAccounts',
+      'claim-languages': 'claimLanguages',
+      'self-service': 'selfService',
+      'owned/roles': 'ownedRoles',
+      'owned/groups': 'ownedGroups',
+      'owned/service-accounts': 'ownedServiceAccounts',
+      'owned/applications': 'ownedApplications',
+      'signing-key': 'signingKey'
+    };
+    if (Object.prototype.hasOwnProperty.call(named, rest)) {
+      return named[rest];
+    }
+    return rest;
+  }
+
+  /**
+   * Whether a column page is hidden for this person. A page outside the
+   * column, and a page whose offer member is absent, is not. Absent
+   * offers hide nothing.
+   *
+   * @param path - the page path
+   * @param offers - `me.offers`, or absent
+   * @returns whether the page is hidden
+   */
+  static pageHidden(path: string, offers: Json): boolean {
+    const pages = offers && offers.pages;
+    if (!pages) {
+      return false;
+    }
+    const key = PortalShell.offerKeyOf(path);
+    if (!key) {
+      return false;
+    }
+    return pages[key] === false;
+  }
+
+  /**
+   * The note a hidden page draws in place of its controls.
+   *
+   * @param t - the translator
+   * @returns the note as HTML
+   */
+  static turnedOff(t: Json): string {
+    return '<p>' + t.html('portal.page.turnedOff') + '</p>';
+  }
+
+  /**
+   * The column's sections with the pages this person is not offered
+   * removed. `NAV` itself is not changed.
+   *
+   * @param offers - `me.offers`, or absent
+   * @returns the sections to draw
+   */
+  static visibleNav(offers: Json): Json[] {
+    const pages = offers && offers.pages;
+    if (!pages) {
+      return kit.NAV;
+    }
+    return kit.NAV.map(function (section: Json): Json {
+      return { key: section.key,
+        items: section.items.filter(function (item: Json): boolean {
+          const key = PortalShell.offerKeyOf(item.path);
+          return !key || pages[key] !== false;
+        }) };
+    }).filter(function (section: Json): boolean {
+      return section.items.length > 0;
+    });
+  }
+
   /**
    * The navigation column.
    *
    * @param active - the page's path
    * @param t - the translator
    * @param openSection - optional; the key of the one section drawn open
+   * @param offers - optional; `me.offers`, filtering the column
    * @returns the column's HTML
    */
-  static navBar(active: string, t: Json, openSection?: string | null): string {
+  static navBar(active: string, t: Json, openSection?: string | null,
+                offers?: Json): string {
     // Composed keys, built first, for `headingFor()`'s reason. A call
     // whose argument is the literal prefix `'portal.section.'` is read as
     // the key `section.` (2026-11-01). The real keys are already in the
@@ -166,7 +278,8 @@ class PortalShell {
     };
     const holding = PortalShell.sectionKeyOf(active);
     return '<nav aria-label="' + kit.esc(t.text('portal.shell.navAria')) +
-      '">' + kit.NAV.map(function (section: Json): string {
+      '">' + PortalShell.visibleNav(offers).map(function (section: Json):
+          string {
         const whatKey = 'portal.section.' + section.key + '.what';
         const titleKey = 'portal.section.' + section.key + '.title';
         return WebNavSections.section({
@@ -317,8 +430,14 @@ class PortalShell {
       t.html('portal.shell.signOut') + '</button></form>' +
       PortalShell.accountMenu(page.accounts, page.subject, t) +
       PortalShell.chooser(t, me && me.locale, returnTo) + '</div></header>' +
-      '<div class="shell"><div class="side"><div class="card">' +
-      PortalShell.navBar(page.active, t, page.openSection) +
+      // THE MENU BUTTON (#2466): hidden on a wide screen, where the column
+      // is drawn as it always was. On a phone the column is folded behind
+      // it, so a page's content is the first thing on the screen.
+      '<div class="shell"><div class="side">' +
+      PortalShell.menuToggle(t) +
+      '<div class="card" id="' + PortalShell.NAV_CARD_ID + '">' +
+      PortalShell.navBar(page.active, t, page.openSection,
+                         me && me.offers) +
       '</div></div><div class="main">' +
       // Above the flash, so a message does not push the link down (#895).
       DocLinks.portalHtml(DocLinks.forPortalPage(page.active), t) +
@@ -326,6 +445,53 @@ class PortalShell {
       (page.message ? '<div class="ok">' + kit.esc(page.message) + '</div>'
                     : '') +
       page.cards + '</div></div>', true);
+  }
+
+  // THE MENU BUTTON (#2466). The smartphone layout is chosen by the screen
+  // width, in the stylesheet (`PortalKit`'s phone rules): below it the
+  // navigation column is folded behind this button, and above it the button
+  // is not displayed and the column is the one it always was. A BUTTON AND
+  // NOT A `<details>`, because a `<details>` cannot be held open by a media
+  // query, and a desktop must never meet a closed one. It opens and closes
+  // nothing but the column; a page drawn anew draws it closed.
+  /**
+   * Draws the button that shows and hides the navigation on a phone.
+   *
+   * @param t - the translator
+   * @returns the button's HTML
+   */
+  static menuToggle(t: Json): string {
+    return '<button type="button" class="navtoggle" aria-expanded="false" ' +
+      'aria-controls="' + PortalShell.NAV_CARD_ID + '" title="' +
+      kit.esc(t.text('portal.shell.menuTitle')) + '">' +
+      '<span class="navtoggleicon" aria-hidden="true"></span>' +
+      t.html('portal.shell.menu') + '</button>';
+  }
+
+  /**
+   * Opens or closes the navigation on a phone when a click lands on the
+   * menu button (#2466).
+   *
+   * @param target - the click's target
+   * @returns whether the click was the menu button's
+   */
+  static toggleMenu(target: Json): boolean {
+    let el = target;
+    while (el && !(el.classList && el.classList.contains('navtoggle'))) {
+      el = el.parentElement;
+    }
+    const side = el && el.parentElement;
+    if (!side || !side.classList) {
+      return false;
+    }
+    const open = !side.classList.contains(PortalShell.NAV_OPEN);
+    if (open) {
+      side.classList.add(PortalShell.NAV_OPEN);
+    } else {
+      side.classList.remove(PortalShell.NAV_OPEN);
+    }
+    el.setAttribute('aria-expanded', open ? 'true' : 'false');
+    return true;
   }
 
   // THE PERSON'S PHOTO (#719), this realm's own copy and nothing else: its

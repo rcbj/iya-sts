@@ -120,6 +120,7 @@ import cacheRegistry = require('./cache_registry');
 import clusterClaims = require('../cluster/cluster_claims');
 import hardwareTokens = require('./hardware_tokens');
 import entryObserver = require('./entry_observer');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -150,11 +151,12 @@ const CHALLENGE_TITLE = 'iya-sts OpenPGP key registration';
 
 // The publication register's bound per realm, as the hardware token
 // register's.
-const PUBLISHED_MAX = 5000;
+import CommonProperties = require('./properties');
+const PUBLISHED_MAX = CommonProperties.PUBLISHED_MAX;
 
 // The challenges a process holds per realm (a cache over the store, which
 // holds one per person registering).
-const CHALLENGES_MAX = 5000;
+const CHALLENGES_MAX = CommonProperties.CHALLENGES_MAX;
 
 // ---------------------------------------------------------------------------
 // THE CHALLENGES, per realm at the declaration (header). `expiresAt` in
@@ -162,11 +164,17 @@ const CHALLENGES_MAX = 5000;
 // as the publication register is, so what a process holds is bounded: one
 // challenge per person is a store as large as the directory, and is read
 // by its holder's key.
+//
+// NO TOMBSTONE (#2787). The key is the PERSON, so it is written again at
+// their next registration, and a key that has left a tombstone is refused
+// at the save: a person could not register a second key until the first
+// challenge's tombstone was purged, 7 days by default. What makes a
+// challenge usable once is the claim on its nonce, at every node and for
+// longer than the challenge lives, not the row's absence.
 // ---------------------------------------------------------------------------
 const challenges = realms.map({
   persist: 'openpgp.challenges',
   onDemand: { maxEntries: CHALLENGES_MAX },
-  tombstone: true,
   expiresAt: realms.expiryField('expiresAt', 1)
 });
 
@@ -531,12 +539,14 @@ class OpenPgpKeys {
   // WHAT A PAGE DRAWS.
   // -------------------------------------------------------------------------
   /**
-   * A person's state, as the portal and the console draw it.
+   * A person's state, as the portal and the console draw it. Asynchronous
+   * since ASVS 5.0.0 11.3.5: `key.aead` is read off the stored key itself
+   * (`aeadOf()`), which openpgp.js reads only asynchronously.
    *
    * @param username - the person
    * @returns the view, or a coded refusal for nobody
    */
-  view(username: string): Json {
+  async view(username: string): Promise<Json> {
     const { log, realms: r } = this.deps;
     log.debug("Entering OpenPgpKeys.view().");
     const p = this.person(username);
@@ -572,7 +582,12 @@ class OpenPgpKeys {
         expiresAt: String(info.expiresAt || ''),
         registeredAt: String(info.registeredAt || ''),
         registeredVia: String(info.via || ''),
-        armored: p.key
+        armored: p.key,
+        // WHETHER MAIL ENCRYPTED TO IT IS AEAD-PROTECTED (ASVS 5.0.0
+        // 11.3.5): filled below, from the key, never from `info` — a key
+        // registered before the member existed answers as truly as a new
+        // one, and nothing stored can disagree with what mail gets.
+        aead: false
       } : null,
       // THE CLASSICAL KEY KEPT BESIDE THIS ONE (#2009 P2), until when.
       classicalKept: this.classicalKept(p),
@@ -598,14 +613,89 @@ class OpenPgpKeys {
                           OpenPgpKeys.keyNames(info, p.mail)),
         smimeUsable: !!(smime && smime.ok),
         smimeCertificate: smime && smime.ok
-          ? { subject: String(smime.subject), serial: String(smime.serial) }
+          ? { subject: String(smime.subject), serial: String(smime.serial),
+              pem: OpenPgpKeys.certificatePem(smime.der) }
           : null,
         smimeProblem: smime && !smime.ok ? String(smime.error) : ''
       },
       realm: r.currentId()
     };
+    if (out.key) {
+      out.key.aead = await this.aeadOf(p.key);
+    }
     log.debug("Leaving OpenPgpKeys.view().");
     return out;
+  }
+
+  /**
+   * WHETHER MAIL ENCRYPTED TO A STORED KEY IS AEAD-PROTECTED (ASVS 5.0.0
+   * 11.3.5; rcbj: keep the encryption as it is, and show it). The answer is
+   * `crypto.js`'s `openpgpWritesAead()`, asked the way `openpgpEncrypt()`
+   * chooses its path: a classical key gets a v2 SEIPD only when its primary
+   * self-signature advertises SEIPD version 2 (RFC 9580), otherwise a v1
+   * SEIPD (CFB with the modification detection code), which is what
+   * openpgp.js writes and stays; an RFC 9980 key always gets a v2 SEIPD.
+   * A key that cannot be read answers false: the page then says the weaker
+   * thing, never the stronger one.
+   *
+   * @param armored - the stored key
+   * @returns whether a message encrypted to it is AEAD-protected
+   */
+  async aeadOf(armored: string): Promise<boolean> {
+    const { log, crypto: c, now } = this.deps;
+    log.debug("Entering OpenPgpKeys.aeadOf().");
+    let out = false;
+    try {
+      out = (await c.openpgpWritesAead(String(armored || ''),
+                                       new Date(now()))) === true;
+    } catch (e) {
+      log.debug("Caught in OpenPgpKeys.aeadOf(): " + ((e && e.message) || e));
+      // A key that no longer reads is drawn as not AEAD-protected; the
+      // mail path reports its own failure when it tries to encrypt.
+      out = false;
+    }
+    log.debug("Leaving OpenPgpKeys.aeadOf(). " + out);
+    return out;
+  }
+
+  /**
+   * The PEM of the S/MIME certificate mail to this person is encrypted to,
+   * or '' when the entry has none that can receive now.
+   *
+   * @param username - the person
+   * @returns the PEM
+   */
+  smimePemOf(username: string): string {
+    const { log } = this.deps;
+    log.debug("Entering OpenPgpKeys.smimePemOf().");
+    const p = this.person(username);
+    const smime = p && p.smime.length
+      ? this.deps.crypto.smimeRecipientCertificate(p.smime,
+                                                   new Date(this.deps.now()))
+      : null;
+    const pem = smime && smime.ok
+      ? OpenPgpKeys.certificatePem(smime.der) : '';
+    log.debug("Leaving OpenPgpKeys.smimePemOf()." + (pem ? '' : ' None.'));
+    return pem;
+  }
+
+  /**
+   * A certificate's DER as PEM.
+   *
+   * @param der - the DER
+   * @returns the PEM, or '' when there is none
+   */
+  static certificatePem(der: Json): string {
+    helpers.log.debug("Entering OpenPgpKeys.certificatePem().");
+    const buf = Buffer.isBuffer(der) ? der
+      : (der ? Buffer.from(der) : Buffer.alloc(0));
+    const lines = buf.length ? (buf.toString('base64').match(/.{1,64}/g) ||
+                                []) : [];
+    const pem = lines.length
+      ? '-----BEGIN CERTIFICATE-----\n' + lines.join('\n') +
+        '\n-----END CERTIFICATE-----\n' : '';
+    helpers.log.debug("Leaving OpenPgpKeys.certificatePem().");
+    return pem;
   }
 
   /**
@@ -862,7 +952,7 @@ class OpenPgpKeys {
         : 'The challenge could not be spent (the store did not answer); ' +
           'try again.'));
     }
-    challenges.delete(holder);
+    OpenPgpKeys.dropChallenge(holder, held);
     const d = key.description;
     const before = p.fingerprint;
     const info = {
@@ -1518,7 +1608,7 @@ class OpenPgpKeys {
     const spent: Json = await this.deps.claims.claim({
       scope: CHALLENGE_SCOPE, value: String(held.nonce),
       ttlMs: Math.max(1000, Number(held.expiresAt) - at + 60000) });
-    challenges.delete(key);
+    OpenPgpKeys.dropChallenge(key, held);
     if (!spent.ok) {
       log.debug("Leaving OpenPgpKeys.issueSmimeKemCertificate(). Spent.");
       return refused(this.refuse('STS-OPENPGP-0037', spent.reason === 'used'
@@ -1597,6 +1687,22 @@ class OpenPgpKeys {
     return { algorithm: String(held.algorithm),
              cipherText: String(held.cipherText),
              expiresAt: new Date(Number(held.expiresAt)).toISOString() };
+  }
+
+  /**
+   * Drops a spent challenge, unless a newer one was issued to the same
+   * person while it was being spent: the key is the person's (#2787).
+   *
+   * @param key - the store's key
+   * @param spent - the challenge that was spent
+   */
+  static dropChallenge(key: string, spent: Json): void {
+    helpers.log.debug("Entering OpenPgpKeys.dropChallenge().");
+    const now: Json = challenges.get(key);
+    if (now && String(now.nonce) === String(spent.nonce)) {
+      challenges.delete(key);
+    }
+    helpers.log.debug("Leaving OpenPgpKeys.dropChallenge().");
   }
 
   /**
@@ -1984,7 +2090,7 @@ class OpenPgpKeys {
     const notFound = function (code: string): void {
       codes.mark(res, code);
       // error-code: none — marked on the line above with the caller's code
-      res.status(404).type('text/plain').send('Not found\n');
+      res.status(HttpStatus.NOT_FOUND).type('text/plain').send('Not found\n');
     };
     if (!/^[a-z0-9.-]{1,253}$/.test(d) || (hash && !WKD_HASH.test(hash))) {
       notFound('STS-OPENPGP-0021');
@@ -1999,7 +2105,7 @@ class OpenPgpKeys {
       return;
     }
     if (!hash) {
-      res.status(200).type('text/plain').send('');
+      res.status(HttpStatus.OK).type('text/plain').send('');
       log.debug("Leaving OpenPgpKeys.answer(). The policy file.");
       return;
     }
@@ -2015,7 +2121,8 @@ class OpenPgpKeys {
                 'Directory lookup for ' + d + ' failed: ' +
                 ((e && e.message) || e));
       codes.mark(res, 'STS-OPENPGP-0023');
-      res.status(500).type('text/plain').send('The key could not be read.\n');
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+        .send('The key could not be read.\n');
       log.debug("Leaving OpenPgpKeys.answer(). Threw.");
       return;
     }
@@ -2024,7 +2131,7 @@ class OpenPgpKeys {
       log.debug("Leaving OpenPgpKeys.answer(). No key.");
       return;
     }
-    res.status(200).type('application/octet-stream').send(bytes);
+    res.status(HttpStatus.OK).type('application/octet-stream').send(bytes);
     log.debug("Leaving OpenPgpKeys.answer(). A key.");
   }
 
@@ -2209,6 +2316,7 @@ export = {
   issueSmimeKemChallenge: slot.forward('issueSmimeKemChallenge'),
   issueSmimeKemCertificate: slot.forward('issueSmimeKemCertificate'),
   smimeKemChallengeOf: slot.forward('smimeKemChallengeOf'),
+  smimePemOf: slot.forward('smimePemOf'),
   register: slot.forward('register'),
   removeKey: slot.forward('removeKey'),
   setPublication: slot.forward('setPublication'),

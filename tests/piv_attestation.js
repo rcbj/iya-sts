@@ -141,6 +141,26 @@ async function checkCarriers(t, dev) {
   log.debug("Leaving checkCarriers().");
 }
 
+// An RSA-2048 SubjectPublicKeyInfo as PivApplet writes it in an attestation:
+// the modulus INTEGER without its leading 00 (so negative, and not DER), and
+// every length around it one shorter. Built from node's own DER of the key.
+function negativeModulus(spki) {
+  log.debug("Entering negativeModulus().");
+  const at = spki.indexOf(Buffer.from([0x02, 0x82, 0x01, 0x01, 0x00]));
+  const modulus = spki.subarray(at + 5, at + 5 + 256);
+  const exponent = spki.subarray(at + 5 + 256);
+  const tlv = function (tag, body) {
+    return Buffer.concat([Buffer.from([tag, 0x82, body.length >> 8,
+                                       body.length & 0xff]), body]);
+  };
+  const rsaKey = tlv(0x30, Buffer.concat([tlv(0x02, modulus), exponent]));
+  const bits = tlv(0x03, Buffer.concat([Buffer.from([0x00]), rsaKey]));
+  // The AlgorithmIdentifier is the 15 bytes after the outer header.
+  const out = tlv(0x30, Buffer.concat([spki.subarray(4, 19), bits]));
+  log.debug("Leaving negativeModulus().");
+  return out;
+}
+
 async function checkVerify(t, dev) {
   log.debug("Entering checkVerify().");
   t.log.info('=== 3. verify ===');
@@ -177,6 +197,23 @@ async function checkVerify(t, dev) {
   t.check((await verifyOf(good)).ok, '3h. and an always touch policy meets ' +
           'it');
   config.clearOverride('piv.touchPolicy');
+  // THE KEY COMPARED BY VALUE, NOT BY ENCODING (develop run 48257645904):
+  // PivApplet writes an RSA attestation's modulus with no leading 00, the
+  // same key as OpenSC's request in other bytes. canonicalSpki() is what
+  // verify() compares, so the two must meet there and another key must not.
+  const spkiOf = function (bits) {
+    return nodeCrypto.generateKeyPairSync('rsa', { modulusLength: bits })
+      .publicKey.export({ type: 'spki', format: 'der' });
+  };
+  const proper = spkiOf(2048);
+  const negative = negativeModulus(proper);
+  t.check(!negative.equals(proper) &&
+          stsCrypto.canonicalSpki(negative)
+            .equals(stsCrypto.canonicalSpki(proper)) &&
+          !stsCrypto.canonicalSpki(negative)
+            .equals(stsCrypto.canonicalSpki(spkiOf(2048))),
+          '3h-ii. an RSA key whose modulus a card wrote as a negative ' +
+          'INTEGER is the same key as the request\'s, and not another');
   // THE #1955 REVIEW: the slot, and where the FIPS mark is read from.
   const cardAuth = await pkivia.slotKey(dev, { slot: '9e' });
   for (const profile of ['tls-client', 'piv-auth', 'digital-signature']) {

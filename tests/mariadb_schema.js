@@ -23,6 +23,13 @@
 //      it does in PostgreSQL (`mariadb/CLAUDE.md`);
 //   E. what PostgreSQL alone has does not leak in: no jsonb, no GIN, no
 //      trigger, no function, no `::` cast.
+//   H. (#1616, #2403, #2585) the audit log's grants and procedures, the
+//      removal table and the four triggers that write it, on the server's
+//      clock, the same in schema.sql and upgrade-1.1.0.sql;
+//   I. (#2403's follow-up) against a real MariaDB when STS_TEST_MARIADB_URL
+//      names one: the audit procedures' floor is read by the application
+//      account from their COMMENT, which it can read and cannot write.
+//      `tests/audit_realm_gone.js` runs the realm purge itself there.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -102,7 +109,7 @@ function checkTheReleaseUpgrade(t, sql, schema) {
           'F3. no sts_sessions_subject_band: MariaDB has none');
   t.check(!/CREATE INDEX CONCURRENTLY/i.test(code),
           'F4. no CREATE INDEX CONCURRENTLY: MariaDB has none');
-  // Release 1.1.0's version, 32: upgrade-1.1.0.sql records 33 (#1616), and
+  // Release 1.1.0's version, 32: upgrade-1.1.0.sql records 34 (#2662), and
   // this file takes a store to 1.1.0 and no further.
   t.check(upgrade.indexOf(
     'INSERT IGNORE INTO sts_schema (version) VALUES (32)') >= 0,
@@ -154,15 +161,34 @@ function checkTheScopeUpgrade(t) {
   const code = upgrade.split('\n').filter(function (line) {
     return !/^\s*--/.test(line);
   }).join('\n');
+  // The scope step's two writes, then the peer RSA floor's (#2479), each
+  // read up to its own `;` so a following step's SET does not count.
   const steps = code.split('EXECUTE IMMEDIATE').filter(function (one) {
-    return /'INSERT /.test(one);
+    const statement = one.split(';')[0];
+    return /'INSERT /.test(statement) &&
+      /@sts_upgrade_(scope|floor)_/.test(statement);
   });
-  t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
-          /INSERT IGNORE INTO sts_schema \(version\) VALUES \(33\)/
-            .test(code),
-          'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
-          'schema version 33');
-  t.check(steps.length === 2 &&
+  // A statement's own text, up to its `;`: the SET that names the outbound
+  // step's variables follows the scope step's last statement in one chunk.
+  const outbound = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /@sts_upgrade_outbound_/.test(one.split(';')[0]);
+  });
+  const schema = require('../persistence/schema_mariadb');
+  // 34 (#1328) rebuilt only PostgreSQL's asked-names index, so here it is
+  // the version row alone; without it an upgraded store said 33 (#2662).
+  const versions = (code.match(
+    /INSERT IGNORE INTO sts_schema \(version\) VALUES \((\d+)\)/g) || [])
+    .map(function (one) { return Number(/\((\d+)\)/.exec(one)[1]); });
+  // 35 (#1590 P5) added `sts_changes.txn`: the one ALTER the file makes.
+  const altered = code.replace(
+    /ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;/, '');
+  t.check(!/\b(ALTER|DROP)\s/i.test(altered) && altered !== code &&
+          versions.join(',') === '33,34,' + schema.SCHEMA_VERSION &&
+          /1\.2\.0 is 35\./.test(upgrade) && schema.SCHEMA_VERSION === 35,
+          'G1. upgrade-1.1.0.sql drops nothing, alters only to add ' +
+          'sts_changes.txn, and records schema versions 33, 34 and the ' +
+          'driver\'s, 35', versions.join(','));
+  t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&
           /INSERT IGNORE INTO sts_appconfig/.test(steps[0]) &&
@@ -174,9 +200,108 @@ function checkTheScopeUpgrade(t) {
           'G2. legacy is written only with an application and no stored ' +
           'row, and a change-log row only when it wrote',
           steps.join('\n---\n'));
+  t.check(/@sts_upgrade_version > 0 AND @sts_upgrade_floor_tables = 2/
+            .test(steps[2] || '') &&
+          /INSERT IGNORE INTO sts_appconfig/.test(steps[2] || '') &&
+          /''keys\.peerRsaMinBits'', JSON_OBJECT\(''raw'', ''2048''\)/
+            .test(steps[2] || '') &&
+          /@sts_upgrade_floor_written > 0/.test(steps[3] || '') &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(steps[3] || ''),
+          'G2b. keys.peerRsaMinBits is kept at 2048 only where no row is ' +
+          'stored, with a change-log row when it wrote (#2479)',
+          steps.slice(2).join('\n---\n'));
+  // #2491: an upgraded store keeps warn, where product's default is on.
+  const txn = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /'INSERT /.test(one) && /@sts_upgrade_txn_/.test(one.split(';')[0]);
+  });
+  t.check(txn.length === 2 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_txn_tables = 2/
+            .test(txn[0]) &&
+          /INSERT IGNORE INTO sts_appconfig/.test(txn[0]) &&
+          /''transactions\.enforce'', JSON_OBJECT\(''raw'', ''warn''\)/
+            .test(txn[0]) &&
+          /@sts_upgrade_txn_written > 0/.test(txn[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(txn[1]),
+          'G2c. transactions.enforce is kept at warn only where no row is ' +
+          'stored, with a change-log row when it wrote (#2491)',
+          txn.join('\n---\n'));
+  // #2529: the ten 1.1.x signing algorithms, kept where no row is stored.
+  const algs = code.split('EXECUTE IMMEDIATE').filter(function (one) {
+    return /'INSERT /.test(one.split(';')[0]) &&
+      /@sts_upgrade_alg_/.test(one.split(';')[0]);
+  });
+  t.check(algs.length === 2 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_alg_tables = 2/
+            .test(algs[0]) &&
+          /INSERT IGNORE INTO sts_appconfig/.test(algs[0]) &&
+          /''oauth2\.accessTokenSigningAlg'', JSON_OBJECT\(''raw'', ''default''\)/
+            .test(algs[0]) &&
+          /''krb5\.pkinitKdcKeyAlgorithm'', JSON_OBJECT\(''raw'', ''ec-p256''\)/
+            .test(algs[0]) &&
+          (algs[0].match(/JSON_OBJECT\(''raw''/g) || []).length === 10 &&
+          !/pki\.keyAlgorithm/.test(algs[0]) &&
+          /@sts_upgrade_alg_written > 0/.test(algs[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(algs[1]),
+          'G2d. the ten 1.1.x signing algorithms are kept only where no ' +
+          'row is stored, with a change-log row when it wrote, and ' +
+          'pki.keyAlgorithm is not (#2529)', algs.join('\n---\n'));
   t.check(/WHERE version >= 32/.test(code) && /SIGNAL SQLSTATE/.test(code),
           'G3. a store older than release 1.1.0 is refused');
+  // #2481: 1.1.x's empty outbound list meant any public host, and 1.2.0's
+  // empty list dials none, so an upgraded store is given the MARKER
+  // security.outboundEmptyMeansAny where no row is stored — never a `*`
+  // list, which as a runtime override would replace a narrower list set in
+  // the environment or an appconfig file — and nothing in a realm.
+  const body = code.split('\n').filter(function (line) {
+    return !/^\s*--/.test(line);
+  }).join('\n');
+  t.check(outbound.length === 3 &&
+          /@sts_upgrade_version > 0 AND @sts_upgrade_outbound_tables = 2/
+            .test(outbound[0]) &&
+          /INSERT IGNORE INTO sts_appconfig \(`key`, value\) SELECT ''security\.outboundEmptyMeansAny'', JSON_OBJECT\(''raw'', ''true''\) FROM DUAL/
+            .test(outbound[0]) &&
+          /@sts_upgrade_outbound_written > 0/.test(outbound[1]) &&
+          /''upgrade-1\.1\.0'', ''appconfig''/.test(outbound[1]) &&
+          !/security\.outboundAllowedHosts/.test(body) &&
+          !/UPDATE sts_realms/.test(body),
+          'G4. the marker security.outboundEmptyMeansAny is written only ' +
+          'where no row is stored, with a change-log row only when it ' +
+          'wrote, and no statement writes the outbound list itself',
+          outbound.join('\n---\n'));
   log.debug("Leaving checkTheScopeUpgrade().");
+}
+
+// THE TRANSACTION REGISTRY ON AN UPGRADED STORE (#2482): the upgrade used
+// to grant on `sts_transactions` without creating it, and stopped at the
+// grant. Every statement schema.sql runs for the table is in the upgrade,
+// the same text, before the grant.
+function checkTheTransactionUpgrade(t, sql) {
+  log.debug("Entering checkTheTransactionUpgrade().");
+  const upgrade = fs.readFileSync(
+    path.join(ROOT, 'mariadb', 'upgrade-1.1.0.sql'), 'utf8');
+  const ours = function (text) {
+    const body = text.split('\n').filter(function (line) {
+      return !/^\s*--/.test(line);
+    }).join('\n');
+    return body.split(';').map(function (one) {
+      return one.replace(/\s+/g, ' ').trim();
+    }).filter(function (one) {
+      return /^CREATE (TABLE|INDEX)/.test(one) &&
+        /\bsts_transactions\b/.test(one);
+    });
+  };
+  const fromSchema = ours(sql);
+  const fromUpgrade = ours(upgrade);
+  t.check(fromSchema.length === 6,
+          'I1. schema.sql builds sts_transactions and five indexes',
+          fromSchema.join('\n'));
+  t.equal(JSON.stringify(fromUpgrade), JSON.stringify(fromSchema),
+          'I2. upgrade-1.1.0.sql builds sts_transactions with schema.sql\'s ' +
+          'statements, in the same order');
+  t.check(upgrade.indexOf('CREATE TABLE IF NOT EXISTS sts_transactions') <
+            upgrade.indexOf('.`sts_transactions` TO'),
+          'I3. and creates the table before it grants on it');
+  log.debug("Leaving checkTheTransactionUpgrade().");
 }
 
 // THE APPEND-ONLY AUDIT LOG ON MARIADB (#1616): a grant per table where
@@ -239,7 +364,70 @@ function checkTheAuditLog(t, sql) {
     proc(sql, 'sts_audit_retain')),
           'H5. the two procedures run as their definer, are the same in both ' +
           'scripts, and retention keeps at least 1000 rows');
+  // THE AGE FLOOR (#2403): neither procedure deletes a row younger than
+  // thirty days, whatever it is asked.
+  t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
+    return /AND (a\.)?at < UNIX_TIMESTAMP\(SYSDATE\(\)\) \* 1000 - 2592000000;$/
+      .test(proc(sql, n));
+  }), 'H6. both delete only rows older than thirty days (#2403), on the ' +
+      'server\'s clock rather than the session\'s timestamp (#2585)',
+          proc(sql, 'sts_audit_purge_realm'));
+  // AND SAY SO WHERE THE APPLICATION ACCOUNT CAN READ IT: a body is shown
+  // only to its definer, the comment to every account that may call it.
+  t.check(['sts_audit_retain', 'sts_audit_purge_realm'].every(function (n) {
+    return / SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate( sts-audit-realm-gone)?' /
+      .test(proc(sql, n)) && proc(sql, n) === proc(upgrade, n);
+  }) && / COMMENT '[^']* sts-audit-realm-gone' /.test(
+    proc(sql, 'sts_audit_purge_realm')),
+          'H7. both carry the markers the application account reads, in ' +
+          'both scripts (#2403, #2585)', proc(sql, 'sts_audit_retain'));
+  checkTheRealmRemoval(t, sql, upgrade, proc);
   log.debug("Leaving checkTheAuditLog().");
+}
+
+// WHEN A REALM WENT (#2585): the purge waits for `sts_audit_realm_gone`,
+// which four owner's triggers on `sts_realms` write with SYSDATE() — never
+// UNIX_TIMESTAMP() with no argument, which reads the session's `timestamp`
+// that any account may SET. The table is the model's, granted SELECT alone,
+// and the driver never creates it.
+function checkTheRealmRemoval(t, sql, upgrade, proc) {
+  log.debug("Entering checkTheRealmRemoval().");
+  const schema = require('../persistence/schema_mariadb');
+  const declared = schema.SCHEMA_OBJECTS.filter(function (one) {
+    return one.name === 'sts_audit_realm_gone';
+  })[0];
+  const tableOf = function (text) {
+    const m = /^CREATE TABLE IF NOT EXISTS sts_audit_realm_gone \([\s\S]*?;$/m
+      .exec(text);
+    return m ? squash(m[0].replace(/;$/, '')) : '';
+  };
+  t.check(!!declared && declared.ownerOnly === true &&
+          tableOf(sql) === squash(declared.statement) &&
+          tableOf(upgrade) === tableOf(sql),
+          'H8. the removal table is the model\'s, in both scripts, and the ' +
+          'driver never creates it', tableOf(upgrade));
+  const triggers = function (text) {
+    return text.match(/^CREATE OR REPLACE TRIGGER sts_realms_audit_gone_\w+ .*;$/mg) || [];
+  };
+  const mine = triggers(sql);
+  t.check(mine.length === 4 &&
+          mine.join('\n') === triggers(upgrade).join('\n') &&
+          ['INSERT', 'UPDATE', 'DELETE'].every(function (verb) {
+            return mine.some(function (one) {
+              return one.indexOf(' AFTER ' + verb + ' ON sts_realms FOR EACH ' +
+                                 'ROW INSERT INTO sts_audit_realm_gone ') > 0;
+            });
+          }) && mine.every(function (one) {
+            return one.indexOf('UNIX_TIMESTAMP(SYSDATE()) * 1000') > 0 &&
+                   one.indexOf('UNIX_TIMESTAMP()') < 0;
+          }),
+          'H9. four triggers on sts_realms write it on the server\'s clock, ' +
+          'the same in both scripts', mine.join('\n'));
+  t.check(/ AND EXISTS \(SELECT 1 FROM sts_audit_realm_gone g WHERE g\.realm = p_realm AND g\.gone_at < UNIX_TIMESTAMP\(SYSDATE\(\)\) \* 1000 - 2592000000\) /
+            .test(proc(sql, 'sts_audit_purge_realm')),
+          'H10. the purge waits for a removal more than thirty days old',
+          proc(sql, 'sts_audit_purge_realm'));
+  log.debug("Leaving checkTheRealmRemoval().");
 }
 
 async function run(t) {
@@ -324,8 +512,118 @@ async function run(t) {
   t.log.info('=== G. the release 1.1.0 upgrade (#1589) ===');
   checkTheScopeUpgrade(t);
   t.log.info('=== H. the append-only audit log (#1616) ===');
+  checkTheTransactionUpgrade(t, sql);
   checkTheAuditLog(t, sql);
+  await floorAsTheApplication(t, sql);
   log.debug("Leaving run().");
+}
+
+// ---------------------------------------------------------------------------
+// I. THE FLOOR AS THE APPLICATION ACCOUNT SEES IT (#2403's follow-up), when
+// STS_TEST_MARIADB_URL names a server the test may create a database and a
+// user on (both dropped after). The account holds EXECUTE on the two
+// procedures and nothing on their bodies, which MariaDB shows to their
+// definer only, so `auditPrivileges()` reads the COMMENT the script writes:
+// the script's procedures read as floored, the same procedures without the
+// comment (a store that ran an older copy) as not, and the account cannot
+// put the comment there itself.
+// ---------------------------------------------------------------------------
+async function floorAsTheApplication(t, sql) {
+  log.debug("Entering floorAsTheApplication().");
+  const url = process.env.STS_TEST_MARIADB_URL || '';
+  if (!url) {
+    t.log.info('=== I. skipped: STS_TEST_MARIADB_URL names no database ===');
+    log.debug("Leaving floorAsTheApplication(). Skipped.");
+    return;
+  }
+  t.log.info('=== I. the floor as the application account reads it ===');
+  const knexStore = require('../persistence/knex_store');
+  const sqlDialect = require('../persistence/sql_dialect');
+  const auditPortable = require('../persistence/audit_portable');
+  const scratch = 'floor_' + process.pid;
+  const user = 'floor_app_' + process.pid;
+  const proc = function (name) {
+    const m = new RegExp('^CREATE OR REPLACE PROCEDURE ' + name + '\\b.*$',
+                         'm').exec(sql);
+    return m ? m[0].replace(/;$/, '') : '';
+  };
+  const procedures = ['sts_audit_retain', 'sts_audit_purge_realm'];
+  const admin = knexStore.openConnection({ connectionString: url });
+  await admin.connect();
+  let owner = null;
+  let app = null;
+  try {
+    await admin.query('CREATE DATABASE ' + scratch);
+    owner = knexStore.openPool({ connectionString:
+      url.replace(/\/[^/?]*(\?|$)/, '/' + scratch + '$1') }, { max: 2 });
+    await owner.query('CREATE TABLE sts_realms (id VARCHAR(64) PRIMARY KEY, ' +
+                      'retiring_at BIGINT)');
+    await owner.query('CREATE TABLE sts_audit (realm VARCHAR(64) NOT NULL, ' +
+                      'origin VARCHAR(255) NOT NULL DEFAULT \'\', seq BIGINT ' +
+                      'NOT NULL, at BIGINT NOT NULL, body LONGTEXT NOT NULL, ' +
+                      'PRIMARY KEY (realm, origin, seq))');
+    // The removal table the purge reads (#2585), which the probe asks for.
+    await owner.query('CREATE TABLE sts_audit_realm_gone (realm ' +
+                      'VARCHAR(64) PRIMARY KEY, gone_at BIGINT)');
+    for (const name of procedures) {
+      await owner.query(proc(name));
+    }
+    await admin.query('CREATE USER \'' + user + '\'@\'%\' IDENTIFIED BY ' +
+                      '\'probe-app\'');
+    await admin.query('GRANT SELECT, INSERT ON ' + scratch + '.sts_audit TO ' +
+                      '\'' + user + '\'@\'%\'');
+    await admin.query('GRANT SELECT ON ' + scratch + '.sts_audit_realm_gone ' +
+                      'TO \'' + user + '\'@\'%\'');
+    for (const name of procedures) {
+      await admin.query('GRANT EXECUTE ON PROCEDURE ' + scratch + '.' + name +
+                        ' TO \'' + user + '\'@\'%\'');
+    }
+    const parsed = new URL(url.replace(/^mariadb:/, 'http:'));
+    app = knexStore.openPool({ connectionString: 'mariadb://' + user +
+      ':probe-app@' + parsed.host + '/' + scratch }, { max: 2 });
+    const probe = auditPortable.forDriver({
+      dialect: sqlDialect.forEngine('mariadb'), pool: app });
+    const hidden = await app.query('SELECT COUNT(*) AS n FROM ' +
+      'information_schema.routines WHERE routine_schema = DATABASE() AND ' +
+      'routine_definition IS NULL');
+    t.check(Number((hidden.rows[0] || {}).n) === 2,
+            'I1. the application account cannot read either body',
+            JSON.stringify(hidden.rows));
+    const marked = await probe.auditPrivileges();
+    t.check(marked.present && marked.functions && !marked.writable &&
+            marked.floor === true,
+            'I2. the script\'s procedures read as floored to it',
+            JSON.stringify(marked));
+    for (const name of procedures) {
+      await owner.query(proc(name).replace(/ COMMENT '[^']*'/, ''));
+    }
+    const unmarked = await probe.auditPrivileges();
+    t.check(unmarked.functions && unmarked.floor === false,
+            'I3. the same procedures without the comment read as not ' +
+            'floored', JSON.stringify(unmarked));
+    let refused = '';
+    try {
+      await app.query('ALTER PROCEDURE sts_audit_retain COMMENT ' +
+                      '\'sts-audit-floor-ms=2592000000\'');
+    } catch (e) {
+      log.debug("Caught in floorAsTheApplication(): " +
+                ((e && e.message) || e));
+      refused = String((e && e.message) || e);
+    }
+    t.check(/denied/i.test(refused),
+            'I4. and the account cannot write the marker itself', refused);
+  } finally {
+    if (app) {
+      await app.end();
+    }
+    if (owner) {
+      await owner.end();
+    }
+    await admin.query('DROP DATABASE IF EXISTS ' + scratch);
+    await admin.query('DROP USER IF EXISTS \'' + user + '\'@\'%\'');
+    await admin.end();
+  }
+  log.debug("Leaving floorAsTheApplication().");
 }
 
 module.exports = {

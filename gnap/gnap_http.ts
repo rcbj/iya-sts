@@ -87,6 +87,7 @@ import mode = require('../common/mode');
 import OutboundTls = require('../common/outbound_tls');
 // The shared agent, deadline and connect timeout (#2220).
 import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 // What a push answers. It never rejects.
 interface PushResult {
@@ -123,7 +124,9 @@ interface GnapHttpDeps {
 
 const log = helpers.log;
 
-const MAX_RESPONSE_BYTES = 64 * 1024;
+import GnapProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const MAX_RESPONSE_BYTES = GnapProperties.MAX_RESPONSE_BYTES;
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
 // Plain http in product is admitted to loopback only — RFC 9635 section
@@ -351,6 +354,13 @@ class GnapHttp {
   pushFinish(url: string, message: unknown): Promise<PushResult> {
     const { log, config, errorCodes } = this.deps;
     log.debug("Entering GnapHttp.pushFinish().");
+    const open = writeScope.insideUnit('a GNAP push finish');
+    if (open) {
+      log.debug("Leaving GnapHttp.pushFinish(). Inside a unit.");
+      return Promise.resolve(errorCodes.mark({ ok: false, status: 0,
+        errorCode: 'STS-STORE-0212', why: open, url: url },
+        'STS-STORE-0212'));
+    }
     if (!config.value('gnap.pushFinish')) {
       log.debug("Leaving GnapHttp.pushFinish(). Switched off.");
       return Promise.resolve(errorCodes.mark({ ok: false, status: 0,
@@ -468,11 +478,13 @@ class GnapHttp {
           });
           response.on('end', function () {
             const status = response.statusCode;
-            if (status >= 300 && status < 400) {
+            if (status >= HttpStatus.MULTIPLE_CHOICES &&
+                status < HttpStatus.BAD_REQUEST) {
               done({ ok: false, status: status, errorCode: 'STS-GNAP-0602',
                      why: 'the client answered the push with a redirect, ' +
                           'which is not followed' });
-            } else if (status >= 200 && status < 300) {
+            } else if (status >= HttpStatus.OK &&
+                       status < HttpStatus.MULTIPLE_CHOICES) {
               done({ ok: true, status: status });
             } else {
               done({ ok: false, status: status, errorCode: 'STS-GNAP-0603',

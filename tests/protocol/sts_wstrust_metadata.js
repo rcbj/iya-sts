@@ -55,6 +55,7 @@ const path = require("path");
 const childProcess = require("child_process");
 const { DOMParser } = require("@xmldom/xmldom");
 const K = require("./oauth_wire_kit.js").kit("sts_wstrust_metadata");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const WSDL = "http://schemas.xmlsoap.org/wsdl/";
@@ -144,7 +145,7 @@ async function wsdl(id, label) {
   const r = await K.send(rb + "/sts/metadata");
   K.check("V0 (" + label + "). GET /sts/metadata is WSDL, no-store",
           function () {
-            assert.strictEqual(r.status, 200);
+            assert.strictEqual(r.status, HttpStatus.OK);
             assert.ok(/^application\/wsdl\+xml/.test(
               r.headers.get("content-type")), r.headers.get("content-type"));
             assert.ok(/no-store/.test(r.headers.get("cache-control")));
@@ -367,7 +368,7 @@ async function capabilities(D, P) {
   log.info("=== C. the token capability document ===");
   const fetchModel = async function (id) {
     const r = await K.send(K.rb(id) + "/sts/metadata/capabilities");
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     return { r: r, m: capabilityModel(r.text) };
   };
   const xsd = await K.send(K.rb(D) + "/sts/metadata/capabilities.xsd");
@@ -398,7 +399,7 @@ async function capabilities(D, P) {
   const lint = xmllint(got.r.text, schemaFile);
   K.check("C3. the document validates against the schema published " +
           "beside it", function () {
-    assert.strictEqual(xsd.status, 200);
+    assert.strictEqual(xsd.status, HttpStatus.OK);
     assert.ok(lint.ok, lint.errors.slice(0, 500));
   });
   await K.set(D, "wstrust.issueKerberos", true);
@@ -472,7 +473,7 @@ async function mex(D) {
   const all = await post(envelope(SOAP12, WSA10, get, "", "urn:uuid:1"));
   K.check("M1. a WS-Transfer Get in SOAP 1.2 is answered in SOAP 1.2, " +
           "GetResponse, RelatesTo, the request's addressing", function () {
-    assert.strictEqual(all.status, 200, all.text.slice(0, 300));
+    assert.strictEqual(all.status, HttpStatus.OK, all.text.slice(0, 300));
     assert.ok(/^application\/soap\+xml/.test(all.headers.get(
       "content-type")));
     assert.ok(all.text.indexOf('xmlns:soap="' + SOAP12 + '"') >= 0);
@@ -493,7 +494,8 @@ async function mex(D) {
     "</m:Dialect></m:GetMetadata>"), true);
   K.check("M3. a GetMetadata in SOAP 1.1 and 2004/08 addressing is " +
           "answered so, narrowed by its Dialect to the WSDL", function () {
-    assert.strictEqual(narrowed.status, 200, narrowed.text.slice(0, 300));
+    assert.strictEqual(narrowed.status, HttpStatus.OK, narrowed.text.slice(0,
+      300));
     assert.ok(/^text\/xml/.test(narrowed.headers.get("content-type")));
     assert.ok(narrowed.text.indexOf('xmlns:wsa="' + WSA04 + '"') > 0);
     assert.ok(narrowed.text.indexOf("/GetMetadata/Response</wsa:Action>") >
@@ -505,7 +507,7 @@ async function mex(D) {
     "</m:Dialect></m:GetMetadata>"), true);
   K.check("M4. an unknown dialect is an empty Metadata, not a fault",
           function () {
-            assert.strictEqual(none.status, 200);
+            assert.strictEqual(none.status, HttpStatus.OK);
             assert.strictEqual(sectionsOf(none.text).length, 0);
           });
   const notSoap = await K.coded(D, "STS-WSTRUST-0072", function () {
@@ -513,7 +515,7 @@ async function mex(D) {
   });
   K.check("M5. a body that is not SOAP is a Client fault at 400, recorded " +
           "STS-WSTRUST-0072, the code not sent", function () {
-    assert.strictEqual(notSoap.answer.status, 400);
+    assert.strictEqual(notSoap.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(/soap:Client/.test(notSoap.answer.text));
     assert.ok(!/STS-/.test(notSoap.answer.text));
     assert.ok(notSoap.rose >= 1);
@@ -523,7 +525,7 @@ async function mex(D) {
   });
   K.check("M6. another action is a Sender fault in SOAP 1.2, the fault " +
           "action, recorded STS-WSTRUST-0073", function () {
-    assert.strictEqual(other.answer.status, 500);
+    assert.strictEqual(other.answer.status, HttpStatus.INTERNAL_SERVER_ERROR);
     assert.ok(/soap:Sender/.test(other.answer.text));
     assert.ok(/\/fault<\/wsa:Action>/.test(other.answer.text));
     assert.ok(!/STS-/.test(other.answer.text));

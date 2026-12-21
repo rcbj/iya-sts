@@ -46,6 +46,7 @@ const http = require("http");
 const net = require("net");
 const os = require("os");
 const path = require("path");
+const HttpStatus = require('../../common/http_status');
 const log = bunyan.createLogger({ name: "schemathesis_kit",
   level: process.env.LOG_LEVEL || "info" });
 // The remote XACML PEP's half of the plan (rcbj, 2026-11-16): its surfaces,
@@ -192,6 +193,39 @@ const CUSTOM_CHECKS = [
   // internal network is the real guarantee.
   "no_outbound_fetch"
 ];
+
+// THE MEASUREMENTS (#1394): checks that RECORD and never fail, enabled by
+// name through STS_SCHEMATHESIS_MEASURE (empty, the default, is none), so a
+// run can count something the gate deliberately does not assert. Each key
+// names the hooks file's check. `conforming` is the ticket's "Schema
+// validation mismatch" count, with the refusal each conforming body got: a
+// request schema that under-declares what its handler requires.
+const MEASURE_CHECKS = {
+  conforming: "conforming_refused"
+};
+
+// The measurement checks this run enables, from STS_SCHEMATHESIS_MEASURE.
+// An unknown name throws, as an unknown surface does: a misspelt knob must
+// not quietly measure nothing.
+function measuredChecks() {
+  log.debug("Entering measuredChecks().");
+  const raw = String(process.env.STS_SCHEMATHESIS_MEASURE || "").trim();
+  const checks = [];
+  raw.split(",").forEach(function (one) {
+    const key = one.trim();
+    if (!key) {
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(MEASURE_CHECKS, key)) {
+      log.debug("Leaving measuredChecks(). Unknown " + key);
+      throw new Error("STS_SCHEMATHESIS_MEASURE names " + key + ", which " +
+        "is none of " + Object.keys(MEASURE_CHECKS).join(", "));
+    }
+    checks.push(MEASURE_CHECKS[key]);
+  });
+  log.debug("Leaving measuredChecks(). " + checks.join(","));
+  return checks;
+}
 
 // ---------------------------------------------------------------------------
 // THE SURFACES. Five per realm. `schemaPath` is relative to the realm base
@@ -347,13 +381,14 @@ const SERVICE_CELL = Object.freeze({
 // console client the proxy signs in as; with it gone every later token failed
 // to verify (STS-API-0123 -> 0003 -> STS-API-0002, 29,079 times) and the proxy
 // re-signed 402 times, 370 failing — 365 of 661 operations saw only 401/403.
-// The service was RIGHT to let an administrator delete a client; the RUN cannot
-// survive deleting its own feet. So auth_proxy.js refuses to FORWARD (a
-// synthetic 4xx, counted and logged, never a finding — a 4xx trips no invariant
-// check) any admin-api request (the per-realm cells AND the service cell) whose
-// JSON body or query names, as an exact value, one of these identities or the
-// fuzz person (added at the proxy from STS_SCHEMA_USER, since its name is
-// random per run and so cannot be a constant here). The four clients are
+// The service now refuses to remove one of these (#1393, STS-REG-0380). The
+// proxy still refuses to FORWARD any admin-api request (the per-realm cells
+// AND the service cell) whose JSON body or query names, as an exact value,
+// one of these identities or the fuzz person, so a cell never spends the
+// request. The refusal is a synthetic 4xx, counted and logged, never a
+// finding — a 4xx trips no invariant check. The fuzz person is added at the
+// proxy from STS_SCHEMA_USER, since its name is random per run and so cannot
+// be a constant here. The four clients are
 // iya-sts-60's; the four resource/surface identities are the other names the
 // admin-api document reaches that a cell needs — sts-management-api is the
 // audience the cell's OWN /admin-api token is bound to, so forgetting it breaks
@@ -533,18 +568,21 @@ function strictRequestVerdict(kind, status, body, options) {
   const text = String(body || "");
   if (opts.tolerates) {
     // A protocol endpoint (#1483): no 5xx and no leaked code, and that is all.
-    if (status === 0 || (status >= 500 && status !== 501)) {
+    if (status === 0 || (status >= HttpStatus.INTERNAL_SERVER_ERROR &&
+                         status !== HttpStatus.NOT_IMPLEMENTED)) {
       verdict = kind + " answered " + status;
-    } else if (status >= 400 && LEAKED_CODE.test(text)) {
+    } else if (status >= HttpStatus.BAD_REQUEST && LEAKED_CODE.test(text)) {
       verdict = "a refusal carried an error code";
     }
-  } else if (status === 401 || status === 403) {
+  } else if (status === HttpStatus.UNAUTHORIZED ||
+             status === HttpStatus.FORBIDDEN) {
     verdict = "gate";
-  } else if (status >= 400 && LEAKED_CODE.test(text)) {
+  } else if (status >= HttpStatus.BAD_REQUEST && LEAKED_CODE.test(text)) {
     verdict = "a refusal carried an error code";
   } else if (kind === "standard-header") {
-    verdict = status >= 500 ? "a standard header answered " + status : null;
-  } else if (status !== 400) {
+    verdict = status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+      "a standard header answered " + status : null;
+  } else if (status !== HttpStatus.BAD_REQUEST) {
     verdict = kind + " answered " + status + ", not 400";
   } else if (opts.named && text.indexOf(opts.named) < 0) {
     // A 400 NAMING SOMETHING ELSE IS NOT THE REFUSAL (#1483): a GET of
@@ -596,7 +634,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
   // The synthesized document exists only in this process, and the proxy's
   // `/admin-api/sts-metadata` is not it.
   const documentAnswer = synthesized
-    ? { status: 200, text: JSON.stringify(synthesized) }
+    ? { status: HttpStatus.OK, text: JSON.stringify(synthesized) }
     : await strictRequest(port, surface.schemaPath, {});
   let document = null;
   try {
@@ -606,7 +644,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
               ((e && e.message) || e));
   }
   const probes = strictRequestProbes(document, { tolerates: tolerates });
-  if (documentAnswer.status !== 200 || !probes.length) {
+  if (documentAnswer.status !== HttpStatus.OK || !probes.length) {
     log.debug("Leaving probeStrictRequests(). No document.");
     return [{ kind: STRICT_FINDING, status: documentAnswer.status,
       route: surface.schemaPath, detail: "the document could not be read" }];
@@ -628,7 +666,7 @@ async function probeStrictRequests(port, surface, say, synthesized) {
     }
   }
   if (!tolerates && gated === probes.length) {
-    findings.push({ kind: STRICT_FINDING, status: 403,
+    findings.push({ kind: STRICT_FINDING, status: HttpStatus.FORBIDDEN,
       route: surface.schemaPath,
       detail: "every probe was stopped by a gate, so nothing was checked" });
   }
@@ -1025,7 +1063,7 @@ async function metadataAnswer(serviceBase, provisioned, say) {
       why: "the console sign-in or the sts-metadata fetch threw: " +
         ((e && e.message) || e) };
   }
-  if (!answer || answer.status !== 200 || !answer.json) {
+  if (!answer || answer.status !== HttpStatus.OK || !answer.json) {
     log.debug("Leaving metadataAnswer(). " +
       (answer ? answer.status : "no answer"));
     return { ok: false, json: null,
@@ -1049,14 +1087,16 @@ async function provision(serviceBase, profile, say) {
   const made = await adminCall(serviceBase, "", "POST",
     "/admin-api/realms/create",
     { id: profile.realm, overrides: profile.settings });
-  if ([200, 201, 409].indexOf(made.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(made
+    .status) < 0) {
     throw new Error("could not create realm " + profile.realm + ": " +
       made.status + " " + JSON.stringify(made.json).slice(0, 300));
   }
   const person = await adminCall(serviceBase, realmPrefix, "POST",
     "/admin-api/users/create",
     { username: FUZZ_USER, attributes: FUZZ_ATTRIBUTES, credential: "none" });
-  if ([200, 201, 409].indexOf(person.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(person
+    .status) < 0) {
     throw new Error("could not create the fuzz person in " + profile.realm +
       ": " + person.status + " " + JSON.stringify(person.json).slice(0, 300));
   }
@@ -1079,7 +1119,7 @@ async function provision(serviceBase, profile, say) {
     const granted = await adminCall(serviceBase, realmPrefix, "POST",
       "/admin-api/rbac/grant",
       { username: FUZZ_USER, role: FUZZ_CONSOLE_ROLES[i] });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       // A missing role is not fatal: the surface that needs it will fail its
       // own sign-in, which the run reports.
       say("[schemathesis] WARNING: granting " + FUZZ_CONSOLE_ROLES[i] + " in " +
@@ -1090,7 +1130,7 @@ async function provision(serviceBase, profile, say) {
     const granted = await adminCall(serviceBase, realmPrefix, "POST",
       "/admin-api/roles/add-member",
       { role: FUZZ_CONFIGURED_ROLES[i], kind: "user", member: FUZZ_USER });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       say("[schemathesis] WARNING: granting " + FUZZ_CONFIGURED_ROLES[i] +
         " in " + profile.realm + " answered " + granted.status);
     }
@@ -1123,7 +1163,8 @@ async function provisionServiceAdmin(serviceBase, say) {
   const person = await adminCall(serviceBase, "", "POST",
     "/admin-api/users/create",
     { username: FUZZ_USER, attributes: FUZZ_ATTRIBUTES, credential: "none" });
-  if ([200, 201, 409].indexOf(person.status) < 0) {
+  if ([HttpStatus.OK, HttpStatus.CREATED, HttpStatus.CONFLICT].indexOf(person
+    .status) < 0) {
     throw new Error("could not create the default-realm service admin: " +
       person.status + " " + JSON.stringify(person.json).slice(0, 300));
   }
@@ -1174,7 +1215,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
   const settings = provisioned.settings || FUZZ_DPOP;
   const applied = await adminCall(serviceBase, prefix, "POST",
     "/admin-api/config/set-many", settings);
-  if (applied.status !== 200) {
+  if (applied.status !== HttpStatus.OK) {
     log.debug("Leaving reassertRealm(). set-many " + applied.status);
     return { ok: false, why: "config/set-many in " + prefix + " answered " +
       applied.status + " " + JSON.stringify(applied.json).slice(0, 200) };
@@ -1188,7 +1229,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
   // cannot undo (it holds no admin token) is undone here at the next cell.
   const enabled = await adminCall(serviceBase, prefix, "POST",
     "/admin-api/users/enable", { user: FUZZ_USER });
-  if (enabled.status !== 200) {
+  if (enabled.status !== HttpStatus.OK) {
     log.debug("Leaving reassertRealm(). enable " + enabled.status);
     return { ok: false, why: "users/enable in " + prefix + " answered " +
       enabled.status + " " + JSON.stringify(enabled.json).slice(0, 200) };
@@ -1221,7 +1262,7 @@ async function reassertRealm(serviceBase, provisioned, say) {
     const granted = await adminCall(serviceBase, prefix, "POST",
       "/admin-api/rbac/grant",
       { username: FUZZ_USER, role: FUZZ_CONSOLE_ROLES[i] });
-    if (granted.status !== 200) {
+    if (granted.status !== HttpStatus.OK) {
       log.debug("Leaving reassertRealm(). grant " + granted.status);
       return { ok: false, why: "granting " + FUZZ_CONSOLE_ROLES[i] + " in " +
         prefix + " answered " + granted.status + " " +
@@ -1234,9 +1275,9 @@ async function reassertRealm(serviceBase, provisioned, say) {
       { role: FUZZ_CONFIGURED_ROLES[i], kind: "user", member: FUZZ_USER });
     // Already holding it is the state this asks for, and this door refuses
     // the second add (400 "already holds"), where rbac/grant answers 200.
-    const holds = member.status === 400 &&
+    const holds = member.status === HttpStatus.BAD_REQUEST &&
       /already holds/.test(JSON.stringify(member.json));
-    if (member.status !== 200 && !holds) {
+    if (member.status !== HttpStatus.OK && !holds) {
       log.debug("Leaving reassertRealm(). add-member " + member.status);
       return { ok: false, why: "adding " + FUZZ_USER + " to " +
         FUZZ_CONFIGURED_ROLES[i] + " in " + prefix + " answered " +
@@ -1286,7 +1327,7 @@ async function logDpopSettings(serviceBase, provisioned, surfaceKey, say) {
   try {
     const after = await adminCall(serviceBase, provisioned.realmPrefix, "GET",
       "/admin-api/config");
-    if (after.status !== 200) {
+    if (after.status !== HttpStatus.OK) {
       say("[schemathesis] " + surfaceKey + " @ " + provisioned.realmPrefix +
         " ended; could not read the DPoP settings back (" + after.status + ")");
       log.debug("Leaving logDpopSettings(). " + after.status);
@@ -1310,7 +1351,7 @@ async function logDpopSettings(serviceBase, provisioned, surfaceKey, say) {
 // not be read says nothing about the store.
 function storeProblemOf(answer) {
   log.debug("Entering storeProblemOf().");
-  const body = answer && answer.status === 200 ? answer.json : null;
+  const body = answer && answer.status === HttpStatus.OK ? answer.json : null;
   if (!body || body.healthy !== false) {
     log.debug("Leaving storeProblemOf(). Nothing to report.");
     return "";
@@ -1915,8 +1956,11 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     // (undeclared-method, schema-valid-rejected, schema-violating-accepted),
     // which this gate does not assert (rcbj, 2026-11-04); naming the checks is
     // how the scope stays the four invariants.
+    // A measurement (#1394) is added to the service's own cells only: the
+    // PEP's documents are a model held by conformance checks of their own.
+    const measuring = isPep ? [] : measuredChecks();
     const enabledChecks = isPep ? pep.checksFor(surface, CUSTOM_CHECKS)
-      : surface.checks.concat(CUSTOM_CHECKS);
+      : surface.checks.concat(CUSTOM_CHECKS).concat(measuring);
     const args = ["run", schemaLocation, "--url", base,
       "--checks", enabledChecks.join(","),
       "-n", String(isPep ? PEP_MAX_EXAMPLES : MAX_EXAMPLES)]
@@ -1939,8 +1983,11 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     const realmSlug = (realmShown || "default").replace(/[^A-Za-z0-9]+/g, "_");
     const findingsPath = path.join(workDir,
       "findings-" + surface.key + "_" + realmSlug + ".jsonl");
+    const measuredPath = path.join(workDir,
+      "measured-" + surface.key + "_" + realmSlug + ".jsonl");
     try {
       fs.rmSync(findingsPath, { force: true });
+      fs.rmSync(measuredPath, { force: true });
     } catch (e) {
       log.debug("Caught removing a stale findings file: " +
                 ((e && e.message) || e));
@@ -1948,6 +1995,7 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     const runEnv = Object.assign({}, process.env,
       { SCHEMATHESIS_HOOKS: HOOKS_FILE,
         STS_SCHEMATHESIS_FINDINGS: findingsPath,
+        STS_SCHEMATHESIS_MEASURED: measuring.length ? measuredPath : "",
         STS_SCHEMA_REALM_PREFIX: provisioned.realmPrefix,
         STS_SCHEMA_SURFACE: surface.key,
         // The unauthenticated pass's expectation (refused_unauthenticated):
@@ -2004,9 +2052,27 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
       log.debug("Caught reading the findings file (none is normal on a " +
                 "clean cell): " + ((e && e.message) || e));
     }
+    // The measurement's rows (#1394), apart from the findings: they record
+    // and never change the cell's status.
+    let measured = [];
+    if (measuring.length) {
+      try {
+        measured = fs.readFileSync(measuredPath, "utf8").split("\n")
+          .filter(function (line) {
+            return line.trim().length > 0;
+          }).map(function (line) {
+            return JSON.parse(line);
+          });
+      } catch (e) {
+        log.debug("Caught reading the measurement file (none is normal " +
+                  "on a cell with nothing to record): " +
+                  ((e && e.message) || e));
+      }
+    }
     if (storeProblem) {
       findings.push({ kind: "store_not_writing", realm: realmShown,
-        surface: surface.key, route: "(the persistence store)", status: 503,
+        surface: surface.key, route: "(the persistence store)", status:
+          HttpStatus.SERVICE_UNAVAILABLE,
         detail: storeProblem, body: "" });
     }
     // The scope is the four invariants, so a failing run prints only the real
@@ -2015,6 +2081,7 @@ async function runSurface(serviceBase, provisioned, surface, workDir, say,
     // message — which names the leaked code — survive into the host log.
     return { surface: surface.key, realm: realmShown,
       code: code, status: status, findings: findings.concat(strictFindings),
+      measured: measured,
       output: (((run.stdout || "") + (run.stderr || "")).slice(-40000)) +
         spawnError };
   } finally {
@@ -2112,9 +2179,133 @@ function selectedSurfaces() {
   return wanted;
 }
 
+// ---------------------------------------------------------------------------
+// THE LANES ONE RUNNER TAKES (#3022, 2026-12-19). The mode is five lanes: a
+// realm lane per profile (named by its realm, `fuzz-base`, `fuzz-9700`,
+// `fuzz-21`), the remote PEP's lane (`pep`) and the default-realm service
+// cell (`service`). Run 50451653742 ran all five on one 4-vCPU runner and
+// hit the mode's 300-minute bound in the service cell: the three admin-api
+// cells overlapped for 11,609 s, and the service cell, which waits for
+// them, never finished. CI therefore gives the lanes runners of their own
+// (tests.yml's fuzz rows, `lanes`): one realm per runner, and the PEP lane
+// with the service cell. STS_SCHEMATHESIS_LANES names a runner's lanes,
+// exactly, comma separated; empty or unset is every lane, which is what a
+// bare ./run-tests.sh --modes=fuzz still runs. A lane not named is not
+// provisioned. It is INTERSECTED with STS_SCHEMATHESIS_SURFACES, as the
+// mode's job filter is with --only.
+//
+// What the split costs, and why it is still the same matrix: every cell runs
+// exactly once across the runners, each against a stack of its own built
+// from the same images. The realms were already isolated from each other
+// (each its own tree, keys and policies), and the service cell already ran
+// after every realm cell so nothing it did could reach one; on a runner of
+// its own it follows nothing. What is no longer exercised is only the
+// OVERLAP: three realms' fuzzing in one process at once, which was the
+// cause of the starvation the heavy gate (above) was added to bound.
+// ---------------------------------------------------------------------------
+const PEP_LANE = "pep";
+const SERVICE_LANE = "service";
+
+// Every lane's name, in the order run() starts them.
+function laneNames() {
+  log.debug("Entering laneNames().");
+  const names = PROFILES.map(function (profile) {
+    return profile.realm;
+  }).concat([PEP_LANE, SERVICE_LANE]);
+  log.debug("Leaving laneNames().");
+  return names;
+}
+
+// The lanes a caller named, or null for every lane. Throws on a name that
+// is not a lane, so a typo in a workflow fails rather than fuzzing nothing.
+function selectedLanes() {
+  log.debug("Entering selectedLanes().");
+  const raw = String(process.env.STS_SCHEMATHESIS_LANES || "").trim();
+  if (!raw) {
+    log.debug("Leaving selectedLanes(). Every lane.");
+    return null;
+  }
+  const known = laneNames();
+  const wanted = {};
+  raw.split(",").forEach(function (one) {
+    const name = one.trim();
+    if (name) {
+      wanted[name] = true;
+    }
+  });
+  const unknown = Object.keys(wanted).filter(function (name) {
+    return known.indexOf(name) < 0;
+  });
+  if (unknown.length) {
+    log.debug("Leaving selectedLanes(). Throwing.");
+    throw new Error("STS_SCHEMATHESIS_LANES names " + unknown.join(", ") +
+      ", which is not a lane. The lanes are " + known.join(", ") + ".");
+  }
+  log.debug("Leaving selectedLanes(). " + Object.keys(wanted).join(","));
+  return wanted;
+}
+
+// The surface filter, checked: null for every surface, or the keys named.
+// Throws on a key that is not a surface.
+function checkedSurfaces() {
+  log.debug("Entering checkedSurfaces().");
+  const only = selectedSurfaces();
+  if (!only) {
+    log.debug("Leaving checkedSurfaces(). Every surface.");
+    return null;
+  }
+  const known = {};
+  SURFACES.concat(pep.allPepSurfaces()).forEach(function (one) {
+    known[one.key] = true;
+  });
+  known[SERVICE_CELL.key] = true;
+  const unknown = Object.keys(only).filter(function (key) {
+    return !known[key];
+  });
+  if (unknown.length) {
+    log.debug("Leaving checkedSurfaces(). Throwing.");
+    throw new Error("STS_SCHEMATHESIS_SURFACES names " +
+      unknown.join(", ") + ", which is not a surface. The surfaces are " +
+      Object.keys(known).join(", ") + ".");
+  }
+  log.debug("Leaving checkedSurfaces().");
+  return only;
+}
+
+// The cells run() would drive under the two filters, as `lane/key` strings,
+// without touching a stack: what the job reads to decline a runner whose
+// filters leave it nothing (a dispatch's `fuzz_surfaces` naming only realm
+// surfaces leaves the pep,service runner empty), and what the plan test
+// holds. Throws as the two filters do.
+function plannedCells() {
+  log.debug("Entering plannedCells().");
+  const only = checkedSurfaces();
+  const lanes = selectedLanes();
+  const planned = [];
+  function add(lane, cells) {
+    if (lanes && !lanes[lane]) {
+      return;
+    }
+    cells.forEach(function (cell) {
+      if (!only || only[cell.key]) {
+        planned.push(lane + "/" + cell.key);
+      }
+    });
+  }
+  PROFILES.forEach(function (profile) {
+    add(profile.realm, realmCells());
+  });
+  add(PEP_LANE, pep.PEP_CELLS);
+  add(SERVICE_LANE, [SERVICE_CELL]);
+  log.debug("Leaving plannedCells(). " + planned.length);
+  return planned;
+}
+
 // The whole matrix: every surface of every realm profile. Resolves the list
 // of per-(realm, surface) results. `STS_SCHEMATHESIS_SURFACES` narrows it
 // to the named cells; the realms are still provisioned.
+// `STS_SCHEMATHESIS_LANES` narrows it to the named lanes (#3022, above),
+// and a realm not named is not provisioned.
 async function run(serviceBase, options) {
   log.debug("Entering run().");
   const opts = options || {};
@@ -2129,22 +2320,14 @@ async function run(serviceBase, options) {
   const onResult = typeof opts.onResult === "function"
     ? opts.onResult : function () {};
   const results = [];
-  const only = selectedSurfaces();
+  const only = checkedSurfaces();
   if (only) {
-    const known = {};
-    SURFACES.concat(pep.allPepSurfaces()).forEach(function (one) {
-      known[one.key] = true;
-    });
-    known[SERVICE_CELL.key] = true;
-    const unknown = Object.keys(only).filter(function (key) {
-      return !known[key];
-    });
-    if (unknown.length) {
-      throw new Error("STS_SCHEMATHESIS_SURFACES names " +
-        unknown.join(", ") + ", which is not a surface. The surfaces are " +
-        Object.keys(known).join(", ") + ".");
-    }
     say("[schemathesis] running only " + Object.keys(only).join(", ") + ".");
+  }
+  const lanes = selectedLanes();
+  if (lanes) {
+    say("[schemathesis] this runner's lanes (STS_SCHEMATHESIS_LANES): " +
+      Object.keys(lanes).join(", ") + ".");
   }
   function record(result) {
     results.push(result);
@@ -2223,6 +2406,10 @@ async function run(serviceBase, options) {
   // registered and holding its token — a cell of its own in the verdict.
   async function runPepLane() {
     log.debug("Entering runPepLane().");
+    if (lanes && !lanes[PEP_LANE]) {
+      log.debug("Leaving runPepLane(). Not this runner's lane.");
+      return;
+    }
     const wanted = pep.PEP_CELLS.filter(function (one) {
       return !only || only[one.key];
     });
@@ -2287,16 +2474,21 @@ async function run(serviceBase, options) {
     }
     log.debug("Leaving runPepLane().");
   }
-  await Promise.all([boundedMap(PROFILES, realmConcurrency(), runRealm),
+  const realms = PROFILES.filter(function (profile) {
+    return !lanes || lanes[profile.realm];
+  });
+  await Promise.all([boundedMap(realms, realmConcurrency(), runRealm),
     runPepLane()]);
   // THE DEFAULT-REALM SERVICE CELL, LAST (#1299): the admin-api surface against
   // the default realm with a SERVICE admin token, so the ~86 service-level
   // operations every realm cell's realm token is refused (STS-API-0112) are
   // fuzzed. Run after every realm cell so a service op that disrupts the
   // process cannot wedge a realm's cell; a failure here is this cell's error
-  // and ends nothing (the realm cells have all run). Skipped only when a
-  // surface filter is set and does not name this cell exactly.
-  if (!only || only[SERVICE_CELL.key]) {
+  // and ends nothing (the realm cells have all run). Skipped when a surface
+  // filter is set and does not name this cell exactly, or when the runner's
+  // lanes leave out `service` (#3022).
+  if ((!only || only[SERVICE_CELL.key]) &&
+      (!lanes || lanes[SERVICE_LANE])) {
   try {
     const serviceAdmin = await provisionServiceAdmin(serviceBase, say);
     let result;
@@ -2344,6 +2536,8 @@ module.exports = {
   AUTH_KINDS: AUTH_KINDS,
   BUILTIN_CHECKS: BUILTIN_CHECKS,
   CUSTOM_CHECKS: CUSTOM_CHECKS,
+  MEASURE_CHECKS: MEASURE_CHECKS,
+  measuredChecks: measuredChecks,
   REQUEST_TIMEOUT_SECONDS: REQUEST_TIMEOUT_SECONDS,
   requestTimeoutArgs: requestTimeoutArgs,
   EXCLUSIONS: EXCLUSIONS,
@@ -2352,6 +2546,11 @@ module.exports = {
   knownChecks: knownChecks,
   validate: validate,
   realmCells: realmCells,
+  laneNames: laneNames,
+  selectedLanes: selectedLanes,
+  plannedCells: plannedCells,
+  PEP_LANE: PEP_LANE,
+  SERVICE_LANE: SERVICE_LANE,
   pepBudgetArgs: pepBudgetArgs,
   openApiPathOf: openApiPathOf,
   extractRows: extractRows,

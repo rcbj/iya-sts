@@ -144,7 +144,9 @@
 // ===========================================================================
 
 const stsCrypto = require('../common/crypto');
-const pki = require('../common/pki');
+// Required for its load-time effects only (it fills x509.js's external
+// signer); the chain checks go through `certificate_trust` now (#2744).
+require('../common/pki');
 // A LEAF that requires nothing: the code a chain refusal carries is read off
 // the verdict `pki.verifySignerChain()` returns.
 const errorCodes = require('../common/error_codes');
@@ -351,7 +353,9 @@ function keysFrom(jwksText) {
  * `cty` checked; a JWS passes through.
  *
  * @param presented - the assertion as presented
- * @param opts - `secret`, a client secret for a symmetric JWE
+ * @param opts - `secret`, a client secret for a symmetric JWE, and
+ *   `clientId`, the client presenting it (a PBES2 JWE is opened only for a
+ *   client that registered that alg)
  * @returns a promise of `{ ok: true, jws, encrypted, ... }`, or of
  *   `{ ok: false, errorCode, description }`
  */
@@ -432,6 +436,42 @@ async function unwrapAssertion(presented, opts) {
     log.debug('Leaving kidMatches().');
     return !header.kid || String(header.kid) === String((jwk || {}).kid);
   };
+  // -------------------------------------------------------------------------
+  // PBES2 ONLY FOR A CLIENT THAT REGISTERED IT, as for a request object
+  // (`request_object.ts`). A PBES2 JWE is keyed by the client secret
+  // stretched with a `p2c` the SENDER chose (RFC 7518 section 4.8), so
+  // opening one costs up to PBES2_MAX_ITERATIONS of PBKDF2 on libuv's
+  // thread pool — and both doors that reach here open the assertion before
+  // anything has authenticated the caller: a client assertion IS the
+  // authentication, and the grant's client may be public.
+  //
+  // RFC 7523 defines no client metadata member saying which algorithm a
+  // client encrypts its assertions with; `assertion_encryption_alg_values_
+  // supported` is the server's list. The one member in which a client
+  // registers the algorithm it encrypts documents TO this server with, under
+  // its own secret, is `request_object_encryption_alg` (OpenID Connect
+  // Registration, RFC 9101), so that registration is what admits a PBES2
+  // assertion: a client that never named that PBES2 alg there is refused
+  // here, before any key is derived (STS-KEYS-0273). Every other algorithm is
+  // opened as before. Discovery still lists PBES2: it is what a client may
+  // use once registered.
+  // -------------------------------------------------------------------------
+  if (/^PBES2-/.test(alg)) {
+    // `any`: an unknown client's config carries none of the registration
+    // members, which the union type cannot express.
+    const config = /** @type {any} */ (options.clientId
+      ? applications.clientConfigOf(String(options.clientId)) : null);
+    const registered =
+      String((config && config.request_object_encryption_alg) || '');
+    if (registered !== alg) {
+      log.debug('Leaving unwrapAssertion(). PBES2 not registered.');
+      return { ok: false, errorCode: 'STS-KEYS-0273', description: 'this ' +
+               'assertion is encrypted "' + alg + '", a password-based ' +
+               'algorithm, and this authorization server opens one only for ' +
+               'a client that registered request_object_encryption_alg "' +
+               alg + '".' };
+    }
+  }
   const symmetric = stsCrypto.JWE_SYMMETRIC_ALGS.indexOf(alg) >= 0;
   const candidates = [];
   if (symmetric) {
@@ -646,7 +686,8 @@ async function unwrapAssertion(presented, opts) {
 // the raw entry, and what is read off it is `jwks`: the JWKS of the person's
 // VALID key pairs only (#1290). A person may hold several, each found by its
 // `kid`; one that was revoked or has expired is not in it, so an assertion
-// signed with it finds no registered key and is refused as such.
+// signed with it finds no registered key and is refused as such. The record
+// carries public halves only; reading it opens no private key (#3038).
 /**
  * Returns the keys a party may sign with: a person's valid key pairs (the
  * `jwks` of their `person_assertions` record), an application's from
@@ -1124,7 +1165,9 @@ async function verify(opts) {
 
   // --- RFC 7523 section 3 claim 10: it may be encrypted ---------------------
   const unwrapped = await unwrapAssertion(presented,
-                                          { secret: options.clientSecret });
+                                          { secret: options.clientSecret,
+                                            clientId:
+                                              options.requestingClientId });
   if (!unwrapped.ok) {
     log.debug('Leaving verify(). It would not decrypt.');
     return { ok: false, errorCode: unwrapped.errorCode, error: GRANT_ERROR,

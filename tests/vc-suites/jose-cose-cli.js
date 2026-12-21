@@ -41,6 +41,12 @@ const fs = require("fs");
 const https = require("https");
 const http = require("http");
 const bunyan = require("bunyan");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, MULTIPLE_CHOICES: 300, BAD_REQUEST: 400,
+  INTERNAL_SERVER_ERROR: 500 };
 
 const log = bunyan.createLogger({ name: "jose-cose-cli",
                                   level: process.env.LOG_LEVEL || "info",
@@ -170,12 +176,15 @@ async function issue(args, mech, base) {
   const secured = r.json && (r.json.verifiableCredential ||
                              r.json.verifiablePresentation);
   log.info("issue " + mech.type + ": " + r.status + " " +
-           (r.status >= 300 ? r.text.slice(0, 400) : ""));
+           (r.status >= HttpStatus.MULTIPLE_CHOICES ? r.text.slice(0, 400) :
+             ""));
   log.debug("Leaving issue().");
-  if (r.status >= 200 && r.status < 300 && secured) {
+  if (r.status >= HttpStatus.OK && r.status < HttpStatus.MULTIPLE_CHOICES &&
+      secured) {
     return { result: "success", data: unwrap(secured) };
   }
-  return { result: r.status >= 400 && r.status < 500 ? "failure" : "error",
+  return { result: r.status >= HttpStatus.BAD_REQUEST && r
+    .status < HttpStatus.INTERNAL_SERVER_ERROR ? "failure" : "error",
            data: "" };
 }
 
@@ -205,10 +214,11 @@ async function verify(args, mech, base) {
   log.info("verify " + mech.type + ": " + r.status + " " +
            JSON.stringify((r.json && r.json.errors) || []).slice(0, 600));
   log.debug("Leaving verify().");
-  if (r.status === 200 && r.json && r.json.verified === true) {
+  if (r.status === HttpStatus.OK && r.json && r.json.verified === true) {
     return { result: "success", data: raw };
   }
-  return { result: r.status === 400 || (r.json && r.json.verified === false)
+  return { result: r.status === HttpStatus.BAD_REQUEST || (r.json && r.json
+    .verified === false)
     ? "failure" : "error", data: raw };
 }
 

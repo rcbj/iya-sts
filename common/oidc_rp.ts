@@ -195,6 +195,7 @@ import WorkerChannel = require('./worker_channel');
 import listenerMap = require('./listener_map');
 import hostedApplications = require('./hosted_applications');
 import tlsModule = require('tls');
+import HttpStatus = require('./http_status');
 
 type SurfaceId = 'admin' | 'portal' | 'report' | 'debugger';
 
@@ -296,9 +297,10 @@ interface OidcRelyingPartyDeps {
 // `clientId` is the identifier of the entry `applications.js` seeds under
 // `ou=applications` — this file does not create it and must not: that
 // container IS the registry, and a client this module invented would be a
-// second answer to what a client is. If the entry is gone, the flow REFUSES
-// and says so, which is what makes "an operator who deleted one of these meant
-// it" a sentence with an observable consequence.
+// second answer to what a client is. If the entry is gone — seeding was
+// off, or a directory restored from before the entry was seeded — the flow
+// REFUSES and says so. Removing the entry is refused (#1393), so that
+// absence is not something an operator's delete produces.
 //
 // `cookie` is the surface's own session cookie and is never `authn.js`'s. One
 // cookie per surface: signing in to the portal does not sign anybody in to
@@ -365,9 +367,13 @@ const SURFACES: Record<SurfaceId, Surface> = {
   },
   // THE REPORTS APPLICATION (#956), on the portal's pattern: a static
   // application on this origin, signing in in the browser as the public
-  // client `sts-report`. The report scopes are not on this list. The
-  // browser asks for them, and the registration declares them; issuance
-  // narrows them (`report/rights.ts`).
+  // client `sts-report`. The registration scope is `openid profile`. The
+  // browser asks `openid profile report:read`
+  // (`report/web_report_pages.ts`). This list is what a server-side
+  // sign-in would ask, and it names neither `email` nor `offline_access`
+  // (ASVS 5.0.0 10.2.3): the page does not read an address, and a refresh
+  // during the sign-on session does not need `offline_access`. Issuance
+  // of the report words is narrowed in `report/rights.ts`.
   report: {
     id: 'report',
     clientId: 'sts-report',
@@ -376,7 +382,7 @@ const SURFACES: Record<SurfaceId, Surface> = {
     cookie: 'sts_report',
     flowRealm: 'ambient',
     sessionRealm: 'ambient',
-    scopes: ['openid', 'profile', 'email', 'offline_access']
+    scopes: ['openid', 'profile']
   },
   // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13), and the first surface that
   // is NOT ON THIS SERVICE'S ORIGIN: it is served by
@@ -469,12 +475,13 @@ const ASSERTION_TYPE =
   'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 const SURFACE_KEY_ALG = 'ec-p256';
 const SURFACE_SIGNING_ALG = 'ES256';
-const SURFACE_KEY_DAYS = 365;
-const KEY_RENEW_BEFORE_MS = 30 * 24 * 3600 * 1000;
-const ASSERTION_LIFETIME_S = 60;
+import CommonProperties = require('./properties');
+const SURFACE_KEY_DAYS = CommonProperties.SURFACE_KEY_DAYS;
+const KEY_RENEW_BEFORE_MS = CommonProperties.KEY_RENEW_BEFORE_MS;
+const ASSERTION_LIFETIME_S = CommonProperties.ASSERTION_LIFETIME_S;
 // A signed request object's lifetime under FAPI 1.0 Advanced (#139): well
 // inside Part 2's sixty minutes, because it is used within a redirect.
-const REQUEST_OBJECT_LIFETIME_S = 300;
+const REQUEST_OBJECT_LIFETIME_S = CommonProperties.REQUEST_OBJECT_LIFETIME_S;
 const PAR_PATH = '/oauth2/par';
 
 // A flow in progress, per realm, keyed by the DIGEST of its `state` (#614,
@@ -504,7 +511,7 @@ const flows = realms.map({
 // `federation_sp.ts` gives about a shared cap: one realm's flood would
 // otherwise evict another realm's in-flight sign-ins. `oidcRp.maxFlows` since
 // 2026-09-12; this is its default.
-const MAX_FLOWS = 200;
+const MAX_FLOWS = CommonProperties.MAX_FLOWS;
 // How long somebody has to get through the sign-in screen. It is the
 // pending-authentication record's own lifetime over in `authn.js`, and the two
 // are deliberately the same: a flow that outlived the screen it is waiting on
@@ -514,19 +521,19 @@ const MAX_FLOWS = 200;
 // **THEY WERE "THE SAME" AS TWO LITERALS UNTIL 2026-09-12**, which is the one
 // way that sentence can quietly stop being true. Both read `authn.pendingTtlS`
 // now, so they cannot differ.
-const FLOW_TTL_MS = 10 * 60 * 1000;
+const FLOW_TTL_MS = CommonProperties.FLOW_TTL_MS;
 // The back channel's bounds. Both are `federation_http.ts`'s and are set to
 // the same values for the same reasons. The timeout is
 // `oidcRp.backChannelTimeoutS` since 2026-09-12; the body cap is not a
 // deployment decision.
-const BACK_CHANNEL_TIMEOUT_MS = 10 * 1000;
+const BACK_CHANNEL_TIMEOUT_MS = CommonProperties.BACK_CHANNEL_TIMEOUT_MS;
 const MAX_BODY_BYTES = 256 * 1024;
 // How many redirect URIs the two entries may carry before learning stops —
 // `oidcRp.maxRedirectUris`. See `ensureRedirectUri()`.
-const MAX_REDIRECT_URIS = 20;
+const MAX_REDIRECT_URIS = CommonProperties.MAX_REDIRECT_URIS;
 
 // See section 4 below, above `renewing`.
-const RENEW_BEFORE_EXPIRY_S = 60;
+const RENEW_BEFORE_EXPIRY_S = CommonProperties.RENEW_BEFORE_EXPIRY_S;
 // Keyed by the realm the session lives in and the session id. Process-wide
 // rather than `realms.map()` because it is keyed BY realm already and holds a
 // promise for one back-channel round trip: nothing to persist, and nothing
@@ -534,7 +541,7 @@ const RENEW_BEFORE_EXPIRY_S = 60;
 // one request worker.
 const renewing = new Map<string, Promise<RenewalAnswer>>();
 
-const RENEWAL_POLL_MS = 50;
+const RENEWAL_POLL_MS = CommonProperties.RENEWAL_POLL_MS;
 
 /**
  * This service's own hosted surfaces as OpenID Connect relying parties of its
@@ -1475,7 +1482,8 @@ class OidcRelyingParty {
       }, function (response) {
         // NO REDIRECT IS FOLLOWED. See the header: a 302 here would hand the
         // Basic credential to whatever Location said.
-        if (response.statusCode >= 300 && response.statusCode < 400) {
+        if (response.statusCode >= HttpStatus.MULTIPLE_CHOICES && response
+          .statusCode < HttpStatus.BAD_REQUEST) {
           response.resume();
           resolve(self.coded('STS-AUTHN-0117', { ok: false,
                     why: 'the token endpoint answered ' +
@@ -1628,7 +1636,10 @@ class OidcRelyingParty {
             : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'],
           clockTolerance: config.value('oauth2.clockSkewS'),
           issuer: expected.issuer,
-          audience: expected.audience
+          audience: expected.audience,
+          // This service's own ID Token, from its own JWKS: held to 2048,
+          // not keys.peerRsaMinBits (#2479, `crypto.js`'s rfcRsaFloor).
+          rfcRsaFloor: true
         });
         // THE NONCE, which is OpenID Connect Core section 3.1.3.7 step 11 and
         // is the check that makes this an authentication rather than a token
@@ -1710,10 +1721,10 @@ class OidcRelyingParty {
     log.debug("Entering OidcRelyingParty.dpopKey().");
     const pair = stsCrypto.generateKeyPairSync('ec',
                                                { namedCurve: 'P-256' });
-    const jwk = pair.publicKey.export({ format: 'jwk' });
+    const jwk = stsCrypto.exportJwk(pair.publicKey);
     log.debug("Leaving OidcRelyingParty.dpopKey().");
     return {
-      privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+      privateKeyPem: stsCrypto.exportPkcs8Pem(pair.privateKey),
       // The PUBLIC members only, in the order RFC 7638 thumbprints them. A
       // private member in a proof's `jwk` header is refused by
       // `verifyProof()`, and rightly — it would be this client publishing its
@@ -2076,7 +2087,7 @@ class OidcRelyingParty {
         clientCertificate: this.surfaceCertificate(surface),
         poolPin: poolPin, from: req
       });
-      if (!pushed.ok || pushed.status !== 201 || !pushed.json ||
+      if (!pushed.ok || pushed.status !== HttpStatus.CREATED || !pushed.json ||
           !pushed.json.request_uri) {
         const why = 'the pushed authorization request was refused: ' +
           (pushed.why || (pushed.status + ' ' +
@@ -2093,7 +2104,8 @@ class OidcRelyingParty {
     } else {
       to.set('request', requestObject);
     }
-    res.status(303).set('Location', authorizationBase + AUTHORIZE_PATH + '?' +
+    res.status(HttpStatus.SEE_OTHER).set('Location', authorizationBase +
+                                         AUTHORIZE_PATH + '?' +
                         to.toString()).end();
     log.debug("Leaving OidcRelyingParty.advancedRedirect(). Redirected.");
     return { ok: true, state: state };
@@ -2149,7 +2161,7 @@ class OidcRelyingParty {
     // as an empty key list until then, so a back-channel timeout arrived as
     // "names key X, which this realm's JWKS does not hold" — a sentence about
     // a key set, when the key was there and the answer had not come.
-    if (!jwksAnswer.ok || jwksAnswer.status !== 200) {
+    if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK) {
       return refuse('this realm\'s JWKS could not be fetched: ' +
                     (jwksAnswer.why || ('it answered ' + jwksAnswer.status)));
     }
@@ -2168,8 +2180,7 @@ class OidcRelyingParty {
     let verified: any = null;
     try {
       const key = spec.family === 'pq' ? jwk
-        : stsCrypto.publicKeyFromJwk(jwk)
-          .export({ type: 'spki', format: 'pem' });
+        : stsCrypto.exportSpkiPem(stsCrypto.publicKeyFromJwk(jwk));
       verified = stsCrypto.verifyCompactJws(jwt, key, { algorithms: [alg] });
     } catch (e) {
       log.debug("Caught in OidcRelyingParty.openJarmResponse(): " +
@@ -2609,7 +2620,7 @@ class OidcRelyingParty {
       // 303 rather than 302: this is reached from a GET today and from a POST
       // the moment somebody adds a form that needs a session, and a 302
       // leaves the method up to the browser.
-      res.status(303).set('Location', to).end();
+      res.status(HttpStatus.SEE_OTHER).set('Location', to).end();
       log.debug('Leaving OidcRelyingParty.beginSignIn(). Redirected.');
       return { ok: true, state: state };
     });
@@ -2808,7 +2819,7 @@ class OidcRelyingParty {
         return self.coded(errorCodes.codeOf(tokenAnswer) || 'STS-AUTHN-0120',
                           { ok: false, why: tokenAnswer.why }, res);
       }
-      if (tokenAnswer.status !== 200 || !tokenAnswer.json) {
+      if (tokenAnswer.status !== HttpStatus.OK || !tokenAnswer.json) {
         const detail = (tokenAnswer.json && tokenAnswer.json.error)
           ? tokenAnswer.json.error +
             (tokenAnswer.json.error_description
@@ -2843,7 +2854,8 @@ class OidcRelyingParty {
         poolPin: opts.poolPin,
         from: req
       });
-      if (!jwksAnswer.ok || jwksAnswer.status !== 200 || !jwksAnswer.json) {
+      if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK || !jwksAnswer
+        .json) {
         return self.coded('STS-AUTHN-0128', { ok: false,
                  why: 'this service\'s own JWKS at ' + JWKS_PATH +
                       ' could not be read: ' +
@@ -3207,7 +3219,7 @@ class OidcRelyingParty {
                                 'STS-AUTHN-0120',
                                 tokenAnswer.why);
     }
-    if (tokenAnswer.status !== 200 || !tokenAnswer.json ||
+    if (tokenAnswer.status !== HttpStatus.OK || !tokenAnswer.json ||
         !tokenAnswer.json.access_token) {
       const detail = (tokenAnswer.json && tokenAnswer.json.error)
         ? tokenAnswer.json.error +
@@ -3231,7 +3243,8 @@ class OidcRelyingParty {
         host: host,
         from: req
       });
-      if (!jwksAnswer.ok || jwksAnswer.status !== 200 || !jwksAnswer.json) {
+      if (!jwksAnswer.ok || jwksAnswer.status !== HttpStatus.OK || !jwksAnswer
+        .json) {
         log.debug("Leaving OidcRelyingParty.renewNow(). The JWKS could not " +
                   "be read.");
         return this.renewalFailed(surface, session, sessionRealmId, res,

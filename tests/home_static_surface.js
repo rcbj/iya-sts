@@ -39,6 +39,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'home_static_surface',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -75,7 +76,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw.toString('utf8'));
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -107,7 +108,8 @@ function childMain() {
     // --- 1. the shell -------------------------------------------------------
     let r = await call(port, '/', { cookie: 'sts_lang=fr-ca' });
     const csp = String(r.headers['content-security-policy'] || '');
-    note(r.status === 200 && /text\/html/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /text\/html/.test(r
+      .headers['content-type']) &&
          /no-store/.test(String(r.headers['cache-control'])),
          '1a. GET / answers 200, HTML, no-store',
          r.status + ' ' + r.headers['content-type'] + ' ' +
@@ -115,7 +117,7 @@ function childMain() {
     note(/^<!DOCTYPE html>\n<html lang="en"/.test(r.text) &&
          r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
          r.text.indexOf('<link rel="stylesheet" href="/home.css">') > 0 &&
-         r.text.indexOf('<script src="/home.js" defer></script>') > 0 &&
+         r.text.indexOf('<script src="/home.js" defer integrity="') > 0 &&
          /<noscript[ >]/.test(r.text),
          '1b. it is the shell: the card\'s and the page\'s stylesheets, the ' +
          'deferred script and the notice', r.text.slice(0, 600));
@@ -134,7 +136,7 @@ function childMain() {
          '1d. and not the card the server drew before #579: no link row and ' +
          'no inline style', r.text.slice(0, 300));
     note(/frame-ancestors 'none'/.test(csp) && /base-uri /.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) &&
          /style-src 'self'(;|$)/.test(csp) &&
          /connect-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp),
          '1e. its policy keeps frame-ancestors and base-uri, and allows the ' +
@@ -145,21 +147,24 @@ function childMain() {
     realms.create({ id: R, name: 'The front door in a realm' });
     const prefix = realms.prefixOf(realms.get(R));
     r = await call(port, prefix + '/');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.text.indexOf(' data-sts-prefix="' + prefix + '"') > 0 &&
-         r.text.indexOf('<script src="' + prefix + '/home.js" defer>') > 0 &&
+         r.text.indexOf('<script src="' + prefix +
+                        '/home.js" defer integrity="') > 0 &&
          r.text.indexOf('href="' + prefix + '/web/card.css"') > 0 &&
          r.text.indexOf('href="' + prefix + '/home.css"') > 0,
          '2. in a realm the shell carries the prefix, and its files are ' +
          'under it', prefix + ' ' + r.text.slice(0, 600));
     const inRealm = await call(port, prefix + '/home-api/front');
-    note(inRealm.status === 200 && inRealm.json && inRealm.json.view &&
+    note(inRealm.status === HttpStatus.OK && inRealm.json && inRealm.json
+      .view &&
          inRealm.json.view.links.length === 6,
          '2b. and the realm answers its own view', inRealm.text.slice(0, 200));
 
     // --- 3. the bundle and the stylesheet --------------------------------
     r = await call(port, '/home.js');
-    note(r.status === 200 && /javascript/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /javascript/.test(r
+      .headers['content-type']) &&
          r.raw.length > 1000 && r.text.indexOf('was not built') < 0,
          '3a. GET /home.js answers the built bundle',
          r.status + ' ' + r.headers['content-type'] + ' ' + r.raw.length +
@@ -169,7 +174,7 @@ function childMain() {
     let unpacked = null;
     try {
       unpacked = zlib.brotliDecompressSync(r.raw);
-    } catch (e) {
+    } catch {
       // Not brotli; the finding says so.
       unpacked = null;
     }
@@ -178,12 +183,14 @@ function childMain() {
          '3b. and as brotli where the request takes it, the same bytes',
          String(r.headers['content-encoding']));
     r = await call(port, '/home.css');
-    note(r.status === 200 && /text\/css/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /text\/css/.test(r
+      .headers['content-type']) &&
          r.text.indexOf('.hero{') >= 0 && r.text.indexOf('.note{') >= 0,
          '3c. GET /home.css answers the page\'s own rules',
          r.status + ' ' + r.text.slice(0, 120));
     r = await call(port, '/web/card.css');
-    note(r.status === 200, '3d. and /web/card.css, which the shell links, ' +
+    note(r.status === HttpStatus.OK,
+         '3d. and /web/card.css, which the shell links, ' +
          'answers', r.status);
 
     // --- 4. the API ----------------------------------------------------------
@@ -192,7 +199,7 @@ function childMain() {
     const door = ops.filter(function (op) {
       return op.mirrors === 'GET /';
     });
-    note(r.status === 200 && door.length === 1 &&
+    note(r.status === HttpStatus.OK && door.length === 1 &&
          door[0].path === '/home-api/front' && door[0].method === 'GET' &&
          ops.every(function (op) {
            return op.method === 'GET';
@@ -204,7 +211,7 @@ function childMain() {
     const ids = (view.links || []).map(function (one) {
       return one.id;
     });
-    note(r.status === 200 && r.json.ok === true &&
+    note(r.status === HttpStatus.OK && r.json.ok === true &&
          /no-store/.test(String(r.headers['cache-control'])),
          '4b. the view answers 200, no-store', r.status);
     note(view.name === 'IYA STS' &&
@@ -235,7 +242,8 @@ function childMain() {
          '4g. and no words: the view is language-free',
          JSON.stringify(view).slice(0, 300));
     r = await call(port, '/logo.png');
-    note(r.status === 200 && /image\/png/.test(r.headers['content-type']),
+    note(r.status === HttpStatus.OK && /image\/png/.test(r
+      .headers['content-type']),
          '4h. the one image still answers', r.status);
 
     // --- 5. drawn from the live answer --------------------------------------
@@ -313,7 +321,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   HS_ROOT: ROOT, HS_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -60,9 +60,9 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import vcStatus = require('../oid4vc/vc_status');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -177,7 +177,7 @@ class VcStatusAdmin {
    * @param via - which surface asked, for the audit row
    * @returns `{ ok, message }`, or a refusal carrying its error code
    */
-  statusAction(body: Json, via: string): Json {
+  async statusAction(body: Json, via: string): Promise<Json> {
     const { log, vcStatus, errorCodes } = this.deps;
     log.debug("Entering VcStatusAdmin.statusAction().");
     const b = body || {};
@@ -222,8 +222,23 @@ class VcStatusAdmin {
       return refuse('Only a SUSPENDED credential can be reinstated; index ' +
                     idx + ' is ' + vcStatus.STATUS_NAMES[now] + '.');
     }
-    const changed = vcStatus.setStatus(idx, wanted, via);
-    if (!changed) {
+    const changed = await vcStatus.changeStatus(idx, wanted, via);
+    if (changed.reason === 'raced' || changed.reason === 'store') {
+      const raced = changed.reason === 'raced';
+      log.debug("Leaving VcStatusAdmin.statusAction(). " + changed.reason);
+      return errorCodes.mark({ ok: false,
+        status: raced ? HttpStatus.CONFLICT : HttpStatus.SERVICE_UNAVAILABLE,
+        errors: ['Index ' + idx + ' was not changed: ' +
+          (raced ? 'somebody else changed it at the same moment. Read it ' +
+                   'again.'
+                 : 'the change could not be recorded. Try again.')] },
+        raced ? 'STS-VC-0197' : 'STS-VC-0198');
+    }
+    if (changed.reason === 'revoked') {
+      return refuse('Index ' + idx + ' was not changed: the credential is ' +
+                    'revoked, which is final.');
+    }
+    if (!changed.ok) {
       return refuse('Index ' + idx + ' was not changed: it is not a live ' +
                     'credential here, it is already ' +
                     vcStatus.STATUS_NAMES[now] + ', or it is INVALID, which ' +
@@ -241,11 +256,10 @@ class VcStatusAdmin {
    * Registers nothing: the static console draws `/admin/vc/monitor` from
    * the management API's two operations (#446), which call this module.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering VcStatusAdmin.registerRoutes().");
     log.debug("Leaving VcStatusAdmin.registerRoutes().");
   }

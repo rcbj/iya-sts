@@ -297,9 +297,28 @@ const GLOBAL_MINTED = {
   // device are on the audit row). A latch every cell must honour alike.
   'devices.adminRequirement': 'whether a realm\'s administrators need a ' +
     'compliant registered device yet',
+  // What a federation relationship registered at its partner (#2737): the
+  // client, the issuer and a fingerprint of the keys and algorithms its
+  // signing depends on, keyed by the relationship. Configuration of the
+  // relationship, which every cell signs in through alike: a cell holding
+  // its own copy would re-register the client once per cell.
+  'federation_sp.registrations': 'what each federation relationship ' +
+    'registered at its partner',
   // A realm's sign-in logo (#717): configuration every cell's sign-in
   // pages draw, as the mail templates are.
   'branding.assets': 'a realm\'s sign-in logo',
+  // The RSA keys under the XML signature floor a realm's CONFIGURATION held
+  // when 1.2.0 first ran (#2404): applications', federation partners' and
+  // trust anchors' certificates, named by their identifiers; every cell must
+  // honour them alike. People's keys are the cell-tier
+  // `saml.xmlRsaGrandfatheredPeople` (the review of #2408, B3).
+  'saml.xmlRsaGrandfathered': 'a realm\'s RSA keys registered before ' +
+    'the XML signature floor',
+  // When a realm's grace for Kerberos keys derived below krb5.s2kIterations
+  // began (#2618): one row, an instant, nobody's data; every cell must
+  // refuse those keys from the same day (`kerberos/krb5_s2k_grace.js`).
+  'krb5.s2kGraceStart': 'when a realm\'s grace for old-count Kerberos ' +
+    'keys began',
   // What the daily audit of a realm's pinned certificates last found (#1360):
   // the certificates are configuration every cell relies on alike.
   'pki.pins.lastAudit': 'what a realm\'s pinned certificate audit last ' +
@@ -316,6 +335,9 @@ const GLOBAL_MINTED = {
   // the two administrators and the operation's body; no resident's data.
   'dualControl.requests': 'administrator acts held for a second ' +
     'administrator',
+  // The request worker threads a front reaped (#2825), read by the
+  // dual-control job wherever it runs: global, as the requests are.
+  'dualControl.goneThreads': 'the request worker threads that have gone',
   'mail.templates': 'a realm\'s wording of its messages',
   'oauth2.commandIssuer': 'the issuer a realm\'s provider commands use',
   'oauth2.commandMetadata': 'what each client says it supports',
@@ -325,6 +347,11 @@ const GLOBAL_MINTED = {
   // (#2220): the age the scheduled rotations count, of keys every cell holds
   // alike. A kid and an instant; nobody's data.
   'keys.renewalClock': 'when each rotated key was first seen',
+  // When the service's key-encryption key was first seen (#2320, the daily
+  // keys.kek-age job, ASVS 5.0.0 13.3.4): the key every cell's data keys are
+  // wrapped under, so one clock for all of them. A fingerprint of the key's
+  // name and an instant; nobody's data.
+  'keys.kekAge': 'when the service\'s key-encryption key was first seen',
   'spiffe.authorities': 'the SPIFFE trust domain authorities',
   'spiffe.federatedBundles': 'the SPIFFE federated bundles',
   'spiffe.sigstoreTuf': 'the Sigstore TUF trust root',
@@ -388,7 +415,13 @@ const GLOBAL_MINTED = {
   // so a certificate issued in one cell and revoked in another must be on
   // every cell's KRL. A row is a serial, a key fingerprint, two times and
   // the owner's urn:uuid subject — what the PKI row held, globally.
-  'ssh_user_ca.issued': 'the SSH user certificates a realm issued'
+  'ssh_user_ca.issued': 'the SSH user certificates a realm issued',
+  // CONDITIONAL ACCESS POLICIES (#1396): the documents an administrator
+  // saved. Configuration every cell enforces alike: a policy saved in
+  // one cell must refuse, step up or restrict in every cell. A document
+  // names conditions and actions, not a person. The decision log, the
+  // signal types and the stored caps are cell-tier: each is somebody's.
+  'conditionalAccess.policies': 'a realm\'s conditional access policies'
 };
 
 // Cell-tier: minted here, or somebody's. Listed rather than defaulted — see
@@ -416,7 +449,22 @@ const CELL_MINTED = [
   // A destination's cursor over THIS cell's audit ring (#641), beside the
   // ring itself: another cell's cursor would point into events it never held.
   'audit.export.cursors',
+  // Conditional access (#1396) remembered about a person, in the cell
+  // that decided it. History is this cell's decision log, as the audit
+  // ring is. Signals are the CAEP and RISC types seen for a person, kept
+  // in the person's HOME cell, where their sign-ins are decided.
+  // Restrictions are the session caps an enforcing allow stored for them.
+  // The policy documents are global, above: every cell enforces those.
+  'conditionalAccess.history', 'conditionalAccess.signals',
+  'conditionalAccess.restrictions',
   'audit.nums', 'authn.pending',
+  // People's stored certificates under the XML RSA floor when 1.2.0 first
+  // ran (#2404): they name the person, so they are the cell's, with a mark
+  // per cell (`common/xml_rsa_grandfathered.js`).
+  'saml.xmlRsaGrandfatheredPeople',
+  // Whether a realm's keytab exports were read from its audit log (#2404):
+  // the audit log and the people are the cell's.
+  'krb5.keytabBackfill',
   // A certificate sign-in handoff (#2012): a pending sign-in's, bound to a
   // browser's session, beside the pending sign-in itself.
   'tls.certificateHandoffs',
@@ -437,6 +485,10 @@ const CELL_MINTED = [
   // of this cell, and no other cell's.
   'credentials.pendingAdminKeys',
   'credentials.pendingTotp', 'delegation.acts', 'devices.challenges',
+  // A pending self-registration sign-up (#1395, email-first): somebody's
+  // address and the digest of the link mailed to it, minted here; its
+  // token is stamped with this cell, and step 2 is relayed to it.
+  'registration.signups',
   // What the Android attestation recheck last covered in this cell (#615).
   'devices.androidRecheck',
   'devices.events', 'dpop.issuedNonces', 'federation.signalBlocks',
@@ -470,6 +522,22 @@ const CELL_MINTED = [
   // When each certificate a person holds expires, and which reminder steps
   // they were told at (#2247): somebody's, beside their entry in this cell.
   'credential_expiry.due',
+  // The TLS client and message-signing certificates each holder holds, by
+  // serial and expiry (#2373): the cap's count, somebody's, beside the entry.
+  'tls_client_certificates.held',
+  // A signing key pair's issuance in flight, for crash recovery (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.pending',
+  // Who still has a replaced key pair waiting to be put on a CRL (#2373's
+  // review): somebody's, beside their entry in this cell.
+  'person_assertions.listPending',
+  // The TLS certificate revocations owed (#2373's follow-up): somebody's,
+  // beside their certificates' index in this cell.
+  'tls_client_certificates.owed',
+  // When a person's oldest identity-verification evidence was verified,
+  // and when they last signed in or were disabled (ASVS 5.0.0 14.2.7):
+  // somebody's, beside their entry in this cell.
+  'identity_assurance.evidenceDue', 'account_review.activity',
   'gnap.approvers', 'gnap.continuations', 'gnap.grants', 'gnap.instances',
   'gnap.interactions', 'gnap.manageHandles', 'gnap.manageValues',
   'gnap.movedGrants', 'gnap_monitor.counters', 'gnap.spend', 'gnap.tokens',
@@ -499,6 +567,9 @@ const CELL_MINTED = [
   'oauth2.opaqueAccessTokens',
   'oauth2.grantIssued', 'oauth2.grants', 'oauth2_monitor.counters',
   'oauth2.pushedRequests', 'oauth2.redeemedCodes', 'oauth2.tenantCommandRuns',
+  // The rest of a large authorization change's revocations (ASVS 5.0.0
+  // 8.3.2): names this cell's people and clients, whose tokens are here.
+  'oauth2.authorizationRevocations', 'oauth2.authorizationRevocationChunks',
   'oidc_rp.flows',
   // When a person was first asked a post-login activity, until when they put
   // it off, and when they did it (#1096): somebody's, minted at their sign-in.
@@ -517,6 +588,10 @@ const CELL_MINTED = [
   // record names the administrator who started it, and its run row holds a
   // key cursor that is a person's DN — and it walks this cell's people.
   'post_login.activityRuns', 'post_login.activities',
+  // What this cell set out to change at a partner and has not recorded the
+  // result of (#1590): its own job recovers it, beside the process that
+  // made the call.
+  'persistence.remoteIntents',
   // The reports application's definitions, jobs and reporter stamp (#956).
   // A report reads this cell's people and its artifact holds them, so the
   // job and its definition are this cell's; the stamp names a node, and a
@@ -532,6 +607,8 @@ const CELL_MINTED = [
   // sent for them, and the service provider's id for them, stay in that cell
   // (#553 section 1). The PAUSE is `scimClient.pause`, global, above.
   'scimClient.deliveries', 'scimClient.links', 'scimClient.state',
+  // What a client keeps out of its provider (#2733): beside the links.
+  'scimClient.keptOut',
   'security.rateLimitBuckets', 'spiffe.joinTokens',
   'spiffe.recordedConnections', 'spnego.pending',
   'ssf_dead_letter_report.sweeps', 'ssf.relationshipInbox', 'ssf.relationshipLocks',
@@ -592,6 +669,8 @@ const GLOBAL_JOBS = [
   // The renewals of #2220: a CA row, a realm's key set and a service
   // principal's entry are the global tier's, so one cell renews each.
   'krb5.service-key-rotate', 'pki.ca-renew',
+  // The register of CA keys in the HSM is the service CA row's (#2354).
+  'pki.hsm-key-destroy',
   'keys.credential-signer-rotate', 'keys.encryption-key-rotate',
   'oidfed.key-rotate', 'oidfed.key-rotate-now', 'oidfed.collection-crawl',
   'oidfed.registrations-expire', 'federation.encryption-key-retire',
@@ -608,7 +687,13 @@ const GLOBAL_JOBS = [
   'yubiotp.nonce-sweep',
   // And the global tier's tombstone sweep, for the same reason (#1313);
   // the cell's half, persistence.tombstone-purge, runs in every cell.
-  'persistence.tombstone-purge-global'
+  'persistence.tombstone-purge-global',
+  // The transaction registry (#2447) is one table for the installation. The
+  // redeem is a conditional UPDATE on the writer — the same installation-wide
+  // reason as `ssh_user_ca.issued`, and not a minted row, because a replica
+  // would let two cells both accept one identifier. One cell runs each sweep.
+  'transactions.expire', 'transactions.purge-body',
+  'transactions.purge-tombstone', 'transactions.retire-pending'
 ];
 // The claim scope a global job's run is claimed under.
 const GLOBAL_RUN_SCOPE = 'scheduler.run.global';
@@ -630,8 +715,38 @@ const PKI_BUILD_SCOPE = 'pki.build';
 // claim that spends it is the whole service's, `yubiotp.nonces`' reason.
 const YKVAL_NONCE_SCOPE = 'yubiotp.ykval-nonce';
 // The claim scopes kept in the global tier.
+// The XACML policy repository's revision (#2352): its claim and its
+// counter. The repository is `ou=policies`, which is GLOBAL (above), so the
+// number every cell's PEPs compare against is the global tier's — a
+// counter per cell would hand two cells' changes one number.
+const POLICY_REVISION_SCOPE = 'xacml.policy-revision';
+
+// A STATUS-LIST INDEX, and one change of its status (#1590,
+// `oid4vc/vc_status.ts`): the list is one per realm for every cell
+// (`vc_status.entries`), so two cells may neither allocate one index to two
+// credentials nor each change it.
+const STATUS_INDEX_SCOPE = 'oid4vci.status-index';
+const STATUS_CHANGE_SCOPE = 'oid4vci.status-change';
+
+// THE ONE DECISION OF A HELD ADMINISTRATOR ACT (#1590,
+// `admin-core/dual_control.ts`): the request is the global tier's, so its
+// claim is too, or two cells could each decide it.
+const DUAL_CONTROL_SCOPE = 'admin.dual-control';
+
+// ONE CHANGE OF A NAMED AUTHORIZATION SERVER (#1590,
+// `oauth-oidc/authorization_servers.ts`): the profile is one row for every
+// cell, so its changes are ordered across them.
+const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
-                             YKVAL_NONCE_SCOPE];
+                             YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE,
+                             STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE,
+                             DUAL_CONTROL_SCOPE, PROFILE_CHANGE_SCOPE];
+
+// THE COUNTERS KEPT IN THE GLOBAL TIER (#2352). Every other counter — a
+// WebAuthn signature count, a TOTP step, an HOTP counter — is a credential's,
+// homed with its person in the cell.
+const GLOBAL_COUNTER_SCOPES = [POLICY_REVISION_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.
@@ -651,6 +766,19 @@ function isGlobalJob(id) {
  * @param scope - the claim's scope
  * @returns 'global' or 'cell'
  */
+/**
+ * Decides which tier a counter (`cluster_counters.js`) is kept in (#2352).
+ *
+ * @param scope - the counter's scope
+ * @returns 'global' or 'cell'
+ */
+function counterTierOf(scope) {
+  log.debug("Entering counterTierOf().");
+  log.debug("Leaving counterTierOf().");
+  return GLOBAL_COUNTER_SCOPES.indexOf(String(scope || '')) >= 0 ? 'global'
+                                                                  : 'cell';
+}
+
 function claimTierOf(scope) {
   log.debug("Entering claimTierOf().");
   log.debug("Leaving claimTierOf().");
@@ -726,5 +854,7 @@ module.exports = {
   GLOBAL_RUN_SCOPE: GLOBAL_RUN_SCOPE,
   PKI_BUILD_SCOPE: PKI_BUILD_SCOPE,
   isGlobalJob: isGlobalJob,
-  claimTierOf: claimTierOf
+  claimTierOf: claimTierOf,
+  counterTierOf: counterTierOf,
+  POLICY_REVISION_SCOPE: POLICY_REVISION_SCOPE
 };

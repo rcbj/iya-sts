@@ -154,9 +154,6 @@ import cryptoMetadata = require('./admin-ui/crypto_metadata');
 // well as in the console's footer — and a test that asserts an endpoint list is
 // a test that wants to say which build produced it. See common/version.js.
 import version = require('./common/version');
-// The page's renderer (#446): a `web_` module, so it requires nothing
-// here and closes no cycle.
-import StsMetadataPage = require('./admin-ui/web_sts_metadata');
 import InstanceSlot = require('./common/instance_slot');
 // Whether the document calls this service a test double is a question of the
 // mode (`describesItselfAsTestDouble()`). A LEAF library `helpers.js` loads
@@ -711,8 +708,16 @@ const SPECS: Spec[] = [
               'by a short JWT this realm signs, under the outbound policy. ' +
               'A network error, a timeout or an HTTP 5xx is retried up to ' +
               'the attempt bound; an HTTP 4xx or a URL the outbound policy ' +
-              'refuses is not. Missing: the partial event (BULK) and ' +
-              'deployment-level event subscriptions.' },
+              'refuses is not. A bulk request\'s callback, sent once for ' +
+              'the bundle\'s aggregate status with the partial event and ' +
+              'its items, while authzen.accessRequestBulkCallbacks is on. ' +
+              'Deployment-level event subscriptions in this service\'s ' +
+              'own two forms, pending the drafts: an application\'s ' +
+              'callback URL marked subscribe ' +
+              '(authzen.accessRequestStandingCallbacks), and an ' +
+              'access-request-finished event over Shared Signals ' +
+              '(authzen.accessRequestSignals). Missing: a subscription ' +
+              'format of the drafts\' own, which none defines yet.' },
   { id: 'authzen-arap-catalog',
     name: 'AuthZEN Access Request Catalog Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -725,9 +730,13 @@ const SPECS: Spec[] = [
               'Catalog Endpoint with q, cursor and limit, answered only to ' +
               'the caller the denial was answered to; the value validated ' +
               'at submission and reaching the policy as a trusted fact of ' +
-              'the approval. Missing: scope_params (one catalog has nothing ' +
-              'to scope by), granted, risk_level and owner, and the agent ' +
-              'protocol catalogs.' },
+              'the approval; risk_level and owner from the advice and ' +
+              'granted from a live approval of the subject\'s, while ' +
+              'authzen.accessRequestCatalogItemFields is on; scope_params ' +
+              'on a dependent field, requested_access.entitlement_scope, ' +
+              'scoped by the entitlement, validated at submission, while ' +
+              'authzen.accessRequestCatalogScopes is on. Missing: the ' +
+              'agent protocol catalogs.' },
   { id: 'authzen-arap-actor',
     name: 'AuthZEN Actor Delegation Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -739,8 +748,14 @@ const SPECS: Spec[] = [
               'chain of its own access token, link for link) and refused ' +
               'otherwise, while authzen.accessRequestActor is on; ' +
               'client.source recorded as audit metadata; both shown to ' +
-              'the approvers and never a policy fact. Missing: approval ' +
-              'routing by an actor in the chain, and signed assertions or ' +
+              'the approvers and never a policy fact; approval routed to ' +
+              'the owners of the applications and service accounts the ' +
+              'chain names, where the advice asks, while ' +
+              'authzen.accessRequestActorRouting is on; a signed assertion ' +
+              'as proof of a chain, client.actor.assertion, this ' +
+              'service\'s own form pending the draft, verified against a ' +
+              'key set bound to its issuer and spent once, while ' +
+              'authzen.accessRequestActorAssertions is on. Missing: ' +
               'deployment policies as proof of a chain.' },
   { id: 'authzen-arap-bulk',
     name: 'AuthZEN Bulk Access Requests Profile 1.0 (draft)',
@@ -756,8 +771,9 @@ const SPECS: Spec[] = [
               'every item finished; each item approved and re-evaluated ' +
               'on its own; Idempotency-Key over the whole body. Missing: ' +
               'a bundle denial and the bulk binding_hash (this service ' +
-              'issues per-item denials only), per-item callbacks and the ' +
-              'partial event.' },
+              'issues per-item denials only). A callback on a bulk ' +
+              'request with the partial event, while ' +
+              'authzen.accessRequestBulkCallbacks is on.' },
   { id: 'xacmljson', name: 'JSON Profile of XACML 3.0 v1.1',
     where: 'OASIS',
     url: 'https://docs.oasis-open.org/xacml/xacml-json-http/v1.1/os/' +
@@ -1404,10 +1420,10 @@ const SPECS: Spec[] = [
               'the objectClass that defines them, and none of the syntaxes ' +
               'or matching rules is checked. memberOf is NOT from this ' +
               'document or any other — it is Microsoft\'s and OpenLDAP\'s, ' +
-              'maintained by the server in the directories that have it and ' +
-              'maintained by nothing here, so a client can write it onto an ' +
-              'entry and disagree with the group. /admin/groups reports that ' +
-              'disagreement rather than hiding it. Its applicationProcess ' +
+              'maintained by the server in the directories that have it, ' +
+              'and here too since #1622: the back-link of the groups that ' +
+              'list an entry, which no client may write and which grants ' +
+              'nothing of its own. Its applicationProcess ' +
               'class is the one REGISTERED class an application entry under ' +
               'ou=applications carries: it brings cn and description, and ' +
               'there is nothing standard anywhere for a client_id, a set of ' +
@@ -1784,9 +1800,12 @@ const SPECS: Spec[] = [
               'already answers, wresultptr, the attribute service (wattr1.0) ' +
               'and the pseudonym service (wpseudo1.0) which both answer 501, ' +
               'wreqptr (refused — dereferencing a URL from a query parameter ' +
-              'is a server-side request forgery), token encryption in this ' +
-              'profile (a passive request carries no recipient certificate), ' +
-              'and any authorization or policy enforcement. wreply is used ' +
+              'is a server-side request forgery), and any authorization or ' +
+              'policy enforcement. The token is encrypted to a relying ' +
+              'party that registered samlEncryptionCertificate (#2981), ' +
+              'signed first: a SAML 2.0 token as EncryptedAssertion, a ' +
+              'SAML 1.1 token as an xenc:EncryptedData, under AES-256-GCM ' +
+              'with RSA-OAEP or ECDH-ES. wreply is used ' +
               'as sent in development mode and must be a registered ' +
               'wsfedReplyUrl in PRODUCT mode (2026-09-12). Beyond the ' +
               'specification, which has no such request: an ' +
@@ -1818,7 +1837,9 @@ const SPECS: Spec[] = [
               'RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — and the ' +
               'ML-DSA and SLH-DSA identifiers of the draft ' +
               'draft-eastlake-rfc9231bis-xmlsec-uris; SHA-224, SHA-2, SHA-3 ' +
-              'and RIPEMD-160 digests; SHA-1 only with ' +
+              'and RIPEMD-160 digests (RIPEMD-160, SHA-224 and SHA3-224, as ' +
+              'a digest or a method, in product mode only where an accept ' +
+              'list names it); SHA-1 only with ' +
               'saml.allowSha1Signatures, in development mode. NOT ' +
               'verified, and refused by name: ' +
               'MD5, the MACs, Whirlpool, ESIGN, pre-hashed EdDSA and the ' +
@@ -2137,6 +2158,54 @@ const SPECS: Spec[] = [
               'Missing: requested_token_type other than access and refresh ' +
               'tokens is answered with an access token, and SAML ' +
               'assertions are not exchanged.' },
+  // THE TWO TOKEN-CHAINING PROFILES THE `act` CHAIN IS BUILT TO (#3097).
+  // #443 made the chain begin with the original client, Ena's section 2.4.1;
+  // #471 put an `iss` in every entry, MITRE's PR 21-1421 and PR 21-1422.
+  // They are two documents, cited separately in oauth2.ts as here.
+  { id: 'ena-oauth2-chaining',
+    name: 'Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and ' +
+          'Authorization (draft)',
+    where: 'Ena Infrastructure working group (Sweden)',
+    url: 'https://ena-infrastructure.github.io/specifications/' +
+         'ena-oauth2-chaining.html',
+    coverage: 'partial: section 2, chaining within one domain — the ' +
+              'exchange takes the inbound access token as subject_token, ' +
+              'issues for one registered target (invalid_target ' +
+              'otherwise), keeps the subject, and writes section 2.4.1\'s ' +
+              'act chain: the exchanging party outermost, each earlier ' +
+              'actor nested, and the chain beginning with the original ' +
+              'client application, taken from the subject_token\'s ' +
+              'client_id (#443). The act chain decides nothing, as the ' +
+              'profile requires. Every entry also carries iss (#471), ' +
+              'which the profile allows. Departures: a refresh token is ' +
+              'issued when requested_token_type asks for one, under ' +
+              'oauth2.tokenExchangeRefreshToken (set it to never for the ' +
+              'profile\'s default), and may_act is the person\'s own ' +
+              'stsMayAct rather than the requesting client. Missing: ' +
+              'section 3, chaining across domains — an exchange asking for ' +
+              'requested_token_type jwt is answered with an access token, ' +
+              'not a JWT authorization grant for another authorization ' +
+              'server, and the target side, an RFC 7523 grant from a ' +
+              'declared issuer, has not been checked against section 3.4.' },
+  { id: 'mitre-token-chaining',
+    name: 'MITRE Token and Identity Chaining Between Protected Resources ' +
+          'Using OAuth Token Exchange (PR 21-1421, PR 21-1422)',
+    where: 'MITRE',
+    url: 'https://mitre.org/sites/default/files/2021-11/pr-21-1421-token-' +
+         'and-identity-chaining-between-protected-resources-in-a-single-' +
+         'icam-ecosystem-using-oauth-token-exchange.pdf',
+    coverage: 'partial: the act claim of PR 21-1421 section 2.4.1 and PR ' +
+              '21-1422 section 3.1.1.1 — act names the party that ' +
+              'presented the token with a sub and an iss identifying this ' +
+              'authorization server, a prior act is copied in nested, and ' +
+              'where there is none the original client (the ' +
+              'subject_token\'s client_id) is added nested with its own ' +
+              'iss (#443, #471). GNAP derivation writes the same chain ' +
+              '(#526). Missing: the rest of both profiles, including the ' +
+              'Enterprise Mission Tailored OAuth 2.0 Profile they extend, ' +
+              'has not been checked against this service, and PR ' +
+              '21-1422\'s exchange between authorization servers of ' +
+              'different ICAM ecosystems is not implemented.' },
   { id: 'oidc-ciba', name: 'OpenID Connect Client-Initiated Backchannel ' +
                            'Authentication Flow — Core 1.0',
     where: 'OpenID Foundation',
@@ -2411,7 +2480,7 @@ const SPECS: Spec[] = [
               'issued token, and claim 10 — the assertion may be ENCRYPTED, ' +
               'as a nested JWT in any of sixteen key management algorithms ' +
               'and six content encryption ones. Both sections take every JWS ' +
-              'algorithm this service verifies, the eleven post-quantum ones ' +
+              'algorithm this service verifies, the post-quantum ones ' +
               'included. WHAT IS NOT PERMISSIVE: the assertion ISSUER must ' +
               'be declared on an application entry (oauthAssertionIssuer), ' +
               'because an assertion IS the whole authorization for that ' +
@@ -2651,7 +2720,7 @@ const SPECS: Spec[] = [
               '(5.2): BCP 195\'s suites are every listener\'s default, TLS ' +
               '1.3 preferred. DPoP nonces stay optional, and consent follows ' +
               'the ordinary rules. The Attacker Model has no normative ' +
-              'requirements; docs/v1.2.0/oauth-security.md maps each ' +
+              'requirements; docs/v1.2.x/oauth-security.md maps each ' +
               'attacker class to what stops it. The console, portal and ' +
               'debugger conform. NOT covered: the conformance suite (#176).' },
   { id: 'fapi2-message-signing', name: 'FAPI 2.0 Message Signing (final)',
@@ -2664,7 +2733,7 @@ const SPECS: Spec[] = [
               'issuer and exp and nbf within 60 minutes (5.3); JARM ' +
               'required, iss inside the JWT (5.4); RFC 9701 introspection ' +
               'responses signed (5.5). Section 5.2\'s non-repudiation is ' +
-              'guidance, answered in docs/v1.2.0/oauth-security.md. The ' +
+              'guidance, answered in docs/v1.2.x/oauth-security.md. The ' +
               'console, portal and debugger conform. RFC 9421 HTTP ' +
               'signatures are NOT ' +
               'part of the final specification: they are FAPI 2.0 Http ' +
@@ -2828,7 +2897,12 @@ const SPECS: Spec[] = [
               'credential id, the signature counter, and the signature over ' +
               'authenticatorData || SHA-256(clientDataJSON), for ES256/384/' +
               '512, RS256/384/512, PS256/384/512, EdDSA and ML-DSA-44/65/87 ' +
-              '(RFC 9964) keys. Since #105 the ATTESTATION STATEMENT is ' +
+              '(RFC 9964) keys, and since #2630 the hybrid ML-DSA-87-ES384 ' +
+              'and ML-DSA-65-ES384, since #2686 ML-DSA-65-ES256, ' +
+              'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+              '(draft-ietf-jose-pq-composite-sigs-07, its COSE identifiers ' +
+              'not yet assigned; off by default). ' +
+              'Since #105 the ATTESTATION STATEMENT is ' +
               'verified in all eight section 8 formats (packed, tpm, ' +
               'android-key, android-safetynet, fido-u2f, none, apple, ' +
               'compound) under webauthn.attestationPolicy — by-mode is ' +
@@ -3074,7 +3148,11 @@ const SPECS: Spec[] = [
               'which also takes the access token in a form body, and in the ' +
               'ID Token only for response_type id_token. Section 5.5\'s ' +
               'claims request with section 5.2 language tags; claims_locales ' +
-              'and ui_locales accepted, answered in English. Section 8\'s ' +
+              'selects a stored language of name, given_name, family_name, ' +
+              'middle_name, nickname, address, profile and website (one ' +
+              'language replaces the untagged claim, several also return ' +
+              'claim#tag); ui_locales is honoured on the sign-in and ' +
+              'consent screens. Section 8\'s ' +
               'pairwise subject identifiers with a validated ' +
               'sector_identifier_uri. Section 9\'s client authentication ' +
               'with token_endpoint_auth_signing_alg enforced; a code bound ' +
@@ -3154,48 +3232,49 @@ const SPECS: Spec[] = [
     url: 'https://openid.net/specs/openid-connect-backchannel-1_0.html',
     coverage: 'full for the provider (2026-09-17): the two discovery ' +
               'members, the two per-client registration members (https, no ' +
-              'fragment; http only for a confidential client and only where ' +
-              'the outbound policy sends over http — ' +
-              'federation.outboundAllowHttp, development mode — section 2.2, ' +
-              '#123; ' +
-              'at registration, the console, /admin-api and again when ' +
-              'read; backchannel_logout_session_required is stored and ' +
-              'always met, since every token carries sid), the sid claim, ' +
-              'section 2.7\'s revocation at sign-out in every mode of the ' +
-              'refresh tokens issued on the session without offline_access ' +
-              '(oauth2.revokeRefreshOnLogout, #123), and a Logout Token — ' +
-              'typ logout+jwt, iss, aud, iat, exp two minutes on, jti, the ' +
-              'events member, sub and sid, no nonce, signed like the ' +
-              'client\'s ID Token (any algorithm of the table, post-quantum ' +
-              'included) and never with none, and ENCRYPTED like it when the ' +
-              'client registered id_token_encrypted_response_alg — POSTed ' +
-              'form-encoded to every relying party on a session that ends by ' +
-              'ANY sign-out (/oauth2/logout, /logout, wsignout1.0, SAML ' +
-              'Single Logout, the console, /admin-api, an account disabled) ' +
-              'or by EXPIRY (oauth2.backchannelLogoutOnExpiry). Each ' +
-              'delivery is a row of a persisted, replicated store: sent once ' +
-              'for the cluster (the session-end claim, and a claimed lease ' +
-              'per attempt whose time fences a late writer), retried with ' +
-              'backoff by any node across restarts (a timeout, a connection ' +
-              'failure, 5xx, 408 and 429; 200 and 204 success; 400 final, ' +
-              'section 2.8), taken over when the node sending it dies, and ' +
-              'dead-lettered on a final failure — listed, paged and retried ' +
-              'from /admin/logout and /admin-api/logout. Through the ' +
-              'outbound policy (https with the certificate verified, no ' +
-              'internal address in ' +
-              'product mode); one audit row per outcome and a periodic ' +
-              'summary line. Front-channel logout cannot follow an expiry: ' +
-              'it needs the browser. oauth2.backchannelLogout turns the ' +
-              'members, the claim contribution and the fan-out off ' +
-              'together. And for the RELYING PARTY, as a federation ' +
-              'service provider (#167): /federation/backchannel-logout/{id} ' +
-              'runs section 2.6 whole — signature, iss, aud, iat, the events ' +
-              'member, no nonce, sub or sid, and the jti once ever — ends ' +
-              'the matched session by sid or by sub (section 2.7) and ' +
-              'answers section 2.8. An ENCRYPTED Logout Token (#168) is ' +
-              'decrypted with the relationship\'s own key under the alg and ' +
-              'enc it publishes, and what is inside must be the signed ' +
-              'token.' },
+              'fragment; http only for a confidential client and only ' +
+              'where the outbound policy sends over http — ' +
+              'federation.outboundAllowHttp, development mode — section ' +
+              '2.2, #123; at registration, the console, /admin-api and ' +
+              'again when read; backchannel_logout_session_required is ' +
+              'stored and always met, since every token carries sid), the ' +
+              'sid claim, section 2.7\'s revocation at sign-out in every ' +
+              'mode of the refresh tokens issued on the session without ' +
+              'offline_access (oauth2.revokeRefreshOnLogout, #123), and a ' +
+              'Logout Token — typ logout+jwt, iss, aud, iat, exp two ' +
+              'minutes on, jti, the events member, sub and sid, no nonce, ' +
+              'signed like the client\'s ID Token (any algorithm of the ' +
+              'table, post-quantum included) and never with none, and ' +
+              'ENCRYPTED like it when the client registered ' +
+              'id_token_encrypted_response_alg — POSTed form-encoded to ' +
+              'every relying party on a session that ends by ANY sign-out ' +
+              '(/oauth2/logout, /logout, wsignout1.0, SAML Single Logout, ' +
+              'the console, /admin-api, an account disabled) or by EXPIRY ' +
+              '(oauth2.backchannelLogoutOnExpiry). Each delivery is a row ' +
+              'of a persisted, replicated store: sent once for the cluster ' +
+              '(the session-end claim, and a claimed lease per attempt ' +
+              'whose time fences a late writer), retried with backoff by ' +
+              'any node across restarts (a timeout, a connection failure, ' +
+              '5xx, 408 and 429; 200 and 204 success; 400 final, section ' +
+              '2.8), taken over when the node sending it dies, and ' +
+              'dead-lettered on a final failure — listed, paged and ' +
+              'retried from /admin/logout and /admin-api/logout. Through ' +
+              'the outbound policy (https with the certificate verified; a ' +
+              'private address dialled and pinned in product when ' +
+              'security.outboundAllowedHosts admits it, and a literal ' +
+              'public IP or cloud metadata address refused); one audit row ' +
+              'per outcome and a periodic summary line. Front-channel ' +
+              'logout cannot follow an expiry: it needs the browser. ' +
+              'oauth2.backchannelLogout turns the members, the claim ' +
+              'contribution and the fan-out off together. And for the ' +
+              'RELYING PARTY, as a federation service provider (#167): ' +
+              '/federation/backchannel-logout/{id} runs section 2.6 whole ' +
+              '— signature, iss, aud, iat, the events member, no nonce, ' +
+              'sub or sid, and the jti once ever — ends the matched ' +
+              'session by sid or by sub (section 2.7) and answers section ' +
+              '2.8. An ENCRYPTED Logout Token (#168) is decrypted with the ' +
+              'relationship\'s own key under the alg and enc it publishes, ' +
+              'and what is inside must be the signed token.' },
   { id: 'oidc-discovery', name: 'OpenID Connect Discovery 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-connect-discovery-1_0.html',
@@ -3277,8 +3356,10 @@ const SPECS: Spec[] = [
               'every credential; credentials signed with post-quantum ' +
               'algorithms. An mso_mdoc is issued ' +
               '(IdentityCredentialMdoc, #1862): COSE ES256 (-7) or ' +
-              'ESP256 (-9), and the proof stays a jwt of ES256. No ' +
-              'wallet attestation (Appendix E).' },
+              'ESP256 (-9), or where oid4vci.mdocSigningAlgorithm names ' +
+              'one ML-DSA or a COSE composite (#2687), which ISO/IEC ' +
+              '18013-5 does not list; the proof stays a jwt, ES256 or a ' +
+              'post-quantum key. No wallet attestation (Appendix E).' },
   { id: 'oid4vp', name: 'OpenID for Verifiable Presentations 1.0',
     where: 'OpenID Foundation',
     url: 'https://openid.net/specs/openid-4-verifiable-presentations-1_0.html',
@@ -3543,7 +3624,9 @@ const SPECS: Spec[] = [
               '(section 9.1) in the authorization server metadata. No ' +
               'historical resolution (501), no redirects followed. An ' +
               'issued mdoc names a CWT at /oid4vci/status-lists/mdoc, ' +
-              'signed by the document signer with x5chain (#1862). The ' +
+              'signed by the document signer with x5chain (#1862), and in ' +
+              'the MSO\'s algorithm at ?alg= for a post-quantum MSO ' +
+              '(#2687). The ' +
               'Verifier resolves a presented mdoc\'s CWT against ' +
               'oid4vp.mdocTrustAnchors and this realm\'s IACA once one ' +
               'has been minted (#935).' },
@@ -3807,11 +3890,12 @@ const SPECS: Spec[] = [
   { id: 'rfc9580', name: 'OpenPGP (RFC 9580)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9580',
     coverage: 'partial: reading a transferable public key, v6 and (RFC ' +
-              '4880) v4, verifying a cleartext signature by a signing ' +
-              'key of it, and encrypting a message to its encryption key. ' +
+              '4880) v4, verifying a cleartext signature by a signing key ' +
+              'of it, and encrypting a message to its encryption key. ' +
               'Classical algorithms go through openpgp.js. RFC 9980 ' +
-              'composites are read here (see rfc9980). Ed25519, Ed448, ' +
-              'ECDSA and ECDH on the NIST curves, X25519, X448 and RSA of ' +
+              'composites and standalone SLH-DSA (algorithm ids 32, 33 and ' +
+              '34) are read here (see rfc9980). Ed25519, Ed448, ECDSA and ' +
+              'ECDH on the NIST curves, X25519, X448 and RSA of ' +
               'openpgp.minRsaBits are accepted; DSA, ElGamal and Brainpool ' +
               'are refused. Missing: signing, decryption, a keyring, a ' +
               'keyserver.' },
@@ -3828,16 +3912,24 @@ const SPECS: Spec[] = [
               'the NIST curves, or RSA. DSA, ElGamal and Brainpool are ' +
               'refused. Missing: signing, decryption, a keyring, a ' +
               'keyserver.' },
+  // #2275: standalone SLH-DSA (algorithms 32, 33 and 34) since #2220.
   { id: 'rfc9980', name: 'Post-Quantum Cryptography in OpenPGP (RFC 9980)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc9980',
-    coverage: 'partial: ML-DSA-65+Ed25519 and ML-DSA-87+Ed448 ' +
-              'signatures, and ML-KEM-768+X25519 and ML-KEM-1024+X448 ' +
-              'encryption, at registration and when a stored key is used. ' +
-              'A composite counts as post-quantum. openpgp.pqcOnly narrows ' +
-              'registration only. Both halves of a signature are verified ' +
-              'by common/crypto_impl/openpgp_pqc.js. Missing: SLH-DSA ' +
-              '(algorithm ids 32-34), and this service does not generate ' +
-              'an RFC 9980 key. openpgp.js does not parse these keys.' },
+    coverage: 'partial: ML-DSA-65+Ed25519 and ML-DSA-87+Ed448 signatures, ' +
+              'standalone SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and ' +
+              'SLH-DSA-SHAKE-256s (algorithm ids 32, 33 and 34, RFC 9980 ' +
+              'section 7, v6 only), and ML-KEM-768+X25519 and ' +
+              'ML-KEM-1024+X448 encryption, at registration and when a ' +
+              'stored key is used. A composite and an SLH-DSA key count as ' +
+              'post-quantum. openpgp.pqcOnly narrows registration only. ' +
+              'Both halves of a composite signature are verified, and an ' +
+              'SLH-DSA signature is verified over a digest of at least 256 ' +
+              'bits (SHA-1 and SHA2-224 refused), by ' +
+              'common/crypto_impl/openpgp_pqc.js through node\'s OpenSSL. A ' +
+              'v4 SLH-DSA key is refused. A runtime without SLH-DSA leaves ' +
+              'the key unchecked and not accepted. Missing: this service ' +
+              'does not generate an RFC 9980 key and does not sign OpenPGP ' +
+              'messages. openpgp.js does not parse these keys.' },
   { id: 'rfc3156', name: 'MIME Security with OpenPGP (RFC 3156)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc3156',
     coverage: 'partial: multipart/encrypted with an application/' +
@@ -3846,14 +3938,45 @@ const SPECS: Spec[] = [
               'this service signs mail with DKIM, not OpenPGP.' },
   { id: 'rfc8551', name: 'S/MIME 4.0 Message Specification (RFC 8551)',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8551',
-    coverage: 'partial: application/pkcs7-mime enveloped-data, a CMS ' +
-              'EnvelopedData with AES-256-CBC content encryption. A ' +
-              'classical certificate uses RSAES-OAEP (SHA-256) or ECDH. ' +
-              'An ML-KEM certificate (RFC 9935) uses KEMRecipientInfo ' +
-              '(RFC 9629): HKDF-SHA-256 and AES-Wrap. A runtime that ' +
-              'cannot encapsulate does not send the message under a ' +
-              'classical algorithm. Missing: signed-data, ' +
-              'AuthEnvelopedData (AES-GCM), decryption.' },
+    coverage: 'partial: sending only. application/pkcs7-mime with smime-type ' +
+              'authEnveloped-data, a CMS AuthEnvelopedData (RFC 5083) under ' +
+              'AES-256-GCM (RFC 5084, id-aes256-GCM), by default ' +
+              '(mail.smimeContentEncryption aes256-gcm): a 12-octet nonce ' +
+              'and a 16-octet ICV, and no authenticated attributes. The ' +
+              'content is sealed with node\'s aes-256-gcm, because pkijs has ' +
+              'no AuthEnvelopedData. A classical certificate uses RSAES-OAEP ' +
+              '(SHA-256) or ECDH with AES-256 key wrap. An ML-KEM ' +
+              'certificate (RFC 9935) uses KEMRecipientInfo (RFC 9629). ' +
+              'mail.smimeContentEncryption aes256-cbc still sends a CMS ' +
+              'EnvelopedData under AES-256-CBC (RFC 3565), with no integrity ' +
+              'protection. A runtime that cannot encapsulate does not send ' +
+              'an ML-KEM recipient under a classical algorithm. Missing: ' +
+              'signed-data, and decryption (this service never receives ' +
+              'encrypted mail).' },
+  // #2274: AuthEnvelopedData, the S/MIME content type since #2124.
+  { id: 'rfc5083', name: 'Cryptographic Message Syntax (CMS) ' +
+                         'Authenticated-Enveloped-Data Content Type ' +
+                         '(RFC 5083)',
+    where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc5083',
+    coverage: 'partial, sending only: id-ct-authEnvelopedData as the S/MIME ' +
+              'content (rfc8551), with AES-256-GCM content encryption ' +
+              '(rfc5084), no authenticated attributes, and the content ' +
+              'sealed with node\'s aes-256-gcm because pkijs has no ' +
+              'AuthEnvelopedData. The recipient info is RSAES-OAEP ' +
+              '(SHA-256), ECDH with AES-256 key wrap, or a KEMRecipientInfo ' +
+              '(rfc9629). mail.smimeContentEncryption aes256-cbc sends ' +
+              'EnvelopedData instead. Missing: receiving and decrypting ' +
+              'AuthEnvelopedData, and authenticated attributes.' },
+  // #2274: AES-GCM inside that AuthEnvelopedData.
+  { id: 'rfc5084', name: 'Using AES-CCM and AES-GCM Authenticated ' +
+                         'Encryption in the Cryptographic Message Syntax ' +
+                         '(CMS) (RFC 5084)',
+    where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc5084',
+    coverage: 'partial, sending only: id-aes256-GCM as the ' +
+              'content-encryption algorithm of an AuthEnvelopedData ' +
+              '(rfc5083), a 12-octet nonce and a 16-octet ICV, with empty ' +
+              'additional authenticated data. Missing: AES-128-GCM, ' +
+              'AES-192-GCM, AES-CCM, and decryption.' },
   // #2272: what an S/MIME message to an ML-KEM certificate is made of.
   { id: 'rfc9629', name: 'Using Key Encapsulation Mechanism (KEM) ' +
                          'Algorithms in the Cryptographic Message Syntax ' +
@@ -4384,6 +4507,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'continues the same search and limit is clamped to 50. The same ' +
           'caller as the Catalogs Document. A submission\'s ' +
           'requested_access.entitlement must be one of them.' },
+  { path: '/access/v1/access-requests/catalogs/:evaluation/' +
+          'entitlement-scopes',
+    group: 'AuthZEN',
+    name: 'An access request\'s dependent catalog',
+    specs: ['authzen-arap-catalog'],
+    what: 'GET the items of the dependent field ' +
+          'requested_access.entitlement_scope under one entitlement, the ' +
+          'scope parameter entitlement (#2022, scope_params): q, cursor ' +
+          'and limit as the entitlements catalog. 400 without an ' +
+          'entitlement the denial lists; 403 while ' +
+          'authzen.accessRequestCatalogScopes is off. The same caller as ' +
+          'the Catalogs Document.' },
   { path: '/access/v1/access-requests/:id', group: 'AuthZEN',
     name: 'An access request\'s task status',
     specs: ['authzen-arap', 'authzen-arap-bulk'],
@@ -4517,6 +4652,30 @@ const ENDPOINTS: EndpointEntry[] = [
           'limits as lowered, and whether to say who they are — bound as ' +
           'every act is, and answers the finish URI to go to or what to ' +
           'say.' },
+  { path: '/gnap-api/transactions', group: 'GNAP',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected GNAP ' +
+          'interaction operation, after the CSRF binding, bound to the ' +
+          'browser\'s sign-on session (#2491). Nothing here is redeemed.' },
+  { path: '/gnap-api/transactions/status', group: 'GNAP',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle, after the CSRF binding. The question does not ' +
+          'redeem it.' },
+  { path: '/gnap-api/transactions/revoke', group: 'GNAP',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle, after the CSRF binding.' },
+  { path: '/gnap-api/transactions/probe', group: 'GNAP',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe, after the CSRF binding. One ' +
+          'use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
+  { path: '/gnap-api/transactions/probe-navigation', group: 'GNAP',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe, after the CSRF binding. ' +
+          'One use, for this operation and this sign-on session. The ' +
+          'interaction pages do not call it.' },
   { path: '/.well-known/gnap-as-rs', group: 'GNAP', name: 'Resource server ' +
       'discovery',
     specs: ['rfc9767'],
@@ -5185,9 +5344,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'schacDateOfBirth, authnMethod and every x509 attribute the moment ' +
           'a client updated a phone number, and those are facts SCIM never ' +
           'knew about and cannot restore. PATCH is section 3.5.2 in full, ' +
-          'value-filter paths included. DELETE leaves the member behind in ' +
-          'every group that lists it, because this directory does no ' +
-          'referential integrity on purpose.' },
+          'value-filter paths included. DELETE takes the member out of ' +
+          'every group that lists it, because the directory keeps group ' +
+          'membership to entries that exist.' },
   { path: '/scim/v2/Groups', group: 'SCIM', name: 'Groups: list and create',
     specs: ['rfc7644', 'rfc7643', 'rfc4519'],
     effect: 'POST creates an entry under ou=groups',
@@ -5328,7 +5487,15 @@ const ENDPOINTS: EndpointEntry[] = [
           '(tls.trustedProxyCertificates and tls.trustedProxyAddresses, ' +
           'off by default), the certificate is RFC 9440\'s Client-Cert ' +
           'and Client-Cert-Chain, verified here as a handshake\'s would ' +
-          'be; from anybody else those headers are removed.' },
+          'be; from anybody else those headers are removed. When ' +
+          'global.mtlsBaseUrl is set (#1342), a document navigation that ' +
+          'presents no certificate is sent to the pinned public sign-in ' +
+          'screen, a verified certificate that starts a session on a ' +
+          'document navigation returns as certxfer, and a program that ' +
+          'sends no Sec-Fetch headers is answered as before with ' +
+          'mtls_sign_in and no navigation token. POST carries the ' +
+          'navigation token in the body and is single-use on the home ' +
+          'cell; an edge peer and a dead token are access_denied.' },
   { path: '/authn/certificate/continue', group: 'TLS',
     name: 'Certificate sign-in on its own listener',
     specs: ['rfc8446', 'rfc5280', 'fips201'],
@@ -5342,7 +5509,25 @@ const ENDPOINTS: EndpointEntry[] = [
           'requests carry it), and the browser is sent back to the screen, ' +
           'which continues as its holder. An unknown, used or expired ' +
           'handoff is answered 400, and one arriving without the starting ' +
-          'browser\'s session 403.' },
+          'browser\'s session 403. A cross-host handoff (#1342) is a POST ' +
+          'whose body carries the proof; the browser is sent to the pinned ' +
+          'public issuer with certcont and h in the fragment. A GET of ' +
+          'that handoff writes nothing.' },
+  { path: '/authn/certificate/accept', group: 'TLS',
+    name: 'Accept a certificate continuation',
+    specs: ['rfc8446', 'rfc5280'],
+    what: 'POST. The public host consumes a cross-host certificate ' +
+          'continuation (#1342). Flow A still requires the cookie session ' +
+          'and the pending id. Flow B (certxfer) replaces sts_session with ' +
+          'a new handle for the direct-name session and does not call ' +
+          'startSession() on the arrival row. Origin and the arrival ' +
+          'session\'s CSRF token fail closed.' },
+  { path: '/authn/certificate/holder', group: 'TLS',
+    name: 'The holder of a certificate continuation',
+    specs: ['rfc8446', 'rfc5280'],
+    what: 'POST. Returns the holder\'s name for a live certificate ' +
+          'continuation (#1342) and writes nothing. Origin and the arrival ' +
+          'session\'s CSRF token fail closed.' },
   { path: '/tls/server-certificate', group: 'TLS', name: 'The server ' +
       'certificate (PEM)',
     specs: ['rfc5280'],
@@ -5847,6 +6032,28 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC. The stored bytes of a finished job, while ' +
           'report.artifactRetentionS has not passed. After that the ' +
           'result is gone.' },
+  { path: '/report-api/transactions', group: 'Reporting',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected report ' +
+          'operation. It is bound to the sign-on session of the token that ' +
+          'created it and to that one operation. Nothing here is redeemed. ' +
+          'report:use or report:admin.' },
+  { path: '/report-api/transactions/status', group: 'Reporting',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle. The question does not redeem it. report:read.' },
+  { path: '/report-api/transactions/revoke', group: 'Reporting',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle. report:use or report:admin.' },
+  { path: '/report-api/transactions/probe', group: 'Reporting',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe. One use, for this operation ' +
+          'and this sign-on session. It changes nothing else.' },
+  { path: '/report-api/transactions/probe-navigation', group: 'Reporting',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe. One use, for this ' +
+          'operation and this sign-on session. It changes nothing else.' },
   { path: '/portal/signals/receive', group: 'User portal',
     name: 'The portal\'s Shared Signals receive endpoint',
     specs: ['ssf', 'rfc8935', 'rfc8417'],
@@ -5893,6 +6100,21 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC. What the API is and every operation in it, each naming ' +
           'the /admin control it mirrors. Nothing here changes anything. NOT ' +
           'PROTECTED — nothing in this service checks a credential.' },
+  { path: '/admin-api/transactions', group: 'Management API',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected ' +
+          'management operation. It is bound to the sign-on session of the ' +
+          'token that created it and to that one operation. Nothing here is ' +
+          'redeemed. admin:write. No console page mirrors it.' },
+  { path: '/admin-api/transactions/:action', group: 'Management API',
+    name: 'Read, revoke or redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). status reads the state of one identifier, ' +
+          'named by the status handle, without redeeming it (admin:read). ' +
+          'revoke revokes one issued identifier of this caller; an ' +
+          'identifier already used stays used. probe and ' +
+          'probe-navigation redeem one, for this operation and this ' +
+          'sign-on session, and change nothing else. The last three take ' +
+          'admin:write.' },
   { path: '/admin-api/logout', group: 'Management API', name: 'Live ' +
       'sessions, and ending them',
     specs: ['openapi'],
@@ -6102,6 +6324,17 @@ const ENDPOINTS: EndpointEntry[] = [
           'answers the stsCertificateBinding values the first one is found ' +
           'by. It writes and keeps nothing; what it leads to is POST ' +
           '/admin-api/config/set or /admin-api/users/add-attribute.' },
+  { path: '/admin-api/console/directory/:action',
+    group: 'Admin console API',
+    name: 'A masked value shown',
+    specs: [],
+    what: 'NON-SPEC. The console\'s own (ASVS 5.0.0 14.2.6): ' +
+          'reveal-value records that an administrator pressed Show on a ' +
+          'value the console draws masked (a telephone number, a date of ' +
+          'birth, a custom attribute marked masked) — who, which entry, ' +
+          'which attribute, never the value — and returns no value. Admin ' +
+          'Read reaches it; the administrator\'s own entry records ' +
+          'nothing.' },
   { path: '/admin-api/console/applications/:action',
     group: 'Admin console API',
     name: 'The new application form\'s helper',
@@ -6409,8 +6642,9 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/openpgp.' },
   { path: '/admin-api/openpgp/:action', group: 'Management API',
     name: 'OpenPGP key actions',
-    specs: ['openapi', 'rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd',
-            'rfc4880', 'rfc9629', 'rfc9935'],
+    specs: ['openapi', 'rfc9580', 'rfc9980', 'rfc3156', 'rfc8551',
+            'rfc5083', 'rfc5084', 'wkd', 'rfc4880', 'rfc9629',
+            'rfc9935'],
     effect: 'issues a challenge, registers or removes an OpenPGP key, ' +
             'publishes it, or sets a person\'s mail encryption or S/MIME ' +
             'certificate',
@@ -6577,13 +6811,14 @@ const ENDPOINTS: EndpointEntry[] = [
           'existing group and is IDEMPOTENT — somebody already listed ' +
           'answers ok with changed:false rather than an error — and it does ' +
           'not create the group as a side effect, because a typo in a name ' +
-          'would then be a new group. A MEMBER THAT NAMES NOTHING IS WRITTEN ' +
-          'AND NOT REFUSED: this directory does no referential integrity in ' +
-          'either direction, and refusing here would make the dangling state ' +
-          '/admin/groups exists to report impossible to produce from this ' +
-          'door. Nothing is written onto the PERSON: memberOf is maintained ' +
-          'by nothing here and a value written there is one no other door ' +
-          'can take away. REMOVING a member is not here — it is an ' +
+          'would then be a new group. A MEMBER THAT NAMES NOTHING IS ' +
+          'REFUSED: the directory keeps group membership to entries that ' +
+          'exist, in both directions, so a delete takes a DN out of every ' +
+          'group and a write may not add one that names nothing. The ' +
+          'PERSON\'s memberOf follows by itself: it is the directory\'s ' +
+          'back-link of the groups that list them (#1622), no client may ' +
+          'write it, and it grants nothing of its own. REMOVING a member ' +
+          'is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',
@@ -6674,8 +6909,8 @@ const ENDPOINTS: EndpointEntry[] = [
           '/admin/ssh-user-ca.' },
   { path: '/admin-api/openpgp-settings', group: 'Management API',
     name: 'OpenPGP settings',
-    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd', 'rfc4880',
-            'rfc9629', 'rfc9935'],
+    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'rfc5083',
+            'rfc5084', 'wkd', 'rfc4880', 'rfc9629', 'rfc9935'],
     what: 'NON-SPEC (#2049). Every openpgp.* setting: the Web Key ' +
           'Directory, the algorithms accepted, the smallest RSA key, the ' +
           'post-quantum rules, the challenge lifetime and the signature ' +
@@ -7567,6 +7802,32 @@ const ENDPOINTS: EndpointEntry[] = [
           'address on their entry, with one link to the sign-in page and no ' +
           'credential in it. pause, resume and end, with { id }. The ' +
           'console\'s four acts on that page.' },
+  { path: '/admin-api/registration/pending', group: 'Management API',
+    name: 'Pending self-registrations', specs: ['openapi'],
+    what: 'NON-SPEC (#1395). What Directory → Registration draws: people ' +
+          'whose registration is pending, awaiting verification, awaiting ' +
+          'approval, or inactive, with the Self-service settings. An ' +
+          'administrator can list them after the master switch is off. ' +
+          'Mirrors GET /admin/registration.' },
+  { path: '/admin-api/registration/:action', group: 'Management API',
+    name: 'Approve or reject a self-registration', specs: ['openapi'],
+    effect: 'approves or rejects a pending or inactive registration',
+    what: 'NON-SPEC (#1395). approve and reject, with { username }. ' +
+          'approve sets the person active when their mail is already ' +
+          'verified or they were awaiting approval or inactive, and ' +
+          'pending-verification when mail is still unverified. reject ' +
+          'sets the registration status to rejected and does not set ' +
+          'pwdAccountLockedTime. Mirrors POST /admin/registration.' },
+  { path: '/admin-api/registration/links', group: 'Management API',
+    name: 'Linked provider subjects', specs: ['openapi'],
+    what: 'NON-SPEC (#1395). Federation links recorded on directory ' +
+          'entries, for Directory → Registration. Mirrors GET ' +
+          '/admin/registration.' },
+  { path: '/admin-api/registration/links/:action', group: 'Management API',
+    name: 'Revoke a linked provider subject', specs: ['openapi'],
+    effect: 'removes one federation link from a person',
+    what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
+          'POST /admin/registration.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +
@@ -7822,7 +8083,7 @@ const ENDPOINTS: EndpointEntry[] = [
           '?seen=1, paged with ?page= and ?per=. A CODE IS NEVER SENT TO A ' +
           'CLIENT: it is on the audit row and in the log line only. READ ' +
           'ONLY — the table is source. Mirrors GET /admin/error-codes; the ' +
-          'same table is docs/v1.2.0/error-codes.md.' },
+          'same table is docs/v1.2.x/error-codes.md.' },
   { path: '/admin-api/audit-export', group: 'Management API',
     name: 'Audit export', specs: ['openapi'],
     what: 'NON-SPEC (#641). What Monitoring → Audit export draws: each ' +
@@ -7850,6 +8111,21 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#717). save writes the realm\'s branding settings ' +
           'together, refusing text or links below 4.5:1 against the card; ' +
           'remove-logo removes the logo and is audited.' },
+  { path: '/admin-api/conditional-access', group: 'Management API',
+    name: 'Conditional access policies', specs: ['openapi'],
+    what: 'NON-SPEC (#1396). This realm\'s conditional access documents ' +
+          'and whether conditionalAccess.enabled is on. The switch is a ' +
+          'setting of the XACML group, drawn on /admin/xacml. There is ' +
+          'no conditional-access page.' },
+  { path: '/admin-api/conditional-access/:action', group: 'Management API',
+    name: 'Change conditional access', specs: ['openapi'],
+    what: 'NON-SPEC (#1396). save, remove, import, export, simulate, ' +
+          'history and clear. Export, simulate and history only read, ' +
+          'and take admin:read. A simulation explains a hypothetical ' +
+          'context and changes nothing. clear lifts one person\'s ' +
+          'stored caps and signals. A refusal\'s sentences do not ' +
+          'carry an error code. No token, secret or password is ' +
+          'accepted or returned.' },
   { path: '/admin-api/audit/integrity', group: 'Management API',
     name: 'Check the audit log\'s integrity',
     specs: ['openapi'],
@@ -7924,12 +8200,27 @@ const ENDPOINTS: EndpointEntry[] = [
           'Security Policy violations browsers reported for this realm, ' +
           'counted by directive by this node\'s front process, and the ' +
           'forward setting. It changes nothing.' },
+  { path: '/admin-api/account-review', group: 'Management API',
+    name: 'Account review',
+    specs: ['openapi'],
+    what: 'NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review over ' +
+          'JSON: a page of the realm\'s dormant or disabled accounts, ' +
+          'read from an index rather than the directory, and the settings ' +
+          'that decide them. It changes nothing.' },
   { path: '/admin-api/malware-scanning', group: 'Management API',
     name: 'Malware scanning',
     specs: ['openapi'],
     what: 'NON-SPEC (#1501). GET /admin/malware-scanning over JSON: ' +
           'whether uploaded files are scanned and the ICAP service that ' +
           'scans them. It changes nothing.' },
+  { path: '/admin-api/portal-pages', group: 'Management API',
+    name: 'Portal pages',
+    specs: ['openapi'],
+    what: 'NON-SPEC (#2452). GET /admin/portal-pages over JSON: which ' +
+          'pages of the user portal this realm shows, grouped as that ' +
+          'portal\'s sidebar, each section collapsed until opened. ' +
+          'Overview can also allow edits of directory attributes. It ' +
+          'changes nothing.' },
   { path: '/admin-api/malware-scanning/:action', group: 'Management API',
     name: 'Test the malware scanner',
     specs: ['openapi'],
@@ -8193,6 +8484,18 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'GET /admin/wsfed over JSON: the one wsfed.* setting, how wauth ' +
           'is answered (a step-up where the session cannot meet it) and that ' +
           'wreqptr is never dereferenced. Read-only.' },
+  { path: '/admin-api/wsfed/:action', group: 'Management API',
+    name: 'WS-Federation relying party actions',
+    specs: ['ws-federation', 'saml2-metadata'],
+    effect: 'writes to the LDAP directory — the application entry, in one ' +
+            'save',
+    what: 'NON-SPEC. One action, upload-metadata (#2993): a relying ' +
+          'party\'s WS-Federation 1.2 metadata, pasted or uploaded and ' +
+          'never fetched, consumed onto its application. The ' +
+          'fed:ApplicationServiceType role\'s encryption key becomes ' +
+          'samlEncryptionCertificate, and its PassiveRequestorEndpoint ' +
+          'the reply address where the entry has none. Mirrors POST ' +
+          '/admin/wsfed.' },
   { path: '/admin-api/tls', group: 'Management API', name: 'TLS / mutual TLS ' +
       'settings',
     specs: ['rfc8446', 'rfc5280', 'openapi'],
@@ -8657,10 +8960,11 @@ const ENDPOINTS: EndpointEntry[] = [
     specs: ['ws-federation'],
     what: 'Submits the section 13.2.2 form. A separate resource rather than ' +
           'an inline script for the reason the WebAuthn one is: this service ' +
-          'sets script-src \'none\' on every response and that page relaxes ' +
-          'it to \'self\'. With scripting off the page\'s submit button is ' +
-          'the whole mechanism, which is why it is labelled for a person ' +
-          'rather than hidden.' },
+          'sets script-src \'none\' on every response, and that page admits ' +
+          'only this script, by its hash and a nonce fresh for each ' +
+          'response, never \'self\'. With scripting off the page\'s submit ' +
+          'button is the whole mechanism, which is why it is labelled for a ' +
+          'person rather than hidden.' },
   { path: '/FederationMetadata/2007-06/FederationMetadata.xml',
     group: 'WS-Federation',
     name: 'Federation metadata', specs: ['ws-federation', 'xmldsig', 'saml11',
@@ -8880,10 +9184,10 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'The FIFTH scripted page in this service, and the argument is made ' +
           'again in saml2_sso.js rather than by analogy: the HTTP POST ' +
           'binding IS a self-submitting form, so there is no version of it ' +
-          'without a script. script-src is relaxed to \'self\' naming this ' +
-          'one resource, never \'unsafe-inline\', and the page carries a ' +
-          'REAL SUBMIT BUTTON — with scripting off the button is the whole ' +
-          'mechanism.' },
+          'without a script. script-src admits only this one resource, by ' +
+          'its hash and a nonce fresh for each response, never \'self\' or ' +
+          '\'unsafe-inline\', and the page carries a REAL SUBMIT BUTTON — ' +
+          'with scripting off the button is the whole mechanism.' },
 
   // --- SAML 1.1 ---
   { path: '/saml11', group: 'SAML 1.1', name: 'What the profile is',
@@ -8991,10 +9295,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'here precisely because the fifth was /saml2/autopost.js and "the ' +
           'same as next door" is the least useful thing that could be said. ' +
           'The Browser/POST profile IS a self-submitting form in its own ' +
-          'older specification, arrived at independently. script-src is ' +
-          'relaxed to \'self\' naming this one resource, never ' +
-          '\'unsafe-inline\', and the page carries a REAL SUBMIT BUTTON — ' +
-          'with scripting off the button is the whole mechanism.' },
+          'older specification, arrived at independently. script-src ' +
+          'admits only this one resource, by its hash and a nonce fresh for ' +
+          'each response, never \'self\' or \'unsafe-inline\', and the page ' +
+          'carries a REAL SUBMIT BUTTON — with scripting off the button is ' +
+          'the whole mechanism.' },
 
   // --- Federation ---
   //
@@ -9066,10 +9371,12 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'OpenID Connect Discovery 1.0 section 2 (#930), for a ' +
           'relationship with fedWebFinger and fedDiscovery on: a form for ' +
           'an identifier (acct:user@host or a URL), and its answer — ' +
-          'WebFinger at that host under the outbound policy (no internal ' +
-          'address in product mode, no redirect, the cap), an issuer that ' +
-          'must begin with fedPeer, its discovery document, and a link the ' +
-          'person must follow to sign in there. Off, 403.' },
+          'WebFinger at that host under the outbound policy (a private ' +
+          'address dialled and pinned in product when ' +
+          'security.outboundAllowedHosts admits it, and a literal public ' +
+          'IP or cloud metadata address refused, no redirect, the cap), an ' +
+          'issuer that must begin with fedPeer, its discovery document, ' +
+          'and a link the person must follow to sign in there. Off, 403.' },
   { path: '/federation/fragment.js', group: 'Federation',
     name: 'The assertion consumer service\'s fragment script',
     specs: ['oidc', 'oauth-multiple-response-types'],
@@ -9777,6 +10084,22 @@ const ENDPOINTS: EndpointEntry[] = [
           'too, because it outranks the cookie. A page\'s language is ' +
           'ui_locales, then preferredLanguage, then this cookie, then ' +
           'Accept-Language, then the locale policy\'s default.' },
+  { path: '/authn/leaving', group: 'Authentication',
+    name: 'Leaving notice Continue',
+    specs: ['oidc'],
+    effect: 'keeps a destination origin on the sign-on session when the ' +
+            'box was ticked, and sends the browser on with a 303 (or a 307 ' +
+            'for a partner\'s form)',
+    what: 'A HELD PROTOCOL HOP\'S CONTINUE (#2982, ASVS 5.0.0 3.7.3). The ' +
+          'page a hop stops on while security.protocolLeavingNotice is on ' +
+          'posts here with a ticket this service MACed over the realm, the ' +
+          'session and the address; a ticked "do not ask again" box keeps ' +
+          'the address\'s origin so this session is not asked about it ' +
+          'again (security.leavingNoticeRemember). Refused from another ' +
+          'site (STS-AUTHN-0643), without a signed-in session ' +
+          '(STS-AUTHN-0644) and with a ticket that is not this session\'s ' +
+          '(STS-AUTHN-0645). It takes no address a caller names, so it is ' +
+          'not a redirector.' },
   { path: '/authn/password-change', group: 'Authentication',
     name: 'Forced password change step',
     specs: ['oidc'],
@@ -9874,6 +10197,26 @@ const ENDPOINTS: EndpointEntry[] = [
           'each asked of its policy again at every issuance. Needs an ?mfa= ' +
           'id minted by the held sign-in, so following it bare answers 400.'
   },
+  { path: '/authn/terms', group: 'Authentication',
+    name: 'New terms step',
+    specs: ['oidc'],
+    effect: 'asks a person to accept new terms or a new privacy notice, ' +
+            'then establishes the sign-on session it held',
+    what: 'ASKED AGAIN WHEN THE TERMS CHANGE (#1395). With ' +
+          'selfService.reacceptance on (off by default), a sign-in at the ' +
+          'sign-in screen by a person whose recorded acceptance names an ' +
+          'older terms or privacy-notice version than the one required now ' +
+          'is HELD after the role step and before any post-login activity, ' +
+          'and this page names each new version with a link to it. Accept ' +
+          '(/authn-api/mfa/{id}/terms) records the versions shown and starts ' +
+          'the session; Decline records nothing, starts no session and ' +
+          'returns to the sign-in screen. A person with no recorded ' +
+          'acceptance is not asked, and a door that cannot draw this page ' +
+          '(federation, a wallet, SPNEGO, a certificate) is not refused: ' +
+          'the person is asked at their next sign-in at the screen. Needs ' +
+          'an ?mfa= id minted by the held sign-in, so following it bare ' +
+          'answers 400.'
+  },
   { path: '/authn/totp', group: 'Authentication',
     name: 'One-time code second-factor step',
     specs: ['rfc6238', 'rfc4226', 'oidc'],
@@ -9916,6 +10259,49 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'The sign-in API\'s OpenAPI document', specs: [],
     what: 'NON-SPEC (#571). Generated from the operation table and its ' +
           'body schemas.' },
+  { path: '/authn/register', group: 'Authentication',
+    name: 'The self-registration shell', specs: [],
+    what: 'NON-SPEC (#1395). The sign-in shell for self-registration. ' +
+          'The script is /authn/signin.js. An arrival cookie is minted ' +
+          'here. The page does not create a person.' },
+  { path: '/authn-api/register/discovery', group: 'Authentication',
+    name: 'What self-registration offers', specs: [],
+    what: 'NON-SPEC (#1395). The closed discovery document. Public. ' +
+          'It names no client, secret, role or rate limit.' },
+  { path: '/authn-api/register/start', group: 'Authentication',
+    name: 'Start a native registration with an address', specs: [],
+    what: 'NON-SPEC (#1395). Step 1 of email-first native registration: ' +
+          'mails a single-use link to a free address, or a notice to a ' +
+          'held one\'s holders. Anonymous. Always the same 202.' },
+  { path: '/authn-api/register/native', group: 'Authentication',
+    name: 'Register with a password', specs: [],
+    what: 'NON-SPEC (#1395). Step 2 of email-first native registration: ' +
+          'spends the sign-up link and creates one person, its address ' +
+          'verified. Anonymous. Does not start a session.' },
+  { path: '/authn-api/register/social/start', group: 'Authentication',
+    name: 'Start registration at a provider', specs: [],
+    what: 'NON-SPEC (#1395). Returns the provider authorization URL when ' +
+          'social registration is on. Anonymous.' },
+  { path: '/authn/register/verify', group: 'Authentication',
+    name: 'Follow a registration verification link', specs: [],
+    what: 'NON-SPEC (#1395). Spends the same mail token the portal uses. ' +
+          'Anonymous. Does not start a session.' },
+  { path: '/authn-api/register/resend', group: 'Authentication',
+    name: 'Ask for a new registration verification link', specs: [],
+    what: 'NON-SPEC (#1395). Mails a new link to a registration waiting ' +
+          'for verification that holds the address. Anonymous. Always ' +
+          'the same 202.' },
+  { path: '/authn-api/register/status', group: 'Authentication',
+    name: 'The registration status of this ceremony', specs: [],
+    what: 'NON-SPEC (#1395). The status of the person this arrival ' +
+          'session just created. No username query.' },
+  { path: '/authn-api/pending', group: 'Authentication',
+    name: 'The sign-in shell with no pending id', specs: [],
+    what: 'NON-SPEC (#1342). Answered only when global.mtlsBaseUrl is ' +
+          'set. The arrival session is required. navigationToken and ' +
+          'signInAction are present only when certSignIn.handoff is also ' +
+          'on. An empty base is still a missing id. The screen\'s view ' +
+          'for a named sign-in stays /authn-api/pending/{id}.' },
   { path: '/authn-api/pending/:id', group: 'Authentication',
     name: 'What the sign-in screen offers', specs: [],
     what: 'NON-SPEC (#571). The screen\'s view for a pending sign-in, as ' +
@@ -10103,7 +10489,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'the allotted time has passed. The held session starts.' },
   { path: '/authn-api/mfa/:id/post-login/mail', group: 'Authentication',
     name: 'Register a post-quantum mail-encryption key',
-    specs: ['rfc9580', 'rfc8551'],
+    specs: ['rfc9580', 'rfc8551', 'rfc5083', 'rfc5084'],
     what: 'NON-SPEC (#2009 P2). The pqc-mail-encryption activity: an ' +
           'OpenPGP challenge and key, or an S/MIME certificate, whose ' +
           'encryption key is ML-KEM; the held session starts once it is ' +
@@ -10120,6 +10506,13 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#1072). The role step\'s choice, held to the step\'s ' +
           'own offer and each role\'s eligibility policy now; the held ' +
           'session starts with it.' },
+  { path: '/authn-api/mfa/:id/terms', group: 'Authentication',
+    name: 'Accept or decline new terms after signing in', specs: [],
+    what: 'NON-SPEC (#1395). The terms step\'s answer: accepted, the ' +
+          'versions the step showed are recorded under the person\'s ' +
+          'registration lock (a version raised meanwhile draws the step ' +
+          'again) and the held session starts; declined, nothing is ' +
+          'recorded and no session starts.' },
   { path: '/authn-api/mfa/:id/email/send', group: 'Authentication',
     name: 'Mail a sign-in code or link', specs: [],
     what: 'NON-SPEC (#573). To the verified address only; a resend ' +
@@ -10138,6 +10531,30 @@ const ENDPOINTS: EndpointEntry[] = [
           'is ended with whatever it held, no session is started, and the ' +
           'pending sign-in it carries is put back for the sign-in screen, ' +
           'so the original request still completes.' },
+  { path: '/authn-api/transactions', group: 'Authentication',
+    name: 'Create a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Issues one identifier for a protected sign-in ' +
+          'operation, after the CSRF binding, bound to the browser\'s ' +
+          'sign-on session (#2491). Nothing here is redeemed.' },
+  { path: '/authn-api/transactions/status', group: 'Authentication',
+    name: 'Read a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The state of one identifier, named by the ' +
+          'status handle, after the CSRF binding. The question does not ' +
+          'redeem it.' },
+  { path: '/authn-api/transactions/revoke', group: 'Authentication',
+    name: 'Revoke a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). Revokes one issued identifier of this caller, ' +
+          'named by the status handle, after the CSRF binding.' },
+  { path: '/authn-api/transactions/probe', group: 'Authentication',
+    name: 'Redeem a transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The api probe, after the CSRF binding. One ' +
+          'use, for this operation and this sign-on session. The sign-in ' +
+          'screens do not call it.' },
+  { path: '/authn-api/transactions/probe-navigation', group: 'Authentication',
+    name: 'Redeem a navigation transaction identifier', specs: [],
+    what: 'NON-SPEC (#2447). The navigation probe, after the CSRF binding. ' +
+          'One use, for this operation and this sign-on session. The ' +
+          'sign-in screens do not call it.' },
   { path: '/authn/fingerprint.js', group: 'Authentication',
     name: 'Browser fingerprint script (optional)',
     specs: [],
@@ -10175,7 +10592,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'oid4vci', 'rfc9449',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
@@ -10272,8 +10690,8 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'The script that submits the form on a response_mode=form_post ' +
           'authorization response. A SEPARATE RESOURCE because this service ' +
           'sets script-src \'none\' on every response and that one page ' +
-          'relaxes it to \'self\' — an inline script would simply not run, ' +
-          'and the button would be the only thing that worked. With ' +
+          'admits only this script, by its hash and a nonce fresh for each ' +
+          'response, never \'self\'. With ' +
           'scripting off the button IS the mechanism, which is why it is a ' +
           'real button with a label rather than a hidden fallback. The same ' +
           'arrangement /wsfed/autopost.js has, for the same reason.' },
@@ -10295,7 +10713,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'the ones this process has actually served.' },
   { path: '/:as/oauth2/token', group: 'OAuth 2.0 / OIDC',
     name: 'Token endpoint (a named authorization server)',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'rfc9449', 'rfc9700',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'rfc9449', 'rfc9700',
             'rfc8414'],
     what: 'The same grants the unprefixed token endpoint performs, ' +
           'restricted to the ones THIS authorization server advertises in ' +
@@ -10681,13 +11100,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'application/statuslist+cwt signed by this realm\'s mdoc ' +
           'document signer. x5chain is that certificate. Cache-Control ' +
           'is max-age of the list\'s ttl, and Vary is Accept. ?time= ' +
-          'answers 501.' },
+          'answers 501. ?alg= names a post-quantum MSO algorithm (ML-DSA ' +
+          'or a COSE composite, #2687): the list signed by that ' +
+          'algorithm\'s document signer, for an algorithm one is held for ' +
+          'or oid4vci.mdocSigningAlgorithm names, 404 otherwise.' },
   { path: '/oid4vci/mdoc-iaca', group: 'VC Issuance (OID4VCI)',
     name: 'mdoc Issuing Authority CA',
     specs: ['oid4vci'],
     what: 'This realm\'s mdoc Issuing Authority CA, PEM, ' +
           'application/pem-certificate-chain, Cache-Control no-store. ' +
-          'Minted on the first call. No private key.' },
+          'Minted on the first call. No private key. The ML-DSA-87 IACA ' +
+          'of the post-quantum document signers follows it once one is ' +
+          'held or oid4vci.mdocSigningAlgorithm names one (#2687).' },
   { path: '/oid4vci/status-lists', group: 'VC Issuance (OID4VCI)',
     name: 'Status List Aggregation',
     specs: ['token-status-list'],
@@ -11353,8 +11777,8 @@ const PROTOCOLS: Protocol[] = [
           'and per form, the person always the token\'s subject, described ' +
           'by its own OpenAPI document.' },
   { name: 'OpenPGP', groups: ['OpenPGP'],
-    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'wkd', 'rfc4880',
-            'rfc9629', 'rfc9935'],
+    specs: ['rfc9580', 'rfc9980', 'rfc3156', 'rfc8551', 'rfc5083',
+            'rfc5084', 'wkd', 'rfc4880', 'rfc9629', 'rfc9935'],
     what: 'A person\'s OpenPGP key (#1955), registered on the portal or by ' +
           'an administrator on a proof of possession — the person signs a ' +
           'challenge with gpg --clearsign, on a YubiKey\'s OpenPGP card ' +
@@ -12203,12 +12627,6 @@ class StsMetadata {
              unclaimedGroups: protocols.unclaimedGroups };
   }
 
-  // Called for every cell of every table on the page, so no entering/leaving
-  // pair — the hot-path exception `groupAnchor()` states.
-  private esc(v) {
-    return this.deps.xmlEscape(v == null ? '' : String(v));
-  }
-
   // -------------------------------------------------------------------------
   // Whether a path can be turned into a link a reader can actually follow.
   //
@@ -12256,7 +12674,7 @@ class StsMetadata {
   }
 
   private metadataJson(base, report) {
-    const { log, config, port, mode } = this.deps;
+    const { log, port, mode } = this.deps;
     const self = this;
     const APP_VERSION = this.appVersion;
     log.debug("Entering StsMetadata.metadataJson().");
@@ -12369,9 +12787,9 @@ class StsMetadata {
    * data `GET /admin-api/sts-metadata` (`pageJson()`); kept for the
    * composition root's last `register()` call.
    *
-   * @param app - the express app
+   * @param _app - the express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
     log.debug("Entering StsMetadata.registerRoutes().");
     log.debug("Leaving StsMetadata.registerRoutes().");

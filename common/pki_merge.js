@@ -70,6 +70,9 @@
 //     displaced record's SERIAL is kept, in `issuedKeyPairs` — the certificate
 //     exists, a relying party may hold it, and an OCSP responder with no record
 //     of its serial would answer `unknown` about it.
+//   * **A CA KEY IN THE HSM IS NEVER FORGOTTEN UNTIL IT IS DESTROYED**
+//     (#2354): `hsmCaKeys` is a union by CKA_ID, an entry dropped only once
+//     it records its destruction (`mergeHsmCaKeys()`).
 //   * **EVERYTHING ELSE IS A PLAIN THREE-WAY MERGE**: a member only `mine`
 //     changed is `mine`'s (a deletion included), one only `theirs` changed is
 //     `theirs`'s, and one both changed differently is `theirs`'s.
@@ -312,7 +315,8 @@ function displacedRecord(slot, record) {
 // in the row for up to `pki.leafLifetimeDays`. The newest keep their PEMs; an
 // older one keeps its serial (OCSP still answers for it) and its `x5u`
 // answers 404 again, as every displaced certificate's did before #318.
-const PUBLISHED_PER_SLOT = 8;
+const CommonProperties = require('./properties');
+const PUBLISHED_PER_SLOT = CommonProperties.PUBLISHED_PER_SLOT;
 
 /**
  * Bounds the displaced JOSE certificates an issued register keeps PEMs for:
@@ -403,6 +407,90 @@ function mergeObjects(base, mine, theirs) {
   }).map(function (id) {
     return merged[id];
   });
+}
+
+// ---------------------------------------------------------------------------
+// THE REGISTER OF CA KEYS IN THE HSM (#2354; `pki.js`, *A superseded CA key
+// in the HSM is destroyed after a grace period*), the service row's
+// `hsmCaKeys`, keyed by CKA_ID. **A KEY THE REGISTER KNOWS IS NEVER
+// FORGOTTEN UNTIL IT IS DESTROYED**: an entry one side lacks is a stale copy
+// or a rolled-back row, not a decision, unless the side that has it says it
+// was destroyed — which is the one removal the register makes (it forgets
+// destroyed keys after a while). Losing an entry would leave a key in the
+// token for ever; keeping one too long costs nothing. Two copies of one
+// entry are combined: the later `notAfter` and `currentAt`, the earlier
+// `seenAt` and `destroyedAt`, and the job's notes (`supersededAt`,
+// `failures`, `lastError`) from the copy it checked last.
+// ---------------------------------------------------------------------------
+function laterOf(a, b) {
+  log.debug("Entering laterOf().");
+  const ta = a ? new Date(a).getTime() : NaN;
+  const tb = b ? new Date(b).getTime() : NaN;
+  let out = a;
+  if (!isFinite(ta)) {
+    out = isFinite(tb) ? b : (a || b || '');
+  } else if (isFinite(tb) && tb > ta) {
+    out = b;
+  }
+  log.debug("Leaving laterOf().");
+  return out;
+}
+
+function earlierStamp(a, b) {
+  log.debug("Entering earlierStamp().");
+  const na = Number(a) || 0;
+  const nb = Number(b) || 0;
+  const out = (!na || !nb) ? (na || nb) : Math.min(na, nb);
+  log.debug("Leaving earlierStamp().");
+  return out;
+}
+
+function combineHsmCaKey(mine, theirs) {
+  log.debug("Entering combineHsmCaKey().");
+  const notes = (Number(mine.checkedAt) || 0) > (Number(theirs.checkedAt) ||
+                                                 0) ? mine : theirs;
+  const out = Object.assign({}, mine, theirs, {
+    notAfter: laterOf(mine.notAfter, theirs.notAfter),
+    currentAt: Math.max(Number(mine.currentAt) || 0,
+                        Number(theirs.currentAt) || 0),
+    checkedAt: Math.max(Number(mine.checkedAt) || 0,
+                        Number(theirs.checkedAt) || 0),
+    seenAt: earlierStamp(mine.seenAt, theirs.seenAt),
+    destroyedAt: earlierStamp(mine.destroyedAt, theirs.destroyedAt),
+    supersededAt: Number(notes.supersededAt) || 0,
+    failures: Number(notes.failures) || 0,
+    lastError: String(notes.lastError || '')
+  });
+  log.debug("Leaving combineHsmCaKey().");
+  return out;
+}
+
+function mergeHsmCaKeys(base, mine, theirs) {
+  log.debug("Entering mergeHsmCaKeys().");
+  const b = base || {};
+  const m = mine || {};
+  const t = theirs || {};
+  const out = {};
+  keysOf(t, m, b).forEach(function (id) {
+    const ours = m[id];
+    const other = t[id];
+    if (ours && other) {
+      out[id] = same(ours, other) ? other : combineHsmCaKey(ours, other);
+      return;
+    }
+    const kept = ours || other;
+    if (!kept) {
+      return;
+    }
+    // One side lacks it. A removal counts only where the copy that still
+    // has it was already destroyed and the other side had seen it.
+    if (b[id] && Number(kept.destroyedAt) > 0) {
+      return;
+    }
+    out[id] = kept;
+  });
+  log.debug("Leaving mergeHsmCaKeys(). " + Object.keys(out).length + ".");
+  return out;
 }
 
 // THE ISSUED REGISTER: a union by serial, less what has expired.
@@ -513,9 +601,21 @@ function mergeRevokedList(base, mine, theirs) {
     candidates.sort(function (x, y) {
       return new Date(x.revokedAt).getTime() - new Date(y.revokedAt).getTime();
     });
-    out.push(inTheirs && inMine && !same(inTheirs, inMine)
+    const chosen = inTheirs && inMine && !same(inTheirs, inMine)
       ? candidates[0]
-      : (inTheirs || inMine || inBase));
+      : (inTheirs || inMine || inBase);
+    // THE MARK NAMING THE KEY THAT ROTATES SURVIVES WHICHEVER DATE WINS
+    // (#1392's review). It is added to an entry after the revocation, on
+    // one node, so the other node's copy of the same entry lacks it — and
+    // that copy can carry the earlier date (two clocks). Taken only on a
+    // tie, the mark was lost to the earlier unmarked copy, and the key it
+    // names would have been certified again.
+    const marked = candidates.filter(function (one) {
+      return !!one.rotates;
+    })[0];
+    out.push(marked && !chosen.rotates
+      ? Object.assign({}, chosen, { rotates: marked.rotates })
+      : chosen);
   });
   log.debug("Leaving mergeRevokedList(). " + out.length + " entry(ies).");
   return out;
@@ -801,6 +901,10 @@ function merge(base, mine, theirs, options) {
       row.objects = mergeObjects(b.objects, m.objects, t.objects);
       return;
     }
+    if (member === 'hsmCaKeys') {
+      row.hsmCaKeys = mergeHsmCaKeys(b.hsmCaKeys, m.hsmCaKeys, t.hsmCaKeys);
+      return;
+    }
     if (member === 'issuedCount') {
       const count = mergeCount(b.issuedCount, m.issuedCount, t.issuedCount);
       if (count !== undefined) {
@@ -877,6 +981,9 @@ module.exports = {
   // Whether a recorded certificate may be certified again, for `pki.js`'s
   // two re-mint doors: one predicate for them and the merge (2026-11-16).
   notReMintable: notReMintable,
+  // The register of CA keys in the HSM's own rule (#2354), on its own for
+  // a test.
+  mergeHsmCaKeys: mergeHsmCaKeys,
   canonical: canonical,
   normalSerial: normalSerial,
   // The issued-register record for a certificate a slot no longer holds, for

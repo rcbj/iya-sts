@@ -47,6 +47,7 @@ const log = require('bunyan').createLogger({
   name: 'model_gnap',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -333,7 +334,7 @@ function setOf(step) {
   } else if (/^gnap-api/.test(step.step)) {
     id = body && body.api !== undefined ? 'gnap-api-index'
       : 'gnap-api-answer';
-  } else if (step.status === 200) {
+  } else if (step.status === HttpStatus.OK) {
     id = { 'discovery': 'discovery',
            'discovery, a named server': 'discovery',
            'rs discovery': 'rs-discovery',
@@ -457,6 +458,27 @@ function holding(t) {
           /preferredLanguage is not object/.test(GnapModel.undeclared(
             'gnap-api-answer', { ok: true, preferredLanguage: 'fr' }).join()),
           'D. the language is held to its own closed set');
+  const created = { ok: true, transactionId: 'tid', statusHandle: 'hid',
+    type: 'api', operation: 'postGnapTransactionsProbe',
+    expiresAt: '2026-12-07T00:00:00Z' };
+  t.check(GnapModel.undeclared('gnap-api-transaction', created).length === 0,
+    'D. a created transaction identifier is the model\'s');
+  t.check(GnapModel.undeclared('gnap-api-transaction', { ok: true })
+      .length === 0, 'D. a probe answer is the model\'s');
+  t.check(GnapModel.undeclared('gnap-api-transaction', { ok: false,
+    errors: ['The transaction registry could not be reached.'],
+    error: 'transaction_unavailable',
+    error_description: 'The transaction registry could not be reached.' })
+    .length === 0, 'D. a transaction refusal is the model\'s');
+  t.check(GnapModel.undeclared('gnap-api-transaction', {
+    ok: true, redemption: 'ISSUED', outcome: null, type: 'api',
+    operation: 'postGnapTransactionsProbe',
+    expiresAt: '2026-12-07T00:00:00Z', redeemedAt: null, finishedAt: null,
+    redemptionId: null }).length === 0,
+    'D. a status view with nulls is the model\'s');
+  t.check(/extra is not a member/.test(GnapModel.undeclared(
+    'gnap-api-transaction', Object.assign({ extra: 1 }, created)).join()),
+    'D. a stray transaction member is a gap');
   const before = GnapModel.gaps().length;
   t.check(GnapModel.holdError('made_up_code', 'model_gnap') === true &&
           GnapModel.holdError('too_fast', 'model_gnap') === false &&

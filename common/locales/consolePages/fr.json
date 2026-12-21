@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "Signaux des partenaires",
   "title.tls-connection": "Connexion TLS",
   "title.csp-reports": "Rapports CSP",
+  "title.account-review": "Examen des comptes",
   "title.pki-trust": "Confiance PKI",
   "title.tls-trust": "Magasin de confiance des certificats clients",
   "title.token-lifetimes": "Durées de vie des jetons",
@@ -163,5 +164,7 @@
   "title.devices-new": "Enregistrer un appareil",
   "title.attribute-sources-new": "Ajouter une source d’attributs",
   "title.secret-destinations-new": "Ajouter une destination de secret",
-  "title.policies-new": "Nouvelle politique"
+  "title.policies-new": "Nouvelle politique",
+  "title.ssf-overview": "Vue d’ensemble de Shared Signals",
+  "title.ssf-stream": "Flux Shared Signals"
 }

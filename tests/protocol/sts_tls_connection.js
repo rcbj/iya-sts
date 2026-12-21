@@ -43,6 +43,7 @@ const crypto = require("crypto");
 const https = require("https");
 const { Command, Option } = require("commander");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +138,7 @@ async function test() {
                        ["POST", "/tls/trust/clear"]]) {
     const r = await send(asked[0], asked[1], { json: {} });
     check(asked.join(" ") + " answers as an unrouted path", function () {
-      assert.strictEqual(r.status, 404, r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.raw.slice(0, 200));
       assert.ok(r.raw.indexOf("Cannot " + asked[0] + " " + asked[1]) >= 0,
                 r.raw.slice(0, 200));
     });
@@ -149,9 +150,10 @@ async function test() {
   const anonymous = await send("GET", OPERATION, { bare: true });
   check("the console page answers its shell, and the operation refuses a " +
         "caller with no token", function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/<html/i.test(shell.raw), shell.raw.slice(0, 200));
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   log.info("=== c. no client certificate; forwarding headers sent ===");
@@ -161,7 +163,7 @@ async function test() {
     "x-client-cert": "-----BEGIN CERTIFICATE----- forged " + STAMP } });
   const view = plain.json || {};
   check("the operation answers the request it was asked by", function () {
-    assert.strictEqual(plain.status, 200, plain.raw.slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0, 300));
     assert.ok(view.connection && view.clientCertificate && view.forwarded,
               plain.raw.slice(0, 300));
     assert.strictEqual(view.clientCertificate.presented, false,
@@ -239,7 +241,8 @@ async function test() {
       check("the certificate the connection presented is reported " +
             "presented and VERIFIED, with its subject and fingerprint",
             function () {
-        assert.strictEqual(withCert.status, 200, withCert.raw.slice(0, 300));
+        assert.strictEqual(withCert.status, HttpStatus.OK, withCert.raw.slice(0,
+          300));
         assert.strictEqual(cc.presented, true, JSON.stringify(cc));
         assert.strictEqual(cc.verified, true, JSON.stringify(cc));
         assert.ok(/tls-connection-/.test(String(cc.certificate &&

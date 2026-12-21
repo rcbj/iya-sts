@@ -162,7 +162,7 @@ interface CreateArbiter {
 interface ClaimsPersistence {
   clusterStore(): unknown;
   syncNow(): unknown;
-  flush(): unknown;
+  flushWhenReleased(): unknown;
 }
 
 // The part of `ldap_server.js` `claimFor()` uses.
@@ -670,7 +670,7 @@ class DirectoryCreateClaims {
             return Promise.resolve({ released: true });
           }
           return Promise.resolve().then(function () {
-            return self.persistence().flush();
+            return self.persistence().flushWhenReleased();
           }).then(function (result: any) {
             if (result && result.error) {
               log.warn(errorCodes.tag('STS-CLUSTER-0164') + 'ldap: the ' +

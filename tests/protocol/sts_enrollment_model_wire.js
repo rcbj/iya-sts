@@ -52,6 +52,7 @@ const names = require("./random_username.js");
 const C = require("./acme_client.js");
 const E = require("./est_client.js");
 const S = require("./scep_client.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -65,6 +66,7 @@ try {
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({ name: "sts_enrollment_model_wire",
                                 level: appconfig.LOG_LEVEL || "info" });
+var wireRandom = require("./wire_random.js");
 if (appconfigProblem) {
   log.debug("CONFIG_FILE could not be read, so the configuration is empty: " +
             appconfigProblem.message);
@@ -165,7 +167,7 @@ async function step(family, mode, name, method, url, init) {
   const bytes = Buffer.from(await r.arrayBuffer());
   const type = String(r.headers.get('content-type') || '');
   let body = bodyOf(type, bytes);
-  if (family === 'est' && r.status === 200) {
+  if (family === 'est' && r.status === HttpStatus.OK) {
     body = estBody(type, bytes);
   }
   const one = { family: family, mode: mode, step: name, method: method,
@@ -211,7 +213,7 @@ async function conversation() {
       // Not JSON: kept whole enough to read in the problem below.
       json = { raw: text.slice(0, 300) };
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       record.problems.push(op + ' answered ' + r.status + ': ' +
                            text.slice(0, 300));
     }
@@ -749,7 +751,7 @@ async function conversation() {
     identifier: ALICE, profile: 'tls-client' });
   async function scepOp(name, challenge, extraOpts) {
     log.debug("Entering scepOp(). " + name);
-    const key = S.rsaKey(2048);
+    const key = S.rsaKey(3072);
     const certPem = S.selfSigned(key, ALICE);
     const der = S.signedMessage({
       content: S.envelope(S.csr(key, { commonName: ALICE,
@@ -873,6 +875,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -882,6 +892,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");
@@ -975,9 +991,10 @@ async function test() {
         "plain HTTP when recorded, answer over TLS", function () {
     assert.strictEqual(overTls.length, 2);
     overTls.forEach(function (pair) {
-      assert.strictEqual(pair.recorded.status, 403);
+      assert.strictEqual(pair.recorded.status, HttpStatus.FORBIDDEN);
       assert.strictEqual(pair.now.step, pair.recorded.step);
-      assert.strictEqual(pair.now.status, 200, JSON.stringify(pair.now)
+      assert.strictEqual(pair.now.status, HttpStatus.OK, JSON.stringify(pair
+        .now)
         .slice(0, 300));
     });
   });

@@ -29,6 +29,7 @@
 
 import kit = require('./web_portal_kit');
 import WebSafeDom = require('../common/web_safe_dom');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -161,7 +162,9 @@ class DelegatePages {
       (view.notDelegated
         ? '<div class="err">' + t.html('portalDelegate.notDelegated') +
           '</div>' : '') +
-      DelegatePages.searchForm(t) +
+      // delegation.enabled off (#2446): the heading and the current
+      // party stay. An answer that omits `enabled` still draws the forms.
+      (view.enabled === false ? '' : DelegatePages.searchForm(t) +
       '<form method="post" action="' + PATH + '">' +
       '<input type="hidden" name="action" value="set">' +
       '<p><label>' + t.html('portalDelegate.dnLabel') +
@@ -174,7 +177,7 @@ class DelegatePages {
         ? '<form method="post" action="' + PATH + '">' +
           '<input type="hidden" name="action" value="clear">' +
           '<p><button class="danger" type="submit">' +
-          t.html('portalDelegate.clear') + '</button></p></form>' : '') +
+          t.html('portalDelegate.clear') + '</button></p></form>' : '')) +
       '</div>';
   }
 
@@ -208,7 +211,7 @@ class DelegatePages {
    */
   static results(q: string, answer: Json, t: Json): string {
     const json = (answer && answer.json) || {};
-    if (!answer || answer.status !== 200) {
+    if (!answer || answer.status !== HttpStatus.OK) {
       return '<div class="err">' + kit.esc((json.errors || []).join(' ') ||
         t.text('portalDelegate.searchFailed')) + '</div>';
     }

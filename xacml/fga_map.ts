@@ -190,7 +190,8 @@ const ROW_MEMBERS = Object.freeze(['path', 'attributeId', 'category',
 
 // The most rows, and `notForPolicy` entries, a type may carry. Generous; a
 // bound because the rows are walked per detail.
-const MAX_ROWS = 256;
+import XacmlProperties = require('./properties');
+const MAX_ROWS = XacmlProperties.MAX_ROWS;
 
 // The value rules' kinds and the code each is refused under.
 const VALUE_CODES = Object.freeze({

@@ -64,6 +64,9 @@ import stats = require('./admin_stats');
 // Where a disabled account is SAID, so a refresh grant waits for it (the
 // review of #879). A leaf over `helpers`.
 import RevokingWrites = require('./revoking_writes');
+// A self-service deletion request is cleared by an enable (#1395). A leaf
+// over the registration policy that reads the directory from the cache.
+import RegistrationGate = require('./registration_gate');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 
@@ -196,36 +199,69 @@ class AccountState {
   // The anonymous principal and an application are never disabled here: an
   // application is refused by the issuance policy, and nobody is the
   // anonymous principal.
+  //
+  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): every door
+  // asks this to decide whether to refuse, and one that cannot tell does not
+  // open. `disabledState()` keeps "could not tell" apart for the callers to
+  // whom "disabled" is a reason to act rather than to refuse.
   // -------------------------------------------------------------------------
   /**
    * Says whether an account is disabled; the question every door asks.
    *
-   * Never throws. The anonymous principal and an empty name are never disabled.
+   * Never throws. The anonymous principal and an empty name are never
+   * disabled. A directory that cannot be read answers DISABLED (#2865,
+   * and #1395's review): a door that cannot tell is not left open. A
+   * caller for whom "disabled" is permission to act, not a refusal, must
+   * ask disabledState() instead (the retention job deletes a disabled
+   * account, so this answer would make it fail open).
    *
    * @param who - the name a door has in hand: a username, a token `sub` or a
    *   Kerberos principal
-   * @returns true when the person's entry carries the lock
+   * @returns true when the person's entry carries the lock, or it could not
+   *   be read
    */
   isDisabled(who: unknown): boolean {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AccountState.isDisabled().");
+    const state = this.disabledState(who);
+    log.debug("Leaving AccountState.isDisabled(). " + state);
+    return state !== 'enabled';
+  }
+
+  /**
+   * Whether an account is disabled, with "could not tell" kept apart
+   * (#2865).
+   *
+   * @param who - as isDisabled()
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
+   */
+  disabledState(who: unknown): 'disabled' | 'enabled' | 'unknown' {
+    const { log, credentials } = this.deps;
+    log.debug("Entering AccountState.disabledState().");
     const raw = String(who == null ? '' : who).trim();
     if (!raw || raw === 'anonymous') {
-      log.debug("Leaving AccountState.isDisabled(). Nobody.");
-      return false;
+      log.debug("Leaving AccountState.disabledState(). Nobody.");
+      return 'enabled';
     }
-    let disabled = false;
+    let state: 'disabled' | 'enabled' | 'unknown' = 'enabled';
     try {
-      disabled = credentials.accountDisabled(raw) ||
-        (this.keyOf(raw) !== raw && credentials.accountDisabled(
-          this.keyOf(raw)));
+      state = credentials.accountDisabledState(raw);
+      const key = this.keyOf(raw);
+      if (state !== 'disabled' && key !== raw) {
+        const keyed = credentials.accountDisabledState(key);
+        state = keyed === 'disabled' ? 'disabled'
+          : (keyed === 'unknown' ? 'unknown' : state);
+      }
     } catch (e) {
-      log.debug("Caught in AccountState.isDisabled(): " +
+      // `accountDisabledState()` does not throw; a throw here is the
+      // identity key's, and a door that cannot tell does not open.
+      log.debug("Caught in AccountState.disabledState(): " +
                 ((e && e.message) || e));
-      disabled = false;
+      state = 'unknown';
     }
-    log.debug("Leaving AccountState.isDisabled(). " + disabled);
-    return !!disabled;
+    log.debug("Leaving AccountState.disabledState(). " + state);
+    return state;
   }
 
   // -------------------------------------------------------------------------
@@ -371,7 +407,11 @@ class AccountState {
                  'disabled; turn authn.unauthenticatedSessions off ' +
                  'instead.'] }, 'STS-ADMIN-0792');
     }
-    const was = this.isDisabled(name);
+    // "Could not tell" is not "already so" (#2865): a disable while the
+    // directory cannot be read is attempted, and its write says whether it
+    // took.
+    const before = this.disabledState(name);
+    const was = before === 'unknown' ? !disabled : before === 'disabled';
     // `door` names an actor that is not an administrator at either surface
     // — risk scoring (#62 P4) disables where its policy says to.
     const door = o.door ? String(o.door)
@@ -396,6 +436,13 @@ class AccountState {
     // that has not yet seen the lock (the review of #879).
     if (disabled) {
       RevokingWrites.note('an account disabled');
+    }
+    // AN ENABLE CANCELS A SELF-SERVICE DELETION REQUEST (#1395's review,
+    // blocker 7). The request disabled the account; whoever enables it
+    // again has decided it stays, so the retention job must not delete it.
+    if (!disabled && RegistrationGate.clearDeletionRequest(name)) {
+      log.info('account state: enabling ' + name + ' cancelled the ' +
+               'deletion the person had asked for.');
     }
     const ended = disabled
       ? this.endEverything(name, {
@@ -487,6 +534,16 @@ class AccountState {
       realms.run(realm, function (): void {
         if (c.disabled) {
           self.mailNotice(name, '', false);
+        }
+        // AN ENABLE BY ANY DOOR CANCELS A DELETION REQUEST (#1395's
+        // review, D5): SCIM's `active: true` and an `ldapmodify` arrive
+        // here, not through setDisabled(), and left the request in place,
+        // so a later unrelated disable let the retention job delete the
+        // account.
+        if (!c.disabled && RegistrationGate.clearDeletionRequest(name)) {
+          log.info('account_state: ' + name + '\'s deletion request was ' +
+                   'cancelled: the account was enabled by a directory ' +
+                   'write.');
         }
         const ended = c.disabled
           ? self.endEverything(name, {
@@ -768,6 +825,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   isDisabled: slot.forward('isDisabled'),
+  disabledState: slot.forward('disabledState'),
   endEverything: slot.forward('endEverything'),
   heldBy: slot.forward('heldBy'),
   setDisabled: slot.forward('setDisabled'),

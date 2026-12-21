@@ -110,6 +110,8 @@ import CertificateTrust = require('../common/certificate_trust');
 import signerTruststore = require('../common/signer_truststore');
 import InstanceSlot = require('../common/instance_slot');
 import PolicyKinds = require('./policy_kinds');
+import AdminCoreProperties = require('./properties');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 type Json = any;
 
@@ -123,11 +125,12 @@ const PURPOSE = 'policy-signer';
 const SLOT = 'policy-export';
 // The algorithms an export may be signed with, and how each key is made: the
 // rows of `pki.policyExportAlgorithm`. RSA through node's generator at 3072
-// bits; the curves and ML-DSA through `helpers.makeFederationKey()`, the
+// bits; the curves, ML-DSA and the composites through
+// `helpers.makeFederationKey()`, the
 // recipe a signing unit's next key is made by.
 const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
                                             maker: string }>> =
-  Object.freeze({
+  Object.freeze(Object.assign({
     RS256: { keyAlg: 'rsa-3072', maker: 'rsa' },
     PS256: { keyAlg: 'rsa-3072', maker: 'rsa' },
     ES256: { keyAlg: 'ec-p256', maker: 'unit' },
@@ -137,12 +140,23 @@ const ALGORITHMS: Readonly<Record<string, { keyAlg: string;
     'ML-DSA-44': { keyAlg: 'ml-dsa-44', maker: 'unit' },
     'ML-DSA-65': { keyAlg: 'ml-dsa-65', maker: 'unit' },
     'ML-DSA-87': { keyAlg: 'ml-dsa-87', maker: 'unit' }
-  });
+  },
+  // Every JOSE composite (#2634 for the two hybrids, #2685 for the other
+  // five): `makeFederationKey()` makes them and `pki.pqSubjectPublicKeyPem()`
+  // writes RFC 10073's SPKI; the key algorithm is the registry's X.509
+  // spelling, so a composite the registry adds needs no line here.
+  algorithmRegistry.compositeJoseNames().reduce(
+    function (out: Record<string, { keyAlg: string; maker: string }>,
+              name: string) {
+      out[name] = { keyAlg: String(algorithmRegistry.spelling(name, 'x509')),
+                    maker: 'unit' };
+      return out;
+    }, {})));
 // A document is a few policies; anything larger is not one.
-const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
-const MAX_CHAIN = 6;
+const MAX_DOCUMENT_BYTES = AdminCoreProperties.POLICY_EXPORT_MAX_BYTES;
+const MAX_CHAIN = AdminCoreProperties.POLICY_EXPORT_MAX_CHAIN;
 // The most policies one selection may name: the closed model's `maxItems`.
-const MAX_SELECTION = 256;
+const MAX_SELECTION = AdminCoreProperties.POLICY_EXPORT_MAX_SELECTION;
 
 interface PolicyTransferDeps {
   log: typeof helpers.log;
@@ -223,14 +237,13 @@ class PolicyTransfer {
         { modulusLength: 3072, publicExponent: 0x10001 });
       helpers.log.debug("Leaving PolicyTransfer.makeKey(). RSA.");
       return { alg: alg, keyAlg: row.keyAlg, privateKey: pair.privateKey,
-               publicKeyPem: String(pair.publicKey.export(
-                 { type: 'spki', format: 'pem' })) };
+               publicKeyPem: String(stsCrypto.exportSpkiPem(pair.publicKey)) };
     }
     const made = await helpers.makeFederationKey(alg);
     const publicKeyPem = /^ML-DSA-/.test(alg)
       ? pki.pqSubjectPublicKeyPem(alg, made.publicJwk)
-      : String(stsCrypto.publicKeyFromJwk(made.publicJwk)
-        .export({ type: 'spki', format: 'pem' }));
+      : String(stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyFromJwk(made.publicJwk)));
     helpers.log.debug("Leaving PolicyTransfer.makeKey().");
     return { alg: alg, keyAlg: row.keyAlg, privateKey: made.privateKey,
              publicKeyPem: publicKeyPem };

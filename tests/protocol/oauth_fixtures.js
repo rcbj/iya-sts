@@ -19,7 +19,7 @@
 // job which worked only because the service made things up would be testing
 // the making-up.
 //
-// A LOCAL HELPER (tests/vendored/MANIFEST.js), owned here. It requires only
+// A LOCAL HELPER (tests/protocol/MANIFEST.js), owned here. It requires only
 // node's crypto; the /admin-api token is attached to its requests by the
 // runner (tests/tools/attach-admin-token.js), as to every job's.
 // ---------------------------------------------------------------------------
@@ -27,6 +27,11 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "oauth_fixtures",
   level: process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 // A PUBLIC client — token_endpoint_auth_method "none" — for the redirect URIs
 // given, created through `<apiBase>/applications/create` in the realm
@@ -49,7 +54,7 @@ async function publicClient(apiBase, identifier, redirectUris, extraFields) {
                            protocols: ["oauth2", "oidc"], fields: fields })
   });
   const text = await r.text();
-  if (r.status !== 200 && !/already in this registry/i.test(text)) {
+  if (r.status !== HttpStatus.OK && !/already in this registry/i.test(text)) {
     log.debug("Leaving publicClient(). Refused.");
     throw new Error("could not register the OAuth client " + identifier +
                     " at " + apiBase + ": " + r.status + " " +

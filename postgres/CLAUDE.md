@@ -13,7 +13,7 @@ this service builds for itself.
 
 | File | What it does |
 |---|---|
-| `generate-tls.sh` | makes the server key pair on first start, and with `POSTGRES_TLS_PUBLIC_DIR` copies the certificate (never the key) there as `<CN>.crt` on every start; with `POSTGRES_CLIENT_CERT` also a client CA and the service role's client certificate (#2254) |
+| `generate-tls.sh` | makes the server key pair on first start, and with `POSTGRES_TLS_PUBLIC_DIR` copies the certificate (never the key) there as `<CN>.crt` on every start; with `POSTGRES_CLIENT_CERT` also a client CA and the service role's client certificate (#2254). Every key is RSA-3072 (#2597): under paranoid PKI mode the service holds the database's certificate to `keys.peerRsaMinBits`, and the store connection is deliberately not exempted |
 | `require-tls.sh` | rewrites every `host` rule in `pg_hba.conf` to `hostssl`; with `POSTGRES_CLIENT_CERT`, puts the service role's certificate rule first and names the client CA |
 | `schema.sql` | **builds the schema and the least-privileged role this service dials with.** Plain SQL, idempotent, takes psql variables, and runnable by hand against any database |
 | `apply-schema.sh` | runs `schema.sql` once, on the start that creates the cluster, with the role name and password the stack was given |
@@ -82,7 +82,7 @@ them all.
   `client.crt` makes the next start issue a new one, which is how a renewal
   is exercised: the service reads the files again every
   `persistence.databasePasswordRefreshS`. A launcher that turns it on owes
-  the variable, the volume and a `COMPOSE_ENV` row (the root CLAUDE.md).
+  the variable, the volume and a `COMPOSE_ENV` row (`tests/CLAUDE.md`).
   `tests/database_client_certificate.js` F is the job that dials such a
   database, given `STS_TEST_PG_CLIENT_CERT_URL` and the three file
   variables.
@@ -98,12 +98,12 @@ them all.
 
 **From measuring 8081 under the LDAP bulk load** (`load-users/dbperf/` on
 the host). `docker-compose.yml` passes them after `max_connections`; it
-carries no comments, so the reasons are here. `docs/v1.2.0/docker-compose.md`
+carries no comments, so the reasons are here. `docs/v1.2.x/docker-compose.md`
 lists them for a user.
 
 **THE SAME LIST IS IN `docker-compose-quick.yml` AND
 `docker-compose-run-tests.yml` (#633)**, and in the copy of the quick file
-that `docs/v1.2.0/getting-started.md` prints. #630 changed only the first file, so
+that `docs/v1.2.x/getting-started.md` prints. #630 changed only the first file, so
 the quick start and the suite ran the defaults it had measured against, the
 quick start with 100 connections. `tests/postgres_schema.js` now holds all
 four to one list, name and value, so a setting changes in every file or the

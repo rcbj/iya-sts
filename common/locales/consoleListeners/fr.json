@@ -81,5 +81,21 @@
   "defaultsNote": "Ce dont hérite chaque écouteur TLS, sauf indication contraire de son propre onglet ou de sa définition.",
   "tabCertSignIn": "Connexion par certificat",
   "certSignInNote": "Les profils de connexion par certificat, la révocation qu’exige une connexion, le passage à un écouteur personnalisé qui demande un certificat, et un proxy qui termine TLS devant lui. Les mêmes paramètres sont dans Protocoles → PIV.",
-  "customTabNote": "Fixé dans la définition de l’écouteur, sur l’onglet Écouteurs personnalisés."
+  "customTabNote": "Fixé dans la définition de l’écouteur, sur l’onglet Écouteurs personnalisés.",
+  "tabOutbound": "TLS sortant",
+  "outboundNote": "Ce que ce service propose quand il ouvre une connexion TLS — vers un partenaire, une base de données, un coffre de secrets, un relais de messagerie ou toute autre destination —, sous forme de profils nommés dans les termes des écouteurs, et quelle cible utilise lequel. La règle la plus précise l’emporte : un préfixe d’URL, puis un hôte, puis un suffixe de domaine, puis un CIDR, puis le profil par défaut.",
+  "outboundDefault": "Profil par défaut : <code>{setting}</code>, en vigueur ici comme <code>{profile}</code>.",
+  "thProfile": "Profil",
+  "thVersions": "Versions",
+  "thProfileMore": "En outre",
+  "nodeOwn": "valeur par défaut de Node.js",
+  "noResumption": "pas de reprise de session",
+  "noRenegotiation": "pas de renégociation",
+  "plusTruststore": "plus le magasin de confiance {name}",
+  "clientCertificate": "certificat client",
+  "builtIn": "intégré",
+  "headRules": "Règles",
+  "thTarget": "Cible",
+  "thKind": "Type",
+  "noRules": "Aucune règle : chaque connexion reçoit le profil par défaut."
 }

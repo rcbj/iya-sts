@@ -19,10 +19,10 @@
 # nothing has to be provisioned at all — this service accepts any entityID, any
 # client and any username on first sight, which is what it is for.
 #
-# WHAT IT RUNS IS THE WHOLE SUITE: the in-process jobs AND the vendored
-# protocol jobs, the Selenium console jobs among them. That is
-# run-report.js's own default; nothing is selected here, so a job added to
-# either half arrives in this container with nothing edited.
+# WHAT IT RUNS IS THE WHOLE SUITE: the in-process jobs AND the protocol
+# jobs (maintained here since #430), the Selenium console jobs among them.
+# That is run-report.js's own default; nothing is selected here, so a job
+# added to either half arrives in this container with nothing edited.
 #
 # Arguments given to the container are passed straight through to
 # run-report.js, so a hand-run can narrow the set the same way the host

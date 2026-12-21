@@ -48,6 +48,7 @@ const { usernameFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const serviceTrust = require("../tools/service_trust.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -118,7 +119,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -175,7 +176,7 @@ async function token(identifier, scope) {
     encodeURIComponent(identifier) + "&client_secret=" +
     encodeURIComponent(SECRET) + "&scope=" + encodeURIComponent(scope),
     { "Content-Type": "application/x-www-form-urlencoded" });
-  assert.strictEqual(r.status, 200, "token for " + identifier + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "token for " + identifier + ": " +
                      r.text.slice(0, 400));
   log.debug("Leaving token().");
   return r.json.access_token;
@@ -240,7 +241,7 @@ async function test() {
   log.info("=== 1. the published scheme ===");
   let r = await ssf("GET", "/.well-known/ssf-configuration");
   check("authorization_schemes lists urn:ietf:rfc:8705", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok((r.json.authorization_schemes || []).some(function (one) {
       return one.spec_urn === "urn:ietf:rfc:8705";
     }), JSON.stringify(r.json.authorization_schemes));
@@ -249,25 +250,25 @@ async function test() {
   log.info("=== 2. the certificate alone drives a stream ===");
   r = await ssf("POST", "/ssf/stream", STREAM, writer.tls);
   check("the writer's certificate creates a poll stream (201)", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 400));
     assert.ok(r.json && r.json.stream_id, r.text);
   });
   const stream = r.json.stream_id;
   const q = "/ssf/stream?stream_id=" + encodeURIComponent(stream);
   r = await ssf("GET", q, undefined, writer.tls);
   check("and reads it back", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.stream_id, stream, r.text);
   });
   r = await ssf("GET", "/ssf/stream", undefined, writer.tls);
   check("and finds it in its own list", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(ids(r).indexOf(stream) >= 0, r.text.slice(0, 400));
   });
   r = await ssf("POST", "/ssf/poll", { stream_id: stream,
     returnImmediately: true, maxEvents: 10 }, writer.tls);
   check("and polls it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(r.json && r.json.sets && typeof r.json.sets === "object",
               r.text.slice(0, 400));
   });
@@ -277,37 +278,37 @@ async function test() {
   r = await ssf("GET", q, undefined, null, clientToken);
   check("another client's token gets 404 for the certificate's stream",
         function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 400));
   });
   r = await ssf("GET", "/ssf/stream", undefined, null, clientToken);
   check("and does not list it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(ids(r).indexOf(stream) < 0, r.text.slice(0, 400));
   });
   r = await ssf("POST", "/ssf/stream", STREAM, null, clientToken);
   check("that client creates a stream of its own", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 400));
   });
   const theirs = r.json.stream_id;
   r = await ssf("GET", "/ssf/stream?stream_id=" + encodeURIComponent(theirs),
                 undefined, writer.tls);
   check("which the writer's certificate gets 404 for", function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 400));
   });
   r = await ssf("GET", q, undefined, writer.tls, clientToken);
   check("a token on the certificate's connection is the token's client: " +
         "404 for the certificate's stream", function () {
-    assert.strictEqual(r.status, 404, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.text.slice(0, 400));
   });
 
   log.info("=== 4. the reader reads and does not write ===");
   r = await ssf("GET", "/ssf/stream", undefined, reader.tls);
   check("the reader's certificate lists its streams (200)", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
   });
   r = await ssf("POST", "/ssf/stream", STREAM, reader.tls);
   check("and is refused a create, 403 naming ssf.manage", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 400));
     assert.strictEqual(r.json && r.json.err, "access_denied", r.text);
     assert.ok(/ssf\.manage/.test(r.text), r.text.slice(0, 400));
   });
@@ -316,7 +317,7 @@ async function test() {
   r = await ssf("GET", "/ssf/stream", undefined, foreign.tls);
   check("the second realm's application certificate is refused here, " +
         "401 naming its realm", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 400));
     assert.ok(r.text.indexOf(OTHER_REALM) >= 0, r.text.slice(0, 400));
   });
 
@@ -327,20 +328,20 @@ async function test() {
            "revoked the writer's certificate");
   r = await ssf("GET", q, undefined, writer.tls);
   check("the revoked certificate is refused (401)", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 400));
   });
   const next = await issueTo(realmApi, WRITER, "second");
   r = await ssf("GET", q, undefined, next.tls);
   check("a new certificate issued to the same application reaches the " +
         "same stream", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.stream_id, stream, r.text);
   });
 
   log.info("=== 7. the control ===");
   r = await ssf("GET", "/ssf/stream", undefined, null);
   check("nothing presented is still a 401", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 400));
   });
 
   assert.ok(checks >= 16, "only " + checks + " of 16 checks ran");

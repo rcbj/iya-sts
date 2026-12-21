@@ -85,14 +85,103 @@ async function run(t) {
   t.equal((await http.vetHost('a.partner.example')).ok, true,
           'and passes a listed one');
   config.setOverride('security.outboundAllowedHosts', '127.0.0.1');
-  const devInternal = await http.vetHost('127.0.0.1');
-  t.equal(devInternal.ok && devInternal.address === '', true,
-          'development still dials a listed internal address, unpinned');
-  t.equal((await vet('127.0.0.1')).ok, false,
-          'which product still refuses, listed or not');
-  config.clearOverride('security.outboundAllowedHosts');
+  try {
+    const devInternal = await http.vetHost('127.0.0.1');
+    t.equal(devInternal.ok && devInternal.address === '', true,
+            'development still dials a listed internal address, unpinned');
+    const pinnedLoop = await vet('127.0.0.1');
+    t.equal(pinnedLoop.ok && pinnedLoop.address === '127.0.0.1', true,
+            'product dials a private address and pins it');
+    // #2587: a list that admits no internal address refuses it.
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    const blocked = await vet('127.0.0.1');
+    t.equal(blocked.ok, false,
+            'unless the list admits no loopback address');
+    t.equal(/loopback, private/.test(blocked.why || ''), true,
+            'and the refusal names the internal-address rule (' +
+            blocked.why + ')');
+    config.clearOverride('security.outboundAllowedHosts');
+    const publicIp = await vet('8.8.8.8');
+    t.equal(publicIp.ok, false, 'product refuses an unlisted public IP');
+    t.equal(publicIp.kind, 'public-ip', 'as kind public-ip');
+    t.equal(/public IP/.test(publicIp.why || ''), true,
+            'and says it is a public IP (' + publicIp.why + ')');
+    const devPublic = await http.vetHost('8.8.8.8');
+    t.equal(devPublic.ok, false,
+            'development refuses an unlisted public IP too');
+    t.equal(/public IP/.test(devPublic.why || ''), true,
+            'and a * entry does not name it (' + devPublic.why + ')');
+    config.setOverride('security.outboundAllowedHosts', '8.8.8.8');
+    const devListed = await http.vetHost('8.8.8.8');
+    t.equal(devListed.ok && devListed.address === '', true,
+            'development dials a listed public IP, unpinned');
+    const prodListed = await vet('8.8.8.8');
+    t.equal(prodListed.ok && prodListed.address === '8.8.8.8', true,
+            'product dials a listed public IP and pins it');
+    config.setOverride('security.outboundAllowedHosts', '*');
+    const starIp = await http.vetHost('8.8.8.8');
+    t.equal(starIp.ok, false, 'a * entry does not name a public IP');
+    const starName = await http.vetHost('elsewhere.example');
+    t.equal(starName.ok, true, 'a * entry still names any host');
+    config.clearOverride('security.outboundAllowedHosts');
+    config.setOverride('devices.androidStatusUrl',
+                       'https://8.8.8.8/status');
+    const android = await vet('8.8.8.8');
+    t.equal(android.ok, false,
+            'the Android attestation host is admitted for no caller that ' +
+            'does not name its download (#2619)');
+    config.clearOverride('devices.androidStatusUrl');
+    config.setOverride('risk.breachApiUrl', 'https://10.1.2.3/range/');
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    const breach = await vet('10.1.2.3');
+    t.equal(breach.ok, false,
+            'nor is the breach API\'s, when the list admits no private ' +
+            'address and does not name it (#2619)');
+    config.clearOverride('risk.breachApiUrl');
+    config.clearOverride('security.outboundAllowedHosts');
+    const metadata = await vet('169.254.169.254');
+    t.equal(metadata.ok, false, 'product refuses the metadata address');
+    t.equal(metadata.kind, 'metadata', 'as kind metadata');
+    const metadataName = await vet('metadata.google.internal');
+    t.equal(metadataName.ok === false && metadataName.kind === 'metadata',
+            true, 'and a metadata name, before any lookup');
+  } finally {
+    config.clearOverride('security.outboundAllowedHosts');
+    config.clearOverride('devices.androidStatusUrl');
+    config.clearOverride('risk.breachApiUrl');
+  }
+  t.equal([].concat(config.value('security.outboundAllowedHosts') || [])
+            .join(','), '*',
+          'a fresh security.outboundAllowedHosts is * in development');
+  t.equal(inProduct(function () {
+    return [].concat(config.value('security.outboundAllowedHosts') || [])
+      .join(',');
+  }).replace(/\s/g, ''), 'private,loopback',
+          'and private,loopback in product (#2587, #2619)');
   t.equal((await http.vetHost('elsewhere.example')).ok, true,
-          'and with no list development dials any host, as before');
+          'and with the default * development dials any host');
+  config.setOverride('security.outboundAllowedHosts', '');
+  try {
+    const emptyDev = await http.vetHost('elsewhere.example');
+    t.equal(emptyDev.ok, false,
+            'an empty list blocks an unlisted host in development');
+    t.equal(/outboundAllowedHosts/.test(emptyDev.why || ''), true,
+            'and names the setting');
+    const emptyRisk = await http.vetHost('android.googleapis.com');
+    t.equal(emptyRisk.ok, false,
+            'and blocks a risk-download host for a caller that names no ' +
+            'download (#2619)');
+    const emptyPrivate = await http.vetHost('127.0.0.1');
+    t.equal(emptyPrivate.ok && emptyPrivate.address === '', true,
+            'and still dials a private address');
+    config.setOverride('security.outboundAllowedHosts', '   ,  ');
+    const blank = await http.vetHost('elsewhere.example');
+    t.equal(blank.ok, false, 'a whitespace-only list blocks an unlisted host');
+  } finally {
+    config.clearOverride('security.outboundAllowedHosts');
+  }
+  t.equal((await http.vetHost('elsewhere.example')).ok, true,
+          'clearing the override restores the default *');
   t.equal(inProduct(function () {
     return mode.refusesPlainSyslog();
   }), true, 'product refuses plain syslog');
@@ -233,6 +322,19 @@ async function run(t) {
   const oldestGone = auditLog.verifyIntegrity(rows.slice(0, rows.length - 1));
   t.equal(oldestGone.missing.length === 0 && oldestGone.head === 'intact',
           true, 'and the oldest leaving, as the cap does, is not');
+  // The head's own checksum, compared in constant time since 2026-11-30
+  // (ASVS 5.0.0 11.2.4): a head whose checksum no longer matches is
+  // reported altered, and an honest one is still intact.
+  const fakeKeyed = keystore.keyedDigest;
+  keystore.keyedDigest = function (label, text) {
+    return label === 'audit-head' ? 'not-the-head-mac'
+      : fakeKeyed(label, text);
+  };
+  t.equal(auditLog.verifyIntegrity(rows).head, 'altered',
+          'a head whose checksum no longer matches is reported altered');
+  keystore.keyedDigest = fakeKeyed;
+  t.equal(auditLog.verifyIntegrity(rows).head, 'intact',
+          'and the honest head is intact again');
   keystore.keyedDigest = realKeyed;
   // A realm id defined again is purged first (2.3.3): a store that refused
   // to purge when the realm was removed must not hand its rows to the new one.
@@ -257,7 +359,7 @@ async function run(t) {
           'before it is defined');
   realmsMod.remove('asvs-reused');
   // A partner's sign-in time counts (#1554).
-  const authn = require(ROOT + '/authn/authn');
+  require(ROOT + '/authn/authn');
   const fedProto = fedSp.FederationSp.prototype;
   const quiet = require('bunyan').createLogger({ name: 'q', level: 60 });
   const asked = Math.floor(Date.now() / 1000);
@@ -272,11 +374,18 @@ async function run(t) {
   t.equal(ignored(0, asked - 3600), false,
           'and an old time is fine when nothing fresh was asked');
   const repeats = require(ROOT + '/common/protocol_repeats');
-  t.equal(repeats.repeatedIn({ a: ['1', '2'] }, null), 'a',
+  t.equal(repeats.repeatedIn(['a', 'a'], []), 'a',
           'a parameter repeated in the query is found');
-  t.equal(repeats.repeatedIn({ a: '1' }, { a: '2' }), 'a',
+  t.equal(repeats.repeatedIn(['a'], ['a']), 'a',
           'and one given in both places');
-  t.equal(repeats.repeatedIn({ a: '1' }, { b: '2' }), '', 'and others pass');
+  t.equal(repeats.repeatedIn([], repeats.namesIn('b=1&b=2')), 'b',
+          'and one repeated in a form body (#3041)');
+  t.equal(repeats.repeatedIn(['a'], ['b']), '', 'and others pass');
+  t.equal(mode.refusesRepeatedProtocolParameters(), false,
+          'development merges a repeated protocol parameter');
+  t.equal(inProduct(function () {
+    return mode.refusesRepeatedProtocolParameters();
+  }), true, 'product refuses it');
   const passwordPolicy = require(ROOT + '/common/password_policy');
   const scryptP = function () {
     return passwordPolicy.hashSpec({ hashAlgorithm: 'scrypt', scryptLogN: 15,

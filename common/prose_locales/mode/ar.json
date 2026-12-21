@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "يُرفض الرمز الذي لا يُتحقق منه بمفتاح توقيع نطاق الثقة هذا، أو الذي أبطله نطاق الثقة هذا، بـ invalid_token (HTTP 401) قبل إصدار أي شيء."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "لا تُصدر نقطة نهاية بيانات الاعتماد إلا تهيئةً يأذن بها رمز الوصول"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "تُصدَر credential_configuration_id التي يعرضها هذا المُصدِر مقابل أي رمز وصول، لأن الرمز الصادر عن خادم تفويض آخر يُقرأ دون تحقق ويسمّي نطاقه (scope) نطاقاتِ ذلك الخادم."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "يجب أن يتضمن نطاق (scope) الرمز نطاقَ التهيئة، أو أن تتضمن authorization_details الخاصة به إدخال openid_credential لتلك credential_configuration_id؛ وإلا يُرفض الطلب بـ unknown_credential_configuration ‏(HTTP 400، STS-VC-0188) ولا يُصدَر شيء (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "يُرفض Security Event Token مستلَم لا يُتحقق من توقيعه"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "يُرفض ذلك. يُضاف مفتاح المرور في /portal/keys خلف جلسة، أو برابط تفعيل، أو بواسطة مشغّل."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "لا يكشف تسجيل الدخول بلا كلمة مرور ما إذا كان الاسم المكتوب يملك مفتاح مرور"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "يُعرض على الاسم الذي لا يملك مفتاح مرور إجراء التسجيل، فتُظهر الشاشة الأسماء التي تملك مفتاحًا، ويُرفض مفتاح المرور الفاشل مع ذكر الفحص الذي فشل."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "يحصل كل اسم على إجراء تأكيد: مفاتيح مرور صاحبه، أو معرّفات بيانات اعتماد مشتقة من الاسم لا يملكها أي أداة مصادقة. ويُرفض الرد الفاشل بالجملة نفسها في الحالتين، ويُسجَّل الفحص الذي فشل في السجل وسجل التدقيق."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "لا يسجّل موضوع did:web صادر ذاتيًا الدخول إلا بمفتاح ثُبّت عند تسجيله"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "لا يحيل سجل ثقة قيمة quarantined فيه off أحدًا ولا يقبل شيئًا (STS-KRB-0229 يسمّي السبب) ما دام krb5.requireSidFilteringInProduct مفعّلًا، وهو الافتراضي. إيقاف ذلك الإعداد على نطاق الثقة هو قبول المشغّل لمعرّفات SID الخاصة بالشريك."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "يُرفض مفتاح Kerberos لشخص اشتُق بتكرارات أقل مما يطلبه krb5.s2kIterations بعد فترة سماح"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "يُستخدم كل مفتاح مخزَّن، أيًّا كان العدد الذي أُنشئ به."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "بعد krb5.s2kIterationsGraceDays (90 افتراضيًا) من أول تشغيل للنطاق للإصدار 1.2.0، يُرفض طلب AS-REQ الذي سيُجاب بمثل هذا المفتاح AES-SHA2 بالرمز KDC_ERR_KEY_EXPIRED (23)، STS-KRB-0268، ويُطلب من الشخص تسجيل الدخول مرة واحدة على الويب، مما يعيد اشتقاق المفتاح. تبقى مفاتيح AES-SHA1 التي يحتفظ بها krb5.allowSha1Enctypes عند 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "لا يحصل من يحمل عاملًا ثانيًا أو يجب أن يحمله على تذكرة Kerberos بكلمة المرور وحدها"
@@ -320,8 +356,8 @@
     "text": "يُستورَد مستند جُلب من URL مع تحذير عندما لا يطابق `resource` الخاص به well-known URL الذي جاء منه (القسم 3.3) أو لم يكن https، ويجوز أن يُحل URL إلى عنوان loopback أو عنوان خاص."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "يُرفض كلاهما، ولا يُطلب URL يُحل إلى عنوان loopback أو خاص أو link-local أو محجوز — يُحل الاسم مرة واحدة ويُثبَّت الاتصال على العنوان الذي فُحص. يُرفض المستند المشوَّه في كلا الوضعين."
+    "en": "521e1874a6929cd3",
+    "text": "يُرفض كلاهما. لا يُطلب العنوان الخاص أو الاسترجاعي أو المحلي للرابط أو المحجوز، ولا يُثبَّت الاتصال على العنوان الذي فُحص، إلا عندما يسمح به security.outboundAllowedHosts، كما يسمح افتراضيًا بالعناوين الخاصة والاسترجاعية. لا يُطلب عنوان IP عام حرفي. لا يُطلب عنوان بيانات تعريف سحابية. يُرفض المستند المشوَّه في كلا الوضعين."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "mail.transport `default` هو نقل CAPTURE: يُحتفَظ بكل رسالة مع متنها وتُعرض في المراقبة → البريد بدل إرسالها، ما لم يُضبط نقل حقيقي. يُبنى الرابط المُرسَل بالبريد على global.publicBaseUrl، أو على مضيف المستمع ومنفذه المضبوطين عندما يكون ذلك فارغًا — وليس على الطلب أبدًا."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` هي `off`، ويُرفض `capture` عند الكتابة وعند البدء (STS-MAIL-0003)، لأن رابط إعادة ضبط كلمة المرور الملتقَط بيانات اعتماد على وحدة التحكم. يوقف النقل المضبوط الذي لا يمكن بناؤه بدء الخدمة (STS-MAIL-0002). لا يُرسَل رابط بالبريد إلا عندما يُضبط global.publicBaseUrl (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` هي الناقل الذي ضُبطت إعداداته، و`off` حين لا يُضبط أي ناقل أو يُضبط أكثر من واحد (STS-MAIL-0248). ويُرفض `capture` عند الكتابة وعند البدء (STS-MAIL-0003)، لأن رابط إعادة ضبط كلمة المرور الملتقَط بيانات اعتماد على وحدة التحكم. يوقف النقل المسمّى الذي لا يمكن بناؤه بدء الخدمة (STS-MAIL-0002)؛ أما المضبوط الذي وجده `default` فيُسجَّل بدلاً من ذلك (STS-MAIL-0249). لا يُرسَل رابط بالبريد إلا عندما يُضبط global.publicBaseUrl (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "تحترم إنهاءات دفع GNAP وتسليمات دفع SSF والقنوات الخلفية للاتحاد وتنبيهات PEP في XACML إعدادات …SkipTlsVerification الخاصة بها (التحقق متوقف، مع تحذير في كل طلب) وإعدادات …AllowHttp الخاصة بها (http عادي إلى أي مضيف). يُحترَم أيضًا spiffe.k8sSkipKubeletVerification الخاص بـ SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "يُتجاهَل كل إعداد …SkipTlsVerification، وكذلك spiffe.k8sSkipKubeletVerification — يُسجَّل مرة واحدة مع رمزه — ويُرفض عند الكتابة عبر /admin و/admin-api (STS-CORE-0103)؛ ويُوصل إلى CA خاص عبر …CaFile الخاص بالعائلة مع التحقق مفعّلًا. يُرفض http العادي لـ SSF والاتحاد وXACML مهما قال …AllowHttp، ولا يُسمح به لإنهاء دفع GNAP إلا إلى عنوان loopback (RFC 9635 القسم 2.5.2.1) — وهو ما ترفضه قواعد العناوين الصادرة، فلا يُسلَّم أي دفع عبر http العادي (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "يُتجاهَل كل إعداد …SkipTlsVerification، وكذلك spiffe.k8sSkipKubeletVerification — يُسجَّل مرة واحدة مع رمزه — ويُرفض عند الكتابة عبر /admin و/admin-api (STS-CORE-0103)؛ ويُوصل إلى CA خاص عبر …CaFile الخاص بالعائلة مع التحقق مفعّلًا. يُرفض http العادي لـ SSF والاتحاد وXACML مهما قال …AllowHttp، ولا يُسمح به لإنهاء دفع GNAP إلا إلى عنوان loopback (RFC 9635 القسم 2.5.2.1). يُسلَّم دفع الاسترجاع ذلك عندما يسمح security.outboundAllowedHosts بعناوين الاسترجاع، كما يفعل افتراضيًا، وإلا فترفضه قواعد العناوين الصادرة (#1614، #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "لا تُستخدَم خوارزمية مكسورة: SHA-1 في توقيع، أو نقل مفتاح RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "يوقّع saml.signatureAlgorithm بالقيمة rsa-sha1 كل توقيع XML بـ SHA-1، ويلف saml2.keyTransportAlgorithm بالقيمة rsa-1_5 (أو saml2KeyTransportAlgorithm الخاص بالتطبيق) مفتاح تأكيد مشفَّر بـ RSAES-PKCS1-v1_5، ويقبل saml.allowSha1Signatures عند تفعيله SHA-1 في توقيع تتحقق منه هذه الخدمة، ويجعل pki.signatureAlgorithm بالقيمة sha1-rsa أو sha1-ecdsa (أو نموذج بناء يسمّي أيًّا منهما) سلطة الشهادات توقّع بـ SHA-1، ويُفك لف عنصر XML مشفَّر إلى هذه الخدمة بـ rsa-1_5، ويعرض scim.digestMd5 عند تفعيله MD5 ويقبله في HTTP Digest الخاص بـ SCIM. كل واحد منها off ما لم يُضبط."
+    "en": "72b26028a81d1226",
+    "text": "يوقّع saml.signatureAlgorithm بالقيمة rsa-sha1 كل توقيع XML بـ SHA-1، ويلف saml2.keyTransportAlgorithm بالقيمة rsa-1_5 (أو saml2KeyTransportAlgorithm الخاص بالتطبيق) مفتاح تأكيد مشفَّر بـ RSAES-PKCS1-v1_5، ويقبل saml.allowSha1Signatures عند تفعيله SHA-1 في توقيع تتحقق منه هذه الخدمة، ويجعل pki.signatureAlgorithm بالقيمة sha1-rsa أو sha1-ecdsa (أو نموذج بناء يسمّي أيًّا منهما) سلطة الشهادات توقّع بـ SHA-1، ويُفك لف عنصر XML مشفَّر إلى هذه الخدمة بـ rsa-1_5، ويعرض scim.digestMd5 عند تفعيله MD5 ويقبله في HTTP Digest الخاص بـ SCIM. كل واحد منها off ما لم يُضبط. يُقبل توقيع XML أو DigestMethod بـ RIPEMD-160 وSHA-224 وSHA3-224 ويُسجَّل بوصفه ضعيفًا. تُتحقَّق سلسلة شهادات عميل TLS التي تحمل توقيع SHA-224 أو SHA3-224."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "تُتجاهَل كل قيمة ضعيفة حيث تُقرأ (تُسجَّل مرة واحدة، STS-CORE-0106) وتُرفض عند الكتابة (STS-CORE-0103، وSTS-REG-0193 على تطبيق): يُوقَّع XML بالافتراضي rsa-sha256، وتُلف المفاتيح بـ rsa-oaep (وrsa-oaep-mgf1p فقط عندما يكون crypto.allowLegacyHashes مفعّلًا)، ويُرفض توقيع SHA-1، ويُرفض بناء CA أو زوج مفاتيح يسمّي SHA-1 (STS-PKI-0191) ويُستبدَل ما وُرث من فرع بُني في التطوير بافتراضي المفتاح، ويُرفض EncryptedKey من rsa-1_5 قبل فك لفه (STS-KEYS-0070) — XML Encryption 1.1 القسم 6.1.2. لا أثر لـ scim.digestMd5، إذ لا يقدّم المنتج Digest على الإطلاق (STS-SCIM-0056). تبقى القيم الأقوى لكل إعداد متاحة. يُرفض JOSE RSA1_5 في كلا الوضعين."
+    "en": "c0cfc4877a41d476",
+    "text": "تُتجاهَل كل قيمة ضعيفة حيث تُقرأ (تُسجَّل مرة واحدة، STS-CORE-0106) وتُرفض عند الكتابة (STS-CORE-0103، وSTS-REG-0193 على تطبيق): يُوقَّع XML بالافتراضي rsa-sha256، وتُلف المفاتيح بـ rsa-oaep (وrsa-oaep-mgf1p فقط عندما يكون crypto.allowLegacyHashes مفعّلًا)، ويُرفض توقيع SHA-1، ويُرفض بناء CA أو زوج مفاتيح يسمّي SHA-1 (STS-PKI-0191) ويُستبدَل ما وُرث من فرع بُني في التطوير بافتراضي المفتاح، ويُرفض EncryptedKey من rsa-1_5 قبل فك لفه (STS-KEYS-0070) — XML Encryption 1.1 القسم 6.1.2. لا أثر لـ scim.digestMd5، إذ لا يقدّم المنتج Digest على الإطلاق (STS-SCIM-0056). تبقى القيم الأقوى لكل إعداد متاحة. يُرفض JOSE RSA1_5 في كلا الوضعين. يُرفض توقيع XML أو DigestMethod بـ RIPEMD-160 وSHA-224 وSHA3-224 (STS-KEYS-0275) ما لم يذكره saml.acceptedSignatureAlgorithms أو saml.acceptedDigestAlgorithms، ويُقبل حينئذٍ مع تحذير يُسجَّل مرة واحدة (STS-KEYS-0276). تُعامَل سلسلة شهادات عميل TLS التي تحمل توقيع SHA-224 أو SHA3-224 على أنها غير متحقَّق منها (STS-TLS-0104)، ويُرفض مثل هذا X509-SVID (STS-SPIFFE-0160)، إلا إذا كان tls.acceptSha224ClientCertificates مفعّلًا، فيُقبل كل منهما ويُسجَّل مرة واحدة على أنه ضعيف (STS-TLS-0105)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "ما زال مفتاح RSA دون 2048 بتًا (RFC 7518 القسم 3.3، وRFC 8230 القسم 5 لـ COSE) ومفتاح HMAC أقصر من خرج تجزئته (RFC 7518 القسم 3.2) — client_secret قصير ضمن client_secret_jwt — يُتحقق منهما، فيمكن تمرين عميل يحمل أحدهما. أضعف من المواصفة: كلاهما MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "يُرفض كلاهما عند فحص التوقيع، في المتحقّق المشترك، وفي verifyJws() و(RSA) لمفتاح WebAuthn. يبلغ client_secret المسكوك 48 بايتًا عشوائيًا افتراضيًا (oauth2.registeredSecretBytes)، وهو يكفي لـ HS512. في كلا الوضعين يُرفض مفتاح HMAC فارغ، وأُس RSA أقل من 3 أو زوجي (تزوير لا مفتاح ضعيف)، ومعامل RSA يحمل بصمة ROCA (CVE-2017-15361)، وJWK ليست قيمة use فيه \"sig\" أو تخلو key_ops فيه من \"verify\"، وقطعة ليست base64url قانونيًا."
+    "en": "8f5a025a69b5ee60",
+    "text": "يُرفض كلاهما عند فحص التوقيع، في المتحقق المشترك، وفي verifyJws()، و(RSA) لمفتاح WebAuthn. ويُرفض أيضًا مفتاح RSA جديد لشريك أصغر من keys.peerRsaMinBits (3072 افتراضيًا، NIST SP 800-57)؛ ويُبقى مفتاح WebAuthn ومفاتيح هذه الخدمة نفسها عند 2048، ويستمر مفتاح مسجل مسبقًا لا يقل عن 2048 بت في التحقق ما دام keys.peerRsaHonourGrandfathered مفعّلًا. يتكون client_secret الصادر افتراضيًا من 48 بايت عشوائية (oauth2.registeredSecretBytes)، وهو طول كافٍ لـ HS512. وفي كلا الوضعين يُرفض مفتاح HMAC فارغ، وأس RSA أقل من 3 أو زوجي (تزوير لا مفتاح ضعيف)، ومعامل RSA يحمل بصمة ROCA (CVE-2017-15361)، وJWK لا تكون قيمة use فيه \"sig\" أو لا تتضمن key_ops فيه \"verify\"، ومقطع ليس base64url قياسيًا."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "لا يُتحقق إلا من P-256 وP-384 وP-521 وbrainpoolP256r1 وما هو أكبر، ومن secp256k1 حيث تسمّي keys.acceptedSigningAlgorithms أو keys.signingAlgorithms القيمة ES256K؛ ويُرفض أي منحنًى آخر (STS-KEYS-0077) ولا تُسجَّل شهادة عليه."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "لا يُتحقق من توقيع XML إلا بمفتاح RSA طوله saml.xmlSignatureMinRsaBits على الأقل"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "لا حد أدنى (saml.xmlSignatureMinRsaBits يساوي 0)، لذا يمكن تجربة شريك يحمل مفتاحًا بطول 1024 بت."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "يُرفض مفتاح RSA الأقل من 3072 بت (STS-KEYS-0255) ولا تُسجَّل شهادة تحمله (STS-KEYS-0256)، ما لم تكن بصمته في saml.xmlSignatureRsaExemptKeys. يظل المفتاح المسجل قبل 1.2.0 يتحقق خلال 1.2.x ما دام saml.xmlSignatureRsaHonourGrandfathered مفعّلًا؛ وكل منها مدرج أدناه."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "لا يجوز لعميل لا يعلن أنواع منح أن يستخدم إلا authorization_code وrefresh_token، ما لم يكن oauth2.allowUndeclaredGrants مفعّلًا (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "العميل الذي لا يسرد أوضاع استجابة لا يستخدم إلا ما تحتاجه أنواع استجابته"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "يجوز للعميل الذي لا يسرد oauthResponseMode لديه شيئًا استخدام أي وضع استجابة يقدّمه الخادم."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "يقتصر العميل الذي لا يسرد oauthResponseMode لديه شيئًا عند نقطة نهاية التفويض على الأوضاع التي تشتقها أنواع استجابته (code إن لم يعلن أيًّا)، كما تُكتب قائمة العميل الجديد، ما لم يكن oauth2.emptyResponseModesMeanAny مفعّلًا (STS-OAUTH-1016). ولا يتغير شيء مخزّن."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "لا يحمل أي حساب اسم مسؤول افتراضيًا"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "هي متوقفة ما لم يكن crypto.allowLegacyHashes مفعّلًا. يبقى TOTP على HMAC-SHA-1 افتراضيًا لتوافق تطبيق المصادقة، ويُبقي PKINIT قيمة paChecksum عبر SHA-1 التي يعرّفها RFC 4556."
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "اتصال TLS الصادر لا يقدّم إلا مجموعات ذات سرية أمامية"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "عندما تكون قيمة outboundTls.defaultProfile هي auto، يقدّم الاتصال الذي لا تطابقه أي قاعدة قائمة Node.js الخاصة، التي تتضمن تبادل مفاتيح RSA ومجموعات CBC لـ TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "عندما تكون قيمة outboundTls.defaultProfile هي auto، يستخدم الاتصال الذي لا تطابقه أي قاعدة ملف التعريف المدمج forward-secret: TLS 1.2 أو 1.3، ومجموعات TLS 1.3 والمجموعات الأربع ECDHE AES-GCM لـ TLS 1.2، مع مجموعات ML-KEM الهجينة أولًا. يُصل إلى الشريك الذي لا يتحدث غير ذلك بمطابقته مع ملف تعريف أوسع في outboundTls.rules."
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "يحتاج الجميع إلى عامل ثانٍ، مهما قالت السياسة، ما لم يكن authn.allowOptionalSecondFactor مفعّلًا."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "يُشترط على الجميع عامل عتاد مقاوم للتصيد"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "تقرّر سياسة المصادقة، وبشكل افتراضي لا يُشترط عامل عتاد."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "تقرر سياسة المصادقة، كما في وضع التطوير، ما دام authn.allowOptionalAttestedHardware مفعّلًا، وهو الافتراضي. عند إيقافه، يحتاج تسجيل الدخول من المتصفح إلى مفتاح مرور أو مفتاح أمان أو بطاقة ذكية يتصرف الشخص بناءً عليها. لا يُسأل الاتحاد ولا المسؤول المدمج ولا جلسة البرنامج."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "يحتاج مسح عامل ثانٍ إلى إثبات هوية مُصرَّح به"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "يُرفض معامل الرمز المكرَّر، ويجب أن يكون نوع Logout Token الخاص بالشريك logout+jwt ما لم يكن federation.allowUntypedLogoutToken مفعّلًا، وتحتاج العناوين المُحالة إلى global.trustedProxies، ويبقى نص الخطأ الداخلي في السجل."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "يقدّم طلب SAML أو WS-Federation أو الاتحاد كل معامل مرة واحدة"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "يُدمج المعامل المكرر في سلسلة الاستعلام أو في المتن، أو المقدَّم في كليهما: يغلب المتن على الاستعلام، ويُحتسب آخر حقل نموذج مكرر."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "يُرفض باستخدام HTTP 400 (STS-CORE-0173): على صفحة خطأ البروتوكول عند نقطة نهاية تملك واحدة، وبصفة invalid_request عند نقطة نهاية تسجيل الخروج عبر القناة الخلفية، وكنص عادي على كل مسار آخر تحت /saml2 و/saml11 و/wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "كل حدث صف واحد مختوم في sts_audit، حيث يجوز لدور قاعدة بيانات الخدمة إضافة الصفوف وقراءتها ولا شيء غير ذلك؛ ولا تغادر الصفوف القديمة إلا عبر دالة الاحتفاظ التي يملكها مالك الجدول، والتي تُبقي 1000 صف على الأقل في كل نطاق ثقة. وحيث يستطيع الدور تغيير الجدول — إذ يملكه أو يحمل UPDATE أو DELETE أو TRUNCATE عليه — يُبلَّغ بأن هذا غير مستوفى (STS-AUDIT-0019) وتستمر الخدمة في العمل."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "لسجل التدقيق هدف: قاعدة بيانات هذه الخدمة نفسها أو وجهة خارجها"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "لا يُذكر شيء عندما لا تكون هناك وجهة مفعّلة لتصدير التدقيق."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "يُحتسب سجل التدقيق الذي تحفظه هذه الخدمة في مخزنها الخاص هدفًا ما دام auditExport.localDatabase مفعّلًا، وهو الافتراضي؛ ولا يحتفظ به بعد إعادة التشغيل إلا مخزن postgres أو MariaDB. عند إيقاف هذا الإعداد، لا يبدأ النطاق الذي يكون تصدير التدقيق فيه موقوفًا، أو لا وجهة مفعّلة لديه، ما لم يكن auditExport.allowNone مفعّلًا. مع هذا الاستثناء يُبلغ عن النقص بوصفه غير مستوفى هنا، وفي صفحة تصدير التدقيق، وفي GET /admin-api/audit-export (withoutDestination)، ويُسجَّل مرة واحدة لكل عملية (STS-AUDIT-0017)."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "تصل الملفات إلى فاحص البرمجيات الخبيثة مشفَّرة"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "لا يُعرَض ولا يُقبل إلا AES-GCM، ويُستخدم حيث لا يسمّي العميل enc، ما لم يكن crypto.allowCbcJwe مفعّلًا."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "يعمل التشفير على تطبيقات معتمدة"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "يمكن استخدام دالتي اشتقاق المفاتيح TurboSHAKE128 وTurboSHAKE256 في HPKE، اللتين تعملان في JavaScript لأن OpenSSL لا يوفرهما. لا تسمّيهما أي خوارزمية alg لـ JWE تقدمها هذه الخدمة."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "تُرفضان قبل أن يصل إليهما أي سر (STS-KEYS-0281). كل دالة اشتقاق مفاتيح HPKE تسمّيها خوارزمية alg لـ JWE هنا هي HKDF أو SHAKE256 على OpenSSL، لذا لا يتغير شيء آخر."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "مفعّل (devices.requireCompliantDeviceForAdmin=auto): ترفض قاعدة device-required-admin في سياسة الإصدار، عند نقطة نهاية الرموز، كل رمز لوحدة التحكم وكل رمز admin:* لشخص لم يأتِ من جهاز مسجّل ومتوافق خاص به (STS-DEVICE-0054). تُفعَّل لكل نطاق ثقة عند أول مرة يُمنح فيها مسؤول وحدة التحكم رمزًا من جهاز متوافق، وحتى ذلك الحين يُقبل كل مسؤول، فلا يُقفل أبدًا تثبيت لا يملك جهازًا متوافقًا؛ وبعد تفعيلها تبقى مفعّلة، والبرنامج (اعتماد الإدارة الخاص بالنشر) هو طريق العودة. يبيّن الدليل > الأجهزة ما إذا كان نطاق الثقة هذا مفعّلًا."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "سحب دور أو عضوية أو إذن يُلغي الرموز القائمة التي تحمله"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "معطّل (oauth2.revokeOnAuthorizationChange=auto): يحتفظ الرمز بما صدر به حتى ينتهي، ويكون token-claims-change الخاص بـ CAEP هو الاستجابة الوحيدة. اضبط oauth2.revokeOnAuthorizationChange=on للإلغاء هنا."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "مفعّل (oauth2.revokeOnAuthorizationChange=auto): دور أو عضوية في دور تُسحب من شخص، أو شخص يغادر مجموعة، أو إذن مفوَّض يُلغى، أو إذن يُزال من مورده، أو نطاق مسموح يُزال، يُلغي فورًا رموز الوصول والتحديث المتأثرة، التي توجد عبر فهرس سجل الرموز، فيرفضها الاستبطان ومنح التحديث وخوادم الموارد الخاصة بهذه الخدمة. لا يُبلَغ رمز وصول JWT يتحقق منه طرف ثالث بتوقيعه وحده؛ ولا تزال إشارة CAEP تُرسَل."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

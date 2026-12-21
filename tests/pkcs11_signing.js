@@ -459,6 +459,11 @@ function childMain() {
     // (`helpers.prepareKeySet()`) finds them again before anything reads a
     // set — so K20 also holds that no first resolution searched the token on
     // this thread.
+    // The set made above is still minting its next keys. That mint resolves
+    // each HSM key and then reads it back. forgetHsmKeys() drops the cache,
+    // and a read that misses it searches the token on THIS thread. Finish
+    // the mint first (#1392).
+    await helpers.ensureNextGenerations(REALM);
     stsCrypto.forgetHsmKeys();
     helpers.resetStsKeys();
     await helpers.prepareKeySet(REALM);
@@ -1154,6 +1159,10 @@ function childMain() {
     // JWT and of the PEP proxy's Response share every step but the
     // signature. RS256 is deterministic, so a published JWT is the same
     // bytes both ways within one second (asked again across a boundary).
+    // RS256 BY NAME: oauth2.signedMetadataAlgorithm is ES384 by default since
+    // #2529, and ECDSA draws a fresh nonce per signature, so two ES384
+    // signatures over the same bytes never agree.
+    config.setOverride('oauth2.signedMetadataAlgorithm', 'RS256');
     const oauth2L = require(ROOT + '/oauth-oidc/oauth2');
     let l5 = 'not signed';
     for (let i = 0; i < 3; i++) {
@@ -1173,6 +1182,7 @@ function childMain() {
          'L5. a published JWT is the same bytes through ' +
          'signPublishedDocumentAsync() as through signPublishedDocument()',
          l5);
+    config.clearOverride('oauth2.signedMetadataAlgorithm');
     // The Response carries fresh IDs and instants, so it is compared with
     // those (and the digests and signatures over them) blanked.
     const sso2L = require(ROOT + '/saml/saml2_sso');
@@ -1213,6 +1223,10 @@ function childMain() {
     // it. The fake loses its device; SoftHSM2 is told it did (the recovery
     // itself, C_Finalize and C_Initialize, is real).
     {
+      // The set's next keys are minted in this token, and each HSM key is
+      // resolved off the loop. That lends a session. Finish the mint before
+      // this recovery counts the sessions it lent (#1392).
+      await helpers.ensureNextGenerations(REALM);
       const pkcs11M = require(ROOT + '/common/crypto_impl/pkcs11');
       let bindingM = binding;
       let modulePathM = String(process.env.STS_KEYS_PKCS11_MODULE);

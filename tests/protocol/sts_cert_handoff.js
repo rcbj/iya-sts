@@ -56,6 +56,7 @@ const nodeCrypto = require("crypto");
 const anchors = require("../tools/pep-credential.js");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_cert_handoff");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 12;
@@ -244,7 +245,8 @@ async function test() {
       port: PORT, publicBaseUrl: "https://" + SERVICE_HOST + ":" + PORT }]);
     check("in the cells mode a custom listener is refused, so there is no " +
           "handoff to test", function () {
-      assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
     });
     log.debug("Leaving test(). Cells.");
     return false;
@@ -284,10 +286,10 @@ async function test() {
   const ownBase = "https://" + SERVICE_HOST + ":" + PORT;
   const defined = await listenerApi(rb, "set-listeners", [{ id: LISTENER,
     port: PORT, publicBaseUrl: ownBase, clientAuth: "optional" }]);
-  assert.strictEqual(defined.status, 200, defined.text.slice(0, 400));
+  assert.strictEqual(defined.status, HttpStatus.OK, defined.text.slice(0, 400));
   const mapped = await listenerApi(rb, "set-applications", {
     "certificate-sign-in": { listeners: [LISTENER] } });
-  assert.strictEqual(mapped.status, 200, mapped.text.slice(0, 400));
+  assert.strictEqual(mapped.status, HttpStatus.OK, mapped.text.slice(0, 400));
   await K.set(realm, "certSignIn.handoff", true);
   log.debug("Leaving test(). Set up.");
   return { realm: realm, rb: rb, alice: alice, client: client, tls: tls,
@@ -303,7 +305,8 @@ async function walk(s) {
   check("A1. with no certificate on the screen's connection, the screen " +
         "offers a link to /authn/certificate/continue on the realm's own " +
         "listener, and no name", function () {
-    assert.strictEqual(offered.status, 200, offered.text.slice(0, 300));
+    assert.strictEqual(offered.status, HttpStatus.OK, offered.text.slice(0,
+      300));
     assert.ok(href.indexOf(s.ownBase + "/realm/" + s.realm +
                            "/authn/certificate/continue?h=") === 0 ||
               href.indexOf(s.ownBase + "/authn/certificate/continue?h=") ===
@@ -318,7 +321,7 @@ async function walk(s) {
   check("B1. the link on the listener, with the browser's cookie and the " +
         "card's certificate, sends the browser back to this sign-in's " +
         "screen (303)", function () {
-    assert.strictEqual(there.status, 303, there.status + " " +
+    assert.strictEqual(there.status, HttpStatus.SEE_OTHER, there.status + " " +
                        there.text.slice(0, 300));
     assert.ok(/\/authn\/login\?authn=/.test(there.location) &&
               there.location.indexOf(encodeURIComponent(at.id)) >= 0,
@@ -333,7 +336,7 @@ async function walk(s) {
   const done = await act(s.rb, at, back);
   check("B3. the act starts alice's session: next redirect, a session " +
         "cookie", function () {
-    assert.strictEqual(done.status, 200, done.text.slice(0, 300));
+    assert.strictEqual(done.status, HttpStatus.OK, done.text.slice(0, 300));
     assert.strictEqual(done.json && done.json.next, "redirect", done.text);
     assert.ok(done.setCookies.some(function (c) {
       return /^sts_session=[^;]+/.test(c);
@@ -355,7 +358,8 @@ async function walk(s) {
     headers: { cookie: offered.cookie } });
   check("C1. the used link again is refused 400, and no code is sent",
         function () {
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(again.text), again.text);
   });
   const at2 = await authz(s.rb, s.client);
@@ -368,8 +372,10 @@ async function walk(s) {
   check("C2. a live link followed without the browser's cookie, or with " +
         "another browser's, is refused 403", function () {
     assert.ok(href2, JSON.stringify(fresh.view.certificate));
-    assert.strictEqual(bare.status, 403, bare.text.slice(0, 300));
-    assert.strictEqual(foreign.status, 403, foreign.text.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.FORBIDDEN, bare.text.slice(0,
+      300));
+    assert.strictEqual(foreign.status, HttpStatus.FORBIDDEN, foreign.text
+      .slice(0, 300));
   });
   // THE SCREEN SAYS WHY AND OFFERS THE CARD AGAIN (`authn.ts`'s
   // `certificateOption()`): the listener's refusal is kept on the handoff,
@@ -385,14 +391,16 @@ async function walk(s) {
         "goes back to the screen, which names no one, says what was " +
         "refused and offers a fresh link; the act signs nobody in",
         function () {
-    assert.strictEqual(unbound.status, 303, unbound.text.slice(0, 300));
+    assert.strictEqual(unbound.status, HttpStatus.SEE_OTHER, unbound.text
+      .slice(0, 300));
     const offer = after.view.certificate || {};
     assert.ok(!offer.name, JSON.stringify(offer));
     assert.ok(String(offer.refused || "").length > 0, JSON.stringify(offer));
     assert.ok(again2 && again2 !== href2, JSON.stringify(offer));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(JSON.stringify(offer)),
               JSON.stringify(offer));
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(!refused.setCookies.some(function (c) {
       return /^sts_session=[^;]+/.test(c);
     }), JSON.stringify(refused.setCookies));
@@ -419,7 +427,8 @@ async function presentedOnMain(tls, wanted) {
   do {
     const r = await settled("GET", K.base + "/admin-api/tls-connection",
                             { tls: tls });
-    assert.strictEqual(r.status, 200, "GET /admin-api/tls-connection: " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "GET /admin-api/tls-connection: " +
                        r.status + " " + r.text.slice(0, 200));
     view = (r.json && r.json.clientCertificate) || {};
     if (view.presented === wanted) {
@@ -471,7 +480,8 @@ async function noPromptOnMain(s) {
   const signedIn = await K.signIn(s.realm, b, first, who, password);
   check("D2. a password sign-in completes on the main port, and the client " +
         "gets its code", function () {
-    assert.ok((signedIn.status === 302 || signedIn.status === 303) &&
+    assert.ok((signedIn.status === HttpStatus.FOUND || signedIn
+      .status === HttpStatus.SEE_OTHER) &&
               String(signedIn.location || "").indexOf(RP + "/cb?") === 0 &&
               /[?&]code=/.test(String(signedIn.location)),
               K.shown(signedIn));
@@ -487,7 +497,8 @@ async function noPromptOnMain(s) {
   check("D3. and the card still signs alice in through the handoff " +
         "listener", function () {
     assert.ok(href, JSON.stringify(offered.view.certificate));
-    assert.strictEqual(there.status, 303, there.text.slice(0, 300));
+    assert.strictEqual(there.status, HttpStatus.SEE_OTHER, there.text.slice(0,
+      300));
     assert.strictEqual((back.view.certificate || {}).name, s.alice,
                        JSON.stringify(back.view.certificate));
     assert.strictEqual(done.json && done.json.next, "redirect",
@@ -514,7 +525,7 @@ async function guarded() {
   if (s && s.mainPortTouched) {
     const reset = await K.send(K.base + "/admin-api/config/reset", { json: {
       key: "tls.mainPortDisableOptionalClientCertificate" } });
-    if (reset.status !== 200) {
+    if (reset.status !== HttpStatus.OK) {
       log.warn("Could not reset the main port's certificate request: " +
                reset.status + " " + reset.text.slice(0, 200));
     }
@@ -523,7 +534,7 @@ async function guarded() {
     // The mapping first: a listener a mapping names cannot be removed.
     const unmapped = await listenerApi(s.rb, "set-applications", "");
     const unbound = await listenerApi(s.rb, "set-listeners", "");
-    if (unmapped.status !== 200 || unbound.status !== 200) {
+    if (unmapped.status !== HttpStatus.OK || unbound.status !== HttpStatus.OK) {
       log.warn("Could not remove the realm listener: " + unmapped.status +
                " " + unbound.status + " " + unbound.text.slice(0, 200));
     }

@@ -527,8 +527,9 @@ fn every_error_source_has_a_row() {
 }
 
 /// THE API LISTENER'S GUARD: `service.rs` answers an error only as JSON
-/// (a 404 by constant, `/protected`'s decision by its variable), and
-/// every AuthZEN reply that is not a decision is `Reply::error()`.
+/// (a 404 by constant, an unsigned nudge's 401 by constant since #2397,
+/// `/protected`'s decision by its variable), and every AuthZEN reply that
+/// is not a decision is `Reply::error()`.
 #[test]
 fn the_api_listener_errors_are_its_two_shapes() {
     let service = production(include_str!("service.rs"));
@@ -540,7 +541,12 @@ fn the_api_listener_errors_are_its_two_shapes() {
         .collect();
     assert_eq!(
         statuses,
-        BTreeSet::from(["StatusCode::NOT_FOUND", "StatusCode::OK", "status"]),
+        BTreeSet::from([
+            "StatusCode::NOT_FOUND",
+            "StatusCode::OK",
+            "StatusCode::UNAUTHORIZED",
+            "status"
+        ]),
         "an error the API listener answers outside its JSON"
     );
     let authzen = production(include_str!("authzen.rs"));
@@ -1473,8 +1479,10 @@ async fn an_error_the_application_answers_is_passed_through() {
 
 /// THE API LISTENER IS JSON-ONLY: a caller that accepts only HTML still
 /// gets JSON there (it has no person in front of it, and no page), each
-/// error its documented shape with no code; `POST /notify` is a 204 with no
-/// body and no type; AuthZEN's refusal is `{error: {status, message}}`.
+/// error its documented shape with no code; `POST /notify` unsigned is a
+/// 401 `{error, error_description}` with no code (#2397; a signed one's 204
+/// with no body and no type is `service.rs`'s `only_a_signed_nudge_pulls`);
+/// AuthZEN's refusal is `{error: {status, message}}`.
 #[tokio::test]
 async fn the_api_listener_answers_its_documented_shapes_whatever_is_accepted() {
     use crate::listener::Transport;
@@ -1563,13 +1571,15 @@ async fn the_api_listener_answers_its_documented_shapes_whatever_is_accepted() {
     {
         failures.push(format!("/protected: {} {:?} {}", got, headers, body));
     }
-    // The nudge: 204, no body, no type.
+    // The nudge, unsigned (#2397): 401, JSON, no code.
     let (got, headers, body) =
         ask("POST", "/notify", https.clone(), "{}").await;
-    if got != 204
-        || !body.is_empty()
-        || headers.contains_key("content-type")
+    let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    if got != 401
+        || headers["content-type"] != "application/json"
         || headers["cache-control"] != "no-store"
+        || parsed["error"] != "invalid_nudge"
+        || body.contains("STS-")
     {
         failures.push(format!("/notify: {} {:?} {:?}", got, headers, body));
     }

@@ -40,6 +40,7 @@ delete process.env.CONFIG_FILE;
 const zlib = require('zlib');
 const log = require('bunyan').createLogger({ name: 'image_metadata',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
@@ -247,7 +248,7 @@ function sectionE(t) {
   });
   const broken = Branding.setLogo(PNG.slice(0, 60),
                                   { alt: 'Acme', actor: 'test' });
-  t.check(!broken.ok && broken.status === 400 &&
+  t.check(!broken.ok && broken.status === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(broken) === 'STS-AUTHN-0624',
           'E10. a PNG that cannot be walked to its IEND is refused',
           JSON.stringify(broken));

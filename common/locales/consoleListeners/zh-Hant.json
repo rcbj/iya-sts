@@ -81,5 +81,21 @@
   "defaultsNote": "每個 TLS 接聽程式繼承的設定，除非其自己的分頁或定義另有規定。",
   "tabCertSignIn": "憑證登入",
   "certSignInNote": "憑證登入設定檔、登入所需的撤銷檢查、轉交到要求憑證的自訂接聽程式，以及位於其前方的 TLS 終止 Proxy。相同的設定也在「通訊協定 → PIV」中。",
-  "customTabNote": "在接聽程式的定義中設定，見「自訂接聽程式」分頁。"
+  "customTabNote": "在接聽程式的定義中設定，見「自訂接聽程式」分頁。",
+  "tabOutbound": "出站 TLS",
+  "outboundNote": "本服務在開啟 TLS 連線時——無論是連線合作方、資料庫、密鑰儲存區、郵件中繼或其他任何目標——所提供的內容，以監聽器本身術語命名的設定檔表示，以及哪個目標使用哪個設定檔。最具體的規則優先：URL 前綴，然後是主機，然後是網域後綴，然後是 CIDR，最後是預設值。",
+  "outboundDefault": "預設設定檔：<code>{setting}</code>，在此處生效為 <code>{profile}</code>。",
+  "thProfile": "設定檔",
+  "thVersions": "版本",
+  "thProfileMore": "另外",
+  "nodeOwn": "Node.js 預設值",
+  "noResumption": "不恢復工作階段",
+  "noRenegotiation": "不重新協商",
+  "plusTruststore": "另加信任庫 {name}",
+  "clientCertificate": "用戶端憑證",
+  "builtIn": "內建",
+  "headRules": "規則",
+  "thTarget": "目標",
+  "thKind": "類型",
+  "noRules": "沒有規則：每個連線都使用預設設定檔。"
 }

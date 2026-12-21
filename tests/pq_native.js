@@ -13,12 +13,12 @@
 // replaced — which the tests keep (`tests/package.json`) exactly so that the
 // two can be compared — and to what the pool used to promise:
 //
-//   A. THE SAME KEYS. From one seed, the same ML-DSA and ML-KEM public and
-//      expanded secret keys as noble; so a key product mode stored before
-//      #363 is the same key after it. Node 24.22.1 exports the private key
-//      as the seed only, and pq_native expands it with this same noble
-//      keygen. The secret-key bytes are then noble against itself; the
-//      public key is still OpenSSL against noble.
+//   A. THE SAME KEYS. From one seed, the same ML-DSA and ML-KEM public key
+//      as noble; so a key product mode stored before #363 is the same key
+//      after it. Since ASVS 5.0.0 11.2.4 (2026-11-30) `keygen()` answers
+//      the seed as `secretKey` — OpenSSL holds the expanded key and node
+//      cannot export it — and the FIPS expanded key is
+//      `expandSecretKey()`, noble's, held here to noble's own keygen.
 //   B. INTEROPERATION BOTH WAYS. noble verifies our signatures and we verify
 //      noble's, with and without a context string, for all three ML-DSA
 //      sets and every SLH-DSA set; each decapsulates the other's ML-KEM
@@ -96,9 +96,13 @@ function keysAndInterop(t) {
     const ours = pq[name].keygen(seed);
     const theirs = nobleDsa[name].keygen(new Uint8Array(seed));
     t.check(same(ours.publicKey, theirs.publicKey) &&
-            same(ours.secretKey, theirs.secretKey),
-            'A. ' + name + ': the same public and expanded key from one seed');
-    const plain = pq[name].sign(ours.secretKey, msg);
+            same(ours.secretKey, seed) &&
+            same(pq[name].expandSecretKey(seed), theirs.secretKey),
+            'A. ' + name + ': the same public key from one seed, the seed ' +
+            'as secretKey, and expandSecretKey() noble\'s expanded key');
+    // A key stored EXPANDED (before #363, or the both/expandedKey arms)
+    // still signs: OpenSSL imports it as PKCS#8 tag 0x04.
+    const plain = pq[name].sign(theirs.secretKey, msg);
     const fromSeed = pq[name].sign(seed, msg, ctx);
     const nobleSig = nobleDsa[name].sign(theirs.secretKey,
                                          new Uint8Array(msg),
@@ -114,10 +118,13 @@ function keysAndInterop(t) {
             'D. ' + name + ': a context that does not match does not verify');
     const L = pq[name].lengths;
     t.check(ours.publicKey.length === L.publicKey &&
+            theirs.secretKey.length === L.expandedSecretKey &&
             ours.secretKey.length === L.secretKey &&
+            L.secretKey === L.seed &&
             plain.length === L.signature,
-            'C. ' + name + ': public ' + L.publicKey + ', secret ' +
-            L.secretKey + ', signature ' + L.signature + ' octets');
+            'C. ' + name + ': public ' + L.publicKey + ', secret (the ' +
+            'seed) ' + L.secretKey + ', expanded ' + L.expandedSecretKey +
+            ', signature ' + L.signature + ' octets');
     t.check(pq[name].verify(ours.publicKey, msg, plain.subarray(1)) === false,
             'D. ' + name + ': a short signature is false, not a throw');
   });
@@ -145,11 +152,13 @@ function keysAndInterop(t) {
     const ours = pq[name].keygen(seed);
     const theirs = nobleKem[name].keygen(new Uint8Array(seed));
     t.check(same(ours.publicKey, theirs.publicKey) &&
-            same(ours.secretKey, theirs.secretKey),
-            'A. ' + name + ': the same ek and expanded dk from d || z');
+            same(ours.secretKey, seed) &&
+            same(pq[name].expandSecretKey(seed), theirs.secretKey),
+            'A. ' + name + ': the same ek from d || z, the seed as ' +
+            'secretKey, and expandSecretKey() noble\'s expanded dk');
     const toUs = nobleKem[name].encapsulate(theirs.publicKey);
     const toThem = pq[name].encapsulate(ours.publicKey);
-    t.check(same(pq[name].decapsulate(toUs.cipherText, ours.secretKey),
+    t.check(same(pq[name].decapsulate(toUs.cipherText, theirs.secretKey),
                  toUs.sharedSecret) &&
             same(pq[name].decapsulate(toUs.cipherText, seed),
                  toUs.sharedSecret) &&
@@ -160,10 +169,13 @@ function keysAndInterop(t) {
             'from the expanded key and from the seed');
     const L = pq[name].lengths;
     t.check(ours.publicKey.length === L.publicKey &&
+            theirs.secretKey.length === L.expandedSecretKey &&
             ours.secretKey.length === L.secretKey &&
+            L.secretKey === L.seed &&
             toThem.cipherText.length === L.cipherText &&
             toThem.sharedSecret.length === 32,
-            'C. ' + name + ': ek ' + L.publicKey + ', dk ' + L.secretKey +
+            'C. ' + name + ': ek ' + L.publicKey + ', dk ' +
+            L.expandedSecretKey + ' (seed ' + L.secretKey + ')' +
             ', ciphertext ' + L.cipherText + ' octets');
   });
   log.debug('Leaving keysAndInterop().');

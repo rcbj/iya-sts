@@ -31,7 +31,8 @@
 // middleware in one and after it in the other.
 //
 // So there is one copy, and it is this. Every constraint on the order is
-// argued where the module lives; the table in the root CLAUDE.md is the index.
+// argued where the module lives; the table in common/CLAUDE.md (*The require
+// order, row by row*) is the index.
 //
 // ---------------------------------------------------------------------------
 // WHAT THIS FILE DOES NOT DO IS BIND ANYTHING.
@@ -175,6 +176,14 @@ class ProtocolStack {
                       wrong.map(function (row) {
                         return row.what + ' (' + row.origin + ')';
                       }).join(', '));
+    }
+    // A slot that fails open when nothing fills it: `isRevoked()` would
+    // accept a revoked grant's tokens, and say nothing.
+    if (!require('./admin_stats').hasEndedGrantCheck()) {
+      helpers.log.debug("Leaving ProtocolStack.checkOrigins(). A slot.");
+      throw new Error('nothing answers whether a token\'s OAuth grant was ' +
+                      'revoked: oauth-oidc/grant_management.ts did not fill ' +
+                      'admin_stats.js\'s setEndedGrantCheck()');
     }
     helpers.log.debug("Leaving ProtocolStack.checkOrigins().");
   }
@@ -457,6 +466,15 @@ class ProtocolStack {
     require('../authn/authn_api');
     this.build('authn/authn_api', require('../authn/authn_api'), 'AuthnApi');
     this.register(app, require('../authn/authn_api'), 'authn/authn_api');
+    // SELF-REGISTRATION (#1395). Anonymous routes under `/authn/register`
+    // and `/authn-api/register`, after `authn_api` so its CSRF binding and
+    // the response check on `/authn-api` are already installed. The
+    // directory, federation and risk are required lazily. Nothing at load.
+    require('../authn/registration');
+    this.build('authn/registration', require('../authn/registration'),
+               'Registration');
+    this.register(app, require('../authn/registration'),
+                  'authn/registration');
     // THE EMAILED CODE AND LINK (#64): its six routes under `/authn/*`, the
     // paths `authn` declares and draws the buttons for. Right after `authn`,
     // whose pending steps it reads through that module's exports, and — like
@@ -639,6 +657,12 @@ class ProtocolStack {
     // pages. Built before the portal, beside the mail pages.
     this.build('portal/portal_pseudonyms',
                require('../portal/portal_pseudonyms'), 'PortalPseudonyms');
+    // #1328: /portal/claim-languages. A library the account API gathers.
+    // Built before the portal, beside the sign-in-name pages. It reaches
+    // the claim-locales slot, filled by the directory at 21.
+    this.build('portal/portal_claim_locales',
+               require('../portal/portal_claim_locales'),
+               'PortalClaimLocales');
     this.build('portal/portal', require('../portal/portal'), 'Portal');
     this.register(app, require('../portal/portal'), 'portal/portal');
     // THE ACCOUNT API (#568), `/account-api`: the user portal's only door
@@ -743,8 +767,9 @@ class ProtocolStack {
                require('../oauth-oidc/device_authorization'),
                'DeviceAuthorization');
     // Grant Management (#142): a library `oauth2` reads at every issuance,
-    // whose wire step registers the `oauth2.grant-management-purge` job; its
-    // routes (/oauth2/grants/{id}) are registered just after `oauth2`'s.
+    // whose wire step registers the `oauth2.grant-management-purge` and
+    // `oauth2.grant-management-ended` jobs; its routes (/oauth2/grants/{id})
+    // are registered just after `oauth2`'s.
     this.build('oauth-oidc/grant_management',
                require('../oauth-oidc/grant_management'), 'GrantManagement');
     // Claims Aggregation (#147): the Claims Provider register, a person's
@@ -849,6 +874,10 @@ class ProtocolStack {
                'FederationHttp');
     this.build('saml/sp_metadata', require('../saml/sp_metadata'),
                'SpMetadata');
+    // A WS-Federation relying party's metadata (#2993): a library over the
+    // instance above's verifier, so built after it.
+    this.build('ws-federation/rp_metadata',
+               require('../ws-federation/rp_metadata'), 'WsFedRpMetadata');
     // Whether a service provider's request is signed by it (#37). A library
     // `saml2_sso.ts` requires, built before that module's instance.
     this.build('saml/request_signature', require('../saml/request_signature'),
@@ -1048,8 +1077,9 @@ class ProtocolStack {
     // KDC's own handler answers exactly as it did. It is not inside
     // krb5_kdc.js, which kept the KDC's require closure (then copied by the
     // parent's tests image, an obligation until #1280) from growing.
-    // It requires only the vendored codec (a leaf set) at load and the
-    // principal database lazily, so nothing moves and no cycle closes.
+    // It requires only the Kerberos codec (a leaf set, this service's own
+    // since #1280 and not re-synced) at load and the principal database
+    // lazily, so nothing moves and no cycle closes.
     // -------------------------------------------------------------------------
     require('../kerberos/krb5_home');
     this.register(app, require('../kerberos/krb5_home'), 'kerberos/krb5_home');
@@ -1062,11 +1092,14 @@ class ProtocolStack {
     // whole service down; a route cannot.
     const krb5 = require('../kerberos/krb5_kdc');
     // #430: the Kerberos trust register, a library the KDC and the
-    // principal database reach LAZILY (so the parent project's copy of the
-    // KDC's closure loads it only on a cross-realm name). Built HERE, before
+    // principal database reach LAZILY (a cross-realm name is what loads
+    // it). Until #1280 that also kept the parent's copy of the KDC from
+    // loading the register at startup; a require added here owes that
+    // image nothing now. Built HERE, before
     // the directory (21) fills its slot through a facade call — a facade
     // called first would build a default instance this root could not
-    // replace. It requires `common/` leaves and the vendored codec only.
+    // replace. It requires `common/` leaves and the Kerberos codec only
+    // (this service's own since #1280, not re-synced).
     this.build('kerberos/krb5_trusts', require('../kerberos/krb5_trusts'),
                'Krb5Trusts');
     // 14c's second half (#588): the KDC handed to `krb5_home`, which
@@ -1075,8 +1108,8 @@ class ProtocolStack {
     // they answer, so a message whose client is homed in another cell is
     // answered there. Handed in rather than required from `krb5_home`, whose
     // require of the JavaScript KDC would register its routes ahead of
-    // 14c's; and the KDC requires nothing new, so the parent project's COPY
-    // closure does not move.
+    // 14c's. The parent's COPY closure ended at #1280; a require added
+    // here owes that image nothing.
     require('../kerberos/krb5_home').install(krb5);
     // The acceptor `/authn/spnego` uses, and its replay cache. Since #595 it
     // registers no route and binds no socket: its demonstration view
@@ -1442,6 +1475,10 @@ class ProtocolStack {
     // job every process registers here for the same reason, whose owner is
     // a leaf `server.js` loads before the stack.
     require('./process_memory').ensureReportJob(jobScheduler);
+    // AND KEY RESIDENCY (ASVS 11.7.2): `keys.memory-residency`, per process
+    // for the same reason — each process drops its own idle data keys and
+    // looks at its own secure heap.
+    require('./memory_protection').ensureJob(jobScheduler);
     // AND THE SPIFFE TARGET RECONCILE (#323): `spiffe.target-reconcile`, a
     // cluster job every process registers here for the same reason. It is
     // off outside an ECS task. The front process also reconciles once it
@@ -1529,6 +1566,32 @@ class ProtocolStack {
     // load, before the minted rows are restored.
     this.build('common/credential_expiry', require('./credential_expiry'),
                'CredentialExpiry');
+    // 18j-vi-d-2. SELF-REGISTRATION JOBS (#1395): a library that registers
+    // its two cluster jobs and its stsMailVerified watcher when built, and
+    // no route. Beside credential expiry, with the scheduler in hand, and
+    // before ldap/ldap_server (21), whose writes the watcher is told of.
+    // The directory and the console's delete are required at run time.
+    this.build('common/registration_jobs', require('./registration_jobs'),
+               'RegistrationJobs');
+    // 18j-vi-e. RETENTION (ASVS 5.0.0 14.2.7): identity-verification
+    // evidence expires, and dormant and disabled accounts are flagged. Two
+    // libraries that register their scheduler jobs and their entry-observer
+    // watchers when built, and no route — 18j-vi-d's placement and reason.
+    // Each reaches the directory (and the console's actions, the audit log)
+    // LAZILY, at run time; their stores are declared at load, before the
+    // minted rows are restored. `identity_assurance.ts` and
+    // `admin_stats.js` find them in `require.cache`, so nothing requires
+    // them earlier.
+    this.build('common/ida_evidence_retention',
+               require('./ida_evidence_retention'), 'IdaEvidenceRetention');
+    this.build('common/account_review', require('./account_review'),
+               'AccountReview');
+    // 18j-vi-f. CLAIMS LOCALES (#1328): a library that registers its
+    // entry-observer watcher when required, and no route. Before
+    // ldap/ldap_server (21), whose require fills the directory slot.
+    // oauth2 requires it lazily, at issuance. Requiring the directory
+    // from here would drag its routes forward; this module does not.
+    require('./claim_locales');
     // 18j-vii. AUDIT EXPORT (#641): a library that registers its per-process
     // job when built, and no route. Here, with the scheduler in hand, and
     // before the management API spreads its operations. Requiring
@@ -1536,6 +1599,14 @@ class ProtocolStack {
     // module does not.
     this.build('common/audit_export', require('./audit_export'),
                'AuditExport');
+    // 18j-vii-b. THE TRANSACTION REGISTRY (#2447): a library that registers
+    // its three jobs when built, and no route. Here, with the scheduler in
+    // hand, and before the directory. The account, management, report,
+    // authentication and GNAP APIs reach it lazily.
+    // Requiring `ldap/ldap_server` from here would drag its routes forward;
+    // this module does not.
+    this.build('common/transactions', require('./transactions'),
+               'Transactions');
     // 18j-viii. THE VALIDATION DOOR AND THE SIGNER TRUSTSTORE (#1360): libraries
     // with no route. Before `ldap/ldap_server` (21), whose require fills the
     // store's directory slot through its facades (a facade asked before this
@@ -1589,6 +1660,16 @@ class ProtocolStack {
                require('../admin-ui/malware_scan_admin'), 'MalwareScanAdmin');
     this.register(app, require('../admin-ui/malware_scan_admin'),
                   'admin-ui/malware_scan_admin');
+    // 18k-v. PORTAL PAGES (#2452): which column pages of the user portal
+    // this realm shows, grouped as that portal's sidebar. 18a's placement
+    // and reason: the console's shell is here, the page is that one
+    // settings form, and `mgmt-api/admin_api` requires it when the page is
+    // drawn. registerRoutes() is empty, for malware's reason: the
+    // management API draws the page.
+    this.build('admin-ui/portal_pages_admin',
+               require('../admin-ui/portal_pages_admin'), 'PortalPagesAdmin');
+    this.register(app, require('../admin-ui/portal_pages_admin'),
+                  'admin-ui/portal_pages_admin');
     // 18k-ii. CELLS (#98, 2026-09-28). `/admin/cells` — the cell map, the
     // store's tiers, the channel, the Cells settings and another cell's
     // residents. 18a's placement and 18a's reason: the console's shell and
@@ -1785,6 +1866,13 @@ class ProtocolStack {
     // the handlers lazily.
     this.build('mgmt-api/branding_api',
                require('../mgmt-api/branding_api'), 'BrandingApi');
+    // #1396: the conditional-access operations, spread by admin_api.
+    // The service is built at 23c, after the PDP, and a handler reaches
+    // it lazily. Building the API here, before admin_api, is what makes
+    // ROUTES exist when that spread runs.
+    this.build('mgmt-api/conditional_access_api',
+               require('../mgmt-api/conditional_access_api'),
+               'ConditionalAccessApi');
     // #552: the outbound SCIM clients' operations; the client itself is built
     // at 22, beside the SCIM server, and reached from here lazily.
     this.build('mgmt-api/scim_clients_api',
@@ -2069,6 +2157,26 @@ class ProtocolStack {
     this.build('oauth-oidc/oauth_grant_signals',
                require('../oauth-oidc/oauth_grant_signals'),
                'OAuthGrantSignals');
+    // 23b-vi-b. AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT
+    // (ASVS 5.0.0 8.3.2): a library with no route and nothing to fill; its
+    // wire step registers ONE cluster job, `oauth2.authorization-revocation`
+    // (the scheduler is in hand since 18i), which drains a large change's
+    // pending subjects. The directory (21) and the application registry call
+    // it lazily at a write, and none writes a role or a permission while the
+    // stack loads, so this place is for a reader: beside the grant signals
+    // its revocations feed.
+    this.build('oauth-oidc/authorization_revocation',
+               require('../oauth-oidc/authorization_revocation'),
+               'AuthorizationRevocation');
+    // 23b-vi-c. A POLICY OR AN ATTRIBUTE THAT NARROWS WHAT IS GRANTED
+    // RE-DECIDES THE LIVE TOKENS IT GOVERNS (ASVS 5.0.0 8.3.2, #2321): a
+    // library with no route, no slot and no job of its own — it hands its
+    // work to the job above. The directory (21) and the doors call it
+    // lazily, and nothing writes a policy that narrows while the stack
+    // loads, so this place is for a reader: beside the revocation it feeds.
+    this.build('oauth-oidc/token_redecision',
+               require('../oauth-oidc/token_redecision'),
+               'TokenRedecision');
     // 23b-vii. A SESSION HELD AWAY FROM ITS PERSON'S HOME (#98): a library,
     // loaded by `app.js` for its middleware long before this line, whose
     // install() registers its operations on the inter-cell channel and no
@@ -2120,6 +2228,31 @@ class ProtocolStack {
     // beside the krbtgt rotation for a reader; the store, the scheduler and
     // the keystore are reached lazily, so the order is for a reader too.
     require('../persistence/granting_index_backfill').install();
+    // 23b-iii-b2. THE `usernamefold` KEY BACKFILL (#1395): the same walk
+    // under a job, a handle and a mark of its own, for the keys
+    // self-registration asks a windowed store; beside the granting walk's,
+    // for the same reasons and as lazily.
+    require('../persistence/fold_index_backfill').install();
+    // 23b-iii-b3. WHAT A STOPPED PROCESS LEFT AT A PARTNER (#1590): a
+    // library with one scheduler job and no route. The kinds it recovers
+    // are declared by the modules that make the calls.
+    require('../persistence/remote_intents').install();
+    // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library FIRST
+    // LOADED at 18-core by `admin-core/admin_views.ts`, whose load fills
+    // `common/crypto.js`'s grandfathered-key slot (rule 3e) and marks a
+    // realm created on 1.2.0 empty; here its install registers the one-time
+    // per-realm job, after `ldap/ldap_server` (21) and the federation
+    // register, which its run reads lazily.
+    require('./xml_rsa_grandfathered').install();
+    // 23b-iii-d. THE KEYTAB EXPORTS BEFORE 1.2.0 (#2404, option B): a
+    // library, one scheduler job, no route; the audit log, the directory and
+    // the person-key register reached lazily.
+    require('../kerberos/krb5_keytab_backfill').install();
+    // 23b-iii-e. THE GRACE FOR OLD-COUNT KERBEROS KEYS (#2618): a library,
+    // one scheduler job (the instant a realm's grace began, recorded once,
+    // and a daily count), no route; the person-key register, the claims and
+    // the change log reached lazily, so the order is for a reader.
+    require('../kerberos/krb5_s2k_grace').install();
     // 23b-iv. OPENID PROVIDER COMMANDS (#151): the library — Command Tokens
     // on the shared outbound queue, tenant runs, the account-state register
     // — whose wire step registers the `oauth2.command-sweep` job and adds it
@@ -2222,6 +2355,13 @@ class ProtocolStack {
     this.build('xacml/xacml', require('../xacml/xacml'), 'XacmlSurface');
     this.register(app, require('../xacml/xacml_admin'), 'xacml/xacml_admin');
     this.register(app, require('../xacml/xacml'), 'xacml/xacml');
+    // #1396: conditional access, after the PDP it evaluates through.
+    // Its wire step fills issuance_gate.setConditionalAccess() (rule
+    // 3e). Before it the slot is empty and an issuance is the role
+    // answer, unchanged. The management API above reaches this module
+    // lazily, from a handler, so it can be built here and not there.
+    this.build('conditional-access/ca_service',
+               require('../conditional-access/ca_service'), 'CaService');
 
     // 23c-ii. AUTHZEN AUTHORIZATION API 1.0 (#563). After the XACML family,
     // whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls
@@ -2444,8 +2584,19 @@ class ProtocolStack {
     require('../sts_metadata');
     this.build('sts_metadata', require('../sts_metadata'), 'StsMetadata');
     this.register(app, require('../sts_metadata'), 'sts_metadata');
+    // After every route and before anything that answers an error: an
+    // exception or a `next(err)` from any route marks its response, so the
+    // barrier rolls back the request's unit of work whatever status the
+    // answer then carries (ASVS 5.0.0 2.3.3, #1590 P1). It answers nothing.
+    app.use(require('../cluster/cluster_barrier').failureMarker());
     // After every route, or a later route would not reach it (#1353).
     require('./response_models').answerExceptions(app);
+    // TRACE, and a method the matched route does not implement (ASVS 5.0.0
+    // 4.1.4). LAST, so a handler that already answered — PAR, EST, SCEP and
+    // ACME each send their own 405 — is not replaced, and a path no route
+    // matches still falls through to Express's 404. A JSON body here would
+    // be a 405 no published model declares, rewritten as 500.
+    require('./method_refusal').install(app);
     // NO `build()` OF THIS FILE (2026-09-17, #36 follow-up). There was one
     // here — R2's build list was recorded from the order modules FINISHED
     // loading, and this file finishes last — and it was the one line in the

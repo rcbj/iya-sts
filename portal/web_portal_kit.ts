@@ -21,16 +21,23 @@
 // name the `portal` catalog's entries (#539); the English beside them is the
 // catalog's English.
 //
-// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires only
-// `common/web_nav_sections.ts` (the navigation's rules, shared with the
-// console since #1229), logs nothing, and is bundled for a browser by
-// `build-typescript.sh`. The
+// A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires other
+// `web_` modules only (`common/web_nav_sections.ts` for the navigation's
+// rules, shared with the console since #1229, `common/web_locale.ts`,
+// `admin-ui/web_certificate_dialog.ts` and `common/web_dark_palette.ts`),
+// logs nothing, and is bundled for a browser by `build-typescript.sh`. The
 // server reads `NAV` and `STYLE` from it — the console's `web_database.ts`
 // arrangement — and never the other way round.
 // ---------------------------------------------------------------------------
 
 import WebNavSections = require('../common/web_nav_sections');
 import WebLocale = require('../common/web_locale');
+// The certificate details dialog's style (#2302): the PIV tab draws the
+// console's dialog, so the portal serves the console's rules for it.
+import CertificateDialogView = require('../admin-ui/web_certificate_dialog');
+// The default dark palette (#1324). The portal does not link `/web/card.css`,
+// so the block has to travel with this stylesheet. A `web_` module.
+import WebDarkPalette = require('../common/web_dark_palette');
 
 type Json = any;
 
@@ -76,6 +83,11 @@ const NO_INLINE_STYLE =
   '.reauth{position:fixed;left:0;right:0;top:0;z-index:60;' +
   'background:#fff4e5;border-bottom:2px solid #f0a020;padding:10px ' +
   '16px;display:flex;flex-wrap:wrap;gap:.5em 1em;align-items:center}';
+
+// THE SMARTPHONE QUERY (#2466): one place, so every phone rule asks the
+// same question. A width, never a user agent: a phone held sideways or a
+// narrow desktop window gets the layout its width calls for.
+const PHONE = '(max-width:40rem)';
 
 const STYLE_AS_WRITTEN =
   'body{font-family:system-ui,-apple-system,"Segoe ' +
@@ -364,6 +376,13 @@ const STYLE_AS_WRITTEN =
   '.pem-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}' +
   '.pem-row textarea{flex:1 1 320px;min-width:0}' +
   '.pem-file{display:flex;flex-direction:column;gap:4px;font-size:.9em}' +
+  // THE PIV CERTIFICATES TABLE (#2302): the slot is two characters and takes
+  // only its width; the serial, 32 hex digits, takes the room and may break.
+  'table.pivcerts .slot{width:1%;white-space:nowrap}' +
+  'table.pivcerts .serial,table.sshcerts .serial,' +
+  'table.smimecerts .serial{width:34%}' +
+  'table.pivcerts .serial code,table.sshcerts .serial code,' +
+  'table.smimecerts .serial code{word-break:break-all}' +
   'ol.steps{margin:6px 0 0 1.2em;padding:0;font-size:.9em}' +
   'ol.steps li{margin:0 0 4px}' +
   '.state-valid{color:#1b7a3a;font-weight:600}' +
@@ -377,7 +396,76 @@ const STYLE_AS_WRITTEN =
   '.ptabs>.ptabpanel{display:none}' +
   '.ptabs>.ptabpanel:target,.ptabs>.ptabpanel:has(:target){display:block}' +
   '.ptabs:not(:has(>.ptabpanel:target,>.ptabpanel :target))>' +
-  '.ptabpanel.first{display:block}';
+  '.ptabpanel.first{display:block}' +
+  // -------------------------------------------------------------------------
+  // THE SMARTPHONE LAYOUT (#2466, rcbj 2026-12-07). Chosen by the screen's
+  // width and nothing else — the same `PortalKit.PHONE` query on every rule
+  // — so a desktop window is drawn exactly as it was: the menu button is
+  // `display:none` there and every rule below is inside the query.
+  //
+  // On a phone the navigation column was a block of twenty links above
+  // every page, so a phone showed the menu and not the page. Here it folds
+  // behind one Menu button, which stays at the top of the screen as the page
+  // scrolls (sticky, on the page's own colour so nothing shows through), and
+  // opens in place: the column as it is, stacked rather than laid across,
+  // and each link a finger's height. Nothing is removed — every page, the
+  // sections, Refresh, Sign out, the account menu and the language chooser
+  // are all where they were, only closer together. The cards lose some of
+  // their padding, because 28 pixels a side is a seventh of a phone's width.
+  // -------------------------------------------------------------------------
+  '.navtoggle{display:none}' +
+  '@media ' + PHONE + '{' +
+  'body{padding:.75rem .5rem}' +
+  '.card{padding:16px 14px;border-radius:8px;margin-bottom:12px}' +
+  'h1{font-size:1.2em}' +
+  '.pagehead{gap:8px;margin-bottom:8px}' +
+  // The account menu's panel hangs from the row, not from its summary, so
+  // it opens inside the screen wherever the row wrapped the summary to.
+  '.pagehead .acts{position:relative;width:100%;gap:6px}' +
+  '.usermenu{position:static}' +
+  '.pagehead button,.usermenu>summary{padding:6px 10px;font-size:.85em}' +
+  '.usermenupanel{max-width:calc(100vw - 1rem);box-sizing:border-box}' +
+  // The details' margin is for the folds in a card; in the header it set
+  // Switch user below the row's other buttons.
+  '.pagehead details.usermenu{margin:0}' +
+  '.shell{gap:10px}' +
+  // A TABLE WIDER THAN A PHONE scrolls sideways inside its card rather than
+  // widening the page: Recent sign-ins has seven columns and two buttons a
+  // row, and none of them may be dropped. The card is the scroll box, and
+  // nothing in a card is positioned against it (the certificate dialog and
+  // the second-authorization bar are fixed to the screen).
+  '.main .card{overflow-x:auto}' +
+  '.side{position:sticky;top:0;z-index:25;flex:1 1 100%;' +
+  'padding:6px 0;background:var(--sts-page,#f4f4f7)}' +
+  '.navtoggle{display:flex;align-items:center;gap:10px;width:100%;' +
+  'margin:0;padding:10px 14px;background:#fff;color:#2c5cc5;' +
+  'border:1px solid #d5d5dd;border-radius:8px;font-size:1em;' +
+  'font-weight:600;text-align:left;box-shadow:0 2px 8px rgba(0,0,0,.06)}' +
+  // Three bars drawn by borders, so the icon needs no font and no image.
+  '.navtoggleicon{display:inline-block;width:18px;height:12px;' +
+  'border-top:2px solid currentColor;border-bottom:2px solid ' +
+  'currentColor;position:relative;box-sizing:border-box}' +
+  '.navtoggleicon::after{content:"";position:absolute;left:0;right:0;' +
+  'top:3px;border-top:2px solid currentColor}' +
+  '.navtoggle::after{content:"\\25BE";margin-left:auto;' +
+  'transition:transform .15s}' +
+  '.side.navopen .navtoggle::after{transform:rotate(180deg)}' +
+  '.side>.card{display:none}' +
+  '.side.navopen>.card{display:block;margin-top:6px;' +
+  'max-height:calc(100vh - 5rem);overflow-y:auto;' +
+  'box-shadow:0 8px 28px rgba(0,0,0,.14)}' +
+  // The sections stacked, as on a desktop, rather than laid across.
+  '.navsec{display:block;min-width:0;margin-right:0}' +
+  '.navsec.current{border-top:0;padding-top:0;border-left:3px solid ' +
+  '#2c5cc5;margin-left:-14px;padding-left:11px}' +
+  '.navhead{padding:8px 0;font-size:.75em}' +
+  'nav a,nav .here{padding:9px 10px;font-size:1em}' +
+  '.sts-brand{margin-bottom:12px}' +
+  // `:root` and not `html`, to outrank `BRAND_CSS`, which comes later.
+  ':root[data-sts-layout=banner] .sts-brand,' +
+  ':root[data-sts-layout=split] .sts-brand{margin:-.75rem -.5rem 12px;' +
+  'padding:10px 14px}' +
+  '}';
 
 const NAV = [
   // `key` names the section in the `portal` catalog (#539): its title and
@@ -431,7 +519,19 @@ const NAV = [
       // `portal_pseudonyms.ts`. The verification link is a page for
       // nobody and is not in this column.
       { path: BASE + '/pseudonyms', label: 'Sign-in names',
-        heading: 'Names you can sign in with' }
+        heading: 'Names you can sign in with' },
+      // CLAIM LANGUAGES (#1328). Under *Your account* after sign-in
+      // names: a language of a name or address, not a credential. Drawn
+      // by `portal_claim_locales.ts`.
+      { path: BASE + '/claim-languages', label: 'Claim languages',
+        heading: 'Names and addresses in another language' },
+      // SELF-SERVICE (#1395). Under *Your account*, last: the realm's
+      // optional self-service — the profile, mechanisms, linked providers,
+      // sessions, export and deletion — on one page over
+      // `/account-api/self-service`, shown only while the realm's master
+      // switch is on. Drawn by `web_self_service.ts`.
+      { path: BASE + '/self-service', label: 'Self-service',
+        heading: 'Manage your account' }
     ] },
   // RESOURCES I OWN (#604, rcbj): what the owner fields on roles, groups,
   // service accounts and applications name this person — or a group they are
@@ -691,7 +791,9 @@ class PortalKit {
    * as written, themed, and the realm's brand rules last (#717).
    */
   static readonly STYLE = PortalKit.themed(STYLE_AS_WRITTEN) +
-    NO_INLINE_STYLE + PortalKit.BRAND_CSS;
+    NO_INLINE_STYLE + CertificateDialogView.CSS + PortalKit.BRAND_CSS +
+    // After themed(), so the dark hexes are not rewritten (#1324).
+    WebDarkPalette.BLOCK;
   /**
    * The icons a page draws, by name.
    */
@@ -758,6 +860,8 @@ class PortalKit {
   // callback or a form brought back (`notice`, `problem`), which belong to
   // the moment they were said and not to the list. Nothing is drawn when
   // the list fits on one page, unless the page asks for it `always`.
+  // A tabbed page passes `hash`: the fragment is written after the query,
+  // because a `?` after `#` is not a query and `:target` would close the tab.
   /**
    * The Previous / Page n of m / Next control under a paged list.
    *
@@ -767,10 +871,11 @@ class PortalKit {
    * @param param - the query parameter the list moves on
    * @param t - the translator
    * @param always - true draws it for one page too
+   * @param hash - the fragment a tabbed page keeps, without `#`
    * @returns the HTML, '' for one page unless `always`
    */
   static pageNav(path: string, query: Json, paging: Json, param: string,
-                 t: Json, always?: boolean): string {
+                 t: Json, always?: boolean, hash?: string): string {
     const at = Number(paging && paging.page) || 1;
     const pages = Number(paging && paging.pages) || 1;
     if (pages <= 1 && always !== true) {
@@ -782,10 +887,11 @@ class PortalKit {
         carried[name] = query[name];
       }
     });
+    const fragment = hash ? '#' + String(hash).replace(/^#/, '') : '';
     const href = function (page: number): string {
       const move: Json = Object.assign({}, carried);
       move[param] = page > 1 ? String(page) : '';
-      return PortalKit.esc(path + PortalKit.queryOf(move));
+      return PortalKit.esc(path + PortalKit.queryOf(move) + fragment);
     };
     return '<p class="pagenav" id="pager-' + PortalKit.esc(param) + '">' +
       (at > 1

@@ -247,6 +247,9 @@ model SpellingOptions {
   standard: string[];
   own: string[];
   secret: string[];
+  // Drawn masked in a user interface until somebody asks to see it
+  // (ASVS 5.0.0 14.2.6). Optional, so a list written before it still reads.
+  masked?: string[];
 }
 
 /** One index on a table. */
@@ -285,6 +288,16 @@ model ColumnOptions {
   attributes?: string[];
 }
 
+/**
+ * A PROTECTED FIELD (#2971, rcbj 2026-12-19): an attribute whose UPDATE
+ * needs a principal holding ADMIN_WRITE in the realm, or a token carrying
+ * `admin:write`, in every mode. Creating an entry with it stays under the
+ * door's own create rule. `why` is the sentence the generated page draws.
+ */
+model ProtectedFieldOptions {
+  why: string;
+}
+
 /** What a schema holds beyond its tables. */
 model SchemaOptions {
   engine?: string;
@@ -298,3 +311,5 @@ extern dec table(target: Model, options: valueof TableOptions);
 extern dec column(target: ModelProperty, options: valueof ColumnOptions);
 extern dec schema(target: Model, options: valueof SchemaOptions);
 extern dec spellings(target: Model, options: valueof SpellingOptions);
+extern dec protectedField(target: ModelProperty,
+  options: valueof ProtectedFieldOptions);

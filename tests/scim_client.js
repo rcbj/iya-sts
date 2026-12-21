@@ -69,6 +69,36 @@
 //      has committed, and a sweep catches up with the store before it
 //      attempts anything — the two halves that stop a node sending a
 //      person read from a replica that lacks the change.
+//   U. THE REALM'S CUSTOM ATTRIBUTES (#2732): a provider whose User type
+//      does not list the CustomAttributes extension gets no trace of it; one
+//      that does gets exactly the members its /Schemas defines, each in the
+//      type it declares (an integer as a number, a date as a dateTime), one
+//      it does not define — or single-valued where the realm's is
+//      multi-valued — left out and named on the client's view; a replace
+//      clears the members the entry lost; /Schemas is read from the list
+//      where /Schemas/{id} is not answered; and a member the entry lost while
+//      the provider did not define it is cleared once it does (#2767).
+//   V. ADMINISTRATORS ARE KEPT OUT (#2733): with every person and every
+//      group in scope, a holder of Admin Write and the Admin Write group are
+//      never pushed and a pushed group leaves the holder out; both are
+//      listed on the client's page with why, audited once however often
+//      they are reconciled; a person who becomes an administrator after
+//      being pushed is deprovisioned, and pushed again once they are not;
+//      and none of it is a dead letter.
+//   W. A ROLE GROUP IS NEVER DELETED THERE (#2767): one linked before #2733,
+//      above all the provider's OWN group adopted by its displayName, loses
+//      the members this client linked and nothing else, whether it is kept
+//      out or groupMode changed; a provider with no PATCH, or one answering
+//      403, is sent nothing more; a 503 is retried; an ordinary group
+//      leaving the scope is still deleted.
+//   X. AN ADMINISTRATOR THERE AND NEVER LINKED (#2767) is deprovisioned and
+//      counted; a role group never linked is neither; a 403 is a dead
+//      letter an operator retries.
+//   Y. NOT KNOWN IS NOT A DECISION (#2767): while the roster or the role
+//      register cannot be read nothing is written there, nothing is counted
+//      as deprovisioned, and the deliveries are retried (STS-SCIMC-0038).
+//   Z. THE KEPT OUT LIST FOLLOWS THE SCOPE (#2767): narrowed, the client no
+//      longer lists what it would not push anyway.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -85,12 +115,16 @@ const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const audit = require('../common/audit');
 const scimClients = require('../scim/scim_client');
+const config = require('../common/config');
 const scimRules = require('../scim/scim_client_rules');
 const scheduler = require('../cluster/scheduler');
 const accountState = require('../common/account_state');
+const roles = require('../common/roles');
+const consoleRoster = require('../admin-ui/admin_rbac');
 
 const log = require('bunyan').createLogger({ name: 'scim_client',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const BASIC_PASSWORD = 'basic-pw-' + RUN + '-' +
@@ -158,7 +192,12 @@ function freshProvider() {
     // Lists answer no totalResults.
     omitTotal: false,
     // /ResourceTypes' required schemaExtensions, by type.
-    requiredExtensions: {}
+    requiredExtensions: {},
+    // The custom-attribute extension's members as /Schemas defines them
+    // (#2732), listed (not required) on the User type; null: not offered.
+    customMembers: null,
+    // `GET /Schemas/{id}` answered 404, so only the list carries it.
+    schemaByIdMissing: false
   };
 }
 
@@ -248,27 +287,38 @@ function handleScim(req, res, raw) {
     const peer = req.socket.getPeerCertificate();
     sp.clientCertificate = peer && peer.subject ? peer : null;
     if (!req.client.authorized) {
-      return scimError(res, 401, undefined, 'no certificate');
+      return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                       'no certificate');
     }
   }
-  if (sp.auth === 'basic') {
-    const want = 'Basic ' + Buffer.from('pusher:' + BASIC_PASSWORD)
-      .toString('base64');
-    if (req.headers.authorization !== want) {
-      return scimError(res, 401, undefined, 'bad credentials');
+  switch (sp.auth) {
+    case 'basic': {
+      const want = 'Basic ' + Buffer.from('pusher:' + BASIC_PASSWORD)
+        .toString('base64');
+      if (req.headers.authorization !== want) {
+        return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                         'bad credentials');
+      }
+      break;
     }
-  } else if (sp.auth === 'bearer') {
-    const token = String(req.headers.authorization || '')
-      .replace(/^Bearer /, '');
-    if (!sp.tokens[token] || sp.invalidateTokens) {
-      sp.invalidateTokens = false;
-      return scimError(res, 401, undefined, 'bad token');
+    case 'bearer': {
+      const token = String(req.headers.authorization || '')
+        .replace(/^Bearer /, '');
+      if (!sp.tokens[token] || sp.invalidateTokens) {
+        sp.invalidateTokens = false;
+        return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                         'bad token');
+      }
+      break;
     }
-  } else if (sp.auth === 'certificate') {
-    const peer = req.socket.getPeerCertificate();
-    sp.clientCertificate = peer && peer.subject ? peer : null;
-    if (!req.client.authorized) {
-      return scimError(res, 401, undefined, 'no certificate');
+    case 'certificate': {
+      const peer = req.socket.getPeerCertificate();
+      sp.clientCertificate = peer && peer.subject ? peer : null;
+      if (!req.client.authorized) {
+        return scimError(res, HttpStatus.UNAUTHORIZED, undefined,
+                         'no certificate');
+      }
+      break;
     }
   }
   for (let i = 0; i < sp.fail.length; i++) {
@@ -281,7 +331,7 @@ function handleScim(req, res, raw) {
     }
   }
   if (parts[0] === 'ServiceProviderConfig') {
-    return send(res, 200, { schemas: [
+    return send(res, HttpStatus.OK, { schemas: [
       'urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig'],
       patch: { supported: sp.patch }, bulk: { supported: false },
       filter: { supported: sp.filter, maxResults: 50 },
@@ -290,20 +340,40 @@ function handleScim(req, res, raw) {
       authenticationSchemes: [{ type: 'httpbasic', name: 'Basic' }] });
   }
   if (parts[0] === 'ResourceTypes') {
-    return send(res, 200, { schemas: [
+    return send(res, HttpStatus.OK, { schemas: [
       'urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: 2,
       Resources: ['User', 'Group'].map(function (name) {
         return { id: name, name: name, endpoint: '/' + name + 's',
                  schemaExtensions: (sp.requiredExtensions[name] || [])
                    .map(function (schema) {
                      return { schema: schema, required: true };
-                   }) };
+                   }).concat(name === 'User' && sp.customMembers &&
+                             (sp.requiredExtensions.User || [])
+                               .indexOf(CUSTOM) < 0
+                     ? [{ schema: CUSTOM, required: false }] : []) };
       }) });
+  }
+  if (parts[0] === 'Schemas') {
+    const doc = { id: CUSTOM, name: 'CustomAttributes',
+                  attributes: (sp.customMembers || []).map(function (m) {
+                    return Object.assign({ multiValued: false,
+                                           mutability: 'readWrite' }, m);
+                  }) };
+    const wanted = parts[1] ? decodeURIComponent(parts[1]) : '';
+    if (wanted) {
+      return wanted === CUSTOM && sp.customMembers && !sp.schemaByIdMissing
+        ? send(res, HttpStatus.OK, doc)
+        : scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such schema');
+    }
+    const list = sp.customMembers ? [doc] : [];
+    return send(res, HttpStatus.OK, { schemas: [
+      'urn:ietf:params:scim:api:messages:2.0:ListResponse'],
+      totalResults: list.length, Resources: list });
   }
   const type = parts[0] === 'Users' ? 'User' : parts[0] === 'Groups'
     ? 'Group' : '';
   if (!type) {
-    return scimError(res, 404, undefined, 'no such endpoint');
+    return scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such endpoint');
   }
   const store = type === 'User' ? sp.users : sp.groups;
   const id = parts[1];
@@ -320,7 +390,7 @@ function handleScim(req, res, raw) {
     const start = Number(url.searchParams.get('startIndex') || 1);
     const count = Number(url.searchParams.get('count') || 100);
     if (sp.tooManyAbove && !filter && count > sp.tooManyAbove) {
-      return scimError(res, 400, 'tooMany', 'ask for fewer');
+      return scimError(res, HttpStatus.BAD_REQUEST, 'tooMany', 'ask for fewer');
     }
     const page = all.slice(start - 1, start - 1 + count);
     const answer = { schemas: [
@@ -334,7 +404,7 @@ function handleScim(req, res, raw) {
         return withMeta(r, type);
       });
     }
-    return send(res, 200, answer);
+    return send(res, HttpStatus.OK, answer);
   }
   if (!id && req.method === 'POST') {
     const clash = Object.keys(store).filter(function (k) {
@@ -343,43 +413,44 @@ function handleScim(req, res, raw) {
                              : r.body.displayName === body.displayName;
     })[0];
     if (clash) {
-      return scimError(res, 409, 'uniqueness', 'exists');
+      return scimError(res, HttpStatus.CONFLICT, 'uniqueness', 'exists');
     }
     const created = { id: 'sp-' + (++sp.seq), v: 1, body: body };
     store[created.id] = created;
-    return send(res, 201, withMeta(created, type),
+    return send(res, HttpStatus.CREATED, withMeta(created, type),
                 { ETag: versionOf(created) });
   }
   const r = store[id];
   if (!r) {
-    return scimError(res, 404, undefined, 'no such resource');
+    return scimError(res, HttpStatus.NOT_FOUND, undefined, 'no such resource');
   }
   if (sp.etag && req.headers['if-match'] &&
       req.headers['if-match'] !== versionOf(r)) {
-    return scimError(res, 412, undefined, 'stale version');
+    return scimError(res, HttpStatus.PRECONDITION_FAILED, undefined,
+                     'stale version');
   }
   if (req.method === 'GET') {
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'PUT') {
     r.body = body;
     r.v++;
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'PATCH') {
     if (!sp.patch) {
-      return scimError(res, 501, undefined, 'no PATCH');
+      return scimError(res, HttpStatus.NOT_IMPLEMENTED, undefined, 'no PATCH');
     }
     applyPatch(r, body.Operations || []);
     r.v++;
-    return send(res, 200, withMeta(r, type), { ETag: versionOf(r) });
+    return send(res, HttpStatus.OK, withMeta(r, type), { ETag: versionOf(r) });
   }
   if (req.method === 'DELETE') {
     delete store[id];
-    return send(res, 204);
+    return send(res, HttpStatus.NO_CONTENT);
   }
   log.debug('Leaving handleScim().');
-  return scimError(res, 405, undefined, 'method');
+  return scimError(res, HttpStatus.METHOD_NOT_ALLOWED, undefined, 'method');
 }
 
 function handleToken(req, res, raw) {
@@ -400,14 +471,15 @@ function handleToken(req, res, raw) {
                           scope: form.get('scope') });
   if (clientId !== 'pusher-app' || secret !== OAUTH_SECRET ||
       form.get('grant_type') !== 'client_credentials') {
-    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.writeHead(HttpStatus.UNAUTHORIZED, { 'Content-Type':
+                  'application/json' });
     res.end(JSON.stringify({ error: 'invalid_client' }));
     log.debug('Leaving handleToken(). Refused.');
     return;
   }
   const token = 'tok-' + nodeCrypto.randomBytes(8).toString('hex');
   sp.tokens[token] = true;
-  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ access_token: token, token_type: 'Bearer',
                            expires_in: 3600 }));
   log.debug('Leaving handleToken().');
@@ -435,7 +507,7 @@ function startProvider(material, extraCa) {
         }
       } catch (e) {
         log.debug('Caught in startProvider(): ' + ((e && e.message) || e));
-        res.writeHead(500);
+        res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
         res.end();
       }
     });
@@ -446,6 +518,18 @@ function startProvider(material, extraCa) {
       resolve(server);
     });
   });
+}
+
+// close() on its own waits for a keep-alive socket to end, and the client
+// holds that socket open, so the process never exits and the job is killed
+// at its deadline after every assertion has already passed.
+function stopProvider(server) {
+  log.debug('Entering stopProvider().');
+  server.close();
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  log.debug('Leaving stopProvider().');
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +696,8 @@ async function changes(t) {
   const dn = 'uid=bob' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
   const attrs = Object.assign({}, entry.attributes, { title: 'Engineer' });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 412 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.PRECONDITION_FAILED });
   ldap.writePerson(dn, attrs);
   await drain();
   const bob = userNamed('bob' + RUN);
@@ -803,11 +888,12 @@ async function scopeAndDeprovision(t) {
   log.debug('Leaving scopeAndDeprovision().');
 }
 
-async function backoff(t, base, ca) {
+async function backoff(t, _base, _ca) {
   log.debug('Entering backoff().');
   await act({ action: 'update-client', id: 'basic-' + RUN,
               scopeMode: 'all', deprovision: 'deactivate' });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 503,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.SERVICE_UNAVAILABLE,
                  headers: { 'Retry-After': '120' } });
   const dn = 'uid=alice' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
@@ -851,7 +937,7 @@ async function deadLetters(t, base, ca) {
     baseUrl: base, authMethod: 'basic', username: 'pusher',
     password: BASIC_PASSWORD, caCertificates: ca, enabled: 'true' });
   t.check(other.ok, 'H0. a second client is added', JSON.stringify(other));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidValue' });
   const dn = 'uid=alice' + RUN + ',' + ldap.usersDn();
   const entry = ldap.readPerson(dn);
@@ -875,8 +961,10 @@ async function deadLetters(t, base, ca) {
   t.check(retried.ok && scimClients.view({ client: holder.identifier })
     .client.queues.counts.dead === 0,
           'H3. retry-delivery sends it again', JSON.stringify(retried));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400 });
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.BAD_REQUEST });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.BAD_REQUEST });
   ldap.writePerson(dn, Object.assign({}, ldap.readPerson(dn).attributes,
                                       { title: 'Again' }));
   await drain(2);
@@ -957,7 +1045,7 @@ async function certificate(t, material, ca) {
             JSON.stringify(tested));
   } finally {
     sp.auth = 'basic';
-    server.close();
+    stopProvider(server);
     await act({ action: 'remove-client', id: id });
   }
   log.debug('Leaving certificate().');
@@ -969,6 +1057,8 @@ async function certificate(t, material, ca) {
 // ---------------------------------------------------------------------------
 const ENTERPRISE =
   'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+const CUSTOM =
+  'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes';
 
 // A Basic client of the realm, enabled, with what `extra` adds.
 async function addBasic(id, base, ca, extra) {
@@ -1086,6 +1176,449 @@ async function groupModes(t, base, ca) {
   log.debug('Leaving groupModes().');
 }
 
+// The kept-out rows of a client's page, and the audit rows of the action.
+function keptOutOf(id) {
+  log.debug('Entering keptOutOf().');
+  const out = scimClients.view({ client: id }).client.keptOut || [];
+  log.debug('Leaving keptOutOf(). ' + out.length);
+  return out;
+}
+
+function keptOutAudits(id) {
+  log.debug('Entering keptOutAudits().');
+  const out = audit.list().filter(function (row) {
+    return row.action === 'scim-client.kept-out' && row.target === id;
+  });
+  log.debug('Leaving keptOutAudits(). ' + out.length);
+  return out;
+}
+
+async function administratorsKeptOut(t, base, ca) {
+  log.debug('Entering administratorsKeptOut().');
+  sp = freshProvider();
+  const writeGroup = String(config.value('admin.writeGroup') || '');
+  const adm = 'adm' + RUN;
+  const late = 'late' + RUN;
+  ldap.createUser(adm, { attributes: { givenName: 'Ada', sn: 'Admin' } });
+  ldap.createUser(late, { attributes: { givenName: 'Lee', sn: 'Late' } });
+  if (!ldap.readGroupEntry(ldap.groupDnFor(writeGroup))) {
+    ldap.createGroup(writeGroup, { members: [] });
+  }
+  ldap.addGroupMember(writeGroup, adm, { actor: 'test' });
+  ldap.createGroup('mixed' + RUN, { members: [adm, late] });
+  const id = 'ko-' + RUN;
+  await addBasic(id, base, ca, { groupMode: 'all', scopeMode: 'all' });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(!userNamed(adm) && !groupNamed(writeGroup) &&
+          !sp.requests.some(function (r) {
+            return r.body && (r.body.userName === adm ||
+                              r.body.displayName === writeGroup);
+          }),
+          'V1. an Admin Write holder and the Admin Write group are never ' +
+          'sent, with every person and every group in scope');
+  const mixed = groupNamed('mixed' + RUN);
+  const lee = userNamed(late);
+  t.check(!!mixed && !!lee && (mixed.body.members || []).length === 1 &&
+          mixed.body.members[0].value === lee.id,
+          'V2. a pushed group leaves its administrator member out',
+          JSON.stringify(mixed && mixed.body));
+  const rows = keptOutOf(id);
+  const admRow = rows.filter(function (r) {
+    return r.type === 'User' && r.uuid === uuidOf(adm);
+  })[0];
+  const groupRow = rows.filter(function (r) {
+    return r.type === 'Group' && r.name === writeGroup;
+  })[0];
+  t.check(!!admRow && admRow.reason === 'console-role' &&
+          admRow.roles.indexOf('write') >= 0 && !!groupRow &&
+          groupRow.reason === 'role-group' &&
+          groupRow.roles.indexOf('ADMIN_WRITE') >= 0,
+          'V3. the page lists both as kept out, with why',
+          JSON.stringify(rows));
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  const audits = keptOutAudits(id);
+  t.check(audits.filter(function (row) {
+    return row.errorCode === 'STS-SCIMC-0037';
+  }).length === rows.length && rows.length >= 2,
+          'V4. one audit row per decision (STS-SCIMC-0037), not one per ' +
+          'reconciliation', JSON.stringify(audits.map(function (row) {
+            return row.summary;
+          })));
+  ldap.addGroupMember(writeGroup, late, { actor: 'test' });
+  await drain();
+  const lateNow = userNamed(late);
+  t.check(!!lateNow && lateNow.body.active === false &&
+          keptOutOf(id).some(function (r) {
+            return r.uuid === uuidOf(late);
+          }) && !(groupNamed('mixed' + RUN).body.members || []).length,
+          'V5. a person who becomes an administrator after being pushed is ' +
+          'deprovisioned (deactivate) and taken out of their groups',
+          JSON.stringify(lateNow && lateNow.body));
+  const groupDn = ldap.groupDnFor(writeGroup);
+  const lateDn = 'uid=' + late + ',' + ldap.usersDn();
+  const held = Object.assign({}, ldap.readGroupEntry(groupDn).attributes);
+  Object.keys(held).forEach(function (key) {
+    if (key.toLowerCase() === 'member') {
+      held[key] = [].concat(held[key]).filter(function (dn) {
+        return ldap.normalizeDn(String(dn)) !== ldap.normalizeDn(lateDn);
+      });
+    }
+  });
+  ldap.writeGroupEntry(groupDn, held, 'test');
+  await drain();
+  t.check(userNamed(late).body.active !== false &&
+          !keptOutOf(id).some(function (r) {
+            return r.uuid === uuidOf(late);
+          }) && keptOutAudits(id).some(function (row) {
+            return /no longer kept out/.test(String(row.summary)) &&
+                   String(row.summary).indexOf(late) >= 0;
+          }),
+          'V6. no longer an administrator, they are pushed again, the ' +
+          'record goes, and that change is audited once');
+  t.check(deadOf(id).length === 0, 'V7. nothing kept out is a dead letter',
+          JSON.stringify(deadOf(id)));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving administratorsKeptOut().');
+}
+
+// One of a module's exports replaced while `work` runs. The client asks the
+// role register and the console roster through their exports at every call.
+async function replacing(target, name, replacement, work) {
+  log.debug('Entering replacing(). ' + name);
+  const real = target[name];
+  target[name] = replacement;
+  try {
+    await work();
+  } finally {
+    target[name] = real;
+  }
+  log.debug('Leaving replacing().');
+}
+
+// `work` run as a release before #2733 would have: nobody is kept out.
+async function beforeTheRule(work) {
+  log.debug('Entering beforeTheRule().');
+  await replacing(roles, 'roleGroupOf', function () {
+    return '';
+  }, async function () {
+    await replacing(consoleRoster, 'administers', function () {
+      return [];
+    }, work);
+  });
+  log.debug('Leaving beforeTheRule().');
+}
+
+// The uuid of a group's entry.
+function groupUuidOf(name) {
+  log.debug('Entering groupUuidOf().');
+  const entry = ldap.readGroupEntry(ldap.groupDnFor(name));
+  const value = ((entry && entry.attributes) || {}).entryUUID ||
+                ((entry && entry.attributes) || {}).entryuuid || '';
+  log.debug('Leaving groupUuidOf().');
+  return String(Array.isArray(value) ? value[0] : value).toLowerCase();
+}
+
+// What was written to a type's resources since a mark, as `METHOD path`.
+function writesTo(part, since) {
+  log.debug('Entering writesTo().');
+  const out = sp.requests.slice(since).filter(function (r) {
+    return r.method !== 'GET' && r.path.indexOf(part) >= 0;
+  }).map(function (r) {
+    return r.method + ' ' + r.path;
+  });
+  log.debug('Leaving writesTo(). ' + out.length);
+  return out;
+}
+
+function memberIdsOf(group) {
+  log.debug('Entering memberIdsOf().');
+  const out = ((group && group.body.members) || []).map(function (m) {
+    return m.value;
+  }).sort();
+  log.debug('Leaving memberIdsOf().');
+  return out.join(',');
+}
+
+// A client an OLDER RELEASE left behind: the provider has an admin group of
+// its own, of the role group's name, which the client adopted and wrote its
+// members into; the provider's operator has since put their own
+// administrator back. One ordinary group goes beside it.
+async function linkedRoleGroup(id, base, ca, writeGroup, plain) {
+  log.debug('Entering linkedRoleGroup(). ' + id);
+  sp = freshProvider();
+  sp.users['own-admin'] = { id: 'own-admin', v: 1,
+                            body: { userName: 'sp-own-admin' } };
+  sp.groups['own-group'] = { id: 'own-group', v: 1, body: {
+    displayName: writeGroup, members: [{ value: 'own-admin' }] } };
+  await beforeTheRule(async function () {
+    await addBasic(id, base, ca, { groupMode: 'selected', scopeMode: 'all',
+                                   groups: writeGroup + ',' + plain });
+    await act({ action: 'reconcile', id: id });
+    await drain();
+  });
+  const group = sp.groups['own-group'];
+  if (group.body.externalId !== groupUuidOf(writeGroup) ||
+      !memberIdsOf(group) || !groupNamed(plain)) {
+    throw new Error('precondition: the role group adopted with members, ' +
+                    'and the ordinary one pushed: ' +
+                    JSON.stringify(sp.groups));
+  }
+  group.body.members.push({ value: 'own-admin' });
+  group.v++;
+  log.debug('Leaving linkedRoleGroup().');
+  return group;
+}
+
+async function roleGroupsLeft(t, base, ca) {
+  log.debug('Entering roleGroupsLeft().');
+  const writeGroup = String(config.value('admin.writeGroup') || '');
+  const plain = 'plain' + RUN;
+  ldap.createUser('wanda' + RUN, { attributes: { givenName: 'Wanda',
+                                                 sn: 'Writer' } });
+  ldap.addGroupMember(writeGroup, 'wanda' + RUN, { actor: 'test' });
+  ldap.createGroup(plain, { members: ['alice' + RUN] });
+
+  // Kept out, in scope as before.
+  let id = 'rg-a-' + RUN;
+  await linkedRoleGroup(id, base, ca, writeGroup, plain);
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(!!sp.groups['own-group'] &&
+          memberIdsOf(sp.groups['own-group']) === 'own-admin' &&
+          !requestsTo('DELETE', '/Groups/').length && !!groupNamed(plain) &&
+          userNamed('wanda' + RUN).body.active === false &&
+          deadOf(id).length === 0,
+          'W1. a role group an older release adopted is not deleted: the ' +
+          'members this client linked come out, the provider\'s own ' +
+          'administrator stays', JSON.stringify(sp.groups));
+  let mark = sp.requests.length;
+  const again = await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(again.ok && again.deprovisioned === 0 &&
+          !sp.requests.slice(mark).some(function (r) {
+            return /\/Groups\/own-group/.test(r.path);
+          }),
+          'W2. its link is gone: reconciled again, it is neither touched ' +
+          'nor counted', JSON.stringify(again));
+  await act({ action: 'remove-client', id: id });
+
+  // Out of scope because groupMode changed.
+  id = 'rg-b-' + RUN;
+  await linkedRoleGroup(id, base, ca, writeGroup, plain);
+  await act({ action: 'update-client', id: id, groupMode: 'none' });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(!!sp.groups['own-group'] &&
+          memberIdsOf(sp.groups['own-group']) === 'own-admin' &&
+          !requestsTo('DELETE', '/Groups/own-group').length,
+          'W3. nor is it deleted when groupMode stops wanting it',
+          JSON.stringify(sp.groups));
+  t.check(!groupNamed(plain),
+          'W4. an ordinary group leaving the scope is deleted there');
+  await act({ action: 'remove-client', id: id });
+
+  // The provider protects the group.
+  id = 'rg-c-' + RUN;
+  await linkedRoleGroup(id, base, ca, writeGroup, plain);
+  sp.fail.push({ method: 'PATCH', path: '/Groups/own-group',
+                 status: HttpStatus.FORBIDDEN });
+  mark = sp.requests.length;
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(writesTo('/Groups/own-group', mark).join() ===
+            'PATCH /scim/v2/Groups/own-group' && deadOf(id).length === 0,
+          'W5. a 403 is the provider protecting it: one PATCH, nothing ' +
+          'after it, and no dead letter',
+          JSON.stringify([writesTo('/Groups/own-group', mark),
+                          deadOf(id)]));
+  await act({ action: 'remove-client', id: id });
+
+  // No PATCH there.
+  id = 'rg-d-' + RUN;
+  await linkedRoleGroup(id, base, ca, writeGroup, plain);
+  sp.patch = false;
+  mark = sp.requests.length;
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(!writesTo('/Groups/own-group', mark).length &&
+          userNamed('wanda' + RUN).body.active === false &&
+          deadOf(id).length === 0,
+          'W6. a provider with no PATCH is sent nothing for it, and the ' +
+          'administrator is still deactivated',
+          JSON.stringify(writesTo('/', mark)));
+  await act({ action: 'remove-client', id: id });
+
+  // A failure that may pass.
+  id = 'rg-e-' + RUN;
+  await linkedRoleGroup(id, base, ca, writeGroup, plain);
+  sp.fail.push({ method: 'PATCH', path: '/Groups/own-group',
+                 status: HttpStatus.SERVICE_UNAVAILABLE,
+                 headers: { 'Retry-After': '120' } });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  const waiting = memberIdsOf(sp.groups['own-group']);
+  await act({ action: 'deliver-now', id: id });
+  await drain();
+  t.check(/,/.test(waiting) &&
+          memberIdsOf(sp.groups['own-group']) === 'own-admin' &&
+          deadOf(id).length === 0,
+          'W7. a 503 is retried with the link kept, and the members come ' +
+          'out then', JSON.stringify([waiting, sp.groups['own-group']]));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving roleGroupsLeft().');
+}
+
+async function unlinkedAdministrator(t, base, ca) {
+  log.debug('Entering unlinkedAdministrator().');
+  sp = freshProvider();
+  const writeGroup = String(config.value('admin.writeGroup') || '');
+  const id = 'ua-' + RUN;
+  sp.users['adm-there'] = { id: 'adm-there', v: 1, body: {
+    userName: 'adm-there', externalId: uuidOf('adm' + RUN), active: true } };
+  sp.groups['role-there'] = { id: 'role-there', v: 1, body: {
+    displayName: 'role-there', externalId: groupUuidOf(writeGroup) } };
+  await addBasic(id, base, ca, { groupMode: 'all', scopeMode: 'all' });
+  const first = await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(first.ok && first.deprovisioned === 1 &&
+          sp.users['adm-there'].body.active === false,
+          'X1. an administrator there by this realm\'s externalId, never ' +
+          'linked, is deactivated and counted',
+          JSON.stringify([first, sp.users['adm-there']]));
+  t.check(!!sp.groups['role-there'] && sp.groups['role-there'].v === 1 &&
+          !sp.requests.some(function (r) {
+            return /\/Groups\/role-there/.test(r.path);
+          }),
+          'X2. a role group there and never linked is left alone',
+          JSON.stringify(sp.groups['role-there']));
+  const second = await act({ action: 'reconcile', id: id });
+  await drain();
+  t.check(second.ok && second.deprovisioned === 0,
+          'X3. and the next reconciliation has nobody to deprovision',
+          JSON.stringify(second));
+  await act({ action: 'remove-client', id: id });
+
+  // This service's own provider answers 403 to a change of an administrator
+  // (STS-SCIM-0091), which is an operator's to see.
+  sp.users['adm-there'].body.active = true;
+  const other = 'ub-' + RUN;
+  await addBasic(other, base, ca, { groupMode: 'none', scopeMode: 'all' });
+  sp.fail.push({ method: 'PATCH', path: '/Users/adm-there',
+                 status: HttpStatus.FORBIDDEN });
+  await act({ action: 'reconcile', id: other });
+  await drain();
+  const dead = deadOf(other);
+  t.check(dead.length === 1 && dead[0].errorCode === 'STS-SCIMC-0009' &&
+          sp.users['adm-there'].body.active === true,
+          'X4. a 403 to the deactivation is a dead letter',
+          JSON.stringify(dead));
+  await act({ action: 'retry-delivery', id: (dead[0] || {}).id });
+  await drain();
+  t.check(sp.users['adm-there'].body.active === false &&
+          deadOf(other).length === 0,
+          'X5. and retried, once the provider allows it, it deactivates ' +
+          'them', JSON.stringify(sp.users['adm-there']));
+  await act({ action: 'remove-client', id: other });
+  log.debug('Leaving unlinkedAdministrator().');
+}
+
+async function notKnown(t, base, ca) {
+  log.debug('Entering notKnown().');
+  sp = freshProvider();
+  const name = 'yan' + RUN;
+  const crew = 'crew' + RUN;
+  const id = 'nk-' + RUN;
+  ldap.createUser(name, { attributes: { givenName: 'Yan', sn: 'Known' } });
+  ldap.createGroup(crew, { members: [name] });
+  await addBasic(id, base, ca, { groupMode: 'member-groups',
+    scopeMode: 'filter', scopeFilter: '(sn=Known)' });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  const yan = userNamed(name);
+  if (!yan || memberIdsOf(groupNamed(crew)) !== yan.id) {
+    throw new Error('precondition: a person and their group pushed: ' +
+                    JSON.stringify([sp.users, sp.groups]));
+  }
+  const unreadable = function () {
+    throw new Error('the store did not answer');
+  };
+  let mark = sp.requests.length;
+  let result = null;
+  let view = null;
+  await replacing(consoleRoster, 'administers', unreadable,
+    async function () {
+      rewrite(name, { title: 'Unread' });
+      result = await act({ action: 'reconcile', id: id });
+      await drain();
+      view = scimClients.view({ client: id }).client;
+    });
+  t.check(result.ok && result.deprovisioned === 0 &&
+          !writesTo('/', mark).length &&
+          userNamed(name).body.active !== false &&
+          memberIdsOf(groupNamed(crew)) === yan.id,
+          'Y1. while the roster cannot be read nothing is written there: ' +
+          'nobody deactivated, no member taken out, no group deleted',
+          JSON.stringify([result, writesTo('/', mark)]));
+  const retrying = view.queues.retrying;
+  t.check(retrying.length === 2 && retrying.every(function (row) {
+    return row.errorCode === 'STS-SCIMC-0038';
+  }) && !view.pausedUntil && view.failures === 0 &&
+          !view.queues.dead.length && !view.keptOut.length,
+          'Y2. the person and the group are retried (STS-SCIMC-0038), the ' +
+          'client is not paused, and neither is listed as kept out',
+          JSON.stringify([view.queues, view.keptOut]));
+  await act({ action: 'deliver-now', id: id });
+  await drain();
+  t.check(userNamed(name).body.title === 'Unread' &&
+          scimClients.view({ client: id }).client.queues.counts
+            .retrying === 0 && deadOf(id).length === 0,
+          'Y3. once it can be read, the change is delivered',
+          JSON.stringify(userNamed(name)));
+  mark = sp.requests.length;
+  await replacing(roles, 'roleGroupOf', unreadable, async function () {
+    result = await act({ action: 'reconcile', id: id });
+    await drain();
+    view = scimClients.view({ client: id }).client;
+  });
+  t.check(result.ok && result.deprovisioned === 0 &&
+          !writesTo('/Groups', mark).length && !!groupNamed(crew) &&
+          view.queues.retrying.length === 1 &&
+          view.queues.retrying[0].errorCode === 'STS-SCIMC-0038',
+          'Y4. nor is a group whose role cannot be read deleted: it is ' +
+          'retried', JSON.stringify([result, writesTo('/Groups', mark)]));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving notKnown().');
+}
+
+async function keptOutFollowsScope(t, base, ca) {
+  log.debug('Entering keptOutFollowsScope().');
+  sp = freshProvider();
+  const id = 'kf-' + RUN;
+  await addBasic(id, base, ca, { groupMode: 'all', scopeMode: 'all' });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  const before = keptOutOf(id);
+  await act({ action: 'update-client', id: id, groupMode: 'none',
+             scopeMode: 'filter', scopeFilter: '(givenName=Alice)' });
+  await act({ action: 'reconcile', id: id });
+  await drain();
+  const after = keptOutOf(id);
+  t.check(before.some(function (row) {
+    return row.type === 'User';
+  }) && before.some(function (row) {
+    return row.type === 'Group';
+  }) && !after.length,
+          'Z1. with the scope and groupMode narrowed, a reconciliation ' +
+          'takes off the list the people and groups this client would not ' +
+          'push anyway', JSON.stringify([before, after]));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving keptOutFollowsScope().');
+}
+
 async function adoption(t, base, ca) {
   log.debug('Entering adoption().');
   sp = freshProvider();
@@ -1120,7 +1653,7 @@ async function adoption(t, base, ca) {
           JSON.stringify(after.map(function (r) {
             return r.method + ' ' + r.path;
           })));
-  sp.fail.push({ method: 'POST', path: '/Users', status: 409 });
+  sp.fail.push({ method: 'POST', path: '/Users', status: HttpStatus.CONFLICT });
   ldap.createUser('frank' + RUN, { attributes: { givenName: 'Frank',
                                                  sn: 'Hill' } });
   await drain(3);
@@ -1216,7 +1749,8 @@ async function resourceRules(t, base, ca) {
           Array.isArray(put.body.emails) && !put.body.emails.length,
           'N4. a replace clears what the entry lost: null, and [] for a ' +
           'multi-valued attribute', JSON.stringify(put && put.body));
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 408 });
+  sp.fail.push({ method: 'PUT', path: '/Users/', status:
+               HttpStatus.REQUEST_TIMEOUT });
   rewrite('gina' + RUN, { title: 'Timed' });
   await drain(3);
   dead = deadOf(id);
@@ -1227,7 +1761,7 @@ async function resourceRules(t, base, ca) {
   await act({ action: 'purge-dead', id: id });
   const user = userNamed('gina' + RUN);
   const before = sp.requests.length;
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidVers' });
   rewrite('gina' + RUN, { title: 'Versioned' });
   await drain();
@@ -1240,21 +1774,162 @@ async function resourceRules(t, base, ca) {
           userNamed('gina' + RUN).body.title === 'Versioned' &&
           deadOf(id).length === 0,
           'N6. a 400 invalidVers re-reads the version and tries again', seq);
-  sp.fail.push({ method: 'PUT', path: '/Users/', status: 400,
+  sp.fail.push({ method: 'PUT', path: '/Users/', status: HttpStatus.BAD_REQUEST,
                  scimType: 'invalidValue', numeric: true });
   rewrite('gina' + RUN, { title: 'Numbered' });
   await drain(3);
   dead = deadOf(id);
   t.check(dead.length === 1 && /scimType invalidValue/.test(dead[0].why) &&
-          scimRules.errorOf({ status: 409, scimType: 'uniqueness' })
-            .status === 409 &&
-          scimRules.errorOf({ status: '409' }).status === 409 &&
+          scimRules.errorOf({ status: HttpStatus.CONFLICT, scimType:
+                            'uniqueness' })
+            .status === HttpStatus.CONFLICT &&
+          scimRules.errorOf({ status: '409' }).status === HttpStatus.CONFLICT &&
           scimRules.errorOf({ scimType: 'a b' }).scimType === '',
           'N7. an Error body is read whether its status is a number or a ' +
           'string, and its scimType is on the dead letter',
           JSON.stringify(dead));
   await act({ action: 'remove-client', id: id });
   log.debug('Leaving resourceRules().');
+}
+
+async function customAttributes(t, base, ca) {
+  log.debug('Entering customAttributes().');
+  const attributePolicy = require('../common/attribute_policy');
+  sp = freshProvider();
+  const defined = [
+    attributePolicy.define({ name: 'costCenter', label: 'Cost center',
+                             syntax: 'integer' }),
+    attributePolicy.define({ name: 'badgeIds', label: 'Badges',
+                             syntax: 'string', multiValued: true }),
+    attributePolicy.define({ name: 'hiredOn', label: 'Hired on',
+                             syntax: 'date' }),
+    attributePolicy.define({ name: 'deskCode', label: 'Desk',
+                             syntax: 'string' }),
+    attributePolicy.define({ name: 'roomCodes', label: 'Rooms',
+                             syntax: 'string', multiValued: true })];
+  if (!defined.every(function (one) {
+    return one && one.ok;
+  })) {
+    throw new Error('precondition: five custom attributes defined: ' +
+                    JSON.stringify(defined));
+  }
+  const id = 'custom-' + RUN;
+  await addBasic(id, base, ca, { scopeMode: 'filter',
+                                 scopeFilter: '(sn=Custom)' });
+  const name = 'cora' + RUN;
+  ldap.createUser(name, { attributes: { givenName: 'Cora', sn: 'Custom',
+    mail: name + '@example.test', costCenter: '4711',
+    badgeIds: ['B1', 'B2'], hiredOn: '20240115', deskCode: 'D9',
+    roomCodes: ['R1', 'R2'] } });
+  await drain();
+  const post = requestsTo('POST', '/Users').filter(function (r) {
+    return r.body && r.body.userName === name;
+  })[0];
+  t.check(!!post && post.body.schemas.indexOf(CUSTOM) < 0 &&
+          Object.keys(post.body).every(function (key) {
+            return key.indexOf(CUSTOM) < 0;
+          }) && requestsTo('GET', '/Schemas').length === 0,
+          'U1. a provider whose User type does not list the extension gets ' +
+          'none of it, and /Schemas is not read',
+          JSON.stringify(post && post.body));
+  sp.customMembers = [
+    { name: 'costCenter', type: 'integer' },
+    { name: 'BADGEIDS', type: 'string', multiValued: true },
+    { name: 'hiredOn', type: 'dateTime' },
+    { name: 'roomCodes', type: 'string' },
+    { name: 'serial', type: 'string', mutability: 'readOnly' }];
+  await act({ action: 'test-connection', id: id });
+  const mark = sp.requests.length;
+  rewrite(name, { title: 'Accountant' });
+  await drain();
+  let put = sp.requests.slice(mark).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  const ext = put && put.body[CUSTOM];
+  t.check(!!ext && put.body.schemas.indexOf(CUSTOM) > 0 &&
+          ext.costCenter === 4711 &&
+          JSON.stringify(ext.BADGEIDS) === '["B1","B2"]' &&
+          ext.hiredOn === '2024-01-15T00:00:00Z' &&
+          !('deskCode' in ext) && !('roomCodes' in ext) &&
+          !('serial' in ext) &&
+          requestsTo('GET', '/Schemas/' + encodeURIComponent(CUSTOM))
+            .length === 1,
+          'U2. a provider that lists it gets the members its /Schemas ' +
+          'defines, in its names and declared types, and nothing else',
+          JSON.stringify(put && put.body));
+  const custom = scimClients.view({ client: id }).client.discovery
+    .customAttributes;
+  t.check(custom && custom.offered === true &&
+          custom.sent.slice().sort().join() ===
+            'badgeIds,costCenter,hiredOn' &&
+          custom.notDefined.slice().sort().join() === 'deskCode,roomCodes' &&
+          !custom.why,
+          'U3. the client\'s view names what is sent and what is not ' +
+          '(not defined there, or single-valued there)',
+          JSON.stringify(custom));
+  const before = sp.requests.length;
+  rewrite(name, {}, ['costCenter', 'badgeIds']);
+  await drain();
+  put = sp.requests.slice(before).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body[CUSTOM] && put.body[CUSTOM].costCenter === null &&
+          Array.isArray(put.body[CUSTOM].BADGEIDS) &&
+          !put.body[CUSTOM].BADGEIDS.length &&
+          put.body[CUSTOM].hiredOn === '2024-01-15T00:00:00Z' &&
+          deadOf(id).length === 0,
+          'U4. a replace clears the custom attributes the entry lost: ' +
+          'null, and [] for a multi-valued one',
+          JSON.stringify(put && put.body));
+  sp.schemaByIdMissing = true;
+  sp.customMembers = [{ name: 'costCenter', type: 'string' }];
+  await act({ action: 'test-connection', id: id });
+  const later = sp.requests.length;
+  rewrite(name, { costCenter: '12' });
+  await drain();
+  put = sp.requests.slice(later).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body[CUSTOM] &&
+          put.body[CUSTOM].costCenter === '12' &&
+          !('hiredOn' in put.body[CUSTOM]) &&
+          requestsTo('GET', '/Schemas').some(function (r) {
+            return /\/Schemas$/.test(r.path);
+          }),
+          'U5. /Schemas is read from the list where /Schemas/{id} is not ' +
+          'answered, and a member the provider no longer defines is ' +
+          'neither sent nor cleared', JSON.stringify(put && put.body));
+  sp.customMembers = null;
+  await act({ action: 'test-connection', id: id });
+  const last = sp.requests.length;
+  rewrite(name, { title: 'Auditor' });
+  await drain();
+  put = sp.requests.slice(last).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body.title === 'Auditor' &&
+          put.body.schemas.indexOf(CUSTOM) < 0 && !(CUSTOM in put.body),
+          'U6. a provider that stops listing the extension gets none of it ' +
+          'again, clears included', JSON.stringify(put && put.body));
+  // Lost while the provider does not define it, and defined again later:
+  // costCenter was sent (U5), so it is still this client's to clear.
+  rewrite(name, {}, ['costCenter']);
+  await drain();
+  sp.customMembers = [{ name: 'costCenter', type: 'string' }];
+  await act({ action: 'test-connection', id: id });
+  const back = sp.requests.length;
+  rewrite(name, { title: 'Director' });
+  await drain();
+  put = sp.requests.slice(back).filter(function (r) {
+    return r.method === 'PUT' && /\/Users\//.test(r.path);
+  }).pop();
+  t.check(!!put && put.body[CUSTOM] &&
+          put.body[CUSTOM].costCenter === null,
+          'U7. a custom attribute the entry lost while the provider did not ' +
+          'define it is cleared once the provider defines it again',
+          JSON.stringify(put && put.body));
+  await act({ action: 'remove-client', id: id });
+  log.debug('Leaving customAttributes().');
 }
 
 async function paging(t, base, ca) {
@@ -1308,7 +1983,7 @@ async function paging(t, base, ca) {
   await drain();
   sp.tooManyAbove = 0;
   sp.fail.push({ method: 'GET', path: '/Users', query: 'filter=',
-                 status: 400, scimType: 'tooMany' });
+                 status: HttpStatus.BAD_REQUEST, scimType: 'tooMany' });
   ldap.createUser('hank' + RUN, { attributes: { givenName: 'Alice',
                                                 sn: 'Hank' } });
   await drain();
@@ -1364,7 +2039,8 @@ async function deleteStale(t, base, ca) {
   await act({ action: 'reconcile', id: id });
   await drain();
   const alice = userNamed('alice' + RUN);
-  sp.fail.push({ method: 'DELETE', path: '/Users/', status: 412 });
+  sp.fail.push({ method: 'DELETE', path: '/Users/', status:
+               HttpStatus.PRECONDITION_FAILED });
   await act({ action: 'update-client', id: id,
               scopeFilter: '(givenName=Nobody' + RUN + ')' });
   await act({ action: 'reconcile', id: id });
@@ -1461,7 +2137,7 @@ async function uploaded(t, material, dir) {
   } finally {
     sp.auth = 'basic';
     sp.requireCert = false;
-    server.close();
+    stopProvider(server);
   }
   log.debug('Leaving uploaded().');
 }
@@ -1550,8 +2226,14 @@ async function run(t) {
               'K1. no view or audit row holds a credential');
       await act({ action: 'remove-client', id: 'basic-' + RUN });
       await groupModes(t, base, material.ca);
+      await administratorsKeptOut(t, base, material.ca);
+      await roleGroupsLeft(t, base, material.ca);
+      await unlinkedAdministrator(t, base, material.ca);
+      await notKnown(t, base, material.ca);
+      await keptOutFollowsScope(t, base, material.ca);
       await adoption(t, base, material.ca);
       await resourceRules(t, base, material.ca);
+      await customAttributes(t, base, material.ca);
       await paging(t, base, material.ca);
       await scheduled(t, base, material.ca);
       await deleteStale(t, base, material.ca);
@@ -1561,7 +2243,7 @@ async function run(t) {
   } finally {
     process.stdout.write = write;
     helpersLog.level(level);
-    server.close();
+    stopProvider(server);
     realms.remove(realm.id);
   }
   lines.forEach(function (line) {

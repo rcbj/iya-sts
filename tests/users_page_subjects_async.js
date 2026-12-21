@@ -154,12 +154,16 @@ async function prepare(t) {
     queryAsync: function (name, args) {
       counts.queryAsync++;
       asyncNames[name] = (asyncNames[name] || 0) + 1;
-      if (name === 'byKeys') {
-        asyncByKeys.push((args[1] || []).slice());
-      } else if (name === 'byName') {
-        asyncByName.push(args[2]);
-      } else if (name === 'byAttribute') {
-        asyncByAttr.push(String(args[1]) + '=' + String(args[2]));
+      switch (name) {
+        case 'byKeys':
+          asyncByKeys.push((args[1] || []).slice());
+          break;
+        case 'byName':
+          asyncByName.push(args[2]);
+          break;
+        case 'byAttribute':
+          asyncByAttr.push(String(args[1]) + '=' + String(args[2]));
+          break;
       }
       if (name === 'withUuids') {
         return Promise.resolve(withUuids(args));

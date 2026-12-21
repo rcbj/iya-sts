@@ -64,6 +64,7 @@ import applications = require('../common/applications');
 import DescriptionPages = require('../common/description_pages');
 import umaStore = require('./uma_store');
 import umaPat = require('./uma_pat');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -94,27 +95,21 @@ const METADATA_PATH = '/.well-known/uma2-configuration';
 // The UMA grant, as the token endpoint will name it (phase 4).
 const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:uma-ticket';
 
-// The members of a resource description (Federated Authorization 3.1).
-// Anything else a resource server sends is not stored: the specification
-// lets an authorization server define extensions, this one defines none,
-// and a member nobody reads is a member nobody bounded.
-const DESCRIPTION_MEMBERS = Object.freeze(['resource_scopes', 'description',
-                                           'icon_uri', 'name', 'type']);
-
 // Bounds on what one request may carry, beside the settings.
-const MAX_SCOPE_LENGTH = 256;
-const MAX_NAME_LENGTH = 512;
-const MAX_TYPE_LENGTH = 512;
-const MAX_DESCRIPTION_LENGTH = 4096;
-const MAX_ICON_URI_LENGTH = 2048;
-const MAX_PERMISSIONS = 100;
+import UmaProperties = require('./properties');
+const MAX_SCOPE_LENGTH = UmaProperties.MAX_SCOPE_LENGTH;
+const MAX_NAME_LENGTH = UmaProperties.MAX_NAME_LENGTH;
+const MAX_TYPE_LENGTH = UmaProperties.MAX_TYPE_LENGTH;
+const MAX_DESCRIPTION_LENGTH = UmaProperties.MAX_DESCRIPTION_LENGTH;
+const MAX_ICON_URI_LENGTH = UmaProperties.MAX_ICON_URI_LENGTH;
+const MAX_PERMISSIONS = UmaProperties.MAX_PERMISSIONS;
 
 // A printable string with no control character.
 const PRINTABLE = /^[^\x00-\x1f\x7f]+$/;
 
 // The sweep's id and how often it runs.
 const JOB = 'uma.sweep';
-const JOB_EVERY_MS = 10 * 60 * 1000;
+const JOB_EVERY_MS = UmaProperties.JOB_EVERY_MS;
 
 interface Capabilities {
   // The `uma-ticket` grant is performed at the token endpoint (phase 4).
@@ -349,6 +344,10 @@ class UmaSurface {
                            description: MAX_DESCRIPTION_LENGTH,
                            icon_uri: MAX_ICON_URI_LENGTH };
     let problem = '';
+    // The members of a resource description (Federated Authorization 3.1).
+    // Anything else a resource server sends is not stored: the specification
+    // lets an authorization server define extensions, this one defines none,
+    // and a member nobody reads is a member nobody bounded.
     ['name', 'type', 'description', 'icon_uri'].forEach(function (key) {
       if (problem || given[key] === undefined || given[key] === null) {
         return;
@@ -508,7 +507,8 @@ class UmaSurface {
     const malformed = function (why: string): Json {
       log.debug("Entering malformed().");
       log.debug("Leaving malformed().");
-      return { status: 400, code: 'STS-UMA-0117', error: 'invalid_request',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0117', error:
+        'invalid_request',
                why: why };
     };
     if (body === undefined || body === null || !items.length) {
@@ -540,7 +540,7 @@ class UmaSurface {
       const row = self.ownResource(caller, one.resource_id);
       if (!row) {
         log.debug("Leaving UmaSurface.readPermissions(). Unknown resource.");
-        return { status: 400, code: 'STS-UMA-0118',
+        return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0118',
                  error: 'invalid_resource_id',
                  why: 'At least one resource_id is not one this resource ' +
                       'server registered for this resource owner.' };
@@ -551,7 +551,8 @@ class UmaSurface {
       });
       if (stray.length) {
         log.debug("Leaving UmaSurface.readPermissions(). Unknown scope.");
-        return { status: 400, code: 'STS-UMA-0119', error: 'invalid_scope',
+        return { status: HttpStatus.BAD_REQUEST, code: 'STS-UMA-0119', error:
+          'invalid_scope',
                  why: 'At least one scope is not one the resource "' +
                       row._id + '" was registered with.' };
       }
@@ -586,14 +587,18 @@ class UmaSurface {
    * the UMA members, advertising only what answers.
    *
    * @param req - the request
+   * @param raw - optional; true for what this service builds, without the
+   *   authorization server profile's overrides (`asMetadata()`'s `raw`):
+   *   the console's view (#2671), whose model is closed where an
+   *   override's value is any JSON
    * @returns the document
    */
-  metadata(req: Req): Json {
+  metadata(req: Req, raw?: boolean): Json {
     const self = this;
     const { log, helpers } = this.deps;
-    log.debug("Entering UmaSurface.metadata().");
+    log.debug("Entering UmaSurface.metadata(). raw=" + !!raw);
     const oauth = self.deps.loadOauth2();
-    const out: Json = Object.assign({}, oauth.asMetadata(req) || {});
+    const out: Json = Object.assign({}, oauth.asMetadata(req, raw) || {});
     // The signed form describes the OAuth document it was signed from; it
     // is not re-signed here, so it is not carried.
     delete out.signed_metadata;
@@ -626,7 +631,8 @@ class UmaSurface {
       log.debug("Leaving UmaSurface.sendMetadata(). Off.");
       return;
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(self.metadata(req), null, 2));
     log.debug("Leaving UmaSurface.sendMetadata().");
   }
@@ -859,7 +865,8 @@ class UmaSurface {
   private unsupported(res: Res, what: string): void {
     const { log } = this.deps;
     log.debug("Entering UmaSurface.unsupported().");
-    this.fail(res, 405, 'STS-UMA-0115', 'unsupported_method_type',
+    this.fail(res, HttpStatus.METHOD_NOT_ALLOWED, 'STS-UMA-0115',
+              'unsupported_method_type',
               what + ' does not take this method.');
     log.debug("Leaving UmaSurface.unsupported().");
   }
@@ -908,7 +915,7 @@ class UmaSurface {
                   'registered the resource ' + row._id + ' with ' +
                   row.resource_scopes.length + ' scope(s).');
       const base = String(self.deps.helpers.baseUrlOf(req, 'uma') || '');
-      res.status(201).type('application/json')
+      res.status(HttpStatus.CREATED).type('application/json')
          .set('Cache-Control', 'no-store')
          .set('Location', base + RREG_PATH + '/' + row._id)
          .send(JSON.stringify({ _id: row._id,
@@ -931,7 +938,7 @@ class UmaSurface {
       }).map(function (row: Json) {
         return String(row._id);
       });
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store').send(JSON.stringify(ids));
       log.debug('Leaving GET ' + RREG_PATH + '. ' + ids.length);
     });
@@ -965,7 +972,7 @@ class UmaSurface {
         log.debug('Leaving GET ' + PATH_ID + '. Refused.');
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(UmaSurface.describe(found.row)));
       log.debug('Leaving GET ' + PATH_ID + '.');
@@ -1002,7 +1009,7 @@ class UmaSurface {
                   'updated the resource ' + row._id + (withdrawn.length
                     ? '; ' + withdrawn.length + ' scope(s) withdrawn, ' +
                       revoked + ' RPT(s) revoked' : '') + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ _id: row._id }));
       log.debug('Leaving PUT ' + PATH_ID + '.');
@@ -1021,7 +1028,7 @@ class UmaSurface {
                   'Resource server "' + found.caller.resourceServer + '" ' +
                   'deleted the resource ' + found.row._id + '; ' + revoked +
                   ' RPT(s) revoked.');
-      res.status(204).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug('Leaving DELETE ' + PATH_ID + '.');
     });
     // 405 IS MIDDLEWARE AND NOT A ROUTE, for /admin/sts-metadata's reason
@@ -1087,7 +1094,7 @@ class UmaSurface {
                   'Resource server "' + caller.resourceServer + '" was ' +
                   'issued a permission ticket for ' +
                   read.permissions.length + ' resource(s).');
-      res.status(201).type('application/json')
+      res.status(HttpStatus.CREATED).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ ticket: made.value }));
       log.debug('Leaving POST ' + PERM_PATH + '.');
@@ -1148,7 +1155,7 @@ class UmaSurface {
       const info = self.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug('Leaving GET ' + BASE_PATH + '. JSON.');
         return;
       }

@@ -47,6 +47,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 
@@ -933,8 +934,7 @@ class WebAnswers {
         out.serviceAccount.destination = now.destination || null;
         out.serviceAccount.secretName = now.secretName || null;
         if (out.serviceAccount.rotation) {
-          out.serviceAccount.rotation.rotates =
-            !!out.serviceAccount.rotation.enabled && !!now.destination;
+          out.serviceAccount.rotation.rotates = !!now.destination;
         }
         draft.secretName = now.secretName || '';
       }
@@ -1057,6 +1057,23 @@ class WebAnswers {
       return { json: out,
                banner: ok ? kit.note(kit.esc(message))
                           : kit.warn(kit.esc(message), 'That was refused') };
+    }
+    // A VERIFICATION STARTED: the Verifier request tab drawn again with the
+    // hand-off panel for it (`state.verifierStart`) — the QR code, the
+    // openid4vp:// URI with a Copy button, the same-device wallet link —
+    // where the strip showed only the answer's sentence. A refusal is the
+    // strip's, in the server's words.
+    if (page === '/admin/vc' && action === 'start' && ok &&
+        answer.requestUri) {
+      const out = WebAnswers.copy(json);
+      out.state = Object.assign({}, out.state || {}, {
+        verifierStart: { state: answer.state || '',
+                         requestUri: answer.requestUri,
+                         walletUrl: answer.walletUrl || '',
+                         expiresAt: answer.expiresAt || '',
+                         format: answer.format || '',
+                         mode: answer.mode || '' } });
+      return { json: out, banner: kit.note(kit.esc(answer.message || '')) };
     }
     if (page === '/admin/oidfed' && ok && answer.resolution) {
       const out = WebAnswers.copy(json);
@@ -1823,8 +1840,13 @@ class WebAnswers {
             'class="state-none">' + t.html('consoleAnswers.created.hashSet') +
             '</td></tr>';
         }
+        // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6), as on the
+        // person's own page.
+        const values = [].concat(attributes[name] || []);
         return '<tr><td><code>' + kit.esc(name) + '</code></td><td>' +
-          kit.esc([].concat(attributes[name] || []).join(', ')) +
+          WebMask.cell(name, values, kit.esc(values.join(', ')),
+                       { entry: String(result.dn || ''), t: t,
+                         separator: ', ' }) +
           '</td></tr>';
       }).join('') +
       '</table>' +
@@ -2314,10 +2336,10 @@ class WebAnswers {
                            t.text('consoleAnswers.done'));
     return kit.note(kit.esc(message).replace(/\*\*(.+?)\*\*/g,
                                              '<strong>$1</strong>')) +
+      // NOT KEPT (#3036): the entry holds the public half only, so this is
+      // the one showing there will ever be.
       kit.warn('<p>' + t.html('consoleAnswers.person.warn', {
-          person: String(result.person),
-          attribute: saml ? 'stsSamlAssertionPrivateKey'
-                          : 'stsAssertionPrivateKey' }) + '</p>' +
+          person: String(result.person) }) + '</p>' +
         (saml
           // THE RFC 7522 SHAPE: what the person signs is an <Assertion>.
           ? '<p>' + t.html('consoleAnswers.person.saml', {

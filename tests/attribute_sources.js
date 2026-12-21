@@ -251,6 +251,61 @@ async function scheduled(t) {
           attributesOf(BOB).costcenter[0] === 'CC-11',
           'E1. the refresh pages through the people after a cursor and ' +
           'writes each', JSON.stringify(pages));
+  // E2 (#1590): another node's request, refused by the source, writes the
+  // status row back from its copy of before the run's page; the run's place
+  // is a row of its own, so the next page goes on from it.
+  const handle = realms.handleFor('attribute_sources.status');
+  const realmId = String(realms.currentId() || '');
+  const held = handle.read(realmId, 'hr');
+  const stale = Object.assign({}, held.present ? held.value : {});
+  config.setOverride('attributeSources.refreshBatch', '1');
+  await register.runScheduled({ params: { source: 'hr' },
+                                stillOwner: function () {
+                                  return true;
+                                } });
+  config.clearOverride('attributeSources.refreshBatch');
+  const placed = register.view().sources.filter(function (one) {
+    return one.id === 'hr';
+  })[0].status;
+  handle.restore(realmId, 'hr', Object.assign({}, stale,
+    { lastError: 'refused at the other node', failures: 1 }));
+  const after = register.view().sources.filter(function (one) {
+    return one.id === 'hr';
+  })[0].status;
+  t.check(placed.cursorOpen === true && !!placed.cursor &&
+          after.cursorOpen === true && after.cursor === placed.cursor &&
+          after.lastError === 'refused at the other node',
+          'E2. a request\'s status write from an older copy at another ' +
+          'node leaves the run\'s place where the job put it',
+          JSON.stringify({ placed: placed, after: after }));
+  // E3 (#1590): a page whose person the source refused writes that error
+  // and nothing after it, so another node's later error is not written
+  // over with this node's copy.
+  const realRefresh = register.refreshPerson;
+  let theirs = null;
+  register.refreshPerson = async function () {
+    const r = await realRefresh.apply(register, arguments);
+    theirs = { lastError: 'a later error at the other node', failures: 9 };
+    handle.restore(realmId, 'hr', theirs);
+    return { refused: false, changed: [],
+             failures: [{ source: 'hr', error: 'refused' }].concat(
+               r.failures) };
+  };
+  config.setOverride('attributeSources.refreshBatch', '1');
+  try {
+    await register.runScheduled({ params: { source: 'hr' },
+                                  stillOwner: function () {
+                                    return true;
+                                  } });
+  } finally {
+    register.refreshPerson = realRefresh;
+    config.clearOverride('attributeSources.refreshBatch');
+  }
+  const kept = handle.read(realmId, 'hr');
+  t.check(kept.present && kept.value === theirs,
+          'E3. a page with failures writes no status after them, so the ' +
+          'other node\'s later error is the row as it arrived',
+          JSON.stringify(kept.value));
   log.debug('Leaving scheduled().');
 }
 

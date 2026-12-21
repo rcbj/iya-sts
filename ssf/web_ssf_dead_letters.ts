@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 // ---------------------------------------------------------------------------
 // MONITORING -> SHARED SIGNALS -> DEAD LETTERS (2026-09-14).
 //
@@ -251,11 +249,10 @@ class SsfDeadLettersPage {
             '');
       return '<tr><td class="who">' + (row.state === 'unknown'
           ? '<code>' + kit.esc(row.stream_id) + '</code>'
-          // `stream` narrows /admin/ssf's paged cards to this one (#313's
-          // sweep), so the fragment lands whatever page it would be on.
-          : '<a href="/admin/ssf?stream=' +
-            kit.esc(encodeURIComponent(row.stream_id)) + '#stream-' +
-            kit.esc(row.stream_id) +
+          // The stream's own page, where its Revive and Drop controls are
+          // (rcbj, 2026-12-19; it was /admin/ssf's card, found by `stream`).
+          : '<a href="/admin/ssf/stream?stream=' +
+            kit.esc(encodeURIComponent(row.stream_id)) +
             '" title="' +
             kit.esc(t.text('consoleSsfDeadLetters.streams.cardTip')) +
                      '"><code>' +

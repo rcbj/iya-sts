@@ -38,6 +38,7 @@ const Formats = require('../report/formats');
 
 const log = require('bunyan').createLogger({ name: 'report_query',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const limits = Limits.fixed({
   syncMaxRows: 5,
@@ -1141,12 +1142,11 @@ function directoryDouble(windowed) {
     groupsOfUser: function (name) {
       calls.groups++;
       // Ada is listed by two groups (#1002: a filter on one of them must
-      // still find her, as rcbj in group1 was not found on 8081) and claims
-      // a third through her own memberOf, which the row leaves out.
+      // still find her, as rcbj in group1 was not found on 8081). Since
+      // #1622 groupsOfUser() answers only the groups that list a person.
       return { groups: name === 'ada' ? [
-        { cn: 'staff', via: ['member'], viaMemberOf: false },
-        { cn: 'ops', via: ['member'], viaMemberOf: false },
-        { cn: 'claimed', via: [], viaMemberOf: true }
+        { cn: 'staff', via: ['member'] },
+        { cn: 'ops', via: ['member'] }
       ] : [] };
     },
     residentsPageAsync: function () {
@@ -2643,7 +2643,7 @@ function groups(t) {
   for (let i = 1; i <= 120; i++) {
     many.push({ username: 'u' + i, role: i % 2 ? 'primary' : 'mfa' });
   }
-  runtime.showRun({ status: 200, json: { fields: ['username', 'role'],
+  runtime.showRun({ status: HttpStatus.OK, json: { fields: ['username', 'role'],
     rows: many } });
   t.equal((painted.match(/<tr><td>/g) || []).length, 50,
     'Run draws the first fifty rows, not every row');
@@ -2822,7 +2822,7 @@ async function holdersChecks(t) {
     }).join(','), 'ES256,ML-DSA-65,ES256', 'each with its own algorithm');
     t.equal(adaKeys.map(function (row) {
       return row.lane;
-    }).join(','), 'classical,pqc,classical', 'and its own lane');
+    }).join(','), 'primary,pqc,primary', 'and its own lane');
     t.equal(adaKeys.map(function (row) {
       return row.credentialId;
     }).join(','), 'c-primary--7,c-primary--49,c-mfa--7', 'and its own id');
@@ -3075,7 +3075,7 @@ async function holdersChecks(t) {
       return row.username + '/' + row.channel + '/' + row.algorithm + '/' +
         row.lane + '/' + row.format;
     }).sort().join(','),
-      'ada/app/ML-DSA-65/pqc/dc+sd-jwt,ada/web/ES256/classical/dc+sd-jwt',
+      'ada/app/ML-DSA-65/pqc/dc+sd-jwt,ada/web/ES256/primary/dc+sd-jwt',
       'one row per KIND of live copy, with channel, algorithm, lane and ' +
       'format');
     const webRow = issued.rows.filter(function (row) {

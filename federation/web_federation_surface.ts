@@ -79,7 +79,7 @@ class FederationSurface extends WebSurface {
     try {
       const state = JSON.parse(text);
       return state && typeof state === 'object' && state.view ? state : null;
-    } catch (e) {
+    } catch {
       // Not JSON: the page says it could not be drawn.
       return null;
     }

@@ -67,6 +67,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'token_exchange_product',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -245,11 +246,11 @@ function childMain() {
     // refused" on the act's row of `type`.
     const refusedAs = function (m, r, error, code, type) {
       if (m === 'product') {
-        return r.status === 400 && r.json.error === error &&
+        return r.status === HttpStatus.BAD_REQUEST && r.json.error === error &&
                !r.json.access_token && codeRecorded(code);
       }
       const row = lastAct(type);
-      return r.status === 200 && !!row &&
+      return r.status === HttpStatus.OK && !!row &&
              /WOULD HAVE BEEN REFUSED/.test(row.authorizedBy);
     };
     // A client named as an actor, in the one form its subject takes in the
@@ -284,7 +285,7 @@ function childMain() {
       let r = await by('txp-front', aliceToken(), { audience: BACK });
       let claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
       let row = lastAct('oauth-delegation');
-      note(r.status === 200 && claims.act &&
+      note(r.status === HttpStatus.OK && claims.act &&
            claims.act.sub === clientSubIn(m, 'txp-front') &&
            claims.act.iss === claims.iss && !!claims.iss &&
            urls.holds(claims.aud, BACK) && row &&
@@ -308,7 +309,7 @@ function childMain() {
       const frontClaims = frontCc.json.access_token
         ? claimsOf(frontCc.json.access_token) : {};
       const frontSub = frontClaims.sub || '';
-      note(frontCc.status === 200 && frontClaims.aud === 'txp-front',
+      note(frontCc.status === HttpStatus.OK && frontClaims.aud === 'txp-front',
            P + 'a2-aud. a client_credentials token asking for nothing else ' +
            'is addressed to the client itself (#550)',
            frontCc.status + ' ' + JSON.stringify(frontClaims.aud));
@@ -316,7 +317,7 @@ function childMain() {
         actor_token: String(frontCc.json.access_token || ''),
         actor_token_type: ACCESS });
       claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
-      note(r.status === 200 && claims.act && frontSub &&
+      note(r.status === HttpStatus.OK && claims.act && frontSub &&
            claims.act.sub === frontSub && frontSub ===
              clientSubIn(m, 'txp-front') && claims.act.iss === claims.iss,
            P + 'a2. the actor_token\'s subject is the actor: S presenting ' +
@@ -324,7 +325,7 @@ function childMain() {
            r.status + ' ' + JSON.stringify([claims.act, frontSub]));
       // a3. The original client is not nested beneath ITSELF (#443): S
       // exchanged the token it was issued, so the chain begins with S.
-      note(r.status === 200 && claims.act && !claims.act.act,
+      note(r.status === HttpStatus.OK && claims.act && !claims.act.act,
            P + 'a3. the actor IS the client the subject token was issued ' +
            'to: nothing nested beneath it (#443)',
            r.status + ' ' + JSON.stringify(claims.act));
@@ -333,7 +334,8 @@ function childMain() {
       r = await by('txp-imp', aliceToken(), { audience: BACK,
         actor_token: String(frontCc.json.access_token || ''),
         actor_token_type: ACCESS });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            !r.json.access_token && codeRecorded('STS-OAUTH-0955'),
            P + 'a2-bound. another client presenting S\'s token as its ' +
            'actor_token: refused (invalid_request, 0955) (#550)',
@@ -342,7 +344,8 @@ function childMain() {
       // client's actor either.
       r = await by('txp-imp', aliceToken(), { audience: BACK,
         actor_token: aliceToken('txp-front'), actor_token_type: ACCESS });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            /issued to .txp-front./.test(String(r.json.error_description)),
            P + 'a2-person. a token issued to another client, about a ' +
            'person, as the actor_token: refused (0955) (#550)',
@@ -356,7 +359,8 @@ function childMain() {
         jti: 'txp-' + crypto.randomBytes(6).toString('hex') });
       r = await by('txp-front', aliceToken(), { audience: BACK,
         actor_token: forBack, actor_token_type: ACCESS });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            !r.json.access_token && codeRecorded('STS-OAUTH-0956'),
            P + 'a2-aud. S\'s own token addressed to another resource as ' +
            'its actor_token: refused (invalid_request, 0956) (#550)',
@@ -369,7 +373,7 @@ function childMain() {
       // Both entries in the one form (#471): R had been the bare client_id
       // in product above a namespaced S — and both carry `iss`.
       const originalS = clientSubIn(m, 'txp-front');
-      note(r.status === 200 && claims.act &&
+      note(r.status === HttpStatus.OK && claims.act &&
            claims.act.sub === clientSubIn(m, 'txp-back') &&
            JSON.stringify(claims.act.act) ===
              JSON.stringify({ sub: originalS, iss: claims.iss }) &&
@@ -381,7 +385,8 @@ function childMain() {
            JSON.stringify(claims.act) + ' ' + r.text.slice(0, 300));
       // c. RESOURCE-BASED: R accepts the actor by name.
       r = await by('txp-rbcd', aliceToken('txp-rbcd'), { audience: BACK });
-      note(r.status === 200, P + 'c. appAllowedToActOnBehalfOf on R allows ' +
+      note(r.status === HttpStatus.OK, P +
+           'c. appAllowedToActOnBehalfOf on R allows ' +
            'an actor = S that names nothing itself', r.status + ' ' +
            r.text.slice(0, 300));
       // d. No relationship.
@@ -402,14 +407,15 @@ function childMain() {
       r = await by('txp-imp', aliceToken('txp-imp'), { audience: BACK,
         exchange_semantics: 'impersonation' });
       claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
-      note(r.status === 200 && !claims.act &&
+      note(r.status === HttpStatus.OK && !claims.act &&
            claims.sub === aliceSub,
            P + 'f. IMPERSONATION by an actor allowing it: issued, about the ' +
            'subject, with no `act`', r.status + ' ' + JSON.stringify(claims));
       // g. An unusable exchange_semantics: every mode.
       r = await by('txp-front', aliceToken(), { audience: BACK,
         exchange_semantics: 'sideways' });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            codeRecorded('STS-OAUTH-0795'),
            P + 'g. exchange_semantics that is neither: invalid_request ' +
            '(0795) in ' + m, r.status + ' ' + r.text.slice(0, 300));
@@ -427,7 +433,8 @@ function childMain() {
       // refuses the mint (0986).
       r = await by('txp-front', aliceToken(),
                    { audience: 'https://nowhere.example' });
-      note(r.status === 400 && r.json && r.json.error === 'invalid_target' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+        .error === 'invalid_target' &&
            !r.json.access_token &&
            (codeRecorded('STS-OAUTH-0793') || codeRecorded('STS-OAUTH-0986')),
            P + 'i. an audience no application registers: refused in ' + m +
@@ -438,7 +445,8 @@ function childMain() {
                    { audience: [BACK, 'txp-imp'] });
       // In development the policy only records it, and RFC 9068 section 3
       // refuses the ambiguous token anyway: invalid_target in both modes.
-      note(r.status === 400 && r.json.error === 'invalid_target' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_target' &&
            !r.json.access_token &&
            (m !== 'product' || codeRecorded('STS-OAUTH-0792')),
            P + 'j. two audiences: invalid_target' +
@@ -453,14 +461,15 @@ function childMain() {
       // l. Self, no audience: the subject_token's own.
       r = await by('txp-front', aliceToken());
       claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
-      note(r.status === 200 && !claims.act,
+      note(r.status === HttpStatus.OK && !claims.act,
            P + 'l. S itself with no audience: a self exchange, no `act`',
            r.status + ' ' + JSON.stringify(claims.act || null) + ' ' +
            String(r.text || '').slice(0, 300));
       // m. may_act naming somebody else — every mode.
       r = await by('txp-front', aliceToken('txp-front',
         { may_act: { sub: 'somebody-else' } }), { audience: BACK });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            codeRecorded('STS-OAUTH-0620'),
            P + 'm. a subject_token whose may_act names somebody else is ' +
            'refused (0620) in ' + m, r.status + ' ' + r.text.slice(0, 300));
@@ -470,7 +479,7 @@ function childMain() {
       claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
       // The prior entry carries no `iss`; the subject_token is this
       // realm's own, so it is given that token's issuer (#471).
-      note(r.status === 200 && claims.act &&
+      note(r.status === HttpStatus.OK && claims.act &&
            claims.act.sub === clientSubIn(m, 'txp-front') &&
            claims.act.act && claims.act.act.sub === 'txp-prior-actor' &&
            !claims.act.act.act && issOnEvery(claims.act, claims.iss),
@@ -485,7 +494,7 @@ function childMain() {
         { act: { sub: 'txp-far-actor', iss: 'https://far.example',
                  act: { sub: 'txp-farther' } } }), { audience: BACK });
       claims = r.json.access_token ? claimsOf(r.json.access_token) : {};
-      note(r.status === 200 && claims.act &&
+      note(r.status === HttpStatus.OK && claims.act &&
            claims.act.iss === claims.iss &&
            claims.act.act && claims.act.act.sub === 'txp-far-actor' &&
            claims.act.act.iss === 'https://far.example' &&
@@ -497,17 +506,17 @@ function childMain() {
       // o. A wider scope.
       r = await by('txp-front', aliceToken('txp-front', { scope: 'api' }),
                    { audience: BACK, scope: 'api openid' });
-      note(m === 'product' ? (r.status === 400 &&
+      note(m === 'product' ? (r.status === HttpStatus.BAD_REQUEST &&
                               r.json.error === 'invalid_scope' &&
                               codeRecorded('STS-OAUTH-0621'))
-                           : r.status === 200,
+                           : r.status === HttpStatus.OK,
            P + 'o. a scope WIDER than the subject_token\'s is ' +
            (m === 'product' ? 'invalid_scope (0621)'
                             : 'issued in development'),
            r.status + ' ' + r.text.slice(0, 300));
       r = await by('txp-front', aliceToken('txp-front',
         { scope: 'api openid' }), { audience: BACK, scope: 'api' });
-      note(r.status === 200, P + 'p. and a narrower one is issued',
+      note(r.status === HttpStatus.OK, P + 'p. and a narrower one is issued',
            r.status + ' ' + r.text.slice(0, 300));
       // q. stsMayAct puts may_act on what is issued about her.
       credentials.setMayAct('txp-alice', applications.get('txp-imp').dn);
@@ -515,7 +524,7 @@ function childMain() {
       const claim = r.json.access_token
         ? claimsOf(r.json.access_token).may_act : null;
       credentials.setMayAct('txp-alice', '');
-      note(r.status === 200 && claim && claim.sub === 'txp-imp',
+      note(r.status === HttpStatus.OK && claim && claim.sub === 'txp-imp',
            P + 'q. stsMayAct on the person puts may_act naming that party ' +
            'on the access token issued about them', r.status + ' ' +
            JSON.stringify(claim));
@@ -528,19 +537,20 @@ function childMain() {
       // 1. The control: a token this realm signed.
       const cc = await post(port, Object.assign(
         { grant_type: 'client_credentials' }, auth));
-      note(cc.status === 200 && cc.json.access_token,
+      note(cc.status === HttpStatus.OK && cc.json.access_token,
            'precondition: product mode issues the client a token by ' +
            'client_credentials', cc.status + ' ' + cc.text.slice(0, 200));
       const real = String(cc.json.access_token || '');
       let r = await exchange(real);
-      note(r.status === 200 && r.json.access_token,
+      note(r.status === HttpStatus.OK && r.json.access_token,
            '1. PRODUCT: a subject_token this realm signed IS exchanged — the ' +
            'control that makes every refusal below mean something',
            r.status + ' ' + r.text.slice(0, 200));
 
       // 2. Unsigned.
       r = await exchange(unsigned);
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            !r.json.access_token,
            '2a. PRODUCT: an UNSIGNED subject_token naming somebody else is ' +
            'refused invalid_request and NOTHING is issued — it was ' +
@@ -550,7 +560,8 @@ function childMain() {
 
       // 3. Signed by a stranger.
       r = await exchange(foreignSigned);
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            !r.json.access_token,
            '3. PRODUCT: a subject_token SIGNED WITH ANOTHER KEY is refused ' +
            'the same way', r.status + ' ' + r.text.slice(0, 200));
@@ -561,7 +572,8 @@ function childMain() {
       const revoked = String(again.json.access_token || '');
       stats.revoke(claimsOf(revoked).jti, 'token_exchange_product fixture');
       r = await exchange(revoked);
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            codeRecorded('STS-OAUTH-0557'),
            '4. PRODUCT: a subject_token this realm REVOKED is refused, with ' +
            'STS-OAUTH-0557', r.status + ' ' + r.text.slice(0, 200));
@@ -569,7 +581,8 @@ function childMain() {
       // 5. The actor.
       r = await exchange(real, { actor_token: unsigned,
                                  actor_token_type: ACCESS });
-      note(r.status === 400 && r.json.error === 'invalid_request' &&
+      note(r.status === HttpStatus.BAD_REQUEST && r.json
+        .error === 'invalid_request' &&
            codeRecorded('STS-OAUTH-0556'),
            '5a. PRODUCT: a verified subject with a FORGED actor_token is ' +
            'refused with STS-OAUTH-0556 — the actor was never verified in ' +
@@ -579,7 +592,7 @@ function childMain() {
                                  actor_token_type: ACCESS });
       const act = r.json.access_token ? claimsOf(r.json.access_token).act
                                        : null;
-      note(r.status === 200 && !act,
+      note(r.status === HttpStatus.OK && !act,
            '5b. and with a VERIFIED actor_token the exchange succeeds — the ' +
            'actor IS the subject, a self exchange, so no `act` (#186)',
            r.status + ' ' + JSON.stringify(act));
@@ -643,7 +656,7 @@ function childMain() {
     const row9 = await realms.run(realm9, function () {
       return lastAct('oauth-delegation');
     });
-    note(r9.status === 200 && c9.act &&
+    note(r9.status === HttpStatus.OK && c9.act &&
          c9.act.sub === 'urn:sts:client:txp-front' && !c9.act.act &&
          c9.act.iss === c9.iss && !!c9.iss && row9 &&
          row9.intermediary.presented === 'urn:sts:client:txp-front',
@@ -654,7 +667,7 @@ function childMain() {
            row9 && row9.intermediary]) + ' ' + r9.text.slice(0, 300));
     r9 = await by9('txp-back', fixtures9.plain2);
     c9 = r9.json.access_token ? claimsOf(r9.json.access_token) : {};
-    note(r9.status === 200 && JSON.stringify(c9.act) ===
+    note(r9.status === HttpStatus.OK && JSON.stringify(c9.act) ===
            JSON.stringify({ sub: 'urn:sts:client:txp-back', iss: c9.iss,
                             act: { sub: 'urn:sts:client:txp-front',
                                    iss: c9.iss } }),
@@ -666,14 +679,14 @@ function childMain() {
     // stsMayAct puts on a token — still names the namespaced actor.
     r9 = await by9('txp-front', fixtures9.mayActBare);
     c9 = r9.json.access_token ? claimsOf(r9.json.access_token) : {};
-    note(r9.status === 200 && c9.act &&
+    note(r9.status === HttpStatus.OK && c9.act &&
          c9.act.sub === 'urn:sts:client:txp-front',
          '9c. may_act naming the client by its client_id still names it ' +
          'when it acts as urn:sts:client:txp-front',
          r9.status + ' ' + r9.text.slice(0, 300));
     // 9d. and naming it by its subject does too.
     r9 = await by9('txp-front', fixtures9.mayActSub);
-    note(r9.status === 200,
+    note(r9.status === HttpStatus.OK,
          '9d. may_act naming the client by urn:sts:client:txp-front ' +
          'names it', r9.status + ' ' + r9.text.slice(0, 300));
     realms.remove(R9);
@@ -681,13 +694,14 @@ function childMain() {
     // the client acting under its bare client_id.
     const r9e = await by('txp-front', aliceToken('txp-front',
       { may_act: { sub: 'urn:sts:client:txp-front' } }), { audience: BACK });
-    note(r9e.status === 200, '9e. with RFC 9700 mode off, may_act naming ' +
+    note(r9e.status === HttpStatus.OK,
+         '9e. with RFC 9700 mode off, may_act naming ' +
          'urn:sts:client:txp-front names the client acting as txp-front',
          r9e.status + ' ' + r9e.text.slice(0, 300));
 
     // 6. Development is what it was.
     const dev = await exchange(unsigned);
-    note(dev.status === 200 && dev.json.access_token &&
+    note(dev.status === HttpStatus.OK && dev.json.access_token &&
          claimsOf(dev.json.access_token).sub === forgedClaims.sub,
          '6. DEVELOPMENT is unchanged: the unsigned token is still exchanged ' +
          'and the result names whom it claimed — the behaviour a client ' +
@@ -710,7 +724,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

@@ -44,8 +44,9 @@
 //     body's opening markup (`#sts-browser-check`), in the request's
 //     language. The script is ECMAScript 5 (`common/web_browser_check.ts`):
 //     a browser without `fetch`, `TextEncoder`, `URL` or ECMAScript 2022 is
-//     told so in place of a page that never draws. Both are `'self'` and
-//     neither is inline, so `script-src 'self'` is untouched. Left out only
+//     told so in place of a page that never draws. Both are this
+//     service's own files and neither is inline: each is admitted by its
+//     hash and the response's nonce (`script_integrity.ts`). Left out only
 //     where `browserCheck` is false, which a specification's own response
 //     says (`kerberos/spnego_authn.ts`, as for the footer).
 //   * A REFUSAL in place of the notice, and NO script, where the surface
@@ -58,12 +59,21 @@
 //     its shell is to the byte the one it was. Drawn HERE rather than by
 //     each surface so that no shell can forget it: every static surface's
 //     document comes through `document()`.
+//   * `data-sts-own-origins` AND `data-sts-trusted-hosts` (ASVS 5.0.0
+//     3.7.3): what `common/web_leaving.ts` needs to tell a link that stays
+//     inside this service from one that leaves it — this service's other
+//     origins, and the outbound gate's hosts while the realm lets them skip
+//     the notice (`common/leaving_notice.ts`). Each only where it has a
+//     value, so a plain deployment's shell is unchanged, and only on a
+//     shell whose spec says `leavingNotice: true` — the four surfaces that
+//     install the notice, never a sign-in screen.
 //
 // HOW IT IS SENT (`serve()`): `Cache-Control: no-store` — the document is
 // public and carries nothing, but its attributes are per request — and the
 // CONTENT SECURITY POLICY ONLY THROUGH `app.contentSecurityPolicy()`, which
 // re-adds `frame-ancestors` and `base-uri` whatever is asked (the root
-// CLAUDE.md's rule): `script-src 'self'`, `connect-src 'self'` plus the
+// CLAUDE.md's rule): `script-src` the nonce and hashes of the scripts the
+// document drew (`script_integrity.ts`), `connect-src 'self'` plus the
 // origins of the other listeners the runtime calls, `style-src`, and what a
 // surface adds. Compressed or not, as the surface says: a compressed body
 // passes `app.js`'s realm rewrite untouched, so `serve()` does the rewrite
@@ -89,6 +99,10 @@ import path = require('path');
 import helpers = require('./helpers');
 import config = require('./config');
 import WebDocLinks = require('./web_doc_links');
+import LeavingNotice = require('./leaving_notice');
+import ScriptIntegrity = require('./script_integrity');
+import errorCodes = require('./error_codes');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -112,6 +126,12 @@ interface ShellSpec {
   stylesheets: string[];
   // The script's src, root-relative; left out with a refusal.
   script: string;
+  // THE RESPONSE'S SCRIPTS (ASVS 5.0.0 3.4.3, #2402): the set the caller
+  // made with `ShellDocument.scripts()` and hands, the same object, to
+  // `policy()` or `serve()`. Every tag is drawn through it, and the policy
+  // is what it drew. A caller that leaves it out (a test reading the bytes)
+  // gets a set of its own, which nothing can then send.
+  scripts: ScriptIntegrity.Scripts;
   // The body's markup before the notice, and after it.
   open: string;
   close: string;
@@ -128,6 +148,13 @@ interface ShellSpec {
   // card (`/web/card.css`) and to no other; true or false says so outright
   // (the portal, which has a stylesheet of its own).
   branded?: boolean;
+  // WHETHER THE SURFACE'S RUNTIME ASKS BEFORE A LINK LEAVES THIS SERVICE
+  // (ASVS 5.0.0 3.7.3, `common/web_leaving.ts`): only then are the notice's
+  // facts — this service's other origins and the hosts the realm trusts —
+  // drawn on `<html>`. Left out, neither is: a surface that never installs
+  // the notice (the sign-in screens) must not publish the trusted hosts to
+  // whoever loads it.
+  leavingNotice?: boolean;
   // How an attribute value or the title is escaped; `&#39;` for an
   // apostrophe where left out (the console passes its `&apos;` one).
   esc?: (value: unknown) => string;
@@ -461,12 +488,22 @@ class ShellDocument {
     }
     const attributes = (spec.attributes || []).concat(
       [['data-sts-accounts', ShellDocument.accountsOn() ? 'on' : ''] as
-        [string, string]], brand.attributes
+        [string, string]], brand.attributes,
+      // THE LEAVING NOTICE'S FACTS (ASVS 5.0.0 3.7.3): this service's other
+      // origins and the hosts the realm trusts, each drawn only where it
+      // has a value (`common/leaving_notice.ts`), and only on a surface
+      // that installs the notice (`spec.leavingNotice`).
+      spec.leavingNotice === true ? LeavingNotice.shellAttributes() : []
     ).filter(function (one) {
       return one && one[1];
     }).map(function (one) {
       return ' ' + one[0] + '="' + esc(one[1]) + '"';
     }).join('');
+    // EACH SCRIPT TAG CARRIES ITS INTEGRITY AND THIS RESPONSE'S NONCE
+    // (ASVS 5.0.0 3.4.3, #2402), drawn through the caller's `ScriptSet`,
+    // which the caller hands `policy()` too: the policy is what the set
+    // drew, and is never read off the document.
+    const scripts = spec.scripts || ScriptIntegrity.scripts();
     const html = '<!DOCTYPE html>\n<html lang="' + esc(spec.lang || 'en') +
       '"' + (spec.dir ? ' dir="' + esc(spec.dir) + '"' : '') + attributes +
       '><head><meta charset="utf-8"><meta name="viewport" content="' +
@@ -474,10 +511,12 @@ class ShellDocument {
       '</title>' + stylesheets.map(function (href) {
         return '<link rel="stylesheet" href="' + esc(href) + '">';
       }).join('') +
-      (checked ? '<script src="' + esc(CHECK_PATH) + '" defer></script>'
+      (checked ? scripts.tag(esc(CHECK_PATH),
+                             ScriptIntegrity.forPath(CHECK_PATH), true)
                : '') +
-      (refused ? '' : '<script src="' + esc(spec.script) +
-                      '" defer></script>') +
+      (refused ? '' : scripts.tag(esc(spec.script),
+                                  ScriptIntegrity.forPath(spec.script),
+                                  true)) +
       '</head><body>' + spec.open +
       (checked ? ShellDocument.unsupportedNotice(t, spec) : '') +
       (refused ? spec.refusal
@@ -540,18 +579,44 @@ class ShellDocument {
   }
 
   /**
+   * Starts one response's scripts: the set a caller hands `document()` in
+   * its spec and then `policy()` or `serve()`.
+   *
+   * @returns a set with a fresh nonce
+   */
+  static scripts(): ScriptIntegrity.Scripts {
+    log.debug("Entering ShellDocument.scripts().");
+    const out = ScriptIntegrity.scripts();
+    log.debug("Leaving ShellDocument.scripts().");
+    return out;
+  }
+
+  /**
    * The Content-Security-Policy a shell is sent with, through
-   * `app.contentSecurityPolicy()`.
+   * `app.contentSecurityPolicy()`. Its `script-src` is the nonce and the
+   * integrity values drawn through `scripts` (`ScriptSet.sources()`), never
+   * read off the document and never `'self'` (ASVS 5.0.0 3.4.3). Without a
+   * set it admits no script, and says so (STS-CORE-0186).
    *
    * @param app - the express app, for its policy builder
    * @param options - the other listeners' origins and extra directives
+   * @param scripts - the set the document was drawn with
    * @returns the header value
    */
-  static policy(app: Json, options?: ServeOptions): string {
+  static policy(app: Json, options: ServeOptions | undefined,
+                scripts: ScriptIntegrity.Scripts): string {
     log.debug("Entering ShellDocument.policy().");
     const asked = options || {};
+    let sources = "'none'";
+    if (scripts && typeof scripts.sources === 'function') {
+      sources = scripts.sources();
+    } else {
+      log.error(errorCodes.tag('STS-CORE-0186') + 'script integrity: a ' +
+                'shell\'s policy was asked for without the script set it ' +
+                'was drawn with, so it admits no script.');
+    }
     const directives = Object.assign({
-      'script-src': "'self'",
+      'script-src': sources,
       'connect-src': ["'self'"].concat(asked.connect || []).join(' '),
       // NO 'unsafe-inline' (2026-11-10, Qualys QID 150207): the console's and
       // the portal's inline styles are rules in their stylesheets now, so a
@@ -564,6 +629,27 @@ class ShellDocument {
     return out;
   }
 
+  // A FILE THAT IS NOT THERE IS A 404, NOT THE SHELL (2026-11-30, ASVS 5.0.0
+  // 14.2.5). A static surface answers its one document for every path under
+  // it, so that a route the browser draws (`/portal/devices`) loads; a path
+  // whose last segment has a file extension (`/portal/x.js`, `/admin/a.css`)
+  // is not such a route — no surface puts an identifier in the path, they go
+  // in the query — and answering it with the HTML shell is the "different,
+  // valid file" a web cache deception attack relies on. Such a path is passed
+  // on with `next()`, so a real file registered later still answers and
+  // anything else gets Express's own 404, the body the root CLAUDE.md keeps.
+  // HOT PATH: asked on every shell request, so no Entering/Leaving pair.
+  /**
+   * Tells whether a path's last segment looks like a file name.
+   *
+   * @param path - the request's path, its realm prefix already stripped
+   * @returns true for `…/name.ext`
+   */
+  static isFilePath(path: string): boolean {
+    const last = String(path || '').split('/').pop() || '';
+    return /\.[A-Za-z0-9]{1,10}$/.test(last);
+  }
+
   /**
    * Sends a shell: its policy, `no-store`, and the document, compressed
    * where the surface asks and the request accepts.
@@ -572,19 +658,23 @@ class ShellDocument {
    * @param req - the request
    * @param res - the response
    * @param html - the document
+   * @param scripts - the set `html` was drawn with (its spec's `scripts`)
    * @param options - the policy's origins and directives, and compression
    * @returns nothing
    */
   static serve(app: Json, req: Json, res: Json, html: string,
+               scripts: ScriptIntegrity.Scripts,
                options?: ServeOptions): void {
     log.debug("Entering ShellDocument.serve().");
     const asked = options || {};
-    res.set('Content-Security-Policy', ShellDocument.policy(app, asked));
+    res.set('Content-Security-Policy',
+            ShellDocument.policy(app, asked, scripts));
     if (asked.isolated) {
       res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
       res.set('Cross-Origin-Resource-Policy', 'same-origin');
     }
-    res.status(200).type('text/html').set('Cache-Control', 'no-store');
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                    'no-store');
     if (!asked.compress) {
       // The realm's prefix goes on the shell's links in `app.js`'s `send()`,
       // as on every page.

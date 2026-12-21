@@ -284,5 +284,8 @@
   "labelClientSecret": "Secret client",
   "buttonAddProvider": "Ajouter",
   "providerDocs": "la documentation du fournisseur",
-  "providerRealmOff": "Ce domaine a désactivé les fournisseurs grand public et sociaux : cette relation refuse donc toute connexion tant que <code>federation.consumerProviders</code> n’est pas activé."
+  "providerRealmOff": "Ce domaine a désactivé les fournisseurs grand public et sociaux : cette relation refuse donc toute connexion tant que <code>federation.consumerProviders</code> n’est pas activé.",
+  "grandfatheredIntro": "Ces clés RSA font moins de 2048 bits et ont été enregistrées avant la 1.2.0 (relevé le {at}). Elles continuent de vérifier les signatures XML pendant toute la 1.2.x et sont refusées à partir de la 1.3.0. Demandez au partenaire une clé d’au moins 2048 bits, ou conservez-en une en ajoutant la valeur indiquée à <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "grandfatheredRow": "<strong>{partners}</strong> : une clé RSA de {bits} bits. Ajoutez <code>{value}</code> à <code>saml.xmlSignatureRsaExemptKeys</code> pour la conserver après la 1.2.x.",
+  "grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> est désactivé : ces clés sont donc refusées dès maintenant."
 }

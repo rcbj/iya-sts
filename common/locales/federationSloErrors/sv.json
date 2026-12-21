@@ -29,6 +29,7 @@
   "refusal.STS-FED-0138": "En krypterad del av utloggningsmeddelandet (dess EncryptedID) kunde inte dekrypteras, eller innehöll inget NameID.",
   "refusal.STS-FED-0139": "En del av utloggningsmeddelandet är krypterad med en algoritm som den här relationen inte godtar.",
   "refusal.STS-AUTHN-0338": "Den här tjänsten kunde inte läsa inloggningssessionerna just nu, så den kunde inte avgöra vad som skulle loggas ut. Försök igen om en stund.",
+  "refusal.STS-CORE-0173": "Den här begäran angav samma parameter mer än en gång – i adressen, i formuläret eller i båda – och varje parameter får anges endast en gång.",
   "outcome.partnerRefused.title": "Utloggad här",
   "outcome.partnerRefused.heading": "Utloggad här, men inte hos partnern",
   "outcome.partnerRefused.lead": "Sessionen här hade redan avslutats. {partner} svarade <code>{status}</code>, så du kan fortfarande vara inloggad där.",

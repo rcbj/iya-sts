@@ -395,12 +395,16 @@ function child() {
     const tally = { allocated: walked.length, valid: 0, invalid: 0,
                     suspended: 0 };
     walked.forEach(function (row) {
-      if (row.status === 'VALID') {
-        tally.valid++;
-      } else if (row.status === 'INVALID') {
-        tally.invalid++;
-      } else if (row.status === 'SUSPENDED') {
-        tally.suspended++;
+      switch (row.status) {
+        case 'VALID':
+          tally.valid++;
+          break;
+        case 'INVALID':
+          tally.invalid++;
+          break;
+        case 'SUSPENDED':
+          tally.suspended++;
+          break;
       }
     });
     const walksBefore = walks;
@@ -408,7 +412,9 @@ function child() {
     const countWalks = walks - walksBefore;
     note(countWalks === 0 &&
          JSON.stringify(fromIndex) === JSON.stringify(tally) &&
-         tally.suspended === 2 && tally.invalid === 3,
+         // made[3] is revoked in the register and suspended: the
+         // revocation comes first (#1590).
+         tally.suspended === 1 && tally.invalid === 4,
          'V1. the status counts come from the index and equal a walk',
          JSON.stringify({ index: fromIndex, walk: tally,
                           walks: countWalks }));

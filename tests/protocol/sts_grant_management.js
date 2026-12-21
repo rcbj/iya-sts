@@ -46,6 +46,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -114,7 +115,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -141,7 +142,8 @@ function post(path, form, client) {
 async function active(token, client) {
   log.debug("Entering active().");
   const r = await post("/oauth2/introspect", { token: token }, client);
-  assert.strictEqual(r.status, 200, "introspection: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "introspection: " + r.raw.slice(0,
+    300));
   log.debug("Leaving active(). " + r.body.active);
   return r.body.active === true;
 }
@@ -158,7 +160,7 @@ async function tokens(client, scope, extra) {
   const r = await post("/oauth2/token", { grant_type: "authorization_code",
     code: got.code, redirect_uri: REDIRECT, code_verifier: got.verifier },
     client);
-  assert.strictEqual(r.status, 200, "the token request: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request: " +
                      r.raw.slice(0, 400));
   log.debug("Leaving tokens().");
   return r.body;
@@ -169,7 +171,8 @@ async function apiToken(client, scope) {
   log.debug("Entering apiToken(). " + scope);
   const r = await post("/oauth2/token", { grant_type: "client_credentials",
                                           scope: scope }, client);
-  assert.strictEqual(r.status, 200, "client_credentials for " + scope +
+  assert.strictEqual(r.status, HttpStatus.OK, "client_credentials for " +
+                     scope +
                      ": " + r.raw.slice(0, 400));
   log.debug("Leaving apiToken().");
   return r.body.access_token;
@@ -279,7 +282,7 @@ async function test() {
         "no-store", function () {
     assert.ok(grantId && /^[A-Za-z0-9_-]{20,}$/.test(grantId),
               JSON.stringify(created));
-    assert.strictEqual(read.status, 200, read.raw.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.OK, read.raw.slice(0, 300));
     assert.ok(/no-store/.test(read.headers.get("cache-control") || ""));
     assert.strictEqual(read.body.scopes[0].scope,
                        "openid profile offline_access");
@@ -302,9 +305,11 @@ async function test() {
     ["openid", "profile", "offline_access", "email"].forEach(function (s) {
       assert.ok(merged.scope.split(" ").indexOf(s) >= 0, merged.scope);
     });
-    assert.strictEqual(oldRefresh.status, 400, oldRefresh.raw.slice(0, 300));
+    assert.strictEqual(oldRefresh.status, HttpStatus.BAD_REQUEST, oldRefresh.raw
+      .slice(0, 300));
     assert.strictEqual(oldRefresh.body.error, "invalid_grant");
-    assert.strictEqual(newRefresh.status, 200, newRefresh.raw.slice(0, 300));
+    assert.strictEqual(newRefresh.status, HttpStatus.OK, newRefresh.raw.slice(0,
+      300));
     assert.strictEqual(newRefresh.body.grant_id, grantId);
     assert.strictEqual(afterMerge.body.updated_by, "client");
     assert.ok(afterMerge.body.scopes[0].scope.split(" ").indexOf("email") >=
@@ -357,14 +362,14 @@ async function test() {
   check("no token 401, no scope 403 insufficient_scope, another client's " +
         "grant 403, an unknown one 404, and DELETE needs the revoke scope",
         function () {
-    assert.strictEqual(noToken.status, 401);
-    assert.strictEqual(noScope.status, 403);
+    assert.strictEqual(noToken.status, HttpStatus.UNAUTHORIZED);
+    assert.strictEqual(noScope.status, HttpStatus.FORBIDDEN);
     assert.strictEqual(noScope.body.error, "insufficient_scope");
     assert.ok(/insufficient_scope/.test(
       noScope.headers.get("www-authenticate") || ""));
-    assert.strictEqual(otherClient.status, 403);
-    assert.strictEqual(nobody.status, 404);
-    assert.strictEqual(deleteWithQuery.status, 403);
+    assert.strictEqual(otherClient.status, HttpStatus.FORBIDDEN);
+    assert.strictEqual(nobody.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(deleteWithQuery.status, HttpStatus.FORBIDDEN);
   });
 
   log.info("=== 7. delete ===");
@@ -376,9 +381,10 @@ async function test() {
   const accessAfter = await active(replaced.access_token, A);
   check("204; the grant is gone, its refresh token refused and its access " +
         "token inactive", function () {
-    assert.strictEqual(deleted.status, 204, deleted.raw.slice(0, 300));
-    assert.strictEqual(gone.status, 404);
-    assert.strictEqual(refreshAfter.status, 400);
+    assert.strictEqual(deleted.status, HttpStatus.NO_CONTENT, deleted.raw
+      .slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(refreshAfter.status, HttpStatus.BAD_REQUEST);
     assert.strictEqual(refreshAfter.body.error, "invalid_grant");
     assert.strictEqual(accessAfter, false);
   });
@@ -396,13 +402,14 @@ async function test() {
     body: JSON.stringify({ grantId: second.grant_id }) });
   check("/admin-api/grants lists the grant; revoke-grant revokes it, and " +
         "refuses a second time", function () {
-    assert.strictEqual(listed.status, 200, listed.raw.slice(0, 300));
+    assert.strictEqual(listed.status, HttpStatus.OK, listed.raw.slice(0, 300));
     assert.ok(listed.body.grants.some(function (g) {
       return g.grantId === second.grant_id && g.clientId === A.client_id;
     }), listed.raw.slice(0, 400));
-    assert.strictEqual(byConsole.status, 200, byConsole.raw.slice(0, 300));
+    assert.strictEqual(byConsole.status, HttpStatus.OK, byConsole.raw.slice(0,
+      300));
     assert.ok(byConsole.body.revoked >= 1, byConsole.raw);
-    assert.strictEqual(again.status, 400);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST);
   });
 
   log.info("=== 9. what the OpenID conformance suite found (#176) ===");
@@ -455,7 +462,7 @@ async function test() {
   const minted = await send(realmBase + "/oauth2/grants/" + grantId);
   check("an assertion whose iss and sub differ is invalid_client; a " +
         "resource echoes x-fapi-interaction-id or mints one", function () {
-    assert.strictEqual(twoNamedAnswer.status, 401,
+    assert.strictEqual(twoNamedAnswer.status, HttpStatus.UNAUTHORIZED,
                        twoNamedAnswer.raw.slice(0, 300));
     assert.strictEqual(twoNamedAnswer.body.error, "invalid_client");
     assert.strictEqual(echoed.headers.get("x-fapi-interaction-id"),
@@ -466,11 +473,13 @@ async function test() {
   check("a token revoked with its grant is told that grant is gone (404) " +
         "and refused elsewhere (401); a nameless assertion is " +
         "invalid_client", function () {
-    assert.strictEqual(ownDeleted.status, 204, ownDeleted.raw.slice(0, 300));
-    assert.strictEqual(ownGone.status, 404, ownGone.raw.slice(0, 300));
-    assert.strictEqual(ownElsewhere.status, 401,
+    assert.strictEqual(ownDeleted.status, HttpStatus.NO_CONTENT, ownDeleted.raw
+      .slice(0, 300));
+    assert.strictEqual(ownGone.status, HttpStatus.NOT_FOUND, ownGone.raw
+      .slice(0, 300));
+    assert.strictEqual(ownElsewhere.status, HttpStatus.UNAUTHORIZED,
                        ownElsewhere.raw.slice(0, 300));
-    assert.strictEqual(namelessAnswer.status, 401,
+    assert.strictEqual(namelessAnswer.status, HttpStatus.UNAUTHORIZED,
                        namelessAnswer.raw.slice(0, 300));
     assert.strictEqual(namelessAnswer.body.error, "invalid_client");
   });

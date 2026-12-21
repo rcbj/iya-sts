@@ -44,6 +44,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +137,8 @@ async function prepare(plan) {
       response_types: ["code"],
       redirect_uris: ["https://receiver.invalid/callback"],
       token_endpoint_auth_method: "client_secret_post" }) });
-  assert.strictEqual(registered.status, 201, plan.key + " receiver: " +
+  assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                     " receiver: " +
                      registered.raw.slice(0, 400));
   // ssf.read and ssf.manage are this service's protected scopes (#110): a
   // registration may not grant them to itself, and an administrator
@@ -233,7 +235,8 @@ async function runPlan(plan, prepared) {
     encodeURIComponent(plan.name) + "&variant=" +
     encodeURIComponent(JSON.stringify(plan.variant)),
     prepared.configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + plan.name + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];

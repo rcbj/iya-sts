@@ -41,6 +41,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'oid4vci_did_binding',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -425,8 +426,9 @@ function childMain() {
       '/oid4vci/deferred_credential', {
         headers: { authorization: 'Bearer ' + waiting.token },
         json: { transaction_id: waiting.tx } });
-    note(waiting.first.response && waiting.first.response.status === 202 &&
-         !!waiting.tx && collectedGone.status === 400 &&
+    note(waiting.first.response && waiting.first.response
+      .status === HttpStatus.ACCEPTED &&
+         !!waiting.tx && collectedGone.status === HttpStatus.BAD_REQUEST &&
          collectedGone.code === 'STS-VC-0148' && collectedGone.json &&
          collectedGone.json.error === 'credential_request_denied',
          '3a. a deferred issuance whose DID was removed while it waited is ' +
@@ -441,7 +443,7 @@ function childMain() {
     const deferredCredential = collectedGood.json &&
       collectedGood.json.credentials && collectedGood.json.credentials[0] &&
       collectedGood.json.credentials[0].credential;
-    note(collectedGood.status === 200 && !!deferredCredential &&
+    note(collectedGood.status === HttpStatus.OK && !!deferredCredential &&
          decodeSdJwt(deferredCredential).cnf.kid === jwkKid(aliceJwk),
          '3b. one whose DID is still proved is issued bound to it',
          collectedGood.status + ' ' + collectedGood.text.slice(0, 200));
@@ -466,7 +468,8 @@ function childMain() {
           m.authn.endSessionById(session.id, 'the test, tidying up');
         });
       }
-      return { ok: page.status === 303, code: page.code, session: session };
+      return { ok: page.status === HttpStatus.SEE_OTHER, code: page.code,
+        session: session };
     }
     const cases = [
       ['dc+sd-jwt', sd.credential, aliceJwk, null],

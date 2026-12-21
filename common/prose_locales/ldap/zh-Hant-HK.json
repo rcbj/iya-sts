@@ -160,8 +160,8 @@
     "text": "若此客戶端要求上述通知帶有 `iss` 與 `sid` 則為 TRUE——Front-Channel Logout 1.0 section 2 的 frontchannel_logout_session_required。這很重要，因為在一個瀏覽器中有多個工作階段的 RP，沒有 sid 就無法分辨是哪一個結束了，而 RFC 7591 section 2 將省略的布林值視為 FALSE 而非未知——因此此處沒有值表示客戶端沒有要求，這與客戶端未註冊是不同的事實。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "「用戶登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此客戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證證書；在產品模式下不得為內部地址）。與前端通道 URI 一樣是「單一」值：規格為每個客戶端定義一個。https 且不含片段；http 只適用於機密客戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
+    "en": "55bd9f6c08cda10e",
+    "text": "「用戶登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此客戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證證書；產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有地址，並拒絕字面公共 IP 與雲元數據地址）。與前端通道 URI 一樣是「單一」值：規格為每個客戶端定義一個。https 且不含片段；http 只適用於機密客戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -184,8 +184,8 @@
     "text": "看到此客戶端在授權端點要求過的 response_type。這是記錄而不是權限：oauthResponseType 才是它可以要求的。"
   },
   "applications.schema.attributes.oauthAllowedScope.what": {
-    "en": "00c084c993d99663",
-    "text": "「此客戶端可獲簽發的範圍」——RFC 7591 section 2 的 `scope`，即「客戶端在要求存取權杖時可使用的清單」。每個值一個範圍權杖。三種範圍以不同方式讀取它。\n\n**本服務自己的受保護範圍**——admin:read 與 admin:write（/admin-api）、report:use 與 report:admin（/report-api）、SCIM 範圍（scim.scopeRead、scim.scopeWrite）、Shared Signals 範圍（ssf.authScopeRead、ssf.authScopeWrite，以及一律存在的 ssf.read 與 ssf.manage）以及偵錯工具權限——「在兩種模式下」都只簽發給列出它們的客戶端。對共享信號而言，寫入包含讀取：列出寫入範圍也就授權了讀取範圍，而只列出讀取範圍並不授權寫入範圍。每個範圍背後的資源伺服器在每次呼叫時都會再次詢問，因此在此移除一個值會切斷已簽發的權杖。RFC 7591 註冊不得宣告它們；由管理員在此宣告。\n\n**其他每個範圍**，在產品模式下只有列於此處時才會簽發——或者，未列出任何範圍時，屬於 oauth2.undeclaredClientScopes 所選的預設集合者才會簽發：自 1.2.0 起預設僅 openid（ASVS 5.0.0 10.4.11）；identity 再加上 profile、email、address 與 phone；legacy（升級後的儲存庫所保留的）還加上 offline_access，以及此領域的 OpenID4VCI 憑證範圍。在開發模式下任何範圍都會簽發。\n\n**指名應用程式或委派權限的範圍**遵循其自身的規則（對象，以及 oauthDelegatedPermission），不必列出。\n\n清單之外的範圍在授權與權杖端點會以 invalid_scope 拒絕（RFC 6749 section 3.3），並從重新整理或權杖交換中移除。與 oauthScope 不同，後者只是客戶端要求過的內容。"
+    "en": "36e4eb97a0b2e848",
+    "text": "「此客戶端可獲簽發的範圍」——RFC 7591 section 2 的 `scope`，即「客戶端在要求存取權杖時可使用的清單」。每個值一個範圍權杖。三種範圍以不同方式讀取它。\n\n**本服務自己的受保護範圍**——SCIM 範圍（scim.scopeRead、scim.scopeWrite）、Shared Signals 範圍（ssf.authScopeRead、ssf.authScopeWrite，以及一律存在的 ssf.read 與 ssf.manage）以及偵錯工具權限——「在兩種模式下」都只簽發給列出它們的客戶端。對共享信號而言，寫入包含讀取：列出寫入範圍也就授權了讀取範圍，而只列出讀取範圍並不授權寫入範圍。每個範圍背後的資源伺服器在每次呼叫時都會再次詢問，因此在此移除一個值會切斷已簽發的權杖。RFC 7591 註冊不得宣告它們；由管理員在此宣告。\n\n**/admin-api、/account-api 與 /report-api 的範圍**——admin:read、admin:write、report:use、report:admin 等——是例外：「在兩種模式下」，客戶端都只能透過該 API 物件上的委派權限授予（oauthDelegatedPermission）持有它們；在此列出其中之一已不再算數。\n\n**其他每個範圍**，在產品模式下只有列於此處時才會簽發——或者，未列出任何範圍時，屬於 oauth2.undeclaredClientScopes 所選的預設集合者才會簽發：自 1.2.0 起預設僅 openid（ASVS 5.0.0 10.4.11）；identity 再加上 profile、email、address 與 phone；legacy（升級後的儲存庫所保留的）還加上 offline_access，以及此領域的 OpenID4VCI 憑證範圍。在開發模式下任何範圍都會簽發。\n\n**指名應用程式或委派權限的範圍**遵循其自身的規則（對象，以及 oauthDelegatedPermission），不必列出。\n\n清單之外的範圍在授權與權杖端點會以 invalid_scope 拒絕（RFC 6749 section 3.3），並從重新整理或權杖交換中移除。與 oauthScope 不同，後者只是客戶端要求過的內容。"
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",
@@ -256,8 +256,8 @@
     "text": "「客戶端的公開金鑰」，以 JWKS 文件表示——private_key_jwt 據以驗證的內容（RFC 7591 `jwks`）。這是 RFC 9700 section 2.5「建議」的非對稱憑證，也是此處唯一「不是」秘密的憑證屬性：它是公開金鑰數據，對任何讀取它的人都毫無價值，這正是偏好它勝過共用秘密的全部理由。"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、在產品模式下拒絕內部地址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有地址，並拒絕字面公共 IP 與雲元數據地址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
   },
   "applications.schema.attributes.oauthRequestUri.what": {
     "en": "5aed34e258774de3",
@@ -448,8 +448,8 @@
     "text": "服務提供者的元數據文件，原樣快取。它是重新整理動作所儲存的內容，也是在 SAML 2.0 頁面上傳（或以 POST /admin-api/saml2/upload-metadata 上傳）時，為本服務無法連到其元數據之服務提供者所儲存的內容。「取用」它（2026-09-17）會將其 AssertionConsumerService 與 SingleLogoutService 端點寫入為「已註冊」的回傳地址（samlAssertionConsumerService、samlAcsEndpoint、samlSingleLogoutService、samlSloEndpoint），並寫入其簽章證書（samlSigningCertificate）、加密證書（samlEncryptionCertificate）、NameIDFormat、AuthnRequestsSigned 與 WantAssertionsSigned，以及其 validUntil 與 cacheDuration。手動設定此屬性只會儲存文件而「不取用任何內容」——請使用上傳功能。\n\n「除了擷取結果之外也保留它」，讓讀者可以看到實際取用了什麼。沒有文件佐證的證書，是無人能檢查的值。"
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "斷言加密給它的證書，base64 DER 或 PEM。由擷取元數據時從 <md:KeyDescriptor use=\"encryption\"> 寫入——退而求其次則採用未限定的 KeyDescriptor，規格說它兼具兩種用途——對於完全沒有元數據的服務提供者，也可以手動設定。\n\n它決定送出什麼。此處沒有時，使用已註冊的 samlSigningCertificate，然後——僅限開發模式——使用觀察到的證書；全都沒有時，斷言會以明文送出（開發模式）或被拒絕（產品模式），頁面上也會如此說明。"
+    "en": "56c122f433ec3260",
+    "text": "斷言加密給它的證書，base64 DER 或 PEM。由擷取元數據時從 <md:KeyDescriptor use=\"encryption\"> 寫入——退而求其次則採用未限定的 KeyDescriptor，規格說它兼具兩種用途——對於完全沒有元數據的服務提供者，也可以手動設定。\n\n它決定送出什麼。此處沒有時，使用已註冊的 samlSigningCertificate，然後——僅限開發模式——使用觀察到的證書；全都沒有時，斷言會以明文送出（開發模式）或被拒絕（產品模式），頁面上也會如此說明。\n\n**它也是 WS-Federation 權杖加密所針對的證書**（#2981）：項目中帶有它的 wtrealm 會以 EncryptedAssertion 收到其 SAML 2.0 權杖，以 xenc:EncryptedData 收到其 SAML 1.1 權杖，無論 saml2.encryptAssertion 如何設定，且只使用此證書——絕不使用簽署證書。無法使用的證書會令產品模式拒絕登入，而不是以明文送出權杖。"
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",

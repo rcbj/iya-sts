@@ -87,8 +87,10 @@
 \set sts_app_role sts_app
 \endif
 \if :{?sts_app_password}
+\set sts_app_password_given 1
 \else
 \set sts_app_password sts_app
+\set sts_app_password_given 0
 \endif
 
 \echo 'sts-schema: schema' :'sts_schema' 'application role' :'sts_app_role'
@@ -294,13 +296,15 @@ CREATE INDEX IF NOT EXISTS sts_ldap_entries_values ON sts_ldap_entries USING gin
 -- built before answers "nobody" for those names through
 -- the index. AND CHANGED (#1290, schema version 31): a person's signing key
 -- pairs are `stsassertionkeypair` and `stssamlassertionkeypair`, in place
--- of `stsassertionjwks` and `stssamlassertioncertificate`. It is dropped here and built again by the CREATE below, which
+-- of `stsassertionjwks` and `stssamlassertioncertificate`. AND AGAIN
+-- (#1328, schema version 34): `stslocalizedclaims` joined the asked names.
+-- It is dropped here and built again by the CREATE below, which
 -- is the driver's advisory upgrade step `sts_ldap_entries_asked_names_v31`
 -- for a role that owns the table. On a large store the build takes minutes
 -- and locks writes; `CREATE INDEX CONCURRENTLY` under another name, a
 -- DROP and a RENAME do the same without the lock, outside a transaction.
 DROP INDEX IF EXISTS sts_ldap_entries_asked_names;
-CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USING gin ((jsonb_path_query_array(attr_names, '$[*] ? (@ == "federationlink" || @ == "hobapublickey" || @ == "memberof" || @ == "oauthconsent" || @ == "pwdaccountlockedtime" || @ == "stsacmeeabkey" || @ == "stsandroidattestedcredential" || @ == "stsassertionissuer" || @ == "stsassertionkeypair" || @ == "stsbackupcodes" || @ == "stscertificatehostname" || @ == "stsclaimsourcetokens" || @ == "stsdefaultdelegationsemantics" || @ == "stsdelegationsemantics" || @ == "stsdeviceandroidkey" || @ == "stsdevicekey" || @ == "stsenrolledcertificate" || @ == "stsenrolledprivatekey" || @ == "stskrb5keyinfo" || @ == "stskrb5keys" || @ == "stsmailfactor" || @ == "stsmayact" || @ == "stsnotdelegated" || @ == "stssamlassertionissuer" || @ == "stssamlassertionkeypair" || @ == "stsscepchallenge" || @ == "stsselfissuedsubject" || @ == "stsserviceaccount" || @ == "ststotpcredential" || @ == "stswebauthncredential" || @ == "stswebauthnuserhandle")'))) WITH (fastupdate = off) WHERE attr_names ?| ARRAY['federationlink', 'hobapublickey', 'memberof', 'oauthconsent', 'pwdaccountlockedtime', 'stsacmeeabkey', 'stsandroidattestedcredential', 'stsassertionissuer', 'stsassertionkeypair', 'stsbackupcodes', 'stscertificatehostname', 'stsclaimsourcetokens', 'stsdefaultdelegationsemantics', 'stsdelegationsemantics', 'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate', 'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stsmailfactor', 'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer', 'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject', 'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential', 'stswebauthnuserhandle'];
+CREATE INDEX IF NOT EXISTS sts_ldap_entries_asked_names ON sts_ldap_entries USING gin ((jsonb_path_query_array(attr_names, '$[*] ? (@ == "federationlink" || @ == "hobapublickey" || @ == "memberof" || @ == "oauthconsent" || @ == "pwdaccountlockedtime" || @ == "stsacmeeabkey" || @ == "stsandroidattestedcredential" || @ == "stsassertionissuer" || @ == "stsassertionkeypair" || @ == "stsbackupcodes" || @ == "stscertificatehostname" || @ == "stsclaimsourcetokens" || @ == "stsdefaultdelegationsemantics" || @ == "stsdelegationsemantics" || @ == "stsdeviceandroidkey" || @ == "stsdevicekey" || @ == "stsenrolledcertificate" || @ == "stsenrolledprivatekey" || @ == "stskrb5keyinfo" || @ == "stskrb5keys" || @ == "stslocalizedclaims" || @ == "stsmailfactor" || @ == "stsmayact" || @ == "stsnotdelegated" || @ == "stssamlassertionissuer" || @ == "stssamlassertionkeypair" || @ == "stsscepchallenge" || @ == "stsselfissuedsubject" || @ == "stsserviceaccount" || @ == "ststotpcredential" || @ == "stswebauthncredential" || @ == "stswebauthnuserhandle")'))) WITH (fastupdate = off) WHERE attr_names ?| ARRAY['federationlink', 'hobapublickey', 'memberof', 'oauthconsent', 'pwdaccountlockedtime', 'stsacmeeabkey', 'stsandroidattestedcredential', 'stsassertionissuer', 'stsassertionkeypair', 'stsbackupcodes', 'stscertificatehostname', 'stsclaimsourcetokens', 'stsdefaultdelegationsemantics', 'stsdelegationsemantics', 'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate', 'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stslocalizedclaims', 'stsmailfactor', 'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer', 'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject', 'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential', 'stswebauthnuserhandle'];
 CREATE INDEX IF NOT EXISTS sts_ldap_entries_group_classes ON sts_ldap_entries USING gin (class_keys) WITH (fastupdate = off) WHERE class_keys <> '[]'::jsonb;
 DROP INDEX IF EXISTS sts_ldap_entries_attr_names;
 DROP INDEX IF EXISTS sts_ldap_entries_classes;
@@ -751,10 +755,17 @@ CREATE TABLE IF NOT EXISTS sts_changes (
   kind   text        NOT NULL,
   realm  text        NOT NULL DEFAULT '',
   key    text        NOT NULL DEFAULT '',
-  at     timestamptz NOT NULL DEFAULT now()
+  at     timestamptz NOT NULL DEFAULT now(),
+  txn    bigint
 );
 
 CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at);
+
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). Added
+-- separately for the realm domain's reason. No index: it is read only after
+-- a COMMIT whose answer was lost, by origin and number, over a log the trim
+-- keeps short.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn bigint;
 
 -- AUTOVACUUM FOR THE CHANGE LOG (#630, schema version 19): the trim deletes
 -- its tail all the time, and the defaults let dead rows reach a fifth of the
@@ -799,6 +810,65 @@ CREATE TABLE IF NOT EXISTS sts_used_assertions (
 );
 
 CREATE INDEX IF NOT EXISTS sts_used_assertions_expiry ON sts_used_assertions (realm, expires_at);
+
+-- ---------------------------------------------------------------------------
+-- THE TRANSACTION REGISTRY (#2447): one row per transaction identifier this
+-- installation issued, so a protected account operation redeems it exactly
+-- once. The primary key is the SHA-256 of the identifier, never the
+-- identifier. `status_hash` is the SHA-256 of a second secret returned at
+-- creation. A tombstone rewrites that column to `tombstone:` plus the
+-- primary key, so the secret stops naming a row.
+--
+-- A TABLE OF ITS OWN, AND ONE COPY FOR THE INSTALLATION, BECAUSE THE WINNER
+-- IS ONE CONDITIONAL UPDATE: `redemption` moves from ISSUED to REDEEMED only
+-- while the bound context still matches and `expires_at` is still ahead of
+-- the database clock. A journalled row would reach another process after the
+-- change log, and two cells would each accept the same identifier. The same
+-- installation-wide reason puts issued SSH user certificates in one store
+-- (`ssh_user_ca.issued`); this row cannot be that store, because the winner
+-- has to be a locked UPDATE rather than a replica.
+--
+-- NOT SEALED. Nothing in the row is the identifier or the status secret.
+-- Times are milliseconds of the database clock. A database built by an
+-- earlier copy of this file has no such table; running this file again as
+-- the owner adds it and changes nothing else.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sts_transactions (
+  id_hash       text   NOT NULL,
+  status_hash   text   NOT NULL,
+  type          text   NOT NULL,
+  realm         text   NOT NULL,
+  client_id     text   NOT NULL,
+  subject       text   NOT NULL,
+  session_id    text   NOT NULL DEFAULT '',
+  operation     text   NOT NULL,
+  resource      text   NOT NULL DEFAULT '',
+  redemption    text   NOT NULL,
+  outcome       text   NOT NULL DEFAULT '',
+  redemption_id text   NOT NULL DEFAULT '',
+  created_at    bigint NOT NULL,
+  expires_at    bigint NOT NULL,
+  redeemed_at   bigint NOT NULL DEFAULT 0,
+  finished_at   bigint NOT NULL DEFAULT 0,
+  revoked_at    bigint NOT NULL DEFAULT 0,
+  tombstoned_at bigint NOT NULL DEFAULT 0,
+  origin        text   NOT NULL DEFAULT '',
+  PRIMARY KEY (id_hash),
+  UNIQUE (status_hash)
+);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at);
+
+-- A create counts its own realm's live rows through `sts_transactions_live`
+-- and stops at the cap; the tombstone sweep walks `sts_transactions_tombstoned`
+-- to keep the newest `transactions.maxTombstones` (#2482).
+CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at);
+
+CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at);
 
 -- THE CLUSTER (2026-09-14, #46): several containers against this one store.
 -- Membership with a heartbeat, named leases with a fencing token, atomic
@@ -1251,6 +1321,16 @@ CREATE TABLE IF NOT EXISTS sts_audit (
 
 CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 
+-- PG_TEMP LAST ON THE PATH OF EVERY FUNCTION BELOW (#2585). A SECURITY
+-- DEFINER function's fixed search_path is searched AFTER the caller's
+-- temporary schema unless `pg_temp` is named, and named last: the
+-- application role keeps TEMPORARY (see the revocations at the bottom), so
+-- without this it could create a temporary `sts_realms` or
+-- `sts_audit_realm_gone` of its own and the purge would read that one. Set
+-- here rather than at the top because only the functions that capture it
+-- with `SET search_path FROM CURRENT` need it.
+SET search_path TO :"sts_schema", public, pg_temp;
+
 -- RETENTION: everything in a realm older than its newest `p_keep` rows, in
 -- (at, origin, seq) order — the audit page's order. **The function keeps
 -- at least 1000 whatever it is asked**, because the caller is the role this
@@ -1258,12 +1338,80 @@ CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq);
 -- one call at a time. `audit.maxEvents` below that is honoured by the
 -- reader, which shows no more than it says. SECURITY DEFINER with its
 -- search_path fixed where it is created (this schema, then `public`, where
--- nobody may create), so a
+-- nobody may create, then `pg_temp`), so a
 -- caller cannot redirect `sts_audit` to a table of its own.
+-- THE AGE BELOW WHICH NO AUDIT ROW LEAVES (#2403): thirty days, in
+-- milliseconds. Both functions below delete only rows older than this,
+-- whatever they are asked, because the role that calls them is the role
+-- the table is protected FROM: it can pass any `p_keep`, so without this
+-- floor it could cut a live realm's log to its newest 1000 rows. With it,
+-- the last thirty days stay whatever that role does, which is the window
+-- audit export has to copy them out. An owner who wants another age
+-- replaces this one function, and does so again after running this file.
+CREATE OR REPLACE FUNCTION sts_audit_floor_age_ms()
+  RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT 2592000000::bigint $$;
+
+-- WHEN A REALM WENT, BY THE DATABASE'S CLOCK (#2585; ASVS 5.0.0 16.4.2).
+-- The purge below deletes a realm's rows only once the realm has been gone
+-- or retiring for the floor's age, and that time is written HERE, by the
+-- trigger after it, never by the application role: that role may write
+-- `sts_realms` (the service retires and removes realms through it), so a
+-- time it wrote — `retiring_at`, or the absence of a row — is a time it
+-- could backdate or make up on the spot. Until #2585 the purge believed
+-- `sts_realms`, and whoever held the service's credential could mark a live
+-- realm retiring, or delete its row, and erase its log past thirty days at
+-- once. The role may read this table and nothing more (the REVOKE after
+-- the grants below). `gone_at` is NULL while the realm is live.
+CREATE TABLE IF NOT EXISTS sts_audit_realm_gone (
+  realm   text   NOT NULL,
+  gone_at bigint,
+  PRIMARY KEY (realm)
+);
+
+-- The trigger: every row written to `sts_realms`, as the role that ran this
+-- file, with `clock_timestamp()` — the server's clock, which no session can
+-- set. A realm deleted, or renamed away from its id, is gone from that
+-- instant; a row written with `retiring_at` set is retiring from the first
+-- such write (a later one keeps the earlier time); a row written with it
+-- NULL — a realm defined again, or retirement undone by hand — clears the
+-- claim, so a realm that comes back is not purged. TRUNCATE is not
+-- watched: the application role holds none on `sts_realms`.
+CREATE OR REPLACE FUNCTION sts_audit_realm_note()
+  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  now_ms bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+  mark bigint;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+    VALUES (OLD.id, now_ms)
+    ON CONFLICT (realm) DO UPDATE SET gone_at = COALESCE(g.gone_at, EXCLUDED.gone_at);
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.id IS DISTINCT FROM NEW.id THEN
+      INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+      VALUES (OLD.id, now_ms)
+      ON CONFLICT (realm) DO UPDATE SET gone_at = COALESCE(g.gone_at, EXCLUDED.gone_at);
+    END IF;
+  END IF;
+  IF NEW.retiring_at IS NOT NULL THEN
+    mark := now_ms;
+  END IF;
+  INSERT INTO sts_audit_realm_gone AS g (realm, gone_at)
+  VALUES (NEW.id, mark)
+  ON CONFLICT (realm) DO UPDATE SET gone_at = CASE WHEN EXCLUDED.gone_at IS NULL THEN NULL ELSE COALESCE(g.gone_at, EXCLUDED.gone_at) END;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER sts_realms_audit_gone AFTER INSERT OR UPDATE OR DELETE ON sts_realms FOR EACH ROW EXECUTE FUNCTION sts_audit_realm_note();
+
 CREATE OR REPLACE FUNCTION sts_audit_retain(p_realm text, p_keep bigint)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   keep bigint := GREATEST(COALESCE(p_keep, 0), 1000);
+  cutoff bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                   - sts_audit_floor_age_ms();
   edge record;
   gone bigint;
 BEGIN
@@ -1274,17 +1422,26 @@ BEGIN
     RETURN 0;
   END IF;
   DELETE FROM sts_audit a
-   WHERE a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq);
+   WHERE a.realm = p_realm AND (a.at, a.origin, a.seq) < (edge.at, edge.origin, edge.seq)
+     AND a.at < cutoff;
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN gone;
 END $$;
 
--- A REALM'S ROWS, ONLY WHEN THE REALM IS GONE OR GOING: absent from
--- `sts_realms`, or with `retiring_at` set. Never the default realm, which
--- has no row there and is never removed.
+-- A REALM'S ROWS, ONLY WHEN THE REALM HAS BEEN GONE OR GOING FOR THE
+-- FLOOR'S AGE: not live in `sts_realms`, and `sts_audit_realm_gone` saying,
+-- on the database's clock, that it went more than
+-- `sts_audit_floor_age_ms()` ago (#2585) — and then only its rows older
+-- than that age (#2403); the rest go at a later run, once they are that
+-- old. A realm with no row there (one removed before the trigger existed,
+-- or in a database that is not the realm registry) is never purged here.
+-- Never the default realm, which has no row in `sts_realms` and is never
+-- removed.
 CREATE OR REPLACE FUNCTION sts_audit_purge_realm(p_realm text)
   RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
+  cutoff bigint := (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                   - sts_audit_floor_age_ms();
   gone bigint;
 BEGIN
   IF p_realm IS NULL OR p_realm = '' OR p_realm = 'default' THEN
@@ -1294,11 +1451,17 @@ BEGIN
               WHERE r.id = p_realm AND r.retiring_at IS NULL) THEN
     RETURN 0;
   END IF;
-  DELETE FROM sts_audit a WHERE a.realm = p_realm;
+  IF NOT EXISTS (SELECT 1 FROM sts_audit_realm_gone g
+                  WHERE g.realm = p_realm AND g.gone_at < cutoff) THEN
+    RETURN 0;
+  END IF;
+  DELETE FROM sts_audit a WHERE a.realm = p_realm AND a.at < cutoff;
   GET DIAGNOSTICS gone = ROW_COUNT;
   RETURN gone;
 END $$;
 
+REVOKE ALL ON FUNCTION sts_audit_floor_age_ms() FROM PUBLIC;
+REVOKE ALL ON FUNCTION sts_audit_realm_note() FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_retain(text, bigint) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sts_audit_purge_realm(text) FROM PUBLIC;
 
@@ -1310,7 +1473,7 @@ CREATE TABLE IF NOT EXISTS sts_schema (
 -- WHAT VERSION OF THE ABOVE THIS IS. The driver writes the same row on open()
 -- and `tests/postgres_schema.js` checks that this number is its SCHEMA_VERSION,
 -- so the two cannot disagree about which schema is on disk.
-INSERT INTO sts_schema (version) VALUES (33) ON CONFLICT (version) DO NOTHING;
+INSERT INTO sts_schema (version) VALUES (35) ON CONFLICT (version) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ROLE: READ AND WRITE THE ROWS, AND NOTHING ELSE.
@@ -1322,17 +1485,26 @@ INSERT INTO sts_schema (version) VALUES (33) ON CONFLICT (version) DO NOTHING;
 -- password, so neither can carry a quote out of the parameter and into the
 -- statement.
 --
--- THE PASSWORD IS SET ON EVERY RUN, deliberately: rotating it is running this
--- file again with a new `-v sts_app_password=`.
+-- THE PASSWORD IS SET WHEN ONE IS GIVEN (#2412): a run with `-v
+-- sts_app_password=` sets it, as it always did, and a run without one leaves
+-- an existing role's password alone — which is what a re-run against a
+-- service that ROTATES its own database password needs, or the rotated
+-- password would be put back to the default and every node refused. A new
+-- role still gets the default when none is given.
 -- ---------------------------------------------------------------------------
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L',
               :'sts_app_role', :'sts_app_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'sts_app_role')
 \gexec
 
+\if :sts_app_password_given
 SELECT format('ALTER ROLE %I LOGIN PASSWORD %L',
               :'sts_app_role', :'sts_app_password')
 \gexec
+\else
+SELECT format('ALTER ROLE %I LOGIN', :'sts_app_role')
+\gexec
+\endif
 
 -- **NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS SAID OUT
 -- LOUD.** They are the defaults for a role created above, and they are stated
@@ -1411,6 +1583,12 @@ REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
 GRANT EXECUTE ON FUNCTION sts_audit_retain(text, bigint)
   TO :"sts_app_role";
 GRANT EXECUTE ON FUNCTION sts_audit_purge_realm(text) TO :"sts_app_role";
+
+-- **AND THE TIME EACH REALM WENT (#2585), which it may only read**: a row
+-- it could write would be a removal it could backdate, which is the hole
+-- the table closes. The trigger writes it, as the role running this file.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON sts_audit_realm_gone FROM :"sts_app_role";
 
 -- ---------------------------------------------------------------------------
 -- AND NOW THE REVOCATIONS, WHICH ARE THE HALF THAT MAKES THE SENTENCE TRUE.

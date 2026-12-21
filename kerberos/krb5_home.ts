@@ -27,8 +27,9 @@
 // always did. (It was first placed here because the parent project's tests
 // image copied `krb5_kdc.js` and its requires, an obligation until #1280;
 // that is history now.) It REQUIRES the codec
-// (`krb5_messages`, `krb5_asn1`, `krb5_primitives`, `krb5_crypto`) and the
-// principal database; it edits none of them, and none of them requires it.
+// (`krb5_messages`, `krb5_asn1`, `krb5_bytes`), `common/crypto.js` for the
+// one decryption it makes (#2647 P2), and the principal database; it edits
+// none of them, and none of them requires it.
 //
 // **WHO THE CLIENT IS, PER MESSAGE:**
 //
@@ -93,23 +94,23 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import asn1Module = require('./krb5_asn1');
 import msgsModule = require('./krb5_messages');
-import primModule = require('./krb5_primitives');
-import kcryptoModule = require('./krb5_crypto');
+import kbytesModule = require('./krb5_bytes');
+import stsCrypto = require('../common/crypto');
 
 // `any` for the checker: the codec is untyped JavaScript (this repository's
 // own since #1280, and not annotated yet).
 const asn1: any = asn1Module;
 const msgs: any = msgsModule;
-const prim: any = primModule;
-const kcrypto: any = kcryptoModule;
+const kbytes: any = kbytesModule;
 
 const log = bunyan.createLogger({ name: 'sts-krb5-home' });
 
 // The inter-cell operation a port-88 message travels home as.
 const KDC_MESSAGE_OP = 'kdc-message';
 // KDC_ERR_SVC_UNAVAILABLE and KDC_ERR_POLICY (RFC 4120 section 7.5.9).
-const SVC_UNAVAILABLE = 29;
-const POLICY = 12;
+import KerberosProperties = require('./properties');
+const SVC_UNAVAILABLE = KerberosProperties.SVC_UNAVAILABLE;
+const POLICY = KerberosProperties.POLICY;
 
 /**
  * Who a Kerberos request is about, as the routing index keys them.
@@ -153,7 +154,7 @@ class Krb5Home {
     }
     try {
       // KDC-PROXY-MESSAGE ::= SEQUENCE { kerb-message [0] OCTET STRING, ... }
-      const outer = asn1.readTlv(prim.toBytes(body), 0);
+      const outer = asn1.readTlv(kbytes.toBytes(body), 0);
       const fields = asn1.readTaggedSequence(outer.value);
       const framed = asn1.decOctetString(fields[0]);
       if (!framed || framed.length < 4) {
@@ -175,6 +176,14 @@ class Krb5Home {
   private static personName(principals: any, principal: any,
                             realm: string): string {
     log.debug("Entering Krb5Home.personName().");
+    // AN NT-ENTERPRISE NAME (#2705) routes by the person it names, the
+    // KDC's own resolution, so a UPN is answered in its holder's home.
+    const named = typeof principals.resolveEnterpriseName === 'function'
+      ? principals.resolveEnterpriseName(principal, realm) : null;
+    if (named) {
+      log.debug("Leaving Krb5Home.personName(). An enterprise name.");
+      return named.outcome === 'person' ? String(named.name.name[0]) : '';
+    }
     const parts = (principal && principal.name) || [];
     const ours = String(principals.REALM || '');
     log.debug("Leaving Krb5Home.personName().");
@@ -207,8 +216,8 @@ class Krb5Home {
       log.debug("Leaving Krb5Home.ticketClient(). No key.");
       return '';
     }
-    const part = msgs.readEncTicketPart(await kcrypto.etypeById(enc.etype)
-      .decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET, enc.cipher));
+    const part = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
+      enc.etype, key, stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, enc.cipher));
     log.debug("Leaving Krb5Home.ticketClient().");
     return Krb5Home.personName(principals, part.cname, part.crealm);
   }

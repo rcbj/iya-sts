@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 // A LINK TO THE PUBLIC DOCUMENTATION, ON EVERY CONSOLE AND PORTAL PAGE (#895).
 //
-// The pages are https://rcbj.github.io/iya-sts/v1.2.0/: the site is
+// The pages are https://rcbj.github.io/iya-sts/v1.2.x/: the site is
 // versioned, and a build links to its OWN version's folder, not the
 // landing page or the latest (docs/CLAUDE.md, *The versioned site*; the
 // front door and the footer name the same folder). A link is absolute so
@@ -101,6 +101,7 @@ const CONSOLE: Record<string, string> = {
     'admin-console.html#the-embedded-protocol-debugger',
   '/admin/deliveries': 'signing-out.html',
   '/admin/device-registration': 'devices.html',
+  '/admin/registration': 'self-registration.html',
   '/admin/devices': 'devices.html',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',
@@ -137,6 +138,8 @@ const CONSOLE: Record<string, string> = {
   '/admin/ldap/spiffe': 'spiffe.html',
   '/admin/listeners': 'listeners.html',
   '/admin/malware-scanning': 'malware-scanning.html',
+  '/admin/portal-pages': 'configuration.html#portal-pages',
+  '/admin/account-review': 'data-classification.html#retention',
   '/admin/csp-reports':
     'oauth-security.html#content-security-policy-violation-reports',
   '/admin/logout': 'signing-out.html',
@@ -181,6 +184,8 @@ const CONSOLE: Record<string, string> = {
   '/admin/signals': 'shared-signals.html',
   '/admin/ssf': 'shared-signals.html',
   '/admin/ssf/dead-letters': 'shared-signals.html',
+  '/admin/ssf/overview': 'shared-signals.html#the-shared-signals-overview',
+  '/admin/ssf/stream': 'shared-signals.html#streams-in-the-console',
   '/admin/ssf/transmitters': 'shared-signals.html',
   '/admin/tls': 'tls.html',
   '/admin/tls-connection': 'tls.html',
@@ -294,8 +299,9 @@ const EXACT: Record<string, string> = {
   'tab-listeners': 'listeners.html',
   'tab-custom': 'listeners.html',
   'tab-applications': 'listeners.html',
-  'tab-defaults': 'listeners.html',
+  'tab-defaults': 'configure-https-listeners.html',
   'tab-cert-sign-in': 'configure-tls.html#smart-card-and-certificate-sign-in',
+  'tab-outbound-tls': 'configure-tls.html#outbound-tls-profiles',
   'policies-tab-metadata': 'policies.html',
   'tab-password': 'authentication.html#passwords',
   'tab-authn': 'authentication.html#the-authentication-policy',
@@ -416,6 +422,8 @@ const PORTAL: Record<string, string> = {
   '/portal/email': 'mail.html',
   '/portal/pseudonyms': 'people.html#sign-in-names',
   '/portal/verify-pseudonym': 'people.html#sign-in-names',
+  '/portal/claim-languages': 'oauth-oidc.html#claims-languages',
+  '/portal/self-service': 'self-registration.html#the-hosted-self-service-page',
   '/portal/owned/roles': 'admin-console.html#roles--adminroles',
   '/portal/owned/groups': 'admin-console.html#groups--admingroups',
   '/portal/owned/service-accounts': 'service-accounts.html',
@@ -468,7 +476,7 @@ class WebDocLinks {
    * This version's folder of the published documentation site, with its
    * trailing slash.
    */
-  static readonly ORIGIN = 'https://rcbj.github.io/iya-sts/v1.2.0/';
+  static readonly ORIGIN = 'https://rcbj.github.io/iya-sts/v1.2.x/';
 
   /**
    * WHAT THIS SERVICE NEEDS FROM A BROWSER, SAID TO PEOPLE (#2220): the

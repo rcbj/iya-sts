@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 // File: xmldsig.js
 //
-// Shared in-browser XML security primitives used by the WS-Trust workflow
-// (and available to any other page that needs XML-DSIG / XML-Encryption without
-// a server round-trip). The implementations here are lifted from the proven
-// SAML code in saml_request.js — the same exclusive Canonical XML 1.0, RSA-SHA*
-// signing, and W3C XML-Encryption (xmlenc / xmlenc11) — but factored into a
-// reusable module whose functions take explicit arguments/options instead of
-// reading specific DOM element ids, so they are not tied to the SAML page.
+// XML Signature and XML Encryption for this service. This file is this
+// service's own since #363, previously a copy of the parent project's, and
+// it is not re-synced. The copy into the parent debugger's browser bundle
+// ended at #1280. The implementations were lifted from the SAML page — the
+// same exclusive Canonical XML 1.0, RSA-SHA* signing, and W3C XML Encryption
+// — and factored into functions that take explicit arguments instead of
+// reading specific DOM element ids.
 //
 // Every cryptographic primitive is node's OpenSSL: RSA signatures made and
 // checked, digests, HMAC and HKDF, the content ciphers, the content key, IV
@@ -18,15 +18,16 @@
 
 
 var bunyan = require("bunyan");
-// The log level comes from the same configuration the pages use. A consumer
-// outside the browser bundles (the node-based tests load this module directly)
-// may not have one, so fall back to info rather than failing to load.
+// The log level comes from CONFIG_FILE when one is set. A load with none
+// falls back to info rather than failing to load. This logger is not
+// registered with config.js, so a later change of global.logLevel misses it.
 var log = bunyan.createLogger({
   name: "xmldsig",
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
+      // No logger yet: this is its level. No CONFIG_FILE is info.
       return "info";
     }
   })()
@@ -129,7 +130,6 @@ function sigAlgSpec(uri) {
       return { md: NODE_MD.sha256.create,
               digestUri: 'http://www.w3.org/2001/04/xmlenc#sha256' };
   }
-  log.debug("Leaving sigAlgSpec().");
 }
 
 // --- Canonical XML 1.0 over a DOM element ----------------------------------
@@ -403,7 +403,6 @@ function dataAlgSpec(uri) {
       return { cipher: '3DES-CBC', keyBytes: 24, ivBytes: 8, gcm: false };
     default: throw new Error('Unsupported data encryption algorithm: ' + uri);
   }
-  log.debug("Leaving dataAlgSpec().");
 }
 function forgeMdFor(uri) {
   log.debug("Entering forgeMdFor().");
@@ -803,8 +802,9 @@ function encapsulateXml(xml, opts, ctx) {
     '</xenc:EncryptedData>';
 }
 
-// Bytes to the forge binary string the rest of this file speaks. One character
-// per byte — see client/src/xmldsig_pqc.js on why this is not a TextEncoder.
+// Bytes to the forge binary string the rest of this file speaks. One
+// character per byte: a TextEncoder writes UTF-8, so a byte above 127
+// would not stay one character.
 function toBinaryString(value) {
   log.debug("Entering toBinaryString().");
   if (typeof value === 'string') {
@@ -1242,6 +1242,7 @@ function certSubjectCN(cert) {
     log.debug("Leaving certSubjectCN().");
     return f ? f.value : '';
   } catch (e) {
+    log.debug("Caught in certSubjectCN(): " + ((e && e.message) || e));
     log.debug("Leaving certSubjectCN().");
     return '';
   }
@@ -1877,10 +1878,13 @@ SIG_METHODS['http://www.w3.org/2001/04/xmldsig-more#hmac-sha512'] =
 // WHAT IS NOT HERE, AND WHY. The draft's HashML-DSA pre-hashed variants have no
 // identifiers in it — section 3.3.15 says the PURE variant is what these URIs
 // name — so there is nothing to add. The composite ML-DSA + traditional
-// algorithms of draft-ietf-jose-pq-composite-sigs have no XML identifiers
-// anywhere, so they are absent rather than invented: an identifier this project
-// made up would be a signature nothing else on earth can verify, which is the
-// opposite of what a debugger is for.
+// algorithms (RFC 10073) and the composite ML-KEMs have no XML identifiers
+// in any standard, so THIS TABLE does not hold them: since iya-sts #2696
+// (rcbj, 2026-12-12) they are this service's own PROVISIONAL identifiers in
+// this namespace, kept in ONE constant (`algorithm_registry.js`,
+// PROVISIONAL_XML) and registered into SIG_METHODS and KEM_METHODS by
+// `common/crypto.js`, marked `provisional`, to be changed there when the
+// standards catch up.
 //
 // THE CRYPTOGRAPHY IS INJECTED, exactly as it is for ECDSA and HMAC — see the
 // section header above. `opts.signer` / `opts.verifier` do the work;
@@ -1959,10 +1963,10 @@ var PQ_SIGS = [
 // material to forge a third message. Nothing else in this table is like that,
 // and nothing in XML Signature expresses it — the URI says HSS/LMS and says
 // nothing about which leaf was spent, so a document signed with a reused index
-// verifies perfectly and is worthless. `client/src/hbs.js` is the
-// implementation and its pane keeps the index in the key; this registry exists
-// so that a SignatureMethod can name it, not so that this file can manage that
-// state.
+// verifies perfectly and is worthless. This registry names the method
+// and does not keep a spent-leaf index (the parent's `client/src/hbs.js`
+// did). It exists so a SignatureMethod can name HSS/LMS, not so this
+// file can manage that state.
 //
 // One URI for the whole scheme, per the draft: there is no per-parameter-set
 // identifier, so the sizes below are unknown until a key is chosen.
@@ -2040,10 +2044,11 @@ var KEM_METHODS = {};
 });
 
 // ---------------------------------------------------------------------------
-// FrodoKEM AND eFrodoKEM — draft section 3.6.10, and the only algorithm in
-// this project with no library behind it. `client/src/frodokem.js` is written
-// from the specification and held to the reference implementation's own Known
-// Answer Tests for all twelve, which caught a real defect on its first run.
+// FrodoKEM AND eFrodoKEM — draft section 3.6.10. The parent's
+// `client/src/frodokem.js` was written from the specification, with no
+// library behind it, and held to the reference implementation's Known
+// Answer Tests. This file names the methods and does not carry that
+// code.
 //
 // **eFrodoKEM IS NOT "FrodoKEM WITHOUT THE SALT".** It is the original,
 // pre-2023 scheme: the salt was added to the standard variant along with a
@@ -2335,16 +2340,21 @@ function filter2Includer(doc, filters) {
       return false;
     };
     var op = (f.filter || 'intersect').toLowerCase();
-    if (op === 'subtract') {
-      predicate = andPredicate(predicate, function (n) { return !closure(n); });
-    } else if (op === 'intersect') {
-      predicate = andPredicate(predicate, closure);
-    } else if (op === 'union') {
-      var prior = predicate;
-      predicate = function (n) { return closure(n) || (!prior || prior(n)); };
-    } else {
-      throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
-          '" — it must be intersect, subtract or union.');
+    switch (op) {
+      case 'subtract':
+        predicate = andPredicate(predicate,
+          function (n) { return !closure(n); });
+        break;
+      case 'intersect':
+        predicate = andPredicate(predicate, closure);
+        break;
+      case 'union':
+        var prior = predicate;
+        predicate = function (n) { return closure(n) || (!prior || prior(n)); };
+        break;
+      default:
+        throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
+            '" — it must be intersect, subtract or union.');
     }
   });
   log.debug("Leaving filter2Includer().");
@@ -2731,41 +2741,47 @@ function signXml(xml, opts) {
   }
 
   var sigDoc, target, refUri, objectNode = null;
-  if (mode === 'enveloping') {
-    var objectId = o.objectId || ('obj-' + genId().slice(2));
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
-      xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
-    objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
-    objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
-    target = objectNode;
-    refUri = '#' + objectId;
-  } else if (mode === 'detached') {
-    var rootId = idOf(doc.documentElement);
-    if (!rootId) {
-      // A detached Reference names what it covers, and "" means "the document
-      // containing the signature" — which, for a standalone <ds:Signature>, is
-      // the signature itself. So the referenced document gets an Id, and the
-      // caller is told, because the document that verifies is now this one and
-      // not the one they typed.
-      rootId = genId();
-      doc.documentElement.setAttribute('ID', rootId);
-      notes.push('The referenced document had no ID attribute, so ID="' +
-          rootId + '" was added to its root element. A detached Reference ' +
-          'has to name what it covers, and the document that verifies is the ' +
-          'one returned below.');
-    }
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
-    target = doc.documentElement;
-    refUri = '#' + rootId;
-  } else if (mode === 'enveloped') {
-    sigDoc = doc;
-    target = doc.documentElement;
-    var id = idOf(doc.documentElement);
-    refUri = id ? ('#' + id) : '';
-  } else {
-    throw new Error('Unknown signature type: ' + mode);
+  switch (mode) {
+    case 'enveloping':
+      var objectId = o.objectId || ('obj-' + genId().slice(2));
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
+        xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
+      objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
+      objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
+      target = objectNode;
+      refUri = '#' + objectId;
+      break;
+    case 'detached':
+      var rootId = idOf(doc.documentElement);
+      if (!rootId) {
+        // A detached Reference names what it covers, and "" means "the document
+        // containing the signature" — which, for a standalone <ds:Signature>,
+        // is
+        // the signature itself. So the referenced document gets an Id, and the
+        // caller is told, because the document that verifies is now this one
+        // and
+        // not the one they typed.
+        rootId = genId();
+        doc.documentElement.setAttribute('ID', rootId);
+        notes.push('The referenced document had no ID attribute, so ID="' +
+            rootId + '" was added to its root element. A detached Reference ' +
+            'has to name what it covers, and the document that verifies is the ' +
+            'one returned below.');
+      }
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
+      target = doc.documentElement;
+      refUri = '#' + rootId;
+      break;
+    case 'enveloped':
+      sigDoc = doc;
+      target = doc.documentElement;
+      var id = idOf(doc.documentElement);
+      refUri = id ? ('#' + id) : '';
+      break;
+    default:
+      throw new Error('Unknown signature type: ' + mode);
   }
   if (o.refUri != null && o.refUri !== '') refUri = o.refUri;
 
@@ -2874,15 +2890,44 @@ function signXml(xml, opts) {
 }
 
 // --- Reading a Signature back -----------------------------------------------
+// THE TRANSFORMS A REFERENCE RUNS ARE ITS ds:Transforms' ds:Transform
+// CHILDREN, AND NOTHING ELSE. The allow list in verifyXml() reads ds:Transform
+// in the XML Signature namespace, so this reads exactly those: a Transforms or
+// Transform under any other namespace, a second Transforms, or anything but a
+// ds:Transform inside one is not quietly run or quietly skipped — it throws,
+// and the reference is reported as not verified (XMLDSIG 1.1 section 4.4.3.4
+// admits only ds:Transform there).
 function readTransforms(ref) {
   log.debug("Entering readTransforms().");
   var out = [];
-  var container = firstByLocal(ref, 'Transforms');
+  var container = null;
+  for (var c = ref.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || c.localName !== 'Transforms') continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). A foreign Transforms.");
+      throw new Error('The Reference carries a <Transforms> outside the XML ' +
+                      'Signature namespace.');
+    }
+    if (container) {
+      log.debug("Leaving readTransforms(). Two Transforms.");
+      throw new Error('The Reference carries more than one <Transforms>.');
+    }
+    container = c;
+  }
   if (!container) {
     log.debug("Leaving readTransforms(). None.");
     return out;
   }
-  var nodes = container.getElementsByTagNameNS('*', 'Transform');
+  var nodes = [];
+  for (var k = container.firstChild; k; k = k.nextSibling) {
+    if (k.nodeType !== 1) continue;
+    if (k.localName !== 'Transform' || k.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). Not a ds:Transform.");
+      throw new Error('The <Transforms> holds an element that is not a ' +
+                      'ds:Transform in the XML Signature namespace.');
+    }
+    nodes.push(k);
+  }
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
     var t = { algorithm: el.getAttribute('Algorithm') || '' };
@@ -2931,6 +2976,43 @@ function rsaKeyFromKeyValue(sig) {
   return forge.pki.setRsaPublicKey(toBig(mod), toBig(exp));
 }
 
+// THE ONE ds:SignedInfo AND THE ONE ds:SignatureValue OF A SIGNATURE: direct
+// children of the ds:Signature, in the XML Signature namespace. A second one,
+// or an element of either local name in another namespace, is refused rather
+// than chosen between — whichever one a reader picks, a verifier that picks
+// differently checks one SignedInfo while the policy above it read another.
+// `common/crypto.js` selects with this too, so the element whose algorithms
+// it judges is the element verified here.
+//
+// Answers `{ signedInfo, signatureValue, problem }`; `problem` is '' when
+// both are there, once each.
+function signatureParts(sig) {
+  log.debug("Entering signatureParts().");
+  var found = { SignedInfo: [], SignatureValue: [] };
+  for (var c = sig ? sig.firstChild : null; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || !found[c.localName]) continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving signatureParts(). A foreign " + c.localName + ".");
+      return { signedInfo: null, signatureValue: null,
+               problem: 'The Signature carries a <' + c.localName + '> ' +
+                 'outside the XML Signature namespace.' };
+    }
+    found[c.localName].push(c);
+  }
+  var problem = '';
+  if (found.SignedInfo.length > 1 || found.SignatureValue.length > 1) {
+    problem = 'The Signature carries more than one ' +
+      (found.SignedInfo.length > 1 ? '<SignedInfo>' : '<SignatureValue>') +
+      '.';
+  } else if (!found.SignedInfo.length || !found.SignatureValue.length) {
+    problem = 'The Signature has no SignedInfo or no SignatureValue.';
+  }
+  log.debug("Leaving signatureParts(). " + (problem || 'One of each.'));
+  return { signedInfo: problem ? null : found.SignedInfo[0],
+           signatureValue: problem ? null : found.SignatureValue[0],
+           problem: problem };
+}
+
 // The generic verifier. `opts.referencedXml` is what makes a DETACHED
 // signature checkable: the references resolve into that document rather than
 // into the one carrying the Signature.
@@ -2963,19 +3045,22 @@ function verifyXml(xml, opts) {
       return { valid: false, error: e.message };
     }
   }
-  var sig = doc.documentElement.localName === 'Signature'
-    ? doc.documentElement : firstByLocal(doc, 'Signature');
+  // The ds:Signature, in the XML Signature namespace: the root when it is
+  // one, else the first in document order.
+  var root = doc.documentElement;
+  var sig = root.localName === 'Signature' && root.namespaceURI === DS_NS
+    ? root : (doc.getElementsByTagNameNS(DS_NS, 'Signature')[0] || null);
   if (!sig) {
     log.debug("Leaving verifyXml(). No signature.");
     return { valid: false, error: 'No <ds:Signature> element found.' };
   }
-  var si = directChildByLocal(sig, 'SignedInfo');
-  var svEl = directChildByLocal(sig, 'SignatureValue');
-  if (!si || !svEl) {
-    log.debug("Leaving verifyXml(). Incomplete signature.");
-    return { valid: false,
-             error: 'The Signature has no SignedInfo or no SignatureValue.' };
+  var parts = signatureParts(sig);
+  if (parts.problem) {
+    log.debug("Leaving verifyXml(). Signature structure: " + parts.problem);
+    return { valid: false, structureRefused: true, error: parts.problem };
   }
+  var si = parts.signedInfo;
+  var svEl = parts.signatureValue;
   var smEl = firstByLocal(si, 'SignatureMethod');
   var sigAlg = smEl ? smEl.getAttribute('Algorithm') : '';
   var cmEl = firstByLocal(si, 'CanonicalizationMethod');
@@ -2991,6 +3076,25 @@ function verifyXml(xml, opts) {
   }
   var cmIncl = cmEl ? firstByLocal(cmEl, 'InclusiveNamespaces') : null;
   var cmPrefixes = cmIncl ? prefixSet(cmIncl.getAttribute('PrefixList')) : null;
+  // A Transforms or Transform outside the XML Signature namespace is
+  // refused whether or not there is an allow list: the list below reads the
+  // ds: ones, and readTransforms() runs only those, so a foreign one would
+  // otherwise be neither checked nor run.
+  var looksLike = [].concat(
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transforms')),
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transform')));
+  for (var f = 0; f < looksLike.length; f++) {
+    if (looksLike[f].namespaceURI !== DS_NS) {
+      log.debug("Leaving verifyXml(). A transform outside the namespace.");
+      var foreignAlg = looksLike[f].getAttribute('Algorithm') || '';
+      return { valid: false, foreignTransform: true,
+               transformRefused: String(foreignAlg),
+               error: 'A Reference carries a <' + looksLike[f].localName +
+                 '> outside the XML Signature namespace (' +
+                 (looksLike[f].namespaceURI || 'no namespace') + ').',
+               signatureMethod: sigAlg, canonicalization: c14nAlg };
+    }
+  }
   if (Array.isArray(o.allowedTransforms)) {
     var named = si.getElementsByTagNameNS(DS_NS, 'Transform');
     for (var n = 0; n < named.length; n++) {
@@ -3024,6 +3128,7 @@ function verifyXml(xml, opts) {
     try {
       publicKey = forge.pki.publicKeyFromPem(o.publicKeyPem);
     } catch (e) {
+      log.debug("Caught in verifyXml(): " + ((e && e.message) || e));
       // Not an RSA SubjectPublicKeyInfo — an EC or HMAC verification does not
       // need one, and an RSA one with no key is reported by defaultVerify().
       publicKey = null;
@@ -3248,9 +3353,8 @@ module.exports = {
   HSS_LMS_URI: HSS_LMS_URI,
   PQ_SIG_URIS: PQ_SIG_URIS,
   // The key-encapsulation half, and the derivation that turns a KEM's shared
-  // secret into a content encryption key. `hkdf` is exported because it is
-  // held to RFC 5869's own vectors in tests/xmldsig_pqc.js — a KDF is where
-  // two implementations diverge silently.
+  // secret into a content encryption key. `hkdf` is exported because a
+  // KDF is where two implementations diverge silently.
   KEM_METHODS: KEM_METHODS,
   KEM_URIS: KEM_URIS,
   kemMethod: kemMethod,
@@ -3261,6 +3365,7 @@ module.exports = {
   readHkdfParams: readHkdfParams,
   signXml: signXml,
   verifyXml: verifyXml,
+  signatureParts: signatureParts,
   signQueryString: signQueryString,
   verifyQueryString: verifyQueryString,
   signWsSecurity: signWsSecurity,

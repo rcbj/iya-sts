@@ -40,11 +40,18 @@
 // capture unless configured). Development's `default` is the capture
 // transport, which keeps the message and its body on Monitoring → Mail and
 // sends nothing; a configured `smtp`, `ses`, `acs` or `gmail` sends in
-// development too. Product's `default` is `off`. `capture` is refused on
-// write and at start in product (`common/mode.js`, `capturesMail()`).
-// Product also refuses to START when a configured transport cannot be built
-// (`startupProblem()`, STS-MAIL-0002), because a service that cannot send the
-// reset link it just promised is worse than one that says so at boot.
+// development too. **Product's `default` is the transport that is
+// CONFIGURED, and `off` only when none is** (rcbj, 2026-11-30: "mail is ON
+// if configured, by default"; it was `off` whatever was configured until
+// then) — `resolveTransport()`, with the rule per transport and the refusal
+// of two at once (STS-MAIL-0248) argued above `configuredTransports()`.
+// `capture` is refused on write and at start in product (`common/mode.js`,
+// `capturesMail()`). Product also refuses to START when a NAMED transport
+// cannot be built (`startupProblem()`, STS-MAIL-0002), because a service
+// that cannot send the reset link it just promised is worse than one that
+// says so at boot; a transport `default` found configured that cannot be
+// built is logged (STS-MAIL-0249) and does not stop the start, for the
+// reason given above `startupProblem()`.
 //
 // **3. EVERY MESSAGE IS A ROW, AND THE ROW IS THE RETRY** — back-channel
 // logout's arrangement (`oauth-oidc/backchannel_logout.ts`, rule 3aq), and
@@ -135,6 +142,9 @@ import stsCrypto = require('./crypto');
 // Two LEAVES.
 import hostedApplications = require('./hosted_applications');
 import listenerMap = require('./listener_map');
+// A LEAF (#1590 P1): the first attempt waits for the queueing operation's
+// commit.
+import writeScope = require('../persistence/write_scope');
 import InstanceSlot = require('./instance_slot');
 import config = require('./config');
 import realms = require('./realms');
@@ -170,6 +180,16 @@ const ATTEMPT_SCOPE = 'mail.attempt';
 // The scheduler job (#49).
 const DELIVER_JOB = 'mail.deliver';
 
+// STS-MAIL-0248's claim, once for the cluster (`noteAmbiguity()`): its
+// scope, and how long a claim lasts if nobody gives it back.
+const AMBIGUITY_SCOPE = 'mail.ambiguity';
+import CommonProperties = require('./properties');
+const AMBIGUITY_CLAIM_MS = CommonProperties.AMBIGUITY_CLAIM_MS;
+
+// How long a build problem of a transport `default` found configured is
+// believed before `available()` tries the build again (`configuredBuilds()`).
+const PROBE_AGAIN_MS = CommonProperties.PROBE_AGAIN_MS;
+
 // The settings a transport is built from — its fingerprint (header point 1).
 const TRANSPORT_KEYS = [
   'mail.transport', 'mail.from', 'mail.smtpPreset', 'mail.smtpHost',
@@ -194,7 +214,7 @@ const TRANSPORT_KEYS = [
 // setting changing or a restart. A check at the send, not a timer. A
 // constant: an hour is far inside any rotation's overlap, and one read of
 // each secret an hour per process is nothing to a secret store.
-const REBUILD_AFTER_MS = 60 * 60 * 1000;
+const REBUILD_AFTER_MS = CommonProperties.REBUILD_AFTER_MS;
 
 // The known relays `mail.smtpPreset` names.
 const PRESETS = {
@@ -444,6 +464,18 @@ class Mail {
   // The last build failure per realm, for the console.
   private readonly buildProblems = new Map<string, Json>();
 
+  // The last ambiguity logged per realm (STS-MAIL-0248), so the line is
+  // written when the state CHANGES and not on every send that asks; and the
+  // cluster claim this process won for it, given back when the realm stops
+  // being ambiguous (`noteAmbiguity()`).
+  private readonly ambiguityNoted = new Map<string, string>();
+  private readonly ambiguityHandles = new Map<string, Json>();
+
+  // The builds `available()` started to learn whether a transport `default`
+  // found configured can be built, per realm and fingerprint, so one is in
+  // flight at a time (`configuredBuilds()`).
+  private readonly probing = new Set<string>();
+
   /**
    * Creates the mail channel.
    *
@@ -503,23 +535,230 @@ class Mail {
   }
 
   // -------------------------------------------------------------------------
-  // WHICH TRANSPORT, in the ambient realm (header points 1 and 2):
-  // `capture`, `smtp`, `ses`, `acs`, `gmail` or `off`.
+  // WHICH TRANSPORTS ARE CONFIGURED, in the ambient realm (rcbj,
+  // 2026-11-30). Product's `default` sends through the one transport whose
+  // settings are configured. "Configured" is read off the settings a
+  // transport CANNOT WORK WITHOUT and that no other transport reads, each at
+  // a value other than its default — a statement an operator made about
+  // that transport and nothing else:
+  //
+  //   smtp   mail.smtpHost set, or mail.smtpPreset other than `custom`
+  //          (a preset fills the host; it is the relay's address).
+  //   ses    mail.sesConfigurationSet set, or mail.sesRegion set while
+  //          mail.smtpPreset is not `aws-ses-smtp` — that preset reads the
+  //          region too, and there it names the SMTP interface's host, not
+  //          the SES API. Credentials come from the provider chain and are
+  //          never a setting, so a region is the only thing to read.
+  //   acs    mail.acsEndpoint set, or mail.acsConnectionStringProvider other
+  //          than `none` — one of the two the transport is built from.
+  //   gmail  mail.gmailKeyProvider other than `none`: the service account
+  //          key, without which nothing can be sent. mail.gmailSender is
+  //          NOT read: empty, it is the From address, so setting it says
+  //          nothing the transport needs.
+  //
+  // What is NOT read, and why: mail.from, the DKIM rows, the timeouts and
+  // every other shared or defaulted row (they say nothing about which
+  // transport), and the environment (AWS_REGION is set on every ECS task,
+  // and would make every AWS deployment an SES one).
+  //
+  // TWO OR MORE CONFIGURED IS REFUSED, NOT RANKED: `default` resolves to
+  // `off` (STS-MAIL-0248, logged when the state changes, and shown on
+  // Monitoring → Mail with the transports and the settings that made each
+  // a candidate). A fixed order would choose a provider for the operator's
+  // password reset links by a rule they never read — the half-configured one
+  // as likely as the intended one — and naming `mail.transport` settles it
+  // in one setting. It sends nothing, which is exactly what `default` did in
+  // product until this change, so no install that started yesterday sends
+  // through a transport nobody chose.
   // -------------------------------------------------------------------------
   /**
-   * Returns the transport in force in the ambient realm; `default` resolves to
-   * `capture` in development and `off` in product.
+   * Lists the transports whose settings are configured in the ambient realm,
+   * each with the settings that say so, in the order smtp, ses, acs, gmail.
+   *
+   * @returns `[{ transport, settings }]`
+   */
+  configuredTransports(): Json[] {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering Mail.configuredTransports().");
+    const text = function (key: string): string {
+      log.debug("Entering text(). " + key);
+      log.debug("Leaving text().");
+      return String(self.setting(key) == null ? ''
+                                              : self.setting(key)).trim();
+    };
+    const out: Json[] = [];
+    const add = function (transport: string, settings: string[]): void {
+      log.debug("Entering add(). " + transport);
+      if (settings.length) {
+        out.push({ transport: transport, settings: settings });
+      }
+      log.debug("Leaving add().");
+    };
+    const preset = text('mail.smtpPreset') || 'custom';
+    add('smtp', [text('mail.smtpHost') ? 'mail.smtpHost' : '',
+                 preset !== 'custom' ? 'mail.smtpPreset' : '']
+      .filter(Boolean));
+    add('ses', [text('mail.sesRegion') && preset !== 'aws-ses-smtp'
+                  ? 'mail.sesRegion' : '',
+                text('mail.sesConfigurationSet')
+                  ? 'mail.sesConfigurationSet' : ''].filter(Boolean));
+    add('acs', [text('mail.acsEndpoint') ? 'mail.acsEndpoint' : '',
+                (text('mail.acsConnectionStringProvider') || 'none') !==
+                  'none' ? 'mail.acsConnectionStringProvider' : '']
+      .filter(Boolean));
+    add('gmail', [(text('mail.gmailKeyProvider') || 'none') !== 'none'
+                    ? 'mail.gmailKeyProvider' : ''].filter(Boolean));
+    log.debug("Leaving Mail.configuredTransports(). " + out.length);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // WHICH TRANSPORT, in the ambient realm (header points 1 and 2), and WHY.
+  // `basis` is `named` (mail.transport names one), `development` (`default`
+  // captures there), `configured` (`default`, and exactly one transport is
+  // configured — `settings` says by what), `none` (`default`, nothing
+  // configured: off) or `ambiguous` (`default`, `candidates` configured:
+  // off). Monitoring → Mail and `GET /admin-api/mail` draw it.
+  // -------------------------------------------------------------------------
+  /**
+   * Resolves the transport in force in the ambient realm and the reason.
+   *
+   * @returns `{ transport, setting, basis, settings, candidates }`
+   */
+  resolveTransport(): Json {
+    const { log, mode, realms } = this.deps;
+    log.debug("Entering Mail.resolveTransport().");
+    const named = String(this.setting('mail.transport') || 'default');
+    const out: Json = { transport: named, setting: named, basis: 'named',
+                        settings: [], candidates: [] };
+    const realmId = realms.currentId();
+    if (named !== 'default') {
+      // A named transport ends any ambiguity, so naming one and then going
+      // back to `default` with the same candidates is said again.
+      this.noteAmbiguity(realmId, '', out);
+      log.debug("Leaving Mail.resolveTransport(). Named " + named);
+      return out;
+    }
+    if (mode.capturesMail()) {
+      out.transport = 'capture';
+      out.basis = 'development';
+      this.noteAmbiguity(realmId, '', out);
+      log.debug("Leaving Mail.resolveTransport(). Development.");
+      return out;
+    }
+    const found = this.configuredTransports();
+    if (found.length === 1) {
+      out.transport = found[0].transport;
+      out.basis = 'configured';
+      out.settings = found[0].settings;
+    } else {
+      out.transport = 'off';
+      out.basis = found.length ? 'ambiguous' : 'none';
+      out.candidates = found.map(function (one: Json): string {
+        return one.transport;
+      });
+      out.settings = found.reduce(function (all: string[],
+                                            one: Json): string[] {
+        return all.concat(one.settings);
+      }, []);
+    }
+    this.noteAmbiguity(realmId, out.basis === 'ambiguous'
+      ? out.candidates.join(',') : '', out);
+    log.debug("Leaving Mail.resolveTransport(). " + out.basis + " " +
+              out.transport);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // STS-MAIL-0248, ONCE FOR THE CLUSTER (#2363's follow-up). Each process
+  // asks `resolveTransport()` on every send, so the line is written only
+  // when this process sees the realm's state CHANGE; and of the processes
+  // and nodes that see the same change, the one that wins a cluster claim
+  // on (realm, candidates) writes it — `cluster_claims.js`, a row of the
+  // shared claims table where the store is shared and this process's map
+  // otherwise, so "once" is per process on a store that cannot share. The
+  // claim lasts `AMBIGUITY_CLAIM_MS`; the winner gives it back when it sees
+  // the realm stop being ambiguous (a transport named, or settled), so a
+  // later return to the same ambiguity is said again. A process that did
+  // not win cannot give it back, and if only such a process sees the
+  // change, the same ambiguity is said again only once the claim lapses. A
+  // claim the store cannot decide is said anyway: a log line written twice
+  // is cheaper than one written by nobody. Nothing here is awaited, so a
+  // send never waits for the store.
+  // -------------------------------------------------------------------------
+  /**
+   * Records the realm's ambiguity (`''` for none) and logs STS-MAIL-0248 once
+   * for the cluster when it starts.
+   *
+   * @param realmId - the realm
+   * @param noted - the candidates, comma-separated, or ''
+   * @param resolved - `resolveTransport()`'s answer, for the sentence
+   */
+  private noteAmbiguity(realmId: string, noted: string,
+                        resolved: Json): void {
+    const { log, errorCodes, claims } = this.deps;
+    log.debug("Entering Mail.noteAmbiguity().");
+    if ((this.ambiguityNoted.get(realmId) || '') === noted) {
+      log.debug("Leaving Mail.noteAmbiguity(). Unchanged.");
+      return;
+    }
+    this.ambiguityNoted.set(realmId, noted);
+    const held = this.ambiguityHandles.get(realmId);
+    if (held) {
+      this.ambiguityHandles.delete(realmId);
+      Promise.resolve(claims.release(held)).catch(function (e: Json) {
+        log.debug("Caught in Mail.noteAmbiguity(): " +
+                  ((e && e.message) || e));
+      });
+    }
+    if (!noted) {
+      log.debug("Leaving Mail.noteAmbiguity(). Not ambiguous.");
+      return;
+    }
+    const self = this;
+    const line = errorCodes.tag('STS-MAIL-0248') + 'mail: mail.transport ' +
+      'is "default" in the "' + realmId + '" realm and more than one ' +
+      'transport is configured (' + resolved.candidates.join(', ') +
+      ', by ' + resolved.settings.join(', ') + '), so nothing is sent ' +
+      'until mail.transport names one.';
+    Promise.resolve(claims.claim({ scope: AMBIGUITY_SCOPE, value: noted,
+                                   ttlMs: AMBIGUITY_CLAIM_MS,
+                                   realm: realmId }))
+      .then(function (answer: Json): void {
+        if (answer && answer.ok) {
+          if (self.ambiguityNoted.get(realmId) === noted) {
+            self.ambiguityHandles.set(realmId, answer.handle);
+          } else {
+            Promise.resolve(claims.release(answer.handle))
+              .catch(function (e: Json) {
+                log.debug("Caught in Mail.noteAmbiguity(): " +
+                          ((e && e.message) || e));
+              });
+          }
+          log.warn(line);
+        } else if (!answer || answer.reason !== 'used') {
+          log.warn(line);
+        }
+      }, function (e: Json): void {
+        log.debug("Caught in Mail.noteAmbiguity(): " +
+                  ((e && e.message) || e));
+        log.warn(line);
+      });
+    log.debug("Leaving Mail.noteAmbiguity(). Claimed.");
+  }
+
+  /**
+   * Returns the transport in force in the ambient realm: `mail.transport`
+   * when it names one; for `default`, `capture` in development and in product
+   * the one transport configured, or `off` (`resolveTransport()`).
    *
    * @returns `capture`, `smtp`, `ses`, `acs`, `gmail` or `off`
    */
   effectiveTransport(): string {
-    const { log, mode } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Mail.effectiveTransport().");
-    const named = String(this.setting('mail.transport') || 'default');
-    let out = named;
-    if (named === 'default') {
-      out = mode.capturesMail() ? 'capture' : 'off';
-    }
+    const out = String(this.resolveTransport().transport);
     log.debug("Leaving Mail.effectiveTransport(). " + out);
     return out;
   }
@@ -534,10 +773,87 @@ class Mail {
   available(): boolean {
     const { log, mode } = this.deps;
     log.debug("Entering Mail.available().");
-    const t = this.effectiveTransport();
-    const ok = t !== 'off' && !(t === 'capture' && !mode.capturesMail());
+    const resolved = this.resolveTransport();
+    const t = String(resolved.transport);
+    let ok = t !== 'off' && !(t === 'capture' && !mode.capturesMail());
+    if (ok && resolved.basis === 'configured') {
+      ok = this.configuredBuilds();
+    }
     log.debug("Leaving Mail.available(). " + ok);
     return ok;
+  }
+
+  // -------------------------------------------------------------------------
+  // A TRANSPORT `default` FOUND CONFIGURED IS AVAILABLE ONLY WHILE IT BUILDS
+  // (#2363's follow-up). Such a transport that cannot be built does not stop
+  // the start (STS-MAIL-0249), and every caller offering something that
+  // mails asks `available()` — forgot password, address and pseudonym
+  // verification, the emailed factor, post-login reminders, the security
+  // notices. Answering yes there offered a person a link that then became a
+  // dead letter while they were told it was sent. So: a build problem this
+  // process recorded for the SAME fingerprint is no; a transport built for
+  // it is yes; and with neither — a process that has not tried, a changed
+  // setting — the answer is yes (a security notice must not be skipped on a
+  // guess; a failed send records the problem) and a build is started, not
+  // awaited, so the next question has an answer. A recorded problem older
+  // than `PROBE_AGAIN_MS` is tried again the same way, so a secret store
+  // that comes back makes the flows reappear without a restart. A check at
+  // the call, not a timer. A NAMED transport is unchanged: product refuses
+  // to start with one that cannot be built (STS-MAIL-0002).
+  // -------------------------------------------------------------------------
+  /**
+   * Tells whether the transport `default` found configured in the ambient
+   * realm can be built, as far as this process knows.
+   *
+   * @returns false while a build problem is recorded for its settings
+   */
+  private configuredBuilds(): boolean {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering Mail.configuredBuilds().");
+    const realmId = realms.currentId();
+    const print = this.fingerprint(this.transportConfig());
+    const held = this.built.get(realmId);
+    if (held && held.print === print) {
+      log.debug("Leaving Mail.configuredBuilds(). Built.");
+      return true;
+    }
+    const problem = this.buildProblems.get(realmId);
+    const known = !!problem && problem.print === print;
+    const clock = typeof this.deps.now === 'function' ? this.deps.now()
+                                                      : Date.now();
+    const tryAgain = !known || clock - Number(problem.at) >= PROBE_AGAIN_MS;
+    const key = realmId + ' ' + print;
+    if (tryAgain && !this.probing.has(key)) {
+      this.probing.add(key);
+      this.transport().then(function (): void {
+        log.debug("Mail.configuredBuilds(): built.");
+      }, function (e: Json): void {
+        log.debug("Caught in Mail.configuredBuilds(): " +
+                  ((e && e.message) || e));
+      }).then(function (): void {
+        self.probing.delete(key);
+      });
+    }
+    log.debug("Leaving Mail.configuredBuilds(). " + (known ? "Not built."
+                                                           : "Not known."));
+    return !known;
+  }
+
+  /**
+   * Waits for the builds `available()` started (a test's hook).
+   *
+   * @returns a promise that settles when none is in flight
+   */
+  async settleProbes(): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering Mail.settleProbes().");
+    for (let i = 0; i < 200 && this.probing.size; i++) {
+      await new Promise(function (done) {
+        setImmediate(done);
+      });
+    }
+    log.debug("Leaving Mail.settleProbes().");
   }
 
   // The settings a transport is built from, resolved: presets applied, the
@@ -647,8 +963,10 @@ class Mail {
       return made;
     } catch (e) {
       log.debug("Caught in Mail.transport(): " + ((e && e.message) || e));
-      this.buildProblems.set(realmId, { at: Date.now(),
-        why: String((e && e.message) || e) });
+      this.buildProblems.set(realmId, {
+        at: typeof this.deps.now === 'function' ? this.deps.now()
+                                                : Date.now(),
+        print: print, why: String((e && e.message) || e) });
       if (!errorCodes.codeOf(e)) {
         errorCodes.mark(e, 'STS-MAIL-0004');
       }
@@ -1433,6 +1751,133 @@ class Mail {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // THE ONE MESSAGE SENT TO AN ADDRESS NO ENTRY HOLDS (#1395, email-first
+  // native registration): the sign-up link, to the address step 1 named.
+  // One template only, `registration-signup`, and only a link this service
+  // drew. The recipient key — the dedup window's and the ceilings' — is the
+  // address's digest, so a person cannot be mail-bombed under several names
+  // and no person's name is borrowed. Nothing is encrypted: there is no
+  // entry, and so no key, to encrypt to.
+  // -------------------------------------------------------------------------
+  /**
+   * Sends the sign-up link to an address no entry holds; only the
+   * `registration-signup` template.
+   *
+   * @param req - as for `send()`, with `address`
+   * @returns as for `send()`
+   */
+  sendToSignupAddress(req: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Mail.sendToSignupAddress().");
+    const out: Json = { ok: false, queued: [], refused: [], duplicates: [] };
+    const spec = MailTemplates.builtIn('registration-signup');
+    if (!req || req.template !== 'registration-signup' ||
+        !this.available()) {
+      out.error = 'no mail transport is configured';
+      log.debug("Leaving Mail.sendToSignupAddress(). Not this template, or " +
+                "no transport.");
+      return out;
+    }
+    const base = this.linkBase();
+    if (!base) {
+      out.error = 'global.publicBaseUrl is not set';
+      log.debug("Leaving Mail.sendToSignupAddress(). No link base.");
+      return out;
+    }
+    const address = String(req.address || '').trim();
+    // THE CEILINGS' KEY IS THE MAILBOX, NOT THE SPELLING (round seven):
+    // `bomb+1@`, `bomb+2@` … are one mailbox, so they share one bucket. The
+    // message still goes to the address as it was typed.
+    const key = 'signup:' + stsCrypto.digest('sha256',
+      Mail.mailboxKey(address), 'base64url').slice(0, 22);
+    try {
+      const one = this.queueOne(req, spec, key, base, undefined,
+                                { username: key, address: address,
+                                  verified: false, language: '',
+                                  name: '', group: false });
+      if (one.refused) {
+        out.refused.push(one.refused);
+        out.error = one.refused.why;
+      } else if (one.duplicate) {
+        out.duplicates.push(one.duplicate);
+      } else {
+        out.queued.push(one.queued);
+      }
+      out.ok = out.queued.length + out.duplicates.length > 0;
+      Object.defineProperty(out, 'delivered',
+                            { value: this.dispatch(out.queued),
+                              enumerable: false });
+    } catch (e) {
+      log.debug("Caught in Mail.sendToSignupAddress(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'mail: a sign-up link ' +
+               'could not be queued: ' + ((e && e.message) || e));
+      out.error = String((e && e.message) || e);
+    }
+    log.debug("Leaving Mail.sendToSignupAddress().");
+    return out;
+  }
+
+  /**
+   * The mailbox an address names, for a ceiling's or a limit's key:
+   * lower-cased, and the local part's `+tag` dropped. Never the address a
+   * message is sent to.
+   *
+   * @param address - the address as typed
+   * @returns the key
+   */
+  static mailboxKey(address: string): string {
+    helpers.log.debug("Entering Mail.mailboxKey().");
+    const lower = String(address || '').trim().toLowerCase();
+    const at = lower.lastIndexOf('@');
+    if (at <= 0) {
+      helpers.log.debug("Leaving Mail.mailboxKey(). No domain.");
+      return lower;
+    }
+    const local = lower.slice(0, at);
+    const plus = local.indexOf('+');
+    helpers.log.debug("Leaving Mail.mailboxKey().");
+    return (plus > 0 ? local.slice(0, plus) : local) + lower.slice(at);
+  }
+
+  // -------------------------------------------------------------------------
+  // A SIGN-UP LINK'S BODY GOES WITH THE LINK (#1395, round seven; rcbj's
+  // rule that a one-time value is not kept). The sign-up record calls this
+  // when its link is spent, dropped or expires: the outbox row loses its
+  // body, and a message still waiting is finished dead (STS-MAIL-0252)
+  // rather than sent with a link that no longer works. A row being sent
+  // now is left; a sent row has no body already.
+  // -------------------------------------------------------------------------
+  /**
+   * Clears the body of one sign-up mail.
+   *
+   * @param id - the outbox id
+   * @param realmId - the realm the message is in
+   * @returns whether a body was cleared
+   */
+  withdrawBody(id: string, realmId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Mail.withdrawBody(). " + id);
+    const held = outbox.realmMap(String(realmId || '')).get(String(id || ''));
+    if (!held || held.template !== 'registration-signup' ||
+        !(held.text || held.html) || held.inFlight) {
+      log.debug("Leaving Mail.withdrawBody(). Nothing to clear.");
+      return false;
+    }
+    const row = Object.assign({}, held) as Message;
+    row.text = '';
+    row.html = '';
+    if (row.state === 'pending') {
+      this.finish(row, 'dead', 'STS-MAIL-0252', 'withdrawn: the sign-up ' +
+        'link it carried is no longer valid');
+    } else {
+      this.writeRow(row);
+    }
+    log.debug("Leaving Mail.withdrawBody().");
+    return true;
+  }
+
   /**
    * Sends the `address-changed` notice to the address the entry had, handed in
    * by the directory; only that template.
@@ -1967,7 +2412,11 @@ class Mail {
     row.finishedAt = now();
     row.inFlight = 0;
     row.nextAttemptAt = 0;
-    if (state === 'sent') {
+    // A SIGN-UP LINK IS NOT KEPT IN A DEAD LETTER either (#1395, round
+    // seven): the person asks again, and nobody who reads the outbox can
+    // finish their registration with it.
+    if (state === 'sent' ||
+        (state === 'dead' && row.template === 'registration-signup')) {
       row.text = '';
       row.html = '';
     }
@@ -2109,7 +2558,12 @@ class Mail {
     let failure: Json = null;
     let result: Json = null;
     let transportName = row.transport;
+    const open = writeScope.insideUnit('a mail message');
     try {
+      if (open) {
+        // error-code: none — insideUnit() logged STS-STORE-0212
+        throw new Error('the message was not sent: ' + open);
+      }
       result = await realms.run(realms.get(realmId) || realms.DEFAULT_REALM,
         async function (): Promise<Json> {
           const transport = await self.transport();
@@ -2195,10 +2649,35 @@ class Mail {
   // message that finds none stays pending, due, for the next `mail.deliver`
   // run (every `mail.deliverS`). Nothing is dropped and nothing waits in
   // memory beyond the rows already written.
+  //
+  // AFTER THE OPERATION THAT QUEUED IT COMMITS (#1590 P1). Inside a unit of
+  // work the first attempt waits for `writeScope.afterCommit()`: an
+  // operation rolled back takes its queued row with it, and an attempt
+  // already under way would have sent the message and written the row back
+  // on top of the rollback. With no unit (a job, a test) it starts at once.
+  // The promise of an operation rolled back never settles; nothing in the
+  // service waits on it.
   dispatch(rows: Json[] | null | undefined): Promise<void> {
-    const { log, realms } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering Mail.dispatch().");
+    if (!writeScope.current() && !writeScope.rolledBack()) {
+      log.debug("Leaving Mail.dispatch(). No unit; at once.");
+      return this.dispatchNow(rows);
+    }
+    log.debug("Leaving Mail.dispatch(). After the commit.");
+    return new Promise(function (resolve) {
+      writeScope.afterCommit(function () {
+        resolve(self.dispatchNow(rows));
+      });
+    });
+  }
+
+  // The first attempts themselves.
+  private dispatchNow(rows: Json[] | null | undefined): Promise<void> {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering Mail.dispatchNow().");
     const pending = (rows || []).filter(function (row) {
       return row && row.state === 'pending';
     });
@@ -2227,7 +2706,7 @@ class Mail {
     for (let i = 0; i < Math.min(limit, count); i++) {
       lanes.push(next());
     }
-    log.debug("Leaving Mail.dispatch(). " + count + " to send.");
+    log.debug("Leaving Mail.dispatchNow(). " + count + " to send.");
     return Promise.all(lanes).then(function () {
       return undefined;
     });
@@ -2353,8 +2832,22 @@ class Mail {
     const due: string[] = [];
     const finished: Json[] = [];
     const stale: Message[] = [];
+    // A SIGN-UP LINK OUTLIVED BY ITS MAIL'S BODY (#1395, round eight): the
+    // sign-up record withdraws the body when its link expires in a process
+    // that holds the record, but a database store's expiry purge deletes
+    // persisted records without reading them. The link cannot outlive
+    // mail.verificationTtlMinutes, so a sign-up mail older than that has
+    // its body withdrawn here, through the same `withdrawBody()`.
+    const linkMs = Math.max(1,
+      Number(this.setting('mail.verificationTtlMinutes'))) * 60000;
+    const outlived: string[] = [];
     store.forEach(function (row: Json, id: string) {
       if (!row) {
+        return;
+      }
+      if (row.template === 'registration-signup' &&
+          (row.text || row.html) && at - Number(row.queuedAt) >= linkMs) {
+        outlived.push(id);
         return;
       }
       if (row.state === 'pending') {
@@ -2366,6 +2859,9 @@ class Mail {
         return;
       }
       finished.push(row);
+    });
+    outlived.forEach(function (id: string) {
+      self.withdrawBody(id, realmId);
     });
     let dead = 0;
     stale.forEach(function (row) {
@@ -2491,11 +2987,23 @@ class Mail {
   }
 
   // -------------------------------------------------------------------------
-  // PRODUCT REFUSES TO START (header point 2) when a realm's configured
-  // transport cannot be built — `capture` included. Resolves '' or the
-  // reason, with its code at the front. Development answers '' whatever it
-  // finds: a transport it cannot build is a dead letter there, not a boot
-  // failure.
+  // PRODUCT REFUSES TO START (header point 2) when a realm's NAMED transport
+  // cannot be built — `capture` included. Resolves '' or the reason, with
+  // its code at the front. Development answers '' whatever it finds: a
+  // transport it cannot build is a dead letter there, not a boot failure.
+  //
+  // A TRANSPORT `default` FOUND CONFIGURED (rcbj, 2026-11-30) THAT CANNOT
+  // BE BUILT DOES NOT STOP THE START, and is not silent either. Until this
+  // change `default` was `off` in product whatever was configured, so a
+  // service whose relay settings are half there — a preset with no
+  // credentials, an ACS endpoint with no SDK — started yesterday and sent
+  // nothing; refusing it now would turn an upgrade into an outage for a
+  // feature its operator never switched on. So it is logged at error
+  // (STS-MAIL-0249) at every start, the build problem is on Monitoring →
+  // Mail, and each message is queued and becomes a DEAD LETTER an
+  // administrator sees and can retry once the settings are right — never a
+  // message dropped with nothing recorded. An operator who wants the old
+  // guarantee names the transport, and STS-MAIL-0002 applies again.
   // -------------------------------------------------------------------------
   /**
    * Checks, in product mode, that every realm's configured transport can be
@@ -2517,13 +3025,25 @@ class Mail {
           if (!mode.isProduct()) {
             return '';
           }
-          const t = self.effectiveTransport();
+          const resolved = self.resolveTransport();
+          const t = String(resolved.transport);
           if (t === 'off') {
             return '';
           }
           return self.transport().then(function (): string {
             return '';
           }, function (e: Json): string {
+            log.debug("Caught in Mail.startupProblem(): " +
+                      ((e && e.message) || e));
+            if (resolved.basis === 'configured') {
+              log.error(errorCodes.tag('STS-MAIL-0249') + 'mail: ' +
+                'mail.transport is "default" in the "' + realm.id +
+                '" realm and the "' + t + '" transport is configured (' +
+                resolved.settings.join(', ') + ') but cannot be built; ' +
+                'the service starts, and every message is a dead letter ' +
+                'until it can: ' + String((e && e.message) || e));
+              return '';
+            }
             const code = errorCodes.codeOf(e) === 'STS-MAIL-0003'
               ? 'STS-MAIL-0003' : 'STS-MAIL-0002';
             return errorCodes.tag(code) + 'mail: the "' + t + '" transport ' +
@@ -2666,12 +3186,18 @@ class Mail {
     log.debug("Entering Mail.status().");
     const cfg = this.transportConfig();
     const problem = this.buildProblem();
+    const resolved = this.resolveTransport();
     log.debug("Leaving Mail.status().");
     return {
       realm: realms.currentId(),
       mode: mode.current(),
       setting: cfg.setting,
       transport: cfg.transport,
+      // WHY that transport (rcbj, 2026-11-30): `resolveTransport()`'s
+      // `basis`, the settings that made a transport configured, and the
+      // candidates when more than one was. Language-free; the page words it.
+      resolved: { basis: resolved.basis, settings: resolved.settings,
+                  candidates: resolved.candidates },
       available: this.available(),
       from: cfg.from,
       linkBase: this.linkBase(),
@@ -2741,7 +3267,10 @@ export = {
     helpers.log.debug("Leaving setDirectory().");
   },
   effectiveTransport: slot.forward('effectiveTransport'),
+  resolveTransport: slot.forward('resolveTransport'),
+  configuredTransports: slot.forward('configuredTransports'),
   available: slot.forward('available'),
+  settleProbes: slot.forward('settleProbes'),
   transportConfig: slot.forward('transportConfig'),
   transport: slot.forward('transport'),
   buildProblem: slot.forward('buildProblem'),
@@ -2762,6 +3291,9 @@ export = {
   sendToFormerAddress: slot.forward('sendToFormerAddress'),
   sendToPendingAddress: slot.forward('sendToPendingAddress'),
   sendToPseudonymAddress: slot.forward('sendToPseudonymAddress'),
+  sendToSignupAddress: slot.forward('sendToSignupAddress'),
+  withdrawBody: slot.forward('withdrawBody'),
+  mailboxKey: Mail.mailboxKey,
   attempt: slot.forward('attempt'),
   dispatch: slot.forward('dispatch'),
   retry: slot.forward('retry'),

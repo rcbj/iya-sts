@@ -57,7 +57,6 @@ import admin = require('./admin');
 import adminViews = require('../admin-core/admin_views');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
-import lingeringClose = require('../common/lingering_close');
 import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 import riskDatasets = require('../risk/risk_datasets');
@@ -69,7 +68,6 @@ import websecurity = require('../common/websecurity');
 import adminScope = require('./admin_scope');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -122,11 +120,12 @@ const ACTIONS = ['import', 'activate', 'rollback', 'delete', 'reload',
 const NAMED_ACTIONS = ACTIONS.concat(['upload']);
 
 // The failure page's size, and the window it reads.
-const FAILURES_PER_PAGE = 50;
+import AdminUiProperties = require('./properties');
+const FAILURES_PER_PAGE = AdminUiProperties.FAILURES_PER_PAGE;
 // The standings table's page size when `per` does not say; the assessments
 // take the console's default.
-const SUBJECTS_PER_PAGE = 25;
-const FAILURE_WINDOW_MS = 7 * 86400000;
+const SUBJECTS_PER_PAGE = AdminUiProperties.SUBJECTS_PER_PAGE;
+const FAILURE_WINDOW_MS = AdminUiProperties.FAILURE_WINDOW_MS;
 
 interface RiskAdminDeps {
   log: typeof helpers.log;
@@ -630,11 +629,10 @@ class RiskAdmin {
   /**
    * Registers both pages, the actions and the upload.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin, errorCodes, parseBody } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering RiskAdmin.registerRoutes().");
     log.debug("Leaving RiskAdmin.registerRoutes().");
   }

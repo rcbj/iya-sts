@@ -102,20 +102,21 @@ type Json = any;
 const JOB = 'tls.ocsp-staple-refresh';
 
 /** How long a handshake waits for a staple being made, at most. */
-const HANDSHAKE_WAIT_MS = 3000;
+import TlsProperties = require('./properties');
+const HANDSHAKE_WAIT_MS = TlsProperties.HANDSHAKE_WAIT_MS;
 
 /** A failed making is not retried by a handshake sooner than this. */
-const RETRY_MS = 60 * 1000;
+const RETRY_MS = TlsProperties.RETRY_MS;
 
 /** A staple no listener served for this long is dropped. */
-const IDLE_MS = 24 * 3600 * 1000;
+const IDLE_MS = TlsProperties.IDLE_MS;
 
 /** At most this many staples are kept. */
-const MAX_STAPLES = 64;
+const MAX_STAPLES = TlsProperties.MAX_STAPLES;
 
 /** The job's interval, bounded. */
-const MIN_EVERY_MS = 30 * 1000;
-const MAX_EVERY_MS = 15 * 60 * 1000;
+const MIN_EVERY_MS = TlsProperties.MIN_EVERY_MS;
+const MAX_EVERY_MS = TlsProperties.MAX_EVERY_MS;
 
 interface Staple {
   key: string;
@@ -341,7 +342,7 @@ class OcspStapling {
   }
 
   // The leaves this process's main port presents, from `tls_server.js`,
-  // lazily: a JavaScript route module (root CLAUDE.md, rule 1), loaded long
+  // and its custom listeners' issued ones (`listeners.js`), both lazily: a JavaScript route module (root CLAUDE.md, rule 1), loaded long
   // before any handshake.
   static presentedLeaves(): string[] {
     log.debug("Entering OcspStapling.presentedLeaves().");
@@ -352,6 +353,16 @@ class OcspStapling {
       log.debug("Caught in OcspStapling.presentedLeaves(): " +
                 ((e && (e as any).message) || e));
       out = [];
+    }
+    // AND EVERY CUSTOM LISTENER'S ISSUED LEAVES (#2681): a listener naming
+    // several certificateAlgorithms is the main port's case — node names
+    // one leaf, OpenSSL may hand the client another — and stapleOf() keeps
+    // only those under the named leaf's issuer.
+    try {
+      out = out.concat(require('./listeners').presentedLeafPems() || []);
+    } catch (e) {
+      log.debug("Caught in OcspStapling.presentedLeaves(): " +
+                ((e && (e as any).message) || e));
     }
     log.debug("Leaving OcspStapling.presentedLeaves(). " + out.length);
     return out;

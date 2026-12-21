@@ -43,13 +43,13 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_revocation_wire");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
 const PASSWORD = "Gnap-Rev-Passw0rd!-" + String(Date.now()).slice(-6);
 const TYPE = "grv-photos";
 
-let realm = null;
 let h = null;
 let rs = null;
 let c = null;
@@ -61,7 +61,7 @@ async function approved(who, browser, client, access) {
   const sent = h.grantBody(one, { access_token: { access: access ||
     [{ type: TYPE, actions: ["read"] }] } });
   const r = await one.send("POST", h.GRANT, { json: sent });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   const approval = await h.reachApproval(browser, r.json.interact.redirect,
                                          who);
   const answered = await h.answer(browser, approval, "allow");
@@ -69,7 +69,8 @@ async function approved(who, browser, client, access) {
   const released = await one.send("POST", r.json.continue.uri, {
     token: r.json.continue.access_token.value,
     json: { interact_ref: done.ref } });
-  assert.strictEqual(released.status, 200, released.text.slice(0, 400));
+  assert.strictEqual(released.status, HttpStatus.OK, released.text.slice(0,
+    400));
   log.debug("Leaving approved().");
   return released.json;
 }
@@ -95,7 +96,7 @@ async function revokeRow(row) {
   log.debug("Entering revokeRow().");
   const r = await K.send(h.realmApi + "/sessions/revoke",
                          { json: { key: row.key, select: row.id } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving revokeRow().");
   return r;
 }
@@ -113,8 +114,10 @@ async function sessions() {
   await h.ensurePerson(ANN);
   const b1 = h.browser();
   const g1 = await approved(ANN, b1);
+  // The session the approval was given on: choosing their own password
+  // (`own_password.js`) signed the person in as well.
   const first = (await rowsOf(ANN)).filter(function (one) {
-    return !isGnapRow(one);
+    return !isGnapRow(one) && one.protocol === "GNAP";
   });
   assert.strictEqual(first.length, 1, "one session after the first " +
                      "sign-in: " + JSON.stringify(first).slice(0, 400));
@@ -161,7 +164,7 @@ async function sessions() {
                               json: {} });
   check("C2b. and its continuation is refused invalid_continuation",
         function () {
-    assert.ok(cont.status >= 400, cont.text);
+    assert.ok(cont.status >= HttpStatus.BAD_REQUEST, cont.text);
     assert.strictEqual(G.errorOf(cont), "invalid_continuation", cont.text);
   });
   log.debug("Leaving sessions().");
@@ -176,7 +179,7 @@ async function globalSignOut() {
   const g4 = await approved(BOB, h.browser());
   const r = await K.send(h.realmApi + "/logout/global",
                          { json: { user: BOB } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const a3 = await active(g3.access_token.value);
   const a4 = await active(g4.access_token.value);
   check("E1. a global sign-out ends every grant the person approved, on " +
@@ -197,7 +200,7 @@ async function disabled() {
                             ["ssf.read"]);
   const r = await K.send(h.realmApi + "/users/disable",
                          { json: { user: DAN, reason: "d12" } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const a5 = await active(g5.access_token.value);
   const cont = await c.send("POST", g5.continue.uri,
                             { token: g5.continue.access_token.value,
@@ -208,7 +211,7 @@ async function disabled() {
   });
   check("F2. and the grant's continuation is refused " +
         "invalid_continuation", function () {
-    assert.ok(cont.status >= 400, cont.text);
+    assert.ok(cont.status >= HttpStatus.BAD_REQUEST, cont.text);
     assert.strictEqual(G.errorOf(cont), "invalid_continuation", cont.text);
   });
   const ssfToken = g6.access_token.value;
@@ -216,7 +219,7 @@ async function disabled() {
     token: ssfToken });
   check("F3. the person's Shared Signals token is refused invalid_token at " +
         "the transmitter", function () {
-    assert.strictEqual(ssf.status, 401, ssf.text);
+    assert.strictEqual(ssf.status, HttpStatus.UNAUTHORIZED, ssf.text);
     assert.ok(/invalid_token/.test(ssf.text + " " +
       JSON.stringify(ssf.headers)), ssf.text);
   });
@@ -238,7 +241,7 @@ async function deleted() {
   const before = await active(g7.access_token.value);
   const r = await K.send(h.realmApi + "/applications/forget",
                          { json: { application: ID } });
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const after = await active(g7.access_token.value);
   const cont = await other.send("POST", g7.continue.uri,
                                 { token: g7.continue.access_token.value,
@@ -249,7 +252,7 @@ async function deleted() {
     assert.strictEqual(after, false);
   });
   check("G2. and its continuation is refused", function () {
-    assert.ok(cont.status >= 400, cont.text);
+    assert.ok(cont.status >= HttpStatus.BAD_REQUEST, cont.text);
   });
   log.info("G2 answered " + cont.status + " " + cont.text.slice(0, 200));
   log.debug("Leaving deleted().");
@@ -258,7 +261,6 @@ async function deleted() {
 async function test() {
   log.debug("Entering test().");
   const made = await G.gnapRealm("grv", "product", {}, PASSWORD);
-  realm = made.id;
   h = made.h;
   rs = G.client();
   await G.resourceServer(h, "grv-rs-" + K.STAMP, rs,

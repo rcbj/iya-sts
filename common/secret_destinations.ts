@@ -123,7 +123,9 @@ const CREDENTIAL_SHAPES: Record<string, { members: string[]; what: string }>
 // The secret names a canary is written to are anybody's; the service
 // accounts' own are not (testPush()). The most PEM a destination's CA may
 // hold.
-const MAX_CA_TEXT = 65536;
+import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const MAX_CA_TEXT = CommonProperties.MAX_CA_TEXT;
 
 /**
  * A push's answer: `ok`, and the store's `version`, or why not and its code.
@@ -259,7 +261,7 @@ class SecretDestinations {
       out.push('An AWS destination needs its region.');
     }
     if ((provider === 'azure' || provider === 'vault') &&
-        !/^https:\/\/[^\s\/?#]+/i.test(location.endpoint || '')) {
+        !/^https:\/\/[^\s/?#]+/i.test(location.endpoint || '')) {
       out.push((provider === 'azure' ? 'An Azure Key Vault destination ' +
                                        'needs its vault URL'
                                      : 'A Vault destination needs its ' +
@@ -372,7 +374,8 @@ class SecretDestinations {
 
   // The push itself: the destination, its opened credential, the store.
   private async write(id: string, secretName: string, value: Json,
-                      test: boolean): Promise<PushResult> {
+                      test: boolean, ownSecret?: boolean):
+      Promise<PushResult> {
     const { log, applications, secrets, audit, errorCodes } = this.deps;
     log.debug("Entering SecretDestinations.write().");
     const row = this.get(id);
@@ -391,17 +394,25 @@ class SecretDestinations {
     }
     let answer: Json;
     try {
-      answer = await secrets.pushSecret(Object.assign({}, row.location, {
+      // WITH NO UNIT OPEN (#1590): what was written before it is committed,
+      // and what the caller writes after it (the rotated password) is a unit
+      // of its own. A rotation whose second half fails leaves a version at
+      // the store that nothing here uses, which the next rotation replaces.
+      const credential = row.provider === 'file' ? ''
+        : applications.secretDestinationCredentialOf(row.identifier);
+      answer = await writeScope.outside('secret-destination.push', () =>
+        secrets.pushSecret(Object.assign({}, row.location, {
         provider: row.provider, payload: row.payload, label: row.name,
         secretName: name,
         value: { username: String(value.username || ''),
                  password: String(value.password || ''),
                  realm: String(value.realm || ''),
-                 rotatedAt: String(value.rotatedAt || '') },
+                 rotatedAt: String(value.rotatedAt || ''),
+                 previous: String(value.previous || '') },
+        ownSecret: !!ownSecret,
         // OPENED HERE, for this call, and held by nothing after it.
-        credential: row.provider === 'file' ? ''
-          : applications.secretDestinationCredentialOf(row.identifier)
-      }));
+        credential: credential
+      })));
     } catch (e: any) {
       const code = errorCodes.codeOf(e) || 'STS-SECDEST-0015';
       log.debug("Caught in SecretDestinations.write(): " + code);
@@ -431,14 +442,19 @@ class SecretDestinations {
    * @param id - the destination's DN, or its identifier
    * @param secretName - the secret's name or path at the destination
    * @param value - `username`, `password`, `realm` and `rotatedAt`
+   * @param options - `ownSecret`: the database login's push (#2412) — the
+   *   secret is the password's own, written with the previous password
+   *   (`value.previous`) beside it and refused when it holds anything else
    * @returns `{ ok: true, version }`, or `{ ok: false, error, code }`
    */
-  async push(id: string, secretName: string, value: Json): Promise<PushResult> {
+  async push(id: string, secretName: string, value: Json,
+             options?: Json): Promise<PushResult> {
     const { log } = this.deps;
     log.debug("Entering SecretDestinations.push().");
     let out: PushResult;
     try {
-      out = await this.write(id, secretName, value || {}, false);
+      out = await this.write(id, secretName, value || {}, false,
+                             !!(options && options.ownSecret));
     } catch (e: any) {
       // write() answers rather than throws; this is the promise's guarantee
       // that a rotation is never thrown at, whatever a store's SDK did.
@@ -474,6 +490,37 @@ class SecretDestinations {
     }
     log.debug("Leaving SecretDestinations.serviceAccountSecret(). " + inUse);
     return inUse;
+  }
+
+  /**
+   * Renews a destination's write token where its provider has one (Vault),
+   * for the database login's hourly job (#2412). Never throws.
+   *
+   * @param id - the destination's DN, or its identifier
+   * @returns `{ ok, renewed }`
+   */
+  async renew(id: string): Promise<Json> {
+    const { log, applications, secrets } = this.deps;
+    log.debug("Entering SecretDestinations.renew().");
+    const row = this.get(id);
+    if (!row || !row.usable) {
+      log.debug("Leaving SecretDestinations.renew(). Not usable.");
+      return { ok: false, renewed: false };
+    }
+    let out: Json;
+    try {
+      out = await (secrets as Json).renewDestinationToken(
+        Object.assign({}, row.location, {
+          provider: row.provider, label: row.name,
+          credential: row.provider === 'file' ? ''
+            : applications.secretDestinationCredentialOf(row.identifier) }));
+    } catch (e: any) {
+      log.debug("Caught in SecretDestinations.renew(): " +
+                ((e && e.message) || e));
+      out = { ok: false, renewed: false };
+    }
+    log.debug("Leaving SecretDestinations.renew(). " + !!(out && out.ok));
+    return out;
   }
 
   /**
@@ -838,6 +885,7 @@ export = {
   list: slot.forward('list'),
   get: slot.forward('get'),
   push: slot.forward('push'),
+  renew: slot.forward('renew'),
   testPush: slot.forward('testPush'),
   act: slot.forward('act'),
   view: slot.forward('view')

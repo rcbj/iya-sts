@@ -25,7 +25,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -34,9 +33,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalDelegateDeps {
   log: { debug(message: string): void };
@@ -51,7 +47,8 @@ const SEARCH_QUERY = ModelZod.query('account', 'findDelegateCandidates');
 
 // The fewest characters a search takes. The directory refuses fewer too
 // (`ldap_server.js`, DELEGATE_CANDIDATE_MIN); this is the door's answer.
-const SEARCH_MIN = 3;
+import PortalProperties = require('./properties');
+const SEARCH_MIN = PortalProperties.SEARCH_MIN;
 
 // THE SEARCH'S OWN BUDGET, PER WINDOW OF `security.rateLimitWindowS`
 // (sixty seconds by default), counted across the cluster
@@ -102,11 +99,13 @@ class PortalDelegate {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.view().");
     const facts = credentials.delegationFactsFor(username) || {};
+    const enabled = require('./portal_offers').delegationOn();
     log.debug("Leaving PortalDelegate.view().");
     return { mayAct: String(facts.mayAct || ''),
              delegate: facts.delegate
                ? { kind: String(facts.delegate.kind || '') } : null,
-             notDelegated: !!facts.notDelegated };
+             notDelegated: !!facts.notDelegated,
+             enabled: enabled };
   }
 
   /**
@@ -123,6 +122,11 @@ class PortalDelegate {
          body: Json): unknown {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.change().");
+    if (!require('./portal_offers').delegationOn()) {
+      log.debug("Leaving PortalDelegate.change(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Who may act for you is turned off (delegation.enabled).');
+    }
     const who = caller.username;
     const named = String(body.action) === 'clear'
       ? '' : String(body.delegate || '').trim();
@@ -171,6 +175,11 @@ class PortalDelegate {
                caller: AccountCaller, query: Json): Promise<unknown> {
     const { log, credentials } = this.deps;
     log.debug("Entering PortalDelegate.search().");
+    if (!require('./portal_offers').delegationOn()) {
+      log.debug("Leaving PortalDelegate.search(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Who may act for you is turned off (delegation.enabled).');
+    }
     const who = caller.username;
     const typed = String(query.q || '').trim();
     const t = ctx.translatorFor(who);

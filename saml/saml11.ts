@@ -100,6 +100,8 @@ import cellLocator = require('../common/cell_locator');
 // SAML 1.1's vocabularies and the assertion's order are the model's (#1579):
 // `models/saml/saml11.tsp`. A leaf.
 import SamlModel = require('./saml_model');
+// What a signature that could not be made is thrown as (#1865). A leaf.
+import SigningFailure = require('./signing_failure');
 /**
  * The SAML 1.1 assertion namespace.
  */
@@ -420,7 +422,8 @@ class Saml11Assertions {
     } catch (e) {
       log.debug("Caught in Saml11Assertions.buildSaml11Assertion(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving Saml11Assertions.buildSaml11Assertion(). Unsigned.");
+      log.debug("Leaving Saml11Assertions.buildSaml11Assertion(). Not " +
+                "signed, so not returned.");
       return this.signingFailed(draft, e);
     }
   }
@@ -451,27 +454,28 @@ class Saml11Assertions {
       log.debug("Caught in Saml11Assertions.buildSaml11AssertionAsync(): " +
                 ((e && e.message) || e));
       log.debug("Leaving Saml11Assertions.buildSaml11AssertionAsync(). " +
-                "Unsigned.");
+                "Not signed, so not returned.");
       return this.signingFailed(draft, e);
     }
   }
 
-  // A signature that failed: returned unsigned rather than not at all,
-  // exactly as saml2.ts does: an unsigned assertion in the response is
-  // something a relying party can look at and reject for the right reason,
-  // where a 500 here would say nothing about what failed. The log line is
-  // the record of which it was — and so, now, is the console's Signed
-  // column, which is why the record is corrected here.
-  private signingFailed(draft, e) {
-    const { errorCodes } = this.deps;
+  // A signature that failed: the assertion is NOT returned (#1865). Until
+  // #1865 it went out unsigned in every mode, as saml2.ts's did, on the
+  // argument that a relying party would look at it and reject it; SAML 1.1
+  // Browser/POST says the Response MUST be signed exactly because one may
+  // not. So the builder throws, in every mode, and each caller's door
+  // answers in its own protocol (`saml/CLAUDE.md`, *A SIGNATURE THAT FAILED
+  // IS NOT A SIGNATURE SWITCHED OFF*). The console's Signed column is still
+  // corrected: the record was made before the attempt.
+  private signingFailed(draft, e): never {
     const { log } = this.deps.helpers;
     log.debug("Entering Saml11Assertions.signingFailed().");
     draft.record.signed = false;
-    log.error(errorCodes.tag('STS-SAML-0024') + 'SAML 1.1 signing failed, ' +
-                                                'returning the assertion ' +
-                                                'unsigned: ' + e.message);
-    log.debug("Leaving Saml11Assertions.signingFailed().");
-    return draft.xml;
+    const failure = SigningFailure.refuse('STS-SAML-0024',
+      'SAML 1.1 assertion', e,
+      { protocol: 'SAML 1.1', target: draft.audience || '' });
+    log.debug("Leaving Saml11Assertions.signingFailed(). Not sent.");
+    throw failure;
   }
 
   // Everything `buildSaml11Assertion()` does but the signature.
@@ -643,10 +647,9 @@ class Saml11Assertions {
               '</saml:AttributeStatement>'
             : '' }) +
       '</saml:Assertion>';
-    // Counted before the signing attempt, not after: an assertion that failed
-    // to sign was still built and still went out (unsigned — see the catch), so
-    // counting it only on success would leave the console reporting fewer than
-    // actually left.
+    // Counted before the signing attempt, not after, as it always was; an
+    // assertion that then fails to sign is NOT sent since #1865, and its
+    // record says unsigned (see signingFailed()).
     const record = stats.recordAssertion('1.1',
                                          { id: id, subject: opts.subject,
                                                   audience: opts.audience,
@@ -661,10 +664,12 @@ class Saml11Assertions {
       record.signed = false;
       log.debug("Leaving Saml11Assertions.draftSaml11Assertion(). " +
                 "Unsigned because the caller asked for that.");
-      return { xml: xml, record: record, id: id, unsigned: true };
+      return { xml: xml, record: record, id: id, unsigned: true,
+               audience: opts.audience };
     }
     log.debug("Leaving Saml11Assertions.draftSaml11Assertion().");
-    return { xml: xml, record: record, id: id, unsigned: false };
+    return { xml: xml, record: record, id: id, unsigned: false,
+             audience: opts.audience };
   }
 }
 

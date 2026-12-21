@@ -144,8 +144,9 @@ interface PepListenersDeps {
   allowsPlainHttpProxy(): boolean;
 }
 
-const MAX_LISTENERS = 32;
-const MAX_NAMES = 16;
+import XacmlProperties = require('./properties');
+const MAX_LISTENERS = XacmlProperties.MAX_LISTENERS;
+const MAX_NAMES = XacmlProperties.MAX_NAMES;
 const PROTOCOLS = ['http', 'https'];
 const PURPOSES = ['api', 'proxy'];
 // What a PEP may REPORT a listener is for: a definition's two, and `crl`,

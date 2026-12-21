@@ -101,6 +101,8 @@
 // config.js and error_codes.js and nothing else here, so it cannot join a
 // cycle, and it registers no route, so its position is not a position at all.
 import realms = require('../common/realms');
+import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 // The listeners `oauth-oidc` is on, for RFC 8705's aliases (#472). A LEAF.
 import listenerMap = require('../common/listener_map');
 // One signer and one verifier for the whole service since 2026-08-27.
@@ -248,6 +250,7 @@ import OAuthModel = require('./oauth_model');
 // The registry of error codes, a leaf. Every refusal below is MARKED on the
 // response before it is sent, and a code is never written into one.
 import errorCodes = require('../common/error_codes');
+import writeScope = require('../persistence/write_scope');
 import cacheRegistry = require('../common/cache_registry');
 // EVERY REFRESH TOKEN IS ENCRYPTED TO ITS REALM (2026-09-12). A LIBRARY that
 // registers no route — refreshToken() seals through it, and everything below
@@ -439,6 +442,7 @@ import ErrorPage = require('../common/error_page');
 import RegisteredTargets = require('../common/registered_targets');
 // Identity-provider-initiated sign-in's launch record (#426, #713).
 import LaunchLinks = require('../common/launch_links');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: the tokens, records, requests and results this
 // file builds and passes on. Their shapes are the libraries' own, and those
@@ -485,6 +489,7 @@ interface OAuth2ServerDeps {
   certificateHeaderFor: typeof helpers.certificateHeaderFor;
   publishedKidFor: typeof helpers.publishedKidFor;
   nameForSubject: typeof helpers.nameForSubject;
+  subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
@@ -607,9 +612,10 @@ const AS_PROFILE_PARAMS = OAuthModel.request('authorization-server');
 // defaults, kept under their old names. The ceiling on the first is half the
 // signature's own hour, which is the "never hand out one about to expire"
 // rule above written into the row.
-const SIGNED_METADATA_TTL_MS = 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const SIGNED_METADATA_TTL_MS = OauthOidcProperties.SIGNED_METADATA_TTL_MS;
 
-const MAX_SIGNED_METADATA = 64;
+const MAX_SIGNED_METADATA = OauthOidcProperties.MAX_SIGNED_METADATA;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -679,7 +685,7 @@ const signedMetadataCount = cacheRegistry.register({
 // carries the lifetime it was minted with (`ttlMs`), so a change reaches the
 // next code and never one already issued. `oauth2_bcp.js` reads the SAME
 // setting for its transaction window rather than a comment claiming a match.
-const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
+const AUTH_CODE_TTL_MS = OauthOidcProperties.AUTH_CODE_TTL_MS;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -790,6 +796,11 @@ const redeemedCodesCount = cacheRegistry.register({
   maxEntries: function (): number {
     return Number(config.value('oauth2.redeemedCodeCacheSize'));
   },
+  // A ROW LIVES AT MOST TWICE THE CODE LIFETIME (`forget`, below), so the
+  // bound forgets nothing early while a realm redeems fewer than it in that
+  // window: 10000 is about 83 a second at product's 60-second codes (#2402)
+  // and about 16 at 300. Past it the eviction counter on /admin/caches is
+  // the sign, and the setting's description gives the sum.
   bound: 'Enforced: oauth2.redeemedCodeCacheSize per realm; the oldest ' +
     'redemption is forgotten. The code itself went at redemption, so a ' +
     'repeat of a forgotten one is still refused, as an unknown code.',
@@ -967,7 +978,7 @@ const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 // `oauth2.maxRequestedClaims` since 2026-09-12; the constant is its default
 // and the export below reads the setting through a getter, so the console's
 // "at most N" and this refusal cannot disagree.
-const MAX_REQUESTED_CLAIMS = 64;
+const MAX_REQUESTED_CLAIMS = OauthOidcProperties.MAX_REQUESTED_CLAIMS;
 
 // The six claims this service invents from the username, in userFor(). They are
 // the FALLBACK for a requested name the LDAP catalogue cannot produce, and the
@@ -1412,8 +1423,10 @@ const OWN_SYNC_SIGNING = /^(RS|PS|ES)(256|384|512)$|^ES256K$|^EdDSA$/;
 // seconds for the same reason, and a commit slower than that is already a
 // condition `STS-CLUSTER-0018` reports.
 // ---------------------------------------------------------------------------
-const CONCURRENT_REDEMPTION_WAIT_MS = 5000;
-const CONCURRENT_REDEMPTION_POLL_MS = 50;
+const CONCURRENT_REDEMPTION_WAIT_MS =
+  OauthOidcProperties.CONCURRENT_REDEMPTION_WAIT_MS;
+const CONCURRENT_REDEMPTION_POLL_MS =
+  OauthOidcProperties.CONCURRENT_REDEMPTION_POLL_MS;
 
 // ---------------------------------------------------------------------------
 // THE BACK-CHANNEL ENDPOINTS.
@@ -1539,6 +1552,11 @@ const REGISTERED_CLIENT_PARAMS = OAuthModel.request('registered-client');
  * other families share.
  */
 class OAuth2Server {
+  // Whether STS-TLS-0099 has been logged by this process (#2478): an alias
+  // that could not be placed on the mutual-TLS base is a configuration, the
+  // same on every discovery request, so it is said once.
+  private aliasMissNoted = false;
+
   /**
    * Builds the server from its dependencies.
    *
@@ -1589,6 +1607,7 @@ class OAuth2Server {
       certificateHeaderFor: helpers.certificateHeaderFor,
       publishedKidFor: helpers.publishedKidFor,
       nameForSubject: helpers.nameForSubject,
+      subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
@@ -1821,30 +1840,70 @@ class OAuth2Server {
    * Answers the function that turns an endpoint into its mTLS alias on a
    * second listener, or null where there is none.
    *
-   * @param req - the request the metadata is built for
+   * @param _req - the request the metadata is built for
    * @returns `(url) => alias`, or null
    */
-  mtlsAliasOf(req: Req): ((url: string) => string) | null {
-    const { log, baseUrlOf } = this.deps;
+  mtlsAliasOf(_req: Req): ((url: string) => string) | null {
+    const { log, errorCodes } = this.deps;
+    const self = this;
     log.debug("Entering OAuth2Server.mtlsAliasOf().");
-    if (listenerMap.isTrivial()) {
-      log.debug("Leaving OAuth2Server.mtlsAliasOf(). No custom listener.");
+    // A custom listener that asks for a certificate still wins (#472 D4).
+    // `isTrivial()` is "no custom listener", not "do not rewrite": the
+    // mutual-TLS base is a name on the main port, and it has to be reached
+    // when the map has nothing else (#1342).
+    const other = listenerMap.isTrivial() ? null :
+      listenerMap.alternatives('oauth-oidc')
+        .filter(function (one: Json): boolean {
+          return !!one.base && one.clientAuth !== 'none';
+        })[0];
+    const direct = String(config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const prefix = realms.currentPrefix();
+    const there = other ? String(other.base).replace(/\/+$/, '') + prefix
+                        : (direct ? direct + prefix : '');
+    if (!there) {
+      log.debug("Leaving OAuth2Server.mtlsAliasOf(). None.");
       return null;
     }
-    const other = listenerMap.alternatives('oauth-oidc')
-      .filter(function (one: Json): boolean {
-        return !!one.base && one.clientAuth !== 'none';
-      })[0];
-    if (!other) {
-      log.debug("Leaving OAuth2Server.mtlsAliasOf(). None asks.");
-      return null;
-    }
-    const own = baseUrlOf(req, 'oauth-oidc');
-    const there = other.base + realms.currentPrefix();
-    log.debug("Leaving OAuth2Server.mtlsAliasOf(). " + other.id);
+    log.debug("Leaving OAuth2Server.mtlsAliasOf(). " +
+              (other ? other.id : 'mutual-TLS base'));
+    // BUILT FROM THE CONFIGURED PIECES, NOT BY MATCHING A PREFIX (#2478).
+    // The alias was `there` plus whatever followed `baseUrlOf(req,
+    // 'oauth-oidc')` in the endpoint, and an endpoint that did not start
+    // with that string — the document built on another application's base,
+    // or a request whose base was not the one the endpoint was built from,
+    // which is what a pinned `oauth2.issuer` alone left — kept its public
+    // URL with nothing said, so a certificate client was sent to the name
+    // that cannot see its certificate. The endpoint's PATH is what an alias
+    // shares with it (RFC 8705 section 5: the same endpoint, another
+    // address): its path less the realm prefix, which `there` carries, on
+    // the alias's own origin. An endpoint that is not a URL, or whose path
+    // is not under this realm's prefix, is left as it was and said once
+    // (STS-TLS-0099), because a guess at where it belongs could name
+    // another realm's endpoint.
     return function (url: string): string {
       const text = String(url || '');
-      return text.indexOf(own) === 0 ? there + text.slice(own.length) : text;
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(text);
+      } catch (e) {
+        log.debug("Caught in the alias rewrite: " +
+                  ((e && e.message) || e));
+        parsed = null;
+      }
+      const path = parsed ? parsed.pathname : '';
+      const under = !!parsed &&
+        (prefix === '' || path === prefix || path.indexOf(prefix + '/') === 0);
+      if (!under) {
+        if (!self.aliasMissNoted) {
+          self.aliasMissNoted = true;
+          log.warn(errorCodes.tag('STS-TLS-0099') + 'oauth2: the RFC 8705 ' +
+                   'alias of ' + text + ' could not be placed on ' + there +
+                   ', so it stays the endpoint itself.');
+        }
+        return text;
+      }
+      return there + path.slice(prefix.length) + parsed!.search;
     };
   }
 
@@ -2070,7 +2129,7 @@ class OAuth2Server {
       // only where there is a TLS handshake to read a certificate from.
       token_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       // Every algorithm the shared verifier accepts, which since 2026-08-28 is
       // every one in the table: client_auth.js verifies through
@@ -2101,7 +2160,7 @@ class OAuth2Server {
       // authenticated a caller there at all.
       revocation_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       revocation_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2119,7 +2178,7 @@ class OAuth2Server {
       // authenticated a caller there at all.
       introspection_endpoint_auth_methods_supported: clientAuth.METHODS.filter(
           function (method) {
-        return mtls.available() || method.indexOf('tls_client_auth') < 0;
+        return mtls.keepAuthMethod(method);
       }),
       introspection_endpoint_auth_signing_alg_values_supported:
         stsCrypto.JWS_SIGNING_ALGS,
@@ -2192,7 +2251,7 @@ class OAuth2Server {
       // this as a promise and there is nothing to bind to on a plain HTTP
       // listener. The alternative, advertising it always, is the shape of drift
       // the two discovery documents are built from one object to avoid.
-      tls_client_certificate_bound_access_tokens: mtls.available()
+      tls_client_certificate_bound_access_tokens: mtls.advertiseBoundTokens()
       // signed_metadata is added below — it is a JWT OF this object, so it
       // cannot be one of the claims it signs.
     };
@@ -2230,8 +2289,17 @@ class OAuth2Server {
     // listener's addresses — the one place a specification gives the other
     // listeners of an application a name in its metadata. The canonical
     // endpoints stay on the advertised listener.
+    // Before fapi.applyToMetadata, which only filters. The omission is
+    // already in the three lists, so nothing later can put a method back.
+    // Logged once per process when the edge list is set and the base is
+    // empty (#1342), not once per discovery request.
+    mtls.noteMutualTlsOmission();
+    if (mtls.omitMutualTlsAdvertisement()) {
+      delete (metadata as Json).tls_client_certificate_bound_access_tokens;
+    }
     const aliasOf = self.mtlsAliasOf(req);
-    if (mtls.available() || aliasOf) {
+    if (!mtls.omitMutualTlsAdvertisement() &&
+        (mtls.available() || aliasOf)) {
       const aliases: Json = {};
       ['token_endpoint', 'revocation_endpoint', 'introspection_endpoint',
        'pushed_authorization_request_endpoint'].forEach(function (name) {
@@ -2240,12 +2308,33 @@ class OAuth2Server {
                                   : (metadata as Json)[name];
         }
       });
+      // THE DEVICE AUTHORIZATION ENDPOINT TOO, WHERE THERE IS ANOTHER DOOR
+      // (#2478). RFC 8705 section 5 names "any endpoint that uses mutual
+      // TLS", and RFC 8628's device authorization request is client
+      // authentication at its own endpoint, so a tls_client_auth client
+      // behind a CDN needs it on the direct name as much as the token
+      // endpoint. Only where an alias moves an endpoint: with no second
+      // door every endpoint is its own alias, which section 5 lets the
+      // member leave out, and the document every conformance plan was run
+      // against keeps the members it had.
+      if (aliasOf && (metadata as Json).device_authorization_endpoint) {
+        aliases.device_authorization_endpoint = aliasOf(
+          (metadata as Json).device_authorization_endpoint);
+      }
       (metadata as Json).mtls_endpoint_aliases = aliases;
     }
     // GRANT MANAGEMENT (#142), in every mode: the actions and the API. The
     // API is the REALM's (`/oauth2/grants`), whichever of its authorization
     // servers issued the grant.
     Object.assign(metadata, this.deps.grantManagement.metadata(base));
+    // Its endpoint answers a certificate-bound access token, which is
+    // presented on the connection that carries the certificate (RFC 8705
+    // section 3), so it is an alias where another door exists (#2478).
+    if (aliasOf && (metadata as Json).mtls_endpoint_aliases &&
+        (metadata as Json).grant_management_endpoint) {
+      (metadata as Json).mtls_endpoint_aliases.grant_management_endpoint =
+        aliasOf((metadata as Json).grant_management_endpoint);
+    }
     // OAUTH 2.0 ATTESTATION-BASED CLIENT AUTHENTICATION (#229, section 8):
     // the challenge endpoint and the three lists, and the two methods in the
     // three `*_auth_methods_supported` lists — ONLY where this realm trusts
@@ -2328,7 +2417,8 @@ class OAuth2Server {
                                  access_token_signing_alg:
                                    this.accessTokenAlg(req) },
                                fapi.state());
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(view, null, 2));
     log.debug("Leaving OAuth2Server.fapiReport(). " +
               (view.profile || 'no profile'));
@@ -2376,6 +2466,111 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.accessTokenAlg(). " + alg);
     return alg;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE ALGORITHM THE JWS INSIDE A REFRESH TOKEN IS SIGNED WITH (#2694).
+  // Until then it was `accessTokenAlg()`, with no choice of its own, and that
+  // is still what `access-token` — the setting's default, and the absence of
+  // a named server's member — answers, so a realm nobody touched signs its
+  // refresh tokens exactly as it did. Otherwise the named authorization
+  // server's `refresh_token_signing_alg` first, then
+  // `oauth2.refreshTokenSigningAlg`, each held to the access token's two
+  // rules in the same order: a post-quantum choice while
+  // keys.postQuantumSigning is off, or anything the realm may not sign
+  // with, signs with the realm's default (`usableSigningAlg()`,
+  // STS-KEYS-0178 said once); and under FAPI 1.0 Advanced anything section
+  // 8.6 does not allow is the profile's default. The refresh grant verifies
+  // the alg a token names (`verifyOwnJws()`), so changing this strands
+  // nothing already issued.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the algorithm the JWS inside a refresh token is signed with: the
+   * named authorization server's, the setting, else the access token's.
+   *
+   * @param req - the request, for its authorization server
+   * @returns the algorithm
+   */
+  refreshTokenAlg(req?: Req): string {
+    const { log, config, fapi, authorizationServers } = this.deps;
+    log.debug("Entering OAuth2Server.refreshTokenAlg().");
+    const profileId = req ? this.profileOf(req) : '';
+    const own = profileId && profileId !== authorizationServers.DEFAULT_ID
+      ? authorizationServers.capabilitiesOf(profileId, {}, 'server') : null;
+    const named = String((own && own.refresh_token_signing_alg) || '');
+    const set = String(config.value('oauth2.refreshTokenSigningAlg') ||
+                       'access-token');
+    const chosen = named || (set !== 'access-token' ? set : '');
+    if (!chosen) {
+      const same = this.accessTokenAlg(req);
+      log.debug("Leaving OAuth2Server.refreshTokenAlg(). The access " +
+                "token's, " + same + ".");
+      return same;
+    }
+    let alg = helpers.usableSigningAlg(chosen);
+    if (!fapi.signingAlgAllowed(alg)) {
+      log.debug("OAuth2Server.refreshTokenAlg(): " + alg + " is not " +
+                "allowed under the FAPI profile; " +
+                fapi.defaultSigningAlg() + " instead.");
+      alg = fapi.defaultSigningAlg();
+    }
+    log.debug("Leaving OAuth2Server.refreshTokenAlg(). " + alg);
+    return alg;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE JWE AROUND A REFRESH TOKEN (#2712). The realm's pair
+  // (`refreshTokenCrypto.configured()`, CNSA 1.0's A256KW / A256GCM by
+  // default) unless the named authorization server the request selected
+  // carries `refresh_token_encryption_alg` or `…_enc`, each replacing its
+  // own half. A member the JWE engine does not perform — a stored value from
+  // before a list narrowed, or a CBC-HMAC enc after crypto.allowCbcJwe went
+  // off — is not used: the realm's half seals instead and the line below
+  // says so, because a refresh token that could not be sealed is a token
+  // grant that fails. Opening reads the token's own header, so whatever this
+  // answers strands nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Returns the JWE algorithm pair a refresh token is sealed under: the named
+   * authorization server's members over the realm's settings.
+   *
+   * @param req - the request, for its authorization server
+   * @returns `{ alg, enc }`
+   */
+  refreshTokenEncryption(req?: Req): { alg: string; enc: string } {
+    const { log, authorizationServers, refreshTokenCrypto, stsCrypto,
+            mode } = this.deps;
+    log.debug("Entering OAuth2Server.refreshTokenEncryption().");
+    const pair = refreshTokenCrypto.configured();
+    const profileId = req ? this.profileOf(req) : '';
+    const own = profileId && profileId !== authorizationServers.DEFAULT_ID
+      ? authorizationServers.capabilitiesOf(profileId, {}, 'server') : null;
+    const alg = String((own && own.refresh_token_encryption_alg) || '');
+    const enc = String((own && own.refresh_token_encryption_enc) || '');
+    if (alg) {
+      if (stsCrypto.JWE_ALGS.indexOf(alg) >= 0 && !/^PBES2-/.test(alg)) {
+        pair.alg = alg;
+      } else {
+        log.warn(errorCodes.tag('STS-OAUTH-0241') + 'authorization server "' +
+                 profileId + '" names refresh_token_encryption_alg "' + alg +
+                 '", which refresh tokens are not sealed under; ' + pair.alg +
+                 ' instead.');
+      }
+    }
+    if (enc) {
+      if (stsCrypto.JWE_ENCS[enc] && (!/CBC/.test(enc) ||
+                                      mode.allowsCbcJwe())) {
+        pair.enc = enc;
+      } else {
+        log.warn(errorCodes.tag('STS-OAUTH-0241') + 'authorization server "' +
+                 profileId + '" names refresh_token_encryption_enc "' + enc +
+                 '", which refresh tokens are not sealed with here; ' +
+                 pair.enc + ' instead.');
+      }
+    }
+    log.debug("Leaving OAuth2Server.refreshTokenEncryption(). " + pair.alg +
+              " / " + pair.enc);
+    return pair;
   }
 
   // The claims of a compact JWS, UNVERIFIED — read only to REFUSE by (a FAPI
@@ -2752,7 +2947,7 @@ class OAuth2Server {
     if (typeof resource !== 'string' || !resource) {
       errorCodes.mark(res, 'STS-OAUTH-0592');
       log.debug("Leaving the WebFinger endpoint. No single resource.");
-      res.status(400).type('text/plain')
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
         .send('RFC 7033 section 4.2: the query must carry the resource ' +
               'parameter exactly once.');
       return;
@@ -2761,7 +2956,7 @@ class OAuth2Server {
     if (target.malformed) {
       errorCodes.mark(res, 'STS-OAUTH-0592');
       log.debug("Leaving the WebFinger endpoint. Malformed.");
-      res.status(400).type('text/plain')
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
         .send('The resource is not an acct: URI, an e-mail address, an ' +
               'https URL or a host (OpenID Connect Discovery section 2.1).');
       return;
@@ -2769,7 +2964,7 @@ class OAuth2Server {
     if (!target.realm) {
       errorCodes.mark(res, 'STS-OAUTH-0593');
       log.debug("Leaving the WebFinger endpoint. Unknown.");
-      res.status(404).type('text/plain')
+      res.status(HttpStatus.NOT_FOUND).type('text/plain')
         .send('This service holds no information about that resource ' +
               '(RFC 7033 section 4.2).');
       return;
@@ -2782,7 +2977,7 @@ class OAuth2Server {
     });
     const links = (!rels.length || rels.indexOf(WEBFINGER_ISSUER_REL) >= 0)
       ? [{ rel: WEBFINGER_ISSUER_REL, href: issuer }] : [];
-    res.status(200).type('application/jrd+json')
+    res.status(HttpStatus.OK).type('application/jrd+json')
       .send(JSON.stringify({ subject: resource, links: links }, null, 2));
     log.debug("Leaving the WebFinger endpoint. " + issuer);
   }
@@ -2828,8 +3023,12 @@ class OAuth2Server {
   //
   // It was RS256 unconditionally. `oauth2.signedMetadataAlgorithm` offers every
   // algorithm this realm holds a SYNCHRONOUS key for — the RSA key and the
-  // curve keys — and deliberately none of the post-quantum ones, because
-  // discovery is signed on the request thread. RS256 keeps the exact call that
+  // curve keys — and, since 2026-12-08, the three ML-DSA ones: OpenSSL signs
+  // ML-DSA in a millisecond or two (`pq_native.js`), the discovery documents
+  // are signed off the event loop and cached, and a realm in `keys.pqcOnly`
+  // had no post-quantum choice at all. SLH-DSA stays out: its hundreds of
+  // milliseconds would land on the synchronous callers (AuthZEN's metadata
+  // and access requests). RS256 keeps the exact call that
   // was here, so a service with the setting untouched signs byte-for-byte the
   // way it did; any other algorithm takes its key from
   // `helpers.signingKeyFor()`, which is the one answer to "which key signs
@@ -2901,6 +3100,23 @@ class OAuth2Server {
     return stsCrypto.signJwsOffLoop(plan.payload, plan.key, plan.options);
   }
 
+  // THE ALGORITHM A PUBLISHED DOCUMENT IS SIGNED WITH (2026-12-08): the
+  // setting, unless the realm may not sign with it, when it is the realm's
+  // default instead (`helpers.usableSigningAlg()`, the access token's rule).
+  // Until then the setting was used as read, so a realm with `keys.pqcOnly`
+  // on, where RS256 is refused everywhere but an ID Token, went on signing
+  // its three metadata documents RS256: a setting nobody had changed is not
+  // a choice to sign classically. The cache key reads it too, so a document
+  // signed before the realm switched is not served after.
+  private signedMetadataAlg(config: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.signedMetadataAlg().");
+    const alg = helpers.usableSigningAlg(
+      String(config.value('oauth2.signedMetadataAlgorithm') || 'RS256'));
+    log.debug("Leaving OAuth2Server.signedMetadataAlg(). " + alg + ".");
+    return alg;
+  }
+
   // What a published document is signed as: the algorithm, the key (the use
   // case's signer-group key in a hybrid-groups realm, #68, else the
   // per-algorithm key — `signingKeyFor()` decides both), the payload and
@@ -2911,8 +3127,7 @@ class OAuth2Server {
     const { log, STS, nowSec, signingKeyFor, certificateHeaderFor,
             publishedKidFor, config } = this.deps;
     log.debug("Entering OAuth2Server.publishedDocumentPlan().");
-    const alg = String(config.value('oauth2.signedMetadataAlgorithm') ||
-                       'RS256');
+    const alg = this.signedMetadataAlg(config);
     const signer = signingKeyFor(alg, useCase);
     if (alg === 'RS256' && signer.kid === STS.kid) {
       log.debug("Leaving OAuth2Server.publishedDocumentPlan(). RS256.");
@@ -2992,8 +3207,7 @@ class OAuth2Server {
     // would otherwise go on being served for a minute after the realm switched
     // to the RFC 9278 URI (common/jose_kid.js).
     log.debug("Leaving OAuth2Server.signedMetadataKey().");
-    return String(config.value('oauth2.signedMetadataAlgorithm') ||
-                  'RS256') + ' ' +
+    return this.signedMetadataAlg(config) + ' ' +
            config.value('oauth2.signedMetadataCertificateHeader') + ' ' +
            joseKid.formatFor() + ' ' +
            JSON.stringify(claims);
@@ -3030,17 +3244,99 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.rememberSignedMetadata().");
   }
 
+  /**
+   * The host a request names in `Host`, with the port and any IPv6 brackets
+   * removed. `X-Forwarded-Host` is not read (#1342): a direct-name client
+   * can set it, and CloudFront overwrites it on the edge path.
+   *
+   * @param req - the request
+   * @returns the host, lower case
+   */
+  private requestHost(req: Req): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.requestHost().");
+    const text = String((req.headers && req.headers.host) || '').trim();
+    let host = text;
+    if (text.charAt(0) === '[') {
+      const end = text.indexOf(']');
+      host = end < 0 ? text : text.slice(1, end);
+    } else {
+      host = text.replace(/:\d+$/, '');
+    }
+    log.debug("Leaving OAuth2Server.requestHost().");
+    return host.toLowerCase();
+  }
+
+  /**
+   * Discovery fetched on the mutual-TLS host is not a second issuer (#1342).
+   * Answers 303 to the same path on the pinned public issuer. Fails closed,
+   * recorded and not built from `Host`, when nothing is pinned. Returns
+   * true when this response is finished.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns true when the caller must not also send the document
+   */
+  private redirectDirectDiscovery(req: Req, res: Res): boolean {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.redirectDirectDiscovery().");
+    const base = String(config.value('global.mtlsBaseUrl') || '').trim();
+    if (!base) {
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). No base.");
+      return false;
+    }
+    let direct = '';
+    try {
+      direct = new URL(base).hostname.toLowerCase();
+    } catch (e) {
+      // A base that is not a URL cannot be the request's host. The write
+      // rule refuses storing one; a value already in force is ignored here
+      // rather than compared as text.
+      log.debug("Caught in OAuth2Server.redirectDirectDiscovery(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). Not a URL.");
+      return false;
+    }
+    if (this.requestHost(req) !== direct) {
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). " +
+                "Other host.");
+      return false;
+    }
+    // req.path is realm-stripped. pinnedPublicUrl puts the prefix back.
+    const loc = helpers.pinnedPublicUrl(String(req.path || '/'));
+    if (!loc) {
+      errorCodes.mark(res, 'STS-TLS-0091');
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+         .set('Cache-Control', 'no-store')
+         .set('Referrer-Policy', 'no-referrer')
+         .send('This name does not publish discovery.');
+      log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). No pin.");
+      return true;
+    }
+    res.status(HttpStatus.SEE_OTHER)
+       .set('Location', loc)
+       .set('Cache-Control', 'no-store')
+       .set('Referrer-Policy', 'no-referrer')
+       .end();
+    log.debug("Leaving OAuth2Server.redirectDirectDiscovery(). Redirected.");
+    return true;
+  }
+
   // Signed off the event loop for a realm key in the HSM (#1955 P8
   // follow-up), so the answer is a promise the route returns.
   private async sendAsMetadata(req: Req, res: Res): Promise<void> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.sendAsMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.sendAsMetadata(). Redirected.");
+      return;
+    }
     const meta = self.asMetadata(req);
     const signed = await self.signedMetadataAsync(meta);
     if (signed) meta.signed_metadata = signed;
     self.holdToModel('authorization-server-metadata', meta);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
@@ -3237,11 +3533,12 @@ class OAuth2Server {
       // renders at any width, so it is what `page`, `popup` and `touch` all
       // get. `wap` is not claimed.
       display_values_supported: ['page', 'popup', 'touch'],
-      // Section 5.2's `claims_locales` (#118): the directory holds claim
-      // values without a language tag, so every claim is answered in the one
-      // language it has; the parameter is accepted and an unsupported locale
-      // is, as the section says, not an error.
-      claims_locales_supported: ['en-US'],
+      // Section 5.2's claims_locales (#1328). The offer is
+      // oauth2.claimsLocales, then any tag stored on a person. An
+      // unsupported tag is not an error. Required lazily: claim_locales.ts
+      // is built later and takes its directory slot from ldap.
+      claims_locales_supported: require('../common/claim_locales')
+        .supported(),
       claims_parameter_supported: true,
       // OpenID Connect RP-Initiated Logout 1.0 (#124, #115): GET and POST, an
       // id_token_hint verified, the return held to the client's registered
@@ -3333,6 +3630,14 @@ class OAuth2Server {
         metadata.mtls_endpoint_aliases,
         { userinfo_endpoint: aliasOf ? aliasOf(metadata.userinfo_endpoint)
                                      : metadata.userinfo_endpoint });
+      // CIBA's backchannel authentication endpoint (#2478): client
+      // authentication at its own endpoint (CIBA Core section 7.1), so a
+      // certificate client needs it where its certificate arrives. Only
+      // where an alias moves it, for the device endpoint's reason.
+      if (aliasOf && metadata.backchannel_authentication_endpoint) {
+        metadata.mtls_endpoint_aliases.backchannel_authentication_endpoint =
+          aliasOf(metadata.backchannel_authentication_endpoint);
+      }
     }
     // OPENID CONNECT FOR IDENTITY ASSURANCE 1.0, section 7 (#127): which
     // frameworks, evidence and claims `verified_claims` may carry. Read per
@@ -3401,12 +3706,17 @@ class OAuth2Server {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.sendOidcMetadata().");
+    if (self.redirectDirectDiscovery(req, res)) {
+      log.debug("Leaving OAuth2Server.sendOidcMetadata(). Redirected.");
+      return;
+    }
     const meta = self.oidcMetadata(req, issuer);
     // Off the event loop for an HSM key (#1955 P8 follow-up).
     const signed = await self.signedMetadataAsync(meta);
     if (signed) meta.signed_metadata = signed;
     self.holdToModel('openid-provider-metadata', meta);
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(meta, null, 2));
     log.debug("Leaving OAuth2Server.sendOidcMetadata().");
   }
@@ -3416,7 +3726,7 @@ class OAuth2Server {
   // the request object encryption keys (the ordering rule is inside).
   //
   // ASYNCHRONOUS SINCE THE WORKER POOL EXISTED, and this endpoint is the reason
-  // the pool reaches key GENERATION at all. The eleven post-quantum keys are
+  // the pool reaches key GENERATION at all. The twelve post-quantum keys are
   // made on first use and this is the call that brings them into being — about
   // 1.9 seconds, nearly all of it one SLH-DSA-SHAKE keygen — so until they were
   // made in child processes, the first JWKS fetch on a realm stopped this whole
@@ -3432,7 +3742,7 @@ class OAuth2Server {
       log.error(errorCodes.tag('STS-OAUTH-0184') +
                 'could not publish the JWKS: ' + e.message);
       errorCodes.mark(res, 'STS-OAUTH-0184');
-      res.status(500).type('application/json')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
         .send(JSON.stringify({ error:
           require('../common/mode').hidesFailureDetail()
             ? 'server_error' : e.message }));
@@ -3449,7 +3759,7 @@ class OAuth2Server {
     try {
       const pub = stsCrypto.rsaPublicJwkOf(STS.certPem);
 
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
@@ -3546,8 +3856,8 @@ class OAuth2Server {
             .filter(function (one: any): boolean {
               return one.role !== 'current';
             }).map(function (one: any): Json {
-              const jwk: any = stsCrypto.publicKeyOf(one.certPem)
-                .export({ format: 'jwk' });
+              const jwk: any = stsCrypto.exportJwk(
+                stsCrypto.publicKeyOf(one.certPem));
               return { kty: 'RSA', use: 'sig', kid: one.kid, n: jwk.n,
                        e: jwk.e,
                        x5c: helpers.x5cOf(one.certPem,
@@ -3599,7 +3909,7 @@ class OAuth2Server {
       log.error(errorCodes.tag('STS-OAUTH-0184') +
                 'could not publish the JWKS: ' + e.message);
       errorCodes.mark(res, 'STS-OAUTH-0184');
-      res.status(500)
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR)
          .type('application/json')
          .send(JSON.stringify({ error:
            require('../common/mode').hidesFailureDetail()
@@ -3662,29 +3972,91 @@ class OAuth2Server {
   // `applications.get()` resolves an identifier or any of the per-family
   // identifiers to one entry. So the same entry a person edits on
   // /admin/applications is the one read here.
-  private accessTokenTtl(clientId: Json): Json {
-    const { log, config, applications } = this.deps;
-    log.debug("Entering OAuth2Server.accessTokenTtl().");
-    log.debug("Leaving OAuth2Server.accessTokenTtl().");
-    return applications.settingFor(clientId || '', 'oauth2.accessTokenTtlS',
-                                   config);
+  // ---------------------------------------------------------------------------
+  // CONDITIONAL ACCESS'S LIFETIME CAP (#1396) is the `restrictions` the
+  // issuance gate's answers carried, merged by `checkIssuance()` into
+  // `opts.caRestrictions` — recomputed on every issuance and stored
+  // nowhere, so a cap can only ever be about the subject, the client and
+  // the grant it was decided for. It caps all three lifetimes: the access
+  // token's, the refresh token's (a policy that bounds a token's life would
+  // otherwise be undone by the next refresh), and the ID Token's — an ID
+  // Token states an authentication for as long as it lives, and a policy
+  // that bounds how long this service vouches for a sign-in bounds that
+  // statement too; a relying party reads it once at sign-in, so the shorter
+  // `exp` costs nothing. The cap only ever shortens.
+  //
+  // A THROW applying it is a defect, not a decision: in product it refuses
+  // the issuance (`STS-CA-0002`, `IssuanceRefused`), and in development the
+  // application's own lifetime stands and the code is logged.
+  // ---------------------------------------------------------------------------
+  private caCapped(base: Json, restrictions: Json, what: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.caCapped(). " + what);
+    if (!restrictions) {
+      log.debug("Leaving OAuth2Server.caCapped(). No cap.");
+      return base;
+    }
+    let capped = base;
+    try {
+      capped = require('../conditional-access/ca_service').capLifetime(
+        base, restrictions);
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.caCapped(): " +
+                ((e && e.message) || e));
+      this.caFault(e, 'the ' + what + ' lifetime cap');
+      capped = base;
+    }
+    log.debug("Leaving OAuth2Server.caCapped().");
+    return capped;
   }
 
-  private idTokenTtl(clientId: Json): Json {
+  // A conditional access restriction that could not be applied: refused in
+  // product, logged and left as the application had it in development.
+  private caFault(e: Json, what: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.caFault().");
+    const open = require('../common/mode').failsOpenOnPolicyFault() === true;
+    log.error(require('../common/error_codes').tag('STS-CA-0002') +
+      'oauth2: ' + what + ' could not be applied, so the issuance was ' +
+      (open ? 'left as the application had it' : 'refused') + ': ' +
+      ((e && e.message) || e));
+    if (!open) {
+      log.debug("Leaving OAuth2Server.caFault(). Refused.");
+      throw new IssuanceRefused(log, require('../common/error_codes').mark({
+        allowed: false, decision: 'Deny',
+        why: require('../common/sentence').say('refusals.authn.failed')
+      }, 'STS-CA-0002'), 'conditional access');
+    }
+    log.debug("Leaving OAuth2Server.caFault(). Observed.");
+  }
+
+  private accessTokenTtl(clientId: Json, restrictions?: Json): Json {
+    const { log, config, applications } = this.deps;
+    log.debug("Entering OAuth2Server.accessTokenTtl().");
+    const base = applications.settingFor(clientId || '',
+      'oauth2.accessTokenTtlS', config);
+    log.debug("Leaving OAuth2Server.accessTokenTtl().");
+    return this.caCapped(base, restrictions || null, 'access token');
+  }
+
+  private idTokenTtl(clientId: Json, restrictions?: Json): Json {
     const { log, config, applications } = this.deps;
     log.debug("Entering OAuth2Server.idTokenTtl().");
+    const base = applications.settingFor(clientId || '',
+      'oauth2.idTokenTtlS', config);
     log.debug("Leaving OAuth2Server.idTokenTtl().");
-    return applications.settingFor(clientId || '', 'oauth2.idTokenTtlS',
-                                   config);
+    return this.caCapped(base, restrictions || null, 'ID Token');
   }
 
   // A refresh token's `exp`: its own lifetime, but never past the chain's
   // absolute limit (ASVS 5.0.0 10.4.8). Past that the token has expired like any
   // other, so the person signs in again.
-  private refreshExpiry(clientId: Json, iat: number, chainIat: number): number {
+  private refreshExpiry(clientId: Json, iat: number, chainIat: number,
+                        restrictions?: Json): number {
     const { log, config } = this.deps;
     log.debug("Entering OAuth2Server.refreshExpiry().");
-    const own = iat + Number(this.refreshTokenTtl(clientId));
+    const own = iat + Number(this.caCapped(this.refreshTokenTtl(clientId),
+      restrictions || null, 'refresh token'));
     const limit = Number(config.value('oauth2.refreshTokenMaxChainS'));
     log.debug("Leaving OAuth2Server.refreshExpiry().");
     return limit > 0 ? Math.min(own, chainIat + limit) : own;
@@ -3818,7 +4190,7 @@ class OAuth2Server {
   }
 
   private clientFrom(req: Req, body: Json): Json {
-    const { log, STS, clientAuth, samlAssertionGrant, errorCodes } = this.deps;
+    const { log, clientAuth, samlAssertionGrant, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.clientFrom().");
     const auth = req.headers['authorization'] || '';
     if (/^Basic\s+/i.test(auth)) {
@@ -4126,8 +4498,8 @@ class OAuth2Server {
     const jti = cellLocator.stamp(randomId(16));
     const ref = await accessTokenStatus.allocate({
       jti: jti, kind: 'oauth', base: base,
-      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id))) *
-        1000 });
+      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id,
+        opts.caRestrictions))) * 1000 });
     log.debug("Leaving OAuth2Server.reserveAccessToken(). idx=" + ref.idx);
     return Object.assign({}, opts, { access_jti: jti, status_ref: ref });
   }
@@ -4194,19 +4566,23 @@ class OAuth2Server {
    * @returns `{ payload, context, sign }`
    */
   private accessTokenUnsigned(base: Json, opts: Json): Json {
-    const { log, nowSec, randomId, signJwt, userFor, mtls, stats,
+    const { log, nowSec, randomId, userFor, mtls, stats,
             jwtAccessToken, accessTokenStatus, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.accessTokenUnsigned().");
     const iat = nowSec();
     const user = opts.user || userFor(opts.username);
+    // Conditional access's caps for THIS issuance (#1396): what the gate
+    // decided for this subject, client and grant (`checkIssuance()`).
+    const caRestrictions = opts.caRestrictions || null;
     // The jti and the status-list index — see reserveAccessToken().
     const accessJti = String(opts.access_jti || '') ||
       cellLocator.stamp(randomId(16));
     const statusRef = opts.status_ref ||
       accessTokenStatus.allocateInProcess({
         jti: accessJti, kind: 'oauth', base: base,
-        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id))) *
+        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id,
+                                                     caRestrictions))) *
           1000 });
     if (!statusRef) {
       log.error(errorCodes.tag('STS-OAUTH-0820') + 'oauth2: an access token ' +
@@ -4239,7 +4615,7 @@ class OAuth2Server {
       // token, or a UserInfo request, reaches the cell that holds its
       // session through this.
       jti: accessJti, iat: iat, nbf: iat,
-      exp: iat + self.accessTokenTtl(opts.client_id),
+      exp: iat + self.accessTokenTtl(opts.client_id, caRestrictions),
       // draft-ietf-oauth-status-list section 6.1 (#432): where a resource
       // server that checks this token on its own learns it was revoked.
       status: { status_list: { idx: statusRef.idx, uri: statusRef.uri } }
@@ -4257,8 +4633,23 @@ class OAuth2Server {
     // Section 2.2.3: the scope claim describes what was granted, so a token
     // granted nothing carries no claim — not `scope: ""`, a member every reader
     // had to learn meant the same as its absence.
-    if (opts.scope) {
-      payload.scope = opts.scope;
+    // Conditional access's scope list (#1396) intersects what was granted.
+    // No list returns the same value. An empty intersection is no claim,
+    // the same as a grant of nothing. A throw is `caFault()`'s.
+    let scope = opts.scope;
+    if (caRestrictions) {
+      try {
+        scope = require('../conditional-access/ca_service').constrainScopes(
+          scope, caRestrictions);
+      } catch (e) {
+        log.debug("Caught in OAuth2Server.accessTokenUnsigned(): " +
+                  ((e && e.message) || e));
+        self.caFault(e, 'the scope restriction');
+        scope = opts.scope;
+      }
+    }
+    if (scope) {
+      payload.scope = scope;
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -4373,6 +4764,12 @@ class OAuth2Server {
     // should show what the client asked for rather than what this endpoint
     // kept.
     if (opts.claims) payload.claims = opts.claims;
+    // Core 5.2, on the access token only (#1328). Absent when the request
+    // named no usable tag, so a garbage parameter changes no snapshot.
+    // Not an ID Token claim: the conformance suite rejects one.
+    if (opts.claimsLocales && opts.claimsLocales.length) {
+      payload.claims_locales = opts.claimsLocales;
+    }
     // Whatever the admin console was told to add — see admin_stats.js. The
     // merge is this way round, custom claims UNDER the protocol's own, so that
     // a claim the console somehow accepted which collides with one of these
@@ -4619,36 +5016,26 @@ class OAuth2Server {
              grantedByPermission: grantedByPermission };
   }
 
-  private refreshToken(base: Json, opts: Json): Json {
-    const { log, signJwt, refreshTokenCrypto } = this.deps;
-    log.debug("Entering OAuth2Server.refreshToken().");
-    const plan = this.refreshTokenPlan(base, opts);
-    // SIGNED, THEN ENCRYPTED (2026-09-12): see refreshTokenPlan() and
-    // `refresh_token_crypto.ts`.
-    const token = refreshTokenCrypto.seal(signJwt(plan.payload, plan.context,
-                                                  plan.sign));
-    this.refreshTokenNoted(plan, opts);
-    log.debug("Leaving OAuth2Server.refreshToken().");
-    return token;
-  }
-
-  // `refreshToken()` with the signature made on libuv's thread pool
-  // (2026-10-21, #820): the same claims, encryption and bookkeeping, in the
-  // same order, for a caller that can wait.
+  // The refresh token, its signature made on libuv's thread pool
+  // (2026-10-21, #820): SIGNED, THEN ENCRYPTED (2026-09-12; see
+  // refreshTokenPlan() and `refresh_token_crypto.ts`). The synchronous
+  // `refreshToken()` beside it, which the comments elsewhere still name as
+  // the one place a refresh token is minted, had no caller left and was
+  // deleted (#2744); this is that place now.
   private async refreshTokenAsync(base: Json, opts: Json): Promise<Json> {
     const { log, signJwtAsync, refreshTokenCrypto } = this.deps;
     log.debug("Entering OAuth2Server.refreshTokenAsync().");
     const plan = this.refreshTokenPlan(base, opts);
     const token = refreshTokenCrypto.seal(
-      await signJwtAsync(plan.payload, plan.context, plan.sign));
+      await signJwtAsync(plan.payload, plan.context, plan.sign), undefined,
+      plan.seal);
     this.refreshTokenNoted(plan, opts);
     log.debug("Leaving OAuth2Server.refreshTokenAsync().");
     return token;
   }
 
   private refreshTokenPlan(base: Json, opts: Json): Json {
-    const { log, nowSec, randomId, signJwt, userFor, mtls, bcp,
-            refreshTokenCrypto } = this.deps;
+    const { log, nowSec, randomId, userFor, mtls, bcp } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.refreshTokenPlan().");
     const iat = nowSec();
@@ -4683,7 +5070,8 @@ class OAuth2Server {
       // ASVS 5.0.0 10.4.8: when this chain of renewals began, carried from each
       // token to the next so renewing cannot outrun the absolute limit.
       chain_iat: opts.chainIat || iat,
-      exp: self.refreshExpiry(opts.client_id, iat, opts.chainIat || iat),
+      exp: self.refreshExpiry(opts.client_id, iat, opts.chainIat || iat,
+                              opts.caRestrictions),
       // RFC 9449 section 5: a refresh token issued to a PUBLIC client alongside
       // a DPoP-bound access token is itself bound to the same key — and one
       // issued to a CONFIDENTIAL client is NOT: "they are already
@@ -4726,6 +5114,10 @@ class OAuth2Server {
       // nothing but renew. A grant does not narrow itself by being renewed any
       // more than it widens itself.
       claims: opts.claims || undefined,
+      // The same preference list, for the same reason (#1328). A refresh
+      // that dropped it would answer UserInfo in the directory default.
+      claims_locales: opts.claimsLocales && opts.claimsLocales.length ?
+        opts.claimsLocales : undefined,
       // THE AUTHENTICATION THIS GRANT DESCENDS FROM (2026-09-12). OpenID
       // Connect Core section 12.2: an ID Token issued in a refresh response
       // keeps the `auth_time` of the ORIGINAL authentication. This token is
@@ -4803,8 +5195,13 @@ class OAuth2Server {
     log.debug("Leaving OAuth2Server.refreshTokenPlan().");
     return { payload: payload, refreshJti: refreshJti, familyId: familyId,
              context: self.issuanceContext(opts),
+             // The inner JWS's algorithm, its own choice since #2694 (the
+             // access token's by default): refreshTokenAlg().
              sign: { certificateHeader: 'refresh-token',
-                     algorithm: self.accessTokenAlg(opts.request) } };
+                     algorithm: self.refreshTokenAlg(opts.request) },
+             // The JWE around it, the named server's over the realm's
+             // (#2712): refreshTokenEncryption().
+             seal: self.refreshTokenEncryption(opts.request) };
   }
 
   // What `refreshToken()` records once its token is signed: the family,
@@ -5111,7 +5508,7 @@ class OAuth2Server {
   // ASYNCHRONOUS, AND THIS IS THE SECOND OF THE TWO SIGNING CALL SITES A CLIENT
   // CAN POINT AT A POST-QUANTUM ALGORITHM. `id_token_signed_response_alg` is
   // chosen out of `id_token_signing_alg_values_supported`, which is the WHOLE
-  // shared table — all eleven post-quantum and composite entries included — and
+  // shared table — all twelve post-quantum and composite entries included — and
   // one of those signatures takes seconds on the thread that owns every
   // listener this service has. See common/pq_native.js.
   //
@@ -5130,7 +5527,7 @@ class OAuth2Server {
    * @returns a promise of the ID Token
    */
   async idToken(base: Json, opts: Json): Promise<Json> {
-    const { log, nowSec, randomId, signJwt, signJwtAsAsync, userFor, stats,
+    const { log, nowSec, randomId, signJwtAsAsync, userFor, stats,
             config, frontchannel, backchannel, applications,
             idTokenEncryption, mode } = this.deps;
     const self = this;
@@ -5176,7 +5573,8 @@ class OAuth2Server {
                                        opts.session_id),
       aud: opts.client_id,
       iat: iat, nbf: iat, exp: iat +
-                               self.idTokenTtl(opts.client_id),
+                               self.idTokenTtl(opts.client_id,
+                                               opts.caRestrictions),
       auth_time: opts.auth_time || undefined,
       azp: opts.client_id, jti: randomId(16)
     }, opts.scopeClaims ? self.scopeClaimsOf(user, opts.scope) : {}));
@@ -5411,6 +5809,12 @@ class OAuth2Server {
     didClaim.apply(payloadWithCustom, { username: user.username,
                                         clientId: opts.client_id,
                                         scope: opts.scope }, 'ID Token');
+    // Core 5.2 (#1328), after every layer has assembled the claims and
+    // before the signature. Lazy: claim_locales.ts is built later.
+    require('../common/claim_locales').applyTo(payloadWithCustom, {
+      locales: opts.claimsLocales || [],
+      username: user.username
+    });
     // OIDC Core section 3.1.3.7: an ID Token is signed with the algorithm the
     // client REGISTERED as `id_token_signed_response_alg`, and with RS256 when
     // it registered none — which is what every client here does unless it says
@@ -5563,6 +5967,7 @@ class OAuth2Server {
     const sessionId = String(opts.session_id || opts.decided_on_session_id ||
                              '');
     const held = sessionId ? authn.sessionById(sessionId) : null;
+    let caRestrictions: Json = null;
     for (let i = 0; i < kinds.length; i += 1) {
       const answer = gate.check(Object.assign({
         application: String(opts.client_id || ''),
@@ -5577,7 +5982,10 @@ class OAuth2Server {
         // The claims of a token the caller PRESENTED, where this grant is built
         // on one. A refresh and a token exchange both are, and the roles claim
         // in either is what the issuance policy's second arm reads.
-        claims: opts.presentedClaims || null
+        claims: opts.presentedClaims || null,
+        // THE ACTOR an RFC 8693 exchange verified (#1396): conditional
+        // access's delegation signal. Absent on every other grant.
+        actor: opts.act || undefined
       }, held ? { session: held } : {},
       // THE REGISTERED DEVICE THE TOKEN REQUEST PROVED (#164 phase 6) —
       // its DPoP key, its client certificate, its Native SSO secret —
@@ -5588,7 +5996,15 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.checkIssuance(). Refused: " + kinds[i]);
         throw new IssuanceRefused(log, answer, kinds[i]);
       }
+      // CONDITIONAL ACCESS'S CAPS (#1396), the tighter of every answer's,
+      // for the tokens this grant mints next: decided now, for this
+      // subject, client and grant, and stored nowhere.
+      if (answer.conditionalAccess && answer.conditionalAccess.restrictions) {
+        caRestrictions = require('../conditional-access/ca_service').tighter(
+          caRestrictions, answer.conditionalAccess.restrictions);
+      }
     }
+    opts.caRestrictions = caRestrictions;
     // A REQUIRED DYNAMIC ROLE, ON A GRANT WITH NO BROWSER IN IT (#1072,
     // rcbj's decision 5): the person cannot choose it here, so the client
     // is refused rather than handed a token without it.
@@ -5804,6 +6220,51 @@ class OAuth2Server {
     if (allowedScope !== asked) {
       opts.scope = allowedScope;
     }
+    // A DELEGATED PERMISSION WITHDRAWN SINCE THE GRANT (ASVS 5.0.0 8.3.2,
+    // #2372's review). The scope policy just above re-judges an allowed
+    // scope at every refresh; a delegated permission was judged only when
+    // asked for, so a refresh token issued before the withdrawal — one the
+    // revocation could not find, such as a token minted before #2372 and
+    // filed under no `cs:` row — went on minting access tokens carrying it.
+    // RFC 6749 section 6 lets the server issue a narrower scope than the
+    // grant's; the permission is taken off the access token AND the rotated
+    // refresh token's grant, and the `scope` member reports what was issued.
+    // Where delegated permissions are not enforced nothing is refused, so
+    // nothing changes there. A permission removed from its RESOURCE no
+    // longer names a permission at all and is not seen here; the
+    // revocation finds the tokens filed under it.
+    if (opts.grant === 'refresh_token' && String(opts.scope || '')) {
+      const withdrawn = self.refusedPermissions(opts.scope, opts.client_id,
+                                                'refresh_token').refused;
+      if (withdrawn.length) {
+        const keep = function (value: Json): string {
+          return String(value || '').split(/\s+/).filter(function (one) {
+            return !!one && withdrawn.indexOf(one) < 0;
+          }).join(' ');
+        };
+        opts.scope = keep(opts.scope);
+        // NARROWED TO NOTHING IS A REFUSAL (#88 decision 2, as the role
+        // narrowing below): an empty scope would leave `scope` out of the
+        // response, which RFC 6749 section 5.1 reads as "what you asked
+        // for", so the client would never learn it got nothing.
+        if (!opts.scope) {
+          log.debug("Leaving OAuth2Server.tokenSet(). Every scope of the " +
+                    "refresh was a withdrawn delegated permission.");
+          throw new AccessTokenRefused(log, errorCodes.mark(
+            { error: 'invalid_scope',
+              description: 'The client is no longer granted the delegated ' +
+                           'permission(s) ' + withdrawn.join(', ') + ', ' +
+                           'which were all this grant carried.' },
+            'STS-OAUTH-1027'));
+        }
+        if (Object.prototype.hasOwnProperty.call(opts, 'grantScope')) {
+          opts.grantScope = keep(opts.grantScope);
+        }
+        log.info('oauth2: a refresh for "' + String(opts.client_id || '') +
+                 '" was narrowed: ' + withdrawn.join(', ') + ' is no longer ' +
+                 'a delegated permission of the client.');
+      }
+    }
     // `bound_key` IS NOT GRANTED WHILE KEY BINDING IS OFF (#315), whatever
     // the grant. The authorization endpoint drops it from the request
     // (vetAuthorizationRequest()); this is the backstop for every other door
@@ -5979,7 +6440,8 @@ class OAuth2Server {
                 " a detail of " + fgaRefused.type + ".");
       throw new AccessTokenRefused(log, errorCodes.mark({
         error: denied ? 'invalid_authorization_details' : 'server_error',
-        status: denied ? 400 : 500,
+        status: denied ? HttpStatus.BAD_REQUEST :
+          HttpStatus.INTERNAL_SERVER_ERROR,
         description: fgaRefused.description },
         String(errorCodes.codeOf(fgaRefused) || 'STS-FGA-0015')));
     }
@@ -6061,7 +6523,8 @@ class OAuth2Server {
       token_type: opts.jkt ? 'DPoP' : 'Bearer',
       // The lifetime the token CARRIES, so FAPI's cap (#138), applied in
       // accessToken() by whether the token has a cnf, is the one reported.
-      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id)),
+      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id,
+        opts.caRestrictions)),
       // RFC 6749 section 5.1: `scope` describes the ACCESS TOKEN that was
       // issued, and this one no longer carries the value that became its
       // audience. It is therefore not identical to what was requested, which is
@@ -6829,10 +7292,16 @@ class OAuth2Server {
   // by rcbj0005 and then rcbj0006, the last token should read
   // `act: {sub: rcbj0006, act: {sub: rcbj0005, act: {sub: rcbj0004}}}`.
   //
-  // THE RULE IS THE TOKEN-CHAINING PROFILE'S ("Token and Identity Chaining
-  // Between Protected Resources in a Single ICAM Ecosystem Using OAuth Token
-  // Exchange", MITRE PR 21-1421, the profile #443 cites as the ENA profile):
-  // the issued `act` names the exchanging party; "if an act claim is present
+  // THE RULE IS IN TWO TOKEN-CHAINING PROFILES, AND THEY ARE TWO DOCUMENTS
+  // (#3097). #443 cited the Ena OAuth 2.0 Token Exchange Profile for
+  // Chaining Identity and Authorization (a draft from Sweden's Ena working
+  // group), section 2.4.1: "The resulting act chain MUST begin with the
+  // original client application and continue with each intermediate
+  // protected resource that performed a token exchange." MITRE's "Token and
+  // Identity Chaining Between Protected Resources in a Single ICAM Ecosystem
+  // Using OAuth Token Exchange" (PR 21-1421) says the same, and it is the
+  // wording quoted here and below; #471's `iss` is MITRE's alone. MITRE has
+  // the issued `act` name the exchanging party; "if an act claim is present
   // in the access token to be exchanged, the AS MUST copy it into the new
   // access token as a nested claim within the new access token's outer act
   // claim. If an act claim is not present ..., the AS MUST add a nested act
@@ -6951,8 +7420,9 @@ class OAuth2Server {
   // ---------------------------------------------------------------------------
   // `iss` IN EVERY `act` ENTRY (#471).
   //
-  // The token-chaining profile #443 implemented (MITRE PR 21-1421, section
-  // 2.4.1; PR 21-1422 section 3.1.1.1 the same for several ICAMs) has the AS
+  // MITRE's token-chaining profile (PR 21-1421, section 2.4.1; PR 21-1422
+  // section 3.1.1.1 the same for several ICAMs; the Ena profile #443 cited
+  // asks for no `iss`, though it allows one) has the AS
   // populate `act` with "a sub claim identifying PR1 and an iss claim
   // identifying the AS", and the nested original client with the same pair;
   // its examples (PR 21-1422 section 3.3) put an `iss` at every level. RFC
@@ -7753,7 +8223,7 @@ class OAuth2Server {
    * @returns `{ scope, audiences, matched, permissions, ... }`
    */
   audienceScopes(scope: Json, clientId: Json): Json {
-    const { log, logArtifact, applications, delegation } = this.deps;
+    const { log, logArtifact, applications } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.audienceScopes(). " +
               "scope=" + (scope || '(none)'));
@@ -7939,25 +8409,25 @@ class OAuth2Server {
   // on while something is running.
   // ---------------------------------------------------------------------------
   /**
-   * Refuses a request for a delegated permission the client does not hold,
-   * where the setting requires one. A grant already issued is not re-judged.
+   * The delegated permissions in a scope the client does not hold, where the
+   * setting requires one: the decision `permissionRefusal()` words, and the
+   * refresh grant's narrowing (ASVS 5.0.0 8.3.2) acts on.
    *
-   * @param scope - the requested scope
+   * @param scope - the scope
    * @param clientId - the client
-   * @param grantType - the token request's grant_type, where there is one;
-   *   an RFC 8693 exchange's delegated permissions are decided at the
-   *   exchange stage, which drops rather than refuses (#549)
-   * @returns '' to allow, or the refusal's description
+   * @param grantType - the token request's grant_type, where there is one
+   * @returns `{ found, refused }`: the permissions named, and the scope
+   *   values refused
    */
-  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+  refusedPermissions(scope: Json, clientId: Json, grantType?: Json): Json {
     const { log, config, gate, mode, scopeVerdicts } = this.deps;
     const self = this;
-    log.debug("Entering OAuth2Server.permissionRefusal().");
+    log.debug("Entering OAuth2Server.refusedPermissions().");
     const found = self.audienceScopes(scope, clientId);
     if (!found.permissions.length) {
-      log.debug("Leaving OAuth2Server.permissionRefusal(). No permission " +
-                "asked for.");
-      return '';
+      log.debug("Leaving OAuth2Server.refusedPermissions(). No permission " +
+                "named.");
+      return { found: found, refused: [] };
     }
     // THE FACTS, AND THE POLICY DECIDES (#305, part D of #88): each
     // delegated permission asked for, and whether the client holds it; the
@@ -7988,6 +8458,30 @@ class OAuth2Server {
     }).map(function (one: Json): string {
       return String(one.scope);
     });
+    log.debug("Leaving OAuth2Server.refusedPermissions(). " +
+              refused.length + " refused.");
+    return { found: found, refused: refused };
+  }
+
+  /**
+   * Refuses a request for a delegated permission the client does not hold,
+   * where the setting requires one. A grant already issued is not re-judged
+   * here: the refresh grant narrows it in `tokenSet()` instead.
+   *
+   * @param scope - the requested scope
+   * @param clientId - the client
+   * @param grantType - the token request's grant_type, where there is one;
+   *   an RFC 8693 exchange's delegated permissions are decided at the
+   *   exchange stage, which drops rather than refuses (#549)
+   * @returns '' to allow, or the refusal's description
+   */
+  permissionRefusal(scope: Json, clientId: Json, grantType?: Json): Json {
+    const { log, mode } = this.deps;
+    const self = this;
+    log.debug("Entering OAuth2Server.permissionRefusal().");
+    const decided = self.refusedPermissions(scope, clientId, grantType);
+    const found = decided.found;
+    const refused = decided.refused;
     if (!refused.length) {
       log.debug("Leaving OAuth2Server.permissionRefusal(). Nothing refused.");
       return '';
@@ -9830,7 +10324,8 @@ class OAuth2Server {
                '" used none of them; sent to sign in again.');
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). A " +
                 "re-prompt for an allowed sign-in mechanism.");
-      return res.redirect(302, this.deps.authn.beginAuthentication({
+      return res.redirect(HttpStatus.FOUND, this.deps.authn
+        .beginAuthentication({
         returnTo: self.asPathOf(req) + '/oauth2/authorize?' +
                   self.authorizationReturnQuery(req, query),
         hint: String(user.username || ''),
@@ -9858,7 +10353,8 @@ class OAuth2Server {
                String(user.username || '') + '"; sent to re-authenticate.');
       log.debug("Leaving OAuth2Server.issueAuthorizationResponse(). A " +
                 "step-up on risk.");
-      return res.redirect(302, this.deps.authn.beginAuthentication({
+      return res.redirect(HttpStatus.FOUND, this.deps.authn
+        .beginAuthentication({
         returnTo: self.asPathOf(req) + '/oauth2/authorize?' +
                   self.authorizationReturnQuery(req, query),
         hint: String(user.username || ''),
@@ -9902,6 +10398,12 @@ class OAuth2Server {
         query.response_mode);
     }
     const claimsRequest = parsedClaims.claims;
+    // Core 5.2 (#1328). An ill-formed tag is skipped. A list that parses
+    // to nothing is the parameter being absent: only a non-empty list is
+    // stored, so a garbage parameter changes no token snapshot.
+    const parsedLocales = i18n.uiLocales(Array.isArray(query.claims_locales) ?
+      query.claims_locales.join(' ') : query.claims_locales);
+    const claimsLocales = parsedLocales.length ? parsedLocales : null;
     if (claimsRequest) {
       logArtifact('claims request', 'as understood (OIDC Core 5.5)',
                   claimsRequest);
@@ -9918,6 +10420,7 @@ class OAuth2Server {
       params: query, clientId: String(query.client_id), sub: user.sub,
       scope: scope, resources: resources,
       authorizationDetails: authorizationDetails, claims: claimsRequest,
+      claimsLocales: claimsLocales,
       stillConsented: function (earlier: string): string {
         log.debug("Entering stillConsented().");
         if (!consentRegister.required()) {
@@ -10164,6 +10667,10 @@ class OAuth2Server {
         // was made and the tokens it is redeemed for. A merged grant's whole
         // request (#142).
         claims: plan ? plan.claims : claimsRequest,
+        // The preference list, beside the claims request (#1328). The
+        // plan's list when grant management decided one, else this
+        // request's. Null when nothing usable was named.
+        claims_locales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OAUTH 2.1: whether this code was issued without PKCE under section
         // 7.5.1.1's OpenID Connect nonce exemption. The token endpoint then
         // requires the client to authenticate and still requires redirect_uri.
@@ -10201,6 +10708,13 @@ class OAuth2Server {
     // one rule — a set is a response — is what makes "a set of one" mean the
     // same thing on every row of that table.
     const setId = randomId(12);
+    // CONDITIONAL ACCESS'S CAPS ON WHAT IS MINTED HERE (#1396): the
+    // authorization endpoint asks the gate about the interaction (the
+    // authorization-code kind, above) and nothing else, so a token handed
+    // back through the browser carries that answer's caps. A code is
+    // redeemed at the token endpoint, which asks about the tokens.
+    const caRestrictions = (roleAnswer.conditionalAccess &&
+      roleAnswer.conditionalAccess.restrictions) || null;
     if (types.indexOf('token') >= 0) {
       // The same reading tokenSet() does one grant later — see
       // audienceScopes(). It is done here TOO rather than only there because a
@@ -10226,9 +10740,12 @@ class OAuth2Server {
         // The claims request travels on the token minted HERE too, or a
         // client using the implicit flow would send a section 5.5 request and
         // find the UserInfo endpoint had never heard of it.
-        claims: claimsRequest });
+        claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales,
+        caRestrictions: caRestrictions });
       out.token_type = 'Bearer';
-      out.expires_in = self.accessTokenTtl(String(query.client_id || ''));
+      out.expires_in = self.accessTokenTtl(String(query.client_id || ''),
+        caRestrictions);
       // What the ACCESS TOKEN carries, which is RFC 6749 section 5.1's rule
       // read through section 4.2.2 — and the code beside it in a hybrid
       // response is unaffected: `authzCodes` above holds the scope as
@@ -10245,12 +10762,14 @@ class OAuth2Server {
         auth_time: authTime,
         amr: amr, acr: acr, session_id: sessionId, grant: flow, set_id: setId,
         access_token: out.access_token, code: out.code,
+        caRestrictions: caRestrictions,
         // FAPI 1.0 Part 2 section 5.2.2.1 item 5 (#139): the ID Token from
         // the authorization endpoint is a detached signature over the state
         // too, when the client sent one. Added in every mode — a claim a
         // relying party does not know is one it ignores.
         state: query.state,
         claims: claimsRequest,
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales,
         // OIDC Core section 5.4: the scope-requested claims go in the ID
         // Token only when NO access token is issued — response_type=id_token
         // alone. See idToken().
@@ -10334,6 +10853,20 @@ class OAuth2Server {
       String(held.clientId || (req.query || {}).client_id || ''),
       String((req.query || {}).ui_locales || ''),
       String((session && session.user && session.user.username) || ''));
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // this page until Continue. Off, or not a browser, the form still
+    // submits itself. The button is Continue either way. Cancel sits
+    // outside the form so it does not post the response.
+    const hold = RedirectNotice.holds(req, String(redirectUri || ''));
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402): the policy is built from what this set drew, never
+    // from the page, which carries the client's state and redirect_uri.
+    // Not drawn while the notice holds, so no unused nonce is issued.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag('/oauth2/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
     const html = '<!doctype html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta ' +
       'charset="utf-8"><title>' +
@@ -10351,21 +10884,32 @@ class OAuth2Server {
       '<div><button type="submit">' + t.html('oauthPages.formPost.continue') +
       '</button></div>' +
       '</form>' +
+      (hold ? RedirectNotice.rememberControl(req, t, String(redirectUri),
+                                             'oauth2-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta"><div>' +
       t.html('oauthPages.formPost.postingTo', { uri: redirectUri }) +
       '</div>' +
       rows +
-      '<div>' + t.html('oauthPages.formPost.scriptNote') +
-      '</div></div><script ' +
-      'src="/oauth2/autopost.js"></script></body></html>';
+      '<div>' + (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('oauthPages.formPost.scriptNote')) +
+      '</div></div>' +
+      tag + '</body></html>';
     // The same shape of exception the WebAuthn and WS-Federation pages take,
     // and no wider: a named resource, never 'unsafe-inline'. Through the
     // builder, so the framing clauses survive any future edit to this line.
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }));
+    // While the notice holds, the page has no script.
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
     // The response is IN this page, so it must not be stored anywhere — which
     // is the whole reason the caller asked for form_post.
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(html);
     log.debug("Leaving OAuth2Server.formPostResponse().");
   }
@@ -10642,7 +11186,11 @@ class OAuth2Server {
               info.error);
     const q = info.q || req.query || {};
     const t = this.authorizationTranslator(req, q);
-    const after = info.form ? 0 :
+    // NO REFRESH WHERE PRODUCT ASKS BEFORE LEAVING (#2518, ASVS 5.0.0
+    // 3.7.3): the link is the choice, and a refresh would leave with no
+    // cancel. The sign-out page drops its own refresh the same way.
+    const asks = RedirectNotice.holds(req, info.target);
+    const after = info.form || asks ? 0 :
       Math.max(0, Number(config.value('oauth2.errorPageAutoRedirectS')) || 0);
     const label = t.html('oauthPages.authorizeError.continue',
                          { uri: String(info.redirectUri || '') });
@@ -10660,7 +11208,7 @@ class OAuth2Server {
     ErrorPage.send(res, {
       t: t,
       chooser: ErrorPage.chooser(t, req),
-      status: 400,
+      status: HttpStatus.BAD_REQUEST,
       title: t.text('oauthPages.authorizeError.title'),
       error: info.error,
       message: this.refusalMessage(t, errorCodes.codeOf(res), info.error, q,
@@ -10739,7 +11287,8 @@ class OAuth2Server {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.sessionManagementOff().");
     // error-code: none — both callers mark STS-OAUTH-0601 first
-    res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+      'no-store')
        .send('OpenID Connect Session Management is off in this realm ' +
              '(oauth2.sessionManagement), so there is no OP iframe.');
     log.debug("Leaving OAuth2Server.sessionManagementOff().");
@@ -10865,7 +11414,18 @@ class OAuth2Server {
     const usp = new URLSearchParams();
     Object.keys(fields).forEach(function (k) { usp.set(k, fields[k]); });
     const sep = fragment ? '#' : (redirectUri.indexOf('?') >= 0 ? '&' : '?');
-    res.redirect(302, redirectUri + sep + usp.toString());
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // the notice, and Continue is this same URL. Off, or not a browser,
+    // the 302 is the response, as RFC 6749 section 4.1.2 requires. The
+    // error page is a click already, so it is not asked about twice; its
+    // own wait (oauth2.errorPageAutoRedirectS) is dropped where this would
+    // hold (`sendRedirectInterstitial()`).
+    const target = redirectUri + sep + usp.toString();
+    if (RedirectNotice.redirect(res, HttpStatus.FOUND, target)) {
+      log.debug("Leaving OAuth2Server.redirectBack(). Held.");
+      return;
+    }
+    res.redirect(HttpStatus.FOUND, target);
     log.debug("Leaving OAuth2Server.redirectBack().");
   }
 
@@ -10934,7 +11494,10 @@ class OAuth2Server {
                                 { response: target.response });
           return;
         }
-        res.redirect(302, target.url);
+        if (RedirectNotice.redirect(res, HttpStatus.FOUND, target.url)) {
+          return;
+        }
+        res.redirect(HttpStatus.FOUND, target.url);
       }).catch(function (e: Json): void {
         log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-OAUTH-0588') +
                   'oauth2: a JARM response could not be made: ' +
@@ -10990,8 +11553,7 @@ class OAuth2Server {
   }
 
   private authorizeEndpoint(req: Req, res: Res): Json {
-    const { log, STS, config, applications, errorCodes, requestObject
-} = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.authorizeEndpoint().");
     // -----------------------------------------------------------------------
@@ -11081,7 +11643,7 @@ class OAuth2Server {
   // The authorization endpoint once the client is whatever it is going to be
   // — registered by hand, through RFC 7591, or through the federation above.
   private authorizeWithClient(req: Req, res: Res, outer: Json): Json {
-    const { log, STS, config, applications, errorCodes, requestObject
+    const { log, STS, applications, errorCodes, requestObject
 } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.authorizeWithClient().");
@@ -11202,7 +11764,7 @@ class OAuth2Server {
   // RFC 9101 section 11.1: the consent screen "SHOULD indicate that the request
   // has been vetted". Nothing for a plain request.
   private requestObjectDetail(req: Req): Json {
-    const { log, par } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.requestObjectDetail().");
     const jar = req.stsJar;
     if (!jar) {
@@ -11325,7 +11887,7 @@ class OAuth2Server {
   // ok: false, redirect: true, error, description, code, q, redirectUri }`.
   // ---------------------------------------------------------------------------
   private vetAuthorizationRequest(req: Req, options?: Json): Json {
-    const { log, STS, mode, bcp, oauth21, fapi, applications, validation,
+    const { log, mode, bcp, oauth21, fapi, applications, validation,
             stepUp, hasScope } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.vetAuthorizationRequest().");
@@ -11336,7 +11898,8 @@ class OAuth2Server {
     const refuse = function (code, error, description, pageText?) {
       log.debug("Entering refuse(). " + code);
       log.debug("Leaving refuse().");
-      return { ok: false, redirect: false, status: 400, error: error,
+      return { ok: false, redirect: false, status: HttpStatus.BAD_REQUEST,
+        error: error,
                description: description, code: code, pageText: pageText };
     };
     // A REFUSAL ABOUT THE redirect_uri ITSELF is one a person's browser
@@ -11742,37 +12305,6 @@ class OAuth2Server {
             : ''));
       }
     }
-    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): an
-    // administrator's `oauthResponseMode` list, beside the server's above.
-    // The mode judged is the one the request names or, when it names none,
-    // its response type's default (Multiple Response Type Encoding Practices
-    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
-    // a client listed for `form_post` alone cannot be answered in a query
-    // string by leaving the parameter out. No list is no restriction, which
-    // is every client until somebody writes one.
-    const allowedModes = applications.allowedResponseModesOf(q.client_id);
-    if (allowedModes) {
-      const askedTypes = String(q.response_type || '').split(/\s+/)
-        .filter(Boolean);
-      const effectiveMode = String(q.response_mode || '') ||
-        (askedTypes.every(function (t: string): boolean {
-          return t === 'code' || t === 'none';
-        }) ? 'query' : 'fragment');
-      if (allowedModes.indexOf(effectiveMode) < 0) {
-        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
-                  "response_mode " + effectiveMode + " is not one client " +
-                  q.client_id + " may use.");
-        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
-          'Client "' + q.client_id + '" may use response_mode ' +
-          JSON.stringify(allowedModes) + ' (oauthResponseMode), and this ' +
-          'request ' + (q.response_mode
-            ? 'asks for "' + effectiveMode + '"'
-            : 'names none, so it would be answered in "' + effectiveMode +
-              '", the default for response_type "' + q.response_type + '"') +
-          '. Ask for one of the modes listed.');
-      }
-    }
-
     // MULTIPLE RESPONSE TYPE ENCODING PRACTICES section 2.1 (#125): a
     // response type that returns a token or an ID Token "MUST NOT use the
     // query encoding" — so an explicit `response_mode=query` for one is
@@ -12084,6 +12616,57 @@ class OAuth2Server {
       out.verifiedRedirect = verifiedRedirect;
       return out;
     }
+    // AND THE MODES THIS CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12): its
+    // `oauthResponseMode` list, beside the server's `response_modes_supported`
+    // (checked further up). ASKED LAST, below every other refusal of this
+    // function, so a request any earlier check refuses keeps exactly the
+    // answer it had before the list existed — a hybrid client asking
+    // `response_mode=query` is still STS-OAUTH-0607's invalid_request (the
+    // FAPI 1.0 Advanced ensure-response-mode-query module was certified
+    // with that), and an undeclared response type is still STS-OAUTH-0597.
+    // Only a request every other check let through can meet this one.
+    // The mode judged is the one the request names or, when it names none,
+    // its response type's default (Multiple Response Type Encoding Practices
+    // section 2.1 and 5: query for `code` and `none`, fragment otherwise), so
+    // a client listed for `form_post` alone cannot be answered in a query
+    // string by leaving the parameter out.
+    //
+    // AN EMPTY LIST IS DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+    // 10.4.12, 2026-11-30): a client that lists no mode — every client stored
+    // before the derivation existed — is held to what responseModesFor()
+    // would have written for it, from its declared response types (RFC
+    // 7591's `code` where it declares none; applications.js's
+    // derivedResponseModesOf()). Nothing stored changes. Development, and a
+    // realm with `oauth2.emptyResponseModesMeanAny` on, keep "empty means
+    // any" (mode.derivesEmptyResponseModes()). Same place, same refusal.
+    const storedModes = applications.allowedResponseModesOf(q.client_id);
+    const allowedModes = storedModes ||
+      (mode.derivesEmptyResponseModes()
+        ? applications.derivedResponseModesOf(q.client_id) : null);
+    if (allowedModes) {
+      const askedTypes = String(q.response_type || '').split(/\s+/)
+        .filter(Boolean);
+      const effectiveMode = String(q.response_mode || '') ||
+        (askedTypes.every(function (t: string): boolean {
+          return t === 'code' || t === 'none';
+        }) ? 'query' : 'fragment');
+      if (allowedModes.indexOf(effectiveMode) < 0) {
+        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). " +
+                  "response_mode " + effectiveMode + " is not one client " +
+                  q.client_id + " may use.");
+        return redirectable('STS-OAUTH-1016', 'unauthorized_client',
+          'Client "' + q.client_id + '" may use response_mode ' +
+          JSON.stringify(allowedModes) + (storedModes
+            ? ' (oauthResponseMode)'
+            : ' (derived from its response types; oauthResponseMode lists ' +
+              'none)') + ', and this ' +
+          'request ' + (q.response_mode
+            ? 'asks for "' + effectiveMode + '"'
+            : 'names none, so it would be answered in "' + effectiveMode +
+              '", the default for response_type "' + q.response_type + '"') +
+          '. Ask for one of the modes listed.');
+      }
+    }
     log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). Vetted.");
     return { ok: true, q: q, types: types, registeredClient: registeredClient,
              redirectUri: redirectUri, relaxed: relaxed };
@@ -12108,7 +12691,7 @@ class OAuth2Server {
   // before the requirement was switched on is refused rather than honoured.
   // ---------------------------------------------------------------------------
   private pushedRequestPolicyRefusal(req: Req): Json {
-    const { log, STS, config, applications, errorCodes, requestObject, par,
+    const { log, config, applications, errorCodes, requestObject,
             oauthMonitor } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.pushedRequestPolicyRefusal().");
@@ -12190,7 +12773,7 @@ class OAuth2Server {
   // push on the strength of a VERIFIED credential, and the setting still says
   // so.
   private pushedRedirectRelaxed(req: Req): Json {
-    const { log, config, par } = this.deps;
+    const { log, config } = this.deps;
     log.debug("Entering OAuth2Server.pushedRedirectRelaxed().");
     const jar = req.stsJar || null;
     const pushed = jar && jar.source === 'par' ? (jar.pushed || {}) : null;
@@ -12249,8 +12832,11 @@ class OAuth2Server {
       });
   }
 
-  // `{ ok: true, sub, claims }` or `{ ok: false, why }`. Never rejects for a
-  // bad token — only for a failure to ask at all.
+  // `{ ok: true, sub, claims }` or `{ ok: false, reason, why, params }`.
+  // `signatureVerified` is true only once the signature held (#1330), so
+  // the refusal page may quote those claims and must not call them
+  // unverified. Never rejects for a bad token — only for a failure to
+  // ask at all.
   private async verifyIdTokenHint(req: Req, hint: Json,
                                   clientId: Json): Promise<Json> {
     const { log, stsCrypto, allSigningKeysAsync, applications } = this.deps;
@@ -12366,6 +12952,10 @@ class OAuth2Server {
     if (String(claims.iss || '') !== issuer) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another issuer.");
       return { ok: false, reason: claims.iss ? 'issuer' : 'noIssuer',
+               // The signature held, so these claims are established. The
+               // refusal page may quote them and must not call them
+               // unverified (#1330).
+               signatureVerified: true,
                params: { iss: String(claims.iss || ''), issuer: issuer },
                why: (claims.iss
         ? 'the id_token_hint was issued by "' + claims.iss + '"'
@@ -12374,7 +12964,7 @@ class OAuth2Server {
     }
     if (audiences.indexOf(String(clientId)) < 0) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Another client.");
-      return { ok: false, reason: 'audience',
+      return { ok: false, reason: 'audience', signatureVerified: true,
                params: { aud: [].concat(claims.aud || []).join(', '),
                          client: String(clientId || '') },
                why: 'the id_token_hint was issued to ' +
@@ -12386,7 +12976,7 @@ class OAuth2Server {
     if (claims.events !== undefined ||
         /logout\+jwt|at\+jwt/i.test(String(header.typ || ''))) {
       log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Not an ID Token.");
-      return { ok: false, reason: 'signature',
+      return { ok: false, reason: 'signature', signatureVerified: true,
                why: 'the id_token_hint is not an ID Token.' };
     }
     log.debug("Leaving OAuth2Server.verifyIdTokenHint(). Verified.");
@@ -12394,7 +12984,7 @@ class OAuth2Server {
   }
 
   private authorizeRequest(req: Req, res: Res): Json {
-    const { log, STS, hasScope, issuerStates, authn, bcp, applications,
+    const { log, hasScope, issuerStates, authn, bcp, applications,
             errorCodes, stepUp, richAuthorization, consent, consentScreen,
             sessionOf, nameForSubject } = this.deps;
     const self = this;
@@ -13037,7 +13627,7 @@ class OAuth2Server {
                   decision.outstanding.length +
                   " scope(s) need consent first" +
                   (detailsOutstanding ? ", and authorization_details." : "."));
-        return res.redirect(302, consentScreen.beginConsent({
+        return res.redirect(HttpStatus.FOUND, consentScreen.beginConsent({
           returnTo: consentReturnTo,
           // THE TYPED NAME AND NOT THE CLAIMS OBJECT. `session.user` is what
           // `helpers.userFor()` built — `sub`, `email`, `name` and the rest —
@@ -13049,7 +13639,8 @@ class OAuth2Server {
           scopes: decision.outstanding,
           resources: [].concat(q.resource || []).map(String),
           authorizationDetails: detailsOutstanding
-            ? richAuthorization.describe(consentDetails.details) : [],
+            ? richAuthorization.describe(consentDetails.details,
+                { clientId: String(q.client_id || '') }) : [],
           detailsDigest: detailsOutstanding ? detailsDigest : '',
           // The digest a public client's Allow is recorded under, for the
           // next pass to spend; '' for every other client.
@@ -13200,7 +13791,7 @@ class OAuth2Server {
                      note: issuerStates.has(String(q.issuer_state))
                        ? 'from a Credential Offer this issuer made' : '' });
     }
-    res.redirect(302, authn.beginAuthentication({
+    res.redirect(HttpStatus.FOUND, authn.beginAuthentication({
       returnTo: returnTo, details: details,
       // The login_hint, or the person a verified id_token_hint names where
       // that subject is one this directory can name (#118).
@@ -13359,6 +13950,13 @@ class OAuth2Server {
   // `ui_locales`, the client, the person — that nothing was done, the
   // section collapsed, the way back, and the diagnostics. Until then a
   // refusal was English and ended with nowhere to go.
+  //
+  // THE APPLICATION ROW IS A CLIENT THE REQUEST NAMED (#1330). `clientId`
+  // is that `client_id`, and the page's language follows it. A client id
+  // read from a hint whose signature did not verify is
+  // `unverifiedHintClient`, a row of its own. An empty value leaves its
+  // row out. The translator is not given the unverified id: a forged
+  // audience must not select a registered client's language.
   /**
    * Sends a refused sign-out as the shared error page.
    *
@@ -13366,8 +13964,10 @@ class OAuth2Server {
    * @param res - the response
    * @param info - `status`, `title` and `message` (keys under
    *   `oauthPages.logoutRefused.`), `params`, `background` (a key or ''),
-   *   `after` (a key), `clientId`, `q` (the request's parameters, where they
-   *   could be read) and `detail` (the English detail)
+   *   `after` (a key), `clientId` (the request's `client_id`),
+   *   `unverifiedHintClient` (a client id from a hint whose signature did
+   *   not verify), `q` (the request's parameters, where they could be read)
+   *   and `detail` (the English detail)
    */
   private logoutRefusal(req: Req, res: Res, info: Json): void {
     const { log, sessionOf } = this.deps;
@@ -13391,6 +13991,8 @@ class OAuth2Server {
       background: info.background ? t.html(key(info.background)) : '',
       diagnostics: [
         { label: t.text('errorPages.application'), value: info.clientId },
+        { label: t.text('errorPages.unverifiedHintClient'),
+          value: info.unverifiedHintClient },
         { label: t.text('errorPages.postLogoutRedirectUri'),
           value: q.post_logout_redirect_uri },
         { label: t.text('errorPages.state'), value: q.state },
@@ -13439,7 +14041,9 @@ class OAuth2Server {
   // The client an id_token_hint was issued to, read UNVERIFIED and only to
   // choose what it is verified against: `azp` where there is one, else the
   // one audience. `verifyIdTokenHint()` then requires it among the verified
-  // `aud`.
+  // `aud`. It may select a key. It may not be shown as the application
+  // (#1330): the refusal page labels it unverified, or leaves it out when
+  // the request named its own `client_id`.
   private hintClientOf(hint: Json): string {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.hintClientOf().");
@@ -13486,7 +14090,7 @@ class OAuth2Server {
   // signed-out pages are drawn in it, and since #1326 a refusal too.
   // ---------------------------------------------------------------------------
   private logoutEndpoint(req: Req, res: Res): Json {
-    const { log, validation, errorCodes, xmlEscape } = this.deps;
+    const { log, validation, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the logout endpoint.");
     if (req.method === 'POST') {
@@ -13495,7 +14099,7 @@ class OAuth2Server {
       if (type !== 'application/x-www-form-urlencoded') {
         errorCodes.mark(res, 'STS-OAUTH-0604');
         log.debug("Leaving the logout endpoint. A POST that is not a form.");
-        return self.logoutRefusal(req, res, { status: 400,
+        return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
           title: 'unreadableTitle', message: 'notForm',
           params: { type: type || '(none)' } });
       }
@@ -13515,7 +14119,7 @@ class OAuth2Server {
       log.debug("Leaving the logout endpoint. The request is malformed: " +
                 asked.code + " on \"" + asked.field + "\".");
       errorCodes.mark(res, 'STS-OAUTH-0171');
-      return self.logoutRefusal(req, res, { status: 400,
+      return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
         title: 'unreadableTitle', message: 'malformed',
         detail: asked.detail });
     }
@@ -13524,7 +14128,8 @@ class OAuth2Server {
                 'failed: ' + ((e && e.stack) || e));
       if (!res.headersSent) {
         errorCodes.mark(res, 'STS-OAUTH-0605');
-        self.logoutRefusal(req, res, { status: 500, title: 'failedTitle',
+        self.logoutRefusal(req, res, { status: HttpStatus.INTERNAL_SERVER_ERROR,
+                           title: 'failedTitle',
           message: 'failed', after: 'mayNotHaveFinished',
           q: req.query, detail: require('../common/mode').hidesFailureDetail()
             ? '' : String((e && e.message) || e) });
@@ -13543,16 +14148,43 @@ class OAuth2Server {
     let clientId = String(q.client_id || '');
     let hinted: Json = null;
     if (q.id_token_hint) {
-      const hintClient = clientId || self.hintClientOf(q.id_token_hint);
+      // UNVERIFIED, AND ONLY TO SELECT (#1330). The payload's client
+      // chooses which key to try. The Application row is the request's
+      // own `client_id`. When the request named none and the signature
+      // did not verify, that payload value is a separate row that says
+      // it is unverified. A signature that did verify has established
+      // the claims, so the refusal sentence may quote them and they are
+      // not labelled unverified; the hint was still refused, so they are
+      // not the application either.
+      const requestedClient = clientId;
+      const hintNamed = self.hintClientOf(q.id_token_hint);
+      const hintClient = requestedClient || hintNamed;
       const verdict = await self.verifyIdTokenHint(req, q.id_token_hint,
                                                    hintClient);
       if (!verdict.ok) {
         errorCodes.mark(res, 'STS-OAUTH-0602');
         log.debug("Leaving OAuth2Server.logoutRequest(). The hint.");
-        return self.logoutRefusal(req, res, { status: 400,
-          title: 'refusedTitle', message: 'hint.' + verdict.reason,
-          params: verdict.params, background: 'hintBackground',
-          clientId: hintClient, q: q, detail: verdict.why });
+        let reason = String(verdict.reason || '');
+        let params = verdict.params;
+        let detail = verdict.why;
+        // `noSecret` calls that client the application. It may, when the
+        // request named it. It may not, when the name was only in the
+        // refused hint: the value then stands on the unverified row.
+        if (reason === 'noSecret' && !requestedClient) {
+          reason = 'noSecretUnverified';
+          const alg = String((verdict.params && verdict.params.alg) || '');
+          params = { alg: alg };
+          detail = 'the id_token_hint is signed with ' + alg +
+            ', and the client_id it names was not verified, so this ' +
+            'service did not treat it as an application.';
+        }
+        return self.logoutRefusal(req, res, { status: HttpStatus.BAD_REQUEST,
+          title: 'refusedTitle', message: 'hint.' + reason,
+          params: params, background: 'hintBackground',
+          clientId: requestedClient,
+          unverifiedHintClient: (!requestedClient && hintNamed &&
+                                 !verdict.signatureVerified) ? hintNamed : '',
+          q: q, detail: detail });
       }
       hinted = verdict.claims;
       clientId = hintClient;
@@ -13840,7 +14472,7 @@ class OAuth2Server {
                  { who: String(one.username) }) + '</button></form>';
       }).join('');
       log.debug("Leaving OAuth2Server.logoutConfirmPage(). Which account.");
-      return this.logoutAnswer(res, 200,
+      return this.logoutAnswer(res, HttpStatus.OK,
         t.text('oauthPages.logout.confirmTitle'),
         (refused || '') + '<p>' + (app
           ? t.html('oauthPages.logout.askWhichApp',
@@ -13859,7 +14491,8 @@ class OAuth2Server {
       : (who ? t.html('oauthPages.logout.askWho', params)
              : t.html('oauthPages.logout.ask'));
     log.debug("Leaving OAuth2Server.logoutConfirmPage().");
-    return this.logoutAnswer(res, 200, t.text('oauthPages.logout.confirmTitle'),
+    return this.logoutAnswer(res, HttpStatus.OK, t
+      .text('oauthPages.logout.confirmTitle'),
       (refused || '') + '<p>' + ask + '</p>' +
       '<form method="post" action="logout">' + carried +
       '<input type="hidden" name="confirm_for" value="' +
@@ -13923,6 +14556,12 @@ class OAuth2Server {
       // unregistered URI and then printed it as a link on its own sign-out
       // page would be splitting a hair at the reader's expense.
       const checked = returnTo;
+      // ASVS 5.0.0 3.7.3 (#2518): the return link is a navigation to the
+      // relying party. While the notice holds, the timed refresh is
+      // omitted — it would leave with no cancel — and the sentence does
+      // not say the browser will go on by itself. The frames above are
+      // the relying parties' own requests, not this navigation.
+      const holdLeave = !!(checked && RedirectNotice.holds(req, checked));
       // The front- and back-channel tables are those modules' own markup,
       // and English (#539).
       const inner = chooser + '<h1>' +
@@ -13941,24 +14580,32 @@ class OAuth2Server {
             '</h2><p><a href="' +
             xmlEscape(checked) + '">' +
             xmlEscape(checked) + '</a></p><p class="sub">' +
-            (waitS > 0
+            (waitS > 0 && !holdLeave
               ? t.html('oauthPages.signedOut.returnAuto',
                        { seconds: waitS })
-              : t.html('oauthPages.signedOut.returnLink')) + '</p>'
+              : t.html('oauthPages.signedOut.returnLink')) +
+            (holdLeave
+              ? ' ' + t.html('handoff.common.leaving.held')
+              : '') + '</p>' +
+            (holdLeave
+              ? RedirectNotice.rememberControl(req, t, checked) +
+                RedirectNotice.cancelMarkup(t)
+              : '')
           : '');
       // SECTION 4's RETURN (#122, 2026-09-22). The specification has the
       // provider send the browser on to post_logout_redirect_uri once the
       // iframes have loaded. No markup can observe an iframe loading and this
       // page runs no script, so the return is a <meta> refresh after
       // `oauth2.frontchannelLogoutWaitS` seconds, to the address that passed
-      // the same check a redirect would. 0 keeps the link alone.
-      const refresh = checked && waitS > 0
+      // the same check a redirect would. 0 keeps the link alone. The notice
+      // above keeps the link alone as well: a refresh would not be a cancel.
+      const refresh = checked && waitS > 0 && !holdLeave
         ? '<meta http-equiv="refresh" content="' + waitS + ';url=' +
           xmlEscape(checked) + '">'
         : '';
       res.set('Content-Security-Policy',
               frontchannel.contentSecurityPolicyFor(notifications));
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('text/html')
          .set('Cache-Control', 'no-store')
          .send(self.logoutPage(inner, refresh, t, t.text(titleKey)));
@@ -13968,9 +14615,18 @@ class OAuth2Server {
                 " notified.");
       return;
     }
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops on
+    // the notice. The session has already ended; Cancel stays here and
+    // does not sign the person back in. Off, or not a browser, the 302
+    // is the return RP-Initiated Logout requires. The front-channel
+    // page above already waits for its own control.
     if (returnTo) {
+      if (RedirectNotice.redirect(res, HttpStatus.FOUND, returnTo)) {
+        log.debug("Leaving OAuth2Server.logoutFinish(). Held.");
+        return;
+      }
       log.debug("Leaving OAuth2Server.logoutFinish(). Returning.");
-      return res.redirect(302, returnTo);
+      return res.redirect(HttpStatus.FOUND, returnTo);
     }
     log.debug("Leaving OAuth2Server.logoutFinish().");
     return self.logoutAnswer(res, 200, t.text(titleKey),
@@ -14090,6 +14746,13 @@ class OAuth2Server {
       return { request: null, error: askedClaims.detail };
     }
     const q = askedClaims.value;
+    // Core 5.2 (#1328), on every return: a claims_locales with no claims
+    // request is still a preference. null means the parameter was absent
+    // (the token's list stands). An empty parse overrides the token.
+    const rawLocales = q.claims_locales !== undefined ? q.claims_locales :
+      (body.claims_locales !== undefined ? body.claims_locales : null);
+    const locales = rawLocales === null ? null : i18n.uiLocales(
+      Array.isArray(rawLocales) ? rawLocales.join(' ') : rawLocales);
     const raw = q.claims !== undefined ? q.claims : body.claims;
     const shorthand = []
       .concat(q.claim === undefined ? [] : q.claim)
@@ -14098,7 +14761,7 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.directClaimsRequest(). Nothing was " +
                 "sent on the " +
                 "request itself.");
-      return { request: null };
+      return { request: null, locales: locales };
     }
     let request = null;
     if (raw !== undefined) {
@@ -14106,7 +14769,7 @@ class OAuth2Server {
       if (parsed.error) {
         log.debug("Leaving OAuth2Server.directClaimsRequest(). " +
                   parsed.error);
-        return { error: parsed.error };
+        return { error: parsed.error, locales: locales };
       }
       request = parsed.claims;
     }
@@ -14122,7 +14785,7 @@ class OAuth2Server {
               self.requestedClaimNames(request, 'userinfo').length +
                                        " name(s) " +
                   "asked for.");
-    return { request: request };
+    return { request: request, locales: locales };
   }
 
   // The token's own claims request and the request's, as one. The token's wins
@@ -14145,7 +14808,7 @@ class OAuth2Server {
   // distinction between them is the whole diagnosis, so it is not collapsed
   // into "invalid".
   private tokenFailure(token: Json): Json {
-    const { stsCrypto, log, STS } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.tokenFailure().");
     try {
       helpers.verifyOwnJws(token);
@@ -14182,7 +14845,7 @@ class OAuth2Server {
 
   // ASYNCHRONOUS, AND THIS IS ONE OF THE TWO CALL SITES THE WORKER POOL WAS
   // BUILT FOR. `userinfo_signed_response_alg` is a CLIENT'S choice out of
-  // `userinfo_signing_alg_values_supported`, which advertises all eleven
+  // `userinfo_signing_alg_values_supported`, which advertises all twelve
   // post-quantum and composite algorithms — and an SLH-DSA-SHAKE-128s signature
   // took 14.6 and 15.4 seconds on 2026-08-29, during which this service
   // answered nobody at all. See common/pq_native.js. Every other algorithm
@@ -14357,6 +15020,15 @@ class OAuth2Server {
     // `username` is on every token about a person and on no
     // client_credentials token; the subject names the person now, as at
     // UserInfo, so a rename since the token was issued is answered for.
+    // A deleted person's token is refused before its username is read, for
+    // UserInfo's reason (#2402): the name may belong to somebody else now.
+    if (claims.username && self.deps.subjectIsGone(claims.sub) &&
+        self.deps.mode.refusesTokenForGoneSubject()) {
+      refuse('STS-OAUTH-1031', 'The person this access token was issued ' +
+             'for no longer exists.');
+      log.debug("Leaving OAuth2Server.groupsResponse(). Subject gone.");
+      return;
+    }
     const username = claims.username
       ? String(nameForSubject(claims.sub) || claims.username) : '';
     if (!username) {
@@ -14432,7 +15104,7 @@ class OAuth2Server {
       return signJwtAsAsync(payload, alg, registered.client_secret,
                             { certificateHeader: 'userinfo' });
     }).then(function (signed: Json) {
-      res.status(200).type('application/jwt')
+      res.status(HttpStatus.OK).type('application/jwt')
          .set('Cache-Control', 'no-store').send(signed);
       log.debug("Leaving OAuth2Server.groupsResponse(). " +
                 (values ? values.length : 0) + " group(s).");
@@ -14447,7 +15119,7 @@ class OAuth2Server {
   }
 
   private userinfoResponse(req: Req, res: Res): Json {
-    const { log, logArtifact, STS, baseUrlOf, userFor, hasScope, nameForSubject,
+    const { log, logArtifact, baseUrlOf, userFor, hasScope, nameForSubject,
             dpop, stats, applications, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.userinfoResponse(). method=" + req.method);
@@ -14564,6 +15236,21 @@ class OAuth2Server {
     // THE SUBJECT NAMES NOW (2026-09-14), so a person renamed since the token
     // was issued is answered with their current entry rather than with the
     // attributes of whoever holds the old name.
+    //
+    // A SUBJECT THAT NAMES NOBODY NOW IS A PERSON WHO WAS DELETED (#2402),
+    // and the username beside it is not a fallback: a new person may have
+    // been given that name since, and the token would then be answered with
+    // somebody else's claims. Asked first, as `/account-api`, `/report-api`
+    // and `/admin-api` ask it (`mode.refusesTokenForGoneSubject()`), and
+    // refused `invalid_token` (RFC 6750 section 3.1): the token stopped being
+    // a credential when its subject went.
+    if (this.deps.subjectIsGone(claims.sub) &&
+        this.deps.mode.refusesTokenForGoneSubject()) {
+      errorCodes.mark(res, 'STS-OAUTH-1030');
+      log.debug("Leaving OAuth2Server.userinfoResponse().");
+      return challenge(401, 'invalid_token',
+        'The person this access token was issued for no longer exists.');
+    }
     const user = self.personFromDirectory(userFor(nameForSubject(claims.sub) ||
                                              claims.username));
     const username = String(user.username || claims.username || '');
@@ -14706,10 +15393,16 @@ class OAuth2Server {
       // or a mark cleared since the token was issued takes it out now.
       didClaim.apply(body, { username: username, clientId: claims.client_id,
                              scope: claims.scope }, 'UserInfo response');
+      // Core 5.2 (#1328). A claims_locales on this request, even one that
+      // parses to nothing, overrides the token's. Absent uses the token's.
+      const locales = direct.locales != null ? direct.locales :
+        (Array.isArray(claims.claims_locales) ? claims.claims_locales : []);
+      require('../common/claim_locales').applyTo(body, {
+        locales: locales, username: username });
       return self.protectUserinfo(body, registered, base, claims);
     });
     protection.then(function (protectedOut) {
-      res.status(200).type(protectedOut.contentType)
+      res.status(HttpStatus.OK).type(protectedOut.contentType)
          .set('Cache-Control', 'no-store').send(protectedOut.body);
       log.debug("Leaving OAuth2Server.userinfoResponse(). " +
                 Object.keys(body).length +
@@ -15002,8 +15695,7 @@ class OAuth2Server {
   // by; the code itself is not needed past its presentation.
   private replayOrRefuseRedemption(res: Res, code: string, fingerprint: Json,
                                    respond: Json): Json {
-    const { log, STS, mode, stats, bcp, errorCodes,
-            refreshTokenCrypto } = this.deps;
+    const { log, stats, bcp, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.replayOrRefuseRedemption().");
     self.forgetStaleRedemptions();
@@ -15211,7 +15903,7 @@ class OAuth2Server {
   private async refuseConcurrentRedemption(res: Res, code: string,
                                            fingerprint: Json, respond: Json,
                                            answer: Json): Promise<Json> {
-    const { log, STS, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.refuseConcurrentRedemption(). reason=" +
               answer.reason);
@@ -15388,7 +16080,7 @@ class OAuth2Server {
   }
 
   private async tokenEndpoint(req: Req, res: Res): Promise<Json> {
-    const { log, STS, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the token endpoint's refusal wrapper.");
     try {
@@ -15712,7 +16404,7 @@ class OAuth2Server {
   }
 
   private async tokenGrant(req: Req, res: Res): Promise<Json> {
-    const { stsCrypto, log, logArtifact, STS, b64u, jsonFromB64u,
+    const { stsCrypto, log, logArtifact, b64u, jsonFromB64u,
             parseBody, bodyValues, userFor, dpop, mtls, assertionGrant,
             samlAssertionGrant, mode, authorizationServers, stats, VCI_SCOPE,
             deferredAccessTokens, preAuthorizedCodes, checkTxCode,
@@ -16681,7 +17373,8 @@ class OAuth2Server {
         res.set('WWW-Authenticate', self.basicChallenge());
       }
       errorCodes.mark(res, clientObservation.errorCode || 'STS-OAUTH-0192');
-      res.status(401).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.UNAUTHORIZED).type('application/json').send(JSON
+        .stringify({
         error: 'invalid_client',
         error_description: oauth21.sanitizeDescription('This service is in ' +
           'product mode, where an application that registered a ' +
@@ -16733,7 +17426,8 @@ class OAuth2Server {
                'to public client "' +
                String(client.client_id || '(unnamed)') + '".');
       errorCodes.mark(res, 'STS-OAUTH-0552');
-      res.status(400).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+        .stringify({
         error: 'unauthorized_client',
         error_description: oauth21.sanitizeDescription('This client is ' +
           'PUBLIC (token_endpoint_auth_method="none"), and in product mode a ' +
@@ -16753,7 +17447,8 @@ class OAuth2Server {
     const respond = function (payload) {
       log.debug("Entering respond().");
       self.holdToModel('token-response', payload);
-      res.status(200).type('application/json').send(JSON.stringify(payload));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(payload));
       log.debug("Leaving the token endpoint. Issued: " +
                 Object.keys(payload).join(', '));
     };
@@ -17248,6 +17943,7 @@ class OAuth2Server {
         // endpoint is what the UserInfo endpoint honours, and the access token
         // is the only thing that reaches it.
         claims: record.claims || null,
+        claimsLocales: record.claims_locales || null,
         // The grant these tokens are claimed under (#142).
         grant_id: record.grant_management ? record.grant_management.id
                                           : undefined,
@@ -17911,6 +18607,8 @@ class OAuth2Server {
         // make the UserInfo response change under a client that did nothing but
         // renew.
         claims: claims.claims || null,
+        claimsLocales: claims.claims_locales && claims.claims_locales.length ?
+          claims.claims_locales : null,
         // A refresh keeps whatever binding it had: re-binding to the key that
         // happens to have signed this request would let a stolen bound token be
         // laundered into one bound to the thief's key.
@@ -17987,8 +18685,26 @@ class OAuth2Server {
       if (bcp.rotationRequired()) {
         bcp.noteRefreshRotated(claims.jti);
         // Superseded, not ended: its successor carries the grant on (#239).
-        stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
-                     { superseded: true }, claims.exp);
+        //
+        // ONCE THE GRANT HAS COMMITTED (the #2767 review). A revocation
+        // survives the rollback of the operation that made it (#1590 P1), so
+        // a refresh rolled back after this line left the presented token
+        // revoked and its successor never stored: no working refresh token,
+        // and the client's retry was `invalid_grant`. Until the commit the
+        // rotation mark above, which rolls back, is what refuses it.
+        writeScope.afterCommit(function () {
+          stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
+                       { superseded: true }, claims.exp);
+        });
+      }
+      // A REFRESH IS THE PERSON STILL USING THE GRANT (ASVS 5.0.0 14.2.7):
+      // an offline_access client signs in once and refreshes for months, so
+      // the dormant account list counts it as activity, at most a write a
+      // person a day (`common/account_review.ts`). A client's own grant
+      // names no person and is not counted.
+      if (claims.username) {
+        stats.noteActivityForReview(String(claims.username),
+                                    String(claims.sub || ''));
       }
       log.debug("Leaving OAuth2Server.tokenGrant().");
       return respond(refreshed);
@@ -20281,7 +20997,8 @@ class OAuth2Server {
     if (!clientAttestation.configured()) {
       log.debug("Leaving OAuth2Server.challengeEndpoint(). No attester.");
       errorCodes.mark(res, 'STS-OAUTH-0747');
-      return this.oauthError(res, 400, 'invalid_request', 'This ' +
+      return this.oauthError(res, HttpStatus.BAD_REQUEST, 'invalid_request',
+                             'This ' +
         'authorization server trusts no client attester ' +
         '(oauth2.clientAttestationTrustAnchors and ' +
         'oauth2.clientAttestationTrustedKeys are empty), so it has no ' +
@@ -20292,7 +21009,7 @@ class OAuth2Server {
     }
     const challenge = clientAttestation.issueChallenge();
     log.debug("Leaving OAuth2Server.challengeEndpoint().");
-    return res.status(200).type('application/json')
+    return res.status(HttpStatus.OK).type('application/json')
       .send(JSON.stringify({ attestation_challenge: challenge }));
   }
 
@@ -21000,7 +21717,8 @@ class OAuth2Server {
       fields: { oauthClientId: clientId,
                 appAuthorizationServer: self.profileOf(req) }
     });
-    res.status(201).type('application/json').send(JSON.stringify({
+    res.status(HttpStatus.CREATED).type('application/json').send(JSON
+      .stringify({
       request_uri: kept.requestUri,
       expires_in: kept.expiresIn
     }));
@@ -21465,7 +22183,7 @@ class OAuth2Server {
       } });
     if (umaAnswer !== undefined) {
       if (umaAnswer) {
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .send(JSON.stringify(umaAnswer));
       }
       log.debug("Leaving OAuth2Server.introspectRequest(). A UMA PAT.");
@@ -21489,12 +22207,14 @@ class OAuth2Server {
             // RFC 7662 section 2.3 answers as RFC 6749 section 5.2 does, and
             // a client_secret_basic caller needs the challenge to know what
             // to retry.
-            return { code: 'STS-OAUTH-0292', status: 401, challenge: true,
+            return { code: 'STS-OAUTH-0292', status: HttpStatus.UNAUTHORIZED,
+              challenge: true,
                      description: 'This realm is in product mode, where ' +
                        'introspection requires the caller to authenticate ' +
                        'as a client (RFC 7662 section 2.1) — and ' + why };
           }
-          return { code: 'STS-OAUTH-0291', status: 400, challenge: false,
+          return { code: 'STS-OAUTH-0291', status: HttpStatus.BAD_REQUEST,
+            challenge: false,
                    description: 'RFC 9701 section 5: a JWT introspection ' +
                      'response is addressed to the resource server that ' +
                      'asks for it, so the caller must authenticate as a ' +
@@ -21518,7 +22238,8 @@ class OAuth2Server {
     if (presentedToken.indexOf('.') < 0 &&
         opaqueAccessToken.issuesOpaque() &&
         opaqueAccessToken.lookup(presentedToken).kind === 'unknown') {
-      const limited = opaqueAccessToken.noteMiss(req);
+      // Counted in the window every node shares (#2903).
+      const limited = await opaqueAccessToken.noteMissShared(req);
       if (limited) {
         res.set('Retry-After', String(limited.retryAfterS));
         log.debug("Leaving OAuth2Server.introspectRequest(). Too many " +
@@ -21582,7 +22303,8 @@ class OAuth2Server {
       }
     }
     if (!wantsJwt) {
-      res.status(200).type('application/json').send(JSON.stringify(answer));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(answer));
       log.debug("Leaving OAuth2Server.introspectRequest(). JSON, active=" +
                 answer.active +
                 ".");
@@ -21635,7 +22357,7 @@ class OAuth2Server {
     }
     // A BUFFER, so express sends the media type exactly as section 5 names it
     // rather than appending a charset parameter to a type that has none.
-    res.status(200).set('Content-Type', out.contentType)
+    res.status(HttpStatus.OK).set('Content-Type', out.contentType)
        .send(Buffer.from(out.body, 'utf8'));
     log.debug("Leaving OAuth2Server.introspectRequest(). JWT for " +
               clientId + ", alg=" +
@@ -21763,7 +22485,8 @@ class OAuth2Server {
       allowPublic: true,
       lenient: false,
       refusal: function (observed: Json, why: string): Json {
-        return { code: 'STS-OAUTH-0691', status: 401, challenge: true,
+        return { code: 'STS-OAUTH-0691', status: HttpStatus.UNAUTHORIZED,
+          challenge: true,
                  description: 'RFC 8628 section 3.1: a confidential client ' +
                    'authenticates here as at the token endpoint — and ' +
                    why };
@@ -21830,7 +22553,7 @@ class OAuth2Server {
       parsedResources.resources);
     const verification = helpers.rebaseTo(base, 'portal') + '/portal/device';
     log.debug("Leaving OAuth2Server.deviceAuthorizationRequest().");
-    res.status(200).type('application/json').send(JSON.stringify({
+    res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
       device_code: made.deviceCode,
       user_code: made.userCode.slice(0, 4) + '-' + made.userCode.slice(4),
       verification_uri: verification,
@@ -21912,7 +22635,8 @@ class OAuth2Server {
       allowPublic: false,
       lenient: false,
       refusal: function (observed: Json, why: string): Json {
-        return { code: 'STS-OAUTH-0641', status: 401, challenge: true,
+        return { code: 'STS-OAUTH-0641', status: HttpStatus.UNAUTHORIZED,
+          challenge: true,
                  description: 'CIBA Core section 7.1: the client ' +
                    'authenticates to this endpoint as it does to the token ' +
                    'endpoint, in every mode — and ' + why };
@@ -22152,7 +22876,7 @@ class OAuth2Server {
     if (registered.mode !== 'push') {
       acknowledgement.interval = made.record.interval;
     }
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .send(JSON.stringify(acknowledgement));
     log.debug("Leaving OAuth2Server.backchannelAuthentication(). " +
               "Acknowledged.");
@@ -22449,7 +23173,7 @@ class OAuth2Server {
         refusal: function (observed: Json, why: string): Json {
           const unknown = observed.errorCode === 'STS-OAUTH-0193';
           return { code: unknown ? 'STS-OAUTH-0610' : 'STS-OAUTH-0609',
-                   status: 401, challenge: true,
+                   status: HttpStatus.UNAUTHORIZED, challenge: true,
                    description: 'RFC 7009 section 2.1: the revocation ' +
                      'endpoint validates the client before the token' +
                      (mode.opensRevocation() ? ', and a credential was ' +
@@ -22484,7 +23208,7 @@ class OAuth2Server {
       audit.record({ action: 'uma.pct.revoke', protocol: 'UMA 2.0',
                      actor: String(caller.clientId || ''),
                      summary: 'A UMA persisted claims token was revoked.' });
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). A PCT.");
       return undefined;
     }
@@ -22512,7 +23236,7 @@ class OAuth2Server {
         detail: 'the Native SSO device secret of device ' + device.id +
                 (done ? ' was revoked' : ' could not be revoked')
       });
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). A device secret.");
       return undefined;
     }
@@ -22531,7 +23255,8 @@ class OAuth2Server {
         opaqueHit = true;
       } else if (found.kind === 'unknown' &&
                  opaqueAccessToken.issuesOpaque()) {
-        const limited = opaqueAccessToken.noteMiss(req);
+        // Counted in the window every node shares (#2903).
+        const limited = await opaqueAccessToken.noteMissShared(req);
         if (limited) {
           res.set('Retry-After', String(limited.retryAfterS));
           log.debug("Leaving OAuth2Server.revokeRequest(). Too many " +
@@ -22541,7 +23266,7 @@ class OAuth2Server {
             'Too many attempts. Wait ' + limited.retryAfterS +
             ' seconds and try again.');
         }
-        res.status(200).end();
+        res.status(HttpStatus.OK).end();
         log.debug("Leaving OAuth2Server.revokeRequest(). An unknown " +
                   "handle; nothing to revoke.");
         return undefined;
@@ -22566,7 +23291,7 @@ class OAuth2Server {
       : (claims ? self.revocableKindOf(jws, claims, sealed) : null);
     if (!kind) {
       // SECTION 2.2: "invalid tokens do not cause an error response".
-      res.status(200).end();
+      res.status(HttpStatus.OK).end();
       log.debug("Leaving OAuth2Server.revokeRequest(). An invalid token; " +
                 "nothing to revoke.");
       return undefined;
@@ -22647,7 +23372,7 @@ class OAuth2Server {
               (owner || '(no client)') + '"; ' + revoked.length +
               ' jti(s) newly revoked'
     });
-    res.status(200).end();
+    res.status(HttpStatus.OK).end();
     log.debug("Leaving OAuth2Server.revokeRequest(). A " + kind + " token; " +
               revoked.length + " jti(s) newly revoked, " +
               stats.revokedCount() + " revoked so far.");
@@ -23367,7 +24092,8 @@ class OAuth2Server {
       return self.oauthError(res, 400, 'invalid_client_metadata',
                              'the client metadata could not be registered.');
     }
-    res.status(201).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.CREATED).type('application/json').set('Cache-Control',
+      'no-store')
        .send(JSON.stringify(record, null, 2));
     log.debug("Leaving the client registration endpoint. Registered " +
               clientId +
@@ -23490,7 +24216,9 @@ class OAuth2Server {
         'be "' + record.client_id + '".');
     }
     if (metadata.client_secret !== undefined &&
-        String(metadata.client_secret) !== String(record.client_secret || '')) {
+        // ASVS 5.0.0 11.2.4: a secret is compared in constant time.
+        !stsCrypto.constantTimeEquals(String(metadata.client_secret),
+                                      String(record.client_secret || ''))) {
       log.debug("Leaving the client update endpoint. The client_secret does " +
                 "not match.");
       errorCodes.mark(res, 'STS-OAUTH-0595');
@@ -23570,7 +24298,7 @@ class OAuth2Server {
     });
     applications.updateRegistration(record.client_id, updated,
                                     { softwareStatement: resolved.statement });
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(updated, null, 2));
@@ -23587,7 +24315,7 @@ class OAuth2Server {
       // registration access token (RFC 7592 section 2.1), which the POST that
       // minted them already sent with this header and these two did not until
       // 2026-09-13.
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(record, null, 2));
@@ -23623,7 +24351,7 @@ class OAuth2Server {
       // registration was withdrawn would be losing the fact rather than the
       // configuration.
       applications.forgetRegistration(record.client_id);
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
     });
     log.debug("Leaving the client delete endpoint.");
   }
@@ -23642,25 +24370,8 @@ class OAuth2Server {
    */
   registerRoutes(app: any): void {
     const self = this;
-    const { realms, stsCrypto, log, logArtifact, STS,
-            baseUrlOf, b64u, jsonFromB64u, nowSec, randomId, xmlEscape,
-            parseBody, bodyValues, plainOauthError, signJwt, signJwtAs,
-            allSigningKeys, allSigningKeysAsync, signJwtAsAsync, userFor,
-            hasScope, signingKeyFor, certificateHeaderFor, publishedKidFor,
-            nameForSubject, hasSubjectResolver, LEGACY_SUBJECT_PREFIX,
-            requestObjectKeysFor, dpop, httpSignatures, joseKid, mtls,
-            clientAuth,
-            assertionGrant, softwareStatement, samlAssertionGrant, mode,
-            authorizationServers, stats, VCI_CONFIGS, VCI_CONFIG_ID, VCI_SCOPE,
-            vciFormatOf, vcClaims, deferredAccessTokens, issuerStates,
-            preAuthorizedCodes, checkTxCode, spendPreAuthorizedCode, config,
-            authn, sessionOf, endSession, bcp, oauth21, senderConstraints,
-            frontchannel, applications, validation, errorCodes,
-            refreshTokenCrypto, jwtAccessToken, introspectionJwt, stepUp,
-            requestObject, richAuthorization, par, oauthMonitor, delegation,
-            consent, consentScreen, claimAttributes, gate,
-            credentials, websecurity, clusterClaims, clusterBarrier,
-            capabilities } = this.deps;
+    const { stsCrypto, log, baseUrlOf, dpop, httpSignatures, authn, bcp,
+            oauth21, applications, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.registerRoutes().");
     // -------------------------------------------------------------------------
     // A DPoP PROOF'S `jti`, RESERVED ACROSS THE CLUSTER ON ARRIVAL (2026-09-14,
@@ -23905,7 +24616,7 @@ class OAuth2Server {
               app.contentSecurityPolicy({ 'style-src': null,
                                                                      'img-src':
                                                                        null }));
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/javascript')
          .set('Cache-Control', 'no-store')
          .send(AUTOPOST_SCRIPT);
@@ -23953,7 +24664,8 @@ class OAuth2Server {
                 { 'script-src': sessionManagement.scriptHashFor(accounts),
                   'style-src': null }));
       res.removeHeader('X-Frame-Options');
-      res.status(200).type('text/html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                      'no-store')
          .send(sessionManagement.iframePage(accounts));
       log.debug("Leaving the OP iframe.");
       return undefined;
@@ -23993,7 +24705,8 @@ class OAuth2Server {
     // report says the draft is a draft.
     app.get('/oauth2/oauth21', function (req, res) {
       log.debug("Entering the OAuth 2.1 mode report.");
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(oauth21.state(), null, 2));
       log.debug("Leaving the OAuth 2.1 mode report. enabled=" +
                 oauth21.enabled());
@@ -24006,7 +24719,8 @@ class OAuth2Server {
 
     app.get('/oauth2/rfc9700', function (req, res) {
       log.debug("Entering the RFC 9700 mode report.");
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(bcp.state(), null, 2));
       log.debug("Leaving the RFC 9700 mode report. enabled=" + bcp.enabled());
     });
@@ -24133,30 +24847,57 @@ class OAuth2Server {
                self.registrationDelete.bind(self));
 
     // --- the documents the metadata links to --------------------------------
+    // `service_documentation`, `op_policy_uri` and `op_tos_uri` point here.
+    // What each SAYS depends on the realm's mode (#2402): development's
+    // text describes a test double — no credential verified, test data —
+    // which is false of a product deployment, so product says only what is
+    // true of every deployment and names the operator for the rest
+    // (`mode.describesItselfAsTestDouble()`, the question the service
+    // metadata and the console index already ask). The status, the media
+    // type and the addresses are the same in both modes.
     app.get('/docs', function (req, res) {
       log.debug("Entering the service documentation endpoint.");
+      const base = baseUrlOf(req);
       res.type('text/plain').send(
-        'Authorization server (service_documentation).\n\n' +
-        'Every endpoint in ' + baseUrlOf(req) +
-        '/.well-known/oauth-authorization-server ' +
-        'answers.\nTokens are RS256 JWTs signed with the key ' +
-        'at ' + baseUrlOf(req) + '/oauth2/jwks.\nNo ' +
-        'credential is ever verified: this server exists to exercise a ' +
-        'client.\n');
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server (service_documentation).\n\n' +
+            'Every endpoint in ' + base +
+            '/.well-known/oauth-authorization-server ' +
+            'answers.\nTokens are RS256 JWTs signed with the key ' +
+            'at ' + base + '/oauth2/jwks.\nNo ' +
+            'credential is ever verified: this server exists to exercise a ' +
+            'client.\n'
+          : 'Authorization server (service_documentation).\n\n' +
+            'The endpoints and capabilities of this authorization server ' +
+            'are described by its metadata at ' + base +
+            '/.well-known/oauth-authorization-server and ' + base +
+            '/.well-known/openid-configuration.\nThe keys its tokens are ' +
+            'signed with are published at ' + base + '/oauth2/jwks.\n' +
+            'Ask the operator of this deployment for anything else.\n');
       log.debug("Leaving the service documentation endpoint.");
     });
 
     app.get('/policy', function (req, res) {
       log.debug("Entering the policy document endpoint.");
-      res.type('text/plain').send('Authorization server policy ' +
-                                  '(op_policy_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server policy (op_policy_uri). Test data only.\n'
+          : 'Authorization server policy (op_policy_uri).\n\nThe ' +
+            'operator of this deployment publishes no policy document ' +
+            'here. Ask the operator how the data you share with it is ' +
+            'used.\n');
       log.debug("Leaving the policy document endpoint.");
     });
 
     app.get('/tos', function (req, res) {
       log.debug("Entering the terms of service endpoint.");
-      res.type('text/plain').send('Authorization server terms of ' +
-                                  'service (op_tos_uri). Test data only.\n');
+      res.type('text/plain').send(
+        self.deps.mode.describesItselfAsTestDouble()
+          ? 'Authorization server terms of service (op_tos_uri). Test ' +
+            'data only.\n'
+          : 'Authorization server terms of service (op_tos_uri).\n\nThe ' +
+            'operator of this deployment publishes no terms of service ' +
+            'here. Ask the operator for them.\n');
       log.debug("Leaving the terms of service endpoint.");
     });
 
@@ -24233,6 +24974,11 @@ export = {
   USERINFO_SIGNING_ALGS: USERINFO_SIGNING_ALGS,
   accessToken: slot.forward('accessToken'),
   accessTokenAsync: slot.forward('accessTokenAsync'),
+  // The algorithms an access token and a refresh token are signed with now,
+  // for the crypto report's post-quantum section (#2755): the one decision
+  // the token endpoint makes, read rather than restated.
+  accessTokenAlg: slot.forward('accessTokenAlg'),
+  refreshTokenAlg: slot.forward('refreshTokenAlg'),
   tokenSet: slot.forward('tokenSet'),
   // THE TWO SCOPE POLICIES (#110), for `tests/scope_policy.js`: which scopes
   // a client may be issued, and whether it holds a delegated permission.

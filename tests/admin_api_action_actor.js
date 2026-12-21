@@ -30,6 +30,8 @@
 //   4. applications add-owner                  (application.add-owner)
 //   5. consent      grant-global-consent       (the registry's update)
 //   6. saml2        upload-metadata            (the registry's update)
+//      wsfed        upload-metadata            (the registry's update,
+//                                               #2993)
 //   7. logout       retry-backchannel          (the actor handed to
 //                                               `backchannel.retry()`,
 //                                               observed by a stand-in, as
@@ -48,6 +50,7 @@ const crypto = require('crypto');
 const log = require('bunyan').createLogger({
   name: 'admin_api_action_actor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
@@ -186,7 +189,7 @@ async function act(t, label, route, action, payload) {
   const before = lastSeq();
   const got = await callHandler(route, action, payload);
   const rows = namedSince(before);
-  t.check(got.status === 200 && got.body && got.body.ok === true &&
+  t.check(got.status === HttpStatus.OK && got.body && got.body.ok === true &&
           rows.length > 0,
           label + ': the act succeeds and a row it wrote names the token ' +
           'subject',
@@ -208,6 +211,26 @@ function samlEntity(entityId) {
     'urn:oasis:names:tc:SAML:2.0:protocol"><md:AssertionConsumerService ' +
     'Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="' +
     'https://aaa-sp.test/acs" index="0"/></md:SPSSODescriptor>' +
+    '</md:EntityDescriptor>';
+}
+
+// A WS-Federation relying party's metadata (#2993): the role, its
+// protocol, and a passive endpoint, which is enough to write a row.
+function wsfedEntity(entityId) {
+  log.debug("Entering wsfedEntity().");
+  const fed = 'http://docs.oasis-open.org/wsfed/federation/200706';
+  const epr = '<wsa:EndpointReference ' +
+    'xmlns:wsa="http://www.w3.org/2005/08/addressing"><wsa:Address>' +
+    'https://aaa-rp.test/wsfed</wsa:Address></wsa:EndpointReference>';
+  log.debug("Leaving wsfedEntity().");
+  return '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:' +
+    'metadata" entityID="' + entityId + '"><md:RoleDescriptor ' +
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:fed="' +
+    fed + '" xsi:type="fed:ApplicationServiceType" ' +
+    'protocolSupportEnumeration="' + fed + '">' +
+    '<fed:ApplicationServiceEndpoint>' + epr +
+    '</fed:ApplicationServiceEndpoint><fed:PassiveRequestorEndpoint>' + epr +
+    '</fed:PassiveRequestorEndpoint></md:RoleDescriptor>' +
     '</md:EntityDescriptor>';
 }
 
@@ -252,11 +275,21 @@ async function run(t) {
   // create row takes no actor), then its metadata uploaded.
   const registered = await callHandler('/admin-api/saml2/:action',
                                        'register', { sp: sp });
-  t.check(registered.status === 200 && registered.body.ok === true,
+  t.check(registered.status === HttpStatus.OK && registered.body.ok === true,
           '6a. the SAML 2.0 service provider is registered',
           JSON.stringify(registered.body && registered.body.errors));
   await act(t, '6b. saml2 upload-metadata', '/admin-api/saml2/:action',
             'upload-metadata', { sp: sp, document: samlEntity(sp) });
+  // 6c. wsfed (#2993): a relying party with no reply address, whose
+  // metadata's passive endpoint becomes one.
+  const rp = 'urn:aaa1579-rp-' + stamp;
+  const madeRp = applications.createApplication({ identifier: rp,
+                                                  protocols: ['wsfed'] });
+  t.check(madeRp && madeRp.ok !== false,
+          '6c. the WS-Federation relying party exists',
+          JSON.stringify(madeRp && madeRp.errors));
+  await act(t, '6d. wsfed upload-metadata', '/admin-api/wsfed/:action',
+            'upload-metadata', { rp: rp, document: wsfedEntity(rp) });
 
   // 7. logout: the stand-in records the actor it was handed.
   const realRetry = backchannel.retry;
@@ -270,7 +303,7 @@ async function run(t) {
   try {
     const retried = await callHandler('/admin-api/logout/:action',
       'retry-backchannel', { delivery: 'aaa1579-delivery-' + stamp });
-    t.check(retried.status === 200 && retried.body.ok === true &&
+    t.check(retried.status === HttpStatus.OK && retried.body.ok === true &&
             !!handed && handed.actor === SUBJECT,
             '7. logout retry-backchannel hands the token subject to the ' +
             'retry, for the row it writes',

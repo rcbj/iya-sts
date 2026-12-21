@@ -38,6 +38,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_person_grants_codes");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -119,7 +120,7 @@ async function test() {
   const own = await c1.send("POST", h.GRANT, { json: h.grantBody(c1, {
     access_token: { access: access() }, user: one.id }) });
   check("A3. and by the client it was issued to it is accepted", function () {
-    assert.strictEqual(own.status, 200, own.text);
+    assert.strictEqual(own.status, HttpStatus.OK, own.text);
   });
 
   log.info("=== B. no authorization, no subject ===");
@@ -150,14 +151,14 @@ async function test() {
     return c1.send("POST", token.manage.uri,
                    { token: token.manage.access_token.value });
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await coded("STS-GNAP-0790", "C2. a continuation after the grant's " +
               "lifetime is refused", function () {
     return c1.send("POST", cont.uri, { token: cont.access_token.value,
                                        json: {} });
   }, function (r) {
-    assert.ok(r.status >= 400, r.text);
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.text);
   });
   await K.unset(realm, "gnap.grantLifetimeS");
 
@@ -178,12 +179,12 @@ async function test() {
     return K.send(h.realmApi + "/gnap/revoke-grant",
                   { json: { grant: grantId, user: ALICE } });
   }, function (r) {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   const done = await K.send(h.realmApi + "/gnap/revoke-grant",
                             { json: { grant: grantId, user: BOB } });
   check("G2. and naming the grant's own owner revokes it", function () {
-    assert.strictEqual(done.status, 200, K.shown(done));
+    assert.strictEqual(done.status, HttpStatus.OK, K.shown(done));
   });
   log.info("G's grant " + grantId + "; the released token was " +
            (live.released.access_token ? "issued" : "absent"));

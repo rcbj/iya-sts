@@ -92,6 +92,11 @@
 //     section 4.3 makes none of its attributes required — and any other
 //     required extension, which this client has no values for, is a dead
 //     letter naming it (STS-SCIMC-0029);
+//   * the realm's custom attributes (#2732) go in this service's own
+//     CustomAttributes extension only where the provider's /ResourceTypes
+//     lists it for User, and only the members its /Schemas defines, each in
+//     the type it declares (RFC 7643 sections 3.3, 6, 7); a provider without
+//     it gets exactly the User it got before;
 //   * a resource missing an attribute RFC 7643 requires (`userName`,
 //     `displayName`) is not sent (STS-SCIMC-0030), and a replace clears what
 //     this client sent before and the entry no longer has — `null`, or `[]`
@@ -139,6 +144,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import stsCrypto = require('../common/crypto');
 import OutboundTls = require('../common/outbound_tls');
+import OutboundLimits = require('../common/outbound_limits');
 import InstanceSlot = require('../common/instance_slot');
 import Rules = require('./scim_client_rules');
 import outbound = require('../oauth-oidc/outbound_delivery');
@@ -146,6 +152,7 @@ import outbound = require('../oauth-oidc/outbound_delivery');
 // `mail` ignores case as an LDAP search of the same entries does. A leaf.
 import LdapMatching = require('../ldap/ldap_matching');
 import truststores = require('../common/truststores');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -154,16 +161,30 @@ const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
 const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
 const ENTERPRISE_SCHEMA =
   'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+// THE REALM'S CUSTOM ATTRIBUTES (#699 serves them, #2732 sends them): this
+// service's own extension, sent only to a service provider whose
+// /ResourceTypes lists it for User, and only the members its /Schemas
+// defines. `scim_realm_schema.ts` holds the same URN for the provider side.
+const CUSTOM_SCHEMA =
+  'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes';
+// The extensions a User this client sends may carry, and so the ones whose
+// members `owned` records as `<urn>:<name>`.
+const USER_EXTENSIONS = [ENTERPRISE_SCHEMA, CUSTOM_SCHEMA];
 const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
-const LIST_RESPONSE = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
+// The answer "the roster, or the role register, could not be read" (#2767):
+// a person's `reason`, or a group's role. Never a decision: see
+// notKnown().
+const NOT_KNOWN = 'not-known';
 const MEDIA_TYPE = 'application/scim+json';
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+import writeScope = require('../persistence/write_scope');
 // A response larger than this is not a SCIM answer this client reads.
-const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+import ScimProperties = require('./properties');
+const MAX_RESPONSE_BYTES = ScimProperties.MAX_RESPONSE_BYTES;
 // How long a discovered service provider configuration is believed.
-const DISCOVERY_TTL_MS = 10 * 60 * 1000;
+const DISCOVERY_TTL_MS = ScimProperties.DISCOVERY_TTL_MS;
 // The most pages one reconciliation reads per resource type.
-const MAX_PAGES = 10000;
+const MAX_PAGES = ScimProperties.MAX_PAGES;
 
 // THE STORES, per realm at their declarations (root CLAUDE.md's rule).
 // The deliveries — every client's rows, told apart by `clientId`.
@@ -186,14 +207,40 @@ const links = realms.map({ persist: 'scimClient.links' });
 // Per client: the pause (`pausedUntil`, `failures`, `probe`) and the last
 // reconciliation. In a service deployed as cells the PAUSE is kept in
 // `pauses` instead, and this holds the last reconciliation alone.
-const states = realms.map({ persist: 'scimClient.state' });
+//
+// BOTH PAUSE ROWS ARE MERGED, NOT WRITTEN WHOLE (#2881, #1590). Each was
+// read, changed and written back whole, so two nodes recording a failure
+// and a success at once each wrote its copy over the other's: a success
+// undone by a failure counted on a copy from before it (a client left
+// paused that had answered), or one node's failure count lost (a pause
+// ended early). Now a success that ends a run of failures counts the
+// row's `run` on, and two copies merge by `ScimClients.mergePause()`: the
+// copy of the later run stands whole, and within one run the larger
+// failure count, the later `pausedUntil` and the later probe. The last
+// reconciliation, on this row, is the later one.
+const states = realms.map({ persist: 'scimClient.state',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ScimClients.mergePause(mine, theirs);
+  },
+  mergeOnApply: true });
 // THE PAUSE SHARED BY EVERY CELL (#553 section 5), per client: `failures`,
 // `pausedUntil`, `probe` and `probeAt`. GLOBAL-tier (`persistence/
 // tiers.js`): a 429 or a 5xx seen in any cell pauses every cell, and one
 // probe goes cluster-wide. Written only on a failure and a recovery, and it
 // holds no person's data — a client id, two times, a count and the probe's
 // row id. Unused, and empty, in a service that is one cell.
-const pauses = realms.map({ persist: 'scimClient.pause' });
+const pauses = realms.map({ persist: 'scimClient.pause',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ScimClients.mergePause(mine, theirs);
+  },
+  mergeOnApply: true });
+// WHAT A CLIENT KEEPS OUT (#2733): `<client>|<type>|<uuid>` ->
+// { type, uuid, name, reason, roles, since }, one row per administrator or
+// role group the client's scope would otherwise push. Written only by the
+// delivery of that resource's own row, which the queue claims one attempt
+// at a time, so two nodes never write one key at once. Cell-tier, beside
+// the links (`persistence/tiers.js`).
+const keptOut = realms.map({ persist: 'scimClient.keptOut' });
 
 // The members of a client's definition, as the act takes them, against the
 // attribute each is written to. The three credentials are not here: they are
@@ -250,7 +297,10 @@ const JURISDICTION_SHAPED = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const CELL_SHAPED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // How long a probe elected in another cell is waited for before a cell
 // takes the probe over (#553 section 5): that cell may have gone.
-const FOREIGN_PROBE_MS = 120000;
+const FOREIGN_PROBE_MS = ScimProperties.FOREIGN_PROBE_MS;
+// The default custom-attribute converter, built at its first use (see
+// `defaultDeps()`'s `customAttributes`).
+let customConverter: Json = null;
 
 interface ScimClientsDeps {
   log: typeof helpers.log;
@@ -269,6 +319,11 @@ interface ScimClientsDeps {
   tlsClientCertificates(): Json;
   scheduler(): Json;
   ldapjs(): Json;
+  // WHO IS KEPT OUT (#2733), each lazily: the console roster
+  // (`admin-ui/admin_rbac.ts`'s `administers()`) and the role register
+  // (`common/roles.js`'s `roleGroupOf()`).
+  consoleRoster(): Json;
+  roleRegister(): Json;
   // The HTTP request, replaceable by a test.
   transport?: (options: Json, body: string | null) => Promise<Json>;
   // A wait INSIDE one operation (the rate limit's), replaceable by a test.
@@ -284,7 +339,8 @@ interface ScimClientsDeps {
   projected(realmId: string, uuid: string): boolean;
   // The four stores, for a test that runs two cells in one process; the
   // module's own otherwise.
-  stores?: { deliveries: Json; links: Json; states: Json; pauses: Json };
+  stores?: { deliveries: Json; links: Json; states: Json; pauses: Json;
+             keptOut?: Json };
   // Members laid over the delivery queue's own dependencies (a test's
   // claims).
   deliveryDeps?: Json;
@@ -295,6 +351,11 @@ interface ScimClientsDeps {
   writesCommitLater?(): boolean;
   directoryCommitted?(): Promise<Json[] | null>;
   catchUp?(): Promise<Json | null>;
+  // The ambient realm's custom attributes (#2732), lazily: `definitions()`
+  // and `toScim(attributes)`, `scim_realm_schema.ts`'s two, so a value goes
+  // out in the form the realm's own /scim/v2 answers it (#699). Absent, the
+  // client sends no custom attribute.
+  customAttributes?(): Json;
 }
 
 /**
@@ -323,6 +384,7 @@ class ScimClients {
   private readonly links: Json;
   private readonly states: Json;
   private readonly pauses: Json;
+  private readonly keptOut: Json;
   // The concurrency budget per client, briefly remembered (#553 section 5).
   private readonly budgets = new Map<string, Json>();
   // Per client, in this process: when the next request may leave (the
@@ -354,6 +416,7 @@ class ScimClients {
     this.links = stores.links;
     this.states = stores.states;
     this.pauses = stores.pauses;
+    this.keptOut = stores.keptOut || keptOut;
     this.observing = typeof deps.realms.keyed === 'function'
       ? deps.realms.keyed(function (): Json {
         return { version: null, clients: null };
@@ -474,6 +537,12 @@ class ScimClients {
       ldapjs: function (): Json {
         return require('ldapjs');
       },
+      consoleRoster: function (): Json {
+        return require('../admin-ui/admin_rbac');
+      },
+      roleRegister: function (): Json {
+        return require('../common/roles');
+      },
       cells: function (): Json {
         return require('../common/cells');
       },
@@ -505,6 +574,18 @@ class ScimClients {
         const persistence = require('../persistence/persistence');
         return typeof persistence.syncNow === 'function'
           ? persistence.syncNow() : Promise.resolve(null);
+      },
+      customAttributes: function (): Json {
+        // ONE CONVERTER FOR THE PROCESS, HOLDING NOTHING OF A REALM'S: its
+        // `definitions()` reads the AMBIENT realm's register at each call
+        // (it caches only inside `inRequest()`, which this client never
+        // enters), and `toScim()` uses nothing else. scimmy is not handed
+        // to it, because only the provider's `extension()` needs it.
+        if (!customConverter) {
+          const RealmSchema = require('./scim_realm_schema');
+          customConverter = new RealmSchema(RealmSchema.defaultDeps(null));
+        }
+        return customConverter;
       }
     };
   }
@@ -1064,15 +1145,21 @@ class ScimClients {
   }
 
   /**
-   * Whether a person is PUSHED by a client from this cell: in its scope, and
-   * — in a service deployed as cells — homed here and released to its
-   * service provider's jurisdiction by the issuance policy.
+   * Whether a person is PUSHED by a client from this cell: in its scope, no
+   * administrator of the realm (#2733), and — in a service deployed as
+   * cells — homed here and released to its service provider's jurisdiction
+   * by the issuance policy.
+   *
+   * A person who would be pushed but for a roster that could not be read is
+   * NOT pushed, and `doubt.unknown` is set: a caller that would take
+   * something away because of this answer has to wait instead (#2767).
    *
    * @param c - the client row
    * @param entry - the person's entry object
+   * @param doubt - an object whose `unknown` is set when it is not known
    * @returns true when the person is pushed
    */
-  pushable(c: Json, entry: Json): boolean {
+  pushable(c: Json, entry: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.pushable().");
     const uuid = this.uuidOf(entry);
@@ -1080,6 +1167,15 @@ class ScimClients {
     if (answer && this.multi()) {
       answer = !!uuid && !this.projectedHere(uuid) &&
                !this.transferRefusal(c, uuid);
+    }
+    if (answer) {
+      // LAST, so a person who is not pushed whatever the roster says
+      // raises no doubt about it.
+      const held = this.administratorOf(entry);
+      if (held && held.reason === NOT_KNOWN && doubt) {
+        doubt.unknown = true;
+      }
+      answer = !held;
     }
     log.debug("Leaving ScimClients.pushable(). " + answer);
     return answer;
@@ -1167,8 +1263,10 @@ class ScimClients {
     return true;
   }
 
-  // The in-scope people among a group's members, as entry objects.
-  private membersInScope(c: Json, group: Json): Json[] {
+  // The in-scope people among a group's members, as entry objects. Where the
+  // roster could not be read for one of them, `doubt.unknown` is set and the
+  // list is not one to take members out by (#2767).
+  private membersInScope(c: Json, group: Json, doubt?: Json): Json[] {
     const { log, directory } = this.deps;
     const self = this;
     log.debug("Entering ScimClients.membersInScope().");
@@ -1182,7 +1280,7 @@ class ScimClients {
       }
       seen[dn] = true;
       const person = dir.readPerson(member.dn);
-      if (person && self.pushable(c, person)) {
+      if (person && self.pushable(c, person, doubt)) {
         out.push(person);
       }
     });
@@ -1195,13 +1293,18 @@ class ScimClients {
    *
    * @param c - the client row
    * @param group - the group's entry object, with its members
+   * @param doubt - an object whose `unknown` is set when the roster or the
+   *   role register could not be read (#2767)
    * @returns true when the group is pushed
    */
-  groupInScope(c: Json, group: Json): boolean {
+  groupInScope(c: Json, group: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupInScope(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none') {
+    if (!group || c.groupMode === 'none' ||
+        this.confersRole(group, doubt)) {
+      // A group conferring one of this service's roles is never pushed,
+      // whatever the mode (#2733).
       answer = false;
     } else if (c.groupMode === 'all') {
       answer = true;
@@ -1209,10 +1312,303 @@ class ScimClients {
       answer = this.namesGroup(c.groups, { dn: group.dn,
         cn: this.groupNameOf(group) });
     } else {
-      answer = this.membersInScope(c, group).length > 0;
+      answer = this.membersInScope(c, group, doubt).length > 0;
     }
     log.debug("Leaving ScimClients.groupInScope(). " + answer);
     return answer;
+  }
+
+  // =========================================================================
+  // ADMINISTRATORS AND ROLE GROUPS ARE KEPT OUT (#2733, rcbj 2026-12-14).
+  //
+  // No client pushes a person who holds a console role in this realm (Admin
+  // Read, Admin Write, Security Administrator, by membership) or is its
+  // bootstrap administrator, nor a group whose membership confers one of
+  // this service's own roles (`roles.roleGroupOf()`: the console's three,
+  // REMOTE_PEPS', XACML_USER's, AUTHZEN_PEPS', PIV_KEY_RECOVERY's and the
+  // SSF and report roles' groups), whatever the scope or `groupMode` says;
+  // and a pushed group leaves its administrator members out (`pushable()`
+  // in `membersInScope()`). ALWAYS, with no setting: an administrator of
+  // one realm made an administrator of another by a provisioning client is
+  // the thing this exists to stop, and the service provider may be one
+  // that has no `scim.protectAdministrators` of its own.
+  //
+  // KEPT OUT IS OUT OF SCOPE, NOT A DEAD LETTER: nothing is sent, and a
+  // resource pushed before — a person who BECOMES an administrator — is
+  // deprovisioned as `deprovision` says, through its link, like a person
+  // who left the scope. The decision is recorded (`keptOut`, one row per
+  // resource the scope would otherwise push), shown on the client's page
+  // and its `/admin-api` answer, and audited ONCE PER CHANGE of it
+  // (`scim-client.kept-out`, `STS-SCIMC-0037`): a membership change queues
+  // the person's row (the account observer), and the row's delivery is
+  // where the decision is made again.
+  //
+  // A ROLE GROUP IS NEVER DELETED THERE (#2767). One linked by a release
+  // before #2733 may be the service provider's OWN group, adopted by its
+  // displayName: deleting it took the provider's administrators away. So
+  // leaveRoleGroup() takes out only members this client linked, and drops
+  // the link.
+  //
+  // NOT KNOWN IS NOT A DECISION EITHER WAY (#2767): where the roster or the
+  // role register could not be read, nothing is sent — neither the person,
+  // who may be an administrator, nor a deprovisioning, which would lock out
+  // everybody in scope over one failed read — and the delivery is retried
+  // (`STS-SCIMC-0038`).
+  // =========================================================================
+
+  /**
+   * Whether a person administers the ambient realm (#2733): `{ reason,
+   * roles }` when they do — `bootstrap-administrator`, `console-role`, or
+   * `not-known` when the roster could not be read, so that they are never
+   * pushed and never deprovisioned on it — and null when they do not.
+   *
+   * @param entry - the person's entry object
+   * @returns the decision, or null
+   */
+  administratorOf(entry: Json): Json | null {
+    const { log, directory, realms, consoleRoster } = this.deps;
+    log.debug("Entering ScimClients.administratorOf().");
+    if (!entry) {
+      log.debug("Leaving ScimClients.administratorOf(). No entry.");
+      return null;
+    }
+    let held: string[] = [];
+    try {
+      held = consoleRoster().administers(
+        String(directory().usernameOfEntry(entry) || entry.dn || ''),
+        realms.currentId()) || [];
+    } catch (e) {
+      log.debug("Caught in ScimClients.administratorOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving ScimClients.administratorOf(). Not known.");
+      return { reason: NOT_KNOWN, roles: [] };
+    }
+    if (!held.length) {
+      log.debug("Leaving ScimClients.administratorOf(). No.");
+      return null;
+    }
+    const answer = {
+      reason: held.indexOf('bootstrap') >= 0 ? 'bootstrap-administrator'
+                                             : 'console-role',
+      roles: held.filter(function (one: string) {
+        return one !== 'bootstrap';
+      })
+    };
+    log.debug("Leaving ScimClients.administratorOf(). " + answer.reason);
+    return answer;
+  }
+
+  // The built-in or native role a group confers in the ambient realm
+  // (#2733), by its cn or DN; '' when none, and NOT_KNOWN when the register
+  // cannot be read.
+  private roleGroupOf(group: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.roleGroupOf().");
+    const answer = this.roleNamedBy([this.groupNameOf(group),
+                                     String(group.dn || '')]);
+    log.debug("Leaving ScimClients.roleGroupOf(). " + (answer || 'none'));
+    return answer;
+  }
+
+  // The role any of some group names or DNs confers.
+  private roleNamedBy(names: string[]): string {
+    const { log, roleRegister } = this.deps;
+    log.debug("Entering ScimClients.roleNamedBy().");
+    let answer = '';
+    try {
+      const register = roleRegister();
+      names.forEach(function (name) {
+        answer = answer || register.roleGroupOf(name);
+      });
+    } catch (e) {
+      log.debug("Caught in ScimClients.roleNamedBy(): " +
+                ((e && e.message) || e));
+      answer = NOT_KNOWN;
+    }
+    log.debug("Leaving ScimClients.roleNamedBy(). " + (answer || 'none'));
+    return answer;
+  }
+
+  // Whether a group confers a role, so is not pushed; not knowing is yes,
+  // with `doubt.unknown` set.
+  private confersRole(group: Json, doubt?: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.confersRole().");
+    const role = this.roleGroupOf(group);
+    if (role === NOT_KNOWN && doubt) {
+      doubt.unknown = true;
+    }
+    log.debug("Leaving ScimClients.confersRole(). " + !!role);
+    return !!role;
+  }
+
+  // The role the group of a delivery row confers, by its entry, or — a group
+  // deleted here — by the name and DN its link remembers. Asked whatever
+  // `groupMode` says: a role group that LEFT the client's scope is the
+  // provider's no less than one kept out of it (#2767).
+  private roleOfGroupRow(c: Json, row: Json): string {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.roleOfGroupRow().");
+    const dir = directory();
+    const stored = dir.entryByUuid(row.uuid);
+    const group = stored ? dir.readGroupEntry(stored.dn) : null;
+    if (group) {
+      const held = this.roleGroupOf(group);
+      log.debug("Leaving ScimClients.roleOfGroupRow(). Here.");
+      return held;
+    }
+    const link = this.linkOf(c, 'Group', row.uuid) || {};
+    const answer = this.roleNamedBy([String(link.name || row.name || ''),
+                                     String(link.dn || '')]);
+    log.debug("Leaving ScimClients.roleOfGroupRow(). Gone here.");
+    return answer;
+  }
+
+  // Whether a client's scope and group mode would push a group, were it
+  // not a role group: the question that makes a role group KEPT OUT rather
+  // than merely out of scope (#2733).
+  private groupWouldGo(c: Json, group: Json): boolean {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.groupWouldGo(). " + c.groupMode);
+    const dir = directory();
+    let answer = false;
+    if (c.groupMode === 'all') {
+      answer = true;
+    } else if (c.groupMode === 'selected') {
+      answer = this.namesGroup(c.groups, { dn: group.dn,
+        cn: this.groupNameOf(group) });
+    } else if (c.groupMode === 'member-groups') {
+      answer = (group.members || []).some((member: Json) => {
+        const person = dir.readPerson(member.dn);
+        return !!person && this.inScope(c, person);
+      });
+    }
+    log.debug("Leaving ScimClients.groupWouldGo(). " + answer);
+    return answer;
+  }
+
+  /**
+   * Whether a delivery row's resource is KEPT OUT of a client (#2733), in
+   * the ambient realm: the decision (`{ reason, roles }`), or null. Only a
+   * resource the client's scope would otherwise push is kept out; one
+   * outside it is merely out of scope. `not-known` is no decision: a caller
+   * waits (#2767).
+   *
+   * @param c - the client row
+   * @param type - `User` or `Group`
+   * @param uuid - the entry's entryUUID
+   * @returns the decision, or null
+   */
+  keptOutOf(c: Json, type: string, uuid: string): Json | null {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.keptOutOf(). " + type);
+    const dir = directory();
+    const stored = dir.entryByUuid(uuid);
+    let answer: Json | null = null;
+    if (stored && type === 'User' && dir.isPersonEntry(stored) &&
+        !this.projectedHere(uuid)) {
+      const entry = dir.readPerson(stored.dn);
+      answer = entry && this.inScope(c, entry)
+        ? this.administratorOf(entry) : null;
+    } else if (stored && type === 'Group' && c.groupMode !== 'none') {
+      const group = dir.readGroupEntry(stored.dn);
+      const role = group ? this.roleGroupOf(group) : '';
+      answer = role && this.groupWouldGo(c, group)
+        ? (role === NOT_KNOWN ? { reason: NOT_KNOWN, roles: [] }
+                              : { reason: 'role-group', roles: [role] })
+        : null;
+    }
+    log.debug("Leaving ScimClients.keptOutOf(). " +
+              (answer ? answer.reason : 'no'));
+    return answer;
+  }
+
+  // The kept-out record of a resource brought in step with a decision, and
+  // its one audit row when the decision CHANGED (#2733). Called only from
+  // the delivery of the resource's own row, so one key has one writer.
+  private noteKeptOut(c: Json, row: Json, decision: Json | null): void {
+    const { log, realms, now, audit } = this.deps;
+    log.debug("Entering ScimClients.noteKeptOut().");
+    const store = this.keptOut.realmMap(realms.currentId());
+    const key = this.rowId(c.identifier, row.type, row.uuid);
+    const held = store.get(key) || null;
+    const name = String(row.name || (held && held.name) || row.uuid);
+    if (!decision) {
+      if (held) {
+        store.delete(key);
+        audit.audit({ action: 'scim-client.kept-out', category: 'admin',
+                      protocol: 'SCIM 2.0', channel: 'internal',
+                      outcome: 'success', target: c.identifier,
+                      summary: row.type + ' ' + name + ' is no longer kept ' +
+                               'out of SCIM client ' + c.identifier + '.',
+                      detail: { client: c.identifier, type: row.type,
+                                uuid: row.uuid, keptOut: false } });
+      }
+      log.debug("Leaving ScimClients.noteKeptOut(). " +
+                (held ? "Released." : "Nothing held."));
+      return;
+    }
+    const roles = (decision.roles || []).slice().sort();
+    if (held && held.reason === decision.reason &&
+        (held.roles || []).join(',') === roles.join(',')) {
+      log.debug("Leaving ScimClients.noteKeptOut(). Unchanged.");
+      return;
+    }
+    store.set(key, { type: row.type, uuid: row.uuid, name: name,
+                     reason: decision.reason, roles: roles,
+                     since: held ? held.since
+                                 : new Date(now()).toISOString() });
+    log.info(errorCodes.tag('STS-SCIMC-0037') + 'scim client "' +
+             c.identifier + '": ' + row.type + ' ' + row.uuid + ' is kept ' +
+             'out (' + decision.reason + ').');
+    audit.audit({ action: 'scim-client.kept-out', category: 'admin',
+                  protocol: 'SCIM 2.0', channel: 'internal',
+                  outcome: 'refused', errorCode: 'STS-SCIMC-0037',
+                  target: c.identifier,
+                  summary: row.type + ' ' + name + ' is kept out of SCIM ' +
+                           'client ' + c.identifier + ': ' +
+                           ScimClients.keptOutWhy(decision.reason, roles) +
+                           '.',
+                  detail: { client: c.identifier, type: row.type,
+                            uuid: row.uuid, keptOut: true,
+                            reason: decision.reason, roles: roles } });
+    log.debug("Leaving ScimClients.noteKeptOut(). Recorded.");
+  }
+
+  // A kept-out decision in English, for the audit row (the page draws its
+  // own, in the reader's language).
+  private static keptOutWhy(reason: string, roles: string[]): string {
+    helpers.log.debug("Entering ScimClients.keptOutWhy().");
+    const list = roles.join(', ');
+    helpers.log.debug("Leaving ScimClients.keptOutWhy().");
+    return reason === 'bootstrap-administrator'
+      ? 'the realm\'s bootstrap administrator'
+      : reason === 'console-role' ? 'holds the console role(s) ' + list
+      : reason === 'role-group' ? 'its members hold the role ' + list
+      : 'whether they administer the realm could not be read';
+  }
+
+  // The kept-out records of a client in the ambient realm, newest first.
+  private keptOutRows(clientId: string, limit: number): Json[] {
+    const { log, realms } = this.deps;
+    log.debug("Entering ScimClients.keptOutRows().");
+    const prefix = clientId + '|';
+    const out: Json[] = [];
+    this.keptOut.realmMap(realms.currentId()).forEach(function (one: Json,
+                                                             key: string) {
+      if (key.indexOf(prefix) === 0 && one) {
+        out.push({ type: String(one.type || ''), uuid: String(one.uuid || ''),
+                   name: String(one.name || ''),
+                   reason: String(one.reason || ''),
+                   roles: (one.roles || []).map(String),
+                   since: String(one.since || '') });
+      }
+    });
+    out.sort(function (a: Json, b: Json) {
+      return b.since.localeCompare(a.since);
+    });
+    log.debug("Leaving ScimClients.keptOutRows(). " + out.length);
+    return out.slice(0, limit);
   }
 
   // A group's name, as the domain model says it is (#1390); '' when the entry
@@ -1254,7 +1650,8 @@ class ScimClients {
     const held = this.states.realmMap(realmId).get(clientId);
     log.debug("Leaving ScimClients.stateOf().");
     return Object.assign({ failures: 0, pausedUntil: 0, probe: '',
-                           lastReconcileAt: 0, lastReconcile: null },
+                           probeAt: 0, run: 0, lastReconcileAt: 0,
+                           lastReconcile: null },
                          held || {});
   }
 
@@ -1272,7 +1669,69 @@ class ScimClients {
     const held = this.pauses.realmMap(realmId).get(clientId);
     log.debug("Leaving ScimClients.pauseOf(). Shared.");
     return Object.assign({ failures: 0, pausedUntil: 0, probe: '',
-                           probeAt: 0 }, held || {});
+                           probeAt: 0, run: 0 }, held || {});
+  }
+
+  /**
+   * Two nodes' copies of a client's pause row merged (#2881, #1590): the
+   * row of `scimClient.pause`, or of `scimClient.state`, which also holds
+   * the last reconciliation. Pure, the same from either side, and settled
+   * after one: merging the answer with either copy gives the answer.
+   *
+   * A RUN of failures is told by `run`, which a success that ends the
+   * pause counts on (`notePause()`): a count, never a clock. The copies
+   * of the highest run are the ones that stand, and a copy of an older run
+   * adds nothing, so a failure counted on a copy from before the success
+   * does not undo it. Within the run, the larger failure count (each node
+   * only ever adds to the one it read), the later `pausedUntil`, and the
+   * probe stamped later (`probeAt`, a tie by its text). The last
+   * reconciliation is the one made later, kept apart from the run.
+   *
+   * @param mine - the copy held here
+   * @param theirs - the copy arriving, or the store's
+   * @returns the merged row
+   */
+  static mergePause(mine: Json, theirs: Json): Json {
+    // A HOT PATH (every flush and apply of the row): no Entering/Leaving
+    // pair.
+    if (!mine || !theirs || typeof mine !== 'object' ||
+        typeof theirs !== 'object') {
+      return mine || theirs;
+    }
+    const num = function (v: unknown): number {
+      return Number(v) || 0;
+    };
+    const run = Math.max(num(mine.run), num(theirs.run));
+    const inRun = [mine, theirs].filter(function (c: Json): boolean {
+      return num(c.run) === run;
+    });
+    const out: Json = { failures: 0, pausedUntil: 0, probe: '',
+                        probeAt: 0, run: run };
+    inRun.forEach(function (c: Json): void {
+      out.failures = Math.max(out.failures, num(c.failures));
+      out.pausedUntil = Math.max(out.pausedUntil, num(c.pausedUntil));
+      const probe = String(c.probe || '');
+      if (num(c.probeAt) > out.probeAt ||
+          (num(c.probeAt) === out.probeAt && probe > out.probe)) {
+        out.probe = probe;
+        out.probeAt = num(c.probeAt);
+      }
+    });
+    if ('lastReconcileAt' in mine || 'lastReconcileAt' in theirs ||
+        'lastReconcile' in mine || 'lastReconcile' in theirs) {
+      const text = function (c: Json): string {
+        return JSON.stringify(c.lastReconcile === undefined
+          ? null : c.lastReconcile);
+      };
+      const a = num(mine.lastReconcileAt);
+      const b = num(theirs.lastReconcileAt);
+      const later = a !== b ? (a > b ? mine : theirs)
+        : (text(mine) >= text(theirs) ? mine : theirs);
+      out.lastReconcileAt = num(later.lastReconcileAt);
+      out.lastReconcile = later.lastReconcile === undefined
+        ? null : later.lastReconcile;
+    }
+    return out;
   }
 
   private writePause(realmId: string, clientId: string, patch: Json): void {
@@ -1286,6 +1745,23 @@ class ScimClients {
     const next = Object.assign(this.pauseOf(realmId, clientId), patch);
     this.pauses.realmMap(realmId).set(clientId, next);
     log.debug("Leaving ScimClients.writePause(). Shared.");
+  }
+
+  // THE RUN IS ENDED BY A COUNT (#2881): a lift writes the next `run`, so a
+  // copy of the run it ends — this node's flush merging with the stored
+  // row, another node going on failing on its copy — loses to it in the
+  // merge (`mergePause()`). A lift that only zeroed the fields of the same
+  // run would lose to the larger count and the later end, and the client
+  // would stay paused. The probe's success and the console's deliver-now
+  // both end the pause through here.
+  private liftPause(realmId: string, clientId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.liftPause(). " + clientId);
+    const state = this.pauseOf(realmId, clientId);
+    this.writePause(realmId, clientId,
+                    { failures: 0, pausedUntil: 0, probe: '', probeAt: 0,
+                      run: (Number(state.run) || 0) + 1 });
+    log.debug("Leaving ScimClients.liftPause().");
   }
 
   // What a row is called as a PROBE: its id, and in a service deployed as
@@ -1549,9 +2025,9 @@ class ScimClients {
       }
     }
     if (state.probe !== me) {
-      this.writePause(row.realm, row.clientId,
-                      this.multi() ? { probe: me, probeAt: at }
-                                   : { probe: me });
+      // The probe is stamped in either kind of service, so two nodes'
+      // copies settle on the one taken later (`mergePause()`).
+      this.writePause(row.realm, row.clientId, { probe: me, probeAt: at });
     }
     log.debug("Leaving ScimClients.holdUntil(). The probe.");
     return 0;
@@ -1572,8 +2048,7 @@ class ScimClients {
       const ends = !Number(state.failures) || state.probe === me ||
                    Number(state.pausedUntil) <= now();
       if (ends && (state.failures || state.pausedUntil)) {
-        this.writePause(row.realm, row.clientId,
-                        { failures: 0, pausedUntil: 0, probe: '' });
+        this.liftPause(row.realm, row.clientId);
       }
       log.debug("Leaving ScimClients.notePause(). Cleared.");
       return;
@@ -1587,11 +2062,8 @@ class ScimClients {
     // THE PROBE: the row that ends the pause goes alone — in a service
     // deployed as cells, alone in the whole service.
     this.writePause(row.realm, row.clientId,
-                    this.multi()
-                      ? { failures: failures, pausedUntil: now() + pause,
-                          probe: me, probeAt: now() }
-                      : { failures: failures, pausedUntil: now() + pause,
-                          probe: me });
+                    { failures: failures, pausedUntil: now() + pause,
+                      probe: me, probeAt: now() });
     log.warn(errorCodes.tag('STS-SCIMC-0008') + 'scim client "' +
              row.clientId + '" in realm "' + row.realm + '": the service ' +
              'provider is failing (' + failures + ' in a row); its queue is ' +
@@ -1977,9 +2449,14 @@ class ScimClients {
 
   // One HTTP exchange. Answers `{ ok, status, kind, why, json, text,
   // headers }` and never rejects; `kind` is the queue's: url, build,
-  // timeout, network or status.
+  // timeout, network or status. `pace`, when given, is the request rate's
+  // wait, taken AFTER the host is vetted and just before the send: vetting
+  // resolves the name, and a slot taken before it let a slow first lookup
+  // push one request late and the next out right behind it (15 ms apart at
+  // 4 a second, tests/scim_client.js S3, #2481).
   private exchange(target: string, method: string, headers: Json,
-                   body: string | null, tls: Json): Promise<Json> {
+                   body: string | null, tls: Json,
+                   pace?: () => Promise<void>): Promise<Json> {
     const { log, config, transport } = this.deps;
     log.debug("Entering ScimClients.exchange(). " + method);
     let parsed: URL;
@@ -2011,9 +2488,32 @@ class ScimClients {
     if (body !== null) {
       options.headers['Content-Length'] = Buffer.byteLength(body);
     }
-    log.debug("Leaving ScimClients.exchange(). Sending.");
+    log.debug("Leaving ScimClients.exchange(). Vetting the host.");
     const send = transport || ScimClients.httpRequest;
-    return send(options, body).then(function (answer: Json): Json {
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), before anything is sent: the base URI and the
+    // token endpoint alike. An administrator configured the address; a
+    // private one is diallable when the list admits it (#2587), and the
+    // product metadata refusal and the pin apply. Lazily: the federation
+    // module requires `helpers`.
+    const fedHttp = require('../federation/federation_http');
+    return Promise.resolve(fedHttp.vetHost(options.hostname))
+      .then(function (vetted: Json): Json {
+        if (!vetted || !vetted.ok) {
+          return { ok: false, kind: 'url', status: 0,
+                   code: 'STS-SCIMC-0036',
+                   why: 'the host cannot be dialled: ' +
+                        String((vetted && vetted.why) ||
+                               'its host was refused') };
+        }
+        if (vetted.address) {
+          options.lookup = fedHttp.pinnedLookup(vetted);
+        }
+        return Promise.resolve(pace ? pace() : undefined)
+          .then(function (): Json {
+            return send(options, body);
+          });
+      }).then(function (answer: Json): Json {
       if (answer.kind) {
         return answer;
       }
@@ -2029,7 +2529,8 @@ class ScimClients {
         }
       }
       const status = Number(answer.status) || 0;
-      const ok = status >= 200 && status < 300;
+      const ok = status >= HttpStatus.OK &&
+        status < HttpStatus.MULTIPLE_CHOICES;
       // RFC 7644 section 3.12's Error body, read only on a failure: its
       // `status` may be a string or a number, and its scimType is what three
       // of the client's decisions turn on (tooMany, uniqueness, invalidVers).
@@ -2103,6 +2604,13 @@ class ScimClients {
       });
       req.on('error', function (e: Json): void {
         done({ kind: 'network', why: String((e && e.message) || e) });
+      });
+      // The shared target and header bound (ASVS 4.2.5). A request over it
+      // is destroyed, and the error handler above reports it.
+      OutboundLimits.guard(req, {
+        timeoutMs: Number(options.timeout) || 0,
+        secure: options.protocol === 'https:',
+        where: String(options.hostname || options.host || '')
       });
       if (body !== null) {
         req.write(body);
@@ -2178,6 +2686,15 @@ class ScimClients {
                 extra?: Json): Promise<Json> {
     const { log, applications } = this.deps;
     log.debug("Entering ScimClients.request(). " + method);
+    // A provisioning write is the queue's, sent by its job and never inside
+    // the operation that raised it (#1590); a read is a lookup.
+    const open = method === 'GET' ? ''
+      : writeScope.insideUnit('a SCIM ' + method);
+    if (open) {
+      log.debug("Leaving ScimClients.request(). Inside a unit.");
+      return { ok: false, kind: 'network', status: 0, code: 'STS-STORE-0212',
+               why: open };
+    }
     let tls: Json;
     try {
       tls = this.tlsOptions(c);
@@ -2200,8 +2717,12 @@ class ScimClients {
     for (let round = 0; round < 2; round++) {
       // THE REQUEST RATE: every request to the service provider — a
       // delivery, a lookup, discovery, a reconciliation's page — waits for
-      // its slot rather than failing.
-      await this.throttle(c);
+      // its slot rather than failing. The wait is inside exchange(), after
+      // the host is vetted, so the slot is the moment the request leaves.
+      const self = this;
+      const pace = function (): Promise<void> {
+        return self.throttle(c);
+      };
       if (c.authMethod === 'basic') {
         const password = applications().scimClientCredentialOf(
           c.identifier, 'scimClientPassword');
@@ -2219,8 +2740,10 @@ class ScimClients {
         }
         headers.Authorization = 'Bearer ' + token.token;
       }
-      const answer = await this.exchange(target, method, headers, text, tls);
-      if (answer.status === 401 && c.authMethod === 'oauth2' && round === 0) {
+      const answer = await this.exchange(target, method, headers, text, tls,
+                                         pace);
+      if (answer.status === HttpStatus.UNAUTHORIZED && c
+        .authMethod === 'oauth2' && round === 0) {
         log.debug("ScimClients.request(): 401 on a cached token; once more " +
                   "with a fresh one.");
         continue;
@@ -2244,7 +2767,8 @@ class ScimClients {
    * @param c - the client row
    * @param force - true to read it again now
    * @returns a promise of `{ patch, filter, maxResults, etag, endpoints,
-   *   ok, why }`
+   *   custom, ok, why }`, `custom` being what /Schemas defines of the
+   *   custom-attribute extension where the User type lists it
    */
   async discovery(c: Json, force?: boolean): Promise<Json> {
     const { log, realms, now } = this.deps;
@@ -2259,7 +2783,10 @@ class ScimClients {
                         maxResults: 0, etag: false, bulk: false,
                         endpoints: { User: '/Users', Group: '/Groups' },
                         requiredExtensions: {}, authenticationSchemes: [],
-                        why: '' };
+                        why: '',
+                        // `{ offered, members, why }` (customMembers()).
+                        custom: { offered: false, members: [], why: '' } };
+    let offered = false;
     const spc = await this.request(c, 'GET', '/ServiceProviderConfig', null);
     if (spc.ok && spc.json && typeof spc.json === 'object') {
       const j = spc.json;
@@ -2294,8 +2821,28 @@ class ScimClients {
             }).map(function (ext: Json) {
               return String(ext.schema);
             });
+          if (name === 'User') {
+            offered = (Array.isArray(one.schemaExtensions)
+              ? one.schemaExtensions : []).some(function (ext: Json) {
+                return !!ext && ext.schema === CUSTOM_SCHEMA;
+              });
+          }
         }
       });
+    }
+    // THE CUSTOM-ATTRIBUTE EXTENSION (#2732): its members are read from
+    // /Schemas only where the User type lists it (RFC 7643 section 6), and
+    // kept with the rest of this discovery.
+    if (offered) {
+      out.custom = await this.customMembers(c);
+      if (out.custom.answer) {
+        // A provider that did not ANSWER is not one without the members:
+        // the delivery waits, as for any other discovery document.
+        out.ok = false;
+        out.why = out.custom.why;
+        out.answer = out.custom.answer;
+        delete out.custom.answer;
+      }
     }
     if (!out.ok) {
       log.warn(errorCodes.tag('STS-SCIMC-0019') + 'scim client "' +
@@ -2307,22 +2854,229 @@ class ScimClients {
     return out;
   }
 
+  /**
+   * The members a service provider defines for the custom-attribute
+   * extension, read from `GET /Schemas/{urn}` and, where that is not
+   * answered as the schema, from the `GET /Schemas` list (RFC 7644 section
+   * 4 offers both). A member that is read-only there, or complex, is left
+   * out: nothing this client sends could be written to it.
+   *
+   * @param c - the client row
+   * @returns `{ offered: true, members: [{ name, type, multiValued }], why }`;
+   *   no members and a `why` where the schema could not be read, and the
+   *   `answer` where the provider did not answer at all (network, timeout,
+   *   a status worth retrying)
+   */
+  private async customMembers(c: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customMembers(). " + c.identifier);
+    const out: Json = { offered: true, members: [], why: '' };
+    let schema: Json = null;
+    const one = await this.request(c, 'GET', '/Schemas/' +
+                                   encodeURIComponent(CUSTOM_SCHEMA), null);
+    if (one.ok && one.json && one.json.id === CUSTOM_SCHEMA) {
+      schema = one.json;
+    } else {
+      const all = await this.request(c, 'GET', '/Schemas', null);
+      const list = all.ok && all.json ? (Array.isArray(all.json) ? all.json
+        : (all.json.Resources || [])) : [];
+      schema = list.filter(function (doc: Json) {
+        return !!doc && doc.id === CUSTOM_SCHEMA;
+      })[0] || null;
+      if (!schema) {
+        out.why = '/Schemas: ' + (all.ok ? 'no schema ' + CUSTOM_SCHEMA
+          : (all.why || one.why || 'not answered'));
+        if (!all.ok && (['timeout', 'network'].indexOf(all.kind) >= 0 ||
+                        Rules.retryable(all.status))) {
+          out.answer = all;
+        }
+      }
+    }
+    if (schema) {
+      (Array.isArray(schema.attributes) ? schema.attributes : [])
+        .forEach(function (attr: Json) {
+          const name = String((attr && attr.name) || '');
+          const type = String((attr && attr.type) || 'string');
+          if (!name || type === 'complex' ||
+              attr.mutability === 'readOnly') {
+            return;
+          }
+          out.members.push({ name: name, type: type,
+                             multiValued: !!attr.multiValued });
+        });
+    } else {
+      // Nothing is sent for the extension; the rest of the discovery
+      // stands, so the delivery goes on without it.
+      log.warn(errorCodes.tag('STS-SCIMC-0019') + 'scim client "' +
+               c.identifier + '": ' + out.why + '. The realm\'s custom ' +
+               'attributes are not sent.');
+    }
+    log.debug("Leaving ScimClients.customMembers(). " + out.members.length);
+    return out;
+  }
+
   // =========================================================================
   // THE RESOURCES THIS CLIENT SENDS.
   // =========================================================================
 
   /**
+   * Which of the ambient realm's custom attributes go to a client's service
+   * provider (#2732): each one whose name (any case, RFC 7643 section 2.1)
+   * the provider's /Schemas defines for the custom-attribute extension, and
+   * that is not multi-valued here where it is single-valued there — a value
+   * is never dropped to fit. Everything else is named in `notDefined`, which
+   * the client's page shows, so an operator sees why it does not arrive.
+   *
+   * @param disc - the discovery, or nothing
+   * @returns `{ offered, members: [{ local, remote }], notDefined, why }`
+   */
+  customPlan(disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customPlan().");
+    const custom = (disc && disc.custom) || { offered: false, members: [] };
+    let defs: Json[] = [];
+    try {
+      defs = this.deps.customAttributes
+        ? this.deps.customAttributes().definitions() || [] : [];
+    } catch (e) {
+      // A register that cannot be read sends nothing custom, as a realm
+      // that defines nothing does; the rest of the User still goes.
+      log.debug("Caught in ScimClients.customPlan(): " +
+                ((e && e.message) || e));
+      defs = [];
+    }
+    const remote: Record<string, Json> = {};
+    (custom.offered ? custom.members || [] : []).forEach(function (m: Json) {
+      remote[String(m.name).toLowerCase()] = m;
+    });
+    const out: Json = { offered: !!custom.offered, members: [],
+                        notDefined: [], why: String(custom.why || '') };
+    defs.forEach(function (local: Json) {
+      const there = remote[String(local.name).toLowerCase()];
+      if (!there || (local.multi && !there.multiValued)) {
+        out.notDefined.push(String(local.name));
+        return;
+      }
+      out.members.push({ local: local, remote: there });
+    });
+    log.debug("Leaving ScimClients.customPlan(). " + out.members.length +
+              " sent, " + out.notDefined.length + " not.");
+    return out;
+  }
+
+  /**
+   * One custom-attribute value, in the form this realm's /scim/v2 answers it
+   * (#699: an integer and a boolean as JSON's, a date `YYYY-MM-DD`, the rest
+   * strings), put in the type the service provider declares for the member
+   * (RFC 7643 section 2.3), or undefined where it cannot be without changing
+   * it.
+   *
+   * @param type - the provider's declared type
+   * @param value - the value as `toScim()` drew it
+   * @returns the value to send, or undefined
+   */
+  static customValue(type: string, value: Json): Json {
+    helpers.log.debug("Entering ScimClients.customValue(). " + type);
+    if (value === undefined || value === null) {
+      helpers.log.debug("Leaving ScimClients.customValue(). No value.");
+      return undefined;
+    }
+    const text = String(value).trim();
+    let out: Json;
+    switch (type) {
+      case 'integer': {
+        const number = typeof value === 'number' ? value
+          : (/^-?\d+$/.test(text) ? Number(text) : NaN);
+        out = Number.isSafeInteger(number) ? number : undefined;
+        break;
+      }
+      case 'decimal': {
+        const number = typeof value === 'number' ? value
+          : (text === '' ? NaN : Number(text));
+        out = Number.isFinite(number) ? number : undefined;
+        break;
+      }
+      case 'boolean': {
+        if (typeof value === 'boolean') {
+          out = value;
+        } else if (/^(true|false)$/i.test(text)) {
+          out = text.toLowerCase() === 'true';
+        } else {
+          out = undefined;
+        }
+        break;
+      }
+      case 'dateTime': {
+        // A date has no time: midnight UTC is the one instant that names
+        // the same day everywhere it is read back as a date.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+          out = text + 'T00:00:00Z';
+        } else {
+          out = /^\d{4}-\d{2}-\d{2}T/.test(text) ? text : undefined;
+        }
+        break;
+      }
+      default:
+        out = text === '' ? undefined : text;
+    }
+    helpers.log.debug("Leaving ScimClients.customValue(). " +
+                      (out === undefined ? 'Not sendable.' : 'Converted.'));
+    return out;
+  }
+
+  /**
+   * The custom-attribute extension of a User this client sends, from the
+   * entry's values, or null where it carries none (#2732).
+   *
+   * @param entry - the person's entry object
+   * @param disc - the discovery
+   * @returns the extension's object, or null
+   */
+  private customOf(entry: Json, disc: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customOf().");
+    const plan = this.customPlan(disc);
+    if (!plan.members.length) {
+      log.debug("Leaving ScimClients.customOf(). Nothing to send.");
+      return null;
+    }
+    const held = this.deps.customAttributes().toScim(
+      (entry && entry.attributes) || {}) || {};
+    const out: Json = {};
+    plan.members.forEach(function (one: Json) {
+      const list = (held[one.local.name] === undefined ? []
+        : [].concat(held[one.local.name]))
+        .map(function (value: Json) {
+          return ScimClients.customValue(String(one.remote.type), value);
+        })
+        .filter(function (value: Json) {
+          return value !== undefined;
+        });
+      if (!list.length) {
+        return;
+      }
+      out[one.remote.name] = one.remote.multiValued ? list : list[0];
+    });
+    const count = Object.keys(out).length;
+    log.debug("Leaving ScimClients.customOf(). " + count);
+    return count ? out : null;
+  }
+
+  /**
    * A person's entry as the User resource this client sends: the SCIM
    * server's own mapping, with nothing a client may not send (`id`, `meta`,
-   * `groups`), no extension but the enterprise one, `externalId` the entry's
-   * UUID, and the manager as the service provider's id where that person is
-   * there.
+   * `groups`), the enterprise extension, the realm's custom attributes where
+   * the service provider defines them (#2732) and no other extension,
+   * `externalId` the entry's UUID, and the manager as the service provider's
+   * id where that person is there.
    *
    * @param c - the client row
    * @param entry - the person's entry object
+   * @param disc - the discovery, which says what of the custom-attribute
+   *   extension the service provider defines; without it none is sent
    * @returns the resource
    */
-  outboundUser(c: Json, entry: Json): Json {
+  outboundUser(c: Json, entry: Json, disc?: Json): Json {
     const { log, scimMap, directory, realms } = this.deps;
     log.debug("Entering ScimClients.outboundUser().");
     const map = scimMap();
@@ -2352,8 +3106,9 @@ class ScimClients {
       if (name.indexOf(ENTERPRISE_SCHEMA + ':') === 0) {
         enterprise[name.slice(ENTERPRISE_SCHEMA.length + 1)] = value;
       }
-      // Any other extension — this service's own — is not the service
-      // provider's to read.
+      // Any other extension — this service's own User extension — is not
+      // the service provider's to read. The custom attributes are added
+      // below, from the entry, in the provider's own terms.
     });
     if (enterprise.manager && enterprise.manager.value) {
       const managerUuid = String(dir.resourceIdOfDn(enterprise.manager.value)
@@ -2370,6 +3125,11 @@ class ScimClients {
     if (Object.keys(enterprise).length) {
       out.schemas.push(ENTERPRISE_SCHEMA);
       out[ENTERPRISE_SCHEMA] = enterprise;
+    }
+    const custom = this.customOf(entry, disc);
+    if (custom) {
+      out.schemas.push(CUSTOM_SCHEMA);
+      out[CUSTOM_SCHEMA] = custom;
     }
     out.externalId = this.uuidOf(entry);
     log.debug("Leaving ScimClients.outboundUser().");
@@ -2416,6 +3176,16 @@ class ScimClients {
         body[ENTERPRISE_SCHEMA] = body[ENTERPRISE_SCHEMA] || {};
         return;
       }
+      // The custom attributes, where the provider's /Schemas was read:
+      // added empty if the person holds none, and whether that satisfies
+      // what the provider requires of its members is the provider's to say
+      // (#2732).
+      if (type === 'User' && schema === CUSTOM_SCHEMA && disc.custom &&
+          disc.custom.offered && !disc.custom.why) {
+        body.schemas.push(CUSTOM_SCHEMA);
+        body[CUSTOM_SCHEMA] = body[CUSTOM_SCHEMA] || {};
+        return;
+      }
       unknown.push(schema);
     });
     if (unknown.length) {
@@ -2432,8 +3202,8 @@ class ScimClients {
 
   /**
    * What a User this client sends OWNS there: each attribute it carries
-   * with a value, top-level or of the enterprise extension
-   * (`<urn>:<name>`), and whether it is multi-valued (`many`) or not
+   * with a value, top-level or of the enterprise or custom-attribute
+   * extension (`<urn>:<name>`), and whether it is multi-valued (`many`) or not
    * (`one`). Kept on the link, so the next replace can clear what the
    * entry no longer has.
    *
@@ -2454,9 +3224,9 @@ class ScimClients {
       if (name === 'schemas' || name === 'externalId') {
         return;
       }
-      if (name === ENTERPRISE_SCHEMA) {
+      if (USER_EXTENSIONS.indexOf(name) >= 0) {
         Object.keys(body[name] || {}).forEach(function (sub) {
-          note(ENTERPRISE_SCHEMA + ':' + sub, body[name][sub]);
+          note(name + ':' + sub, body[name][sub]);
         });
         return;
       }
@@ -2474,24 +3244,38 @@ class ScimClients {
    * this realm withdrew, which section 3.5.1 leaves it free to do for an
    * attribute a PUT merely leaves out.
    *
+   * A custom attribute is cleared only while the service provider still
+   * defines it (`clearable`): one it does not define now would be refused
+   * (#2732). It stays this client's, and is cleared by the first replace
+   * after the service provider defines it again (`ownedAfter()`, #2767).
+   *
    * @param body - the resource to send
    * @param owned - the link's `owned`, or nothing
+   * @param clearable - whether an extension member (`<urn>:<name>`) may be
+   *   sent cleared; every one may, without it
    * @returns a copy of the body with the clears added
    */
-  static withClears(body: Json, owned: Json): Json {
+  static withClears(body: Json, owned: Json,
+                    clearable?: (key: string) => boolean): Json {
     helpers.log.debug("Entering ScimClients.withClears().");
     const out: Json = Object.assign({}, body,
                                     { schemas: body.schemas.slice() });
     Object.keys(owned || {}).forEach(function (key) {
       const empty = owned[key] === 'many' ? [] : null;
-      if (key.indexOf(ENTERPRISE_SCHEMA + ':') === 0) {
-        const sub = key.slice(ENTERPRISE_SCHEMA.length + 1);
-        const ext = Object.assign({}, out[ENTERPRISE_SCHEMA] || {});
+      const urn = USER_EXTENSIONS.filter(function (one) {
+        return key.indexOf(one + ':') === 0;
+      })[0];
+      if (urn) {
+        if (clearable && !clearable(key)) {
+          return;
+        }
+        const sub = key.slice(urn.length + 1);
+        const ext = Object.assign({}, out[urn] || {});
         if (!(sub in ext)) {
           ext[sub] = empty;
-          out[ENTERPRISE_SCHEMA] = ext;
-          if (out.schemas.indexOf(ENTERPRISE_SCHEMA) < 0) {
-            out.schemas.push(ENTERPRISE_SCHEMA);
+          out[urn] = ext;
+          if (out.schemas.indexOf(urn) < 0) {
+            out.schemas.push(urn);
           }
         }
         return;
@@ -2502,6 +3286,46 @@ class ScimClients {
     });
     helpers.log.debug("Leaving ScimClients.withClears().");
     return out;
+  }
+
+  // What a replaced User's link records as this client's: what the body
+  // sent, and the custom attributes sent BEFORE that this replace could not
+  // clear, because the service provider does not define them now (#2767).
+  // Forgotten, one whose /Schemas was away for a while would keep, for
+  // good, a value the entry lost in the meantime: no later replace would
+  // know it was this client's to clear.
+  private ownedAfter(body: Json, before: Json, disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.ownedAfter().");
+    const out = ScimClients.ownedOf(body);
+    const may = this.clearable(disc);
+    Object.keys(before || {}).forEach(function (key) {
+      if (!(key in out) && !may(key)) {
+        out[key] = before[key];
+      }
+    });
+    log.debug("Leaving ScimClients.ownedAfter().");
+    return out;
+  }
+
+  // Which extension members a replace may send cleared, for withClears():
+  // the enterprise ones always, a custom attribute only while the service
+  // provider's /Schemas still defines it (#2732).
+  private clearable(disc: Json): (key: string) => boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.clearable().");
+    const custom = (disc && disc.custom) || {};
+    const defined: Record<string, boolean> = {};
+    (custom.offered ? custom.members || [] : []).forEach(function (m: Json) {
+      defined[String(m.name).toLowerCase()] = true;
+    });
+    log.debug("Leaving ScimClients.clearable().");
+    return function (key: string): boolean {
+      if (key.indexOf(CUSTOM_SCHEMA + ':') !== 0) {
+        return true;
+      }
+      return !!defined[key.slice(CUSTOM_SCHEMA.length + 1).toLowerCase()];
+    };
   }
 
   // =========================================================================
@@ -2517,8 +3341,11 @@ class ScimClients {
     // ANOTHER CELL NOT ANSWERING (#553 section 3) is worth another attempt
     // and says nothing about the service provider, so it pauses nobody.
     const cell = !!answer && answer.kind === 'cell';
-    const retry = network || cell || Rules.retryable(status);
-    const struggling = network || status === 429 || status >= 500;
+    // SO IS A ROSTER THIS SERVICE COULD NOT READ (#2767), for both reasons.
+    const local = !!answer && answer.kind === 'local';
+    const retry = network || cell || local || Rules.retryable(status);
+    const struggling = network || status === HttpStatus.TOO_MANY_REQUESTS ||
+      status >= HttpStatus.INTERNAL_SERVER_ERROR;
     let retryAfterMs = 0;
     const header = answer && answer.headers && answer.headers['retry-after'];
     if (header) {
@@ -2550,9 +3377,11 @@ class ScimClients {
       code = 'STS-SCIMC-0002';
     } else if (answer.kind === 'build') {
       code = 'STS-SCIMC-0004';
-    } else if (answer.status === 401 || answer.status === 403) {
+    } else if (answer.status === HttpStatus.UNAUTHORIZED || answer
+      .status === HttpStatus.FORBIDDEN) {
       code = 'STS-SCIMC-0009';
-    } else if (answer.status >= 400 && answer.status < 500 &&
+    } else if (answer.status >= HttpStatus.BAD_REQUEST && answer
+      .status < HttpStatus.INTERNAL_SERVER_ERROR &&
                !Rules.retryable(answer.status)) {
       code = 'STS-SCIMC-0007';
     }
@@ -2617,8 +3446,37 @@ class ScimClients {
     // never pushed. Each is done, not failed.
     const idle = await this.nothingToSend(c, row);
     if (idle) {
+      // A person handed over to another cell is not THIS cell's to list as
+      // kept out any more (#2767); one who still is stays listed.
+      if (!this.keptOutOf(c, row.type, row.uuid)) {
+        this.noteKeptOut(c, row, null);
+      }
       log.debug("Leaving ScimClients.sendInRealm(). Nothing to send.");
-      return { ok: true, status: 200, kind: '', judgement: { ok: true } };
+      return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
+        true } };
+    }
+    // KEPT OUT (#2733), decided — and recorded — before the service
+    // provider is asked anything: never pushed, so nothing to do; pushed
+    // before, so on to syncUser() or syncGroup(), which deprovision it. A
+    // role group goes the same way out of scope as kept out (#2767): with no
+    // link it is left alone, never looked for.
+    const kept = this.keptOutOf(c, row.type, row.uuid);
+    const role = row.type === 'Group' ? this.roleOfGroupRow(c, row) : '';
+    if (role === NOT_KNOWN || (kept && kept.reason === NOT_KNOWN)) {
+      const unknown = this.notKnown(row.type);
+      log.debug("Leaving ScimClients.sendInRealm(). Not known.");
+      return this.failure(row, unknown.answer, unknown.code, unknown.why);
+    }
+    this.noteKeptOut(c, row, kept);
+    const held = kept || role ? this.linkOf(c, row.type, row.uuid) : null;
+    if ((kept || role) && (!held || !held.remoteId)) {
+      if (held) {
+        // A cell's link with no id: the one groupByMerge() keeps.
+        this.writeLink(c, row.type, row.uuid, null);
+      }
+      log.debug("Leaving ScimClients.sendInRealm(). Kept out.");
+      return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
+        true } };
     }
     const disc = await this.discovery(c);
     if (!disc.ok && disc.answer &&
@@ -2638,7 +3496,7 @@ class ScimClients {
     if (outcome.ok) {
       this.notePause(row, false, true, 0);
       log.debug("Leaving ScimClients.sendInRealm(). Delivered.");
-      return { ok: true, status: outcome.status || 200, kind: '',
+      return { ok: true, status: outcome.status || HttpStatus.OK, kind: '',
                judgement: { ok: true } };
     }
     log.debug("Leaving ScimClients.sendInRealm(). Failed.");
@@ -2756,7 +3614,7 @@ class ScimClients {
   // body says so.
   private static isTooMany(answer: Json): boolean {
     helpers.log.debug("Entering ScimClients.isTooMany().");
-    const answer2 = !!answer && answer.status === 400 &&
+    const answer2 = !!answer && answer.status === HttpStatus.BAD_REQUEST &&
                     answer.scimType === 'tooMany';
     helpers.log.debug("Leaving ScimClients.isTooMany(). " + answer2);
     return answer2;
@@ -2767,8 +3625,10 @@ class ScimClients {
   // answers to an If-Match it no longer holds.
   private static isStale(answer: Json): boolean {
     helpers.log.debug("Entering ScimClients.isStale().");
-    const stale = !!answer && (answer.status === 412 ||
-      (answer.status === 400 && answer.scimType === 'invalidVers'));
+    const stale = !!answer && (answer
+      .status === HttpStatus.PRECONDITION_FAILED ||
+      (answer.status === HttpStatus.BAD_REQUEST && answer
+        .scimType === 'invalidVers'));
     helpers.log.debug("Leaving ScimClients.isStale(). " + stale);
     return stale;
   }
@@ -2805,7 +3665,7 @@ class ScimClients {
       version = ScimClients.etagOf(fresh);
     }
     log.debug("Leaving ScimClients.writeKnown(). Stale too often.");
-    return { ok: false, status: 412, kind: 'status',
+    return { ok: false, status: HttpStatus.PRECONDITION_FAILED, kind: 'status',
              code: 'STS-SCIMC-0021',
              why: 'the ' + method + ' was refused as stale (HTTP 412 or ' +
                   'invalidVers) ' + (rounds + 1) + ' times' };
@@ -2881,7 +3741,8 @@ class ScimClients {
       return { ok: true, id: String(id), etag: ScimClients.etagOf(answer),
                created: true };
     }
-    if (answer.status !== 409 || answer.scimType !== 'uniqueness') {
+    if (answer.status !== HttpStatus.CONFLICT || answer
+      .scimType !== 'uniqueness') {
       // A 409 WITHOUT `uniqueness` is not "it is already there" (RFC 7644
       // section 3.12 gives 409 to uniqueness alone, but a service provider
       // may answer it to a conflict of its own): nothing is adopted on a
@@ -3034,7 +3895,16 @@ class ScimClients {
     // THE TRANSFER DECISION (#553 section 2): a refusal is OUT OF SCOPE —
     // not pushed, and deprovisioned through its link if it was.
     const keptOut = entry ? this.transferRefusal(c, row.uuid) : '';
-    const wanted = !!entry && !keptOut && this.inScope(c, entry);
+    // AN ADMINISTRATOR IS KEPT OUT TOO (#2733): out of scope, and so
+    // deprovisioned below if they were pushed before they became one.
+    const inScope = !!entry && !keptOut && this.inScope(c, entry);
+    const administers = inScope ? this.administratorOf(entry) : null;
+    if (administers && administers.reason === NOT_KNOWN) {
+      // Asked again here: discovery was awaited since sendInRealm() asked.
+      log.debug("Leaving ScimClients.syncUser(). Not known.");
+      return this.notKnown('User');
+    }
+    const wanted = inScope && !administers;
     if (!wanted) {
       if (keptOut) {
         const held = this.linkOf(c, 'User', row.uuid);
@@ -3058,7 +3928,7 @@ class ScimClients {
         // Through writeKnown(): If-Match, and a stale version re-read.
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.syncUser(). The delete failed.");
           return { ok: false, answer: gone };
         }
@@ -3067,18 +3937,19 @@ class ScimClients {
         return { ok: true, status: gone.status };
       }
       const off = await this.deactivate(c, disc, path, remote.etag || '');
-      if (!off.ok && off.status !== 404) {
+      if (!off.ok && off.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncUser(). The deactivate failed.");
         return { ok: false, answer: off };
       }
-      this.writeLink(c, 'User', row.uuid, off.status === 404 ? null :
+      this.writeLink(c, 'User', row.uuid, off.status === HttpStatus.NOT_FOUND ?
+                     null :
         Object.assign({}, remote.link || {}, { remoteId: remote.id,
           etag: ScimClients.etagOf(off), inactive: true,
           dn: entry ? entry.dn : '', name: row.name || '' }));
       log.debug("Leaving ScimClients.syncUser(). Deactivated.");
       return { ok: true, status: off.status };
     }
-    const body = this.outboundUser(c, entry);
+    const body = this.outboundUser(c, entry, disc);
     const refused = this.unsendable(disc, 'User', body);
     if (refused) {
       log.debug("Leaving ScimClients.syncUser(). Not sendable.");
@@ -3090,16 +3961,20 @@ class ScimClients {
       return remote;
     }
     let result: Json = null;
+    let owned = ScimClients.ownedOf(body);
     if (remote.id) {
       const path = disc.endpoints.User + '/' + encodeURIComponent(remote.id);
       // What was sent before and is gone now is cleared, not left behind.
       const replaced = await this.writeKnown(c, disc, 'PUT', path,
-        ScimClients.withClears(body, remote.link && remote.link.owned),
+        ScimClients.withClears(body, remote.link && remote.link.owned,
+                               this.clearable(disc)),
         remote.etag || '');
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
                    etag: ScimClients.etagOf(replaced) };
-      } else if (replaced.status !== 404) {
+        owned = this.ownedAfter(body, remote.link && remote.link.owned,
+                                disc);
+      } else if (replaced.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncUser(). The replace failed.");
         return { ok: false, answer: replaced };
       }
@@ -3115,7 +3990,7 @@ class ScimClients {
     this.writeLink(c, 'User', row.uuid, { remoteId: result.id,
       etag: result.etag || '', inactive: body.active === false,
       dn: entry.dn, name: String(body.userName || ''),
-      owned: ScimClients.ownedOf(body) });
+      owned: owned });
     // A person deactivated there and active again is a member again: a group
     // leaves out a member whose link says inactive (syncGroup()).
     const reactivated = !!(remote.link && remote.link.inactive) &&
@@ -3141,6 +4016,16 @@ class ScimClients {
   private async syncGroup(c: Json, disc: Json, row: Json): Promise<Json> {
     const { log, directory } = this.deps;
     log.debug("Entering ScimClients.syncGroup(). " + row.uuid);
+    const role = this.roleOfGroupRow(c, row);
+    if (role === NOT_KNOWN) {
+      log.debug("Leaving ScimClients.syncGroup(). Not known.");
+      return this.notKnown('Group');
+    }
+    if (role) {
+      const left = await this.leaveRoleGroup(c, disc, row);
+      log.debug("Leaving ScimClients.syncGroup(). A role group.");
+      return left;
+    }
     if (this.multi()) {
       // A GROUP ACROSS CELLS (#553 section 3): each cell's share, and one
       // owner cell for its lifecycle.
@@ -3151,7 +4036,12 @@ class ScimClients {
     const dir = directory();
     const stored = dir.entryByUuid(row.uuid);
     const group = stored ? dir.readGroupEntry(stored.dn) : null;
-    const wanted = !!group && this.groupInScope(c, group);
+    const doubt: Json = { unknown: false };
+    const wanted = !!group && this.groupInScope(c, group, doubt);
+    if (doubt.unknown) {
+      log.debug("Leaving ScimClients.syncGroup(). The scope is not known.");
+      return this.notKnown('Group');
+    }
     const remote = await this.remoteOf(c, disc, 'Group', row.uuid);
     if (!remote.ok) {
       log.debug("Leaving ScimClients.syncGroup(). The lookup failed.");
@@ -3163,7 +4053,7 @@ class ScimClients {
           encodeURIComponent(remote.id);
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.syncGroup(). The delete failed.");
           return { ok: false, answer: gone };
         }
@@ -3174,7 +4064,13 @@ class ScimClients {
     }
     const displayName = this.groupNameOf(group) || group.dn;
     const memberIds: string[] = [];
-    this.membersInScope(c, group).forEach((person: Json) => {
+    const people = this.membersInScope(c, group, doubt);
+    if (doubt.unknown) {
+      // A member nobody could judge would be PATCHed out on a guess.
+      log.debug("Leaving ScimClients.syncGroup(). A member is not known.");
+      return this.notKnown('Group');
+    }
+    people.forEach((person: Json) => {
       const uuid = this.uuidOf(person);
       const link = uuid ? this.linkOf(c, 'User', uuid) : null;
       if (link && link.remoteId && !link.inactive) {
@@ -3206,7 +4102,7 @@ class ScimClients {
                                 remote.etag || '');
       if (updated.ok) {
         result = { ok: true, id: remote.id, etag: ScimClients.etagOf(updated) };
-      } else if (updated.status !== 404) {
+      } else if (updated.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncGroup(). The update failed.");
         return { ok: false, answer: updated };
       }
@@ -3222,6 +4118,47 @@ class ScimClients {
     this.writeLink(c, 'Group', row.uuid, { remoteId: result.id,
       etag: result.etag || '', dn: group.dn, name: displayName });
     log.debug("Leaving ScimClients.syncGroup(). Delivered.");
+    return { ok: true };
+  }
+
+  // A role group leaves a client (#2767), in one cell or across cells: each
+  // cell takes out the members IT linked, and drops its link. NEVER A
+  // DELETE, and no question of the owner cell, which has nothing to decide:
+  // the group may be the service provider's own, adopted by its displayName
+  // by a release before #2733, with administrators of its own in it.
+  //
+  // A provider with no PATCH could only be sent a whole member list, which
+  // is the overwrite this avoids, so it is sent nothing; and a 403 (it
+  // protects the group), a 404 (it is gone) and a 405 or 501 (PATCH it
+  // advertised and does not do) are its last word. Each drops the link.
+  // Anything else keeps it and fails as any delivery does.
+  //
+  // AN ADMINISTRATOR'S OWN LINK MAY BE GONE BEFORE THE GROUP IS REACHED,
+  // and nothing is owed then. `deprovision: deactivate` keeps the link, so
+  // linkedUserIds() still names them; it goes only where the User itself is
+  // gone there (DELETE, or a 404), and RFC 7643 section 3.1 never lets an id
+  // be used again, so one left in a member list names nobody.
+  private async leaveRoleGroup(c: Json, disc: Json, row: Json):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.leaveRoleGroup(). " + row.uuid);
+    const link = this.linkOf(c, 'Group', row.uuid);
+    if (link && link.remoteId && disc.patch) {
+      const path = disc.endpoints.Group + '/' +
+        encodeURIComponent(link.remoteId);
+      const out = await this.patchShare(c, disc, path, { share: [],
+        before: Array.isArray(link.members) ? link.members : [] }, '',
+        link.etag || '');
+      const settled = out.ok || [HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND,
+        HttpStatus.METHOD_NOT_ALLOWED, HttpStatus.NOT_IMPLEMENTED]
+        .indexOf(out.status) >= 0;
+      if (!settled) {
+        log.debug("Leaving ScimClients.leaveRoleGroup(). Failed.");
+        return { ok: false, answer: out };
+      }
+    }
+    this.writeLink(c, 'Group', row.uuid, null);
+    log.debug("Leaving ScimClients.leaveRoleGroup(). Left.");
     return { ok: true };
   }
 
@@ -3295,11 +4232,13 @@ class ScimClients {
 
   // Whether a group is in a client's scope by its DEFINITION — the mode and
   // the selection, not who is in it (member-groups asks every cell's share).
-  private groupDefined(c: Json, group: Json): boolean {
+  private groupDefined(c: Json, group: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupDefined(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none') {
+    if (!group || c.groupMode === 'none' ||
+        this.confersRole(group, doubt)) {
+      // Never a role group (#2733): see groupInScope().
       answer = false;
     } else if (c.groupMode === 'selected') {
       answer = this.namesGroup(c.groups, { dn: group.dn,
@@ -3320,14 +4259,16 @@ class ScimClients {
    * @param group - the group's entry object, with this cell's members
    * @param queue - true to queue a member who is not there yet (their
    *   group is queued again once they are)
+   * @param doubt - an object whose `unknown` is set when a member could not
+   *   be judged, so the share is not one to act on (#2767)
    * @returns the ids, sorted
    */
-  shareOf(c: Json, group: Json, queue: boolean): string[] {
+  shareOf(c: Json, group: Json, queue: boolean, doubt?: Json): string[] {
     const { log, directory } = this.deps;
     log.debug("Entering ScimClients.shareOf().");
     const dir = directory();
     const out: string[] = [];
-    this.membersInScope(c, group).forEach((person: Json) => {
+    this.membersInScope(c, group, doubt).forEach((person: Json) => {
       const uuid = this.uuidOf(person);
       const link = uuid ? this.linkOf(c, 'User', uuid) : null;
       if (link && link.remoteId && !link.inactive) {
@@ -3357,6 +4298,22 @@ class ScimClients {
     });
     log.debug("Leaving ScimClients.linkedUserIds().");
     return out;
+  }
+
+  // A failure because whether a person administers the realm, or a group
+  // confers a role, could not be read (#2767): nothing is sent, and the
+  // delivery is retried, pausing nobody — the service provider did nothing.
+  private notKnown(type: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.notKnown().");
+    const why = type === 'Group'
+      ? 'whether the group confers one of this service\'s roles, or its ' +
+        'members administer the realm, could not be read; nothing is sent'
+      : 'whether the person administers the realm could not be read; ' +
+        'nothing is sent';
+    log.debug("Leaving ScimClients.notKnown().");
+    return { ok: false, code: 'STS-SCIMC-0038', why: why,
+             answer: { kind: 'local', status: 0, why: why } };
   }
 
   // A failure because another cell did not answer: retried, pausing nobody.
@@ -3457,13 +4414,21 @@ class ScimClients {
       const dir = directory();
       const stored = dir.entryByUuid(uuid);
       const group = stored ? dir.readGroupEntry(stored.dn) : null;
-      const members = group && this.groupDefined(c, group)
-        ? this.shareOf(c, group, false) : [];
+      const doubt: Json = { unknown: false };
+      const members = group && this.groupDefined(c, group, doubt)
+        ? this.shareOf(c, group, false, doubt) : [];
       if (given.recheck && this.ownerCell(c, uuid) === this.here()) {
         const link = this.linkOf(c, 'Group', uuid);
         this.enqueue(c, 'Group', uuid, group
           ? this.groupNameOf(group) : (link && link.name) || '');
         this.deliverSoon();
+      } else if (doubt.unknown) {
+        // NO ANSWER RATHER THAN A SHORT ONE (#2767): the owner deletes a
+        // group no cell has a member in, and PUTs the shares it is given.
+        // Refused, this cell reads there as one that did not answer, and
+        // the owner waits (STS-SCIMC-0032).
+        throw new Error(errorCodes.tag('STS-SCIMC-0038') +
+                        this.notKnown('Group').why);
       }
       return { members: members };
     });
@@ -3525,8 +4490,13 @@ class ScimClients {
     const dir = directory();
     const stored = dir.entryByUuid(row.uuid);
     const group = stored ? dir.readGroupEntry(stored.dn) : null;
-    const defined = !!group && this.groupDefined(c, group);
-    const share = defined ? this.shareOf(c, group, true) : [];
+    const doubt: Json = { unknown: false };
+    const defined = !!group && this.groupDefined(c, group, doubt);
+    const share = defined ? this.shareOf(c, group, true, doubt) : [];
+    if (doubt.unknown) {
+      log.debug("Leaving ScimClients.syncGroupCells(). Not known.");
+      return this.notKnown('Group');
+    }
     await this.handOverMovedMembers(c, this.linkOf(c, 'Group', row.uuid),
                                     share);
     const link = this.linkOf(c, 'Group', row.uuid);
@@ -3613,7 +4583,7 @@ class ScimClients {
         log.debug("Leaving ScimClients.groupByPatch(). Patched.");
         return { ok: true };
       }
-      if (patched.status !== 404 || round > 0) {
+      if (patched.status !== HttpStatus.NOT_FOUND || round > 0) {
         log.debug("Leaving ScimClients.groupByPatch(). The PATCH failed.");
         return { ok: false, answer: patched };
       }
@@ -3690,7 +4660,7 @@ class ScimClients {
       const path = disc.endpoints.Group + '/' + encodeURIComponent(remote.id);
       const out = await this.patchShare(c, disc, path,
         Object.assign({}, facts, { share: [] }), '', remote.etag || '');
-      if (!out.ok && out.status !== 404) {
+      if (!out.ok && out.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.groupLeft(). The PATCH failed.");
         return { ok: false, answer: out };
       }
@@ -3753,7 +4723,7 @@ class ScimClients {
       const path = disc.endpoints.Group + '/' + encodeURIComponent(remote.id);
       const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                          remote.etag || '');
-      if (!gone.ok && gone.status !== 404) {
+      if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.ownerLifecycle(). Not deleted.");
         return { ok: false, answer: gone };
       }
@@ -3815,7 +4785,7 @@ class ScimClients {
           encodeURIComponent(remote.id);
         const gone = await this.writeKnown(c, disc, 'DELETE', path, null,
                                            remote.etag || '');
-        if (!gone.ok && gone.status !== 404) {
+        if (!gone.ok && gone.status !== HttpStatus.NOT_FOUND) {
           log.debug("Leaving ScimClients.groupByMerge(). Not deleted.");
           return { ok: false, answer: gone };
         }
@@ -3842,7 +4812,7 @@ class ScimClients {
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
                    etag: ScimClients.etagOf(replaced) };
-      } else if (replaced.status !== 404) {
+      } else if (replaced.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.groupByMerge(). Not replaced.");
         return { ok: false, answer: replaced };
       }
@@ -3971,27 +4941,60 @@ class ScimClients {
     const multi = this.multi();
     try {
       const desired: Record<string, boolean> = {};
+      // WHO COULD NOT BE JUDGED (#2767): queued, so the delivery retries
+      // until they can be, and never counted as deprovisioned.
+      const unknown: Record<string, boolean> = {};
+      // The administrators kept out, by key, for the listing below.
+      const administrators: Record<string, Json> = {};
       // EACH CELL RECONCILES ITS OWN RESIDENTS (#553 section 6): pushable()
       // leaves out a projection and a person the policy keeps out.
       dir.allPersons().forEach((person: Json) => {
         const uuid = this.uuidOf(person);
-        if (uuid && this.pushable(c, person)) {
+        const doubt: Json = { unknown: false };
+        if (uuid && this.pushable(c, person, doubt)) {
           desired['User|' + uuid] = true;
           this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
           result.users++;
+        } else if (uuid && (!multi || !this.projectedHere(uuid)) &&
+                   this.inScope(c, person)) {
+          const held = this.administratorOf(person);
+          if (doubt.unknown || (held && held.reason === NOT_KNOWN)) {
+            unknown['User|' + uuid] = true;
+            this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
+          } else if (held) {
+            // KEPT OUT (#2733): queued so its delivery records the decision
+            // and deprovisions what was pushed — never desired.
+            administrators['User|' + uuid] = person;
+            this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
+          }
         }
       });
       if (c.groupMode !== 'none') {
         dir.allGroupEntries().forEach((group: Json) => {
           const uuid = this.uuidOf(group);
-          if (uuid && this.groupInScope(c, group)) {
+          const doubt: Json = { unknown: false };
+          if (uuid && this.groupInScope(c, group, doubt)) {
             desired['Group|' + uuid] = true;
             this.enqueue(c, 'Group', uuid,
                          this.groupNameOf(group));
             result.groups++;
+          } else if (uuid && (doubt.unknown || this.roleGroupOf(group)) &&
+                     this.groupWouldGo(c, group)) {
+            // KEPT OUT (#2733), or not known, for the person's reasons
+            // above.
+            unknown['Group|' + uuid] = !!doubt.unknown;
+            this.enqueue(c, 'Group', uuid, this.groupNameOf(group));
           }
         });
       }
+      // WHAT THIS CLIENT IS LISTED AS KEEPING OUT, asked again (#2767): a
+      // scope or a group mode narrowed since puts a resource outside both
+      // loops above, and only its own delivery takes it off the list.
+      this.keptOutRows(c.identifier, Infinity).forEach((one: Json) => {
+        if (!desired[one.type + '|' + one.uuid]) {
+          this.enqueue(c, one.type, one.uuid, one.name);
+        }
+      });
       const disc = await this.discovery(c, true);
       for (const type of ['User', 'Group']) {
         if (type === 'Group' && c.groupMode === 'none' &&
@@ -4010,7 +5013,8 @@ class ScimClients {
         }
         listed.resources.forEach((one: Json) => {
           const uuid = String((one && one.externalId) || '').toLowerCase();
-          if (!UUID_SHAPED.test(uuid) || desired[type + '|' + uuid]) {
+          if (!UUID_SHAPED.test(uuid) || desired[type + '|' + uuid] ||
+              unknown[type + '|' + uuid]) {
             return;
           }
           const link = this.linkOf(c, type, uuid);
@@ -4019,9 +5023,32 @@ class ScimClients {
           if (!link && !dir.entryByUuid(uuid)) {
             return;
           }
+          if (type === 'Group') {
+            const role = this.roleOfGroupRow(c, { uuid: uuid, name: '' });
+            if (role === NOT_KNOWN) {
+              this.enqueue(c, type, uuid, link ? link.name : '');
+              return;
+            }
+            if (role && !link) {
+              // A role group this client never linked is left alone
+              // (#2767), so there is nothing to queue or count.
+              return;
+            }
+          }
           if (multi && !link && !this.reconcilesUnlinked(c, type, uuid,
                                                          one)) {
             return;
+          }
+          const administrator = administrators[type + '|' + uuid];
+          if (!link && administrator && one.id) {
+            // AN ADMINISTRATOR FOUND THERE AND NEVER LINKED (#2767) — made
+            // by another client, or before the link was lost — is linked to
+            // the resource found, as reconcilesUnlinked() does: a kept-out
+            // person with no link is a person never pushed, so their
+            // delivery sent nothing and this counted them all the same.
+            this.writeLink(c, type, uuid, { remoteId: String(one.id),
+              etag: '', dn: administrator.dn,
+              name: dir.usernameOfEntry(administrator) });
           }
           // Already deactivated there is done — unless deprovisioning now
           // means delete, when it is queued and deleted.
@@ -4137,9 +5164,16 @@ class ScimClients {
   private deliverSoon(): void {
     const { log } = this.deps;
     log.debug("Entering ScimClients.deliverSoon().");
-    this.delivery.sweep().catch(function (e: Json) {
-      log.debug("Caught in ScimClients.deliverSoon(): " +
-                ((e && e.message) || e));
+    const self = this;
+    // AFTER THE OPERATION THAT QUEUED IT COMMITS (#1590 P6): a change to a
+    // person queues its push in the person's operation, and a sweep started
+    // inside it would send what a rollback then withdraws. Outside a unit
+    // `afterCommit()` runs it now.
+    writeScope.afterCommit(function () {
+      self.delivery.sweep().catch(function (e: Json) {
+        log.debug("Caught in ScimClients.deliverSoon(): " +
+                  ((e && e.message) || e));
+      });
     });
     log.debug("Leaving ScimClients.deliverSoon().");
   }
@@ -4174,6 +5208,23 @@ class ScimClients {
     });
     log.debug("Leaving ScimClients.queuesOf().");
     return out;
+  }
+
+  // What the client's page says of the realm's custom attributes (#2732):
+  // whether the provider's User type lists the extension, which of this
+  // realm's attributes go, which do not (not defined there, or
+  // single-valued there and multi-valued here), and why /Schemas could not
+  // be read where it could not.
+  private customView(disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.customView().");
+    const plan = this.customPlan(disc);
+    log.debug("Leaving ScimClients.customView().");
+    return { offered: plan.offered,
+             sent: plan.members.map(function (one: Json) {
+               return String(one.local.name);
+             }),
+             notDefined: plan.notDefined, why: plan.why };
   }
 
   /**
@@ -4231,12 +5282,15 @@ class ScimClients {
         out.client = Object.assign({}, c, {
           queues: this.queuesOf(c.identifier, 200),
           linked: linked,
+          // What the client keeps out, and why (#2733).
+          keptOut: this.keptOutRows(c.identifier, 200),
           discovery: disc ? { ok: disc.ok, patch: disc.patch,
                               filter: disc.filter, maxResults: disc.maxResults,
                               etag: disc.etag, bulk: disc.bulk,
                               endpoints: disc.endpoints,
                               authenticationSchemes:
                                 disc.authenticationSchemes,
+                              customAttributes: this.customView(disc),
                               at: new Date(disc.at).toISOString(),
                               why: disc.why } : null });
       } else {
@@ -5011,9 +6065,9 @@ class ScimClients {
                         (action === 'retry-dead' ? 'queued again.'
                                                  : 'purged.') };
     }
-    // deliver-now
-    this.writePause(realms.currentId(), before.identifier,
-                    { failures: 0, pausedUntil: 0, probe: '' });
+    // deliver-now: the pause's run ENDED, as the probe's success ends it
+    // (`liftPause()`), or the flush and the other nodes keep the pause.
+    this.liftPause(realms.currentId(), before.identifier);
     this.dueNow(before.identifier, realms.currentId());
     this.deliverSoon();
     log.debug("Leaving ScimClients.actHere(). Delivering now.");
@@ -5042,12 +6096,20 @@ class ScimClients {
   }
 
   // A client gone: its rows, links and state.
+  //
+  // THESE DELETES ARE NOT MERGED (#2881): `mergePause()` merges two copies
+  // of a row and has nothing to say about a row that is gone, so a late
+  // copy of the pause row from another node (a flush or an apply in flight
+  // when the client was removed) can bring it back. It matters only if a
+  // client identifier is used again: the new client would start paused
+  // under the old one's run until a success or a deliver-now lifts it.
   private purgeClient(clientId: string): void {
     const { log, realms } = this.deps;
     log.debug("Entering ScimClients.purgeClient(). " + clientId);
     const realmId = realms.currentId();
     const prefix = clientId + '|';
-    [this.deliveries, this.links].forEach(function (store: Json) {
+    [this.deliveries, this.links, this.keptOut].forEach(function (store:
+                                                                 Json) {
       const map = store.realmMap(realmId);
       const keys: string[] = [];
       map.forEach(function (value: Json, key: string) {

@@ -44,6 +44,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_pki_rules");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 9;
@@ -63,7 +64,8 @@ function check(what, fn) {
 async function intermediate(realm) {
   log.debug("Entering intermediate(). " + realm);
   const r = await fetch(K.base + "/pki/ca/" + realm + "/intermediate.cer");
-  assert.strictEqual(r.status, 200, "the Intermediate of " + realm + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the Intermediate of " + realm +
+                     ": " +
                      r.status);
   const raw = Buffer.from(await r.arrayBuffer());
   const text = raw.toString("latin1");
@@ -101,7 +103,7 @@ async function settings(realm) {
   await K.set(realm, "pki.intermediateLifetimeYears", 3);
   const built = await build(realm);
   check("A1. the realm's CA is built with its settings", function () {
-    assert.strictEqual(built.status, 200, K.shown(built));
+    assert.strictEqual(built.status, HttpStatus.OK, K.shown(built));
   });
   const ca = await intermediate(realm);
   check("A2. its Intermediate holds a P-384 key", function () {
@@ -134,7 +136,7 @@ async function settings(realm) {
         "load, falls back: the build is answered and the new " +
         "Intermediate's key is one node reads (STS-PKI-0275 is a log line, " +
         "with no audit row)", function () {
-    assert.strictEqual(out.answer.status, 200, K.shown(out.answer));
+    assert.strictEqual(out.answer.status, HttpStatus.OK, K.shown(out.answer));
     log.info("A5. STS-PKI-0275 audit rows: " + out.rose);
     assert.ok(!after.der.equals(ca.der), "the Intermediate is the old one");
     assert.ok(after.x.publicKey.asymmetricKeyType,
@@ -157,7 +159,7 @@ async function hybrid() {
   const alt = await K.realm("pkialt");
   await K.set(alt, "pki.alternativeKeyAlgorithm", "ml-dsa-65");
   const built = await build(alt);
-  assert.strictEqual(built.status, 200, K.shown(built));
+  assert.strictEqual(built.status, HttpStatus.OK, K.shown(built));
   const hybridCa = await issuingCa(alt);
   check("B2. with ml-dsa-65 what the realm's Intermediate signs carries " +
         "subjectAltPublicKeyInfo, altSignatureAlgorithm and " +

@@ -29,7 +29,10 @@ const log = require('bunyan').createLogger({ name: 'zip_writer',
 
 // One archive from `entries`: `[{ name, data (Buffer or string), method?
 // (8 by default, 0 for stored), declaredSize? (to lie about the expanded
-// size) }]`. A name ending in `/` is a directory entry.
+// size) }]`. A name ending in `/` is a directory entry. `symlink: true`
+// sets the Unix file type S_IFLNK in the central-directory external
+// attributes (APPNOTE 4.4.2): the high 16 bits are 0xA1FF (0120777). A
+// signed shift of that mode is negative, so the constant is the bits.
 function makeZip(entries) {
   log.debug("Entering makeZip().");
   const locals = [];
@@ -58,7 +61,7 @@ function makeZip(entries) {
     locals.push(local, name, body);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(e.symlink ? 0x0314 : 20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
     central.writeUInt16LE(method, 10);
@@ -72,7 +75,11 @@ function makeZip(entries) {
     central.writeUInt16LE(0, 32);
     central.writeUInt16LE(0, 34);
     central.writeUInt16LE(0, 36);
-    central.writeUInt32LE(/\/$/.test(e.name) ? 0x10 : 0, 38);
+    let external = /\/$/.test(e.name) ? 0x10 : 0;
+    if (e.symlink) {
+      external = (0xA1FF0000 | external) >>> 0;
+    }
+    central.writeUInt32LE(external, 38);
     central.writeUInt32LE(offset, 42);
     centrals.push(central, name);
     offset += local.length + name.length + body.length;

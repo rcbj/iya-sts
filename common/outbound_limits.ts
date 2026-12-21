@@ -50,6 +50,12 @@
 //      filter, a few hundred bytes), and the bound exists so that a value a
 //      partner or a caller supplied cannot make one arbitrarily large.
 //
+// TWO DIALERS JOINED LATE (#2321, ASVS 5.0.0 13.2.6): a registered RFC 9101
+// `request_uri` (`oauth-oidc/request_object.ts`), whose overall deadline is
+// its own `oauth2.requestUriTimeoutMs` (`deadlineSetting`), and the RFC 9728
+// import (`oauth-oidc/protected_resource_metadata.ts`). Until then both kept
+// only an inactivity timeout and node's global agent.
+//
 // THE DEFAULTS CHANGE NOTHING A NORMAL CALL DOES: 64 connections to one
 // partner and 1024 in all are far above what one process opens (a sign-in
 // opens one or two), two minutes is eight times the longest inactivity
@@ -84,6 +90,11 @@ interface GuardOptions {
   // A deadline other than the setting, or 0 for none (a stream bounded by
   // its own byte and event caps).
   deadlineMs?: number;
+  // The setting a `deadlineMs` of the caller's own comes from, named in the
+  // log line and the `why` instead of `federation.outboundDeadlineMs`
+  // (#2321: a registered request_uri's deadline is
+  // `oauth2.requestUriTimeoutMs`).
+  deadlineSetting?: string;
   // Over TLS, the connect timeout runs to the end of the handshake.
   secure?: boolean;
   // Where the call goes, for the log line.
@@ -143,20 +154,37 @@ class KeyedHttpsAgent extends https.Agent {
 }
 
 // How long a kept-alive socket may stay idle in the pool.
-const IDLE_SOCKET_MS = 30000;
+import CommonProperties = require('./properties');
+const IDLE_SOCKET_MS = CommonProperties.IDLE_SOCKET_MS;
 
 // The most a request-target (path and query) may take, in bytes: RFC 9110
 // section 4.1's "at least 8000 octets", rounded to 8 KiB (#2247).
-const MAX_REQUEST_TARGET_BYTES = 8192;
+const MAX_REQUEST_TARGET_BYTES = CommonProperties.MAX_REQUEST_TARGET_BYTES;
 
 // The most the header fields of one request may take, in bytes, counted as
 // `name: value` plus the CRLF: Node.js's default `maxHeaderSize` (#2247).
-const MAX_HEADER_BYTES = 16384;
+const MAX_HEADER_BYTES = CommonProperties.MAX_HEADER_BYTES;
 
 // Whether the warning that requests are waiting for a socket stands.
 let waitingNoted = false;
 
 class OutboundLimits {
+  /**
+   * A setting or argument read as a number, the fallback only where it is
+   * not one.
+   *
+   * @param value - what was read
+   * @param fallback - the number for an absent or unreadable value
+   * @returns the number
+   */
+  static numberOr(value: unknown, fallback: number): number {
+    log.debug("Entering OutboundLimits.numberOr().");
+    const n = Number(value);
+    log.debug("Leaving OutboundLimits.numberOr().");
+    return value === null || value === undefined || value === '' ||
+      !Number.isFinite(n) ? fallback : n;
+  }
+
   /**
    * The connection caps, from the settings.
    *
@@ -164,10 +192,12 @@ class OutboundLimits {
    */
   static caps(): { perHost: number; total: number } {
     log.debug("Entering OutboundLimits.caps().");
-    const perHost = Math.max(1, Number(config.value(
-      'federation.outboundMaxSockets')) || 64);
-    const total = Math.max(perHost, Number(config.value(
-      'federation.outboundMaxTotalSockets')) || 1024);
+    // Read as given, with the default only for a value that is not a
+    // number (#2403): `Number(x) || n` is the form the style rules ban.
+    const perHost = Math.max(1, OutboundLimits.numberOr(config.value(
+      'federation.outboundMaxSockets'), 64));
+    const total = Math.max(perHost, OutboundLimits.numberOr(config.value(
+      'federation.outboundMaxTotalSockets'), 1024));
     log.debug("Leaving OutboundLimits.caps().");
     return { perHost: perHost, total: total };
   }
@@ -247,10 +277,10 @@ class OutboundLimits {
    */
   static deadlineMs(timeoutMs?: number): number {
     log.debug("Entering OutboundLimits.deadlineMs().");
-    const setting = Math.max(1000, Number(config.value(
-      'federation.outboundDeadlineMs')) || 120000);
+    const setting = Math.max(1000, OutboundLimits.numberOr(config.value(
+      'federation.outboundDeadlineMs'), 120000));
     log.debug("Leaving OutboundLimits.deadlineMs().");
-    return Math.max(setting, Number(timeoutMs) || 0);
+    return Math.max(setting, OutboundLimits.numberOr(timeoutMs, 0));
   }
 
   /**
@@ -261,8 +291,8 @@ class OutboundLimits {
   static connectTimeoutMs(): number {
     log.debug("Entering OutboundLimits.connectTimeoutMs().");
     log.debug("Leaving OutboundLimits.connectTimeoutMs().");
-    return Math.max(100, Number(config.value(
-      'federation.outboundConnectTimeoutMs')) || 10000);
+    return Math.max(100, OutboundLimits.numberOr(config.value(
+      'federation.outboundConnectTimeoutMs'), 10000));
   }
 
   // Notes, as a state change, whether requests are queued for a socket on
@@ -398,10 +428,12 @@ class OutboundLimits {
     const total = o.deadlineMs === 0 ? 0
       : (Number(o.deadlineMs) > 0 ? Number(o.deadlineMs)
         : OutboundLimits.deadlineMs(o.timeoutMs));
+    const deadlineSetting = Number(o.deadlineMs) > 0 && o.deadlineSetting
+      ? String(o.deadlineSetting) : 'federation.outboundDeadlineMs';
     if (total > 0) {
       deadline = setTimeout(function () {
         expire('STS-HTTP-0033', 'did not finish within its overall deadline ' +
-               'of ' + total + 'ms (federation.outboundDeadlineMs)');
+               'of ' + total + 'ms (' + deadlineSetting + ')');
       }, total);
       if (deadline && typeof deadline.unref === 'function') {
         deadline.unref();

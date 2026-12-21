@@ -64,6 +64,7 @@ const revocation = require('../common/pki_revocation');
 
 const log = require('bunyan').createLogger({ name: 'cert_enrollment',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const ALICE = 'ce-alice-' + RUN;
@@ -717,6 +718,34 @@ function ldapWrite(entry, name, values) {
   return true;
 }
 
+// AN EAB KEY IS CREATED UNDER ITS ENTRY'S ISSUANCE LOCK (#2373's
+// follow-up): two creates for one entry at once, and the second is refused
+// STS-PKI-0317 (429) rather than both counting the 50-key cap at once.
+async function checkEabLock(t) {
+  log.debug("Entering checkEabLock().");
+  t.log.info('=== 6b. an EAB key is created under the holder lock ===');
+  const entry = { kind: 'person', id: ALICE };
+  const both = await Promise.all([
+    core.createEabHeld({ target: entry, createdBy: 'test' }),
+    core.createEabHeld({ target: entry, createdBy: 'test' })]);
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok' && both.every(function (one) {
+    return one.ok || one.status === HttpStatus.TOO_MANY_REQUESTS;
+  }), 'two EAB creates for one entry at once: one is made and the other ' +
+      'refused STS-PKI-0317 (429)', codes);
+  const after = await core.createEabHeld({ target: entry, createdBy: 'test' });
+  t.check(after.ok, 'the lock is given back when the create ends',
+          JSON.stringify(after.errors || ''));
+  both.concat([after]).forEach(function (one) {
+    if (one.ok) {
+      core.deleteEab(one.kid, 'test');
+    }
+  });
+  log.debug("Leaving checkEabLock().");
+}
+
 function checkCredentials(t) {
   log.debug("Entering checkCredentials().");
   t.log.info('=== 6. EAB keys and SCEP challenges ===');
@@ -980,10 +1009,11 @@ function checkMonitorAndSource(t) {
   t.log.info('=== 9. counters, and the directory withholds the secrets ===');
   monitor.resetForTests('est');
   monitor.record('est', { operation: 'simpleenroll', outcome: 'issued',
-                          status: 200, profile: 'tls-client',
+                          status: HttpStatus.OK, profile: 'tls-client',
                           principal: ALICE, serialHex: 'aa' });
   monitor.record('est', { operation: 'simpleenroll', outcome: 'refused',
-                          status: 403, errorCode: 'STS-ENROLL-0021',
+                          status: HttpStatus.FORBIDDEN, errorCode:
+                            'STS-ENROLL-0021',
                           principal: BOB });
   monitor.record('nonsense', { operation: 'x' });
   const snap = monitor.snapshot('est');
@@ -1084,6 +1114,7 @@ async function runBody(t) {
     checkNames(t);
     await checkIssuance(t);
     checkCredentials(t);
+    await checkEabLock(t);
     await checkRealmsAndModes(t);
     await checkAdmin(t);
     checkMonitorAndSource(t);

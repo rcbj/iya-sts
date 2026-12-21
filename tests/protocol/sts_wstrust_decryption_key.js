@@ -39,6 +39,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -117,7 +118,7 @@ async function decryptionState(realm) {
   log.debug("Entering decryptionState().");
   const view = await K.send(K.rb(realm) + "/admin-api/applications" +
                             "?application=" + encodeURIComponent(APP));
-  assert.strictEqual(view.status, 200, K.shown(view));
+  assert.strictEqual(view.status, HttpStatus.OK, K.shown(view));
   assert.ok(!KEY_MATERIAL.test(view.text), "the view carries a private key");
   log.debug("Leaving decryptionState().");
   return ((view.json || {}).credentials || {}).wstrustDecryption || {};
@@ -132,7 +133,7 @@ async function issued(realm) {
   const state = (r.json || {}).wstrustDecryption || {};
   check("A1. issue-wstrust-decryption-key answers the certificate and no " +
         "private key", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(state.held && state.source === "issued", K.shown(r));
     assert.ok(/BEGIN CERTIFICATE/.test(state.certificatePem || ""),
               K.shown(r));
@@ -184,7 +185,8 @@ async function used(realm, appPem, realmPem) {
   check("B2. the same request encrypted to the realm's certificate is " +
         "wsse:FailedCheck (STS-WSTRUST-0083), and no code is sent",
         function () {
-          assert.strictEqual(refused.answer.status, 500,
+          assert.strictEqual(refused.answer.status,
+                             HttpStatus.INTERNAL_SERVER_ERROR,
                              K.shown(refused.answer));
           assert.ok(/wsse:FailedCheck/.test(refused.answer.text),
                     refused.answer.text.slice(0, 400));
@@ -207,7 +209,8 @@ async function uploaded(realm) {
   });
   check("C1. a private key that is not the certificate's is refused " +
         "(STS-ADMIN-0947)", function () {
-    assert.strictEqual(mismatch.answer.status, 400, K.shown(mismatch.answer));
+    assert.strictEqual(mismatch.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(mismatch.answer));
     assert.ok(mismatch.rose >= 1, "0947 rows: " + mismatch.rose);
     assert.ok(!KEY_MATERIAL.test(mismatch.answer.text));
   });
@@ -217,7 +220,7 @@ async function uploaded(realm) {
             privateKey: mine.privateKey } });
   check("C2. the client's certificate and key are stored, source " +
         "uploaded, and the answer carries no private key", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.wstrustDecryption.source, "uploaded");
     assert.ok(!KEY_MATERIAL.test(r.text));
   });
@@ -237,7 +240,7 @@ async function removed(realm, realmPem) {
     "/admin-api/applications/remove-wstrust-decryption-key",
   { json: { application: APP } });
   check("D1. remove-wstrust-decryption-key takes it off", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.strictEqual(r.json.wstrustDecryption.held, false, K.shown(r));
   });
   const state = await decryptionState(realm);
@@ -250,7 +253,8 @@ async function removed(realm, realmPem) {
     { json: { application: APP } });
   });
   check("D3. removing it again is refused (STS-ADMIN-0950)", function () {
-    assert.strictEqual(again.answer.status, 400, K.shown(again.answer));
+    assert.strictEqual(again.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(again.answer));
     assert.ok(again.rose >= 1, "0950 rows: " + again.rose);
   });
   const answered = await post(realm, sealedRst(realmPem));

@@ -1,0 +1,319 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+name: Dependency Images
+
+# THE apt, npm AND fetch STAGES' RESULTS AS IMAGES ON THE PRIVATE ghcr.io
+# MIRROR (apt 2026-12-09, npm and fetch #2854 2026-12-17).
+#
+# CI's image builds failed whenever an outside service did: an Ubuntu or
+# Debian mirror mid-sync ("Packages.gz File has unexpected size … Mirror
+# sync in progress?", a 404 for a .deb the index still named), the npm
+# registry timing out, a 504 from download.samba.org. Every `apt-get
+# install` of a Dockerfile the test stack builds is now in a `-apt` stage of
+# its own (.github/apt-images.txt lists them), every `npm ci` and
+# `npm install` in a `-npm` stage (.github/npm-images.txt), every other
+# download — tarballs, the Go proxy, crates.io, PyPI, dnf, node, Chrome —
+# in a `-fetch` stage (.github/fetch-images.txt), and this workflow publishes
+# each stage's result as ghcr.io/rcbj/iya-sts/mirror/<kind>/<name>:<hash>.
+# A build that finds the image for its tree's hash takes it as the stage
+# and asks no outside service anything. THIS IS THE ONLY PLACE IN THE
+# REPOSITORY THAT IS MEANT TO TALK TO THEM, and it does so retried: five
+# tries per file inside apt (Acquire::Retries), npm's and curl's own
+# retries, and four whole attempts a minute apart around each install or
+# download, in the stage text itself, so the in-line fallback is retried
+# the same way.
+#
+# It was `Apt Images` (apt-images.yml) until npm became the second kind: the
+# same script publishes every kind (tests/tools/dependency-images.sh), apt,
+# npm, then fetch, and publishes the images a row names (`apt:`, `fetch:`)
+# before the row, because a stage may be built on another's image: an npm
+# one on an apt one (companion-build), a fetch one on an apt one (Samba's
+# build, the runner's venvs), and the runner's apt stage installs what the
+# Samba and Heimdal fetch stages found they link.
+#
+# The tag is the hash tests/tools/dependency-images.sh computes over what
+# decides the stage's content (its text, the stages and files it depends
+# on — for an npm stage, its package.json and lockfile, for a fetch stage
+# its pinned versions and checksums — and its base image's DIGEST on the
+# mirror, or the tag of the image it is built on), so `publish` builds and
+# pushes only a tag
+# that is ABSENT: a run with nothing changed is two manifest requests per
+# image. Nothing is ever overwritten.
+#
+# WHEN:
+#   * a push to develop, main or an M.N.x maintenance branch that touches
+#     an input, for that branch;
+#   * when Mirror Images finishes (its weekly refresh moves ubuntu:latest and
+#     the other tags, so the digests, so the tags here), and daily, for
+#     develop, main and every OPEN MAINTENANCE BRANCH — a schedule and a
+#     workflow_run run on the default branch's copy of this file, and each
+#     branch's Dockerfiles name their own tags;
+#   * by hand, for the branch it is run from.
+#
+# THE MAINTENANCE BRANCHES ARE DERIVED, NEVER NAMED (#2854, rcbj
+# 2026-12-19): the `branches` job lists the repository's branches and keeps
+# every one called M.N.x that carries tests/tools/dependency-images.sh (a
+# line cut before #2854 has nothing to publish, and its run would fail at
+# the script). Without it a base refresh moved a maintenance line's tags and
+# nothing republished them, so its builds ran in-line until somebody pushed
+# to it. The job's token reads contents and nothing else; it publishes
+# nothing, and the list it hands on is checked again, branch by branch, by
+# the first step of `publish`.
+# Not on a pull request: its package lists and lockfiles are not reviewed
+# yet, and its build needs no image — without one each stage runs in-line,
+# retried. Until this has finished for a new tree, builds of that tree run
+# in-line too; nothing waits for it.
+#
+# ONLY A REVIEWED REF PUBLISHES (#2854, the merger's review of #2905): the
+# job's first step refuses, before anything is checked out or built, any
+# run whose ref and whose matrix branch are not develop, main or an M.N.x
+# maintenance branch — the refs that change only through review. A tag is
+# first-come and never overwritten, and every build that finds it takes it
+# as a stage, so a dispatch from an unreviewed branch could otherwise
+# publish an image under a tag a reviewed tree computes, before that tree's
+# own run did. tests/fetch_images.js runs the step's script over each kind
+# of run, and holds it first.
+#
+# THE STEP IS IN THE DISPATCHED REF'S COPY OF THIS FILE, and a dispatch
+# runs that copy: a branch that edits the step out of its own copy is not
+# stopped by it. The step stops a dispatch from a branch that did not
+# change it; what stops one that did is a rule outside the tree (an
+# environment whose deployment branches are the reviewed refs, or a
+# ruleset on who may dispatch). That is a repository setting, not a file,
+# and it is OWED: until it is set, the step is a guard against a mistaken
+# dispatch, not against a hostile one.
+#
+# THE PACKAGES ARE PRIVATE, as every mirror package is (mirror-images.yml);
+# the last step fails if one is not. A package this workflow creates is
+# PUBLIC on its first push (it takes the repository's visibility), so a new
+# line in any .github/<kind>-images.txt owes one visit to
+# that package's settings page, and this workflow is red until then.
+
+on:
+  push:
+    branches: [develop, main, '[0-9]+.[0-9]+.x']
+    paths:
+      - .github/apt-images.txt
+      - .github/npm-images.txt
+      - .github/fetch-images.txt
+      - .github/image-mirror.txt
+      - tests/tools/dependency-images.sh
+      - Dockerfile
+      - tests/Dockerfile
+      - xacml-pep/Dockerfile
+      - companion/Dockerfile
+      - tests/client-lab/Dockerfile
+      - tests/saml-peers/pysaml2/Dockerfile
+      - tests/saml-peers/simplesamlphp/Dockerfile
+      - tests/saml-peers/shibboleth/Dockerfile
+      - tests/peer/Dockerfile
+      - tests/schema-validation/Dockerfile
+      - icap-clamav/Dockerfile
+      - tests/corpora/Dockerfile
+      - tests/kerberos-interop/build-samba.sh
+      - tests/kerberos-interop/build-heimdal.sh
+      - package.json
+      - package-lock.json
+      - .npmrc
+      - node-ldapjs
+      - tests/package.json
+      - tests/package-lock.json
+      - sdk/**
+      - tests/vc-suites/fetch-suites.sh
+      - tests/tools/fetch-biscuit-samples.sh
+      - tests/tools/biscuit-samples.sha256
+      - tests/peer/package.json
+      - tests/peer/package-lock.json
+      - companion/package.json
+      - companion/package-lock.json
+      - tests/scim-conformance/build-test-suite.sh
+      - tests/tools/certbot-requirements.txt
+      - tests/scim-conformance/requirements.txt
+      - tests/schemathesis/requirements.txt
+      - tests/tlsfuzzer/build-tlsfuzzer.sh
+      - tests/tlsfuzzer/requirements.txt
+      - rust/Cargo.toml
+      - rust/Cargo.lock
+      - rust/crates/sts-core/Cargo.toml
+      - rust/crates/sts-xacml/Cargo.toml
+      - rust/crates/sts-model-pep/Cargo.toml
+      - rust/bins/xacml-pep/Cargo.toml
+      - tests/client-lab/build-cards.sh
+      - tests/client-lab/patches/**
+      - tests/saml-peers/shibboleth/shibboleth.repo
+      - tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key
+      - tests/saml-peers/pysaml2/requirements.txt
+      - .github/workflows/dependency-images.yml
+  workflow_run:
+    workflows: [Mirror Images]
+    types: [completed]
+  schedule:
+    # Daily, an hour after Mirror Images' Monday refresh would have begun.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # The branches to publish for: the one the run is on, or, on the schedule
+  # and after Mirror Images, develop, main and every open M.N.x branch that
+  # has the script (see *THE MAINTENANCE BRANCHES ARE DERIVED* above).
+  branches:
+    if: github.event_name != 'workflow_run' ||
+        github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      refs: ${{ steps.refs.outputs.refs }}
+    steps:
+      - name: List the branches to publish for
+        id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "${EVENT}" in
+            schedule|workflow_run)
+              refs=(develop main)
+              script=tests/tools/dependency-images.sh
+              while read -r branch; do
+                if gh api --silent \
+                     "repos/${REPO}/contents/${script}?ref=${branch}"; then
+                  refs+=("${branch}")
+                else
+                  echo "${branch} has no ${script};" \
+                       "nothing to publish for it."
+                fi
+              done < <(gh api --paginate "repos/${REPO}/branches?per_page=100" \
+                         --jq '.[].name' |
+                       grep -E '^[0-9]+\.[0-9]+\.x$' | sort -V || true)
+              ;;
+            *)
+              refs=("${REF_NAME}")
+              ;;
+          esac
+          json="$(jq -cn '$ARGS.positional' --args "${refs[@]}")"
+          echo "Publishing for ${json}."
+          echo "refs=${json}" >> "${GITHUB_OUTPUT}"
+
+  publish:
+    needs: branches
+    if: github.event_name != 'workflow_run' ||
+        github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # tests-runner's apt image is built on the Samba and Heimdal fetch images
+    # (about twenty-five minutes cold), the runner's venvs on it, and the
+    # OID4VC wallet's cargo build is ten; every other image is minutes.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(needs.branches.outputs.refs) }}
+    # One publish at a time per branch; a second waits rather than racing the
+    # first to the same tag.
+    concurrency:
+      group: dependency-images-${{ matrix.ref }}
+      cancel-in-progress: false
+    env:
+      IMAGE_MIRROR: ghcr.io/rcbj/iya-sts/mirror
+    steps:
+      # First, before any checkout: see *ONLY A REVIEWED REF PUBLISHES*
+      # in the header. Fails closed: an event or a ref it does not know is
+      # refused.
+      - name: Refuse a ref that did not change through review
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          reviewed() {
+            [[ "$1" =~ ^(develop|main|[0-9]+\.[0-9]+\.x)$ ]]
+          }
+          case "${EVENT}" in
+            push|workflow_dispatch|schedule|workflow_run) ;;
+            *)
+              echo "::error::${EVENT} does not publish mirror images."
+              exit 1
+              ;;
+          esac
+          if [[ "${REF}" != refs/heads/* ]] ||
+             ! reviewed "${REF#refs/heads/}"; then
+            echo "::error::${REF} is not develop, main or an M.N.x" \
+                 "branch. Mirror images are published only from a ref" \
+                 "that changes through review; merge first, then run" \
+                 "this from develop."
+            exit 1
+          fi
+          if ! reviewed "${TARGET}"; then
+            echo "::error::The branch to publish for, ${TARGET}, is not" \
+                 "develop, main or an M.N.x branch."
+            exit 1
+          fi
+          echo "${EVENT} on ${REF}, publishing for ${TARGET}."
+      # With node-ldapjs: two npm stages copy the submodule, and its files
+      # are in their tags.
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          submodules: recursive
+      - name: Free disk
+        run: .github/scripts/runner-host.sh free-disk
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # A docker-container builder, for the push and for the named contexts
+      # that pin each stage's base at the digest its tag was computed over.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      # Apt, npm, fetch; each row's `apt:`/`fetch:` images go first anyway.
+      # A branch without a kind's manifest yet has no images of that kind.
+      - name: Build and push every image whose tag is absent
+        run: |
+          set -euo pipefail
+          for kind in apt npm fetch; do
+            if [ ! -f ".github/${kind}-images.txt" ]; then
+              continue
+            fi
+            for name in $(tests/tools/dependency-images.sh "${kind}" list); do
+              echo "${kind}/${name}: $(tests/tools/dependency-images.sh \
+                "${kind}" ref "${name}")"
+            done
+            tests/tools/dependency-images.sh "${kind}" publish
+          done
+      - name: Confirm the packages are private
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          public=""
+          for kind in apt npm fetch; do
+            if [ ! -f ".github/${kind}-images.txt" ]; then
+              continue
+            fi
+            for name in $(tests/tools/dependency-images.sh "${kind}" list); do
+              pkg="iya-sts/mirror/${kind}/${name}"
+              enc="$(jq -rn --arg p "${pkg}" '$p | @uri')"
+              if ! vis="$(gh api "/orgs/rcbj/packages/container/${enc}" \
+                            --jq .visibility 2>/dev/null)"; then
+                echo "::warning::Could not read the visibility of ${pkg}."
+                continue
+              fi
+              echo "${pkg}: ${vis}"
+              if [ "${vis}" != "private" ]; then
+                public="${public} ${pkg}"
+              fi
+            done
+          done
+          if [ -n "${public}" ]; then
+            echo "::error::These packages are not private:${public}"
+            exit 1
+          fi

@@ -54,6 +54,7 @@ const xml = require('../xacml/xacml_xml');
 const xacmlStore = require('../xacml/xacml_store');
 const templates = require('../xacml/xacml_templates');
 const verdicts = require('../xacml/xacml_passkey_verdicts');
+const xacmlRequest = require('../xacml/xacml_request');
 // THE ISSUANCE PEP. Requiring it installs it as the gate's decider; `run()`
 // puts back whatever was there, because every file in `run.js`'s one process
 // shares the gate.
@@ -421,7 +422,7 @@ function algorithmFacts(algorithm, lane) {
   log.debug('Leaving algorithmFacts().');
   return { algorithm: algorithm,
            postQuantum: passkeyPolicy.isPostQuantum(algorithm),
-           lane: lane === 'pqc' ? 'pqc' : 'classical' };
+           lane: lane === 'pqc' ? 'pqc' : 'primary' };
 }
 
 function postQuantumRules(t) {
@@ -482,7 +483,7 @@ function postQuantumRules(t) {
           'key is refused for being synced (STS-AUTHN-0313)',
           JSON.stringify(first));
   const named = builtIn(question(U, ['algorithm'],
-    { algorithm: 'ES256', postQuantum: false, lane: 'classical' }, signIn));
+    { algorithm: 'ES256', postQuantum: false, lane: 'primary' }, signIn));
   t.check(named.verdict === 'refuse' &&
           PK.GROUPS.indexOf('algorithm') >= 0 &&
           JSON.stringify(PK.REASONS['post-quantum']) ===
@@ -499,7 +500,7 @@ function postQuantumRules(t) {
     ['off', 'sign-in', 'registration-and-sign-in'].forEach(function (row) {
       ['ES256', 'RS256', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', '']
         .forEach(function (alg) {
-          ['', 'classical', 'pqc'].forEach(function (lane) {
+          ['', 'primary', 'pqc'].forEach(function (lane) {
             [undefined, false, true].forEach(function (be) {
               ['allow', 'disallow'].forEach(function (bePolicy) {
                 [true, false].forEach(function (carried) {
@@ -531,6 +532,30 @@ function postQuantumRules(t) {
           'E8. the strict reading and the built-in document agree on all ' +
           asked + ' post-quantum questions',
           JSON.stringify(disagreements.slice(0, 3)));
+  // #2444: the primary lane is sent as a bag holding its old name too, so
+  // a realm's own rule written against `classical` still matches; `pqc`
+  // is sent alone.
+  const laneBag = function (lane) {
+    const built = new xacmlRequest.AuthorizationRequest()
+      .passkey({ groups: ['algorithm'], algorithm: 'ES256',
+                 postQuantum: false, lane: lane }).build();
+    const values = [];
+    built.categories.forEach(function (c) {
+      c.attributes.forEach(function (a) {
+        if (a.attributeId === xacmlRequest.VOCABULARY.PASSKEY_LANE) {
+          a.values.forEach(function (v) {
+            values.push(v.lexical);
+          });
+        }
+      });
+    });
+    return values.join(',');
+  };
+  t.check(laneBag('primary') === 'primary,classical' &&
+          laneBag('pqc') === 'pqc',
+          'E8-ii. the request carries `primary` and `classical` for the ' +
+          'primary lane, `pqc` alone for the other (#2444)',
+          laneBag('primary') + ' | ' + laneBag('pqc'));
   log.debug('Leaving postQuantumRules().');
 }
 
@@ -549,10 +574,10 @@ function postQuantumAsked(t, realm) {
       username: 'nobody-' + RUN, algorithm: 'ML-DSA-65' });
     t.check(q.groups.join(',') === 'algorithm' &&
             q.algorithm === 'ML-DSA-65' && q.postQuantum === true &&
-            q.lane === 'classical' &&
+            q.lane === 'primary' &&
             q.policy.postQuantumRequired === 'sign-in',
             'E9. the question computes postQuantum from the algorithm ' +
-            'itself, reads no lane as classical, and carries the row',
+            'itself, reads no lane as primary (#2444), and carries the row',
             JSON.stringify(q));
     const refused = passkeyPolicy.postQuantumRefusal(
       { name: 'ES256', lane: 'classical' }, 'sign-in');

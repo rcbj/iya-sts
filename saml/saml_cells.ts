@@ -54,7 +54,9 @@ const log = helpers.log;
 // The inter-cell operation a query's handler asks every peer.
 const HOLDER_OP = 'saml-session-holder';
 // The length of an artifact's handle, in both profiles.
-const HANDLE_BYTES = 20;
+import SamlProperties = require('./properties');
+import SamlModel = require('./saml_model');
+const HANDLE_BYTES = SamlProperties.HANDLE_BYTES;
 
 /**
  * A question put to a cell: does it hold a live session that gave `party`
@@ -65,7 +67,13 @@ interface HolderQuestion {
   profile: string;
   party: string;
   nameId: string;
+  // The Format the query names, '' for any (#2767). A peer of an earlier
+  // build neither sends nor reads it, and is asked by the value alone.
+  nameIdFormat?: string;
 }
+
+// The Format that names no format (saml-core-2.0-os section 8.3.1).
+const UNSPECIFIED = SamlModel.term('saml2.nameIdFormat', 'unspecified');
 
 /**
  * Where a SAML back-channel request is answered in a service deployed as
@@ -112,7 +120,11 @@ class SamlCells {
     return at;
   }
 
-  // The live sessions HERE that gave `party` the NameID `nameId`.
+  // The live sessions HERE that gave `party` the NameID `nameId`, under the
+  // Format asked for where the query names one and the session recorded one
+  // (#2767): the attribute authority compares both (#2744), so a cell that
+  // holds the value under another Format must not keep the query from the
+  // cell that can answer it.
   private static holds(question: HolderQuestion): boolean | null {
     log.debug("Entering SamlCells.holds().");
     if (!question.nameId) {
@@ -122,9 +134,12 @@ class SamlCells {
     const authn = require('../authn/authn');
     const field = question.profile === 'saml11' ? 'saml11RelyingParties'
                                                 : 'saml2ServiceProviders';
+    const asked = String(question.nameIdFormat || '');
     const found = authn.sessionsMatching(function (s: any) {
       const there = (s && s[field] || {})[question.party];
       return !!there && there.nameId === question.nameId &&
+             (!asked || asked === UNSPECIFIED || !there.nameIdFormat ||
+              there.nameIdFormat === asked) &&
              !authn.sessionEnded(s);
     });
     // Null is unread. False would tell the asker this cell does not
@@ -155,7 +170,8 @@ class SamlCells {
     }
     const question: HolderQuestion = {
       realm: realmId, profile: String(body.profile || ''),
-      party: String(body.party || ''), nameId: String(body.nameId || '')
+      party: String(body.party || ''), nameId: String(body.nameId || ''),
+      nameIdFormat: String(body.nameIdFormat || '')
     };
     let holds: boolean | null = false;
     realms.run(realm, function () {
@@ -179,14 +195,16 @@ class SamlCells {
    * @param profile - 'saml2' or 'saml11'
    * @param party - the asking service provider or relying party
    * @param nameId - the NameID the query names
+   * @param nameIdFormat - the Format it names, '' or absent for any
    * @returns a promise of the cell id, or '' to answer here
    */
   static sessionHolder(req: any, profile: string, party: string,
-                       nameId: string): Promise<string> {
+                       nameId: string,
+                       nameIdFormat?: string): Promise<string> {
     log.debug("Entering SamlCells.sessionHolder().");
     const question: HolderQuestion = {
       realm: realms.currentId(), profile: profile, party: String(party || ''),
-      nameId: String(nameId || '')
+      nameId: String(nameId || ''), nameIdFormat: String(nameIdFormat || '')
     };
     // Single-cell, a relay, or a query that names nobody is answered
     // here without a read. Null from holds() is falsy, so it has to be

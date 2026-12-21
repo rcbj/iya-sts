@@ -45,6 +45,7 @@ import IssuerNames = require('../common/issuer_names');
 import WsModel = require('./ws_model');
 import WsTrustMetadata = require('./wstrust_metadata');
 import WsTrustCapabilities = require('./wstrust_capabilities');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -125,7 +126,8 @@ class WsTrustMex {
       // run 22). A well-formed envelope this endpoint refuses keeps SOAP's
       // 500.
       return this.fault(soap11, '', 'Client', 'The request is not a SOAP ' +
-                        '1.1 or SOAP 1.2 envelope.', 'STS-WSTRUST-0072', 400);
+                        '1.1 or SOAP 1.2 envelope.', 'STS-WSTRUST-0072',
+                          HttpStatus.BAD_REQUEST);
     }
     const header = this.child(root, envNs, 'Header');
     const body = this.child(root, envNs, 'Body');
@@ -164,7 +166,7 @@ class WsTrustMex {
     const headers = '<wsa:Action>' + Html.esc(reply) + '</wsa:Action>' +
       (messageId ? '<wsa:RelatesTo>' + Html.esc(messageId) +
         '</wsa:RelatesTo>' : '');
-    const out = { status: 200, type: this.typeOf(envNs, soap11),
+    const out = { status: HttpStatus.OK, type: this.typeOf(envNs, soap11),
                   body: this.envelope(envNs, wsaNs, headers, metadata) };
     log.debug("Leaving WsTrustMex.answer(). " + sections.length +
               " section(s).");
@@ -219,7 +221,8 @@ class WsTrustMex {
         Html.esc(why) + '</soap:Text></soap:Reason></soap:Fault>';
     const headers = wsaNs
       ? '<wsa:Action>' + Html.esc(wsaNs) + '/fault</wsa:Action>' : '';
-    const out = { status: status || 500, type: this.typeOf(envNs, soap11),
+    const out = { status: status || HttpStatus.INTERNAL_SERVER_ERROR, type: this
+      .typeOf(envNs, soap11),
                   body: this.envelope(envNs, wsaNs, headers, body),
                   errorCode: code };
     log.debug("Leaving WsTrustMex.fault().");

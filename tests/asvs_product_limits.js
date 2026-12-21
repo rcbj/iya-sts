@@ -18,7 +18,10 @@
 //   7. DEVELOPMENT is unchanged.
 //   8. SCIM AND SHARED SIGNALS: a scheme with no scope needs a console role.
 //   9. GNAP: no grace on an expired assertion unless an operator set one.
-//  10. RESPONSE TYPES: a client that declares none has the code flow.
+//  10. RESPONSE TYPES: a client that declares none has the code flow; the
+//      grants' opt-out lifts that, and the response-mode check (ASVS 10.4.12,
+//      #2374) still holds it to `code`'s modes until
+//      `oauth2.emptyResponseModesMeanAny` is on.
 //  11. CA FILES: confined to `security.fileRoots`, links followed.
 // ===========================================================================
 
@@ -27,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'asvs_product_limits',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -100,7 +104,8 @@ function childMain() {
       return ask('GET', '/enroll/scep?operation=GetCACaps');
     };
     const refusedGrant = function (r) {
-      return r.status === 400 && /declares no grant_types/.test(r.text);
+      return r.status === HttpStatus.BAD_REQUEST &&
+        /declares no grant_types/.test(r.text);
     };
     const keys = crypto.selfSignedRsaCertificate(
       { commonName: 'sts-test', serialNumber: '02' });
@@ -116,7 +121,8 @@ function childMain() {
     note(!refusedGrant(r), 'development: no list, any grant',
          r.status + ' ' + r.text.slice(0, 120));
     r = await scep();
-    note(r.status !== 503, 'development: SCEP answers', r.status);
+    note(r.status !== HttpStatus.SERVICE_UNAVAILABLE,
+         'development: SCEP answers', r.status);
     note(crypto.decryptElement(seal('aes256-cbc'), keys.privateKeyPem).ok,
          'development: AES-CBC is read');
     note(mode.valueInForce('krb5.enctypes').indexOf('18') >= 0,
@@ -157,18 +163,45 @@ function childMain() {
     note(noResponseTypes(r), 'and no hybrid flow', r.status);
     r = await authorize('code');
     note(!noResponseTypes(r), 'the code flow gets past this check', r.status);
+    // The opt-out lifts #1479's 0597 refusal, and the response-mode check
+    // (ASVS 5.0.0 10.4.12, rcbj on #2374) still holds a client with no
+    // response types to `code`'s modes, so `id_token`'s fragment is refused
+    // STS-OAUTH-1016; `oauth2.emptyResponseModesMeanAny` is that check's own
+    // opt-out.
+    const answered = function (one) {
+      const text = String((one.headers || {}).location || '') + one.text;
+      try {
+        return decodeURIComponent(text.replace(/\+/g, ' '));
+      } catch {
+        // Not validly percent-encoded: the text as it came.
+        return text;
+      }
+    };
     config.setOverride('oauth2.allowUndeclaredGrants', 'true');
     r = await authorize('id_token');
-    note(!noResponseTypes(r), 'the opt-out lifts it', r.status);
+    note(/unauthorized_client/.test(answered(r)) &&
+         /oauthResponseMode/.test(answered(r)) &&
+         !/declares no response_types/.test(answered(r)),
+         'the opt-out lifts 0597, and the response-mode check still ' +
+         'refuses the fragment (STS-OAUTH-1016)',
+         r.status + ' ' + answered(r).replace(/<[^>]*>/g, ' ').slice(-400));
+    config.setOverride('oauth2.emptyResponseModesMeanAny', 'true');
+    r = await authorize('id_token');
+    note(!noResponseTypes(r),
+         'with oauth2.emptyResponseModesMeanAny too, it gets past both',
+         r.status);
+    config.clearOverride('oauth2.emptyResponseModesMeanAny');
     config.clearOverride('oauth2.allowUndeclaredGrants');
 
     // --- 2. SCEP ------------------------------------------------------------
     r = await scep();
-    note(r.status === 503, 'product: SCEP answers 503', r.status);
+    note(r.status === HttpStatus.SERVICE_UNAVAILABLE,
+         'product: SCEP answers 503', r.status);
     note(!/STS-[A-Z]+-\d{4}/.test(r.text), 'and sends no error code', r.text);
     config.setOverride('scep.allowInProduct', 'true');
     r = await scep();
-    note(r.status !== 503, 'until an operator opts in', r.status);
+    note(r.status !== HttpStatus.SERVICE_UNAVAILABLE,
+         'until an operator opts in', r.status);
     config.clearOverride('scep.allowInProduct');
 
     // --- 3. XML encryption --------------------------------------------------
@@ -288,6 +321,7 @@ function childMain() {
     const PASS = 'A-long-enough-probe-passphrase-77';
     // These rows are about the role, not the second factor (#1490).
     config.setOverride('authn.allowOptionalSecondFactor', 'true');
+    config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     ['pl-plain', 'pl-reader', 'pl-writer'].forEach(function (name) {
       // Product's attribute policy (#396) requires these of every person.
       ldap.createUser(name, { invent: false, attributes: { cn: name,
@@ -298,10 +332,11 @@ function childMain() {
     rbac.grant('pl-reader', 'read', { via: 'test' });
     rbac.grant('pl-writer', 'write', { via: 'test' });
     r = await scimAs('pl-plain', PASS);
-    note(r.status === 403, 'product: a password with no role is refused at SCIM',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a password with no role is refused at SCIM',
          r.status + ' ' + r.text.slice(0, 160));
     r = await scimAs('pl-reader', PASS);
-    note(r.status === 200, 'Admin Read may read', r.status + ' ' +
+    note(r.status === HttpStatus.OK, 'Admin Read may read', r.status + ' ' +
          r.text.slice(0, 160));
     const writeAs = function (who) {
       return ask('POST', '/scim/v2/Users', { authorization: 'Basic ' +
@@ -311,29 +346,33 @@ function childMain() {
                        userName: 'pl-made-' + who }));
     };
     r = await writeAs('pl-reader');
-    note(r.status === 403, 'but not write', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'but not write', r.status);
     const ssfAs = function (who) {
       return ask('GET', '/ssf/stream', { authorization: 'Basic ' +
         Buffer.from(who + ':' + PASS).toString('base64') });
     };
     r = await ssfAs('pl-plain');
-    note(r.status === 403, 'product: a password with no role is refused at SSF',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a password with no role is refused at SSF',
          r.status + ' ' + r.text.slice(0, 160));
     r = await ssfAs('pl-reader');
-    note(r.status === 403, 'and Admin Read is not enough, Basic grants write',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'and Admin Read is not enough, Basic grants write',
          r.status + ' ' + r.text.slice(0, 160));
     r = await ssfAs('pl-writer');
-    note(r.status !== 403 && r.status !== 401, 'Admin Write may',
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'Admin Write may',
          r.status + ' ' + r.text.slice(0, 160));
     r = await writeAs('pl-writer');
-    note(r.status !== 403 && r.status !== 401, 'Admin Write may',
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'Admin Write may',
          r.status + ' ' + r.text.slice(0, 160));
     const realAllow = config.value;
     config.value = function (key) {
       return key === 'security.allowUnscopedPeople' ? true : realAllow(key);
     };
     r = await scimAs('pl-plain', PASS);
-    note(r.status === 200, 'the opt-out lifts it', r.status);
+    note(r.status === HttpStatus.OK, 'the opt-out lifts it', r.status);
     config.value = realAllow;
     // --- 10b. IN A TRUST REALM, ITS OWN ROSTER (2026-11-14, #444's D12) -----
     // The realm's Admin Read / Admin Write were read off the DEFAULT realm's
@@ -360,13 +399,16 @@ function childMain() {
     };
     r = await inRealm('GET', '/scim/v2/Users', 'pl-r-reader', undefined,
                       'application/scim+json');
-    note(r.status === 200, 'in a trust realm its own Admin Read may read ' +
+    note(r.status === HttpStatus.OK,
+         'in a trust realm its own Admin Read may read ' +
          'SCIM', r.status + ' ' + r.text.slice(0, 160));
     r = await inRealm('GET', '/ssf/stream', 'pl-r-writer');
-    note(r.status !== 403 && r.status !== 401, 'and its own Admin Write ' +
+    note(r.status !== HttpStatus.FORBIDDEN && r
+      .status !== HttpStatus.UNAUTHORIZED, 'and its own Admin Write ' +
          'may use SSF', r.status + ' ' + r.text.slice(0, 160));
     r = await inRealm('GET', '/ssf/stream', 'pl-r-reader');
-    note(r.status === 403, 'while its Admin Read is still not enough there',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'while its Admin Read is still not enough there',
          r.status);
     realms.remove(TR);
 
@@ -467,8 +509,21 @@ function childMain() {
     // --- 17. L2: the push dialer, the issuance gate, PKCE, LDAP (#1492-#1496) -
     const ssfHttp = require(ROOT_DIR + '/ssf/ssf_http');
     r = await ssfHttp.pushSet('https://127.0.0.1:9/set', 'token', {});
+    note(!r.ok && !/own network/.test(String(r.why)),
+         'product: a push to a private address is not refused for being ' +
+         'private', JSON.stringify(r));
+    // #2587: a list that admits no internal address refuses it.
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    r = await ssfHttp.pushSet('https://127.0.0.1:9/set', 'token', {});
     note(!r.ok && /internal|private|loopback|reserved/i.test(String(r.why)),
-         'product: a push to an internal address is refused', JSON.stringify(r));
+         'product: with a list that admits no loopback address, that push ' +
+         'is refused', JSON.stringify(r));
+    r = await ssfHttp.pushSet('https://8.8.8.8:9/set', 'token', {});
+    note(!r.ok && r.errorCode === 'STS-SSF-0158' &&
+         /public IP/.test(String(r.why)),
+         'product: a push to a literal public IP is refused',
+         JSON.stringify(r));
+    config.clearOverride('security.outboundAllowedHosts');
     const gate = require(ROOT_DIR + '/common/issuance_gate');
     gate.setDecider(function () {
       throw new Error('planted');
@@ -497,9 +552,13 @@ function childMain() {
          'product: the plain LDAP listener is off by default');
     note(config.value('authn.sessionIdleTimeoutS') === 1800,
          'product: sessions have a 30-minute idle timeout by default');
-    note(config.value('pki.keyAlgorithm') === 'rsa-3072' &&
+    // A new authority is EC P-384 since #2529 (CNSA 1.0), which meets
+    // ASVS 5.0.0 11.2.3 as RSA-3072 does.
+    note(config.value('pki.keyAlgorithm') === 'ec-p384' &&
          config.value('tls.selfSignedKeyBits') === 3072 &&
-         mode.defaultRsaBits() === 3072, 'product: new RSA keys are 3072 bits');
+         mode.defaultRsaBits() === 3072,
+         'product: new RSA keys are 3072 bits, and a new authority is ' +
+         'EC P-384');
     const bootDir = fs.mkdtempSync(require('os').tmpdir() + '/pl-boot-');
     const bootValue = config.value;
     let bootLog = false;
@@ -526,6 +585,7 @@ function childMain() {
     // --- 18. a second factor for everybody, and the doors that cannot ask ----
     // An app password needs no second factor there, deliberately (#1490).
     config.clearOverride('authn.allowOptionalSecondFactor');
+    config.clearOverride('authn.allowOptionalAttestedHardware');
     const appPass = credentials.createAppPassword('pl-plain', {
       name: 'a job', doors: ['scim'], createdBy: 'pl-plain' });
     note(appPass.ok, 'an app password can be made with no second factor held',
@@ -548,18 +608,22 @@ function childMain() {
             'sec-fetch-mode': fetched });
     };
     r = await signIn('cross-site', 'document', 'navigate');
-    note(r.status === 403, 'product: a link from another site starts nothing',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'product: a link from another site starts nothing',
          r.status);
     r = await signIn('same-origin', 'image', 'no-cors');
-    note(r.status === 403, 'nor does an image on this origin', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'nor does an image on this origin',
+         r.status);
     r = await signIn('same-origin', 'iframe', 'navigate');
-    note(r.status === 403, 'nor a frame', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'nor a frame', r.status);
     r = await signIn('none', 'document', 'navigate');
-    note(r.status === 200, 'an address the person typed is answered', r.status);
+    note(r.status === HttpStatus.OK, 'an address the person typed is answered',
+         r.status);
     r = await signIn('same-origin', 'document', 'navigate');
-    note(r.status === 200, 'and a link on this origin', r.status);
+    note(r.status === HttpStatus.OK, 'and a link on this origin', r.status);
     r = await signIn(undefined);
-    note(r.status === 200, 'and a program, which sends none of them', r.status);
+    note(r.status === HttpStatus.OK, 'and a program, which sends none of them',
+         r.status);
 
     // --- 11. the GNAP grace --------------------------------------------------
     note(mode.expiredAssertionGraceS() === 0,
@@ -625,7 +689,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PL_ROOT: ROOT, PL_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -9,7 +9,7 @@
 // A SCEP CLIENT (RFC 8894), WRITTEN FOR THE TESTS AND SHARING NO CODE WITH
 // `scep/` OR `common/cert_enrollment.js`.
 //
-// `tests/vendored/sts_scep_enrollment.js` asserts what iya-sts does over the
+// `tests/protocol/sts_scep_enrollment.js` asserts what iya-sts does over the
 // wire, and the property that makes such a job worth running is that the two
 // ends of the exchange are INDEPENDENT implementations: a CMS structure built
 // and read by one codec verifies perfectly and interoperates with nobody. So
@@ -27,11 +27,11 @@
 //     needs;
 //   * a CertRep is read with `forge.asn1` and its signature checked with node.
 //
-// The certificate helpers for the EC cases use the vendored parent-project
-// encoder (`common/vendored/x509.js`), which is that project's independent PKI
-// code and not this service's, as `sts_user_credentials.js` does.
+// The certificate helpers for the EC cases use this service's encoder
+// (`common/crypto_impl/x509.js`, its own since #1280, not a vendored parent
+// copy), as `sts_user_credentials.js` does. The CMS above stays forge's.
 //
-// It is a LOCAL HELPER (tests/vendored/MANIFEST.js), owned here.
+// It is a LOCAL HELPER (tests/protocol/MANIFEST.js), owned here.
 // ---------------------------------------------------------------------------
 
 const nodeCrypto = require("crypto");
@@ -39,6 +39,7 @@ const forge = require("node-forge");
 
 const log = require("bunyan").createLogger({ name: "scep_client",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const asn1 = forge.asn1;
 
@@ -147,7 +148,7 @@ function pemBody(pem) {
 function rsaKey(bits) {
   log.debug("Entering rsaKey().");
   const pair = nodeCrypto.generateKeyPairSync("rsa", {
-    modulusLength: bits || 2048,
+    modulusLength: bits || 3072,
     publicKeyEncoding: { type: "spki", format: "pem" },
     privateKeyEncoding: { type: "pkcs8", format: "pem" }
   });
@@ -532,7 +533,7 @@ async function getCaCert(base) {
   log.debug("Entering getCaCert().");
   const r = await http(base + "?operation=GetCACert");
   let parsed = { certificates: [], crls: [] };
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     parsed = certsOnly(r.body);
   }
   // The RA certificate is the one whose key may encrypt: keyEncipherment and

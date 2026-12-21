@@ -76,6 +76,7 @@ const assert = require("assert");
 const authnSignin = require("./authn_signin");
 const portal = require("./portal_signin.js");
 const passkeys = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -101,7 +102,7 @@ const SEED = "Ra-" + k.STAMP + "-Seed-Passw0rd";
 async function ok(realm, path, body, what) {
   log.debug("Entering ok(). " + path);
   const r = await k.call(realm, "POST", path, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -112,7 +113,8 @@ async function setting(realm, key, value) {
   log.debug("Entering setting(). " + key + "=" + value);
   const r = await k.send("POST", k.root + "/admin-api/realms/set",
                          { id: realm.id, key: key, value: String(value) });
-  assert.ok(r.status === 200, "realms/set " + key + ": " + r.status + " " +
+  assert.ok(r.status === HttpStatus.OK, "realms/set " + key + ": " + r.status +
+            " " +
             r.raw.slice(0, 300));
   log.debug("Leaving setting().");
 }
@@ -245,7 +247,7 @@ async function holder(realm, who) {
                                            { password: SEED });
   const key = k.authenticator({});
   const e = await k.enrol(s, key, {});
-  assert.ok(e.done && e.done.status === 200, "the enrolment: " +
+  assert.ok(e.done && e.done.status === HttpStatus.OK, "the enrolment: " +
             JSON.stringify(e.done && e.done.json).slice(0, 300));
   log.debug("Leaving holder().");
   return { who: who, key: key, portal: s };
@@ -291,7 +293,8 @@ async function defaultsAndSaves(realm) {
   });
   const bad = await k.savePolicy(realm, { recoveryAssurance: "sometimes" });
   check("G. a value outside the three is refused", function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
   });
   await recoveryRow(realm, "operator-only");
   const defaults = await k.policyDefaults(realm);
@@ -302,7 +305,7 @@ async function defaultsAndSaves(realm) {
   const kept = await k.call(realm, "GET", "/policies");
   check("G. a save that leaves the row out is accepted and keeps the value " +
         "stored (#907)", function () {
-    assert.strictEqual(left.status, 200, left.raw.slice(0, 300));
+    assert.strictEqual(left.status, HttpStatus.OK, left.raw.slice(0, 300));
     assert.strictEqual(kept.body.passkey.profile.recoveryAssurance,
                        "operator-only");
   });
@@ -322,7 +325,8 @@ async function underAnyAndNotWeaker(realm) {
   const anyWhere = await reached(realm, signAny.answer);
   check("C. under any the administrator's link is spent and no recovery " +
         "is recorded", function () {
-    assert.strictEqual(spentAny.status, 200, spentAny.raw.slice(0, 300));
+    assert.strictEqual(spentAny.status, HttpStatus.OK, spentAny.raw.slice(0,
+      300));
     assert.strictEqual(nothing.raw, "");
   });
   check("C. and the password alone, for a person holding a passkey, goes " +
@@ -338,7 +342,7 @@ async function underAnyAndNotWeaker(realm) {
   const pending = await pendingOf(realm, ann.who);
   check("D. the spent link leaves a pending recovery naming its door",
         function () {
-    assert.strictEqual(spent.status, 200, spent.raw.slice(0, 300));
+    assert.strictEqual(spent.status, HttpStatus.OK, spent.raw.slice(0, 300));
     assert.strictEqual(pending.door, "admin-reset", pending.raw);
   });
   const signed = await passwordSignIn(realm, ann.who, pw2);
@@ -466,7 +470,8 @@ async function underAnyAndNotWeaker(realm) {
   check("H. reset-person-keytab in a realm whose KDC is off is refused " +
         "(STS-KRB-0128), leaves nothing pending, and the stored password " +
         "still signs in", function () {
-    assert.ok(keytab.status >= 400 && keytab.status < 500,
+    assert.ok(keytab.status >= HttpStatus.BAD_REQUEST && keytab
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               keytab.status + " " + keytab.raw.slice(0, 300));
     assert.ok(got128 >= 1, "STS-KRB-0128 rows gained: " + got128);
     assert.strictEqual(afterKeytab.raw, "");
@@ -478,7 +483,8 @@ async function underAnyAndNotWeaker(realm) {
   const opSpent = await spendLink(realm, ann.who, "Ra-" + k.STAMP + "-Op5");
   check("F. under operator-only an administrator's reset link is still " +
         "spent", function () {
-    assert.strictEqual(opSpent.status, 200, opSpent.raw.slice(0, 300));
+    assert.strictEqual(opSpent.status, HttpStatus.OK, opSpent.raw.slice(0,
+      300));
     assert.ok(opSpent.body && opSpent.body.ok === true,
               opSpent.raw.slice(0, 300));
   });
@@ -501,7 +507,7 @@ async function recoveryCodes() {
   const handle = fresh.handle || "";
   const confirmed = await bob.portal.act("/portal/mfa",
     { action: "confirm-codes", handle: handle });
-  assert.ok(confirmed.status === 200 && codes.length > 2,
+  assert.ok(confirmed.status === HttpStatus.OK && codes.length > 2,
             "the recovery codes: " + confirmed.status + " " +
             JSON.stringify(shown.json).slice(0, 600));
 

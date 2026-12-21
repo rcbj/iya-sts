@@ -34,6 +34,10 @@
 //      a console page; the decision operations mirror /admin/approvals; the
 //      console draws /admin/approvals from GET /admin-api/approvals
 //   J. the control's own off switch is held
+//   K. the held body and the approved answer are held to the model of the
+//      operation they name (#2671): the views this test made meet
+//      `DualControlRequest`, `DualControlHeld` and `DualControlDecision`,
+//      and a body or an answer another operation's model refuses does not
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -43,6 +47,7 @@ const crypto = require('crypto');
 const log = require('bunyan').createLogger({
   name: 'dual_control',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
@@ -130,6 +135,24 @@ function parsed(captured) {
   log.debug("Leaving parsed().");
   return { status: captured.status, body: body,
            headers: captured.headers };
+}
+
+// The Management API document's model of a component, as the response
+// validator compiles it: `allOf` beside the document's components.
+function modelProblem(name, value) {
+  log.debug("Entering modelProblem(). " + name);
+  const Ajv = require('ajv');
+  const addFormats = require('ajv-formats');
+  const doc = require('../common/model_tables')
+    .file('openapi.management.json');
+  const ajv = new Ajv({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const validate = ajv.compile({
+    allOf: [{ $ref: '#/components/schemas/' + name }],
+    components: doc.components });
+  const ok = validate(JSON.parse(JSON.stringify(value)));
+  log.debug("Leaving modelProblem().");
+  return ok ? '' : JSON.stringify(validate.errors).slice(0, 400);
 }
 
 // The POST wrapper's step for a grant: whether it answered (held), and the
@@ -244,7 +267,7 @@ async function run(t) {
     const held = tryGrant(callerOf(alice), carol);
     const id = held.got.body && held.got.body.approval &&
       held.got.body.approval.id;
-    t.check(held.answered === true && held.got.status === 202 &&
+    t.check(held.answered === true && held.got.status === HttpStatus.ACCEPTED &&
             held.got.body.pending === true && /^dc_/.test(String(id)) &&
             String(held.got.headers.location || '').indexOf(
               '/admin-api/approvals?id=' + id) >= 0 &&
@@ -272,7 +295,7 @@ async function run(t) {
     // C. who may not decide
     const self = await decide(callerOf(alice), 'approve', id);
     t.check(self.result && self.result.errorCode === 'STS-ADMIN-0971' &&
-            self.result.status === 403 && !holdsWrite(carol),
+            self.result.status === HttpStatus.FORBIDDEN && !holdsWrite(carol),
             'C1. the requester cannot approve their own act (STS-ADMIN-0971)',
             JSON.stringify(self.result));
     const machine = await decide({ kind: 'application', name: 'sts-api-client',
@@ -303,9 +326,75 @@ async function run(t) {
               status: approved.result.approval &&
                 approved.result.approval.status },
                              row: row.detail }).slice(0, 700));
+    // K. THE MODELS (#2671).
+    // The decision door's return carries `status` and `errorCode` for the
+    // action runner, which takes both off before it answers: the wire answer
+    // is the rest.
+    const wire = JSON.parse(JSON.stringify(approved.result));
+    delete wire.status;
+    delete wire.errorCode;
+    const heldProblem = modelProblem('DualControlHeld', held.got.body);
+    const viewProblem = modelProblem('DualControlRequest', view.request);
+    const decidedProblem = modelProblem('DualControlDecision', wire);
+    t.check(heldProblem === '' && viewProblem === '' &&
+            decidedProblem === '',
+            'K1. the 202, the held request and the approval\'s answer each ' +
+            'meet their model, the body and the answer held to ' +
+            'grantAdminRole\'s own', JSON.stringify({
+              held: heldProblem, view: viewProblem,
+              decided: decidedProblem }));
+    const strayBody = JSON.parse(JSON.stringify(view.request));
+    strayBody.body.notAMember = 'x';
+    const otherBody = JSON.parse(JSON.stringify(view.request));
+    otherBody.operationId = 'removeRealm';
+    const unheld = JSON.parse(JSON.stringify(view.request));
+    unheld.operationId = 'getApprovals';
+    t.check(modelProblem('DualControlRequest', strayBody) !== '' &&
+            modelProblem('DualControlRequest', otherBody) !== '' &&
+            modelProblem('DualControlRequest', unheld) !== '',
+            'K2. a held body is refused with a member its operation does ' +
+            'not take, under another held operation\'s name (removeRealm ' +
+            'takes an `id`), and under an operation that is never held');
+    // K2b. WHAT THE DOOR PASSES, THE MODEL PASSES: `structureOnly()`
+    // enforces no `required` and takes `""` for an enum, so a grant naming
+    // no role, or the empty one, is held — and its 202 and every later
+    // GET /admin-api/approvals answered 500 until the copy dropped both.
+    const noRole = JSON.parse(JSON.stringify(view.request));
+    delete noRole.body.role;
+    const emptyRole = JSON.parse(JSON.stringify(view.request));
+    emptyRole.body.role = '';
+    const doorPassed = [modelProblem('DualControlRequest', noRole),
+                        modelProblem('DualControlRequest', emptyRole)];
+    t.check(doorPassed[0] === '' && doorPassed[1] === '',
+            'K2b. a held body the door passed — no role, or the empty one ' +
+            '— still meets its model, so the list of approvals answers',
+            JSON.stringify(doorPassed));
+    const strayAnswer = JSON.parse(JSON.stringify(wire));
+    strayAnswer.result = Object.assign({}, strayAnswer.result,
+                                       { notAMember: true });
+    t.check(modelProblem('DualControlDecision', strayAnswer) !== '',
+            'K3. an approved answer is refused with a member the ' +
+            'operation\'s answers do not have');
+    const modelled = (require('../common/model_tables')
+      .file('openapi.management.json').components.schemas
+      .DualControlRequest.properties.operationId.enum || []).slice().sort();
+    const table = dualControl.HELD.map(function (one) {
+      return one.operationId;
+    }).sort();
+    t.check(JSON.stringify(modelled) === JSON.stringify(table),
+            'K4. the model keys exactly the operations the table holds ' +
+            '(`$byOperation` in models/api/management.tsp, `HELD` in ' +
+            'admin-core/dual_control.ts)', JSON.stringify({
+              onlyModel: modelled.filter(function (one) {
+                return table.indexOf(one) < 0;
+              }),
+              onlyTable: table.filter(function (one) {
+                return modelled.indexOf(one) < 0;
+              }) }));
+
     const again = await decide(callerOf(bob), 'approve', id);
     t.check(again.result && again.result.errorCode === 'STS-ADMIN-0978' &&
-            again.result.status === 409,
+            again.result.status === HttpStatus.CONFLICT,
             'E1. a decided act cannot be decided again (STS-ADMIN-0978)',
             JSON.stringify(again.result));
 
@@ -331,7 +420,7 @@ async function run(t) {
             JSON.stringify(withdrawn.result));
     const unknown = await decide(callerOf(bob), 'approve', 'dc_nothing');
     t.check(unknown.result && unknown.result.errorCode === 'STS-ADMIN-0970' &&
-            unknown.result.status === 404,
+            unknown.result.status === HttpStatus.NOT_FOUND,
             'E5. an unknown id is 404 (STS-ADMIN-0970)',
             JSON.stringify(unknown.result));
 
@@ -343,7 +432,8 @@ async function run(t) {
       const stale = await decide(
         callerOf(bob, ['ADMIN_WRITE'],
                  Math.floor(Date.now() / 1000) - 3600), 'approve', fourth);
-      t.check(stale.result === null && stale.got.status === 401 &&
+      t.check(stale.result === null && stale.got
+        .status === HttpStatus.UNAUTHORIZED &&
               /insufficient_user_authentication/.test(
                 String(stale.got.headers['www-authenticate'] || '')) &&
               !holdsWrite(dave) &&
@@ -391,7 +481,8 @@ async function run(t) {
     const otherHeld = adminApi.holdForSecondAdministrator(
       settingEntry, String(settingEntry.route || settingEntry.path),
       otherReq, otherRes.res);
-    t.check(offHeld === true && offRes.captured.status === 202 &&
+    t.check(offHeld === true && offRes.captured
+      .status === HttpStatus.ACCEPTED &&
             otherHeld === false && config.value('admin.dualControl') === true,
             'J. turning admin.dualControl off is held itself; another ' +
             'setting is not', JSON.stringify({ offHeld: offHeld,
@@ -421,7 +512,7 @@ async function run(t) {
   const idF = heldF.request && heldF.request.id;
   now += (lib.lifetimeS() + 5) * 1000;
   const late = await lib.approve(idF, callerOf(bob), function () {
-    return Promise.resolve({ status: 200, body: { ok: true } });
+    return Promise.resolve({ status: HttpStatus.OK, body: { ok: true } });
   });
   t.check(heldF.held === true && late.errorCode === 'STS-ADMIN-0974' &&
           lib.get(idF).status === 'expired',
@@ -435,13 +526,14 @@ async function run(t) {
                             caller: callerOf(alice),
                             authority: 'ADMIN_WRITE' });
   now += (lib.lifetimeS() + 5) * 1000;
-  const swept = lib.sweep();
-  t.check(heldF2.held === true && /1 held act\(s\) expired/.test(
+  const swept = await lib.sweep();
+  t.check(heldF2.held === true && /2 held act\(s\) expired/.test(
             String(swept.summary)),
-          'F2. the job moves a pending act past its deadline to expired',
+          'F2. the job moves both acts past their deadline to expired: the ' +
+          'read of F1 answered it and wrote nothing',
           JSON.stringify(swept));
   now += 8 * 86400 * 1000;
-  const cleared = lib.sweep();
+  const cleared = await lib.sweep();
   t.check(/removed/.test(String(cleared.summary)) && !lib.get(idF),
           'F3. a finished act is removed after its retention',
           JSON.stringify(cleared));

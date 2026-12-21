@@ -131,6 +131,10 @@
     "en": "1caaf3043e122f70",
     "text": "串流的無法投遞隊列被手動清空"
   },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "一項操作已回復，其寫入已撤銷"
+  },
   "audit.actions.application.key-issued.label": {
     "en": "03ad47a14907e857",
     "text": "憑證授權單位為代管介面簽發了客戶端金鑰組"

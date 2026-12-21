@@ -63,6 +63,7 @@ const zlib = require("zlib");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_interop_rules");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const PASSWORD = "Sir-Passw0rd!-" + K.rand(4);
@@ -212,7 +213,7 @@ async function logoutLinks() {
         .toString("base64") } });
   });
   refusedWith("A1. a LogoutRequest addressed elsewhere is REFUSED and ends " +
-              "nothing", c, 400, "STS-SAML-0085");
+              "nothing", c, HttpStatus.BAD_REQUEST, "STS-SAML-0085");
   const b = K.browser();
   const f = await S.drive(D, b, S.redirect(K.rb(D) + "/saml2/sso",
     S.authnRequestXml({ issuer: spA, acs: "https://" + spA + ".example/acs",
@@ -278,7 +279,8 @@ async function unsolicited() {
   });
   K.check("D1. no service provider named: refused, STS-SAML-0092",
           function () {
-            assert.ok(c.answer.status >= 400, K.shown(c.answer));
+            assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c
+              .answer));
             assert.ok(c.rose >= 1);
           });
   c = await codeRose([D, null], "STS-SAML-0093", function () {
@@ -286,14 +288,16 @@ async function unsolicited() {
   });
   K.check("D2. a Response on HTTP-Redirect: refused, STS-SAML-0093",
           function () {
-            assert.ok(c.answer.status >= 400, K.shown(c.answer));
+            assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c
+              .answer));
             assert.ok(c.rose >= 1);
           });
   c = await codeRose([P, null], "STS-SAML-0082", function () {
     return K.send(at(P, { providerId: "https://never-" + K.STAMP +
                                       ".example/sp" }));
   });
-  refusedWith("D3. PRODUCT: an unregistered service provider", c, 404,
+  refusedWith("D3. PRODUCT: an unregistered service provider", c,
+              HttpStatus.NOT_FOUND,
               "STS-SAML-0082");
   const b = K.browser();
   await S.drive(D, b, S.redirect(K.rb(D) + "/saml2/sso",
@@ -324,7 +328,7 @@ async function unsolicited() {
     shire: "https://evil-" + K.STAMP + ".example/acs" }));
   K.check("D6. development delivers to an unregistered shire, as its SSO " +
           "does", function () {
-    assert.strictEqual(elsewhere.status, 200, K.shown(elsewhere));
+    assert.strictEqual(elsewhere.status, HttpStatus.OK, K.shown(elsewhere));
   });
   const acsP = "https://" + name("unsol-p") + ".example/acs";
   const spP = await sp(P, "unsol-p", null, { samlAssertionConsumerService:
@@ -335,7 +339,8 @@ async function unsolicited() {
   const prodEvil = await bp.go(at(P, { providerId: spP,
     shire: "https://evil-" + K.STAMP + ".example/acs" }));
   K.check("D7. and PRODUCT refuses it, 400", function () {
-    assert.strictEqual(prodEvil.status, 400, K.shown(prodEvil));
+    assert.strictEqual(prodEvil.status, HttpStatus.BAD_REQUEST, K
+      .shown(prodEvil));
   });
   log.debug("Leaving unsolicited().");
 }
@@ -508,7 +513,7 @@ async function singleLogout() {
       "</md:SPSSODescriptor></md:EntityDescriptor>";
     const up = await K.send(K.rb(realm) + "/admin-api/saml2/upload-metadata",
                             { json: { sp: spM, document: doc } });
-    assert.strictEqual(up.status, 200, up.text.slice(0, 300));
+    assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 300));
     log.debug("Leaving run().");
     return { sp: spM, host: host };
   };
@@ -520,7 +525,7 @@ async function singleLogout() {
   K.check("I1. a signed LogoutRequest is verified and answered at the " +
           "consumed SingleLogoutService ResponseLocation, on the Redirect " +
           "binding, with a LogoutResponse", function () {
-    assert.strictEqual(ok.status, 303, K.shown(ok));
+    assert.strictEqual(ok.status, HttpStatus.SEE_OTHER, K.shown(ok));
     assert.ok(urls.isAt(ok.location, m.host + "/slo-response") &&
               new URL(ok.location).search !== "", ok.location);
     assert.ok(/LogoutResponse/.test(inflated(ok.location, "SAMLResponse")));
@@ -532,7 +537,8 @@ async function singleLogout() {
   });
   K.check("I2. one tampered with after signing is REFUSED, 403, " +
           "STS-SAML-0061, and ends no session", function () {
-    assert.strictEqual(c.answer.status, 403, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.FORBIDDEN, K.shown(c
+      .answer));
     assert.ok(/NOT ended/.test(c.answer.text), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -541,14 +547,15 @@ async function singleLogout() {
                              { relayState: "lo" }));
   });
   refusedWith("I3. PRODUCT: an UNSIGNED LogoutRequest from a provider " +
-              "that must sign", c, 403, "STS-SAML-0063");
+              "that must sign", c, HttpStatus.FORBIDDEN, "STS-SAML-0063");
   const spU = await sp(D, "slo-u", null, { samlSingleLogoutService:
     ["https://" + name("slo-u") + ".example/slo"] });
   const devU = await K.send(S.redirect(K.rb(D) + "/saml2/slo",
     logoutRequest(D, spU, "sir-ivy"), { relayState: "lo" }));
   K.check("I4. development: an unsigned LogoutRequest from a provider that " +
           "need not sign is still answered", function () {
-    assert.ok(devU.status !== 403 && devU.status < 500, K.shown(devU));
+    assert.ok(devU.status !== HttpStatus.FORBIDDEN && devU
+      .status < HttpStatus.INTERNAL_SERVER_ERROR, K.shown(devU));
   });
   const response = '<samlp:LogoutResponse xmlns:samlp="' + S.NS_SAMLP +
     '" xmlns:saml="' + S.NS_SAML + '" ID="_i4' + K.rand(6) + '" ' +
@@ -561,7 +568,8 @@ async function singleLogout() {
                                              param: "SAMLResponse",
                                              relayState: "r" }));
   });
-  refusedWith("I5. a LogoutResponse signed by the wrong key", c, 403,
+  refusedWith("I5. a LogoutResponse signed by the wrong key", c,
+              HttpStatus.FORBIDDEN,
               "STS-SAML-0061");
   log.debug("Leaving singleLogout().");
 }
@@ -586,7 +594,7 @@ async function actions() {
   });
   K.check("J1. a value that is not a certificate is refused, STS-REG-0160",
           function () {
-            assert.ok(c.answer.status >= 400 ||
+            assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST ||
                       (c.answer.json || {}).ok === false,
             K.shown(c.answer));
             assert.ok(c.rose >= 1);
@@ -613,7 +621,7 @@ async function actions() {
           });
   const unknown = await K.send(api + "nope", { json: { sp: spJ } });
   K.check("J5. an unknown action is refused naming all eleven", function () {
-    assert.ok(unknown.status >= 400, K.shown(unknown));
+    assert.ok(unknown.status >= HttpStatus.BAD_REQUEST, K.shown(unknown));
     assert.ok(/upload-metadata/.test(unknown.text) &&
               /mdq-import/.test(unknown.text), unknown.text.slice(0, 600));
   });

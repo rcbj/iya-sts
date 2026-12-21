@@ -39,12 +39,13 @@
 // disagreement surfaces as a failure rather than as agreement.
 //
 // It is the opposite decision from the Kerberos codec modules in `kerberos/`,
-// which ARE vendored, and the difference is worth stating: a Kerberos codec is
-// bytes with one legal encoding, so two implementations is two chances to be
-// wrong about the same bytes with nothing to gain. A subject identifier is
-// JSON, where the interesting defect is a READING — an accepted extra member,
-// a missing required one, a format name spelt from memory — and two readings
-// is exactly what makes that visible.
+// this service's own since #1280 and still one implementation, and the
+// difference is worth stating: a Kerberos codec is bytes with one legal
+// encoding, so two implementations is two chances to be wrong about the same
+// bytes with nothing to gain. A subject identifier is JSON, where the
+// interesting defect is a READING — an accepted extra member, a missing
+// required one, a format name spelt from memory — and two readings is exactly
+// what makes that visible.
 //
 // ---------------------------------------------------------------------------
 // IT IS A LIBRARY (rule 3). It registers no route, so its position in the

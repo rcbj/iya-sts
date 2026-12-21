@@ -2,6 +2,8 @@
 title: "Shared secrets, the database password, client secrets, the cell key and the DKIM key can be rotated"
 kind: security
 issue: 2220
+pr: 2226
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The shared secrets that are keys (the CSRF, ACME nonce, Shared Signals
 receiver, OpenID Federation page, sign-out result and DBSC keys) now rotate

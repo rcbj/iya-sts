@@ -62,6 +62,7 @@ const tls = require("tls");
 const forge = require("node-forge");
 const names = require("./random_username.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -272,7 +273,7 @@ async function setSetting(key, value) {
   log.debug("Entering setSetting(). " + key);
   const r = await api("POST", "/admin-api/config/set",
                       { key: key, value: value });
-  assert.strictEqual(r.status, 200, "config/set " + key + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "config/set " + key + ": " +
                      r.raw.slice(0, 300));
   log.debug("Leaving setSetting().");
 }
@@ -280,7 +281,7 @@ async function setSetting(key, value) {
 async function resetSetting(key) {
   log.debug("Entering resetSetting(). " + key);
   const r = await api("POST", "/admin-api/config/reset", { key: key });
-  if (r.status !== 200 && !/no runtime override/.test(r.raw)) {
+  if (r.status !== HttpStatus.OK && !/no runtime override/.test(r.raw)) {
     log.warn("config/reset " + key + " answered " + r.status + " " +
              r.raw.slice(0, 200));
   }
@@ -352,14 +353,14 @@ async function test() {
   const made = await api("POST", "/admin-api/realms/create",
     { id: REALM, domain: REALM + ".example.net",
       name: "HTTP/2 " + STAMP });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   const realmBase = "/realm/" + REALM;
   // DEVELOPMENT MODE IN THE REALM, whatever the service's: the token
   // requests name a client nobody registered, which only development
   // creates the first time it is named.
   const dev = await api("POST", realmBase + "/admin-api/config/set",
                         { key: "global.mode", value: "development" });
-  assert.strictEqual(dev.status, 200, dev.raw.slice(0, 300));
+  assert.strictEqual(dev.status, HttpStatus.OK, dev.raw.slice(0, 300));
 
   log.info("=== 1. the same answer over each protocol ===");
   const one = await session();
@@ -394,7 +395,7 @@ async function test() {
   check("1a. a token request with a form body answers 200 over HTTP/1.1, " +
         "over HTTP/2 with no content-length, and with one", function () {
     for (const r of [viaH1, viaH2, viaH2Length]) {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.ok(JSON.parse(r.raw).access_token, r.raw.slice(0, 300));
     }
     sameAnswer(viaH1, viaH2, "the token request");
@@ -413,7 +414,7 @@ async function test() {
   check("2. the token's cnf carries the presented certificate's " +
         "thumbprint over HTTP/1.1 and HTTP/2", function () {
     for (const r of [bound1, bound2]) {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       const cnf = claimsOf(JSON.parse(r.raw).access_token).cnf || {};
       assert.strictEqual(cnf["x5t#S256"], cc.thumbprint, JSON.stringify(cnf));
     }
@@ -426,7 +427,7 @@ async function test() {
   check("3. ten requests in flight together on one HTTP/2 session are " +
         "each answered 200", function () {
     assert.strictEqual(ten.filter(function (r) {
-      return r.status === 200;
+      return r.status === HttpStatus.OK;
     }).length, 10, JSON.stringify(ten.map(function (r) {
       return r.status || String(r.error);
     })));
@@ -444,8 +445,10 @@ async function test() {
   check("9. :authority and host naming different hosts is refused 400, " +
         "and the same host in another case is not a difference",
         function () {
-    assert.strictEqual(differs.status, 400, differs.raw.slice(0, 200));
-    assert.strictEqual(sameCase.status, 200, sameCase.raw.slice(0, 200));
+    assert.strictEqual(differs.status, HttpStatus.BAD_REQUEST, differs.raw
+      .slice(0, 200));
+    assert.strictEqual(sameCase.status, HttpStatus.OK, sameCase.raw.slice(0,
+      200));
   });
   check("9. the refusal says why in a plain, no-store body", function () {
     assert.ok(/:authority and Host name different hosts/.test(differs.raw) &&
@@ -465,7 +468,7 @@ async function test() {
                                 host: TARGET.hostname + ":" + TARGET.port });
     check("9. the same host and port spelled again is not a difference",
           function () {
-      assert.strictEqual(plain.status, 200, plain.raw.slice(0, 200));
+      assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0, 200));
     });
   }
 
@@ -476,7 +479,8 @@ async function test() {
   const connect1 = await connectOverH1();
   check("13. CONNECT over HTTP/2 answers 501, no-store, frame-ancestors " +
         "kept", function () {
-    assert.strictEqual(connect2.status, 501, connect2.raw.slice(0, 200));
+    assert.strictEqual(connect2.status, HttpStatus.NOT_IMPLEMENTED, connect2.raw
+      .slice(0, 200));
     assert.strictEqual(connect2.headers["cache-control"], "no-store");
     assert.ok(/frame-ancestors 'none'/
       .test(connect2.headers["content-security-policy"]),
@@ -497,7 +501,8 @@ async function test() {
   log.info("=== 14. OPTIONS * ===");
   const star = await h2(s, { ":method": "OPTIONS", ":path": "*" });
   check("14. OPTIONS * over HTTP/2 is answered 204", function () {
-    assert.strictEqual(star.status, 204, String(star.error || star.raw));
+    assert.strictEqual(star.status, HttpStatus.NO_CONTENT, String(star.error ||
+      star.raw));
   });
 
   log.info("=== 8 and 15. the HTTP/2 bounds and the Listeners view ===");
@@ -507,7 +512,7 @@ async function test() {
   })[0] || {};
   check("15. the Listeners view carries the main port's stream cap, and a " +
         "session is told exactly that", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 200));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 200));
     const cap = main.http && main.http.http2MaxConcurrentStreams;
     assert.ok(Number.isInteger(cap) && cap > 0, JSON.stringify(main.http));
     assert.strictEqual(one.settings.maxConcurrentStreams, cap,
@@ -535,7 +540,7 @@ async function test() {
     check("8. more streams than the cap still complete, queued by the " +
           "client within it", function () {
       assert.strictEqual(six.filter(function (r) {
-        return r.status === 200;
+        return r.status === HttpStatus.OK;
       }).length, 6, JSON.stringify(six.map(function (r) {
         return r.status || String(r.error);
       })));
@@ -562,7 +567,7 @@ async function test() {
                   return r.status || String(r.error);
                 })));
       assert.ok(answered.filter(function (r) {
-        return r.status === 200;
+        return r.status === HttpStatus.OK;
       }).length >= 3, "the first three were not all answered");
     });
     counted.session.close();
@@ -605,8 +610,10 @@ async function test() {
     check("6. with http.http2 off the next handshake negotiates http/1.1, " +
           "and an open HTTP/2 session keeps answering", function () {
       assert.strictEqual(alpnOff, "http/1.1");
-      assert.strictEqual(offered.status, 200, offered.raw.slice(0, 200));
-      assert.strictEqual(still.status, 200, String(still.error || still.raw));
+      assert.strictEqual(offered.status, HttpStatus.OK, offered.raw.slice(0,
+        200));
+      assert.strictEqual(still.status, HttpStatus.OK, String(still.error ||
+        still.raw));
     });
     kept.session.close();
     await resetSetting("http.http2");

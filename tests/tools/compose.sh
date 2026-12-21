@@ -3,7 +3,9 @@
 #
 # tests/tools/compose.sh — how this repository's launchers talk to docker.
 #
-# SOURCED, never run: it defines four functions and sets nothing.
+# SOURCED, never run: it defines six functions and sets nothing (the fifth
+# and sixth, mavenDepsEnv() (#2264) and dependencyImagesEnv() (2026-12-09), append to
+# the COMPOSE_ENV its caller owns).
 # ./run-tests.sh (which brings up the service AND the tests container
 # and drives nothing itself) and ./run-coverage.sh (which runs the tests
 # container alone) are its callers now; ./local-run-tests.sh (which brought up
@@ -280,4 +282,78 @@ freeSubnet()
     }
     process.exit(1);
   ' "${base}" "${used}"
+}
+
+# ---------------------------------------------------------------------------
+# THE MAVEN DRIVERS' DEPS IMAGE, FOR A BUILD (#2264, 2026-11-30). Appends to
+# COMPOSE_ENV the two variables docker-compose-run-tests.yml's tests build
+# reads: STS_MAVEN_DEPS_TAG (the hash, always) and STS_MAVEN_DEPS
+# (`maven-deps` when ghcr.io/rcbj/iya-sts/mirror/maven-deps:<hash> is there,
+# so tests/Dockerfile's Maven stages build with `mvn -o`, and
+# `maven-deps-none` when it is not, so they resolve online with backoff).
+# tests/tools/maven-deps.sh decides both; this only carries its answer.
+#
+# Asked through sudo when docker is, because the probe is a docker command
+# and the login it needs is the daemon user's; IMAGE_MIRROR is named on the
+# line for the reason docker_compose() names everything. A probe that fails
+# outright (no script, no docker) adds nothing, and the compose file's
+# defaults are the online way — slower, never a broken build.
+# ---------------------------------------------------------------------------
+mavenDepsEnv()
+{
+  local here script lines line
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  script="${here}/maven-deps.sh"
+  if [ -n "${DOCKER_SUDO}" ];
+  then
+    lines="$(sudo -n env "IMAGE_MIRROR=${IMAGE_MIRROR:-}" \
+               "${script}" compose-env)" || return 0
+  else
+    lines="$("${script}" compose-env)" || return 0
+  fi
+  while read -r line;
+  do
+    if [ -n "${line}" ];
+    then
+      COMPOSE_ENV+=("${line}")
+    fi
+  done <<< "${lines}"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# THE DEPENDENCY STAGES' IMAGES, FOR A BUILD (apt 2026-12-09, npm #2854).
+# Appends to COMPOSE_ENV the two variables per image of
+# .github/apt-images.txt and .github/npm-images.txt that
+# docker-compose-run-tests.yml reads: STS_<KIND>_<NAME>_TAG (the hash, or
+# `absent`) for its `<kind>-<name>` context, and STS_<KIND>_<NAME> for the
+# build's arg (`<kind>-<name>` when
+# ghcr.io/rcbj/iya-sts/mirror/<kind>/<name>:<hash> is there, so the stage
+# is that image and no apt mirror or npm registry is asked; the stage
+# itself when it is not, so it runs in-line, retried).
+# tests/tools/dependency-images.sh decides; this only carries its answer,
+# asked through sudo when docker is, for mavenDepsEnv()'s reasons. A probe
+# that fails outright adds nothing, and the compose file's defaults run
+# in-line.
+# ---------------------------------------------------------------------------
+dependencyImagesEnv()
+{
+  local here script lines line
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  script="${here}/dependency-images.sh"
+  if [ -n "${DOCKER_SUDO}" ];
+  then
+    lines="$(sudo -n env "IMAGE_MIRROR=${IMAGE_MIRROR:-}" \
+               "${script}" all compose-env)" || return 0
+  else
+    lines="$("${script}" all compose-env)" || return 0
+  fi
+  while read -r line;
+  do
+    if [ -n "${line}" ];
+    then
+      COMPOSE_ENV+=("${line}")
+    fi
+  done <<< "${lines}"
+  return 0
 }

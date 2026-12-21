@@ -107,12 +107,14 @@ namespace IyaSts.Directory;
 })
 model Application {
   // --- identity ---------------------------------------------------------
+  @protectedField(#{why: "The application's key, which every protocol finds it by."})
   @attr(#{
     kind: "single",
     from: "every protocol",
     what: "THE KEY: the identifier exactly as the protocol presented it. The entry's own cn may be a digest of it where it is too long to be a readable RDN, so this is the attribute to search on — the same arrangement didSubject has on a DID-named person."
   })
   appIdentifier?: string;
+  @protectedField(#{why: "It names the entry."})
   @attr(#{
     kind: "single",
     from: "this registry",
@@ -463,7 +465,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "POST /oauth2/register, the console, or by hand",
-    what: "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; no internal address in product mode). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123)."
+    what: "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123)."
   })
   oauthBackchannelLogoutUri?: string;
   @attr(#{
@@ -495,15 +497,22 @@ model Application {
   // THE RESPONSE MODES A CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12).
   // RFC 7591 defines no member for them and the OAuth Dynamic Client
   // Registration Metadata registry holds none (`response_modes_supported`
-  // is the server's, RFC 8414), so this is this service's own attribute,
-  // written by an administrator and never by a registration. EMPTY RESTRICTS
-  // NOTHING, oauthResponseType's rule, so every client is answered as it was
-  // until somebody lists its modes; the server's list still applies first.
+  // is the server's, RFC 8414), so this is this service's own attribute.
+  // Since rcbj's decision on 10.4.12 a client REGISTERED, SEEDED or CREATED
+  // with response types is given the list they derive
+  // (`common/applications.js`'s responseModesFor()), and a derived list
+  // follows a change of its response types; nothing in a registration
+  // document names it. Every client stored before the derivation keeps its
+  // empty list until somebody lists its modes; in product an empty list is
+  // DERIVED when the client asks (rcbj, 2026-11-30, "Derive at request
+  // time"; derivedResponseModesOf()) unless
+  // oauth2.emptyResponseModesMeanAny is on, and in development it restricts
+  // nothing. The server's list still applies first.
   @attr(#{
     editable: "multi",
     kind: "multi",
     from: "OAuth 2.0 / OIDC",
-    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt — written by an administrator. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode (query for code, fragment for the rest), in every mode; an empty list restricts nothing beyond the server's response_modes_supported. No RFC 7591 member carries it, so a registration does not write it."
+    what: "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, is held in product mode to the modes its response types derive (code where it declares none) unless oauth2.emptyResponseModesMeanAny is on, and otherwise restricts nothing beyond the server's response_modes_supported."
   })
   oauthResponseMode?: string[];
   // ---------------------------------------------------------------------
@@ -587,7 +596,7 @@ model Application {
     editable: "multi",
     kind: "multi",
     from: "POST /oauth2/register (its `scope`), the console, the management API, or by hand",
-    what: "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — admin:read and admin:write (/admin-api), report:use and report:admin (/report-api), the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set oauth2.undeclaredClientScopes chooses: openid alone by default since 1.2.0 (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI credential scopes too. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for."
+    what: "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**The scopes of /admin-api, /account-api and /report-api** — admin:read, admin:write, report:use, report:admin and the rest — are the exception: a client holds them ONLY through a delegated permission grant on that API's object (oauthDelegatedPermission), IN BOTH MODES, and listing one here no longer counts.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set oauth2.undeclaredClientScopes chooses: openid alone by default since 1.2.0 (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI credential scopes too. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for."
   })
   oauthAllowedScope?: string[];
   // --- delegated permissions: the RESOURCE half, then the CLIENT half -----
@@ -864,7 +873,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "POST /oauth2/register",
-    what: "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, internal addresses refused in product mode), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other."
+    what: "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other."
   })
   oauthJwksUri?: string;
   // -------------------------------------------------------------------
@@ -1088,7 +1097,7 @@ model Application {
     from: "the console (the AuthZEN tab), the management API, or by hand",
     families: #["oauth2", "oidc"],
     familyWhy: "It is the retry bound of a callback URL registered for this client at /access/v1, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
-    what: "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20) and backoff=S (60 to 86400), either or both. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller."
+    what: "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20), backoff=S (60 to 86400) and subscribe, any of them; subscribe (#2022, at most one URL) makes the URL a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller."
   })
   appAuthzenCallbackConfig?: string[];
   // -------------------------------------------------------------------
@@ -1639,7 +1648,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "metadata, or by hand",
-    what: "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so."
+    what: "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.\n\n**IT IS ALSO WHAT A WS-FEDERATION TOKEN IS ENCRYPTED TO** (#2981): a wtrealm whose entry carries it receives its SAML 2.0 token as an EncryptedAssertion and its SAML 1.1 token as an xenc:EncryptedData, whatever saml2.encryptAssertion says, and only this certificate is used — never a signing one. A certificate that cannot be used refuses the sign-in in product rather than sending the token in clear."
   })
   samlEncryptionCertificate?: string;
   // ---------------------------------------------------------------------
@@ -2029,6 +2038,30 @@ model Application {
   })
   oauthTosUri?: string;
   // ---------------------------------------------------------------------
+  // LANGUAGE-TAGGED FACTS (#1329). The untagged name, logo, policy and
+  // terms above stay the fallback. A page's language is chosen in the
+  // browser and a redraw does not ask again, so every translation is
+  // stored and the page picks (`common/web_localized.ts`). The grammar is
+  // checked on a create and an add; an ldapmodify is not, and a reader
+  // skips a value it cannot parse.
+  // ---------------------------------------------------------------------
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "RFC 7591 client metadata with a language tag, the console, the management API, or by hand",
+    families: #["oauth2", "oidc"],
+    what: "A LANGUAGE-TAGGED FACT ABOUT THIS CLIENT, one value each, drawn on the sign-in and consent screens in the page's language (OpenID Connect Dynamic Client Registration section 2.1). The value is `member tag value`: member is client_name, logo_uri, policy_uri or tos_uri; tag is a BCP 47 language tag, stored in canonical form (fr-fr is kept as fr-FR); value is the rest. client_name may contain spaces and is at most 256 characters. The three URIs are one absolute https URL with no spaces, the same rule as oauthLogoUri (STS-REG-0365's rule, refused here as STS-REG-0377). The untagged name, logo, policy and terms stay the application's name and oauthLogoUri, oauthPolicyUri and oauthTosUri, and a page with no translation in its language uses those. Registration and an RFC 7592 update replace the whole set: a document that names none clears it. A value that does not parse, repeats one member in one language, or puts an operator error code in a client_name is refused (STS-REG-0377). An ldapmodify is not checked, and a reader skips a value it cannot parse. The browser loads each logo; this service never fetches one. Every https logo's origin, tagged and not, is named in that page's img-src when the shell is drawn."
+  })
+  oauthLocalizedClientMetadata?: string[];
+  @attr(#{
+    editable: "multi",
+    kind: "multi",
+    from: "the console, the management API, or by hand",
+    families: #["oauth2", "oidc", "gnap"],
+    what: "A TRANSLATION OF A HUMAN-READABLE DESCRIPTION, one value each, drawn on the consent screen, the portal's consents page and GNAP's approval page in the page's language. The value is `kind key tag text`: kind is permission, scope or type; key is the permission's NAME (as oauthPermission holds it), the scope token, or the access type's name; tag is a BCP 47 language tag, stored canonical (fr-fr is kept as fr-FR); text is the remainder and may contain spaces. A permission's translation is read from the resource that defines it, and it is what a delegated permission shows too. A scope's translation is read from the client that asked, and for the six OpenID Connect scopes (openid, profile, email, address, phone, offline_access) it overrides the consent catalog's sentence for that tag. A type's translation is read from the application that declares the type. A value that does not parse, whose tag is not a language tag, or whose text contains an operator error code is refused here (STS-REG-0376); an ldapmodify is not checked and a reader skips it. The untagged description — oauthPermission's text after |, or the type definition's description — stays the fallback when no translation matches the page."
+  })
+  oauthLocalizedDescription?: string[];
+  // ---------------------------------------------------------------------
   // THE SIXTH OAUTH OVERRIDE, ADDED 2026-09-01, AND THE FIRST ATTRIBUTE IN
   // THIS SCHEMA THAT IS SCOPED TO A PROTOCOL FAMILY.
   //
@@ -2212,7 +2245,7 @@ model Application {
     kind: "single",
     from: "by hand",
     overrides: "groups.claimFromMemberOf",
-    what: "Where the groups are read from for this application, overriding groups.claimFromMemberOf — the person's memberOf attribute, or a search of the groups container. The two agree in this directory; they are worth telling apart because a real directory's memberOf can lag."
+    what: "Retired and ignored (#1622). It overrode groups.claimFromMemberOf, retired with it: a person's own memberOf is never believed, so the groups claim carries the groups that list them whatever this holds. An entry carrying it still loads; remove it."
   })
   appGroupsClaimFromMemberOf?: string;
   // ---------------------------------------------------------------------
@@ -3025,7 +3058,7 @@ model Application {
     kind: "single",
     sensitive: true,
     from: "the console's Generate a key pair",
-    what: "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs, SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only."
+    what: "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs (EC or OKP, or AKP with the ML-DSA seed in priv for a post-quantum key, #2714), SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only."
   })
   didPrivateKeys?: string;
   @attr(#{

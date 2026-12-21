@@ -42,6 +42,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_delegation_codes");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -104,7 +105,8 @@ async function refusedAs(code, what, act, status) {
   log.debug("Entering refusedAs(). " + code);
   const c = await K.coded(realm, code, act);
   check(what + " (" + code + ")", function () {
-    assert.strictEqual(c.answer.status, status || 403, c.answer.text);
+    assert.strictEqual(c.answer.status, status || HttpStatus.FORBIDDEN, c.answer
+      .text);
     assert.ok(c.rose >= 1, code + " rose " + c.rose);
     assert.strictEqual(c.answer.headers["cache-control"], "no-store");
   });
@@ -171,7 +173,7 @@ async function test() {
   check("I6. impersonation in the client's semantics, R on its " +
         "appAllowedToDelegateTo: issued, the token the person's",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(/^urn:uuid:/.test(claimsOf(r.json.access_token.value).sub),
               r.text);
   });
@@ -194,7 +196,7 @@ async function test() {
   const staffCarol = await assertionFor(STAFF, CAROL);
   r = await impersonate(STAFF, staffCarol);
   check("I11. and a member of the group is allowed", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   await refusedAs("STS-GNAP-0073", "A1. an ID Token issued to another " +
                   "client is refused", function () {
@@ -218,7 +220,7 @@ async function test() {
   r = await derive(A, original, [right([RS.b])]);
   check("II3. a resource server whose appAllowedToDelegateTo names the " +
         "other derives for it, the act naming it", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     const claims = claimsOf(r.json.access_token.value);
     assert.strictEqual(claims.aud, B, JSON.stringify(claims));
     assert.strictEqual(claims.act && claims.act.sub, "urn:sts:client:" + A,

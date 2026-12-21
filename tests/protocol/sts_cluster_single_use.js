@@ -64,6 +64,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -154,7 +155,7 @@ async function api(method, url, payload) {
 async function ok(method, url, payload, what) {
   log.debug("Entering ok().");
   const r = await api(method, url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             what + ": " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -260,14 +261,16 @@ async function codeVia(node, realm, authorize) {
   const b = browser(node);
   let r = await b.go("GET", "/realm/" + realm + "/oauth2/authorize?" +
                      form(authorize));
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/authn\/login/.test(r.location),
             "the authorization endpoint should send the browser to sign " +
             "in; it answered " + r.status + " " + r.location + " " +
             r.text.slice(0, 300));
   r = await authnSignin.signInWithJar(node + "/realm/" + realm, r.location,
     { action: "login", username: PERSON, password: PASSWORD }, b.jar);
-  for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     if (authnSignin.isConsent(r.location)) {
       // offline_access asks the person; the screen is answered "allow".
@@ -419,8 +422,9 @@ async function codes() {
   const replay = await redeem(NODE_B, PLAIN, one);
   check("a. a code redeemed at node A is refused at node B (invalid_grant)",
         function () {
-    assert.strictEqual(first.status, 200, first.raw.slice(0, 300));
-    assert.strictEqual(replay.status, 400, replay.raw.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.raw.slice(0, 300));
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.raw
+      .slice(0, 300));
     assert.strictEqual(replay.body.error, "invalid_grant", replay.raw);
   });
   const two = await freshCode(PLAIN);
@@ -429,7 +433,7 @@ async function codes() {
   check("a. one code sent to A and B at once never issues two different " +
         "token sets", function () {
     const issued = both.filter(function (r) {
-      return r.status === 200;
+      return r.status === HttpStatus.OK;
     });
     assert.ok(issued.length >= 1, JSON.stringify(both.map(function (r) {
       return r.status + " " + r.raw.slice(0, 120);
@@ -444,14 +448,14 @@ async function codes() {
   log.info("=== b. the code replayed in RFC 9700 mode ===");
   const three = await freshCode(BCP);
   const won = await redeem(NODE_A, BCP, three);
-  assert.strictEqual(won.status, 200, won.raw.slice(0, 300));
+  assert.strictEqual(won.status, HttpStatus.OK, won.raw.slice(0, 300));
   assert.ok(won.body.refresh_token, "no refresh token for offline_access: " +
             won.raw.slice(0, 300));
   const again = await redeem(NODE_B, BCP, three);
   let after = null;
   for (let i = 0; i < 20; i += 1) {
     after = await refresh(NODE_A, BCP, won.body.refresh_token);
-    if (after.status !== 200) {
+    if (after.status !== HttpStatus.OK) {
       break;
     }
     // A refresh that succeeded rotated the token; keep the newest.
@@ -461,8 +465,10 @@ async function codes() {
   }
   check("b. in RFC 9700 mode the replay at B is refused, and the refresh " +
         "token A issued for the code is revoked", function () {
-    assert.strictEqual(again.status, 400, again.raw.slice(0, 300));
-    assert.strictEqual(after.status, 400, after.raw.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.raw.slice(0,
+      300));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.raw.slice(0,
+      300));
     assert.strictEqual(after.body.error, "invalid_grant", after.raw);
   });
   log.debug("Leaving codes().");
@@ -473,17 +479,17 @@ async function refreshes() {
   log.info("=== c. one refresh token at A and B at once ===");
   const got = await freshCode(BCP);
   const issued = await redeem(NODE_A, BCP, got);
-  assert.strictEqual(issued.status, 200, issued.raw.slice(0, 300));
+  assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 300));
   const before516 = await codeCount(BCP, "STS-OAUTH-0516");
   const before517 = await codeCount(BCP, "STS-OAUTH-0517");
   const pair = await Promise.all([
     refresh(NODE_A, BCP, issued.body.refresh_token),
     refresh(NODE_B, BCP, issued.body.refresh_token)]);
   const winner = pair.filter(function (r) {
-    return r.status === 200;
+    return r.status === HttpStatus.OK;
   })[0];
   const loser = pair.filter(function (r) {
-    return r.status !== 200;
+    return r.status !== HttpStatus.OK;
   })[0];
   check("c. one 200 and one invalid_grant", function () {
     assert.ok(winner && loser, JSON.stringify(pair.map(function (r) {
@@ -498,7 +504,7 @@ async function refreshes() {
   let late = null;
   for (let i = 0; i < 20; i += 1) {
     late = await refresh(NODE_B, BCP, winner.body.refresh_token);
-    if (late.status !== 200) {
+    if (late.status !== HttpStatus.OK) {
       break;
     }
     await sleep(250);
@@ -506,7 +512,8 @@ async function refreshes() {
   const saw517 = await sawCode(BCP, "STS-OAUTH-0517", before517);
   check("c. the winner's new refresh token is refused afterwards, its " +
         "family revoked (STS-OAUTH-0517)", function () {
-    assert.strictEqual(late.status, 400, late.raw.slice(0, 300));
+    assert.strictEqual(late.status, HttpStatus.BAD_REQUEST, late.raw.slice(0,
+      300));
     assert.ok(saw517, "no STS-OAUTH-0517 row");
   });
   log.debug("Leaving refreshes().");
@@ -524,7 +531,7 @@ async function pushed() {
                  state: "par-" + STAMP, code_challenge: p.challenge,
                  code_challenge_method: "S256" }) });
   const parBody = await par.json();
-  assert.strictEqual(par.status, 201, JSON.stringify(parBody));
+  assert.strictEqual(par.status, HttpStatus.CREATED, JSON.stringify(parBody));
   const code = await codeVia(NODE_A, PLAIN,
                              { client_id: PUBLIC,
                                request_uri: parBody.request_uri });
@@ -562,16 +569,17 @@ async function proofs() {
                               dpopProof(key, endpoint));
   check("e. a DPoP proof accepted at A is refused at B, and a fresh proof " +
         "is accepted there", function () {
-    assert.strictEqual(atA.status, 200, atA.raw.slice(0, 300));
+    assert.strictEqual(atA.status, HttpStatus.OK, atA.raw.slice(0, 300));
     assert.strictEqual(String(atA.body.token_type).toLowerCase(), "dpop",
                        atA.raw.slice(0, 300));
-    assert.strictEqual(atB.status, 400, atB.raw.slice(0, 300));
+    assert.strictEqual(atB.status, HttpStatus.BAD_REQUEST, atB.raw.slice(0,
+      300));
     assert.ok(/invalid_dpop_proof|use_dpop_nonce/.test(atB.body.error),
               atB.raw.slice(0, 300));
     // Refused for the replay, not for the address it names.
     assert.ok(!/was made for/.test(String(atB.body.error_description)),
               atB.raw.slice(0, 300));
-    assert.strictEqual(fresh.status, 200, fresh.raw.slice(0, 300));
+    assert.strictEqual(fresh.status, HttpStatus.OK, fresh.raw.slice(0, 300));
   });
   log.debug("Leaving proofs().");
 }
@@ -611,7 +619,8 @@ async function secondFactors() {
   const b = await portal.signInToThePortal(NODE_A + "/realm/" + PLAIN, who,
                                            null, { password: PASSWORD });
   const started = await b.act("/portal/mfa", { action: "start" });
-  assert.strictEqual(started.status, 200, String(started.text).slice(0, 300));
+  assert.strictEqual(started.status, HttpStatus.OK, String(started.text)
+    .slice(0, 300));
   const view = await b.page("/portal/mfa");
   const secret = (view.json && view.json.setup &&
                   view.json.setup.grouped) || "";
@@ -620,7 +629,7 @@ async function secondFactors() {
   const code = totpCode(secret, Date.now());
   const confirmed = await b.act("/portal/mfa",
                                 { action: "confirm", code: code });
-  assert.strictEqual(confirmed.status, 200,
+  assert.strictEqual(confirmed.status, HttpStatus.OK,
                      String(confirmed.text).slice(0, 300));
   // The same code, at node B's sign-in, inside its thirty seconds.
   const nb = browser(NODE_B);
@@ -659,7 +668,8 @@ async function secondFactors() {
     assert.ok(urls.isUnder(shown.step.base, NODE_B) ||
               NODE_A === NODE_B, "the step was not node B's: " +
               shown.step.base);
-    assert.strictEqual(replay.status, 400, replay.status + " " +
+    assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST, replay.status +
+                       " " +
                        String(replay.text).slice(0, 300));
     assert.ok(/already been used/.test((replay.errors || []).join(" ") +
               String(replay.text)), JSON.stringify(replay.errors));

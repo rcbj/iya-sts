@@ -45,6 +45,9 @@ delete process.env.CONFIG_FILE;
 const snapshotsModule = require('../cluster/node_snapshots');
 const workerPoolsAdmin = require('../admin-ui/worker_pools_admin');
 const nodeHealthAdmin = require('../admin-ui/node_health_admin');
+// The page's renderer, the module the static console loads in a browser.
+const WorkerPoolsPage = require('../admin-ui/web_worker_pools');
+const NodeHealthPage = require('../admin-ui/web_node_health');
 
 const NodeSnapshots = snapshotsModule.NodeSnapshots;
 const WorkerPoolsAdmin = workerPoolsAdmin.WorkerPoolsAdmin;
@@ -467,7 +470,12 @@ async function checkPages(t) {
           json.nodeNames.indexOf('node-b') >= 0,
           'an unknown name is not found, with the names there are',
           JSON.stringify(json));
-  const html = pools.clusterHtml(await pools.workerPoolsView({}));
+  // THE RENDERER, handed the view THROUGH JSON, so it is held to what the
+  // API's caller receives. This called `WorkerPoolsAdmin.clusterHtml()`,
+  // which did only that and had no caller in the service since the console
+  // went static; #2744 deleted it.
+  const html = WorkerPoolsPage.render(
+    JSON.parse(JSON.stringify(await pools.workerPoolsView({}))));
   t.check(/id="cluster"/.test(html) && /id="node-node-b"/.test(html) &&
           /id="pool-request"/.test(html) &&
           /id="node-b-pool-request"/.test(html) &&
@@ -500,7 +508,9 @@ async function checkPages(t) {
   t.check(json.node === 'node-f' && json.state === 'stale' &&
           json.memory.currentBytes === 256 * MIB,
           '?node=node-f answers node-f, marked stale', json.state);
-  const page = health.clusterHtml(await health.nodeHealthView({}));
+  // The renderer through JSON, as for the worker pools above (#2744).
+  const page = NodeHealthPage.render(
+    JSON.parse(JSON.stringify(await health.nodeHealthView({}))));
   t.check(/id="node-node-f"/.test(page) && /id="cpu"/.test(page) &&
           /id="node-f-cpu"/.test(page) &&
           (page.match(/ id="cpu"/g) || []).length === 1,

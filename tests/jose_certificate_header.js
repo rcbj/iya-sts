@@ -62,6 +62,7 @@ const childProcess = require('child_process');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'jose_certificate_header',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -364,7 +365,7 @@ function childMain() {
     const access = r.json && r.json.access_token;
     const idToken = r.json && r.json.id_token;
     const aHeader = access ? headerOf(access) : {};
-    note(r.status === 200 && typeof aHeader.x5u === 'string' &&
+    note(r.status === HttpStatus.OK && typeof aHeader.x5u === 'string' &&
          aHeader.x5c === undefined,
          'C1. with nothing configured, an access token from /oauth2/token ' +
          'carries x5u and not x5c', r.status + ' ' + JSON.stringify(aHeader));
@@ -381,7 +382,7 @@ function childMain() {
     const chainPath = String(aHeader.x5u).slice(origin.length);
     const fetched = await request(port, 'GET', chainPath);
     const pems = pemsIn(fetched.text);
-    note(fetched.status === 200 &&
+    note(fetched.status === HttpStatus.OK &&
          /application\/pem-certificate-chain/.test(
            fetched.headers['content-type']) &&
          fetched.headers['cache-control'] === 'no-store',
@@ -408,7 +409,8 @@ function childMain() {
     try {
       jwt.verify(access, certs[0].publicKey.export({ type: 'spki',
                                                        format: 'pem' }),
-                 { algorithms: ['RS256'] });
+                 // ES384 on a new install since #2529, RS256 before it.
+                 { algorithms: ['RS256', 'ES384'] });
       verified = true;
     } catch (e) {
       verified = 'refused: ' + e.message;
@@ -475,8 +477,12 @@ function childMain() {
     // List Token's) x5c leaves the trust anchor out; the access token's,
     // above, keeps it.
     config.setOverride('oid4vci.credentialCertificateHeader', 'x5c');
-    const credentialHeader = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
-      { certificateHeader: 'vci-credential' }));
+    // Signed with the ACCESS TOKEN's algorithm, so the key, and so the chain,
+    // is the one `pems` holds: ES384 on a new install since #2529, whose
+    // chain is not the RS256 key's.
+    const accessAlg = headerOf(access).alg;
+    const credentialHeader = headerOf(helpers.signJwtAs(fixed, accessAlg,
+      null, { certificateHeader: 'vci-credential' }));
     note(Array.isArray(credentialHeader.x5c) &&
          credentialHeader.x5c.join(',') ===
            pems.map(b64Of).filter(function (one) {
@@ -491,7 +497,7 @@ function childMain() {
     // (`vc_status.ts` signs under the same use case) carry that x5c, and no
     // x5u — eudi-dev's wallet could not check a Status List Token that named
     // its chain only by x5u, which SD-JWT VC does not name.
-    const byDefault = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
+    const byDefault = headerOf(helpers.signJwtAs(fixed, accessAlg, null,
       { certificateHeader: 'vci-credential' }));
     note(Array.isArray(byDefault.x5c) &&
          byDefault.x5c.join(',') === credentialHeader.x5c.join(',') &&
@@ -510,7 +516,7 @@ function childMain() {
     const realmIdHeader = inRealm.json ? headerOf(inRealm.json.id_token) : {};
     const realmLeaf = Array.isArray(realmHeader.x5c)
       ? new nodeCrypto.X509Certificate(pemOfB64(realmHeader.x5c[0])) : null;
-    note(inRealm.status === 200 && realmLeaf &&
+    note(inRealm.status === HttpStatus.OK && realmLeaf &&
          realmHeader.x5c[0] !== pems.map(b64Of)[0] &&
          realmHeader.x5c[realmHeader.x5c.length - 1] === b64Of(rootPem),
          'C14. a realm carrying x5c gets its OWN leaf inline, under the same ' +
@@ -535,9 +541,11 @@ function childMain() {
     const notHex = await request(port, 'GET', '/pki/chain/default/zzz.pem');
     const unknown = await request(port, 'GET', '/pki/chain/default/' +
                                   'a'.repeat(64));
-    note(realmChain.status === 200 && pemsIn(realmChain.text).length === 4 &&
-         crossScope.status === 404 && notHex.status === 404 &&
-         unknown.status === 404,
+    note(realmChain.status === HttpStatus.OK && pemsIn(realmChain.text)
+      .length === 4 &&
+         crossScope.status === HttpStatus.NOT_FOUND && notHex
+           .status === HttpStatus.NOT_FOUND &&
+         unknown.status === HttpStatus.NOT_FOUND,
          'C17. the realm\'s chain answers in its own scope, and a 404 ' +
          'answers its certificate in another scope, a value that is not a ' +
          'SHA-256 and a SHA-256 of nothing',
@@ -743,7 +751,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', JCH_ROOT: ROOT, JCH_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

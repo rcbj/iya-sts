@@ -52,6 +52,7 @@ const ownPassword = require("./own_password");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -256,7 +257,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -392,7 +393,7 @@ async function enrolAndGenerate(c) {
             String(shown.text).slice(0, 400));
   const confirmed = await c.act("/portal/mfa",
     { action: "confirm-codes", handle: fresh.handle });
-  assert.ok(confirmed.status === 200,
+  assert.ok(confirmed.status === HttpStatus.OK,
             "confirming the codes answered " + confirmed.status);
   log.debug("Leaving enrolAndGenerate().");
   return codes;
@@ -419,7 +420,8 @@ async function signInWithRecoveryCode(who, code) {
       .digest("base64url"),
     code_challenge_method: "S256", resource: base + R + "/account-api" }));
   let spent = false;
-  for (let i = 0; i < 10 && (r.status === 302 || r.status === 303); i++) {
+  for (let i = 0; i < 10 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER); i++) {
     if (/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       // THE SCREEN OVER `/authn-api` (#571), through the one helper; its
       // answer read as the form's POST was — the code page fetched from
@@ -431,7 +433,7 @@ async function signInWithRecoveryCode(who, code) {
       r = await authnSignin.asFormAnswer(answer, function (m, u) {
         return b.go(m, u);
       });
-      if (r.status === 200 && r.step) {
+      if (r.status === HttpStatus.OK && r.step) {
         // THE CODE PAGE IS THE SIGN-IN SURFACE'S (#572): it offers the
         // recovery code as a way round (its view's `links.backup`), whose
         // page is the same step's, and the code goes to that page's act.
@@ -448,9 +450,10 @@ async function signInWithRecoveryCode(who, code) {
         const a = await authnSignin.stepAct(screen, "backup-code",
           { code: code }, { headers: { "User-Agent": AGENT } });
         keepCookies(b, a);
-        r = { status: a.next === "redirect" ? 303 : a.status,
+        r = { status: a.next === "redirect" ? HttpStatus.SEE_OTHER : a.status,
               location: a.location, text: a.text };
-        spent = r.status === 302 || r.status === 303;
+        spent = r.status === HttpStatus.FOUND || r
+          .status === HttpStatus.SEE_OTHER;
       }
       continue;
     }
@@ -523,7 +526,8 @@ async function test() {
     body: JSON.stringify({ delivery: { method: POLL },
                            events_requested: types }) });
   check("a poll stream takes the RISC types under test", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
   });
   const streamId = created.body.stream_id;
   // THIS REALM'S OWN ATTRIBUTE POLICY (#396) asks no address: TIM is
@@ -566,7 +570,7 @@ async function test() {
   let found = await waitFor(token, streamId, "initiated",
                             has("opt-out-initiated"));
   check("eve opts out: opt-out-initiated", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 800));
   });
   await ok(realmApi + "/risc/reset-account", { account_id: EVE },
@@ -595,7 +599,8 @@ async function test() {
   const queued = await postJson(realmApi + "/scheduler/run",
                                 { job: "risc.opt-out-effective" });
   check("the risc.opt-out-effective job is queued (202)", function () {
-    assert.strictEqual(queued.status, 202, queued.raw.slice(0, 300));
+    assert.strictEqual(queued.status, HttpStatus.ACCEPTED, queued.raw.slice(0,
+      300));
   });
   found = await waitFor(token, streamId, "effective",
                         has("opt-out-effective"), 120);
@@ -616,7 +621,7 @@ async function test() {
   r = await move(b, "optIn");
   found = await waitFor(token, streamId, "opt-in", has("opt-in"));
   check("and only the holder brings it back: opt-in", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 800));
   });
 
@@ -649,7 +654,8 @@ async function test() {
                    { value: "+15552330111", type: "mobile" }]);
   check("sid is given a second address, a telephoneNumber and a mobile",
     function () {
-      assert.ok(r.status === 200 || r.status === 204,
+      assert.ok(r.status === HttpStatus.OK || r
+        .status === HttpStatus.NO_CONTENT,
                 r.status + " " + r.raw.slice(0, 300));
     });
   await drain(token, streamId);
@@ -661,7 +667,8 @@ async function test() {
                         about("identifier-changed", second));
   check("the SECOND address changed is identifier-changed, from it to the " +
         "new one", function () {
-    assert.ok(r.status === 200 || r.status === 204, r.raw.slice(0, 300));
+    assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.NO_CONTENT,
+              r.raw.slice(0, 300));
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 800));
     assert.strictEqual(riscEvent(found.hit, "identifier-changed")["new-value"],
                        third);

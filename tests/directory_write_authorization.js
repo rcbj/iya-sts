@@ -23,11 +23,13 @@
 // derive — who is on the connection — reaches the check.
 //
 // **THE ASSERTION THAT MATTERS MOST IS THE ESCALATION.**
-// `admin-ui/admin_rbac.ts` reads a person's own `memberOf` when it decides
-// whether they hold a console role, so before this change `memberOf:
-// cn=admin-write,…` written on your own entry made you an administrator of the
-// service. Section 3 writes exactly that and then asks the role check, rather
-// than trusting the refusal alone.
+// `admin-ui/admin_rbac.ts` read a person's own `memberOf` when it decided
+// whether they held a console role (until #1622), so before this change
+// `memberOf: cn=admin-write,…` written on your own entry made you an
+// administrator of the service. Section 3 writes exactly that and then asks
+// the role check, rather than trusting the refusal alone; since #1622 the
+// value is no membership even where it is stored
+// (`tests/directory_back_links.js` section G).
 //
 // In process because `global.mode` is a runtime override here and the
 // directory's handlers are reachable without a socket; over HTTP the directory

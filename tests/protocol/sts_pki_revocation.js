@@ -46,7 +46,9 @@
 // ===========================================================================
 
 const assert = require("assert");
+const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -54,7 +56,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -149,6 +151,47 @@ function looksLikeDer(buf) {
   return buf.length > 100 && buf[0] === 0x30;
 }
 
+/**
+ * One DER element at an offset: its tag, where its contents start and where
+ * it ends. Definite lengths only, which is all DER has.
+ */
+function derElementAt(buf, at) {
+  log.debug("Entering derElementAt().");
+  const tag = buf[at];
+  let length = buf[at + 1];
+  let start = at + 2;
+  if (length & 0x80) {
+    const octets = length & 0x7f;
+    length = 0;
+    for (let i = 0; i < octets; i++) {
+      length = length * 256 + buf[start + i];
+    }
+    start += octets;
+  }
+  log.debug("Leaving derElementAt().");
+  return { tag: tag, at: at, start: start, end: start + length };
+}
+
+/**
+ * What a CRL says about WHO signed it and HOW, as hex: its signature
+ * algorithm and issuer Name out of tbsCertList (RFC 5280 section 5.1).
+ * Two fetches of one authority's list agree on these and need agree on
+ * nothing else — see the `.crl` suffix check.
+ */
+function crlSigner(buf) {
+  log.debug("Entering crlSigner().");
+  const outer = derElementAt(buf, 0);
+  const tbs = derElementAt(buf, outer.start);
+  let next = derElementAt(buf, tbs.start);
+  if (next.tag === 0x02) {
+    next = derElementAt(buf, next.end);
+  }
+  const algorithm = next;
+  const issuer = derElementAt(buf, algorithm.end);
+  log.debug("Leaving crlSigner().");
+  return buf.slice(algorithm.at, issuer.end).toString('hex');
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("=== A. the index: ungated, and it names both schemes ===");
@@ -158,7 +201,7 @@ async function test() {
         "address in it is already inside every certificate this service " +
         "hands out, and a client reads them before it has decided to trust " +
         "anything", function () {
-          assert.strictEqual(index.status, 200,
+          assert.strictEqual(index.status, HttpStatus.OK,
             "status " + index.status + ": " +
             index.bytes.toString().slice(0, 200));
         });
@@ -225,7 +268,7 @@ async function test() {
 
   const crl = await anonymous("/pki/crl/" + scope + "/" + ca);
   check("GET /pki/crl/{scope}/{ca} answers 200 with no credential",
-        function () { assert.strictEqual(crl.status, 200); });
+        function () { assert.strictEqual(crl.status, HttpStatus.OK); });
   check("as application/pkix-crl — the media type IS the protocol here, and " +
         "a handler that sent these bytes as text/html would pass every test " +
         "that parsed the body itself", function () {
@@ -246,18 +289,30 @@ async function test() {
             crl.cache);
         });
   const suffixed = await anonymous("/pki/crl/" + scope + "/" + ca + ".crl");
+  // **THE SAME LIST, NOT THE SAME BYTES.** A CRL is built and signed per
+  // request and never cached (`pki_revocation.js`'s `buildCrl()`), so two
+  // fetches are two signatures. While the authorities signed with RSA the
+  // two were the same LENGTH, and this compared lengths; since #2529 they
+  // sign with ECDSA, whose DER signature is a byte or two longer or shorter
+  // from one signing to the next, and develop run 48362528549 read 287 !==
+  // 288. What has to match is the issuer and the signature algorithm.
   check("the `.crl` suffix answers identically — a client following a URL " +
         "out of a certificate must never meet a 404 over a routing detail",
         function () {
-          assert.strictEqual(suffixed.status, 200);
-          assert.strictEqual(suffixed.bytes.length, crl.bytes.length);
+          assert.strictEqual(suffixed.status, HttpStatus.OK);
+          assert.ok(/application\/pkix-crl/.test(suffixed.type),
+            suffixed.type);
+          assert.ok(looksLikeDer(suffixed.bytes),
+            suffixed.bytes.length + " bytes, first " + suffixed.bytes[0]);
+          assert.strictEqual(crlSigner(suffixed.bytes),
+                             crlSigner(crl.bytes));
         });
 
   const noSuchCa = await anonymous("/pki/crl/" + scope + "/not-an-authority");
   check("an authority that does not exist is a 404 in PLAIN TEXT, not an " +
         "HTML error page — a revocation client is not a browser and will not " +
         "parse one", function () {
-          assert.strictEqual(noSuchCa.status, 404);
+          assert.strictEqual(noSuchCa.status, HttpStatus.NOT_FOUND);
           assert.ok(/text\/plain/.test(noSuchCa.type), noSuchCa.type);
           assert.ok(/\/pki\/revocation/.test(noSuchCa.bytes.toString()),
             "the refusal does not name the index that would have told them");
@@ -268,7 +323,7 @@ async function test() {
         "application/pkix-cert — the caIssuers address in everything it " +
         "signed, and what lets a client sent an incomplete chain finish " +
         "building one", function () {
-          assert.strictEqual(caCert.status, 200);
+          assert.strictEqual(caCert.status, HttpStatus.OK);
           assert.ok(/application\/pkix-cert/.test(caCert.type), caCert.type);
           assert.ok(looksLikeDer(caCert.bytes));
         });
@@ -290,7 +345,8 @@ async function test() {
         "INSIDE the protocol (RFC 6960 appendix A.2), so a client can report " +
         "what happened rather than guessing from a status code",
         function () {
-          assert.strictEqual(garbage.status, 200, "status " + garbage.status);
+          assert.strictEqual(garbage.status, HttpStatus.OK, "status " + garbage
+            .status);
           assert.ok(/application\/ocsp-response/.test(garbage.type),
             garbage.type);
           assert.ok(garbage.bytes.length > 0,
@@ -318,7 +374,8 @@ async function test() {
   check("a POST with NO BODY is answered malformedRequest inside the protocol " +
         "(HTTP 200, application/ocsp-response, responseStatus 1) rather than " +
         "as a certificate status", function () {
-          assert.strictEqual(empty.status, 200, "status " + empty.status);
+          assert.strictEqual(empty.status, HttpStatus.OK, "status " + empty
+            .status);
           assert.ok(/application\/ocsp-response/.test(empty.type), empty.type);
           assert.strictEqual(empty.bytes.toString("hex"), "30030a0101",
             "an unsigned OCSPResponse with responseStatus malformedRequest");
@@ -334,7 +391,8 @@ async function test() {
   });
   check("a POST with a JSON body is answered malformedRequest the same way, " +
         "not with a server error", function () {
-          assert.strictEqual(jsonBody.status, 200, "status " + jsonBody.status);
+          assert.strictEqual(jsonBody.status, HttpStatus.OK, "status " +
+                             jsonBody.status);
           assert.strictEqual(jsonBody.bytes.toString("hex"), "30030a0101",
             "an unsigned OCSPResponse with responseStatus malformedRequest");
         });
@@ -348,7 +406,8 @@ async function test() {
         "UNAUTHENTICATED endpoint that reads a body: a request for one " +
         "certificate is about eighty bytes, so anything approaching a " +
         "megabyte is a client doing something else", function () {
-          assert.ok(huge.status === 413 || huge.status === 400,
+          assert.ok(huge.status === HttpStatus.CONTENT_TOO_LARGE || huge
+            .status === HttpStatus.BAD_REQUEST,
             "status " + huge.status);
         });
 
@@ -357,7 +416,8 @@ async function test() {
   check("the GET form refuses something that is not base64 at all (RFC 6960 " +
         "appendix A.1.1 is the base64 of the DER request as the last path " +
         "segment)", function () {
-          assert.ok(notBase64.status === 400 || notBase64.status === 200,
+          assert.ok(notBase64.status === HttpStatus.BAD_REQUEST || notBase64
+            .status === HttpStatus.OK,
             "status " + notBase64.status);
         });
 
@@ -366,7 +426,7 @@ async function test() {
 
   const view = await getJson("/pki");
   check("GET /admin-api/pki answers", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   });
   check("with `revocation` as the REGISTER and `revocationNote` as the " +
         "SENTENCE. They are two members because an empty list and no lists " +
@@ -401,29 +461,66 @@ async function test() {
             "it");
         });
 
-  // **A LEAF OF THE JOSE AUTHORITY, AND NEVER A CERTIFICATE AUTHORITY
-  // (2026-09-12).** This picked the first authority with anything unrevoked,
-  // which is the ROOT — so it revoked an INTERMEDIATE, keyCompromise, in the
-  // one service every job in the run shares. That cost nothing while
-  // revocation was only published. Since this service CONSULTS it for a
-  // presented certificate, a revoked Intermediate refuses every X509-SVID and
-  // every x5c assertion under it, and the job that did it would be failing
-  // other jobs in whatever order they happened to run. A signing-key leaf is
-  // presented to this service by nothing, so revoking it tests the register
-  // and the documents and changes no other job's answer.
-  const isLeaf = function (cert) {
-    log.debug("Entering isLeaf().");
-    log.debug("Leaving isLeaf().");
-    return !cert.revoked && cert.kind === "leaf";
-  };
-  const authority = view.body.revocation.authorities.filter(function (one) {
-    return one.ca === "jose" && one.issued.some(isLeaf);
-  })[0] || view.body.revocation.authorities.filter(function (one) {
-    return one.ca !== "root" && one.ca !== "intermediate" &&
-           one.ca !== "spiffe" && one.issued.some(isLeaf);
+  // **A LEAF THIS JOB ISSUED FOR ITSELF, AND NOTHING ELSE (#1392's
+  // review).** This picked the first authority with anything unrevoked,
+  // which was the ROOT — so it revoked an INTERMEDIATE, keyCompromise, in
+  // the one service every job in the run shares (2026-09-12); and then a
+  // TLS server leaf, which other jobs staple or pin, and a label test
+  // ("signing") to stay off the live signers whose revoke now rotates the
+  // shared realm's keys. Every one of those is a certificate somebody else
+  // depends on. So the job issues two throwaway key pairs to two
+  // throwaway applications of its own and revokes those: E the first, F's
+  // hold the second.
+  const THROWAWAY = "pki-revocation-" + Date.now().toString(36);
+  const throwaways = [THROWAWAY + "-e", THROWAWAY + "-f"];
+  for (let i = 0; i < throwaways.length; i++) {
+    const made = await post("/applications/create", {
+      identifier: throwaways[i], protocols: ["oauth2"],
+      fields: { oauthClientId: [throwaways[i]],
+                oauthClientSecret: nodeCrypto.randomBytes(24)
+                  .toString("hex"),
+                oauthTokenEndpointAuthMethod: "client_secret_post",
+                oauthGrantType: ["client_credentials"] } });
+    const issued = await post("/pki/issue", { identifier: throwaways[i],
+                                              purpose: "jwt" });
+    check("a throwaway application (" + throwaways[i] + ") is made and " +
+          "issued a key pair, the certificate this job revokes",
+          function () {
+            assert.strictEqual(made.body.ok, true, made.raw.slice(0, 300));
+            assert.strictEqual(issued.body.ok, true,
+                               issued.raw.slice(0, 300));
+          });
+  }
+  // Found by searching each authority's issued list for the names, which
+  // are the leaves' common names: the list is one page, and a new leaf
+  // need not be on the first.
+  let authority = null;
+  let found = [];
+  const authorities = view.body.revocation.authorities;
+  for (let i = 0; i < authorities.length && !authority; i++) {
+    const one = authorities[i];
+    const searched = await getJson("/pki?" +
+      encodeURIComponent(one.listName + "-issuedq") + "=" +
+      encodeURIComponent(THROWAWAY));
+    const same = (((searched.body || {}).revocation || {}).authorities || [])
+      .filter(function (a) {
+        return a.listName === one.listName;
+      })[0];
+    const leaves = ((same && same.issued) || []).filter(function (cert) {
+      return !cert.revoked &&
+             String(cert.subject || "").indexOf(THROWAWAY) >= 0;
+    });
+    if (leaves.length) {
+      authority = same;
+      found = leaves;
+    }
+  }
+  assert.ok(authority, "neither throwaway leaf is on any authority's " +
+            "issued list");
+  const target = found.filter(function (cert) {
+    return String(cert.subject).indexOf(throwaways[0]) >= 0;
   })[0];
-  assert.ok(authority, "no Issuing CA has an unrevoked leaf to work with");
-  const target = authority.issued.filter(isLeaf)[0];
+  assert.ok(target, "the first throwaway leaf was not found");
 
   log.info("=== E. revoking through the API, and every refusal ===");
 
@@ -436,7 +533,8 @@ async function test() {
     note: "driven by sts_pki_revocation"
   });
   check("a certificate can be revoked through the API", function () {
-    assert.strictEqual(revoked.status, 200, revoked.raw.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.raw.slice(0,
+      300));
     assert.strictEqual(revoked.body.ok, true);
   });
   check("and the reply says what it did NOT change, which is most of what an " +
@@ -516,8 +614,8 @@ async function test() {
 
   log.info("=== F. the hold, which is the only reason that can be undone ===");
 
-  const second = authority.issued.filter(function (one) {
-    return isLeaf(one) && one.serialHex !== target.serialHex;
+  const second = found.filter(function (one) {
+    return String(one.subject).indexOf(throwaways[1]) >= 0;
   })[0];
   if (second) {
     const held = await post("/pki/revoke-certificate", {
@@ -544,6 +642,17 @@ async function test() {
              "hold-and-release path is not covered by this run.");
   }
 
+  // The throwaway applications go; their revoked serials stay on the list.
+  for (let i = 0; i < throwaways.length; i++) {
+    const gone = await post("/applications/forget",
+                            { application: throwaways[i] });
+    check("the throwaway application " + throwaways[i] + " is removed",
+          function () {
+            assert.strictEqual(gone.status, HttpStatus.OK,
+                               gone.raw.slice(0, 200));
+          });
+  }
+
   log.info("=== G. the console page is gated, and the endpoints are not ===");
 
   // THE PAGE IS THE STATIC CONSOLE'S SHELL SINCE #446, AND THE DATA IS
@@ -559,11 +668,11 @@ async function test() {
         "/admin-api's token, which the console gets through the " +
         "authorization code flow like every other page of that console",
         function () {
-          assert.ok(page.status === 200 && /<html/i.test(pageText) &&
+          assert.ok(page.status === HttpStatus.OK && /<html/i.test(pageText) &&
                     !/PRIVATE KEY|"persons"|"connections"/.test(pageText),
             "/admin/pki answered " + page.status + " with " +
             pageText.slice(0, 120));
-          assert.strictEqual(tokenless.status, 401,
+          assert.strictEqual(tokenless.status, HttpStatus.UNAUTHORIZED,
             "GET /admin-api/pki answered " + tokenless.status +
             " to a caller with no token");
         });
@@ -571,8 +680,8 @@ async function test() {
         "matters: a relying party fetches a CRL before it has authenticated " +
         "to anybody, and a list behind an admin gate is a revocation nobody " +
         "acts on", function () {
-          assert.strictEqual(crl.status, 200);
-          assert.strictEqual(index.status, 200);
+          assert.strictEqual(crl.status, HttpStatus.OK);
+          assert.strictEqual(index.status, HttpStatus.OK);
         });
 
   log.info(checks + " check(s) passed.");

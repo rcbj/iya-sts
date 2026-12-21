@@ -68,9 +68,11 @@ apidocs/
 # included — and never this one's source.
 debugger/embedded/
 
-# The one native module (#40): compiled inside an image build only, by
+# The native modules (#40, #2413): compiled inside an image build only, by
 # build-native.sh, and never committed or sent from a host.
 spiffe/native/*.node
+common/crypto_impl/biscuit/*.node
+common/crypto_impl/biscuit/build/
 
 # THE EXTERNAL TEST VECTORS (#202, #203): C2SP Wycheproof and NIST ACVP,
 # fetched at a pinned commit and checked by SHA-256 when the tests image is

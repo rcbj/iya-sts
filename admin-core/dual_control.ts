@@ -28,7 +28,7 @@
 //
 // THE PATTERNS ARE #1180's (`authzen/authzen_access_request.ts`): a store
 // declared per realm at module scope and persisted as minted rows (so no
-// table and no schema change), a pending index row so a list reads one row,
+// table and no schema change),
 // the deadline applied at every read, a realm-scope cluster job as the only
 // periodic work, every transition one audit row, and the instance built by
 // the composition root through an `InstanceSlot`. The AuthZEN module itself
@@ -48,6 +48,17 @@
 // table: a revoke that would leave fewer than two approvers is held itself.
 // `/admin/mode` draws whether the control is in force (`state()`).
 //
+// ONE DECISION PER REQUEST, ON ANY NODE (#1590). Every row is a replicated
+// copy, so two nodes asked at once both found a request pending: an act was
+// run twice by two approvals, and run though its requester was told it was
+// withdrawn. Whoever decides — an approval, a refusal, a withdrawal, the
+// expiry — first takes the request's one cluster claim (`take()`), and
+// nobody else can. A refusal or a withdrawal that is rolled back gives the
+// claim back. AN APPROVAL KEEPS IT ONCE THE ACT MAY HAVE STARTED: the row is
+// committed as `approved` before the act runs, so a node that stops halfway
+// leaves a row that says so, which the job ends as `failed` with the outcome
+// unknown, and which nobody can approve a second time.
+//
 // A LIBRARY (rule 3): it registers no route — `mgmt-api/admin_api.ts` carries
 // the two operations and the console page draws from them — and its job is
 // registered when the composition root installs the instance.
@@ -57,6 +68,9 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
 import stsCrypto = require('../common/crypto');
+import writeScope = require('../persistence/write_scope');
+import AdminCoreProperties = require('./properties');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -64,26 +78,47 @@ type Json = any;
 
 // The scheduler job, and how often it runs.
 const JOB = 'admin.dual-control';
-const JOB_EVERY_MS = 60000;
+const JOB_EVERY_MS = AdminCoreProperties.DUAL_CONTROL_JOB_EVERY_MS;
 
 // How long a finished request is kept for the console to show, seconds.
-const RETENTION_S = 7 * 86400;
+const RETENTION_S = AdminCoreProperties.DUAL_CONTROL_RETENTION_S;
 
-// The index row of every pending request's id.
-const PENDING_KEY = 'pending:requests';
+// The scope of a request's one decision claim, kept in the GLOBAL tier as the
+// requests are (`persistence/tiers.js`), so two cells cannot both decide.
+const CLAIM_SCOPE = 'admin.dual-control';
+
+// How long past a request's last possible moment its claim outlives it.
+const CLAIM_SLACK_S = 3600;
+
+// How long a decision may take before the job calls it abandoned: longer than
+// the replay's own 120 s limit and the commit after it.
+const ABANDONED_S = AdminCoreProperties.DUAL_CONTROL_ABANDONED_S;
+const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
+const RUNNING_MAX_S = AdminCoreProperties.DUAL_CONTROL_RUNNING_MAX_S;
+
+// The longest from taking the claim to starting the act. Far under
+// ABANDONED_S, so an act never starts on a request the job may have ended.
+const START_WITHIN_S = AdminCoreProperties.DUAL_CONTROL_START_WITHIN_S;
+
+// How often, and how far apart, a decision that came second looks for what
+// the first one decided, before it answers that one is under way.
+const WINNER_READS = AdminCoreProperties.DUAL_CONTROL_WINNER_READS;
+const WINNER_READ_MS = AdminCoreProperties.DUAL_CONTROL_WINNER_READ_MS;
 
 // The most pending requests one realm holds; past it a new hold is refused
-// (STS-ADMIN-0975), so the index row stays one small row.
-const MAX_PENDING = 200;
+// (STS-ADMIN-0975). Counted from the rows this process holds, so two nodes
+// holding acts at once can pass it by as many.
+const MAX_PENDING = AdminCoreProperties.DUAL_CONTROL_MAX_PENDING;
 
 // The id prefix, so an id is recognisably one of these in a log line.
 const ID_PREFIX = 'dc_';
 
 // The lifecycle: `pending`, then exactly once one of the others. `approved`
-// is never a resting state: the replay that follows makes it `done` or
-// `failed` in the same call.
-const STATES = Object.freeze(['pending', 'done', 'failed', 'refused',
-                              'withdrawn', 'expired']);
+// is committed before the act runs and becomes `done` or `failed` when it
+// has; one found old was left by a process that stopped, and the job ends it
+// as `failed`, the outcome unknown.
+const STATES = Object.freeze(['pending', 'approved', 'done', 'failed',
+                              'refused', 'withdrawn', 'expired']);
 
 // The settings.
 const SETTING = 'admin.dualControl';
@@ -123,6 +158,24 @@ const requests = realms.map({
   expiresAt: function (row: Json): number | null {
     const until = row && typeof row === 'object' ? Number(row.keepUntil) : 0;
     return until > 0 ? (until + 3600) * 1000 : null;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// THE WORKER THREADS THAT HAVE GONE (#2825), by the run id the pool drew for
+// each (`cluster.js`'s `threadRun()`), written by the front process that
+// reaped one, in the DEFAULT realm, and read by the job wherever it runs. An
+// approved act records the thread running it; a start outlives its threads,
+// so without this an act whose thread died read as running for up to
+// RUNNING_MAX_S. A row is kept that long and an hour more: past it no act
+// can still be waiting on the answer. Global tier, as the requests are.
+// ---------------------------------------------------------------------------
+// A hot path (every row a flush writes): no Entering/Leaving pair.
+const goneThreads = realms.map({
+  persist: 'dualControl.goneThreads',
+  expiresAt: function (row: Json): number | null {
+    const at = row && typeof row === 'object' ? Number(row.at) : 0;
+    return at > 0 ? (at + RUNNING_MAX_S + 3600) * 1000 : null;
   }
 });
 
@@ -254,6 +307,7 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'buildPkiScope',
     what: 'Re-key an Intermediate CA and its branch' },
   { operationId: 'reissuePkiUseCase', what: 'Re-key an Issuing CA' },
+  { operationId: 'rekeyPkiCaIntoHsm', what: 'Re-key a CA into the HSM' },
   // Revoking an issuing CA: a serial on the Root's or an Intermediate's list
   // is a CA certificate, since those two issue nothing else.
   { operationId: 'revokePkiCertificate',
@@ -329,6 +383,8 @@ interface DualControlDeps {
   errorCodes: any;
   realms: any;
   requests: Store;
+  // The worker threads that have gone, in the default realm (#2825).
+  goneThreads: Store;
   now: () => number;
   // Loaded when used, never at load: each is far up a chain this library
   // must not load early.
@@ -336,6 +392,12 @@ interface DualControlDeps {
   loadRolePermissions(): any;
   loadScheduler(): any;
   loadMode(): any;
+  loadClaims(): any;
+  loadPersistence(): any;
+  // Whether the node running an approved act is alive (`cluster.js`).
+  runnerAlive(runner: Json): boolean | null;
+  // This node and start, recorded on an approved row.
+  runner(): Json;
 }
 
 /**
@@ -378,6 +440,7 @@ class DualControl {
       errorCodes: require('../common/error_codes'),
       realms: realms,
       requests: requests,
+      goneThreads: goneThreads,
       // A hot path (every read asks the clock): no Entering/Leaving pair.
       now: function (): number {
         return Date.now();
@@ -386,7 +449,18 @@ class DualControl {
       loadRolePermissions: lazy('loadRolePermissions',
                                 '../common/role_permissions'),
       loadScheduler: lazy('loadScheduler', '../cluster/scheduler'),
-      loadMode: lazy('loadMode', '../common/mode')
+      loadMode: lazy('loadMode', '../common/mode'),
+      loadClaims: lazy('loadClaims', '../cluster/cluster_claims'),
+      loadPersistence: lazy('loadPersistence', '../persistence/persistence'),
+      runnerAlive: function (runner: Json): boolean | null {
+        return require('../cluster/cluster').runnerAlive(runner);
+      },
+      runner: function (): Json {
+        const cluster = require('../cluster/cluster');
+        // The thread too (#2825): '' in a front process.
+        return { node: cluster.nodeId() || '', start: cluster.startId(),
+                 thread: cluster.threadRun() };
+      }
     };
   }
 
@@ -618,16 +692,16 @@ class DualControl {
       log.debug("Leaving DualControl.hold(). Nobody else could decide.");
       return { held: false, code: 'STS-ADMIN-0976' };
     }
-    const pending = self.pendingIds();
-    if (pending.length >= MAX_PENDING) {
+    const pending = self.pendingCount();
+    if (pending >= MAX_PENDING) {
       audit.audit({ action: 'admin.dual-control.held', category: 'admin',
                     actor: caller.name, errorCode: 'STS-ADMIN-0975',
                     target: spec.operationId, outcome: 'refused',
                     detail: { operation: spec.operationId,
-                              pending: pending.length } });
+                              pending: pending } });
       log.debug("Leaving DualControl.hold(). Too many pending.");
       return { held: false, refused: true, code: 'STS-ADMIN-0975',
-               errors: ['This realm already holds ' + pending.length +
+               errors: ['This realm already holds ' + pending +
                         ' acts waiting for a second administrator. Decide ' +
                         'or withdraw some on /admin/approvals first.'] };
     }
@@ -655,7 +729,6 @@ class DualControl {
       keepUntil: now + self.lifetimeS() + RETENTION_S
     };
     requests.set(row.id, row);
-    self.notePending(row.id, true);
     audit.audit({ action: 'admin.dual-control.held', category: 'admin',
                   actor: row.requester.name, target: row.id,
                   summary: row.what + ' is held for a second administrator ' +
@@ -686,20 +759,23 @@ class DualControl {
   // READS
   // -------------------------------------------------------------------------
   /**
-   * One request, its deadline applied: a pending one past it is finished as
-   * expired here, whenever the job last ran.
+   * One request, its deadline applied: a pending one past it is ANSWERED as
+   * expired here, whenever the job last ran. The job writes it, under the
+   * request's claim: a read that wrote it could end a request somebody was
+   * approving.
    *
    * @param id - the request's id
-   * @returns the stored row, or null
+   * @returns the stored row, or a copy of it that reads expired, or null
    */
   get(id: string): Json {
     const { log, requests } = this.deps;
     log.debug("Entering DualControl.get(). " + id);
     const key = String(id || '');
     const row = key.indexOf(ID_PREFIX) === 0 ? requests.get(key) : null;
-    if (row && row.status === 'pending' &&
-        Number(row.expiresAt) <= this.nowS()) {
-      this.finish(row, 'expired', '', 'it reached its deadline');
+    if (row && this.due(row)) {
+      log.debug("Leaving DualControl.get(). Past its deadline.");
+      return Object.assign({}, row, { status: 'expired',
+        decidedAt: row.expiresAt, reason: 'it reached its deadline' });
     }
     log.debug("Leaving DualControl.get(). " + !!row);
     return row || null;
@@ -711,17 +787,11 @@ class DualControl {
    * @returns the views
    */
   list(): Json[] {
-    const { log, requests } = this.deps;
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering DualControl.list().");
-    const ids: string[] = [];
-    requests.forEach(function (value: Json, key: string) {
-      if (key.indexOf(ID_PREFIX) === 0) {
-        ids.push(key);
-      }
-    });
-    const out = ids.map(function (id: string) {
-      return self.get(id);
+    const out = self.rows().map(function (row: Json) {
+      return self.get(row.id);
     }).filter(Boolean).sort(function (a: Json, b: Json) {
       const pa = a.status === 'pending' ? 0 : 1;
       const pb = b.status === 'pending' ? 0 : 1;
@@ -816,7 +886,7 @@ class DualControl {
     log.debug("Leaving DualControl.state(). " + inForce);
     return { on: on, lifetimeHours: Math.round(self.lifetimeS() / 3600),
              authorities: authorities, inForce: inForce, why: why,
-             pending: self.pendingIds().length };
+             pending: self.pendingCount() };
   }
 
   // -------------------------------------------------------------------------
@@ -869,31 +939,251 @@ class DualControl {
 
   // A request that cannot be decided: unknown, or no longer pending.
   private undecidable(id: string, caller: Caller | null, verb: string): Json {
-    const { log, audit } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering DualControl.undecidable(). " + verb);
     const row = this.get(id);
     let out: Json = null;
     if (!row) {
-      out = { ok: false, errorCode: 'STS-ADMIN-0970', status: 404,
+      out = { ok: false, errorCode: 'STS-ADMIN-0970', status:
+        HttpStatus.NOT_FOUND,
               errors: ['There is no held act ' + JSON.stringify(String(id)) +
                        ' in this realm.'] };
     } else if (row.status !== 'pending') {
-      out = { ok: false, status: 409,
+      out = { ok: false, status: HttpStatus.CONFLICT,
               errorCode: row.status === 'expired' ? 'STS-ADMIN-0974'
                                                   : 'STS-ADMIN-0978',
-              errors: ['This held act is ' + row.status + ', so it can no ' +
-                       'longer be ' + (verb === 'withdraw' ? 'withdrawn'
-                         : verb + 'd') + '.'] };
+              errors: [DualControl.decidedSentence(row, verb)] };
     }
     if (out) {
-      audit.audit({ action: 'admin.dual-control.decision-refused',
-                    category: 'admin',
-                    actor: String((caller && caller.name) || ''),
-                    target: String(id), errorCode: out.errorCode,
-                    detail: { request: String(id), verb: verb } });
+      this.recordRefusedDecision(id, caller, verb, out.errorCode);
     }
     log.debug("Leaving DualControl.undecidable(). " + !!out);
     return out ? { out: out } : { row: row };
+  }
+
+  // The audit row of a decision that was not taken.
+  private recordRefusedDecision(id: string, caller: Caller | null,
+                                verb: string, code: string): void {
+    const { log, audit } = this.deps;
+    log.debug("Entering DualControl.recordRefusedDecision(). " + code);
+    audit.audit({ action: 'admin.dual-control.decision-refused',
+                  category: 'admin',
+                  actor: String((caller && caller.name) || ''),
+                  target: String(id), errorCode: code,
+                  detail: { request: String(id), verb: verb } });
+    log.debug("Leaving DualControl.recordRefusedDecision().");
+  }
+
+  /**
+   * Says how a request was decided, to somebody who came to decide it too.
+   *
+   * @param row - the decided row
+   * @param verb - what they asked for
+   * @returns the sentence
+   */
+  static decidedSentence(row: Json, verb: string): string {
+    log.debug("Entering DualControl.decidedSentence(). " + row.status);
+    const by = row.decidedBy ? ' by ' + row.decidedBy : '';
+    const how: Record<string, string> = {
+      approved: 'was already approved' + by + ' and is being run',
+      done: 'was already approved' + by + ' and has run',
+      failed: 'was already approved' + by + ' and did not complete (' +
+              String(row.reason || 'it failed') + ')',
+      refused: 'was already refused' + by,
+      withdrawn: 'was already withdrawn' + by,
+      expired: 'is expired: it reached its deadline'
+    };
+    log.debug("Leaving DualControl.decidedSentence().");
+    return 'This held act ' + (how[row.status] || 'is ' + row.status) +
+           ', so it can no longer be ' +
+           (verb === 'withdraw' ? 'withdrawn' : verb + 'd') + '.';
+  }
+
+  // -------------------------------------------------------------------------
+  // THE ONE DECISION (#1590; the header)
+  // -------------------------------------------------------------------------
+  // Takes a request's claim: what makes this decision the only one, on every
+  // node and in every cell. It outlives the longest the row can: the rest of
+  // its wait, then its retention. Answers cluster_claims.js's own answer.
+  private take(row: Json, verb: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.take(). " + verb);
+    const leftS = Math.max(0, Number(row.expiresAt) - this.nowS()) +
+      RETENTION_S + CLAIM_SLACK_S;
+    log.debug("Leaving DualControl.take().");
+    return this.deps.loadClaims().claim({
+      scope: CLAIM_SCOPE, value: row.id, ttlMs: leftS * 1000 });
+  }
+
+  // Gives a claim back: nothing was decided.
+  private giveBack(handle: Json): Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.giveBack().");
+    log.debug("Leaving DualControl.giveBack().");
+    return Promise.resolve(this.deps.loadClaims().release(handle));
+  }
+
+  /**
+   * Takes the claim for a person's decision, or says why they cannot have it:
+   * 409 when somebody decided first, saying how; 503 when the claim store
+   * could not be asked, and nothing is decided.
+   *
+   * @param row - the pending row
+   * @param caller - who decides
+   * @param verb - `approve`, `refuse` or `withdraw`
+   * @returns `{ handle, row }`, the row read again, or `{ out }`
+   */
+  private async claimDecision(row: Json, caller: Caller | null,
+                              verb: string): Promise<Json> {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.claimDecision(). " + verb);
+    const won = await self.take(row, verb);
+    if (won.ok) {
+      // Read again: what this process held can have moved while it asked.
+      const again = self.undecidable(row.id, caller, verb);
+      if (again.out) {
+        await self.giveBack(won.handle);
+        log.debug("Leaving DualControl.claimDecision(). Decided already.");
+        return { out: again.out };
+      }
+      log.debug("Leaving DualControl.claimDecision(). Won.");
+      return { handle: won.handle, row: again.row };
+    }
+    if (won.reason !== 'used') {
+      self.recordRefusedDecision(row.id, caller, verb, 'STS-ADMIN-0984');
+      log.debug("Leaving DualControl.claimDecision(). No store.");
+      return { out: self.notRecorded() };
+    }
+    const decided = await self.winnerOf(row.id);
+    if (decided.status === 'pending') {
+      self.recordRefusedDecision(row.id, caller, verb, 'STS-ADMIN-0983');
+      log.debug("Leaving DualControl.claimDecision(). Under way.");
+      return { out: { ok: false, status: HttpStatus.CONFLICT,
+                      errorCode: 'STS-ADMIN-0983',
+                      errors: ['Somebody else is deciding this held act at ' +
+                               'this moment, so your decision was not ' +
+                               'taken. Read it again to see how it was ' +
+                               'decided.'] } };
+    }
+    const late = self.undecidable(row.id, caller, verb);
+    if (!late.out) {
+      // It reads pending again here: its decision has not arrived yet.
+      self.recordRefusedDecision(row.id, caller, verb, 'STS-ADMIN-0983');
+      log.debug("Leaving DualControl.claimDecision(). Not arrived.");
+      return { out: { ok: false, status: HttpStatus.CONFLICT,
+                      errorCode: 'STS-ADMIN-0983',
+                      errors: ['Somebody else is deciding this held act at ' +
+                               'this moment, so your decision was not ' +
+                               'taken. Read it again to see how it was ' +
+                               'decided.'] } };
+    }
+    log.debug("Leaving DualControl.claimDecision(). Somebody was first.");
+    return { out: late.out };
+  }
+
+  // The refusal of a decision the store could not record.
+  private notRecorded(): Json {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.notRecorded().");
+    log.debug("Leaving DualControl.notRecorded().");
+    return { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
+             errorCode: 'STS-ADMIN-0984',
+             errors: ['The decision could not be recorded, so nothing was ' +
+                      'decided and nothing was run. Try again.'] };
+  }
+
+  // The row once the decision that came first can be read here: it commits
+  // at another node, so a few short reads of the change log, each a step of
+  // this one answer, stand between the claim and it.
+  private async winnerOf(id: string): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.winnerOf().");
+    let row = this.get(id);
+    for (let i = 0; row && row.status === 'pending' && i < WINNER_READS;
+         i += 1) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, WINNER_READ_MS);
+      });
+      try {
+        await this.deps.loadPersistence().syncNow();
+      } catch (e) {
+        // Not caught up: what is held is read, and the answer says so.
+        log.debug("Caught in DualControl.winnerOf(): " +
+                  ((e && e.message) || e));
+      }
+      row = this.get(id);
+    }
+    log.debug("Leaving DualControl.winnerOf().");
+    return row || { status: 'gone' };
+  }
+
+  // Writes a row outside the caller's operation and waits for its commit.
+  // Answers '' once another node can read it, or why it cannot.
+  private async commitApart(row: Json): Promise<string> {
+    const { log, requests } = this.deps;
+    log.debug("Entering DualControl.commitApart(). " + row.status);
+    let why = '';
+    try {
+      const store = this.deps.loadPersistence();
+      // The wait is outside too: one made inside an open unit commits that
+      // unit's rows before it has been decided.
+      const results = await writeScope.independent(function () {
+        requests.set(row.id, row);
+        return store.commitThrough(store.writeGeneration());
+      });
+      const failed = (results || []).filter(function (one: Json) {
+        return one && one.error;
+      })[0];
+      why = failed ? String(failed.error) : '';
+    } catch (e) {
+      log.debug("Caught in DualControl.commitApart(): " +
+                ((e && e.message) || e));
+      why = String((e && e.message) || e);
+    }
+    log.debug("Leaving DualControl.commitApart(). " + (why || 'Committed.'));
+    return why;
+  }
+
+  // Runs the act in a unit of its own inside the approval's: an act that
+  // FAILED (a 5xx, an exception) is undone whole while the record of it
+  // stands; one that was REFUSED keeps what it wrote about its refusal, as
+  // it would answering for itself (#1590, Q1).
+  private async runAct(row: Json,
+                       replay: (row: Json) => Promise<Json>): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.runAct(). " + row.operationId);
+    let answer: Json = null;
+    try {
+      await writeScope.unit('the held act ' + row.operationId,
+                            async function () {
+        answer = await replay(row);
+        // STILL RUNNING past the time limit: nothing it wrote is undone,
+        // because it may go on writing (`approve()`).
+        if (answer && answer.timedOut) {
+          return;
+        }
+        if (!answer || !(Number(answer.status) <
+                         HttpStatus.INTERNAL_SERVER_ERROR)) {
+          throw new Error('the act failed');
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in DualControl.runAct(): " +
+                ((e && e.message) || e));
+      if (answer && answer.timedOut) {
+        log.debug("Leaving DualControl.runAct(). Still running.");
+        return answer;
+      }
+      if (!answer || Number(answer.status) < HttpStatus.BAD_REQUEST) {
+        // It threw, or it succeeded and was rolled back with another
+        // operation: its success is not what happened.
+        answer = null;
+      }
+    }
+    log.debug("Leaving DualControl.runAct().");
+    return answer || { status: HttpStatus.INTERNAL_SERVER_ERROR,
+      body: { ok: false, errors: ['The held act failed when it was run.'] } };
   }
 
   /**
@@ -911,7 +1201,7 @@ class DualControl {
    */
   async approve(id: string, caller: Caller | null,
                 replay: (row: Json) => Promise<Json>): Promise<Json> {
-    const { log, audit } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering DualControl.approve(). " + id);
     const found = self.undecidable(id, caller, 'approve');
@@ -919,63 +1209,172 @@ class DualControl {
       log.debug("Leaving DualControl.approve(). Undecidable.");
       return found.out;
     }
-    const row = found.row;
-    const refused = self.mayDecide(row, caller, 'approve');
+    const refused = self.mayDecide(found.row, caller, 'approve');
     if (refused) {
       log.debug("Leaving DualControl.approve(). May not decide.");
-      return Object.assign({ status: 403 }, refused);
+      return Object.assign({ status: HttpStatus.FORBIDDEN }, refused);
     }
+    const claimed = await self.claimDecision(found.row, caller, 'approve');
+    if (claimed.out) {
+      log.debug("Leaving DualControl.approve(). Not the first.");
+      return claimed.out;
+    }
+    const pending = claimed.row;
+    const tookAt = self.nowS();
     // THE REQUESTER STILL HOLDS IT: a role revoked since the request was
     // made takes the request with it, as it would have taken the act.
-    if (!self.requesterStillHolds(row)) {
-      self.finish(row, 'failed', caller.name,
-                  'the requester no longer holds ' + row.authority,
+    if (!self.requesterStillHolds(pending)) {
+      writeScope.compensate(function () {
+        return self.giveBack(claimed.handle);
+      });
+      self.finish(pending, 'failed', caller.name,
+                  'the requester no longer holds ' + pending.authority,
                   'STS-ADMIN-0979');
       log.debug("Leaving DualControl.approve(). Requester lost it.");
-      return { ok: false, status: 409, errorCode: 'STS-ADMIN-0979',
-               errors: [row.requester.name + ' no longer holds ' +
-                        row.authority + ', so the act they asked for is not ' +
-                        'run.'] };
+      return { ok: false, status: HttpStatus.CONFLICT, errorCode:
+        'STS-ADMIN-0979',
+               errors: [pending.requester.name + ' no longer holds ' +
+                        pending.authority + ', so the act they asked for is ' +
+                        'not run.'] };
     }
-    // Claimed before the replay, so a second approver racing this one finds
-    // it decided rather than running the act twice.
-    row.status = 'approved';
-    row.decidedBy = caller.name;
-    row.decidedAt = self.nowS();
-    self.deps.requests.set(row.id, row);
-    self.notePending(row.id, false);
-    let answer: Json = null;
-    try {
-      answer = await replay(row);
-    } catch (e) {
-      log.debug("Caught in DualControl.approve(): " +
-                ((e && e.message) || e));
-      answer = { status: 500, body: { ok: false, errors: [
-        'The held act failed when it was run.'] } };
+    // COMMITTED BEFORE THE ACT STARTS, outside this operation: from here a
+    // process that stops leaves a row saying the act may have run.
+    const approved = Object.assign({}, pending, {
+      status: 'approved', decidedBy: caller.name, decidedAt: tookAt,
+      runner: self.deps.runner() });
+    const why = await self.commitApart(approved);
+    if (why || self.nowS() - tookAt > START_WITHIN_S) {
+      log.error(errorCodes.tag('STS-ADMIN-0984') + 'dual control: the ' +
+                'approval of ' + pending.id + ' could not be recorded (' +
+                (why || 'it took too long') + '); the act was not run.');
+      // Not run, so it is as it was: the row first, then the claim. The
+      // claim goes back even when the row could not be put back, because
+      // nothing ran: a later approval runs the act at most once. Kept, it
+      // would answer every later decision 409 until the request expired.
+      const undone = await self.commitApart(pending);
+      await self.giveBack(claimed.handle);
+      self.recordRefusedDecision(pending.id, caller, 'approve',
+                                 'STS-ADMIN-0984');
+      log.debug("Leaving DualControl.approve(). Not recorded.");
+      if (!undone) {
+        return self.notRecorded();
+      }
+      return { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
+               errorCode: 'STS-ADMIN-0984',
+               errors: ['The approval could not be recorded, and could not ' +
+                        'be taken back either. The act was not run. If the ' +
+                        'request still shows as pending, it can be decided ' +
+                        'again. If it shows as approved, it is ended within ' +
+                        Math.round(ABANDONED_S / 60) + ' minutes as failed, ' +
+                        'outcome not known: it was not run, so ask for it ' +
+                        'again then.'] };
     }
-    const status = Number(answer && answer.status) || 500;
-    const ok = status < 400 && !!(answer && answer.body &&
-                                  answer.body.ok !== false);
+    // The claim is KEPT from here, whatever becomes of this operation. If it
+    // is rolled back, so is what the act wrote here, and the record says so.
+    // An act past the time limit was NOT undone by this rollback, and may
+    // still be running: the record says the outcome is not known.
+    let stillRunning = false;
+    writeScope.compensate(function () {
+      if (stillRunning) {
+        self.finish(approved, 'failed', caller.name,
+                    'approved; the act was still running when the approval ' +
+                    'could not be saved, so its outcome is not known and ' +
+                    'it may still be running; check before asking again',
+                    'STS-ADMIN-0985');
+        return;
+      }
+      self.finish(approved, 'failed', caller.name,
+                  'approved and run, and what it changed was undone because ' +
+                  'the result could not be saved; ask for it again',
+                  'STS-ADMIN-0986');
+    });
+    const row = Object.assign({}, approved);
+    const answer = await self.runAct(row, replay);
+    if (answer.timedOut) {
+      stillRunning = true;
+      // STILL RUNNING. The request stays approved with its claim, and is
+      // ended with what the act answers when it does; a process that stops
+      // first leaves it to the job (STS-ADMIN-0985).
+      answer.finished.then(function (late: Json) {
+        writeScope.independent(function () {
+          self.recordOutcome(row, late, caller, ' after ' +
+                             Math.round(HELD_ACT_ANSWER_MS / 1000) +
+                             ' seconds');
+        });
+      }, function (e: any) {
+        log.debug("Caught in DualControl.approve(): " +
+                  ((e && e.message) || e));
+      });
+      log.warn(errorCodes.tag('STS-ADMIN-0987') + 'dual control: ' + row.id +
+               ' (' + row.operationId + ') is still running after ' +
+               Math.round(HELD_ACT_ANSWER_MS / 1000) + ' seconds.');
+      log.debug("Leaving DualControl.approve(). Still running.");
+      return { ok: false, status: HttpStatus.ACCEPTED,
+               errorCode: 'STS-ADMIN-0987',
+               errors: ['The act is still running, so its outcome is not ' +
+                        'known yet. Nothing it did is undone. The request ' +
+                        'stays approved and cannot be approved again; read ' +
+                        'it later to see how it ended.'],
+               approval: self.viewOf(approved) };
+    }
+    const outcome = self.recordOutcome(row, answer, caller, '');
+    log.debug("Leaving DualControl.approve(). " + outcome.status);
+    return { ok: outcome.ok, status: outcome.status, body: answer.body || {},
+             recorded: outcome.code, approval: self.viewOf(outcome.ended) };
+  }
+
+  // What an approved act answered, recorded on the request and in the audit
+  // log: done, refused when it ran (its own answer kept), or failed and
+  // undone. The audit row is written once the approval commits; a rolled
+  // back approval records its own failure (STS-ADMIN-0986) instead.
+  private recordOutcome(row: Json, answer: Json, caller: Caller,
+                        late: string): Json {
+    const { log, audit } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.recordOutcome(). " + row.id);
+    const status = Number(answer.status) || HttpStatus.INTERNAL_SERVER_ERROR;
+    const failed = status >= HttpStatus.INTERNAL_SERVER_ERROR;
+    const ok = status < HttpStatus.BAD_REQUEST &&
+      !!(answer.body && answer.body.ok !== false);
+    // Undone only when it failed inside the time limit AND units are on
+    // (`persistence.atomicUnits`): with them off nothing is rolled back.
+    const undone = failed && !late && writeScope.atomicUnits();
+    const code = ok ? '' : (undone ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
+    let said = ok ? 'ran' + late
+      : (failed ? (undone ? 'failed when it ran, and what it changed was ' +
+                            'undone'
+                          : 'failed' + (late || ' when it ran') + '; what ' +
+                            'it changed was not undone')
+                : 'was refused when it ran' + late);
     row.outcome = { status: status, ok: ok,
-                    errors: ok ? [] : [].concat((answer && answer.body &&
+                    errors: ok ? [] : [].concat((answer.body &&
                                                  answer.body.errors) || []) };
-    self.finish(row, ok ? 'done' : 'failed', caller.name,
-                ok ? 'approved and run' : 'approved, and the act was refused ' +
-                'when it ran', ok ? '' : 'STS-ADMIN-0980');
-    audit.audit({ action: 'admin.dual-control.approved', category: 'admin',
-                  actor: row.requester.name, target: row.id,
-                  errorCode: ok ? '' : 'STS-ADMIN-0980',
-                  outcome: ok ? 'success' : 'failure',
-                  summary: row.what + ' (' + row.operationId + '), asked by ' +
-                           row.requester.name + ', approved by ' +
-                           caller.name + (ok ? ', ran.' : ', was refused ' +
-                           'when it ran.'),
-                  detail: { request: row.id, operation: row.operationId,
-                            requestedBy: row.requester.name,
-                            approvedBy: caller.name, status: status } });
-    log.debug("Leaving DualControl.approve(). " + status);
-    return { ok: ok, status: status, body: (answer && answer.body) || {},
-             approval: self.viewOf(row) };
+    // ONLY OVER A ROW STILL `approved`: one the job or a rolled-back
+    // approval has ended keeps its record, and this outcome is the audit
+    // log's alone.
+    const now = self.deps.requests.get(row.id);
+    const open = !now || now.status === 'approved';
+    const ended = open
+      ? self.finish(row, ok ? 'done' : 'failed', caller.name,
+                    'approved, and the act ' + said, code)
+      : now;
+    if (!open) {
+      said = said + ', after the request had been ended as ' + now.status;
+    }
+    const entry = { action: 'admin.dual-control.approved', category: 'admin',
+                    actor: row.requester.name, target: row.id,
+                    errorCode: code, outcome: ok ? 'success' : 'failure',
+                    summary: row.what + ' (' + row.operationId + '), asked ' +
+                             'by ' + row.requester.name + ', approved by ' +
+                             caller.name + ', ' + said + '.',
+                    detail: { request: row.id, operation: row.operationId,
+                              requestedBy: row.requester.name,
+                              approvedBy: caller.name, status: status } };
+    writeScope.afterCommit(function () {
+      audit.audit(entry);
+    });
+    log.debug("Leaving DualControl.recordOutcome().");
+    return { ok: ok, status: status, ended: ended, code: code };
   }
 
   /**
@@ -986,8 +1385,10 @@ class DualControl {
    * @param reason - why, optional
    * @returns `{ ok: true, approval }` or a refusal
    */
-  refuse(id: string, caller: Caller | null, reason?: string): Json {
+  async refuse(id: string, caller: Caller | null,
+               reason?: string): Promise<Json> {
     const { log } = this.deps;
+    const self = this;
     log.debug("Entering DualControl.refuse(). " + id);
     const found = this.undecidable(id, caller, 'refuse');
     if (found.out) {
@@ -997,12 +1398,20 @@ class DualControl {
     const refused = this.mayDecide(found.row, caller, 'refuse');
     if (refused) {
       log.debug("Leaving DualControl.refuse(). May not decide.");
-      return Object.assign({ status: 403 }, refused);
+      return Object.assign({ status: HttpStatus.FORBIDDEN }, refused);
     }
-    this.finish(found.row, 'refused', caller.name,
-                String(reason || '').slice(0, 500) || 'refused');
+    const claimed = await self.claimDecision(found.row, caller, 'refuse');
+    if (claimed.out) {
+      log.debug("Leaving DualControl.refuse(). Not the first.");
+      return claimed.out;
+    }
+    writeScope.compensate(function () {
+      return self.giveBack(claimed.handle);
+    });
+    const ended = self.finish(claimed.row, 'refused', caller.name,
+                              String(reason || '').slice(0, 500) || 'refused');
     log.debug("Leaving DualControl.refuse().");
-    return { ok: true, approval: this.viewOf(found.row) };
+    return { ok: true, approval: self.viewOf(ended) };
   }
 
   /**
@@ -1013,8 +1422,10 @@ class DualControl {
    * @param reason - why, optional
    * @returns `{ ok: true, approval }` or a refusal
    */
-  withdraw(id: string, caller: Caller | null, reason?: string): Json {
+  async withdraw(id: string, caller: Caller | null,
+                 reason?: string): Promise<Json> {
     const { log, audit } = this.deps;
+    const self = this;
     log.debug("Entering DualControl.withdraw(). " + id);
     const found = this.undecidable(id, caller, 'withdraw');
     if (found.out) {
@@ -1030,14 +1441,24 @@ class DualControl {
                     errorCode: 'STS-ADMIN-0981',
                     detail: { request: row.id, verb: 'withdraw' } });
       log.debug("Leaving DualControl.withdraw(). Not the requester.");
-      return { ok: false, status: 403, errorCode: 'STS-ADMIN-0981',
+      return { ok: false, status: HttpStatus.FORBIDDEN, errorCode:
+        'STS-ADMIN-0981',
                errors: ['Only ' + row.requester.name + ', who asked for ' +
                         'this act, may withdraw it. Refuse it instead.'] };
     }
-    this.finish(row, 'withdrawn', name,
-                String(reason || '').slice(0, 500) || 'withdrawn');
+    const claimed = await self.claimDecision(row, caller, 'withdraw');
+    if (claimed.out) {
+      log.debug("Leaving DualControl.withdraw(). Not the first.");
+      return claimed.out;
+    }
+    writeScope.compensate(function () {
+      return self.giveBack(claimed.handle);
+    });
+    const ended = self.finish(claimed.row, 'withdrawn', name,
+                              String(reason || '').slice(0, 500) ||
+                                'withdrawn');
     log.debug("Leaving DualControl.withdraw().");
-    return { ok: true, approval: this.viewOf(row) };
+    return { ok: true, approval: self.viewOf(ended) };
   }
 
   // Whether the requester holds the act's authority now: the roles their
@@ -1065,22 +1486,22 @@ class DualControl {
     return held;
   }
 
-  // Moves a row to a finished status, once, with its audit row. `approved`
-  // rows write their own row in approve(); every other status's is here.
-  private finish(row: Json, status: string, actor: string, reason: string,
-                 code?: string): void {
+  // Moves a request to a finished status, with its audit row: the caller
+  // holds its claim. `approved` rows write their own row in approve(); every
+  // other status's is here. A NEW ROW rather than an edit of the held one,
+  // so a decision that is rolled back leaves the one before it as it was.
+  private finish(from: Json, status: string, actor: string, reason: string,
+                 code?: string): Json {
     const { log, audit, requests } = this.deps;
-    log.debug("Entering DualControl.finish(). " + row.id + " " + status);
+    log.debug("Entering DualControl.finish(). " + from.id + " " + status);
     const now = this.nowS();
-    row.status = status;
+    const row = Object.assign({}, from, {
+      status: status, decidedAt: from.decidedAt || now, reason: reason,
+      keepUntil: now + RETENTION_S });
     if (actor) {
       row.decidedBy = actor;
     }
-    row.decidedAt = row.decidedAt || now;
-    row.reason = reason;
-    row.keepUntil = now + RETENTION_S;
     requests.set(row.id, row);
-    this.notePending(row.id, false);
     if (status !== 'done' && status !== 'failed') {
       audit.audit({ action: status === 'refused'
                       ? 'admin.dual-control.refused'
@@ -1096,107 +1517,190 @@ class DualControl {
                     detail: { request: row.id, operation: row.operationId,
                               requestedBy: row.requester.name,
                               decidedBy: actor || '' } });
-    } else if (status === 'failed' && code === 'STS-ADMIN-0979') {
+    } else if (status === 'failed' && code !== 'STS-ADMIN-0980' &&
+               code !== 'STS-ADMIN-0988') {
+      const notRun = code === 'STS-ADMIN-0979';
       audit.audit({ action: 'admin.dual-control.failed', category: 'admin',
                     actor: actor, target: row.id, errorCode: code,
-                    outcome: 'refused',
-                    summary: row.what + ' (' + row.operationId + ') was not ' +
-                             'run: ' + reason + '.',
+                    outcome: notRun ? 'refused' : 'failure',
+                    summary: row.what + ' (' + row.operationId + ') ' +
+                             (notRun ? 'was not run: ' : 'did not complete: ') +
+                             reason + '.',
                     detail: { request: row.id, operation: row.operationId,
                               requestedBy: row.requester.name,
                               decidedBy: actor } });
     }
     log.debug("Leaving DualControl.finish().");
+    return row;
   }
 
   // -------------------------------------------------------------------------
-  // THE PENDING INDEX
+  // WHAT IS PENDING, READ FROM THE ROWS. It was an index row of its own
+  // until #1590: one row every hold and every decision wrote whole, so an act
+  // held at one node while another was held or decided elsewhere left the
+  // list, or came back to it.
   // -------------------------------------------------------------------------
-  // The ids the pending index lists.
-  private pendingIds(): string[] {
+  // Whether a pending request is past its deadline. A hot path (every row of
+  // a list): no Entering/Leaving pair.
+  private due(row: Json): boolean {
+    return row.status === 'pending' && Number(row.expiresAt) <= this.nowS();
+  }
+
+  // Every stored request.
+  private rows(): Json[] {
     const { log, requests } = this.deps;
-    log.debug("Entering DualControl.pendingIds().");
-    const row = requests.get(PENDING_KEY);
-    const out = row && Array.isArray(row.ids) ? row.ids.slice(0) : [];
-    log.debug("Leaving DualControl.pendingIds(). " + out.length);
+    log.debug("Entering DualControl.rows().");
+    const out: Json[] = [];
+    requests.forEach(function (row: Json, key: string) {
+      if (key.indexOf(ID_PREFIX) === 0 && row) {
+        out.push(row);
+      }
+    });
+    log.debug("Leaving DualControl.rows(). " + out.length);
     return out;
   }
 
-  // Adds an id to the pending index, or takes it out.
-  private notePending(id: string, add: boolean): void {
-    const { log, requests } = this.deps;
-    log.debug("Entering DualControl.notePending(). " + add);
-    const ids = this.pendingIds().filter(function (one: string) {
-      return one !== id;
-    });
-    if (add) {
-      ids.push(id);
-    }
-    if (ids.length) {
-      requests.set(PENDING_KEY, { ids: ids,
-                                  keepUntil: this.nowS() + RETENTION_S * 4 });
-    } else if (requests.get(PENDING_KEY)) {
-      requests.delete(PENDING_KEY);
-    }
-    log.debug("Leaving DualControl.notePending().");
+  // How many requests wait for a decision.
+  private pendingCount(): number {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.pendingCount().");
+    const out = self.rows().filter(function (row: Json) {
+      return row.status === 'pending' && !self.due(row);
+    }).length;
+    log.debug("Leaving DualControl.pendingCount(). " + out);
+    return out;
   }
 
   // -------------------------------------------------------------------------
-  // THE JOB (rcbj's rule on periodic work): expiry, and the retention.
+  // THE JOB (rcbj's rule on periodic work): expiry, the decisions a stopped
+  // process left, and the retention.
   // -------------------------------------------------------------------------
   /**
    * One run in the ambient realm: every pending request past its deadline
-   * moved to `expired`, every finished one past its retention removed, and
-   * the pending index repaired.
+   * moved to `expired` under its claim, every approval whose process stopped
+   * ended as `failed`, and every finished one past its retention removed.
    *
    * @param ctx - the scheduler's run context
    * @returns `{ summary }`
    */
-  sweep(ctx?: Json): Json {
+  async sweep(ctx?: Json): Promise<Json> {
     const { log, requests, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering DualControl.sweep().");
     const now = self.nowS();
     let expired = 0;
     let removed = 0;
+    let stopped = 0;
     try {
-      const rows: Json[] = [];
-      requests.forEach(function (row: Json, key: string) {
-        if (key.indexOf(ID_PREFIX) === 0 && row) {
-          rows.push(row);
-        }
-      });
-      const pending: string[] = [];
+      const rows = self.rows();
       for (let i = 0; i < rows.length; i += 1) {
         if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
           break;
         }
         const row = rows[i];
-        if (row.status === 'pending' && Number(row.expiresAt) <= now) {
-          self.finish(row, 'expired', '', 'it reached its deadline');
-          expired += 1;
-        } else if (row.status === 'pending') {
-          pending.push(String(row.id));
-        } else if (Number(row.keepUntil) <= now) {
+        if (self.due(row)) {
+          expired += await self.expire(row) ? 1 : 0;
+        } else if (row.status === 'approved' &&
+                   Number(row.decidedAt) + ABANDONED_S <= now) {
+          // LEFT while the node running it is alive, up to RUNNING_MAX_S: a
+          // slow act is still running, and a record saying it stopped would
+          // invite running it twice.
+          // A thread its front reaped has stopped whatever its start says
+          // (#2825).
+          const alive = self.threadGone(row.runner) ? false
+            : self.deps.runnerAlive(row.runner);
+          const overdue = Number(row.decidedAt) + RUNNING_MAX_S <= now;
+          if (alive === true && !overdue) {
+            continue;
+          }
+          self.finish(row, 'failed', row.decidedBy, alive === false
+            ? 'the service stopped while it was being run, so it is not ' +
+              'known whether it was done; check before asking again'
+            : 'its outcome is not known and it may still be running; check ' +
+              'before asking again', 'STS-ADMIN-0985');
+          stopped += 1;
+        } else if (row.status !== 'pending' && row.status !== 'approved' &&
+                   Number(row.keepUntil) <= now) {
           requests.delete(row.id);
           removed += 1;
         }
-      }
-      if (pending.length) {
-        requests.set(PENDING_KEY, { ids: pending,
-                                    keepUntil: now + RETENTION_S * 4 });
-      } else if (requests.get(PENDING_KEY)) {
-        requests.delete(PENDING_KEY);
       }
     } catch (e) {
       log.error(errorCodes.tag('STS-ADMIN-0982') + 'dual control: the ' +
                 'sweep failed: ' + ((e && e.message) || e));
       throw e;
     }
-    const summary = expired || removed
-      ? expired + ' held act(s) expired, ' + removed + ' removed.' : '';
+    const summary = expired || removed || stopped
+      ? expired + ' held act(s) expired, ' + removed + ' removed' +
+        (stopped ? ', ' + stopped + ' ended with the outcome unknown' : '') +
+        '.' : '';
     log.debug("Leaving DualControl.sweep(). " + (summary || 'Nothing.'));
     return { summary: summary };
+  }
+
+  /**
+   * Records that a request worker thread has gone (#2825): the front
+   * process's pool calls it when it reaps one, so an act the thread was
+   * running is ended as stopped by the next sweep past the abandon delay
+   * rather than at RUNNING_MAX_S.
+   *
+   * @param run - the thread's run id (`cluster.js`'s `threadRun()`)
+   */
+  noteThreadGone(run: string): void {
+    const { log, realms, goneThreads } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.noteThreadGone().");
+    if (!run) {
+      log.debug("Leaving DualControl.noteThreadGone(). No run.");
+      return;
+    }
+    realms.run(realms.get(realms.DEFAULT_ID), function () {
+      goneThreads.set(String(run), { at: self.nowS() });
+    });
+    log.debug("Leaving DualControl.noteThreadGone().");
+  }
+
+  // Whether the thread a runner names is one a front reported gone.
+  private threadGone(runner: Json): boolean {
+    const { log, realms, goneThreads } = this.deps;
+    log.debug("Entering DualControl.threadGone().");
+    const run = runner && runner.thread ? String(runner.thread) : '';
+    const out = !!run && !!realms.run(realms.get(realms.DEFAULT_ID),
+      function () {
+        return goneThreads.get(run);
+      });
+    log.debug("Leaving DualControl.threadGone(). " + out);
+    return out;
+  }
+
+  // Ends one request at its deadline, under its claim: one somebody is
+  // deciding is left to them. One whose claim is held and which is still
+  // pending ABANDONED_S after the deadline was left by a process that stopped
+  // before it recorded an approval, so nothing ran, and it expires too.
+  private async expire(row: Json): Promise<boolean> {
+    const { log, requests } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.expire(). " + row.id);
+    const won = await self.take(row, 'expire');
+    const held = requests.get(row.id);
+    const abandoned = !won.ok && won.reason === 'used' &&
+      Number(row.expiresAt) + ABANDONED_S <= self.nowS();
+    if (!held || !self.due(held) || !(won.ok || abandoned)) {
+      if (won.ok) {
+        await self.giveBack(won.handle);
+      }
+      log.debug("Leaving DualControl.expire(). Left.");
+      return false;
+    }
+    if (won.ok) {
+      writeScope.compensate(function () {
+        return self.giveBack(won.handle);
+      });
+    }
+    self.finish(held, 'expired', '', 'it reached its deadline');
+    log.debug("Leaving DualControl.expire().");
+    return true;
   }
 
   /**
@@ -1218,23 +1722,25 @@ class DualControl {
       title: 'Two-person approval expiry',
       describe: 'Moves every administrator act held for a second ' +
                 'administrator (#2166) past its deadline to expired, ' +
-                'writing its audit row, removes a finished one a week ' +
-                'after it finished, and repairs the list of pending ones. ' +
-                'A read applies the deadline itself, so this is the record ' +
-                'and the clean-up, never what decides.',
+                'writing its audit row, ends as failed one whose node ' +
+                'stopped while it ran, and removes a finished one a week ' +
+                'after it finished. A read applies the deadline itself, ' +
+                'so an expired act is never run between two runs.',
       owner: 'admin-core/dual_control.ts',
       kind: 'cluster', scope: 'realm',
       everyMs: function (): number {
         return JOB_EVERY_MS;
       },
       off: function (): string {
-        let pending = 0;
+        let open = 0;
         try {
-          pending = self.pendingIds().length;
+          open = self.rows().filter(function (row: Json) {
+            return row.status === 'pending' || row.status === 'approved';
+          }).length;
         } catch (e) {
           log.debug("Caught in off(): " + ((e && e.message) || e));
         }
-        return config.value(SETTING) !== true && !pending
+        return config.value(SETTING) !== true && !open
           ? 'admin.dualControl is off in this realm and nothing is held.'
           : '';
       },
@@ -1328,6 +1834,7 @@ export = {
   refuse: slot.forward('refuse'),
   withdraw: slot.forward('withdraw'),
   sweep: slot.forward('sweep'),
+  noteThreadGone: slot.forward('noteThreadGone'),
   registerJobs: slot.forward('registerJobs'),
   resetForTests: slot.forward('resetForTests')
 };

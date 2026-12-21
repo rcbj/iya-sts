@@ -70,6 +70,7 @@ const { DOMParser } = require('@xmldom/xmldom');
 
 const log = require('bunyan').createLogger({ name: 'wstrust_metadata',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const BASE = 'https://sts.example';
 const ISSUER = 'https://sts.example/issuer';
@@ -679,7 +680,7 @@ function mex(t) {
   const all = WsTrustMex.answer(envelope(soap12, wsa10, get, '',
                                          'urn:uuid:1'), BASE, ISSUER,
                                 flags());
-  t.equal(all.status, 200, 'a WS-Transfer Get is answered');
+  t.equal(all.status, HttpStatus.OK, 'a WS-Transfer Get is answered');
   t.check(/^application\/soap\+xml/.test(all.type) &&
           contains(all.body, 'xmlns:soap="' + soap12 + '"'),
           'in SOAP 1.2 when asked in SOAP 1.2');
@@ -696,7 +697,8 @@ function mex(t) {
   const narrowed = WsTrustMex.answer(envelope(soap11, wsa04, getMetadata,
     '<m:GetMetadata xmlns:m="' + MEX + '"><m:Dialect>' + WSDL +
     '</m:Dialect></m:GetMetadata>'), BASE, ISSUER, flags());
-  t.check(narrowed.status === 200 && /^text\/xml/.test(narrowed.type) &&
+  t.check(narrowed.status === HttpStatus.OK && /^text\/xml/.test(narrowed
+    .type) &&
           contains(narrowed.body, 'xmlns:wsa="' + wsa04 + '"') &&
           contains(narrowed.body, '/GetMetadata/Response</wsa:Action>'),
           'a GetMetadata in SOAP 1.1 and 2004/08 addressing is answered so');
@@ -705,16 +707,17 @@ function mex(t) {
   const none = WsTrustMex.answer(envelope(soap11, wsa10, getMetadata,
     '<m:GetMetadata xmlns:m="' + MEX + '"><m:Dialect>urn:nothing' +
     '</m:Dialect></m:GetMetadata>'), BASE, ISSUER, flags());
-  t.check(none.status === 200 && sectionsOf(none.body).length === 0,
+  t.check(none.status === HttpStatus.OK && sectionsOf(none.body).length === 0,
           'an unknown dialect is an empty Metadata, not a fault');
   const notSoap = WsTrustMex.answer('<x/>', BASE, ISSUER, flags());
-  t.check(notSoap.status === 400 && notSoap.errorCode ===
+  t.check(notSoap.status === HttpStatus.BAD_REQUEST && notSoap.errorCode ===
           'STS-WSTRUST-0072' && contains(notSoap.body, 'soap:Client') &&
           !contains(notSoap.body, 'STS-'),
           'a body that is not SOAP is a Client fault, the code not sent');
   const other = WsTrustMex.answer(envelope(soap12, wsa10,
     'urn:something-else', ''), BASE, ISSUER, flags());
-  t.check(other.status === 500 && other.errorCode === 'STS-WSTRUST-0073' &&
+  t.check(other.status === HttpStatus.INTERNAL_SERVER_ERROR && other
+    .errorCode === 'STS-WSTRUST-0073' &&
           contains(other.body, 'soap:Sender') &&
           contains(other.body, '/fault</wsa:Action>'),
           'another action is a Sender fault in SOAP 1.2');
@@ -761,7 +764,7 @@ function answered(t) {
   const base = helpers.baseUrlOf(req);
   const want = WsTrustMetadata.document(base, IssuerNames.issuer(base),
                                          WsTrustMetadata.liveFlags());
-  t.equal(status, 200, 'send answers 200');
+  t.equal(status, HttpStatus.OK, 'send answers 200');
   t.equal(headers['Content-Type'], 'application/wsdl+xml; charset=utf-8',
           'send names the WSDL media type');
   t.equal(headers['Cache-Control'], 'no-store',

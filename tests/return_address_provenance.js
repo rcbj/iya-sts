@@ -38,8 +38,9 @@
 // WHY IN PROCESS: the claims are about what is WRITTEN on an entry and what a
 // check believes in a mode, and the suite's stacks run in development with no
 // way to put a realm's entry into product mid-flow without also closing the
-// management API the job would read it back through. The vendored
-// `sts_admin_api_operations.js` drives the two operations over HTTP.
+// management API the job would read it back through.
+// `sts_admin_api_operations.js` (maintained here since #430) drives the two
+// operations over HTTP.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;

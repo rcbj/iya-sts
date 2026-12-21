@@ -58,6 +58,7 @@ const assert = require("assert");
 const https = require("https");
 const names = require("./random_username.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -156,7 +157,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -253,7 +254,7 @@ async function sectionGrammar() {
     const held = await corsOf(id);
     check("held as the origin a browser sends: " + NORMALISED[i][0],
           function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.deepStrictEqual(held, [NORMALISED[i][1]]);
     });
   }
@@ -267,7 +268,7 @@ async function sectionGrammar() {
     check("refused as an origin, the create whole: " +
           JSON.stringify(REFUSED[i][0]) + " (" + REFUSED[i][1] + ")",
           function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(seen, "no STS-REG-0150 on the audit log");
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw.slice(0, 200));
       assert.strictEqual(held, null, "something was written");
@@ -278,7 +279,7 @@ async function sectionGrammar() {
   const held = await corsOf(blank);
   check("an empty value in the list is no value: it is dropped and the " +
         "rest is kept", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.deepStrictEqual(held, ["https://ok.example"]);
   });
   log.debug("Leaving sectionGrammar().");
@@ -300,20 +301,21 @@ async function sectionWrites() {
   const held = await corsOf(id);
   check("two spellings of one origin are held ONCE, as a browser sends it",
         function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
     assert.deepStrictEqual(held, ["https://spa.example"]);
   });
   const before = await codeCount("STS-REG-0150");
   const bad = await update("add", id, "null");
   const seen = await sawCode("STS-REG-0150", before);
   check("an add of `null` is refused with STS-REG-0150", function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
     assert.ok(seen);
   });
   const added = await update("add", id, "HTTP://LocalHost:5173/");
   const afterAdd = await corsOf(id);
   check("an add is accepted and stored normalised", function () {
-    assert.strictEqual(added.status, 200, added.raw.slice(0, 300));
+    assert.strictEqual(added.status, HttpStatus.OK, added.raw.slice(0, 300));
     assert.ok(urls.holds(afterAdd, "http://localhost:5173") &&
               afterAdd.indexOf("HTTP://LocalHost:5173/") < 0,
               JSON.stringify(afterAdd));
@@ -321,13 +323,14 @@ async function sectionWrites() {
   const again = await update("add", id, "http://localhost:5173");
   const afterAgain = await corsOf(id);
   check("the same origin in the other spelling changes nothing", function () {
-    assert.strictEqual(again.status, 200, again.raw.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.OK, again.raw.slice(0, 300));
     assert.deepStrictEqual(afterAgain, afterAdd);
   });
   const removed = await update("remove", id, "HTTP://LOCALHOST:5173");
   const afterRemove = await corsOf(id);
   check("a remove finds the value by its normalised spelling", function () {
-    assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+      300));
     assert.deepStrictEqual(afterRemove, ["https://spa.example"]);
   });
   log.debug("Leaving sectionWrites().");
@@ -457,7 +460,7 @@ async function sectionDecision() {
     "Access-Control-Request-Headers": "authorization,dpop" } });
   check("a preflight from a listed origin is answered with the method and " +
         "headers it asked for, and never credentials", function () {
-    assert.strictEqual(r.status, 204);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT);
     assert.strictEqual(acao(r), ORIGIN_A);
     assert.ok(/POST/.test(r.headers.get("access-control-allow-methods") ||
                           ""));
@@ -472,7 +475,7 @@ async function sectionDecision() {
     Origin: STRANGER, "Access-Control-Request-Method": "POST" } });
   check("and one from an origin nobody lists is a 204 with no CORS headers",
         function () {
-    assert.strictEqual(r.status, 204);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT);
     assert.strictEqual(acao(r), "");
   });
   const own = new URL(base).origin;
@@ -500,7 +503,7 @@ async function sectionDecision() {
         "where the same request as a fetch from that origin is",
         function () {
     assert.strictEqual(acao(r), "");
-    assert.ok(r.status < 500, String(r.status));
+    assert.ok(r.status < HttpStatus.INTERNAL_SERVER_ERROR, String(r.status));
     assert.strictEqual(acao(fetched), ORIGIN_A);
   });
   r = await send(R + "/oauth2/authorize?client_id=" + A,
@@ -534,14 +537,14 @@ async function sectionGnap() {
                                     headers: { Origin: STRANGER } });
   check("GNAP's OPTIONS discovery reaches its route from a refused origin",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(/grant_request_endpoint/.test(r.raw));
     assert.strictEqual(acao(r), "");
   });
   r = await send(R + "/gnap", { method: "OPTIONS", headers: {
     Origin: ORIGIN_A, "Access-Control-Request-Method": "POST" } });
   check("and from an allowed one, with the CORS headers on it", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/grant_request_endpoint/.test(r.raw));
     assert.strictEqual(acao(r), ORIGIN_A);
   });
@@ -578,7 +581,7 @@ async function test() {
                      [B, [ORIGIN_B], { scimClientId: ["scim-" + B] }],
                      [EMPTY, null]]) {
     const r = await create(REALM, one[0], one[1], one[2]);
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   }
   await sectionDecision();
   await sectionGnap();

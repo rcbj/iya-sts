@@ -101,7 +101,8 @@ function childMain() {
           if (/json/.test(type) && text) {
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: text };
             }
           } else {
@@ -286,7 +287,7 @@ function childMain() {
       { name: 'development', id: null, overrides: null },
       { name: 'product', id: 'wireprod', product: true,
         overrides: { 'global.mode': 'product',
-                     'authn.allowOptionalSecondFactor': true } },
+                     'authn.allowOptionalSecondFactor': true, 'authn.allowOptionalAttestedHardware': true } },
       { name: 'defects', id: 'wiredefect',
         overrides: { 'ssf.legacySubClaim': true,
                      'risc.googleSubjectType': true,

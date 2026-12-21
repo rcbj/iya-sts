@@ -68,5 +68,13 @@
   "accepted": "tinanggap",
   "refused": "tinanggihan",
   "byValue": "sa halaga",
-  "byReference": "sa reference"
+  "byReference": "sa reference",
+  "handoffHeading": "Ibigay ito sa isang wallet",
+  "handoffNote": "I-scan ang QR code gamit ang wallet sa ibang device, o kopyahin ang <code>openid4vp://</code> URI papunta sa isang wallet. Kinukuha ng wallet ang nilagdaang request at sinasagot ang beripikasyong ito.",
+  "handoffQrLabel": "QR code ng openid4vp:// request URI",
+  "handoffNoQr": "Masyadong mahaba ang URI na ito para sa QR code; kopyahin na lang ito, o magsimula muli na naka-reference ang Request, na nagbibigay ng maikling URI.",
+  "handoffUriLabel": "Request URI",
+  "handoffWalletLink": "Buksan sa isang wallet sa device na ito",
+  "handoffState": "State:",
+  "handoffOutcome": "Lalabas ang resulta sa ibaba sa ilalim ng Mga bukas na beripikasyon kapag sumagot na ang wallet; i-refresh ang pahina para makita ito."
 }

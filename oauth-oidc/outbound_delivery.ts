@@ -37,8 +37,9 @@
 //
 // **3. IT GOES OUT THROUGH THE OUTBOUND POLICY.** `federation_http`'s
 // `deliverForm()` / `deliverJson()` — the kill switch, https with the
-// certificate verified, no redirect, the internal-address refusal with the
-// connection pinned, the cap.
+// certificate verified, no redirect, a private address dialled and pinned
+// when security.outboundAllowedHosts admits it, a literal public IP and a
+// cloud metadata address refused, the cap.
 //
 // **4. ONLY WHAT IS WORTH REPEATING IS RETRIED**: a timeout, a connection
 // failure, 5xx, 408, 429 — with a doubling backoff, a retry of this
@@ -82,6 +83,8 @@ import stsCrypto = require('../common/crypto');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
+import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -576,6 +579,10 @@ class OutboundDelivery {
       'attribute': [c.url, false],
       'ca-file': [c.url, false],
       'internal': [c.internal, false],
+      // A literal public IP and a cloud metadata address are the same
+      // kind of refusal as an internal address: nothing to retry.
+      'public-ip': [c.internal, false],
+      'metadata': [c.internal, false],
       'unresolved': [c.unresolved, false],
       'redirect': [c.redirect, false],
       'build': [c.build, false],
@@ -584,10 +591,12 @@ class OutboundDelivery {
     };
     let answer = null;
     if (result.kind === 'status') {
-      answer = status === 400
+      answer = status === HttpStatus.BAD_REQUEST
         ? { code: c.status400, retry: false }
         : { code: c.status,
-            retry: status >= 500 || status === 408 || status === 429 };
+            retry: status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+              status === HttpStatus.REQUEST_TIMEOUT ||
+                status === HttpStatus.TOO_MANY_REQUESTS };
     } else {
       const row = table[result.kind] || [c.network, true];
       answer = { code: row[0], retry: row[1] };
@@ -818,6 +827,23 @@ class OutboundDelivery {
       return Promise.resolve();
     }
     const realmId = realms.currentId();
+    // AFTER THE OPERATION THAT QUEUED THEM COMMITS (ASVS 5.0.0 2.3.3,
+    // #1590 P6), as `Mail.dispatch()` waits: a back-channel Logout Token, a
+    // CIBA notification or a provider command queued by an operation that
+    // is rolled back goes with its row, and an attempt already under way
+    // would have sent it and written the row back on top of the rollback.
+    // With no unit (the sweep, a retry timer, a test) it starts at once.
+    // The promise of an operation rolled back never settles; nothing in
+    // the service waits on it.
+    if (writeScope.current() || writeScope.rolledBack()) {
+      log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
+                " to send after the commit.");
+      return new Promise(function (resolve) {
+        writeScope.afterCommit(function () {
+          resolve(self.dispatch(pending));
+        });
+      });
+    }
     log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
               " to send.");
     return Promise.all(pending.map(function (row) {

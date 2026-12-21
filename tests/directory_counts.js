@@ -452,45 +452,52 @@ async function realDatabase(t) {
         const dn = 'uid=w' + id + 'k' + k + ',' + USERS;
         try {
           await c.query('BEGIN');
-          if (kind === 0) {
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs, attr_names) SELECT \'default\', \'uid=w' + id + 'k' +
-              k + 'n\' || i || \',' + USERS + '\', \'x\', \'{}\', CASE WHEN ' +
-              'i % 2 = 0 THEN \'["userpassword"]\'::jsonb ELSE \'[]\'::jsonb ' +
-              'END FROM generate_series(1, 10) AS i');
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs) VALUES (\'acme\', $1, \'x\', \'{}\')',
-              ['uid=w' + id + 'k' + k + ',ou=devices,dc=acme,dc=com']);
-          } else if (kind === 1) {
-            await c.query('DELETE FROM sts_ldap_entries WHERE realm = ' +
-              '\'default\' AND dn_key IN (SELECT dn_key FROM ' +
-              'sts_ldap_entries WHERE parent_key = $1 ORDER BY random() ' +
-              'LIMIT 4)', [USERS]);
-          } else if (kind === 2) {
-            await c.query('UPDATE sts_ldap_entries SET attr_names = CASE ' +
-              'WHEN attr_names ? \'userpassword\' THEN \'[]\'::jsonb ELSE ' +
-              '\'["userpassword"]\'::jsonb END WHERE realm = \'default\' AND ' +
-              'dn_key IN (SELECT dn_key FROM sts_ldap_entries WHERE ' +
-              'parent_key = $1 ORDER BY random() LIMIT 5)', [USERS]);
-          } else if (kind === 3) {
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs, attr_names) VALUES (\'default\', $1, \'y\', \'{}\', ' +
-              '\'["userpassword"]\') ON CONFLICT (realm, dn_key) DO UPDATE ' +
-              'SET dn = EXCLUDED.dn, attr_names = EXCLUDED.attr_names',
-              ['uid=p' + (1 + ((id * 41 + k * 7) % 3000)) + ',' + USERS]);
-          } else if (kind === 4) {
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs) VALUES (\'default\', $1, \'x\', \'{}\')', [dn]);
-            await c.query('ROLLBACK');
-            continue;
-          } else {
-            await c.query('SAVEPOINT a');
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs) VALUES (\'default\', $1, \'x\', \'{}\')', [dn + 's']);
-            await c.query('ROLLBACK TO SAVEPOINT a');
-            await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
-              'attrs, attr_names) VALUES (\'default\', $1, \'x\', \'{}\', ' +
-              '\'["userpassword"]\')', [dn + 't']);
+          switch (kind) {
+            case 0:
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs, attr_names) SELECT \'default\', \'uid=w' + id + 'k' +
+                k + 'n\' || i || \',' + USERS +
+                  '\', \'x\', \'{}\', CASE WHEN ' +
+                'i % 2 = 0 THEN \'["userpassword"]\'::jsonb ELSE \'[]\'::jsonb ' +
+                'END FROM generate_series(1, 10) AS i');
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs) VALUES (\'acme\', $1, \'x\', \'{}\')',
+                ['uid=w' + id + 'k' + k + ',ou=devices,dc=acme,dc=com']);
+              break;
+            case 1:
+              await c.query('DELETE FROM sts_ldap_entries WHERE realm = ' +
+                '\'default\' AND dn_key IN (SELECT dn_key FROM ' +
+                'sts_ldap_entries WHERE parent_key = $1 ORDER BY random() ' +
+                'LIMIT 4)', [USERS]);
+              break;
+            case 2:
+              await c.query('UPDATE sts_ldap_entries SET attr_names = CASE ' +
+                'WHEN attr_names ? \'userpassword\' THEN \'[]\'::jsonb ELSE ' +
+                '\'["userpassword"]\'::jsonb END WHERE realm = \'default\' AND ' +
+                'dn_key IN (SELECT dn_key FROM sts_ldap_entries WHERE ' +
+                'parent_key = $1 ORDER BY random() LIMIT 5)', [USERS]);
+              break;
+            case 3:
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs, attr_names) VALUES (\'default\', $1, \'y\', \'{}\', ' +
+                '\'["userpassword"]\') ON CONFLICT (realm, dn_key) DO UPDATE ' +
+                'SET dn = EXCLUDED.dn, attr_names = EXCLUDED.attr_names',
+                ['uid=p' + (1 + ((id * 41 + k * 7) % 3000)) + ',' + USERS]);
+              break;
+            case 4:
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs) VALUES (\'default\', $1, \'x\', \'{}\')', [dn]);
+              await c.query('ROLLBACK');
+              continue;
+            default:
+              await c.query('SAVEPOINT a');
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs) VALUES (\'default\', $1, \'x\', \'{}\')', [dn + 's']);
+              await c.query('ROLLBACK TO SAVEPOINT a');
+              await c.query('INSERT INTO sts_ldap_entries (realm, dn_key, dn, ' +
+                'attrs, attr_names) VALUES (\'default\', $1, \'x\', \'{}\', ' +
+                '\'["userpassword"]\')', [dn + 't']);
+              break;
           }
           await c.query('COMMIT');
         } catch (e) {

@@ -45,6 +45,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -147,7 +148,7 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -220,7 +221,7 @@ async function signInTo(app, who) {
     nonce: "n-" + nodeCrypto.randomBytes(4).toString("hex"),
     code_challenge: challenge, code_challenge_method: "S256" };
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     const posted = await authnSignin.signInWithJar(base + R, r.location,
       { action: "login", username: who, password: PASSWORD }, b.jar,
@@ -229,7 +230,8 @@ async function signInTo(app, who) {
               posted.answer.status + " " + JSON.stringify(posted.answer.json));
     r = await b.go("GET", posted.location);
   }
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             urls.isAt(r.location, app.redirect),
             who + " reaches " + app.id + ": " + r.status + " " + r.location);
   const code = new URL(r.location).searchParams.get("code");
@@ -268,7 +270,7 @@ async function drain(app) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: app.stream,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -351,7 +353,8 @@ async function makeApplication(app) {
       events_requested: [CAEP + "session-revoked", CAEP + "credential-change",
                          RISC + "account-disabled"] },
     { Authorization: "Bearer " + app.token });
-  assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+  assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+    400));
   app.stream = created.body.stream_id;
   log.debug("Leaving makeApplication().");
 }
@@ -432,12 +435,12 @@ async function test() {
   log.info("=== a. Add Subject ===");
   let r = await subjects(APPS.A, "add", issSub(alice.sub));
   check("A may add alice, who has an active session on A (200)", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   });
   r = await subjects(APPS.A, "add", issSub(bob.sub));
   check("A may not add bob, signed in to B only (403 access_denied)",
     function () {
-      assert.strictEqual(r.status, 403, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0, 300));
       assert.strictEqual(r.body && r.body.err, "access_denied", r.raw);
     });
 
@@ -450,16 +453,16 @@ async function test() {
   r = await subjects(APPS.A, "add", { format: "opaque", id: APPS.A.id });
   check("A may add its own application as an opaque subject (200): it is " +
         "the stream's owner, not a person", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   });
   await rotateAndExpect("with alice and the application on the list");
   r = await subjects(APPS.A, "remove", issSub(alice.sub));
   check("and removing alice again answers 204", function () {
-    assert.strictEqual(r.status, 204, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.raw.slice(0, 300));
   });
   r = await subjects(APPS.A, "remove", { format: "opaque", id: APPS.A.id });
   check("and the application too", function () {
-    assert.strictEqual(r.status, 204, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.raw.slice(0, 300));
   });
 
   log.info("=== b. an event with no subject ===");
@@ -470,7 +473,8 @@ async function test() {
     return !!eventOf(set, SSF + "verification");
   });
   check("a verification event (no subject) reaches A's stream", function () {
-    assert.ok(r.status === 204, r.status + " " + r.raw.slice(0, 200));
+    assert.ok(r.status === HttpStatus.NO_CONTENT, r.status + " " + r.raw
+      .slice(0, 200));
     assert.ok(verified, JSON.stringify(SEEN.A).slice(0, 800));
   });
 
@@ -479,7 +483,7 @@ async function test() {
     JSON.stringify({ scope: "global" }),
     { "Content-Type": "application/json", Accept: "application/json" });
   check("POST /logout signs bob out", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const bobRevoked = await waitFor("B", function (set) {
     return !!eventOf(set, CAEP + "session-revoked") && about(set, bob.sub);
@@ -522,7 +526,7 @@ async function test() {
   await waitFor("A", function () { return false; }, 8);
   await waitFor("B", function () { return false; }, 2);
   check("neither stream hears of carol's account-disabled", function () {
-    assert.strictEqual(carolDisabled.status, 200,
+    assert.strictEqual(carolDisabled.status, HttpStatus.OK,
                        carolDisabled.raw.slice(0, 300));
     const named = SEEN.A.concat(SEEN.B).filter(function (set) {
       return !!eventOf(set, RISC + "account-disabled") &&

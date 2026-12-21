@@ -105,9 +105,16 @@ async function againstMariadb(t) {
   let app = null;
   try {
     const first = await openMariadb.open(owner, log);
-    t.check(first.length === schemaMariadb.SCHEMA_OBJECTS.length,
-            'B1. THE FIRST OPEN CREATES THE WHOLE SCHEMA',
-            first.length + ' of ' + schemaMariadb.SCHEMA_OBJECTS.length);
+    // All but what the model marks `ownerOnly` (#2585), which is the
+    // owner's script's to build and never the driver's.
+    const driverMade = schemaMariadb.SCHEMA_OBJECTS.filter(function (one) {
+      return one.ownerOnly !== true;
+    });
+    t.check(first.length === driverMade.length &&
+            driverMade.length < schemaMariadb.SCHEMA_OBJECTS.length &&
+            first.indexOf('sts_audit_realm_gone') < 0,
+            'B1. THE FIRST OPEN CREATES THE WHOLE SCHEMA but the owner\'s ' +
+            'removal table', first.length + ' of ' + driverMade.length);
     const version = await owner.query('SELECT version FROM sts_schema');
     t.check(Number((version.rows[0] || {}).version) ===
               schemaMariadb.SCHEMA_VERSION,

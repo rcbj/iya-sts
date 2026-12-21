@@ -287,55 +287,64 @@ class FederationDrawing {
     const extra = typeof options.resolve === 'function' ?
                   (options.resolve(node) || {}) : {};
     let look;
-    if (node.kind === 'sts') {
-      look = {
-        shape: 'hexagon', colour: INDIGO, dashed: false, fill: WASH,
-        label: node.label || 'This service',
-        // THE REALM IS ON THE HEXAGON, not in the page's heading alone. A realm
-        // is a whole logical copy of this service and this picture is of one of
-        // them; a saved `?format=svg` document with no realm on it is a picture
-        // of somewhere, and nobody can tell where.
-        sublabel: 'trust realm ' + (node.realmName || node.realm || 'default'),
-        title: 'This service, in the trust realm "' +
-               (node.realm || 'default') +
-               '". Every relationship on this picture belongs to this realm ' +
-               'and to no other: the register is per realm, so an id that ' +
-               'names a relationship in another realm names nothing here.'
-      };
-    } else if (node.kind === 'application') {
-      look = {
-        shape: 'rect', colour: INDIGO, dashed: false, fill: PAPER,
-        label: node.label,
-        sublabel: 'an application here',
-        title: 'An application registered in this realm whose people are ' +
-               'authenticated through a federation relationship. It is an ' +
-               'entry under ou=applications; what points it at a partner is ' +
-               'appFederationRelationship on that entry.'
-      };
-    } else if (node.kind === 'partner-sp') {
-      look = {
-        shape: 'rect', colour: GREEN, dashed: true, fill: PAPER,
-        label: node.label,
-        sublabel: 'a foreign service provider',
-        title: 'A FOREIGN SERVICE PROVIDER. It asks this service to ' +
-               'authenticate somebody and consumes what this service issues' +
-               (node.peer && node.peer !== node.label
-                  ? '. Its own name for itself is "' + node.peer + '"' : '') +
-               (node.application
-                  ? '; this service knows it as the application "' +
-                    node.application + '"' : '') + '.'
-      };
-    } else {
-      look = {
-        shape: 'hexagon', colour: GREEN, dashed: true, fill: PAPER,
-        label: node.label,
-        sublabel: 'a foreign identity provider',
-        title: 'A FOREIGN IDENTITY PROVIDER. It authenticates the person and ' +
-               'this service consumes what it issues. Nothing about it is ' +
-               'checked here except its SIGNATURE, against the certificate ' +
-               'configured on the relationship — which is the one thing this ' +
-               'service does check.'
-      };
+    switch (node.kind) {
+      case 'sts':
+        look = {
+          shape: 'hexagon', colour: INDIGO, dashed: false, fill: WASH,
+          label: node.label || 'This service',
+          // THE REALM IS ON THE HEXAGON, not in the page's heading alone. A
+          // realm
+          // is a whole logical copy of this service and this picture is of one
+          // of
+          // them; a saved `?format=svg` document with no realm on it is a
+          // picture
+          // of somewhere, and nobody can tell where.
+          sublabel: 'trust realm ' + (node.realmName || node.realm ||
+            'default'),
+          title: 'This service, in the trust realm "' +
+                 (node.realm || 'default') +
+                 '". Every relationship on this picture belongs to this realm ' +
+                 'and to no other: the register is per realm, so an id that ' +
+                 'names a relationship in another realm names nothing here.'
+        };
+        break;
+      case 'application':
+        look = {
+          shape: 'rect', colour: INDIGO, dashed: false, fill: PAPER,
+          label: node.label,
+          sublabel: 'an application here',
+          title: 'An application registered in this realm whose people are ' +
+                 'authenticated through a federation relationship. It is an ' +
+                 'entry under ou=applications; what points it at a partner is ' +
+                 'appFederationRelationship on that entry.'
+        };
+        break;
+      case 'partner-sp':
+        look = {
+          shape: 'rect', colour: GREEN, dashed: true, fill: PAPER,
+          label: node.label,
+          sublabel: 'a foreign service provider',
+          title: 'A FOREIGN SERVICE PROVIDER. It asks this service to ' +
+                 'authenticate somebody and consumes what this service issues' +
+                 (node.peer && node.peer !== node.label
+                    ? '. Its own name for itself is "' + node.peer + '"' : '') +
+                 (node.application
+                    ? '; this service knows it as the application "' +
+                      node.application + '"' : '') + '.'
+        };
+        break;
+      default:
+        look = {
+          shape: 'hexagon', colour: GREEN, dashed: true, fill: PAPER,
+          label: node.label,
+          sublabel: 'a foreign identity provider',
+          title: 'A FOREIGN IDENTITY PROVIDER. It authenticates the person and ' +
+                 'this service consumes what it issues. Nothing about it is ' +
+                 'checked here except its SIGNATURE, against the certificate ' +
+                 'configured on the relationship — which is the one thing this ' +
+                 'service does check.'
+        };
+        break;
     }
     const merged = Object.assign(look, extra);
     return merged;

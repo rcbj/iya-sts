@@ -32,7 +32,7 @@
 //      its three functions refuses, and the layers go on reporting "not
 //      installed" rather than listing a truststore they cannot change.
 //   3. **THE ACTIONS AND THE VIEW, THROUGH THAT SLOT.** Add, the house refusal
-//      sentence both vendored jobs read, remove, paging, and the audit row.
+//      sentence both protocol jobs read, remove, paging, and the audit row.
 //   4. **THE ROUTING PIN.** Both doors are answered by the process holding the
 //      listeners; `/admin/tls` beside them and `/admin-api/tlsx` are not
 //      caught by the pin.
@@ -80,6 +80,7 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'truststore_admin',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_TRUSTSTORE_ADMIN_CHILD';
@@ -552,7 +553,7 @@ function theProductRefusal(t) {
   // path nothing is registered on, Express's own 404. The gated doors (the
   // console page and /admin-api/tls/trust) are the only ones, and sections
   // 1 to 4 drive them.
-  t.check(!!report && report.status === 404 &&
+  t.check(!!report && report.status === HttpStatus.NOT_FOUND &&
           /Cannot POST \/tls\/trust/.test(String(report.body || '')),
           'a development service has no POST /tls/trust: it answers as an ' +
           'unrouted path',

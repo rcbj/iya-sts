@@ -574,6 +574,9 @@ async function rotation(t) {
       serviceAccounts.directoryInstalled().writeServiceAccount(dn,
         { stsSecretDestination: 'cn=fake,ou=applications,' + ldap.baseDn(),
           stsSecretName: 'iya/svc-r' });
+      const early = credentials.setPassword('svc-r', 'Hand-Set-Pa55word!x');
+      t.equal(errorCodes.codeOf(early), 'STS-SVCACCT-0013',
+              'H2b. a destination alone refuses a password set by hand');
       savePolicy({ rotationEnabled: true, rotationAlarmFailures: 2,
                    rotationOverlapMinutes: 60 });
       try {
@@ -589,7 +592,8 @@ async function rotation(t) {
                 'H4. at the policy\'s threshold it is an alarm');
         const set = credentials.setPassword('svc-r', 'Hand-Set-Pa55word!x');
         t.equal(errorCodes.codeOf(set), 'STS-SVCACCT-0013',
-                'H5. while rotation is on, a password cannot be set by hand');
+                'H5. while the account names a destination, a password ' +
+                'cannot be set by hand');
         const good = fakeDestinations({ ok: true });
         const done = await rotationWith(good).rotateOne('svc-r');
         const fresh = good.pushed.length === 1
@@ -631,8 +635,14 @@ async function rotation(t) {
       } finally {
         policy.reset('default');
       }
+      t.check(rotationWith(null).offReason(realms.currentId()) === '',
+              'H14. a destination keeps the hourly job on after the switch ' +
+              'is turned off');
+      serviceAccounts.directoryInstalled().writeServiceAccount(
+        stored('svc-r').dn,
+        { stsSecretDestination: null, stsSecretName: null });
       t.check(rotationWith(null).offReason(realms.currentId()) !== '',
-              'H14. and off where it does not (the default)');
+              'H15. clearing the destination turns the job off');
     });
   });
   fs.rmSync(dir, { recursive: true, force: true });

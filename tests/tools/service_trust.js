@@ -71,6 +71,11 @@ const tls = require('tls');
 
 const log = require('bunyan').createLogger({ name: 'service_trust',
   level: process.env.LOG_LEVEL || 'info' });
+// The Build container workflow loads this through trust.js on the runner,
+// against the checkout, before TypeScript is compiled.
+// common/http_status.ts is not a module node can load there. OK is 200,
+// the value that class gives.
+const HttpStatus = { OK: 200 };
 
 // The path tools/trust.js serves the bundle at, beside the listener.
 const CERTIFICATE_PATH = '/tls/server-certificate';
@@ -204,7 +209,7 @@ function trustedCa() {
 async function serviceRoot(base) {
   log.debug('Entering serviceRoot().');
   const answer = await fetch(new URL('/pki/ca/service/root.cer', base));
-  if (answer.status !== 200) {
+  if (answer.status !== HttpStatus.OK) {
     log.debug('Leaving serviceRoot(). ' + answer.status);
     throw new Error('/pki/ca/service/root.cer answered ' + answer.status);
   }
@@ -255,7 +260,7 @@ function refresh(base) {
       });
       res.on('end', function () {
         const blocks = blocksOf(body);
-        if (res.statusCode !== 200 || blocks.length === 0) {
+        if (res.statusCode !== HttpStatus.OK || blocks.length === 0) {
           reject(new Error(CERTIFICATE_PATH + ' answered ' + res.statusCode +
                            ' with ' + blocks.length + ' certificate(s)'));
           return;

@@ -33,8 +33,9 @@
 //   * **THE RFC 3962 VECTORS NEED A CHOSEN ITERATION COUNT**, which nothing
 //     over the wire may name.
 //
-// Every AS-REQ is built here with the vendored codec and a key derived here,
-// so the KDC runs every one of its checks against a client it did not write.
+// Every AS-REQ is built here with the codec (own since #1280) and a key
+// derived here, so the KDC runs every one of its checks against a client
+// it did not write.
 // The keytab is read by a READER WRITTEN IN THIS FILE, independently of
 // `krb5_keytab.js`: a writer checked only by the reader beside it is an
 // implementation agreeing with itself.
@@ -301,10 +302,10 @@ async function driveAsExchange(password, name) {
   const kdc = require('../kerberos/krb5_kdc.js');
   const msgs = require('../kerberos/krb5_messages.js');
   const kcrypto = require('../kerberos/krb5_crypto.js');
-  const prim = require('../kerberos/krb5_primitives.js');
+  const kbytes = require('../kerberos/krb5_bytes.js');
   const profile = kcrypto.etypeById(18);
   const key = await profile.stringToKey(password,
-                                        prim.utf8(principals.REALM + name),
+                                        kbytes.utf8(principals.REALM + name),
                                         null);
   const now = new Date();
   const cipher = await profile.encrypt(key,
@@ -354,7 +355,7 @@ async function productChild() {
   const service = require(R + '/kerberos/krb5_service.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
@@ -375,7 +376,7 @@ async function productChild() {
     let key = null;
     if (password !== null) {
       key = await profile.stringToKey(password,
-                                      prim.utf8(principals.REALM + name), null);
+        kbytes.utf8(principals.REALM + name), null);
       const now = new Date();
       const cipher = await profile.encrypt(key,
         kcrypto.KEY_USAGE.AS_REQ_PA_ENC_TIMESTAMP,
@@ -661,8 +662,31 @@ async function productChild() {
   config.clearOverride('krb5.retainedKeyTtlS');
   out.ttlRestored4 = brief(await tgsReq(toAlice4, 'kpbob',
                                         ['krbtgt', principals.REALM]));
+  // A DROP ANOTHER PROCESS OVERTOOK (#2503): the store answers that the
+  // keys read here are no longer the stored ones. The write is a stand-in
+  // that touches nothing, so the real drop below still finds kvno 4.
+  const realHooks = personKeys.currentDirectory();
+  personKeys.setDirectory(Object.assign({}, realHooks, {
+    writePerson: function () {
+      return true;
+    },
+    guardWrite: function () {
+      return Promise.resolve({ held: false, conflicts: ['stskrb5keys'] });
+    }
+  }));
+  let raced = null;
+  try {
+    raced = await actions.kerberosPrincipalsAction(
+      { action: 'drop-previous-person-keys', username: 'kpalice' },
+      { actor: 'test', via: 'api' });
+  } finally {
+    personKeys.setDirectory(realHooks);
+  }
+  out.dropRaced = { ok: raced && raced.ok,
+                    code: require(R + '/common/error_codes').codeOf(raced),
+                    dropped: raced && raced.dropped };
   // DROP NOW, through the console's own action.
-  const droppedPerson = actions.kerberosPrincipalsAction(
+  const droppedPerson = await actions.kerberosPrincipalsAction(
     { action: 'drop-previous-person-keys', username: 'kpalice' },
     { actor: 'test', via: 'api' });
   out.dropPerson = { ok: droppedPerson.ok, dropped: droppedPerson.dropped,
@@ -675,7 +699,7 @@ async function productChild() {
   out.afterDropListed = (personKeys.listPeople().filter(function (p) {
     return p.username === 'kpalice';
   })[0] || {}).retained || null;
-  const droppedAgain = actions.kerberosPrincipalsAction(
+  const droppedAgain = await actions.kerberosPrincipalsAction(
     { action: 'drop-previous-person-keys', username: 'kpalice' },
     { actor: 'test', via: 'api' });
   out.dropAgain = { ok: droppedAgain.ok, dropped: droppedAgain.dropped };
@@ -703,7 +727,7 @@ async function productChild() {
   const copiedKdc = await (async function () {
     const profile = kcrypto.etypeById(18);
     const key = await profile.stringToKey(PW2 + 'x',
-                                          prim.utf8(
+                                          kbytes.utf8(
                                               principals.REALM + 'kpalice'),
                                           null);
     const now = new Date();
@@ -897,8 +921,34 @@ async function productChild() {
     out.servicesListed = (personKeys.listServices().filter(function (s) {
       return s.spn === 'HTTP/web.example.com';
     })[0] || {}).retained || null;
+    // A DROP ANOTHER PROCESS OVERTOOK (#2503), as for a person, by the
+    // service entry's DN.
+    const serviceHooks = personKeys.currentDirectory();
+    const serviceGuards = [];
+    personKeys.setDirectory(Object.assign({}, serviceHooks, {
+      writeService: function () {
+        return true;
+      },
+      guardWrite: function (name, compared) {
+        serviceGuards.push({ name: name, compared: compared });
+        return Promise.resolve({ held: false,
+                                 conflicts: ['krb5servicekeys'] });
+      }
+    }));
+    let racedService = null;
+    try {
+      racedService = await actions.kerberosPrincipalsAction(
+        { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
+        { actor: 'test', via: 'api' });
+    } finally {
+      personKeys.setDirectory(serviceHooks);
+    }
+    out.dropServiceRaced = {
+      ok: racedService && racedService.ok,
+      code: require(R + '/common/error_codes').codeOf(racedService),
+      guards: serviceGuards };
     // DROP NOW, and kvno 4 goes the way kvno 3 did while 5 carries on.
-    const droppedService = actions.kerberosPrincipalsAction(
+    const droppedService = await actions.kerberosPrincipalsAction(
       { action: 'drop-previous-service-keys', spn: 'HTTP/web.example.com' },
       { actor: 'test', via: 'api' });
     out.dropService = { ok: droppedService.ok, dropped: droppedService.dropped,
@@ -934,6 +984,111 @@ async function productChild() {
   const afterClear = await asReq('kpbob', PW3);
   out.afterClearAs = { ok: afterClear.ok, code: afterClear.code,
                        eText: afterClear.eText };
+
+  // --- A CLEAR SUPERSEDES A DERIVATION THAT STARTED BEFORE IT (#2606) ---
+  // A clear does not change the password hash, which was all the superseded
+  // checks compared: a derivation in flight, or queued, when the clear
+  // landed wrote its keys after it.
+  const derivedRows = function (name) {
+    return audit.list().filter(function (row) {
+      return row.action === 'krb5.keys.derived' &&
+             String(row.target || '').indexOf(name + '@') === 0;
+    }).length;
+  };
+  const clearHooks = personKeys.currentDirectory();
+  const clearOf = function (name) {
+    const one = personKeys.clearPersonKeys(name, { actor: 'test',
+                                                   via: 'api' });
+    return { ok: one.ok, cleared: one.cleared };
+  };
+  const listed = function (name) {
+    return personKeys.listPeople().some(function (p) {
+      return p.username === name;
+    });
+  };
+  const infoOf = function (name) {
+    const raw = entryOf(name).attributes.stskrb5keyinfo || [];
+    return raw.length ? JSON.parse(String(raw[0])) : null;
+  };
+  const race = out.clearRace = {};
+  directory.createUser('kpcarol', person('kpcarol'));
+  race.firstSet = credentials.setPassword('kpcarol',
+                                          'Carol-First-Passw0rd!').ok;
+  await personKeys.idle();
+  race.firstState = personKeys.personKeys('kpcarol').state;
+  // (1) QUEUED: the clear lands in the same turn as the password set, so
+  // the derivation the set queued has not read the entry yet.
+  const rowsBeforeQueued = derivedRows('kpcarol');
+  race.queuedSet = credentials.setPassword('kpcarol',
+                                           'Carol-Second-Passw0rd!').ok;
+  race.queuedClear = clearOf('kpcarol');
+  await personKeys.idle();
+  race.queuedState = personKeys.personKeys('kpcarol').state;
+  race.queuedDerivedRows = derivedRows('kpcarol') - rowsBeforeQueued;
+  race.queuedTombstone = infoOf('kpcarol');
+  race.queuedListed = listed('kpcarol');
+  race.queuedKerberosState = personKeys.personKerberosState('kpcarol').keys;
+  // A clear that finds only the tombstone finds nothing and writes nothing.
+  race.secondClear = clearOf('kpcarol');
+  race.secondTombstone = infoOf('kpcarol');
+  // (2) THE NORMAL PATH: a verified sign-in derives again, a first key at
+  // `krb5.kvno`, carrying the generation on.
+  const verifiedCarol = await credentials.verifyAsync('kpcarol',
+    'Carol-Second-Passw0rd!', { via: 'test' });
+  race.verified = verifiedCarol.ok;
+  await personKeys.idle();
+  race.rederived = personKeys.personKeys('kpcarol');
+  race.rederived = { state: race.rederived.state,
+                     kvno: race.rederived.kvno };
+  race.rederivedInfo = infoOf('kpcarol');
+  race.rederivedListed = listed('kpcarol');
+  // (3) IN FLIGHT: the clear lands while the PBKDF2 runs, and is applied
+  // before the derivation's last read of the entry — the third
+  // `readPerson()` of the act (the observer, the derivation's start, its
+  // re-read before the write).
+  let reads = 0;
+  let inFlightClear = null;
+  personKeys.setDirectory(Object.assign({}, clearHooks, {
+    readPerson: function (name) {
+      reads += 1;
+      if (reads === 3 && name === 'kpcarol' && !inFlightClear) {
+        personKeys.setDirectory(clearHooks);
+        inFlightClear = clearOf('kpcarol');
+      }
+      return clearHooks.readPerson(name);
+    }
+  }));
+  const rowsBeforeFlight = derivedRows('kpcarol');
+  try {
+    race.flightSet = credentials.setPassword('kpcarol',
+                                             'Carol-Third-Passw0rd!').ok;
+    await personKeys.idle();
+  } finally {
+    personKeys.setDirectory(clearHooks);
+  }
+  race.flightClear = inFlightClear;
+  race.flightReads = reads;
+  race.flightState = personKeys.personKeys('kpcarol').state;
+  race.flightDerivedRows = derivedRows('kpcarol') - rowsBeforeFlight;
+  race.flightTombstone = infoOf('kpcarol');
+  // (4) KEYS ANOTHER PROCESS WROTE AFTER THE ACT, THEN CLEARED: the act saw
+  // no keys, so only the generation tells the derivation the clear came
+  // after it. The other process's write is planted as a public info.
+  const rowsBeforePlanted = derivedRows('kpcarol');
+  race.plantedSet = credentials.setPassword('kpcarol',
+                                            'Carol-Fourth-Passw0rd!').ok;
+  const tomb = infoOf('kpcarol') || {};
+  clearHooks.writePerson('kpcarol', null, JSON.stringify(
+    { kvno: 7, etypes: [18], clearGeneration: tomb.clearGeneration }));
+  race.plantedClear = clearOf('kpcarol');
+  await personKeys.idle();
+  race.plantedState = personKeys.personKeys('kpcarol').state;
+  race.plantedDerivedRows = derivedRows('kpcarol') - rowsBeforePlanted;
+  // (5) AND A CLEAR BEFORE THE ACT SUPERSEDES NOTHING: the next set derives.
+  race.afterSet = credentials.setPassword('kpcarol',
+                                          'Carol-Fifth-Passw0rd!').ok;
+  await personKeys.idle();
+  race.afterState = personKeys.personKeys('kpcarol').state;
   const auditAll = JSON.stringify(audit.list());
   out.auditHasKeytab = !!out.keytab &&
                        auditAll.indexOf(out.keytab.slice(0, 40)) >= 0;
@@ -967,7 +1122,7 @@ function inAProductChild(t) {
   const run = childProcess.spawnSync(process.execPath, ['-e', script], {
     env: Object.assign(clean, {
       LOG_LEVEL: 'fatal', KP_ROOT: ROOT, KP_OUT: outFile,
-      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
+      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
       KRB5_KRBTGT_PASSWORD: 'not-the-published-krbtgt-secret',
       STS_KEYS_SOURCE: 'persisted', STS_KEYS_KEK_PROVIDER: 'file',
       STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true',
@@ -1192,6 +1347,63 @@ function servicePrincipalsWork(t, r) {
 }
 
 // ---------------------------------------------------------------------------
+// 4a. A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606).
+// The superseded checks compared only the password hash, which a clear does
+// not change, so a derivation queued or in flight when the clear landed
+// wrote keys after it.
+// ---------------------------------------------------------------------------
+function aClearSupersedesDerivations(t, r) {
+  log.debug("Entering aClearSupersedesDerivations().");
+  t.log.info('=== a clear supersedes a derivation that started before it ' +
+             '(#2606) ===');
+  const race = r.clearRace || {};
+  t.check(race.firstSet === true && race.firstState === 'ok',
+          'a person given a password holds keys', JSON.stringify(race));
+  t.check(race.queuedSet === true && race.queuedClear &&
+          race.queuedClear.cleared === true &&
+          race.queuedState === 'none' && race.queuedDerivedRows === 0,
+          'A CLEAR IN THE SAME TURN AS A PASSWORD SET SUPERSEDES THE ' +
+          'DERIVATION THE SET QUEUED: no keys after it settles, and no ' +
+          'krb5.keys.derived row', JSON.stringify(race));
+  t.check(!!race.queuedTombstone &&
+          race.queuedTombstone.clearGeneration === 1 &&
+          race.queuedTombstone.kvno === undefined &&
+          race.queuedListed === false && race.queuedKerberosState === null,
+          'the clear leaves a tombstone (generation 1, no kvno) that no ' +
+          'page draws as keys', JSON.stringify(race));
+  t.check(race.secondClear && race.secondClear.ok === true &&
+          race.secondClear.cleared === false &&
+          JSON.stringify(race.secondTombstone) ===
+            JSON.stringify(race.queuedTombstone),
+          'a clear that finds only the tombstone finds nothing and writes ' +
+          'nothing', JSON.stringify(race));
+  t.check(race.verified === true && race.rederived &&
+          race.rederived.state === 'ok' && race.rederived.kvno === 3 &&
+          !!race.rederivedInfo && race.rederivedInfo.clearGeneration === 1 &&
+          race.rederivedListed === true,
+          'THE NORMAL PATH STILL DERIVES: a verified sign-in after the clear ' +
+          'derives a first key at krb5.kvno and carries the generation on',
+          JSON.stringify(race));
+  t.check(race.flightSet === true && race.flightReads >= 3 &&
+          race.flightClear && race.flightClear.cleared === true &&
+          race.flightState === 'none' && race.flightDerivedRows === 0 &&
+          !!race.flightTombstone &&
+          race.flightTombstone.clearGeneration === 2,
+          'A CLEAR LANDING WHILE THE PBKDF2 RUNS SUPERSEDES IT: the ' +
+          'derivation finishes and writes nothing', JSON.stringify(race));
+  t.check(race.plantedSet === true && race.plantedClear &&
+          race.plantedClear.cleared === true &&
+          race.plantedState === 'none' && race.plantedDerivedRows === 0,
+          'keys another process wrote after the act and a clear of them ' +
+          'still supersede the derivation: the generation moved',
+          JSON.stringify(race));
+  t.check(race.afterSet === true && race.afterState === 'ok',
+          'a clear BEFORE the act supersedes nothing: the next set derives',
+          JSON.stringify(race));
+  log.debug("Leaving aClearSupersedesDerivations().");
+}
+
+// ---------------------------------------------------------------------------
 // 5. PREVIOUS KEY VERSIONS (2026-09-12). A password change and a rotation keep
 // the version they replace, for tickets already issued under it — and nothing
 // else: pre-authentication, issuance and the bounds are each asserted.
@@ -1249,6 +1461,12 @@ function previousPersonVersionsAreKept(t, r) {
           'clearing that override gives back only what the bound it was ' +
           'RETIRED under still allows, which here is the ' +
           'version', JSON.stringify(r.ttlRestored4));
+  t.check(r.dropRaced && r.dropRaced.ok === false &&
+          r.dropRaced.code === 'STS-ADMIN-0999' &&
+          r.dropRaced.dropped === undefined,
+          'A DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS REFUSED ' +
+          '(STS-ADMIN-0999), nothing reported dropped (#2503)',
+          JSON.stringify(r.dropRaced));
   t.check(r.dropPerson.ok === true && r.dropPerson.dropped === 1 &&
           JSON.stringify(r.dropPerson.kvnos) === '[4]',
           'drop-previous-person-keys drops kvno 4',
@@ -1350,6 +1568,13 @@ function previousServiceVersionsAreKept(t, r) {
           r.servicesListed[0].etypes.length === PRODUCT_ENCTYPES,
           'the service list shows kvno 4 kept',
           JSON.stringify(r.servicesListed));
+  t.check(r.dropServiceRaced && r.dropServiceRaced.ok === false &&
+          r.dropServiceRaced.code === 'STS-ADMIN-0999' &&
+          r.dropServiceRaced.guards.length === 1 &&
+          /,/.test(r.dropServiceRaced.guards[0].name),
+          'A SERVICE DROP THE STORE SAYS ANOTHER PROCESS OVERTOOK IS ' +
+          'REFUSED (STS-ADMIN-0999), guarded by the service entry\'s DN ' +
+          '(#2503)', JSON.stringify(r.dropServiceRaced));
   t.check(r.dropService.ok === true && r.dropService.dropped === 1 &&
           JSON.stringify(r.dropService.kvnos) === '[4]',
           'drop-previous-service-keys drops kvno 4',
@@ -1390,6 +1615,7 @@ module.exports = {
     productModeRefusesAndUpgrades(t, report);
     keysAreNeverShown(t, report);
     servicePrincipalsWork(t, report);
+    aClearSupersedesDerivations(t, report);
     previousPersonVersionsAreKept(t, report);
     previousServiceVersionsAreKept(t, report);
     log.debug("Leaving run().");
