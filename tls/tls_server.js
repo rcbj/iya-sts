@@ -4227,6 +4227,11 @@ function holdChainGuardVerdict(socket, read, label) {
     if (held === true) {
       // A session in use keeps its record.
       revocationStatus.keepHandshakeVerdict(listener, leafRaw);
+    } else if (held === false) {
+      // A demoted resumption is issued a ticket of its own, dated now
+      // (`revocation_status`, above `recordHandshakeVerdict()`): the
+      // refusal that demoted it must outlive that ticket.
+      revocationStatus.extendHandshakeRefusal(listener, leafRaw);
     }
   } catch (e) {
     // A record that cannot be read can only demote.
@@ -7804,6 +7809,10 @@ function pathVerdictOfResumption(socket, label, peer, how) {
       // A session in use keeps its record: renewed only when half its life
       // has gone, so a resumption costs no replicated write otherwise.
       revocationStatus.keepHandshakeVerdict(listener, peer.raw);
+    } else if (held === false) {
+      // And a demoted one keeps the refusal standing past the ticket it
+      // is issued (`revocation_status.extendHandshakeRefusal()`).
+      revocationStatus.extendHandshakeRefusal(listener, peer.raw);
     }
   } catch (e) {
     log.debug("Caught in pathVerdictOfResumption(): " +

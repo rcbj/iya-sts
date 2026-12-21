@@ -2002,8 +2002,22 @@ things in this module's policy, all fixed here.
     same on every node; not its anchor set, which a rotation would move out
     from under a refusal. A verdict asked on LDAPS never meets one asked on
     the main port;
-  - **monotonic**: per kind absent < ok < refused, and the later `until`,
-    through ONE merge every write, flush and arriving change goes through;
+  - **monotonic, each verdict with its own expiry**: `<kind>Ok` and
+    `<kind>Refused`, each the later of two copies through ONE merge every
+    write, flush and arriving change goes through, a refusal past its own
+    expiry dropped. A refusal stands while its expiry is ahead, whatever
+    `ok` says. Its expiry is set by the handshake that refused and extended
+    only by a resumption it demotes (`extendHandshakeRefusal()`): OpenSSL
+    issues a TLS 1.3 resumption one new ticket dated now
+    (openssl-3.5.4 `ssl/statem/statem_srvr.c`,
+    `tls_construct_new_session_ticket()`), so a refusal fixed at its
+    handshake would expire under a session chained through new tickets.
+    A good handshake never renews it — with one `until` per row it did,
+    and a leaf refused once stayed demoted for as long as it was used (the
+    merger's review of the redesign);
+  - **settled on every exit**: `awaitResumedChain()` demotes a socket still
+    pending when its wait or its settlement throws (`demoteUnsettled()`),
+    and so does the middleware's failure handler;
   - **never evicted while it holds a refusal**: at
     `HANDSHAKE_VERDICT_ENTRIES` an `ok` row is forgotten from this process's
     memory to make room, and a refusal is kept past the bound
@@ -2019,7 +2033,7 @@ things in this module's policy, all fixed here.
   record written before its first request and never evicted, so OpenSSL's
   verdict stands — which is what ends #3082's single-node stall.
   **The consequence**: a leaf refused on a listener stays refused for that
-  listener's resumptions until its row expires, even after a full handshake
+  listener's resumptions until its refusal expires, even after a full handshake
   through a good chain (an Intermediate re-issued); that handshake itself is
   judged afresh. Node gives no per-ticket identity to key by instead.
   **The wait runs above every reader of `socket.authorized` in

@@ -11199,10 +11199,13 @@ none of this: it requires the issuer on the connection and asks the rules itself
 **The chain guards' and the path rules' verdicts are NOT on that row (#3082,
 #3105; rcbj's redesign of 2026-12-21, "a refusal may never be lost,
 overwritten or out-voted").** They are in `tls.handshakeVerdicts`, a per-realm
-`realms.map()` keyed by (listener, leaf), whose `mergeRow` keeps per kind the
-higher of absent < ok < refused and the later `until`, with `mergeOnApply`, so
-no write, flush or arriving change can put a refusal back to `ok`. A row is
-never evicted for room while it holds a refusal, and leaves memory only once
+`realms.map()` keyed by (listener, leaf). Each verdict carries its own expiry
+(`<kind>Ok`, `<kind>Refused`); `mergeRow` keeps each the later of the two and
+drops a refusal past its own, with `mergeOnApply`, so no write, flush or
+arriving change can shorten a refusal. Only the handshake that refused sets a
+refusal's expiry and only a resumption it demotes extends it (OpenSSL dates
+the ticket a TLS 1.3 resumption is issued now); a good handshake never does.
+A row is never evicted for room while it holds a refusal, and leaves memory only once
 expired, through `dropHeld()` (no delete journalled, so a node whose copy
 expired cannot delete a row another renewed). A resumed session with no record
 waits for one only on a listener sharing the cluster's ticket key

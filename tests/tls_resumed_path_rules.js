@@ -103,11 +103,18 @@
 //      its certificate unpinned, still waits for its chain; pinned, the
 //      same client is a proxy and does not;
 //   Q. THE STORE (the redesign): the merge is commutative, idempotent and
-//      keeps a refusal whichever side it is on and the later `until`; an
-//      `ok` recorded after a refusal, or a resumption renewing the row,
-//      leaves the refusal; a refusal of either kind answers false for a
-//      reader asking the other; another listener's record is not this
-//      one's.
+//      keeps a refusal with its own expiry whichever side it is on, and
+//      drops one past it; an `ok` recorded after a refusal, or a
+//      resumption renewing the row, leaves the refusal; a refusal of either
+//      kind answers false for a reader asking the other; another
+//      listener's record is not this one's;
+//   R. a refusal's expiry is its own (the merger's review of the
+//      redesign): good full handshakes of the leaf never renew it, so it
+//      lapses a lifetime after the handshake that refused; and a demoted
+//      resumption extends it past the ticket OpenSSL issues it;
+//   S. a wait that fails (the record's lookup throwing) demotes the socket
+//      it was settling, through `awaitResumedChain()` and through the
+//      middleware, rather than leaving it pending and verified.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -753,24 +760,32 @@ async function run(t) {
             JSON.stringify({ mergeOnApply: handle.mergeOnApply,
                              retain: handle.retain }));
     const merge = revocation.mergeHandshakeVerdict;
-    const okRow = { listener: 'main', until: 2000, paths: 'ok',
-                    guards: 'ok' };
-    const refusedRow = { listener: 'main', until: 1000, paths: 'refused' };
+    const soon = Date.now() + 3600 * 1000;
+    const later = soon + 3600 * 1000;
+    const okRow = { listener: 'main', pathsOk: later, guardsOk: later };
+    const refusedRow = { listener: 'main', pathsRefused: soon };
     const one = merge(okRow, refusedRow);
     const other = merge(refusedRow, okRow);
     t.equal(JSON.stringify(one), JSON.stringify(other),
             'Q. the merge is commutative');
-    t.check(one.paths === 'refused' && one.guards === 'ok' &&
-            one.until === 2000,
-            'Q. it keeps the refusal, whichever side it is on, and the ' +
-            'later until', JSON.stringify(one));
+    t.check(one.pathsRefused === soon && one.pathsOk === later &&
+            one.guardsOk === later && one.until === later,
+            'Q. it keeps the refusal with its OWN expiry, whichever side it ' +
+            'is on, and each other expiry the later of the two',
+            JSON.stringify(one));
     t.equal(JSON.stringify(merge(one, one)), JSON.stringify(one),
             'Q. and is idempotent');
     t.equal(JSON.stringify(merge(merge(one, okRow), refusedRow)),
             JSON.stringify(one), 'Q. and merging either side again ' +
             'changes nothing');
-    t.check(okRow.paths === 'ok' && refusedRow.until === 1000,
+    t.check(okRow.pathsOk === later && refusedRow.pathsRefused === soon &&
+            !('until' in refusedRow),
             'Q. neither argument is changed');
+    const lapsed = merge({ listener: 'main', pathsRefused: Date.now() - 1,
+                           pathsOk: later }, {});
+    t.check(!('pathsRefused' in lapsed) && lapsed.pathsOk === later,
+            'Q. a refusal past its own expiry is dropped by the merge',
+            JSON.stringify(lapsed));
     revocation.resetCache();
     revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', false);
     revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', true);
@@ -778,7 +793,7 @@ async function run(t) {
     revocation.keepHandshakeVerdict('main', goodLeaf);
     t.equal(revocation.handshakeVerdict('main', goodLeaf, ['paths']), false,
             'Q. an ok recorded after a refusal, and a renewal, leave the ' +
-            'refusal');
+            'refusal standing');
     t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']), false,
             'Q. a refusal of the path rules answers false for a reader ' +
             'asking the guards: a refusal is never out-voted');
@@ -791,6 +806,107 @@ async function run(t) {
     t.equal(revocation.handshakeVerdict('ldaps', goodLeaf,
                                         ['guards', 'paths']), null,
             'Q. and null while a kind it asks is missing');
+
+    // -----------------------------------------------------------------------
+    t.log.info('R. a refusal outlives neither its handshake nor its ' +
+               'sessions');
+    // -----------------------------------------------------------------------
+    const life = revocation.verdictLifetimeMs();
+    const realNow = Date.now;
+    const base = realNow();
+    let clock = base;
+    Date.now = function () {
+      return clock;
+    };
+    try {
+      revocation.resetCache();
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', false);
+      // Good full handshakes of the same leaf go on through a re-issued
+      // chain, until just before the refusal's own expiry.
+      clock = base + life - 1000;
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', true);
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'guards', true);
+      revocation.keepHandshakeVerdict('main', brokenLeaf);
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+              false, 'R1. the refusal still stands before its own expiry');
+      clock = base + life + 1000;
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+              true, 'R1. and once its own expiry has passed, the good ' +
+              'handshakes\' ok stands: a good handshake never renewed it');
+
+      // A refused session resumed and demoted just before the refusal's
+      // expiry: OpenSSL issues it a fresh ticket, and the refusal must
+      // outlive that ticket.
+      revocation.resetCache();
+      clock = base;
+      revocation.recordHandshakeVerdict('main', goodLeaf, 'guards', false);
+      clock = base + life - 1000;
+      revocation.extendHandshakeRefusal('main', goodLeaf);
+      clock = base + 2 * life - 1000;
+      t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']),
+              false, 'R2. a demoted resumption extends the refusal that ' +
+              'demoted it past the ticket it is issued');
+      clock = base + 3 * life;
+      t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']),
+              null, 'R2. and with no resumption since, it expires');
+    } finally {
+      Date.now = realNow;
+    }
+    revocation.resetCache();
+    const extendAt = fs.readFileSync(path.join(__dirname, '..', 'tls',
+                                               'tls_server.js'), 'utf8')
+      .split('revocationStatus.extendHandshakeRefusal(').length - 1;
+    t.equal(extendAt, 2, 'R2. both places a resumption is demoted by its ' +
+            'record (the guards\' and the path rules\') extend the refusal');
+
+    // -----------------------------------------------------------------------
+    t.log.info('S. a wait that fails demotes the socket it was settling');
+    // -----------------------------------------------------------------------
+    const stsCryptoS = require('../common/crypto');
+    const realDigest = stsCryptoS.digest;
+    const failing = function () {
+      log.debug("Entering failing().");
+      log.debug("Leaving failing().");
+      return {
+        authorized: true,
+        isSessionReused: function () {
+          return true;
+        },
+        getPeerCertificate: function () {
+          return { raw: goodLeaf };
+        },
+        stsResumedVerdictWanted: { listener: 'main', kinds: ['paths'] }
+      };
+    };
+    const direct = failing();
+    const viaMiddleware = failing();
+    let nextCalled = false;
+    stsCryptoS.digest = function () {
+      log.debug("Entering the throwing digest().");
+      log.debug("Leaving the throwing digest().");
+      throw new Error('digest() made to throw by the test');
+    };
+    try {
+      await revocation.awaitResumedChain(direct);
+      await new Promise(function (done) {
+        revocation.resumedChainMiddleware()(
+          { socket: viaMiddleware }, {}, function () {
+            nextCalled = true;
+            done();
+          });
+      });
+    } finally {
+      stsCryptoS.digest = realDigest;
+    }
+    t.check(direct.authorized === false &&
+            !revocation.resumedVerdictPending(direct),
+            'S. awaitResumedChain(): with the record\'s lookup throwing, ' +
+            'the socket is demoted and no longer pending',
+            JSON.stringify({ authorized: direct.authorized }));
+    t.check(nextCalled && viaMiddleware.authorized === false &&
+            !revocation.resumedVerdictPending(viaMiddleware),
+            'S. the middleware goes on with the socket demoted, not verified',
+            JSON.stringify({ authorized: viaMiddleware.authorized }));
   } finally {
     tickets.sharesKey = realSharesKey;
     config.clearOverride('global.edgeProxies');
