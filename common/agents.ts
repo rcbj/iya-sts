@@ -24,9 +24,12 @@
 // A STORED ACT QUEUES A SIGNAL. Issuing or rotating a credential,
 // granting a delegation, and suspending or revoking a delegation ask
 // ssf/agent_signals to queue the event. The act is already stored.
-// A throw is logged and does not undo it. A result that asks to
-// suspend the agent is not acted on, so the signal cannot suspend
-// again. runtime-compromise is not asked for here.
+// A throw is logged and does not undo it. Only a queued
+// runtime-compromise suspends the agent, and it does so through the
+// lifecycle. That suspend emits delegation-suspended, not
+// runtime-compromise, so it does not suspend again. Activate,
+// resume, a credential and an ordinary suspend do not ask for
+// runtime-compromise. Suspending grants nothing and issues no token.
 //
 // THE ENTRY lives under ou=agents, one per agent, cn a UUID this module
 // assigns. A client id is never that id. The container is resident, the
@@ -3760,8 +3763,9 @@ class Agents {
 
   /**
    * Queues one event after the act is stored. A throw is logged and
-   * does not undo the act. `suspendAgent` is not acted on: suspending
-   * here would ask for the event again.
+   * does not undo the act. A runtime-compromise answer suspends that
+   * agent. delegation-suspended does not, so the suspend path, which
+   * emits that type, does not suspend again.
    *
    * @param type - the event
    * @param subject - the agent, or the relationship
@@ -3777,15 +3781,64 @@ class Agents {
         subject: subject,
         realm: realm
       });
-      if (answer && answer.suspendAgent === true) {
-        log.debug("Leaving Agents.signal(). Not suspending.");
-        return;
+      if (answer && answer.ok === true &&
+          answer.suspendAgent === true &&
+          answer.type === 'runtime-compromise') {
+        this.suspendForCompromise(String(answer.subject || ''));
       }
     } catch (e) {
       log.debug("Caught in Agents.signal(): " +
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving Agents.signal().");
+  }
+
+  /**
+   * Suspends the agent a runtime-compromise event named.
+   *
+   * The event is already queued. This does not emit
+   * runtime-compromise. The lifecycle suspend emits
+   * delegation-suspended, and that answer does not ask to suspend.
+   * An agent that is already suspended, revoked, terminated or
+   * expired is left, including one a reader already sees as
+   * expired, so the queued event is not failed. The actor is
+   * nobody: an empty name is not an agent and carries no
+   * administrator token, the same absence the sponsor path uses
+   * when it suspends a delegation. Suspending grants nothing and
+   * issues no token.
+   *
+   * @param subject - the agent id the event named
+   */
+  suspendForCompromise(subject: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.suspendForCompromise().");
+    const id = String(subject || '').trim();
+    const held = id ? this.one(id) : null;
+    if (!held) {
+      log.debug("Leaving Agents.suspendForCompromise(). No agent.");
+      return;
+    }
+    const seen = this.effective(held.lifecycle, held.expiresAt,
+      Date.now());
+    const left = held.lifecycle === 'suspended' ||
+      held.lifecycle === 'revoked' ||
+      held.lifecycle === 'terminated' ||
+      held.lifecycle === 'expired' ||
+      seen === 'expired';
+    if (left) {
+      log.debug("Leaving Agents.suspendForCompromise(). Left.");
+      return;
+    }
+    const actor: Actor = {
+      name: '',
+      kind: 'person',
+      sub: '',
+      clientId: '',
+      administrator: false
+    };
+    this.move(held, 'suspend', { reason: 'runtime-compromise' },
+      actor);
+    log.debug("Leaving Agents.suspendForCompromise().");
   }
 
   /**
@@ -3904,5 +3957,6 @@ export = {
   delegate: slot.forward('delegate'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   sponsorChanged: slot.forward('sponsorChanged'),
+  signal: slot.forward('signal'),
   SCHEMA: Agents.SCHEMA
 };

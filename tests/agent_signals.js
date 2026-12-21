@@ -16,7 +16,8 @@
 // not returned. A handed event is what gets dropped once one exists,
 // so more than 128 events still all reach the sender across transmit
 // calls. A permit older than the instance's bound is not returned.
-// A runtime-compromise event asks the caller to suspend the agent.
+// A runtime-compromise event suspends that agent through the
+// register. A delegation-suspended event does not.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -121,6 +122,7 @@ function run(t) {
   noSharedSignals(t);
   permitAge(t);
   separateInboxes(t);
+  compromiseSuspends(t);
   log.debug('Leaving run().');
 }
 
@@ -636,12 +638,188 @@ function separateInboxes(t) {
   log.debug('Leaving separateInboxes().');
 }
 
+function storedAgent(agents, id) {
+  log.debug('Entering storedAgent().');
+  const row = agents.list({ agent: id });
+  const agent = row && row.agent ? row.agent : null;
+  log.debug('Leaving storedAgent().');
+  return agent;
+}
+
+function quietSignal(agents, type, subject) {
+  log.debug('Entering quietSignal().');
+  let threw = '';
+  try {
+    agents.signal(type, subject);
+  } catch (e) {
+    // signal() must not throw. The message is the assertion, and the
+    // lifecycle checks below still run.
+    log.debug('Caught in quietSignal(): ' + ((e && e.message) || e));
+    threw = (e && e.message) || String(e);
+  }
+  log.debug('Leaving quietSignal().');
+  return threw;
+}
+
+function countedType(seen, type, subject) {
+  log.debug('Entering countedType().');
+  let n = 0;
+  seen.forEach(function (event) {
+    if (event && event.type === type && event.subject === subject) {
+      n += 1;
+    }
+  });
+  log.debug('Leaving countedType().');
+  return n;
+}
+
+function compromiseSuspends(t) {
+  log.debug('Entering compromiseSuspends().');
+  t.log.info('=== 11. runtime-compromise suspends the agent ===');
+  const nodeCrypto = require('crypto');
+  const ldap = require('../ldap/ldap_server');
+  const agents = require('../common/agents');
+  const delegations = require('../common/agent_delegations');
+  const signals = require('../ssf/agent_signals');
+  const stamp = String(process.pid) + 'x' +
+    nodeCrypto.randomBytes(3).toString('hex');
+  const who = 'agt-cmp-' + stamp;
+  const made = ldap.createUser(who, { invent: false, attributes: {
+    givenName: 'Signal', sn: 'Agent',
+    mail: who + '@example.test', cn: 'Signal Agent'
+  } });
+  const live = agents.act('create', {
+    owner: who, sponsor: who, purpose: 'live ' + stamp
+  }, 'the-admin');
+  const liveId = live.agent && live.agent.id;
+  const activated = agents.act('activate', { id: liveId }, 'the-admin');
+  const person = agents.person(who);
+  const dn = person && person.dn ? person.dn : '';
+  const granted = agents.delegate({
+    delegator: dn,
+    delegate: 'urn:uuid:' + liveId,
+    sponsor: dn,
+    expiresAt: '2099-01-01T00:00:00Z',
+    scopes: ['payroll.read'],
+    audiences: ['https://payroll.example'],
+    resources: ['acct:1'],
+    heldScopes: ['payroll.read'],
+    depth: 1
+  });
+  const relId = granted.relationship && granted.relationship.id;
+  const other = agents.act('create', {
+    owner: who, sponsor: who, purpose: 'other ' + stamp
+  }, 'the-admin');
+  const otherId = other.agent && other.agent.id;
+  const otherActive = agents.act('activate', { id: otherId },
+    'the-admin');
+  const aging = agents.act('create', {
+    owner: who, sponsor: who, purpose: 'old ' + stamp,
+    expiresAt: '2000-01-01T00:00:00Z'
+  }, 'the-admin');
+  const agingId = aging.agent && aging.agent.id;
+  const agingActive = agents.act('activate', { id: agingId },
+    'the-admin');
+  const dead = agents.act('create', {
+    owner: who, sponsor: who, purpose: 'dead ' + stamp
+  }, 'the-admin');
+  const deadId = dead.agent && dead.agent.id;
+  const deadActive = agents.act('activate', { id: deadId }, 'the-admin');
+  const revoked = agents.act('revoke', { id: deadId }, 'the-admin');
+  const plain = agents.act('create', {
+    owner: who, sponsor: who, purpose: 'plain ' + stamp
+  }, 'the-admin');
+  const plainId = plain.agent && plain.agent.id;
+  const plainActive = agents.act('activate', { id: plainId },
+    'the-admin');
+  const ordinary = agents.act('suspend', { id: plainId }, 'the-admin');
+  const got = [];
+  const previous = signals.sender;
+  signals.sender = function (event) {
+    got.push(event);
+  };
+  let first = '';
+  let delegated = '';
+  let again = '';
+  let aged = '';
+  let stayed = '';
+  let sent = null;
+  try {
+    first = quietSignal(agents, 'runtime-compromise', liveId);
+    const suspended = storedAgent(agents, liveId);
+    const change = suspended && suspended.lifecycleChange;
+    const rel = relId ? delegations.read(relId) : null;
+    const text = JSON.stringify(suspended || {});
+    t.check(made && made.ok !== false && live.ok === true &&
+      activated.ok === true && granted.ok === true &&
+      first === '' && suspended &&
+      suspended.lifecycle === 'suspended' &&
+      suspended.effectiveLifecycle === 'suspended' &&
+      change && change.actor === '' && change.from === 'active' &&
+      change.to === 'suspended' &&
+      change.reason === 'runtime-compromise' &&
+      text.indexOf('access_token') < 0 && text.indexOf('STS-') < 0 &&
+      rel && rel.ok === true && rel.authority === false &&
+      rel.relationship && rel.relationship.status === 'suspended',
+      '11a. runtime-compromise suspends the live agent and grants ' +
+      'nothing',
+      JSON.stringify({ first: first, agent: suspended, rel: rel,
+        granted: granted.ok }));
+    delegated = quietSignal(agents, 'delegation-suspended', otherId);
+    const still = storedAgent(agents, otherId);
+    t.check(other.ok === true && otherActive.ok === true &&
+      delegated === '' && still && still.lifecycle === 'active',
+      '11b. delegation-suspended does not suspend an active agent',
+      JSON.stringify({ delegated: delegated, agent: still }));
+    again = quietSignal(agents, 'runtime-compromise', liveId);
+    const twice = storedAgent(agents, liveId);
+    const twiceChange = twice && twice.lifecycleChange;
+    t.check(again === '' && twice &&
+      twice.lifecycle === 'suspended' &&
+      twiceChange && twiceChange.from === 'active' &&
+      twiceChange.actor === '',
+      '11c. a second runtime-compromise leaves the agent suspended',
+      JSON.stringify({ again: again, agent: twice }));
+    aged = quietSignal(agents, 'runtime-compromise', agingId);
+    stayed = quietSignal(agents, 'runtime-compromise', deadId);
+    const old = storedAgent(agents, agingId);
+    const gone = storedAgent(agents, deadId);
+    const plainNow = storedAgent(agents, plainId);
+    sent = signals.transmit();
+    t.check(aging.ok === true && agingActive.ok === true &&
+      dead.ok === true && deadActive.ok === true &&
+      revoked.ok === true && plain.ok === true &&
+      plainActive.ok === true && ordinary.ok === true &&
+      aged === '' && stayed === '' &&
+      old && old.lifecycle === 'active' &&
+      old.effectiveLifecycle === 'expired' &&
+      gone && gone.lifecycle === 'revoked' &&
+      plainNow && plainNow.lifecycle === 'suspended' &&
+      sent && sent.ok === true &&
+      countedType(got, 'runtime-compromise', liveId) === 2 &&
+      countedType(got, 'runtime-compromise', otherId) === 0 &&
+      countedType(got, 'runtime-compromise', plainId) === 0 &&
+      countedType(got, 'runtime-compromise', agingId) === 1 &&
+      countedType(got, 'runtime-compromise', deadId) === 1 &&
+      countedType(got, 'delegation-suspended', otherId) === 1,
+      '11d. an expired or revoked agent is left, and an ordinary ' +
+      'suspend is not a runtime-compromise',
+      JSON.stringify({ aged: aged, stayed: stayed, old: old,
+        gone: gone, plain: plainNow, sent: sent,
+        types: got.map(function (event) { return event.type; }) }));
+  } finally {
+    signals.sender = previous;
+    log.debug('Leaving compromiseSuspends().');
+  }
+}
+
 module.exports = {
   name: 'agent_signals',
   describe: 'Agent signals (#3028 section 16): eight event types, an ' +
     'inbox that accepts a 129th by dropping the oldest handed event, ' +
     'a discarded event that blocks the next token use and ' +
     'authorization until clear, a permit older than the bound not ' +
-    'returned, and transmit calling the sender it was built with',
+    'returned, transmit calling the sender it was built with, and a ' +
+    'runtime-compromise event suspending the agent',
   run: run
 };
