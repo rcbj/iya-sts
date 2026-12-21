@@ -2001,21 +2001,31 @@ things in this module's policy, all fixed here.
   two writes could replicate apart). **Not `held`**, so paranoid mode is
   untouched: under it `resumedProblem()` and `held` are what they were, and
   `paths` is neither read nor written. **In every mode**, unlike the guards'
-  wait, because these rules demote in development too. **The wait is
-  active-active's only** (`resumptionMayComeFromAnotherNode()`, the merger's
-  review): only there do nodes share a ticket key, so only there can a
-  record still be on its way. Elsewhere a session resumed here was made
+  wait, because these rules demote in development too. **The wait is a
+  shared-ticket listener's only** (`resumptionMayComeFromAnotherNode()`,
+  asking `session_tickets.sharesKey()` of `socket.server`, the merger's
+  second and third reviews): only a listener sealing tickets under the key
+  the nodes share can open another node's ticket, so only there can a
+  record still be on its way — not a custom listener (never tracked), not
+  the main port with `tls.mainPortSharedTickets` off, not outside
+  active-active. Elsewhere a session resumed here was made
   here, a missing record is a row evicted (1024 rows, oldest first) or
   expired, and waiting would stall a good session and then demote it; there
   OpenSSL's verdict stands, as before #3105. The residue is a demoted chain
   whose row was evicted by a thousand newer verified leaves within its
   session's life: it resumes verified on a single node. A resumption read
   true or false refreshes its row, so a session in use keeps its record.
-  **The wait runs above the cell placement in `common/app.js`**, because
-  `request_pool.peerOf()` forwards `socket.authorized` to the cell a request
-  is relayed to; below it, a pending session was relayed as verified.
+  **The wait runs above every reader of `socket.authorized` in
+  `common/app.js`**: the RFC 9440 adopter, the edge's empty view, the cell
+  placement (whose relay forwards `authorized` through
+  `request_pool.peerOf()`) and the pool; below the realm middleware and the
+  edge refusal, which read no certificate. Below the placement, a pending
+  session was relayed as verified; below the adopter, a pending proxy
+  vouched for a forwarded certificate.
   `peerOf()` also reports a socket still marked pending as unverified, and
-  so does `recordClientCertificate()`, by the one predicate
+  so do `recordClientCertificate()` and the RFC 9440 adopter's
+  `fromTrustedProxy()` (whose proxy socket it then hides behind a view), by
+  the one predicate
   `revocationStatus.resumedVerdictPending()`; the observer records a pending
   resumption only after `awaitResumedChain()` has settled it (one wait per
   socket, which the middleware joins). **A throw can only demote**: the

@@ -262,6 +262,32 @@ class ForwardedClientCertificate {
     return { fingerprints: fingerprints, keys: keys, ranges: this.ranges };
   }
 
+  // A PROXY WHOSE OWN RESUMED SESSION IS STILL UNSETTLED IS NOT TRUSTED
+  // (#3105, third review). `authorized` is OpenSSL's `true` until
+  // `revocation_status.awaitResumedChain()` has settled the proxy's
+  // resumption against its full handshake's verdict, and a chain demoted
+  // there must not vouch for a forwarded certificate. `common/app.js` runs
+  // that wait above this middleware; this is the backstop, by the one
+  // predicate every reader asks. Required lazily: `revocation_status`
+  // requires this module's neighbours. A check that cannot be made refuses.
+  private static resumedVerdictPending(socket: Json): boolean {
+    helpers.log.debug("Entering ForwardedClientCertificate." +
+                      "resumedVerdictPending().");
+    let pending = true;
+    try {
+      pending = require('./revocation_status')
+        .resumedVerdictPending(socket) === true;
+    } catch (e) {
+      helpers.log.debug("Caught in ForwardedClientCertificate." +
+                        "resumedVerdictPending(): " +
+                        ((e && (e as Error).message) || e));
+      pending = true;
+    }
+    helpers.log.debug("Leaving ForwardedClientCertificate." +
+                      "resumedVerdictPending(). " + pending);
+    return pending;
+  }
+
   /**
    * Whether a request arrived from a trusted TLS-terminating proxy: on a
    * connection whose own client certificate verified and is one of
@@ -293,6 +319,7 @@ class ForwardedClientCertificate {
     }
     const socket = req && req.socket;
     if (!socket || socket.authorized !== true ||
+        ForwardedClientCertificate.resumedVerdictPending(socket) ||
         typeof socket.getPeerCertificate !== 'function' ||
         !addresses.inRanges(addresses.peerAddressOf(req), wanted.ranges)) {
       log.debug("Leaving ForwardedClientCertificate.fromTrustedProxy(). " +

@@ -263,13 +263,16 @@ too:
 
 * **The full handshake broke a path rule**: the resumed session is
   unverified (`STS-TLS-0058`).
-* **No record has reached this node yet, in an active-active cluster**: the
-  connection waits for it, as above, in development mode as well as
-  product. On a single node, or in an active-passive pair, a session is
-  always resumed on the node that made it, so the path-rule verdict is not
-  waited for. If that record is gone, because the session outlived 1,024
-  newer client certificates in the store, OpenSSL's verdict stands. (In
-  product mode the chain-check verdict above is still waited for.)
+* **No record has reached this node yet, in an active-active cluster, on a
+  listener that shares the cluster's session-ticket key** (the main port,
+  unless `tls.mainPortSharedTickets` is off): the connection waits for it,
+  as above, in development mode as well as product. On a single node, in an
+  active-passive pair, and on a listener with tickets of its own (a custom
+  listener), a session is always resumed on the node that made it, so the
+  path-rule verdict is not waited for. If that record is gone, because the
+  session outlived 1,024 newer client certificates in the store, OpenSSL's
+  verdict stands. (In product mode the chain-check verdict above is still
+  waited for.)
 
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.

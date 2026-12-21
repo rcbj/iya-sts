@@ -34,10 +34,13 @@
 // handshake on A. The main port's shape only (`observeConnectionsOn()` and
 // the wait as `common/app.js` mounts it): LDAPS and the debugger's listener
 // ask these rules only under paranoid PKI mode. A record can be on its way
-// only between the nodes of an active-active cluster, which is where the
-// wait is (`resumptionMayComeFromAnotherNode()`), so E and F stub
-// `cluster.isActiveActive()` true, as `tests/answer_after_commit.js` does,
-// and G leaves it false. With `pki.paranoid` off:
+// only to a listener sealing tickets under the key an active-active
+// cluster's nodes share, which is where the wait is
+// (`resumptionMayComeFromAnotherNode()`, asking
+// `session_tickets.sharesKey()` of the socket's listener). This process is
+// no cluster, so the facade is stubbed, as `tests/answer_after_commit.js`
+// stubs `cluster.isActiveActive()`: E and F name both nodes as sharing the
+// key, G and later name none. With `pki.paranoid` off:
 //
 //   E. product, active-active:
 //      1. a good chain through a good Intermediate verifies on A, resumes
@@ -74,7 +77,17 @@
 //   K. a handshake made under paranoid PKI mode (the second review) wrote
 //      `held: false` and no `paths`; once paranoid mode is turned off, a
 //      resumption of it on a single node is held to that verdict, not to
-//      OpenSSL's.
+//      OpenSSL's;
+//   L. the wait is a LISTENER's (the third review): beside a listener that
+//      shares the key, one with tickets of its own (a custom listener, or
+//      the main port with `tls.mainPortSharedTickets` off) resumes a good
+//      chain whose row is gone at once, while the sharing one waits; and the
+//      real `sharesKey()` says an untracked listener shares nothing;
+//   M. a TLS-terminating proxy whose own resumption is unsettled vouches
+//      for no forwarded certificate (the third review):
+//      `fromTrustedProxy()` refuses a proxy socket marked pending, and in
+//      `common/app.js` the wait runs above the RFC 9440 adopter and the
+//      edge view, both of which replace `req.socket`.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -318,9 +331,10 @@ async function run(t) {
   const config = require('../common/config');
   const tlsServer = require('../tls/tls_server');
   const revocation = require('../common/revocation_status');
-  const cluster = require('../cluster/cluster');
-  const realActiveActive = cluster.isActiveActive;
-  let activeActive = false;
+  const tickets = require('../tls/session_tickets');
+  const realSharesKey = tickets.sharesKey;
+  // The listeners that seal tickets under the cluster's shared key.
+  const sharing = new Set();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-3105-'));
   const stamp = String(process.pid) + '-' + Date.now();
   const listeners = [];
@@ -379,12 +393,13 @@ async function run(t) {
     t.equal(added.added, 1, 'the test Root is an anchor');
     config.setOverride('pki.paranoid', 'off');
     config.setOverride('tls.resumedChainWaitMs', WAIT_MS);
-    cluster.isActiveActive = function () {
-      log.debug("Entering the stubbed isActiveActive().");
-      log.debug("Leaving the stubbed isActiveActive().");
-      return activeActive;
+    tickets.sharesKey = function (server) {
+      log.debug("Entering the stubbed sharesKey().");
+      log.debug("Leaving the stubbed sharesKey().");
+      return sharing.has(server);
     };
-    activeActive = true;
+    sharing.add(nodes.a);
+    sharing.add(nodes.b);
 
     // -----------------------------------------------------------------------
     t.log.info('E. product, paranoid PKI mode off');
@@ -412,7 +427,7 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('G. a single node: a missing row is not one in transit');
     // -----------------------------------------------------------------------
-    activeActive = false;
+    sharing.clear();
     for (const mode of ['development', 'product']) {
       config.setOverride('global.mode', mode);
       // In product the chain guards' own wait (#3082) still fails closed on
@@ -510,7 +525,7 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('J. a throw in the hold cannot un-demote a resumption');
     // -----------------------------------------------------------------------
-    activeActive = false;
+    sharing.clear();
     config.setOverride('global.mode', 'development');
     revocation.resetCache();
     const throwMade = await ask(nodes.a, broken, null);
@@ -556,10 +571,85 @@ async function run(t) {
             'K. paranoid mode turned off, a resumption of it on a single ' +
             'node is held to the hold\'s verdict, not OpenSSL\'s',
             JSON.stringify(offNow));
-  } finally {
-    if (cluster) {
-      cluster.isActiveActive = realActiveActive;
+
+    // -----------------------------------------------------------------------
+    t.log.info('L. a listener with tickets of its own, beside one sharing');
+    // -----------------------------------------------------------------------
+    // B shares the cluster's key and A does not, as the main port beside a
+    // custom listener (never tracked) or the main port with
+    // tls.mainPortSharedTickets off: a session resumed on A was made on A.
+    sharing.add(nodes.b);
+    config.setOverride('global.mode', 'development');
+    const own = await ask(nodes.a, good, null);
+    revocation.resetCache();
+    const ownGone = await ask(nodes.a, good, own.session);
+    t.check(ownGone.resumed && ownGone.line === 'verified' &&
+            ownGone.ms < WAIT_MS - 300,
+            'L. on a listener with tickets of its own, a good chain whose ' +
+            'row is gone resumes verified at once, though another listener ' +
+            'shares the key', JSON.stringify(ownGone));
+    const viaShared = await ask(nodes.a, good, null);
+    revocation.resetCache();
+    const sharedGone = await ask(nodes.b, good, viaShared.session);
+    t.check(sharedGone.resumed && sharedGone.line === 'unverified' &&
+            sharedGone.ms >= WAIT_MS - 100,
+            'L. on the listener sharing the key, the same withheld row is ' +
+            'waited for and, never arriving, demotes',
+            JSON.stringify(sharedGone));
+    sharing.clear();
+    t.equal(realSharesKey.call(tickets, nodes.a), false,
+            'L. the real sharesKey(): a listener never tracked shares no key');
+
+    // -----------------------------------------------------------------------
+    t.log.info('M. a proxy whose own resumption is unsettled vouches for ' +
+               'nothing');
+    // -----------------------------------------------------------------------
+    const stsCrypto = require('../common/crypto');
+    const forwarded = require('../common/forwarded_client_certificate');
+    const proxyPin = stsCrypto.digest('sha256', goodLeaf, 'hex');
+    const proxyDoor = new forwarded.ForwardedClientCertificate(
+      Object.assign(forwarded.ForwardedClientCertificate.defaultDeps(), {
+        config: {
+          value: function (key) {
+            return ({ 'tls.trustedProxyCertificates': proxyPin,
+                      'tls.trustedProxyAddresses': '10.9.0.0/16' })[key] ||
+                   '';
+          }
+        }
+      }));
+    const proxySocket = function (mark) {
+      log.debug("Entering proxySocket(). " + mark);
+      const socket = { authorized: true, remoteAddress: '10.9.1.2',
+                       getPeerCertificate: function () {
+                         return { raw: goodLeaf };
+                       } };
+      if (mark) {
+        socket[mark] = true;
+      }
+      log.debug("Leaving proxySocket().");
+      return socket;
+    };
+    t.check(proxyDoor.fromTrustedProxy({ socket: proxySocket('') }) === true,
+            'M. a settled proxy socket with the pinned certificate is ' +
+            'trusted (the control)');
+    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
+                        'stsResumedPathPending']) {
+      t.check(proxyDoor.fromTrustedProxy({ socket: proxySocket(mark) }) ===
+              false,
+              'M. a proxy socket still marked ' + mark + ' is not trusted ' +
+              'to forward a certificate');
     }
+    const adopterAt = appSource.indexOf('app.use(function ' +
+                                        'forwardedClientCertificateLazily(');
+    const emptyAt = appSource.indexOf('app.use(function ' +
+                                      'emptyEdgeCertificate(');
+    t.check(waitAt > 0 && waitAt < adopterAt && waitAt < emptyAt,
+            'M. common/app.js settles a resumed session above the RFC 9440 ' +
+            'adopter and the edge view, which replace req.socket',
+            'wait at ' + waitAt + ', adopter at ' + adopterAt +
+            ', edge view at ' + emptyAt);
+  } finally {
+    tickets.sharesKey = realSharesKey;
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');

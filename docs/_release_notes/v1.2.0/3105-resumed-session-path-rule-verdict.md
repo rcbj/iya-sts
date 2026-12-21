@@ -22,17 +22,21 @@ replicates to every node, as #3082 did for the SHA-224 and curve checks:
 
 * A resumed session whose full handshake broke a path rule is unverified
   (`STS-TLS-0058`).
-* In an active-active cluster, a resumed session whose record has not
-  reached the node waits for it before any request is answered or relayed
-  to another cell, for at most `tls.resumedChainWaitMs`. It is verified
+* In an active-active cluster, on a listener that shares the cluster's
+  session-ticket key (the main port, unless `tls.mainPortSharedTickets` is
+  off), a resumed session whose record has not reached the node waits for
+  it before any request is answered or relayed to another cell, for at
+  most `tls.resumedChainWaitMs`. It is verified
   only if the record says the chain met the rules. This applies in
   development mode as well as product, because the rules demote in both.
-* On a single node, or in an active-passive pair, a session always resumes
-  on the node that made it, so the path-rule verdict is not waited for. If
+* On a single node, in an active-passive pair, and on a listener that does
+  not share the ticket key (a custom listener), a session always resumes on
+  the node that made it, so the path-rule verdict is not waited for. If
   its record has been dropped from the store, OpenSSL's verdict stands, as
   before.
 * A resumed session whose verdict is still being settled is no longer
-  relayed to another cell as verified, nor recorded as an authentication.
+  relayed to another cell as verified, recorded as an authentication, or
+  trusted as a TLS-terminating proxy forwarding a client certificate.
 * A session made while paranoid PKI mode was on, and resumed after it was
   turned off, keeps the verdict paranoid mode gave its full handshake.
 * Paranoid PKI mode is unchanged.

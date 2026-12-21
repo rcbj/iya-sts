@@ -7717,11 +7717,11 @@ function holdToPathRules(socket, label) {
 //     and a resumption of that handshake is treated as one with no record.
 //   * A RESUMED SESSION recorded false is demoted at once (`STS-TLS-0058`),
 //     and a resumption read true or false refreshes its row, so a session in
-//     use keeps its record. ONE WITH NO RECORD HERE, IN ACTIVE-ACTIVE, where
-//     the nodes share a ticket key and the record may still be on its way,
-//     is marked `stsResumedPathPending`, and
+//     use keeps its record. ONE WITH NO RECORD HERE, ON A LISTENER SEALING
+//     TICKETS UNDER THE KEY THE NODES SHARE, where the record may still be
+//     on its way, is marked `stsResumedPathPending`, and
 //     `revocation_status.awaitResumedChain()` (`common/app.js`'s middleware,
-//     above the cell placement and the request pool) settles it before any
+//     above every reader of `authorized` there) settles it before any
 //     request is answered or relayed, pulling the store for at most
 //     `tls.resumedChainWaitMs`: true leaves it verified, false or nothing
 //     demotes it. Anywhere else the session was made by this process, a
@@ -7806,7 +7806,7 @@ function pathVerdictOfResumption(socket, peer, problem, asked) {
              why: 'its full handshake was refused, and this session ' +
                   'resumes it' };
   }
-  if (held === null && resumptionMayComeFromAnotherNode()) {
+  if (held === null && resumptionMayComeFromAnotherNode(socket)) {
     socket.stsResumedPathPending = true;
   }
   log.debug("Leaving pathVerdictOfResumption(). " + held);
@@ -7814,22 +7814,27 @@ function pathVerdictOfResumption(socket, peer, problem, asked) {
 }
 
 // WHETHER A SESSION RESUMED HERE MAY HAVE BEEN MADE ON ANOTHER NODE (#3105
-// review): only in active-active, where the nodes share a session-ticket key
-// (`tls/session_tickets.ts`). Anywhere else — one process, a container with
-// request workers, active-passive — a ticket is sealed under this process's
-// own key and a TLS 1.2 session ID is in this process's own cache, so a
-// session resumed here was made here, and no record can still be on its
-// way. A missing record there is a row evicted (`PRESENTED_CHAIN_ENTRIES`,
-// oldest first) or expired, and waiting for it would only stall a good
-// session for `tls.resumedChainWaitMs` and then demote it: OpenSSL's verdict
-// stands instead, as it did before #3105. Read at the call, through the
-// module, so the answer follows the cluster's mode. A check that cannot be
-// made answers true, which only ever adds the wait.
-function resumptionMayComeFromAnotherNode() {
+// review), asked PER LISTENER (the third review): only a listener that seals
+// its tickets under the key the nodes share (`tls/session_tickets.ts`,
+// `sharesKey()`) can open a ticket another node issued. Anything else — a
+// custom listener, which is never tracked; the main port with
+// `tls.mainPortSharedTickets` off; any listener outside active-active,
+// where no shared key exists — resumes only from its own key and this
+// process's TLS 1.2 session cache, so a session resumed there was made here
+// and no record can still be on its way. A missing record there is a row
+// evicted (`PRESENTED_CHAIN_ENTRIES`, oldest first) or expired, and waiting
+// for it would only stall a good session for `tls.resumedChainWaitMs` and
+// then demote it: OpenSSL's verdict stands instead, as before #3105. Read at
+// the call, through the module, so it follows a rotation or a switch. A
+// socket with no listener to ask, or a check that cannot be made, answers
+// true, which only ever adds the wait.
+function resumptionMayComeFromAnotherNode(socket) {
   log.debug("Entering resumptionMayComeFromAnotherNode().");
   let may = true;
   try {
-    may = require('../cluster/cluster').isActiveActive() === true;
+    const server = socket && socket.server;
+    may = !server ||
+          require('./session_tickets').sharesKey(server) === true;
   } catch (e) {
     log.debug("Caught in resumptionMayComeFromAnotherNode(): " +
               ((e && e.message) || e));
