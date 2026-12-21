@@ -42,7 +42,9 @@
 #   check-held               refuse unless each of a release's tags
 #                            (RELEASE_TAG and the full version, both images,
 #                            both registries) is absent or already holds
-#                            THIS build's image config (STS_ID, PEP_ID);
+#                            THIS build's image config (STS_ID, PEP_ID), or
+#                            is a RELEASE_TAG a candidate holds, which the
+#                            push then replaces (#3114, candidate_of);
 #                            `pushed=true` in $GITHUB_OUTPUT when all hold it
 #   floats vM.N.O            move `M.N` and `latest`, re-reading each tag
 #                            immediately before it copies it
@@ -321,6 +323,75 @@ manifest_config() {
   echo "${digest} ${config}"
 }
 
+# WHETHER :RELEASE_TAG, HELD BY ANOTHER IMAGE, IS A CANDIDATE (#3114). It
+# is one when nothing says RELEASE_TAG was released: no git tag
+# vRELEASE_TAG; no GitHub release, published OR draft, whose tag is
+# vRELEASE_TAG or whose title names it (the release job titles one
+# "vM.N.O (M.N.O.<build>)", release-prepare-notes.js `title`); and no
+# GitHub release whose body names the manifest digest the tag holds (the
+# release job writes its images' digests there, so a release that was
+# published under another tag still counts). A draft counts as a release
+# because somebody began publishing it, and the release job's own *Publish
+# the GitHub release* step refuses one rather than guess what it was for.
+# Then the release replaces the tag and the run logs which digest it
+# replaced and why, as a notice. Any of those questions that cannot be
+# answered DIES: "cannot tell" must never read as "a candidate", because
+# a real release's tags are made once.
+#
+# REPO TAG HELD AT WANT: REPO:TAG holds config HELD at manifest AT, and
+# this run would push WANT. Prints the notice and returns 0 for a
+# candidate; dies with the refusal otherwise.
+# The git tag and the releases are read once per run (RELEASE_FACTS).
+RELEASE_FACTS=""
+RELEASE_LIST=""
+candidate_of() {
+  local repo="$1" tag="$2" held="$3" at="$4" want="$5"
+  local release="v${RELEASE_TAG}"
+  local named bodies once
+  once="a release's tags are made once. Use \"Re-run failed jobs\" (the"
+  once="${once} approved build), or release the next patch."
+  [[ "${at}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    die "${repo}:${tag}'s manifest digest '${at}' is not a digest;" \
+        "nothing was published."
+  if [ -z "${RELEASE_FACTS}" ]; then
+    RELEASE_FACTS="$(cmd_tag_commit "${release}")" ||
+      die "git tag ${release} could not be read; nothing was published."
+    RELEASE_FACTS="${RELEASE_FACTS:-none}"
+    # --paginate prints one array per page; -s and add make them one.
+    RELEASE_LIST="$(gh api --paginate \
+      "repos/${GITHUB_REPOSITORY}/releases?per_page=100" |
+      jq -s 'add // []')" ||
+      die "the GitHub releases could not be listed; nothing was published."
+  fi
+  if [ "${RELEASE_FACTS}" != none ]; then
+    die "${repo}:${tag} already holds ${held}, not this run's ${want}," \
+        "and git tag ${release} exists (${RELEASE_FACTS}): ${once}"
+  fi
+  named="$(jq -r --arg t "${release}" '.[]
+    | select(.tag_name == $t or .name == $t
+             or ((.name // "") | startswith($t + " ")))
+    | (if .draft then "a draft" else "a published" end)
+      + " GitHub release " + .tag_name' <<<"${RELEASE_LIST}")" ||
+    die "the GitHub releases are not a list; nothing was published."
+  if [ -n "${named}" ]; then
+    die "${repo}:${tag} already holds ${held}, not this run's ${want}," \
+        "and ${named//$'\n'/, } exists: ${once}"
+  fi
+  bodies="$(jq -r --arg d "${at}" '.[]
+    | select((.body // "") | contains($d)) | .tag_name' \
+    <<<"${RELEASE_LIST}")" ||
+    die "the GitHub releases are not a list; nothing was published."
+  if [ -n "${bodies}" ]; then
+    die "${repo}:${tag} already holds ${held} (${at}), not this run's" \
+        "${want}, and the GitHub release ${bodies//$'\n'/, } names it as" \
+        "published: ${once}"
+  fi
+  echo "::notice::${repo}:${tag} holds the candidate ${at} (image" \
+       "${held}): no git tag ${release}, no GitHub release ${release}" \
+       "(published or draft), and no release names that digest, so this" \
+       "release replaces it with ${want}."
+}
+
 # A RELEASE'S TAGS ARE MADE ONCE (#2806, third review): before the release
 # job's first push, each of :RELEASE_TAG and the image's own :VERSION, in
 # each registry, must be absent or hold THIS build — the image config
@@ -328,6 +399,18 @@ manifest_config() {
 # of failed jobs, and its push changes nothing; another is refused. A
 # version string would not do: a build numbered by hand stamps the same
 # VERSION (1.1.1.0) on a different image when it is built again.
+#
+# EXCEPT THAT A BARE :RELEASE_TAG BEFORE ITS RELEASE IS A CANDIDATE'S, AND
+# THE RELEASE REPLACES IT (#3114, rcbj 2026-12-21: "make the job smart
+# enough to deal with candidate releases that are currently tagged", and
+# "it will be like that every time"). Builds made before a release tag
+# M.N.O, so finding it held by another image is the ORDINARY case, not a
+# fault: 1.2.0's tag in both registries was made on 2026-11-27 by a push
+# build of main that was never released, and the approved 1.2.0 run was
+# refused over it. candidate_of() below decides, and only :RELEASE_TAG is
+# asked: the image's own :VERSION is a new name per build, and another
+# image under it is still refused, as are a candidate's own M.N.O.<build>
+# tags, which nothing here touches.
 #
 # AND WHEN EVERY ONE OF THEM HOLDS THIS BUILD (#2806, one approval) it
 # writes `pushed=true` to $GITHUB_OUTPUT and the digest table `push` would
@@ -361,6 +444,11 @@ cmd_check_held() {
             rows="${rows}| \`${registry}/${name}:${version}\` |"
             rows="${rows} \`${at}\` |"$'\n'
           fi
+        elif [ "${tag}" = "${RELEASE_TAG}" ]; then
+          # Only the bare M.N.O can be a candidate's; the push replaces it.
+          candidate_of "${registry}/${name}" "${tag}" "${held}" "${at}" \
+            "${want}"
+          all=false
         else
           die "${registry}/${name}:${tag} already holds ${held}, not this" \
               "run's ${want}: a release's tags are made once. Use" \

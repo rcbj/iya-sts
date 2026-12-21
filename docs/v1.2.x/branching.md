@@ -264,8 +264,19 @@ inputs, which builds again under a new build number:
 gh workflow run build-container.yml --ref 1.1.x
 ```
 
-Do not use **Re-run all jobs** once anything was published: it builds a new
-image, and a release's image tags are made once, so it is refused.
+Do not use **Re-run all jobs** once the release is tagged in git: it builds
+a new image, and a release's image tags are made once, so it is refused.
+
+**A build made before the release usually holds the `M.N.O` image tag
+already, and the release replaces it.** That is the ordinary path, not a
+repair: the tag is a candidate's until the release is published. The
+release job counts the image under `M.N.O` as a candidate when there is no
+git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), and no
+GitHub release whose notes name that image's digest. It then pushes the
+release over it, in both registries and for both images, and the run shows
+a notice naming the digest it replaced. Only `M.N.O` moves: the candidate's
+own `M.N.O.<build>` tags stay as they are. When any of the three says the
+release was made, the job refuses as above.
 
 Started by hand on another branch with `candidate` ticked, the workflow
 publishes that branch as a release candidate, such as `1.2.0-candidate`,
