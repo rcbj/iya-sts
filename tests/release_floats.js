@@ -160,7 +160,10 @@ const STUBS = {
     '    if [ -n "${GH_FAIL_RUNS:-}" ]; then exit 1; fi',
     '    printf \'%s\\n\' "${RUNS_JSON:-}" ;;',
     '  *actions/runs/*/jobs*)',
-    '    all="$*"; id="${all##*actions/runs/}"; id="${id%%/*}"',
+    // The key is the run id, or `ID/attempts/N` for one attempt's jobs.
+    '    all="$*"; id="${all##*actions/runs/}"; id="${id%%/jobs*}"',
+    '    if [ -n "${GH_FAIL_ATTEMPTS:-}" ] && [[ "${id}" == */attempts/* ]]',
+    '    then exit 1; fi',
     '    j="${JOBS_JSON:-}"; [ -n "${j}" ] || j="{}"',
     '    jq -c --arg r "${id}" \'.[$r] // {"jobs":[]}\' <<<"${j}" ;;',
     '  *contents/VERSION*)',
@@ -197,6 +200,7 @@ function stubbed(args, state, env) {
       GITHUB_REPOSITORY: 'rcbj/iya-sts',
       GITHUB_REF_NAME: 'main',
       GITHUB_RUN_ID: '99',
+      GITHUB_RUN_ATTEMPT: '1',
       GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
       GITHUB_ENV: path.join(dir, 'env'),
       GITHUB_OUTPUT: path.join(dir, 'output'),
@@ -521,28 +525,37 @@ function candidateSections(t, held, mine) {
       { name: 'Publish the images', status: status || 'completed',
         conclusion: conclusion }] }] };
   }
+  // THIS run's earlier attempts count too (the second review of #3115):
+  // a "Re-run all jobs" builds b2, and attempt 1's b1 under :1.1.1 must
+  // not read as a candidate's. Run 99 is this run, 41 and 40 others.
   [
     ['another run reached Publish the images for 1.1.1 and failed after',
-      { 41: jobs('success') }, '1.1.1', 1],
+      { 41: jobs('success') }, '1.1.1', 1, '1', /run 41 already pushed/],
     ['another run is pushing 1.1.1 now', { 41: jobs(null, 'in_progress') },
-      '1.1.1', 1],
+      '1.1.1', 1, '1', /run 41 already pushed/],
     ['another run\'s Publish the images was skipped (refused before its ' +
      'push, as 1.2.0\'s run 50843268411 was)', { 41: jobs('skipped') },
-    '1.1.1', 0],
+    '1.1.1', 0, '1'],
     ['another run pushed a different release (VERSION 1.1.0)',
-      { 41: jobs('success') }, '1.1.0', 0],
-    ['only THIS run (an earlier attempt) reached Publish the images',
-      { 99: jobs('failure') }, '1.1.1', 0]
+      { 41: jobs('success') }, '1.1.0', 0, '1'],
+    ['THIS run\'s attempt 1 pushed and attempt 2 is a "Re-run all jobs" ' +
+     '(a new build)', { '99/attempts/1': jobs('failure') }, '1.1.1', 1, '2',
+    /run 99 \(attempt 1, this run\) already pushed/],
+    ['THIS run\'s attempt 2 pushed, attempt 3 rebuilt',
+      { '99/attempts/1': jobs('skipped'), '99/attempts/2': jobs('success') },
+      '1.1.1', 1, '3', /run 99 \(attempt 2, this run\) already pushed/],
+    ['THIS run\'s attempt 1 was refused before its push (skipped)',
+      { '99/attempts/1': jobs('skipped') }, '1.1.1', 0, '2'],
+    ['THIS run\'s jobs show a push, but this is its first attempt',
+      { 99: jobs('success') }, '1.1.1', 0, '1']
   ].forEach(function (c) {
-    const ids = Object.keys(c[1]).map(Number);
     const r = stubbed(['check-held'], state, Object.assign({
-      RELEASES_JSON: '[]', RUNS_JSON: runs(ids.concat([40])),
-      JOBS_JSON: JSON.stringify(c[1]), VERSION_AT: c[2] }, held));
+      RELEASES_JSON: '[]', RUNS_JSON: runs([99, 41, 40]),
+      JOBS_JSON: JSON.stringify(c[1]), VERSION_AT: c[2],
+      GITHUB_RUN_ATTEMPT: c[4] }, held));
     if (c[3] === 1) {
-      t.check(r.status !== 0 &&
-              /run 41 of build-container\.yml already pushed release 1\.1\.1/
-                .test(r.stderr) && /made once/.test(r.stderr) &&
-              !/^::notice::/m.test(r.stdout),
+      t.check(r.status !== 0 && c[5].test(r.stderr) &&
+              /made once/.test(r.stderr) && !/^::notice::/m.test(r.stdout),
       'check-held, :1.1.1 held by another image and ' + c[0] + ': refused, ' +
       'as a release\'s', 'status ' + r.status + '; ' + r.stderr.slice(-400));
     } else {
@@ -553,6 +566,28 @@ function candidateSections(t, held, mine) {
       r.stderr.slice(-400));
     }
   });
+  // "Re-run failed jobs" reuses the approved build: attempt 1 left THIS
+  // build under :1.1.1, which is "already holds this build", and the
+  // release runs are never asked.
+  const failedOnly = stubbed(['check-held'],
+    registry({ '1.1.1': mine('1.1.1.0') }), Object.assign({
+      RELEASES_JSON: '[]', RUNS_JSON: runs([99]),
+      JOBS_JSON: JSON.stringify({ '99/attempts/1': jobs('failure') }),
+      VERSION_AT: '1.1.1', GITHUB_RUN_ATTEMPT: '2' }, held));
+  t.check(failedOnly.status === 0 && failedOnly.output === 'pushed=false\n' &&
+          !/actions\/runs/.test(failedOnly.calls) &&
+          !/^::notice::/m.test(failedOnly.stdout),
+  'check-held, "Re-run failed jobs" after attempt 1 pushed :1.1.1 (this ' +
+  'build): passes as before, without asking the release runs',
+  failedOnly.stderr.slice(-300) + failedOnly.calls);
+  const attemptsFail = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', RUNS_JSON: runs([99]), VERSION_AT: '1.1.1',
+    GITHUB_RUN_ATTEMPT: '2', GH_FAIL_ATTEMPTS: '1' }, held));
+  t.check(attemptsFail.status !== 0 &&
+          /attempt 1 of this run \(99\) could not be read/
+            .test(attemptsFail.stderr),
+  'check-held, an earlier attempt\'s jobs cannot be read: refused',
+  attemptsFail.stderr.slice(-300));
   const runsFail = stubbed(['check-held'], state,
     Object.assign({ RELEASES_JSON: '[]', GH_FAIL_RUNS: '1' }, held));
   t.check(runsFail.status !== 0 && /could not be/.test(runsFail.stderr) &&

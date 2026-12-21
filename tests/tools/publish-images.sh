@@ -344,11 +344,22 @@ manifest_config() {
 # dispatch fallback, "Re-run all jobs", a fallback after the artifact
 # expired), would otherwise push its build over the first's. So it is
 # asked POSITIVELY, of the Actions API (release_push_runs): any run of
-# build-container.yml on this branch, other than this one, whose *Publish
-# the release* job reached *Publish the images* (any attempt; the step
-# started, and was not skipped) for a commit whose VERSION is RELEASE_TAG,
-# makes the tag a release's. Run 50843268411, refused before its push,
-# reached it as `skipped`, so 1.2.0 is still a candidate.
+# build-container.yml on this branch whose *Publish the release* job
+# reached *Publish the images* (the step started, and was not skipped) for
+# a commit whose VERSION is RELEASE_TAG makes the tag a release's. Another
+# run counts in any attempt. THIS run counts in every attempt before this
+# one (the second review of #3115): a "Re-run all jobs" builds a new image
+# under a new build number, so its own :M.N.O.<build> is absent, and
+# without this the first attempt's :M.N.O would read as a candidate's and
+# be pushed over. A "Re-run failed jobs" is never refused by it, because
+# it reuses the approved build: an earlier attempt's push then left THIS
+# build's config under :M.N.O, which check-held takes as "already holds
+# this build" and never asks candidate_of about. So reaching here at all
+# means the tag holds an image other than this attempt's, and an earlier
+# attempt's push of it is a release's push. (A push step that started and
+# pushed nothing counts too; refusing is the side to err on, and the next
+# patch is the way on.) Run 50843268411, refused before its push, reached
+# its push as `skipped`, so 1.2.0 is still a candidate.
 #
 # Then the release replaces the tag and the run logs which digest it
 # replaced and why, as a notice. Any of those questions that cannot be
@@ -364,17 +375,44 @@ RELEASE_FACTS=""
 RELEASE_LIST=""
 RELEASE_PUSHES=""
 
-# The runs of build-container.yml on this branch, other than this one, whose
-# *Publish the release* job reached *Publish the images* (in any attempt)
-# for a commit whose VERSION is RELEASE_TAG: their ids, one a line, or
-# `none`. Every run's jobs are read, so a release that pushed long ago
-# still counts; any failed read FAILS, never "none".
+# How many *Publish the images* steps in the jobs at API path JOBS (a run's
+# or one attempt's jobs) started and were not skipped. Fails on any error.
+pushes_in() {
+  gh api --paginate "repos/${GITHUB_REPOSITORY}/$1" </dev/null |
+    jq -rs '[.[].jobs[]
+      | select(.name == "Publish the release")
+      | .steps[]? | select(.name == "Publish the images")
+      | select(.status == "in_progress" or (.status == "completed"
+               and .conclusion != "skipped"))] | length'
+}
+
+# The runs of build-container.yml on this branch whose *Publish the
+# release* job reached *Publish the images* for a commit whose VERSION is
+# RELEASE_TAG — another run in any attempt, this run in an attempt before
+# GITHUB_RUN_ATTEMPT (argued above candidate_of) — their ids, one a line,
+# or `none`. Every run's jobs are read, so a release that pushed long ago
+# still counts; any failed read FAILS, never "none". Needs the job's
+# token to hold `actions: read`.
 release_push_runs() {
   local branch="${GITHUB_REF_NAME:-}" self="${GITHUB_RUN_ID:-}"
+  local attempt="${GITHUB_RUN_ATTEMPT:-}" n
   local runs run sha jobs version found=""
-  [ -n "${branch}" ] && [ -n "${self}" ] ||
-    die "GITHUB_REF_NAME and GITHUB_RUN_ID must be set to ask which runs" \
-        "pushed ${RELEASE_TAG}; nothing was published."
+  [ -n "${branch}" ] && [ -n "${self}" ] &&
+    [[ "${attempt}" =~ ^[1-9][0-9]*$ ]] ||
+    die "GITHUB_REF_NAME, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be" \
+        "set to ask which runs pushed ${RELEASE_TAG}; nothing was published."
+  # This run's own earlier attempts: this commit's VERSION is RELEASE_TAG.
+  n=1
+  while [ "${n}" -lt "${attempt}" ]; do
+    jobs="$(pushes_in \
+      "actions/runs/${self}/attempts/${n}/jobs?per_page=100")" ||
+      die "the jobs of attempt ${n} of this run (${self}) could not be" \
+          "read; nothing was published."
+    if [ "${jobs}" != 0 ]; then
+      found="${found}${self} (attempt ${n}, this run)"$'\n'
+    fi
+    n=$((n + 1))
+  done
   runs="$(gh api --paginate \
     "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${branch}&per_page=100" |
     jq -rs --arg self "${self}" '[.[].workflow_runs[]]
@@ -384,14 +422,7 @@ release_push_runs() {
         "listed; nothing was published."
   while read -r run sha; do
     [ -n "${run}" ] || continue
-    jobs="$(gh api --paginate \
-      "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?filter=all&per_page=100" \
-      </dev/null |
-      jq -rs '[.[].jobs[]
-        | select(.name == "Publish the release")
-        | .steps[]? | select(.name == "Publish the images")
-        | select(.status == "in_progress" or (.status == "completed"
-                 and .conclusion != "skipped"))] | length')" ||
+    jobs="$(pushes_in "actions/runs/${run}/jobs?filter=all&per_page=100")" ||
       die "the jobs of run ${run} could not be read; nothing was published."
     [ "${jobs}" != 0 ] || continue
     version="$(gh api "repos/${GITHUB_REPOSITORY}/contents/VERSION?ref=${sha}" \
@@ -446,8 +477,8 @@ candidate_of() {
   fi
   if [ "${RELEASE_PUSHES}" != none ]; then
     die "${repo}:${tag} already holds ${held}, not this run's ${want}," \
-        "and run ${RELEASE_PUSHES//$'\n'/, } of build-container.yml" \
-        "already pushed release ${RELEASE_TAG}'s images: ${once}"
+        "and build-container.yml run ${RELEASE_PUSHES//$'\n'/, } already" \
+        "pushed release ${RELEASE_TAG}'s images: ${once}"
   fi
   bodies="$(jq -r --arg d "${at}" '.[]
     | select((.body // "") | contains($d)) | .tag_name' \

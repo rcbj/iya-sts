@@ -972,6 +972,12 @@ jobs:
       # The pull requests merged since this run's commit, READ, for the
       # stale-run check (#2908).
       pull-requests: read
+      # The runs of this workflow and their jobs, READ, for check-held: a
+      # :M.N.O another image holds is a candidate's only when no earlier
+      # release attempt pushed it (#3114, publish-images.sh
+      # release_push_runs). Without it the token is refused there, and the
+      # release refuses with it.
+      actions: read
     env:
       KIND: ${{ needs.build.outputs.kind }}
       VERSION: ${{ needs.build.outputs.version }}
