@@ -5658,7 +5658,9 @@ a different image under the same release. **Except a candidate's
 no GitHub release `vM.N.O` (published or draft), no release body naming
 the digest it holds, and no other `build-container.yml` run whose *Publish
 the images* ran for `M.N.O` (`candidate_of`, `release_push_runs`: an
-earlier release attempt pushes before it tags, and must still refuse),
+earlier release attempt pushes before it tags, and must still refuse,
+except this run's own earlier attempt whose log names this build's
+`STS_ID`, which a "Re-run failed jobs" after a half push must finish),
 with a `::notice::` naming the digest.
 Anything that cannot be read refuses. `:M.N.O.<build>` is never a
 candidate's to replace. It assumes the classic image
