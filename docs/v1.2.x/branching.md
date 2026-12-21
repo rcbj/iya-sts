@@ -18,16 +18,18 @@ line. This page is how a fix reaches each line the policy says takes it.
 
 | Branch | What it holds | What is merged into it |
 |---|---|---|
-| `develop` | The next release, 1.2.0 today | Every new feature and every fix |
+| `develop` | The next release, 1.3.0 today | Every new feature and every fix |
 | `main` | The release published last from `develop` | `develop`, when a release is made |
-| `M.N.x`, such as `1.1.x` | The patches of release M.N | Fixes only |
+| `M.N.x`, such as `1.2.x` and `1.1.x` | The patches of release M.N | Fixes only |
 
 ```
-develop  ──●────●────●────●────●────●──▶   1.2.0
-            \
-main         ●  v1.1.0
-              \
-1.1.x          ●────●────●──▶              v1.1.1, v1.1.2 ...
+develop  ──●────●────●────●────●────●──▶   1.3.0
+            \         \
+main         ●  v1.1.0  ●  v1.2.0
+              \          \
+1.1.x          ●────●──▶  \                v1.1.1, v1.1.2 ...
+                           \
+1.2.x                       ●────●──▶      v1.2.1, v1.2.2 ...
 ```
 
 A maintenance branch is cut from its release's tag, so `1.1.x` began as exactly
@@ -75,12 +77,14 @@ fix that is already public. Run the tests on each branch. A fix that passes on
 
 Each branch has its own release notes:
 
-* on `develop`, add a file under `docs/_release_notes/v1.2.0/`;
-* on `1.1.x`, write it in the pull request's description, under
-  `## 1.1.x release note`. When the patch is prepared, the note goes on the
-  patch's own page, `docs/release-notes/v1.1.1.md`. Every release has a page
-  of its own there, in one place for all release lines, and the site
-  publishes them from `develop`.
+* on `develop`, add a file under `docs/_release_notes/v1.3.0/` (the
+  release `develop` is writing; it was `v1.2.0/` until 1.2.0 shipped);
+* on `1.2.x` or `1.1.x`, write it in the pull request's description,
+  under `## 1.2.x release note` or `## 1.1.x release note`. When the
+  patch is prepared, the note goes on the patch's own page, such as
+  `docs/release-notes/v1.2.1.md`. Every release has a page of its own
+  there, in one place for all release lines, and the site publishes them
+  from `develop`.
 
 ## Security fixes and older releases
 
