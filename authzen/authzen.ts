@@ -34,6 +34,10 @@
 // authorization is the one exception (#564, P4)**: its evaluations are
 // decided against ITS OWN policy, through `xacml/fga_pep.ts`'s
 // `decideAccess()`, with the same result rules — `evaluateOne()` argues it.
+// **An agent subject is the other (#3028).** `decideAgent()` asks
+// `agent_decision.ts` first. A denial is the answer. Anyone else is
+// decided exactly as before, and no AuthZEN subject type is registered
+// for an agent.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -65,6 +69,7 @@ import search = require('./authzen_search');
 import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
+import agentDecision = require('./agent_decision');
 import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
@@ -434,6 +439,519 @@ class AuthzenSurface {
   }
 
   /**
+   * Whether one string is in a list. Anything that is not a list
+   * holds nothing, which never means every value.
+   *
+   * @param list - the candidate values
+   * @param value - the string to find
+   * @returns true when one entry is that string
+   */
+  private listHolds(list: unknown, value: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.listHolds().");
+    let found = false;
+    if (value && Array.isArray(list)) {
+      for (let i = 0; i < list.length; i += 1) {
+        if (String(list[i]) === value) {
+          found = true;
+        }
+      }
+    }
+    log.debug("Leaving AuthzenSurface.listHolds(). " + found);
+    return found;
+  }
+
+  /**
+   * Whether the immediate parent RDN is exactly `ou=agents`.
+   *
+   * `ou=agentsmith`, `ou=secret-agents` and a later `ou=agents` are
+   * not that RDN. The subject type is not read.
+   *
+   * @param text - a distinguished name
+   * @returns true when the second RDN is `ou=agents`
+   */
+  private directlyUnderAgents(text: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.directlyUnderAgents().");
+    const raw = String(text || '').trim();
+    let yes = false;
+    if (raw.indexOf('=') >= 0 && raw.indexOf(',') >= 0) {
+      const parts = raw.split(',');
+      if (parts.length >= 2) {
+        const rdn = parts[1].trim().toLowerCase();
+        const eq = rdn.indexOf('=');
+        const key = eq < 0 ? '' : (rdn.slice(0, eq).trim() + '=' +
+          rdn.slice(eq + 1).trim());
+        yes = key === 'ou=agents';
+      }
+    }
+    log.debug("Leaving AuthzenSurface.directlyUnderAgents(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The register's entry for this agent id, or null when there is
+   * none. A throw is unreadable, which is not an entry.
+   *
+   * The directory's cn is the uuid. The urn is not the cn.
+   *
+   * @param id - the uuid `readAgentEntry` is called with
+   * @returns `{ entry, unreadable }`
+   */
+  private lookupAgent(id: string): { entry: any, unreadable: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.lookupAgent().");
+    const key = String(id || '').trim();
+    let entry: any = null;
+    let unreadable = false;
+    if (!key) {
+      log.debug("Leaving AuthzenSurface.lookupAgent(). None.");
+      return { entry: null, unreadable: false };
+    }
+    try {
+      const credentials = require('../common/credentials');
+      const found = credentials.agentStore('readAgentEntry', [key]);
+      if (found && (found.dn || found.attributes)) {
+        entry = found;
+      }
+    } catch (e) {
+      // The register could not be read. The caller fails closed for
+      // a urn rather than deciding it as a person.
+      log.debug("Caught in AuthzenSurface.lookupAgent(): " +
+        ((e && (e as Error).message) || e));
+      unreadable = true;
+      entry = null;
+    }
+    log.debug("Leaving AuthzenSurface.lookupAgent(). " +
+      (unreadable ? 'Unreadable.' : (entry ? 'Found.' : 'None.')));
+    return { entry: entry, unreadable: unreadable };
+  }
+
+  /**
+   * Whether this subject is an agent (#3028).
+   *
+   * A `urn:uuid:` is an agent when `readAgentEntry` returns an entry,
+   * or when that read cannot be trusted. A distinguished name is an
+   * agent when it sits directly under `ou=agents`. A username, a
+   * client id and a bare UUID are not. `subject.type` is not read.
+   *
+   * @param subjectId - `subject.id`
+   * @returns true when the agent decision applies
+   */
+  private agentSubject(subjectId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentSubject().");
+    const text = String(subjectId || '').trim();
+    let yes = false;
+    if (!text) {
+      log.debug("Leaving AuthzenSurface.agentSubject(). Empty.");
+      return false;
+    }
+    const lower = text.toLowerCase();
+    if (lower.indexOf('urn:uuid:') === 0) {
+      const id = text.slice('urn:uuid:'.length).trim();
+      const read = this.lookupAgent(id);
+      yes = read.unreadable || !!read.entry;
+    } else {
+      yes = this.directlyUnderAgents(text);
+    }
+    log.debug("Leaving AuthzenSurface.agentSubject(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The cn `readAgentEntry` is keyed by. A urn contributes the uuid.
+   * A DN directly under `ou=agents` contributes its cn. Anything else
+   * is empty.
+   *
+   * @param subjectId - the subject id
+   * @returns the cn, or ''
+   */
+  private agentCn(subjectId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentCn().");
+    const text = String(subjectId || '').trim();
+    const lower = text.toLowerCase();
+    let cn = '';
+    if (lower.indexOf('urn:uuid:') === 0) {
+      cn = text.slice('urn:uuid:'.length).trim();
+    } else if (this.directlyUnderAgents(text)) {
+      const match = /^cn=([^,]+)/i.exec(text);
+      cn = match ? match[1].trim() : '';
+    }
+    log.debug("Leaving AuthzenSurface.agentCn().");
+    return cn;
+  }
+
+  /**
+   * The identity two agent names share. A urn and a DN under
+   * `ou=agents` both become `agent:` plus the cn. A bare id stays
+   * the bare id, lower-cased. This does not decide that the text is
+   * an agent.
+   *
+   * @param text - a subject, a delegate or a session's agent id
+   * @returns the identity
+   */
+  private agentIdentity(text: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentIdentity().");
+    const raw = String(text || '').trim();
+    const lower = raw.toLowerCase();
+    let identity = lower;
+    if (lower.indexOf('urn:uuid:') === 0) {
+      identity = 'agent:' + raw.slice('urn:uuid:'.length).trim()
+        .toLowerCase();
+    } else if (this.directlyUnderAgents(raw)) {
+      const match = /^cn=([^,]+)/i.exec(raw);
+      const cn = match ? match[1].trim().toLowerCase() : '';
+      if (cn) {
+        identity = 'agent:' + cn;
+      }
+    }
+    log.debug("Leaving AuthzenSurface.agentIdentity().");
+    return identity;
+  }
+
+  /**
+   * Whether a stored agent id is this subject. A session opened with
+   * the uuid matches the urn and the DN of that uuid. An empty name
+   * matches nothing.
+   *
+   * @param stored - the id the server stored
+   * @param subjectId - the evaluation's subject
+   * @returns true when they name one agent
+   */
+  private namesThisAgent(stored: string, subjectId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.namesThisAgent().");
+    if (!String(stored || '').trim() || !String(subjectId || '').trim()) {
+      log.debug("Leaving AuthzenSurface.namesThisAgent(). Empty.");
+      return false;
+    }
+    const left = this.agentIdentity(stored);
+    const right = this.agentIdentity(subjectId);
+    const leftBare = left.indexOf('agent:') === 0 ?
+      left.slice('agent:'.length) : '';
+    const rightBare = right.indexOf('agent:') === 0 ?
+      right.slice('agent:'.length) : '';
+    let yes = left === right;
+    if (!yes && leftBare &&
+        (leftBare === right || leftBare === rightBare)) {
+      yes = true;
+    }
+    if (!yes && rightBare && rightBare === left) {
+      yes = true;
+    }
+    log.debug("Leaving AuthzenSurface.namesThisAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Capabilities stored on the agent entry. A capability is a
+   * description. The request's list is not read, so it cannot grant
+   * the operation it names.
+   *
+   * @param entry - `readAgentEntry`'s answer, or null
+   * @returns the stored names, possibly empty
+   */
+  private agentCapabilities(entry: any): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentCapabilities().");
+    const attributes = entry && entry.attributes;
+    const out: string[] = [];
+    if (attributes && typeof attributes === 'object') {
+      const names = Object.keys(attributes);
+      let raw: unknown = null;
+      for (let i = 0; i < names.length; i += 1) {
+        if (names[i].toLowerCase() === 'stsagentcapability') {
+          raw = attributes[names[i]];
+        }
+      }
+      if (Array.isArray(raw)) {
+        for (let j = 0; j < raw.length; j += 1) {
+          if (typeof raw[j] === 'string' && raw[j].trim()) {
+            out.push(raw[j].trim());
+          }
+        }
+      }
+    }
+    log.debug("Leaving AuthzenSurface.agentCapabilities().");
+    return out;
+  }
+
+  /**
+   * Resource owners this subject can be asked about, from server
+   * state. The resource id is an owner when the delegation register
+   * accepts it as a party. A stored relationship whose delegate is
+   * this subject and whose resources name that id contributes its
+   * delegator. The request's context is not an owner.
+   *
+   * @param subjectId - the agent
+   * @param resourceId - the question's resource id
+   * @returns the owner names, with no duplicates
+   */
+  private resourceOwners(subjectId: string, resourceId: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.resourceOwners().");
+    const owners: string[] = [];
+    const seen: { [key: string]: boolean } = {};
+    if (!subjectId) {
+      log.debug("Leaving AuthzenSurface.resourceOwners(). No subject.");
+      return owners;
+    }
+    try {
+      const delegations = require('../common/agent_delegations');
+      const party = delegations.AgentDelegations.party(resourceId);
+      if (party && !this.namesThisAgent(resourceId, subjectId)) {
+        seen[resourceId] = true;
+        owners.push(resourceId);
+      }
+      const listed = delegations.list() || {};
+      const rows = listed.relationships || [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const row = rows[i];
+        const delegate = row ? String(row.delegate || '') : '';
+        const delegator = row ? String(row.delegator || '').trim() : '';
+        if (!delegator || seen[delegator] ||
+            !this.namesThisAgent(delegate, subjectId)) {
+          continue;
+        }
+        if (this.listHolds(row.resources, resourceId)) {
+          seen[delegator] = true;
+          owners.push(delegator);
+        }
+      }
+    } catch (e) {
+      // No owner can be named. live() is not called, and the
+      // decision fails closed for want of a relationship.
+      log.debug("Caught in AuthzenSurface.resourceOwners(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AuthzenSurface.resourceOwners(). " + owners.length);
+    return owners;
+  }
+
+  /**
+   * The live relationship for this subject and one named owner.
+   *
+   * `live()` is called only when both are named. The relationship it
+   * returns is what is decided, not the row the list held. One that
+   * no longer names the resource is not used. A relationship that
+   * names the operation is preferred.
+   *
+   * @param subjectId - the delegate
+   * @param owners - the delegators that could be named
+   * @param resourceId - the question's resource
+   * @param action - the question's operation
+   * @returns the relationship, or null
+   */
+  private liveRelationship(subjectId: string, owners: string[],
+      resourceId: string, action: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.liveRelationship().");
+    let chosen: any = null;
+    let fallback: any = null;
+    if (!subjectId || owners.length === 0) {
+      log.debug("Leaving AuthzenSurface.liveRelationship(). Unnamed.");
+      return null;
+    }
+    try {
+      const delegations = require('../common/agent_delegations');
+      for (let i = 0; i < owners.length; i += 1) {
+        const hop = delegations.live(owners[i], subjectId);
+        const rel = hop && hop.ok === true ? hop.relationship : null;
+        if (!rel || !this.listHolds(rel.resources, resourceId)) {
+          continue;
+        }
+        if (this.listHolds(rel.operations, action)) {
+          chosen = rel;
+          break;
+        }
+        if (!fallback) {
+          fallback = rel;
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AuthzenSurface.liveRelationship(): " +
+        ((e && (e as Error).message) || e));
+      chosen = null;
+      fallback = null;
+    }
+    const out = chosen || fallback;
+    log.debug("Leaving AuthzenSurface.liveRelationship(). " + !!out);
+    return out;
+  }
+
+  /**
+   * One live execution session for this agent, from the session
+   * store. An ended session is not live. The request does not name it.
+   *
+   * @param subjectId - the agent
+   * @returns the session, or null
+   */
+  private liveSession(subjectId: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.liveSession().");
+    let found: any = null;
+    try {
+      const sessions = require('../common/agent_sessions');
+      const listed = sessions.list() || {};
+      const rows = listed.sessions || [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const row = rows[i];
+        if (row && row.live === true && row.id &&
+            this.namesThisAgent(String(row.agentId || ''), subjectId)) {
+          found = row;
+          break;
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AuthzenSurface.liveSession(): " +
+        ((e && (e as Error).message) || e));
+      found = null;
+    }
+    log.debug("Leaving AuthzenSurface.liveSession(). " + !!found);
+    return found;
+  }
+
+  /**
+   * The risk level the server derived for this subject. The
+   * relationship and the session have to be named, or there is no
+   * level: a missing fact is not a low risk. A level on the request
+   * is not read.
+   *
+   * @param subjectId - the agent
+   * @param relationship - the live relationship, or null
+   * @param session - the live session, or null
+   * @param realm - the realm the facts were stored in
+   * @returns `{ level }`, or null
+   */
+  private agentRisk(subjectId: string, relationship: any, session: any,
+      realm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentRisk().");
+    const relationshipId = relationship && relationship.id ?
+      String(relationship.id) : '';
+    const sessionId = session && session.id ? String(session.id) : '';
+    let risk: any = null;
+    if (!relationshipId || !sessionId) {
+      log.debug("Leaving AuthzenSurface.agentRisk(). Unnamed.");
+      return null;
+    }
+    try {
+      const facts = require('../risk/agent_facts');
+      const evaluated = facts.evaluate({
+        subject: subjectId,
+        relationshipId: relationshipId,
+        sessionId: sessionId,
+        realm: realm
+      });
+      if (evaluated && evaluated.ok === true &&
+          typeof evaluated.level === 'string' && evaluated.level.trim()) {
+        risk = { level: evaluated.level.trim() };
+      }
+    } catch (e) {
+      log.debug("Caught in AuthzenSurface.agentRisk(): " +
+        ((e && (e as Error).message) || e));
+      risk = null;
+    }
+    log.debug("Leaving AuthzenSurface.agentRisk(). " + !!risk);
+    return risk;
+  }
+
+  /**
+   * The facts the agent decision is given. Relationship, session and
+   * risk come from the server. Policy is not on the request, and this
+   * route has no policy object of its own, so none is passed. A
+   * capability is the entry's, never the request's.
+   *
+   * @param subjectId - the agent
+   * @param action - the operation
+   * @param resourceId - the resource
+   * @param realm - the realm id
+   * @returns the second argument of `decide`
+   */
+  private agentServerFacts(subjectId: string, action: string,
+      resourceId: string, realm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentServerFacts().");
+    const cn = this.agentCn(subjectId);
+    const read = cn ? this.lookupAgent(cn) : { entry: null,
+      unreadable: false };
+    const owners = this.resourceOwners(subjectId, resourceId);
+    const relationship = this.liveRelationship(subjectId, owners,
+      resourceId, action);
+    const session = this.liveSession(subjectId);
+    const risk = this.agentRisk(subjectId, relationship, session, realm);
+    const facts: any = {
+      capabilities: this.agentCapabilities(read.entry),
+      realm: realm
+    };
+    if (relationship) {
+      facts.relationship = relationship;
+    }
+    if (session && session.id) {
+      facts.session = { id: String(session.id) };
+    }
+    if (risk) {
+      facts.risk = risk;
+    }
+    log.debug("Leaving AuthzenSurface.agentServerFacts().");
+    return facts;
+  }
+
+  /**
+   * The agent authorization decision for one evaluation (#3028).
+   *
+   * Null when the subject is not an agent, and the caller leaves the
+   * evaluation unchanged. Otherwise `agent_decision.decide` is asked
+   * with the question's subject, action and resource, and with server
+   * facts only. Context is not passed, so a relationship, a session,
+   * a policy, a risk or a capability on the request is not a fact.
+   *
+   * @param evaluation - the evaluation `authzen_map.ts` read
+   * @returns the decision, or null when this subject is not an agent
+   */
+  private decideAgent(evaluation: any): any {
+    const { log, realms } = this.deps;
+    log.debug("Entering AuthzenSurface.decideAgent().");
+    const subjectId = String(evaluation && evaluation.subject &&
+      evaluation.subject.id || '').trim();
+    if (!this.agentSubject(subjectId)) {
+      log.debug("Leaving AuthzenSurface.decideAgent(). Not an agent.");
+      return null;
+    }
+    const action = String(evaluation && evaluation.action &&
+      evaluation.action.name || '').trim();
+    const resourceId = String(evaluation && evaluation.resource &&
+      evaluation.resource.id || '').trim();
+    const realm = String(realms.currentId() || '');
+    const supplied = this.agentServerFacts(subjectId, action, resourceId,
+      realm);
+    const question = {
+      subject: { id: subjectId },
+      action: { name: action },
+      resource: { id: resourceId }
+    };
+    let result: any = null;
+    try {
+      result = agentDecision.decide(question, supplied);
+    } catch (e) {
+      // The PDP could not be asked. That is a denial, not the policy's
+      // answer and not a permit.
+      log.debug("Caught in AuthzenSurface.decideAgent(): " +
+        ((e && (e as Error).message) || e));
+      result = { ok: false, decision: 'deny', errors: [] };
+    }
+    if (!result || (result.decision !== 'deny' &&
+        result.decision !== 'permit')) {
+      result = { ok: false, decision: 'deny', errors: [] };
+    }
+    log.debug("Leaving AuthzenSurface.decideAgent(). " + result.decision);
+    return result;
+  }
+
+  /**
    * Evaluates one access evaluation request for an admitted caller, and
    * records it: the audit row and the monitor's count.
    *
@@ -492,6 +1010,29 @@ class AuthzenSurface {
     if (!scoped.application) {
       log.debug("Leaving AuthzenSurface.evaluateOne(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
+    }
+    // AN AGENT (#3028) IS ASKED OF THE AGENT PDP BEFORE THE POLICY.
+    // The batch runs each item through here, so an agent item is the
+    // same decision. A denial is the AuthZEN answer. A permit does
+    // not grant by itself: the evaluation below still runs. A subject
+    // that is not an agent is unchanged.
+    const agent = self.decideAgent(evaluation);
+    if (agent && agent.decision !== 'permit') {
+      const agentCode = String(errorCodes.codeOf(agent) || '');
+      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
+      audit.audit({
+        action: 'authzen.decision',
+        actor: caller.name,
+        protocol: 'AuthZEN',
+        errorCode: agentCode || undefined,
+        detail: where + ' decided false (an agent denial) for a ' +
+          evaluation.subject.type + ' to ' + evaluation.action.name +
+          ' a ' + evaluation.resource.type + ', application "' +
+          scoped.application + '"' +
+          (batchId ? ', request ' + batchId : '') + '.'
+      });
+      log.debug("Leaving AuthzenSurface.evaluateOne(). An agent denial.");
+      return { status: HttpStatus.OK, decision: false };
     }
     // A PRESENTED APPROVAL (#1180) IS VERIFIED BEFORE ANYTHING IS DECIDED,
     // and reaches the request only as trusted facts once it is: an
@@ -724,7 +1265,7 @@ class AuthzenSurface {
   evaluateBinding(body: unknown, caller: any, rows: any[], batchId: string,
                   where: string, plan: any, entry: any): ItemResult {
     const self = this;
-    const { log, config, audit } = this.deps;
+    const { log, config, audit, errorCodes } = this.deps;
     log.debug("Entering AuthzenSurface.evaluateBinding(). " + entry.kind);
     const failed = function (status: number, code: string,
                              message: string): ItemResult {
@@ -762,6 +1303,29 @@ class AuthzenSurface {
     if (!scoped.application) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
+    }
+    // AN AGENT (#3028) IS ASKED OF THE AGENT PDP BEFORE THE EXCHANGE.
+    // A denial is the AuthZEN answer. A permit does not grant by
+    // itself: the binding's answer below still runs. A subject that
+    // is not an agent is unchanged.
+    const agent = self.decideAgent(evaluation);
+    if (agent && agent.decision !== 'permit') {
+      const agentCode = String(errorCodes.codeOf(agent) || '');
+      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
+      audit.audit({
+        action: 'authzen.decision',
+        actor: caller.name,
+        protocol: 'AuthZEN',
+        errorCode: agentCode || undefined,
+        detail: where + ' decided false (an agent denial) for a ' +
+          evaluation.subject.type + ' to ' + evaluation.action.name +
+          ' a ' + evaluation.resource.type + ', application "' +
+          scoped.application + '"' +
+          (batchId ? ', request ' + batchId : '') + '.'
+      });
+      log.debug("Leaving AuthzenSurface.evaluateBinding(). " +
+        "An agent denial.");
+      return { status: HttpStatus.OK, decision: false };
     }
     const answer = self.deps.exchange.answer(plan, entry, body,
       context.fixed, evaluation,

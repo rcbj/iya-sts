@@ -4651,6 +4651,11 @@ class OAuth2Server {
     if (scope) {
       payload.scope = scope;
     }
+    // An agent exchange's operations (#3028). No other grant sets
+    // this, and an empty projection does not invent one. Not a scope.
+    if (Array.isArray(opts.operations) && opts.operations.length) {
+      payload.operations = opts.operations.slice();
+    }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
     // whatever was granted; it now arrives as any other section 5.4 claim
@@ -8600,6 +8605,287 @@ class OAuth2Server {
     const names = scopePolicy.protectedScopes();
     log.debug("Leaving OAuth2Server.protectedScopes().");
     return names;
+  }
+
+  /**
+   * The agent id among these spellings, or empty (#3028).
+   *
+   * A `urn:uuid:` counts only when the register holds that agent.
+   * A DN counts only when its parent RDN is exactly `ou=agents`.
+   * The authenticated client's id is never an agent id.
+   *
+   * @param parts - the subject or actor spellings
+   * @param clientId - the authenticated client
+   * @returns the agent id, or ''
+   */
+  private exchangeAgentId(parts: string[], clientId: string): string {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeAgentId().");
+    let id = '';
+    if (delegationPolicy &&
+        typeof delegationPolicy.agentParty === 'function') {
+      let i = 0;
+      while (i < parts.length && !id) {
+        const text = String(parts[i] || '').trim();
+        if (text && text !== clientId &&
+            delegationPolicy.agentParty(text)) {
+          id = text;
+        }
+        i += 1;
+      }
+    }
+    log.debug("Leaving OAuth2Server.exchangeAgentId().");
+    return id;
+  }
+
+  /**
+   * The spelling `evaluate` may see for a party that is not an agent.
+   *
+   * A person's `urn:uuid:` is not passed: the projection treats every
+   * such urn as an agent form. A DN under `ou=agents` is not passed
+   * unless `exchangeAgentId` already accepted it. A username, a
+   * client id and `urn:sts:client:` are not agent forms.
+   *
+   * @param agentId - the agent id, when this party is one
+   * @param raw - the token's `sub`
+   * @param username - the directory name, when there is one
+   * @returns the text to pass, or ''
+   */
+  private exchangePartyText(agentId: string, raw: string,
+      username: string): string {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.exchangePartyText().");
+    let shown = '';
+    if (agentId) {
+      shown = agentId;
+    } else {
+      const name = String(username || '').trim();
+      const text = String(raw || '').trim();
+      const nameDn = !!(delegationPolicy &&
+        typeof delegationPolicy.agentsParent === 'function' &&
+        name && delegationPolicy.agentsParent(name));
+      const textDn = !!(delegationPolicy &&
+        typeof delegationPolicy.agentsParent === 'function' &&
+        text && delegationPolicy.agentsParent(text));
+      if (name && !/^urn:uuid:/i.test(name) && !nameDn) {
+        shown = name;
+      } else if (text && !/^urn:uuid:/i.test(text) && !textDn) {
+        shown = text;
+      }
+    }
+    log.debug("Leaving OAuth2Server.exchangePartyText().");
+    return shown;
+  }
+
+  /**
+   * A copy of an `act` chain whose person urns are not agent ids.
+   *
+   * A `urn:uuid:` the register does not hold is rewritten, so a
+   * person's subject inside a prior chain is not an agent party.
+   * An agent the register holds is kept. The chain is not authority.
+   *
+   * @param chain - the `act` about to be issued, or one entry of it
+   * @returns the copy, or null
+   */
+  private exchangeActChain(chain: Json): Json {
+    const { log, delegationPolicy } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeActChain().");
+    if (!chain || typeof chain !== 'object') {
+      log.debug("Leaving OAuth2Server.exchangeActChain(). None.");
+      return null;
+    }
+    const sub = String(chain.sub || '').trim();
+    if (!sub) {
+      log.debug("Leaving OAuth2Server.exchangeActChain(). Empty.");
+      return null;
+    }
+    let shown = sub;
+    const registered = !!(delegationPolicy &&
+      typeof delegationPolicy.agentParty === 'function' &&
+      delegationPolicy.agentParty(sub));
+    if (!registered && (/^urn:uuid:/i.test(sub) ||
+        (delegationPolicy &&
+         typeof delegationPolicy.agentsParent === 'function' &&
+         delegationPolicy.agentsParent(sub)))) {
+      shown = 'user';
+    }
+    const entry: Json = { sub: shown };
+    if (chain.act) {
+      const inner = this.exchangeActChain(chain.act);
+      if (inner) {
+        entry.act = inner;
+      }
+    }
+    log.debug("Leaving OAuth2Server.exchangeActChain().");
+    return entry;
+  }
+
+  /**
+   * Projects one RFC 8693 exchange onto a live agent delegation
+   * (#3028). Called after the issuance policy has allowed it.
+   *
+   * `skip` means no party is an agent: the caller issues the token
+   * it already decided. A registered OAuth client is not an agent,
+   * and its client id is not passed as `agentId`. A refusal carries
+   * the projection's sentence and the code it already marked.
+   * An acceptance carries only the projected lists.
+   *
+   * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
+   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
+   * @returns `{ skip }` or `{ refused, code, sentence }` or the lists
+   */
+  private projectTokenExchange(input: Json): Json {
+    const { log, delegationPolicy, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.projectTokenExchange().");
+    const subject = input.subject || {};
+    const actorClaims = input.actorClaims || null;
+    const clientId = String(input.clientId || '');
+    const subjectAgent = this.exchangeAgentId([
+      String(subject.sub || ''), String(subject.username || '')
+    ], clientId);
+    const actorAgent = actorClaims ? this.exchangeAgentId([
+      String(actorClaims.sub || ''),
+      String(actorClaims.username || '')
+    ], clientId) : '';
+    let agentId = '';
+    if (actorAgent) {
+      agentId = actorAgent;
+    } else if (subjectAgent) {
+      agentId = subjectAgent;
+    }
+    const subjectShown = this.exchangePartyText(subjectAgent,
+      String(subject.sub || ''), String(subject.username || ''));
+    const actorShown = this.exchangePartyText(actorAgent,
+      actorClaims ? String(actorClaims.sub || '') : '',
+      actorClaims ? String(actorClaims.username || '') : clientId);
+    let relationship: Json = null;
+    const decision = input.decision || null;
+    if (agentId && delegationPolicy &&
+        typeof delegationPolicy.canonicalParty === 'function') {
+      const subjectKey = subjectAgent ? subjectAgent
+        : String(subject.username || subject.sub || '');
+      const actorKey = actorAgent ? actorAgent
+        : (actorClaims
+          ? String(actorClaims.username || actorClaims.sub || '')
+          : clientId);
+      const subjectLive = subjectAgent ? subjectAgent
+        : delegationPolicy.canonicalParty(subjectKey, false);
+      const actorLive = actorAgent ? actorAgent
+        : delegationPolicy.canonicalParty(actorKey, false);
+      try {
+        const delegations = require('../common/agent_delegations');
+        const hop = delegations.live(String(subjectLive || ''),
+          String(actorLive || ''));
+        if (hop && hop.ok === true && hop.relationship) {
+          relationship = hop.relationship;
+        }
+      } catch (e) {
+        // live() could not be asked. The policy's row, when it kept
+        // one, is the only other relationship this call may pass.
+        log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+                  ((e && e.message) || e));
+      }
+    }
+    if (!relationship && decision && decision.relationship) {
+      relationship = decision.relationship;
+    }
+    const scopeWords = String(input.scope || '').split(/\s+/)
+      .filter(function (one: string): boolean { return !!one; });
+    const audiences = (Array.isArray(input.audiences) ?
+      input.audiences : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    const resources = (Array.isArray(input.resources) ?
+      input.resources : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    const call: Json = {
+      protocol: 'rfc8693',
+      grant_type: String(input.grant || ''),
+      clientId: clientId,
+      subject: subjectShown,
+      actor: actorShown,
+      sessionId: String(subject.sid || subject.session_id || ''),
+      audience: audiences[0] || '',
+      scope: scopeWords.join(' '),
+      resource: input.resource,
+      exchangeId: String(subject.jti || ''),
+      requested: {
+        scopes: scopeWords,
+        audiences: audiences,
+        resources: resources
+      }
+    };
+    if (agentId) {
+      call.agentId = agentId;
+    }
+    const shownAct = this.exchangeActChain(input.act);
+    if (shownAct) {
+      call.act = shownAct;
+    }
+    if (relationship) {
+      call.relationship = relationship;
+    }
+    let evaluated: Json = null;
+    try {
+      const agentExchange = require('./agent_exchange');
+      evaluated = agentExchange.evaluate(call);
+    } catch (e) {
+      // A person or a registered client is not an agent exchange.
+      // A throw there must not change the token this branch already
+      // decided. An agent party fails closed: nothing is issued.
+      log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+                ((e && e.message) || e));
+      if (!agentId) {
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                  "No agent.");
+        return { skip: true };
+      }
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). Fault.");
+      throw e;
+    }
+    if (!evaluated || evaluated.applies !== true) {
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                "No projection.");
+      return { skip: true };
+    }
+    if (evaluated.ok === false) {
+      const errors = evaluated.errors;
+      const sentence = (errors && errors[0]) ||
+        'The exchange is outside the delegation.';
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). Refused.");
+      return {
+        skip: false,
+        refused: true,
+        code: String(errorCodes.codeOf(evaluated) || ''),
+        sentence: String(sentence)
+      };
+    }
+    const issuedScopes = (Array.isArray(evaluated.scopes) ?
+      evaluated.scopes : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    const issuedAudiences = (Array.isArray(evaluated.audiences) ?
+      evaluated.audiences : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    const issuedResources = (Array.isArray(evaluated.resources) ?
+      evaluated.resources : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    const issuedOperations = (Array.isArray(evaluated.operations) ?
+      evaluated.operations : []).map(function (one: Json): string {
+      return String(one || '').trim();
+    }).filter(function (one: string): boolean { return !!one; });
+    log.debug("Leaving OAuth2Server.projectTokenExchange().");
+    return {
+      skip: false,
+      refused: false,
+      scope: issuedScopes.join(' '),
+      audiences: issuedAudiences,
+      resources: issuedResources,
+      operations: issuedOperations
+    };
   }
 
   // null, or `{ code, error, description, scopes }` to refuse with.
@@ -20383,8 +20669,9 @@ class OAuth2Server {
       const registerActor = actorClaims ? actorTokenSub
         : (issuedSemantics === 'delegation' ? actorSubject : '');
       // THE AUDIENCE: the one target asked for — or, for a self exchange
-      // that named none, the subject_token's own.
-      const issuedAudiences = decision.allowed && !exchangeAudiences.length &&
+      // that named none, the subject_token's own. `let` so an agent
+      // projection can replace the list with the one it allows (#3028).
+      let issuedAudiences = decision.allowed && !exchangeAudiences.length &&
         decision.semantics === 'self' ? subjectAudiences : exchangeAudiences;
       const exchangeType = issuedSemantics === 'impersonation'
         ? 'oauth-impersonation' : 'oauth-delegation';
@@ -20592,6 +20879,38 @@ class OAuth2Server {
       let kerberosMinted: Json = null;
       let exchanged: Json;
       if (kerberosAsked) {
+        // THE AGENT PROJECTION (#3028), after the issuance policy has
+        // allowed the exchange and before a token is minted. applies
+        // false is not an agent exchange, a registered client included,
+        // and that exchange is issued as it was. A refusal is the
+        // projection's sentence and nothing is issued. An acceptance
+        // replaces the audience with the projected list.
+        const projected = self.projectTokenExchange({
+          grant: grant,
+          clientId: String(client.client_id || ''),
+          subject: subject,
+          actorClaims: actorClaims,
+          act: act,
+          decision: decision,
+          scope: exchangeScope !== null ? exchangeScope
+            : String(subject.scope || ''),
+          audiences: issuedAudiences,
+          resources: requestedResources,
+          resource: body.resource
+        });
+        if (projected.refused === true) {
+          if (projected.code) {
+            errorCodes.mark(res, projected.code);
+          }
+          log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
+                    "projection refused the exchange.");
+          // error-code: none — the projection's code was marked above
+          return self.oauthError(res, 400, 'invalid_request',
+                                 String(projected.sentence || ''));
+        }
+        if (projected.skip !== true) {
+          issuedAudiences = projected.audiences;
+        }
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
@@ -20611,6 +20930,10 @@ class OAuth2Server {
         let issuedScope = exchangeScope !== null ? exchangeScope
           : String(subject.scope || '');
         let lifetimeCapS: number | null = null;
+        // Null until an agent projection accepts. A skip leaves both
+        // null, and the refresh binding below stays the audiences.
+        let agentResources: string[] | null = null;
+        let agentOperations: string[] | null = null;
         if (config.value('authzen.externalPdp') === true) {
           const externalPdp = require('../authzen/authzen_external_pdp');
           const subjectIsClient = /^urn:sts:client:/.test(subjectSub) ||
@@ -20707,6 +21030,41 @@ class OAuth2Server {
                    'access token at ' + lifetimeCapS + ' seconds, so no ' +
                    'refresh token is issued beside it.');
         }
+        // THE AGENT PROJECTION (#3028). After the issuance policy and
+        // after the external PDP, which replaces the scope and would
+        // undo a projection that ran first. applies false leaves this
+        // exchange as the lines below already decided it, a registered
+        // client that is not an agent included. A refusal issues
+        // nothing. An acceptance replaces the scope, the audience, the
+        // resource and the operation with the projected lists.
+        const projected = self.projectTokenExchange({
+          grant: grant,
+          clientId: String(client.client_id || ''),
+          subject: subject,
+          actorClaims: actorClaims,
+          act: act,
+          decision: decision,
+          scope: issuedScope,
+          audiences: issuedAudiences,
+          resources: requestedResources,
+          resource: body.resource
+        });
+        if (projected.refused === true) {
+          if (projected.code) {
+            errorCodes.mark(res, projected.code);
+          }
+          log.debug("Leaving OAuth2Server.tokenGrant(). The agent " +
+                    "projection refused the exchange.");
+          // error-code: none — the projection's code was marked above
+          return self.oauthError(res, 400, 'invalid_request',
+                                 String(projected.sentence || ''));
+        }
+        if (projected.skip !== true) {
+          issuedScope = String(projected.scope || '');
+          issuedAudiences = projected.audiences;
+          agentResources = projected.resources;
+          agentOperations = projected.operations;
+        }
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
@@ -20763,8 +21121,20 @@ class OAuth2Server {
           // AUDIENCES go on it rather than `requestedResources` alone, because
           // `aud` on the token being minted is the union of both and the two
           // must not come to describe different resource servers.
+          // AN AGENT PROJECTION (#3028) binds the refresh to the projected
+          // resources. An empty projected resource list is not "no binding":
+          // that is the hole this list exists to close, so the projected
+          // audiences are what the renewal may not widen past. A skip keeps
+          // the audiences, as this exchange did before the projection.
           resources: wantsRefresh && lifetimeCapS === null
-            ? issuedAudiences : undefined,
+            ? (agentResources !== null
+              ? (agentResources.length ? agentResources : issuedAudiences)
+              : issuedAudiences)
+            : undefined,
+          // The projected operations, and only when the projection named
+          // some. No other exchange sets this, so a skip leaves it off.
+          operations: agentOperations && agentOperations.length
+            ? agentOperations.slice() : undefined,
           // The PDP's token_lifetime, when it named one. null does not cap:
           // Number(null) is 0, and the cap only shortens a positive life.
           lifetimeCapS: lifetimeCapS,
