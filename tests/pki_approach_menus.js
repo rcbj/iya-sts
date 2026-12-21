@@ -20,6 +20,13 @@
 //      in the browser (`web_pki.ts`'s `wire()`), from the facts the view
 //      hands it; this section holds the browser's answers to the model's for
 //      every approach, key and signer, so the two cannot drift.
+//   E. (#3100) The Signature Algorithm menu is the ISSUER's signature, so
+//      under *Any* an RSA or ECDSA issuer still offers no post-quantum
+//      signature — correct, and confusing, since the approach's note said
+//      "every algorithm". A line under the menu now says why, and what to
+//      choose, exactly when the approach allows a post-quantum signature
+//      and the signer can make none; this section holds the page's answer
+//      to one worked out here from the model.
 //   D. `issue()` read nothing of the approach, so a draft saying Pure
 //      post-quantum and holding an RSA key, or signed by an RSA issuer,
 //      issued a classical certificate. It is refused now (STS-PKI-0334,
@@ -354,6 +361,148 @@ async function run(t) {
           'the page\'s narrowing and the model\'s agree on every approach, ' +
           'profile, key and signer', compared + ' compared, ' + differed +
           ' differed');
+
+  t.log.info('=== E. the line that says why the signature menu is ' +
+             'narrower than the approach (#3100) ===');
+  // The rule written out from the MODEL: the post-quantum families the
+  // approach allows across the whole registry, and whether the signer's key
+  // makes any of them.
+  const familiesAllowed = function (modeId) {
+    log.debug("Entering familiesAllowed().");
+    const out = [];
+    Object.keys(stsCrypto.X509_SIG_ALGS).forEach(function (id) {
+      const spec = stsCrypto.X509_SIG_ALGS[id] || {};
+      if (spec.kind === 'pqc' &&
+          authoring.approachAllowsSignature(modeId, id) &&
+          out.indexOf(spec.family) < 0) {
+        out.push(spec.family);
+      }
+    });
+    log.debug("Leaving familiesAllowed().");
+    return out;
+  };
+  let hinted = 0;
+  let unhinted = 0;
+  let hintDiffered = 0;
+  for (const modeId of MODES) {
+    for (const profileId of ['root-ca', 'tls-server']) {
+      const base = Object.assign(
+        authoring.applyProfile(authoring.defaultDraft(PARITY), profileId),
+        { pki_pq_mode: modeId });
+      const menus = PkiPage.menusOf(authoring.view(PARITY, base));
+      for (const key of authoring.keyAlgorithms(modeId)) {
+        for (const issuerId of [''].concat(signers)) {
+          const draft = Object.assign({}, base,
+            { pki_key_alg: key.id, pki_issuer: issuerId });
+          const makes = authoring.signatureAlgorithms(
+            authoring.signerDescriptorFor(PARITY, draft), modeId);
+          const families = familiesAllowed(modeId);
+          const expected = families.length > 0 &&
+            !makes.some(function (one) { return one.kind === 'pqc'; })
+            ? families.join(',') : '';
+          const page = PkiPage.signerShortfall(menus, modeId, profileId,
+                                               issuerId, key.id);
+          const got = page ? page.families.join(',') : '';
+          if (expected) {
+            hinted += 1;
+          } else {
+            unhinted += 1;
+          }
+          if (got !== expected) {
+            hintDiffered += 1;
+            t.check(false, 'the page says why the menu is narrower exactly ' +
+                    'when the model says so, for ' + key.id + ' under ' +
+                    modeId + ' (' + profileId + ', issuer ' +
+                    (issuerId || 'none') + ')', got + ' against ' + expected);
+          }
+        }
+      }
+    }
+  }
+  t.check(hinted > 0 && unhinted > 0 && hintDiffered === 0,
+          'the line is shown exactly when the approach allows a ' +
+          'post-quantum signature the signer cannot make, on every ' +
+          'approach, profile, key and signer', hinted + ' shown, ' +
+          unhinted + ' not, ' + hintDiffered + ' differed');
+
+  const tKit = require('../admin-ui/web_kit').context({}, true).t;
+  const hintFor = function (modeId, issuerIndex) {
+    log.debug("Entering hintFor().");
+    const draft = Object.assign(
+      authoring.applyProfile(authoring.defaultDraft(PARITY), 'tls-server'),
+      { pki_pq_mode: modeId, pki_issuer: signers[issuerIndex] || '' });
+    const wb = authoring.view(PARITY, draft);
+    const html = PkiPage.certificateColumn({ workbench: wb }, wb.draft, tKit);
+    const tag = (html.match(/<p class="pki-sig-hint"[^>]*>[^<]*<\/p>/) ||
+                 [''])[0];
+    const noneTag = (html.match(/<p class="pki-approach-none"[^>]*>/) ||
+                     [''])[0];
+    log.debug("Leaving hintFor().");
+    return { shown: !!tag && !/ hidden>/.test(tag), tag: tag,
+             noneShown: !!noneTag && !/ hidden>/.test(noneTag),
+             issuer: wb.issuers.filter(function (one) {
+               return one.id === signers[issuerIndex];
+             })[0] || {} };
+  };
+  const rsaAny = hintFor('any', 0);
+  t.check(rsaAny.shown &&
+          rsaAny.tag.indexOf(PkiPage.menusOf({ issuers: [rsaAny.issuer] })
+            .issuers[0].label) >= 0 &&
+          /RSA/.test(rsaAny.tag) && /ML-DSA \/ SLH-DSA/.test(rsaAny.tag) &&
+          /Signed By/.test(rsaAny.tag),
+          'THE REPORTED CONFUSION: under Any, an RSA issuer draws a line ' +
+          'naming the issuer and its key and saying what to choose',
+          rsaAny.tag);
+  t.check(hintFor('pure', 1).shown,
+          'an ECDSA issuer under Pure post-quantum draws it too',
+          hintFor('pure', 1).tag);
+  t.check(!hintFor('classical', 0).shown && !hintFor('classical', 1).shown,
+          'Classical only draws none: it allows no post-quantum signature',
+          hintFor('classical', 0).tag);
+  t.check(!hintFor('pure', 2).shown && !hintFor('any', 2).shown,
+          'an ML-DSA issuer under Pure or Any draws none: its key makes a ' +
+          'post-quantum signature the approach allows',
+          hintFor('pure', 2).tag);
+  t.check(!hintFor('composite', 3).shown,
+          'nor a composite issuer under Composite',
+          hintFor('composite', 3).tag);
+  let bothShown = 0;
+  let drawn = 0;
+  for (const modeId of MODES) {
+    for (let i = 0; i < signers.length; i++) {
+      const one = hintFor(modeId, i);
+      drawn += 1;
+      if (one.shown && one.noneShown) {
+        bothShown += 1;
+        t.check(false, 'at most one of the two lines under ' + modeId +
+                ' with signer ' + i, one.tag);
+      }
+    }
+  }
+  t.check(drawn > 0 && bothShown === 0,
+          'at most one of the two lines under the menu is visible, on every ' +
+          'approach and signer: the hint hides the empty menu\'s line',
+          drawn + ' drawn, ' + bothShown + ' with both');
+  const rsaPure = hintFor('pure', 0);
+  t.check(rsaPure.shown && !rsaPure.noneShown,
+          'an RSA issuer under Pure shows the hint and not the old line',
+          rsaPure.tag);
+  const mldsaClassical = hintFor('classical', 2);
+  t.check(!mldsaClassical.shown && mldsaClassical.noneShown,
+          'an ML-DSA issuer under Classical only keeps the old line: the ' +
+          'menu is empty and no post-quantum family is allowed',
+          mldsaClassical.tag);
+  const ownKey = PkiPage.signerHintText(PkiPage.signerShortfall(
+    PkiPage.menusOf(authoring.view(PARITY, rootDraft(PARITY, 'any'))),
+    'any', 'root-ca', '', 'rsa-3072'), tKit);
+  t.check(/its own/.test(ownKey) && /Key Algorithm/.test(ownKey),
+          'a self-signed certificate with a classical key is told to choose ' +
+          'a post-quantum Key Algorithm', ownKey);
+  const anyNote = authoring.pqModeFor('any').note;
+  t.check(/Signature Algorithm menu still lists only what the Signed By key/
+            .test(anyNote),
+          'the Any approach\'s note no longer promises that the signature ' +
+          'menu lists every algorithm', anyNote);
 
   const paneJson = pkiAdmin.pkiView(undefined, Object.assign(
     authoring.defaultDraft(VIEW), { pki_pq_mode: 'pure' }));

@@ -140,9 +140,15 @@ import InstanceSlot = require('./instance_slot');
 const PQ_MODES = [
   { id: 'any', label: 'Any — show every algorithm', classical: true,
     families: ['ML-DSA', 'SLH-DSA', 'Composite ML-DSA', 'ML-KEM'],
-    note: 'Every algorithm this build has. The three post-quantum families ' +
-          'and the classical ones are listed together; pick one of the other ' +
-          'approaches to narrow the list and read what it means.' },
+    // The second sentence is #3100's: the Signature Algorithm menu is the
+    // ISSUER's signature, so it is narrowed by the signing key too, and this
+    // note used to promise it listed everything.
+    note: 'Every algorithm this build has. The Key Algorithm menu lists the ' +
+          'three post-quantum families and the classical ones together. The ' +
+          'Signature Algorithm menu still lists only what the Signed By key ' +
+          'can make, so an RSA or ECDSA issuer offers no post-quantum ' +
+          'signature. Pick one of the other approaches to narrow the lists ' +
+          'and read what it means.' },
   { id: 'classical', label: 'Classical only (RSA, ECDSA, EdDSA)',
     classical: true, families: [],
     note: 'RSA, ECDSA and Ed25519 — what a certificate has carried since ' +

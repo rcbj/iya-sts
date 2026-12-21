@@ -104,6 +104,8 @@
   "sigRightOneSigning": "（与签名密钥相匹配的算法）",
   "weakOnPurpose": " [弱算法，特意提供]",
   "noSignatureUnderApproach": "签名密钥无法生成此方法允许的任何签名。请选择密钥可以做到的签发者、自签名配置文件，或其他方法。",
+  "sigLimitedByIssuer": "签名算法菜单只列出签发者的密钥能生成的签名。{signer} 持有 {keyType} 密钥，无法生成 {families} 签名。要使用这些签名，请在签发者中选择持有后量子密钥（{families}）的签发者，或使用自签名配置文件并选择后量子密钥算法。",
+  "sigLimitedByOwnKey": "签名算法菜单只列出签名密钥能生成的签名。此证书由它自己的 {keyType} 密钥签名，无法生成 {families} 签名。要使用这些签名，请选择 {families} 密钥算法，或在签发者中选择持有后量子密钥的签发者。",
   "serialHex": "序列号（十六进制）",
   "serialTip": "十六进制，可编辑。会自动填入一个随机的 128 位正序列号，每次签发后换成新的 — 这是 CA/Browser Forum 的要求，也使得在签名字节上制造碰撞变得不可行。清空后，签发时仍会生成一个。",
   "validityYears": "有效期（年）",

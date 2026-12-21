@@ -104,6 +104,8 @@
   "sigRightOneSigning": "(celle qui convient à la clé de signature)",
   "weakOnPurpose": " [faible, à dessein]",
   "noSignatureUnderApproach": "La clé de signature ne peut produire aucune signature autorisée par cette approche. Choisissez un émetteur dont la clé le peut, un profil auto-signé ou une autre approche.",
+  "sigLimitedByIssuer": "Le menu Algorithme de signature ne propose que les signatures que la clé de Signé par peut produire. {signer} détient une clé {keyType}, qui ne peut pas produire de signature {families}. Pour en obtenir une, choisissez dans Signé par un émetteur qui détient une clé post-quantique ({families}), ou utilisez un profil auto-signé avec un Algorithme de clé post-quantique.",
+  "sigLimitedByOwnKey": "Le menu Algorithme de signature ne propose que les signatures que la clé de signature peut produire. Ce certificat est signé par sa propre clé {keyType}, qui ne peut pas produire de signature {families}. Pour en obtenir une, choisissez un Algorithme de clé {families}, ou choisissez dans Signé par un émetteur qui détient une clé post-quantique.",
   "serialHex": "Numéro de série (hex)",
   "serialTip": "En hexadécimal, et modifiable. Un numéro de série positif aléatoire de 128 bits est rempli pour vous et remplacé par un nouveau après chaque émission — c’est ce qu’exige le CA/Browser Forum, et ce qui rend impraticable d’organiser une collision sur les octets signés. Vidé, un numéro est quand même généré au moment de l’émission.",
   "validityYears": "Validité (années)",

@@ -104,6 +104,8 @@
   "sigRightOneSigning": "（與簽章金鑰相符的演算法）",
   "weakOnPurpose": " [弱演算法，刻意提供]",
   "noSignatureUnderApproach": "簽署金鑰無法產生此方法允許的任何簽章。請選擇金鑰可以做到的簽發者、自簽設定檔，或其他方法。",
+  "sigLimitedByIssuer": "簽章演算法選單只列出簽發者的金鑰能產生的簽章。{signer} 持有 {keyType} 金鑰，無法產生 {families} 簽章。要使用這些簽章，請在簽發者中選擇持有後量子金鑰（{families}）的簽發者，或使用自我簽署的設定檔並選擇後量子金鑰演算法。",
+  "sigLimitedByOwnKey": "簽章演算法選單只列出簽章金鑰能產生的簽章。此憑證由它自己的 {keyType} 金鑰簽章，無法產生 {families} 簽章。要使用這些簽章，請選擇 {families} 金鑰演算法，或在簽發者中選擇持有後量子金鑰的簽發者。",
   "serialHex": "序號（十六進位）",
   "serialTip": "十六進位，可編輯。會自動填入一個隨機的 128 位元正序號，每次簽發後換成新的 — 這是 CA/Browser Forum 的要求，也使得在簽章位元組上製造碰撞變得不可行。清空後，簽發時仍會產生一個。",
   "validityYears": "有效期（年）",

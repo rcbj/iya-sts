@@ -104,6 +104,8 @@
   "sigRightOneSigning": "(la adecuada para la clave de firma)",
   "weakOnPurpose": " [débil, a propósito]",
   "noSignatureUnderApproach": "La clave de firma no puede producir ninguna firma que este enfoque permita. Elija un emisor cuya clave pueda, un perfil autofirmado u otro enfoque.",
+  "sigLimitedByIssuer": "El menú Algoritmo de firma solo ofrece las firmas que puede producir la clave de Firmado por. {signer} tiene una clave {keyType}, que no puede producir firmas {families}. Para obtenerlas, elija en Firmado por un emisor que tenga una clave poscuántica ({families}), o use un perfil autofirmado con un Algoritmo de clave poscuántico.",
+  "sigLimitedByOwnKey": "El menú Algoritmo de firma solo ofrece las firmas que puede producir la clave de firma. Este certificado está firmado con su propia clave {keyType}, que no puede producir firmas {families}. Para obtenerlas, elija un Algoritmo de clave {families}, o elija en Firmado por un emisor que tenga una clave poscuántica.",
   "serialHex": "Número de serie (hex)",
   "serialTip": "En hexadecimal y editable. Se rellena un número de serie positivo aleatorio de 128 bits y uno nuevo lo sustituye tras cada emisión — es lo que exige el CA/Browser Forum, y lo que hace impracticable provocar una colisión en los bytes firmados. Si lo vacía, se genera uno al emitir de todos modos.",
   "validityYears": "Validez (años)",
