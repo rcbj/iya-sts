@@ -153,6 +153,19 @@ const STUBS = {
     '      printf \'{"object":{"type":"commit","sha":"%s"}}\\n\' ' +
       '"$(printf "%040d" 7)"; exit 0; fi',
     '    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;',
+    // The release runs (the merger's review of #3115): RUNS_JSON is the
+    // runs page, JOBS_JSON maps a run id to its jobs page, VERSION_AT is
+    // VERSION at every commit; GH_FAIL_RUNS fails the listing.
+    '  *build-container.yml/runs*)',
+    '    if [ -n "${GH_FAIL_RUNS:-}" ]; then exit 1; fi',
+    '    printf \'%s\\n\' "${RUNS_JSON:-}" ;;',
+    '  *actions/runs/*/jobs*)',
+    '    all="$*"; id="${all##*actions/runs/}"; id="${id%%/*}"',
+    '    j="${JOBS_JSON:-}"; [ -n "${j}" ] || j="{}"',
+    '    jq -c --arg r "${id}" \'.[$r] // {"jobs":[]}\' <<<"${j}" ;;',
+    '  *contents/VERSION*)',
+    '    printf \'{"content":"%s"}\\n\' ' +
+      '"$(printf \'%s\\n\' "${VERSION_AT:-}" | base64)" ;;',
     '  *) exit 1 ;;',
     'esac'
   ]
@@ -182,6 +195,8 @@ function stubbed(args, state, env) {
         process.env.PATH,
       STUB_DIR: dir,
       GITHUB_REPOSITORY: 'rcbj/iya-sts',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_RUN_ID: '99',
       GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
       GITHUB_ENV: path.join(dir, 'env'),
       GITHUB_OUTPUT: path.join(dir, 'output'),
@@ -491,6 +506,60 @@ function candidateSections(t, held, mine) {
     ': refused, as a release\'s', 'status ' + r.status + '; ' +
     r.stderr.slice(-400));
   });
+  // AN EARLIER RELEASE ATTEMPT'S PUSH IS NOT A CANDIDATE (the merger's
+  // review of #3115): a run that reached *Publish the images* for 1.1.1
+  // and failed before it tagged git makes :1.1.1 a release's.
+  function runs(ids) {
+    return JSON.stringify({ workflow_runs: ids.map(function (id) {
+      return { id: id, head_sha: 'f'.repeat(40) };
+    }) });
+  }
+  function jobs(conclusion, status) {
+    return { jobs: [{ name: 'Publish the release', steps: [
+      { name: 'Check the release is still this run\'s',
+        status: 'completed', conclusion: 'success' },
+      { name: 'Publish the images', status: status || 'completed',
+        conclusion: conclusion }] }] };
+  }
+  [
+    ['another run reached Publish the images for 1.1.1 and failed after',
+      { 41: jobs('success') }, '1.1.1', 1],
+    ['another run is pushing 1.1.1 now', { 41: jobs(null, 'in_progress') },
+      '1.1.1', 1],
+    ['another run\'s Publish the images was skipped (refused before its ' +
+     'push, as 1.2.0\'s run 50843268411 was)', { 41: jobs('skipped') },
+    '1.1.1', 0],
+    ['another run pushed a different release (VERSION 1.1.0)',
+      { 41: jobs('success') }, '1.1.0', 0],
+    ['only THIS run (an earlier attempt) reached Publish the images',
+      { 99: jobs('failure') }, '1.1.1', 0]
+  ].forEach(function (c) {
+    const ids = Object.keys(c[1]).map(Number);
+    const r = stubbed(['check-held'], state, Object.assign({
+      RELEASES_JSON: '[]', RUNS_JSON: runs(ids.concat([40])),
+      JOBS_JSON: JSON.stringify(c[1]), VERSION_AT: c[2] }, held));
+    if (c[3] === 1) {
+      t.check(r.status !== 0 &&
+              /run 41 of build-container\.yml already pushed release 1\.1\.1/
+                .test(r.stderr) && /made once/.test(r.stderr) &&
+              !/^::notice::/m.test(r.stdout),
+      'check-held, :1.1.1 held by another image and ' + c[0] + ': refused, ' +
+      'as a release\'s', 'status ' + r.status + '; ' + r.stderr.slice(-400));
+    } else {
+      t.check(r.status === 0 && r.output === 'pushed=false\n' &&
+              (r.stdout.match(/^::notice::/gm) || []).length === 4,
+      'check-held, :1.1.1 held by another image and ' + c[0] + ': a ' +
+      'candidate, replaced', 'status ' + r.status + '; ' + r.stdout +
+      r.stderr.slice(-400));
+    }
+  });
+  const runsFail = stubbed(['check-held'], state,
+    Object.assign({ RELEASES_JSON: '[]', GH_FAIL_RUNS: '1' }, held));
+  t.check(runsFail.status !== 0 && /could not be/.test(runsFail.stderr) &&
+          !/^::notice::/m.test(runsFail.stdout),
+  'check-held, the release runs cannot be listed: refused',
+  runsFail.stderr.slice(-300));
+
   // The image's own :M.N.O.<build> is never a candidate's to replace.
   const own = stubbed(['check-held'], registry({ '1.1.1.0': candidate }),
     Object.assign({ RELEASES_JSON: '[]' }, held));

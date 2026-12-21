@@ -893,7 +893,8 @@ jobs:
   # job with the approved build (it asks for the approval again); every step
   # finds what an earlier attempt made and keeps it, or refuses when it is
   # not this build's. "Re-run all jobs" builds a NEW image, and step 1
-  # refuses it once the release is tagged in git, because a release's tags
+  # refuses it once anything was pushed (an earlier attempt's *Publish the
+  # images* is read from the Actions API, #3114), because a release's tags
   # are made once. When every image tag already holds this build, the download, load
   # and push are skipped, so a re-run works after the artifact's seven days.
   #
@@ -939,7 +940,10 @@ jobs:
     # push and the dispatch fallback for one untagged VERSION, approved at
     # nearly the same moment, could otherwise both pass check-held and push
     # two different builds as M.N.O. The second waits for the first and then
-    # finds the tags held by the first's build, and refuses. GitHub keeps one
+    # finds the tags held by the first's build, and refuses: check-held
+    # finds the first run's *Publish the images* in the Actions API, so the
+    # first's :M.N.O is never taken for a candidate's (#3114), whether or
+    # not the first got as far as v<M.N.O>. GitHub keeps one
     # PENDING job per group: a third cancels the waiting second, which has
     # pushed nothing. tests/release_gate.js pins this (GATED_CONCURRENCY).
     concurrency:
@@ -980,9 +984,12 @@ jobs:
       #     (#3114, rcbj 2026-12-21: builds before a release tag M.N.O, "it
       #     will be like that every time"), and *Publish the images* replaces
       #     it: check-held counts it as one when there is no git tag
-      #     v<M.N.O>, no GitHub release v<M.N.O> (published or draft) and no
-      #     release body naming its digest, and prints a ::notice:: naming
-      #     the digest replaced. :<M.N.O.build> is never replaced.
+      #     v<M.N.O>, no GitHub release v<M.N.O> (published or draft), no
+      #     release body naming its digest, and no OTHER run of this
+      #     workflow whose *Publish the images* ran for M.N.O (an earlier
+      #     release attempt, which pushes before it tags), and prints a
+      #     ::notice:: naming the digest replaced. :<M.N.O.build> is never
+      #     replaced.
       #     When every one of them holds this build already, `pushed=true`
       #     and the next three steps are skipped;
       #   * AND THE RUN IS NOT STALE (#2908), unless the release is begun

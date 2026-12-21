@@ -333,6 +333,23 @@ manifest_config() {
 # published under another tag still counts). A draft counts as a release
 # because somebody began publishing it, and the release job's own *Publish
 # the GitHub release* step refuses one rather than guess what it was for.
+#
+# AND NO OTHER RELEASE RUN PUSHED IT (the merger's review of #3115). A
+# candidate no longer pushes :M.N.O at all (`push-candidate` pushes
+# M.N.O-candidate), so another image there comes from one of two places:
+# a build from before the release gate (1.2.0's of 2026-11-27), or an
+# EARLIER RELEASE ATTEMPT, which pushes its images several steps before it
+# makes v<M.N.O>. The second must still refuse: a release that pushed and
+# then failed, followed by another approved run (the push run beside the
+# dispatch fallback, "Re-run all jobs", a fallback after the artifact
+# expired), would otherwise push its build over the first's. So it is
+# asked POSITIVELY, of the Actions API (release_push_runs): any run of
+# build-container.yml on this branch, other than this one, whose *Publish
+# the release* job reached *Publish the images* (any attempt; the step
+# started, and was not skipped) for a commit whose VERSION is RELEASE_TAG,
+# makes the tag a release's. Run 50843268411, refused before its push,
+# reached it as `skipped`, so 1.2.0 is still a candidate.
+#
 # Then the release replaces the tag and the run logs which digest it
 # replaced and why, as a notice. Any of those questions that cannot be
 # answered DIES: "cannot tell" must never read as "a candidate", because
@@ -341,9 +358,54 @@ manifest_config() {
 # REPO TAG HELD AT WANT: REPO:TAG holds config HELD at manifest AT, and
 # this run would push WANT. Prints the notice and returns 0 for a
 # candidate; dies with the refusal otherwise.
-# The git tag and the releases are read once per run (RELEASE_FACTS).
+# The git tag, the releases and the release runs are read once per run
+# (RELEASE_FACTS, RELEASE_LIST, RELEASE_PUSHES).
 RELEASE_FACTS=""
 RELEASE_LIST=""
+RELEASE_PUSHES=""
+
+# The runs of build-container.yml on this branch, other than this one, whose
+# *Publish the release* job reached *Publish the images* (in any attempt)
+# for a commit whose VERSION is RELEASE_TAG: their ids, one a line, or
+# `none`. Every run's jobs are read, so a release that pushed long ago
+# still counts; any failed read FAILS, never "none".
+release_push_runs() {
+  local branch="${GITHUB_REF_NAME:-}" self="${GITHUB_RUN_ID:-}"
+  local runs run sha jobs version found=""
+  [ -n "${branch}" ] && [ -n "${self}" ] ||
+    die "GITHUB_REF_NAME and GITHUB_RUN_ID must be set to ask which runs" \
+        "pushed ${RELEASE_TAG}; nothing was published."
+  runs="$(gh api --paginate \
+    "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${branch}&per_page=100" |
+    jq -rs --arg self "${self}" '[.[].workflow_runs[]]
+      | .[] | select((.id | tostring) != $self)
+      | "\(.id) \(.head_sha)"')" ||
+    die "the runs of build-container.yml on ${branch} could not be" \
+        "listed; nothing was published."
+  while read -r run sha; do
+    [ -n "${run}" ] || continue
+    jobs="$(gh api --paginate \
+      "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/jobs?filter=all&per_page=100" \
+      </dev/null |
+      jq -rs '[.[].jobs[]
+        | select(.name == "Publish the release")
+        | .steps[]? | select(.name == "Publish the images")
+        | select(.status == "in_progress" or (.status == "completed"
+                 and .conclusion != "skipped"))] | length')" ||
+      die "the jobs of run ${run} could not be read; nothing was published."
+    [ "${jobs}" != 0 ] || continue
+    version="$(gh api "repos/${GITHUB_REPOSITORY}/contents/VERSION?ref=${sha}" \
+      </dev/null |
+      jq -r '.content' | base64 -d | tr -d '[:space:]')" ||
+      die "VERSION at ${sha} (run ${run}) could not be read; nothing was" \
+          "published."
+    if [ "${version}" = "${RELEASE_TAG}" ]; then
+      found="${found}${run}"$'\n'
+    fi
+  done <<<"${runs}"
+  printf '%s' "${found:-none}"
+}
+
 candidate_of() {
   local repo="$1" tag="$2" held="$3" at="$4" want="$5"
   local release="v${RELEASE_TAG}"
@@ -377,6 +439,16 @@ candidate_of() {
     die "${repo}:${tag} already holds ${held}, not this run's ${want}," \
         "and ${named//$'\n'/, } exists: ${once}"
   fi
+  if [ -z "${RELEASE_PUSHES}" ]; then
+    RELEASE_PUSHES="$(release_push_runs)" ||
+      die "which runs pushed ${RELEASE_TAG} could not be told; nothing was" \
+          "published."
+  fi
+  if [ "${RELEASE_PUSHES}" != none ]; then
+    die "${repo}:${tag} already holds ${held}, not this run's ${want}," \
+        "and run ${RELEASE_PUSHES//$'\n'/, } of build-container.yml" \
+        "already pushed release ${RELEASE_TAG}'s images: ${once}"
+  fi
   bodies="$(jq -r --arg d "${at}" '.[]
     | select((.body // "") | contains($d)) | .tag_name' \
     <<<"${RELEASE_LIST}")" ||
@@ -388,8 +460,9 @@ candidate_of() {
   fi
   echo "::notice::${repo}:${tag} holds the candidate ${at} (image" \
        "${held}): no git tag ${release}, no GitHub release ${release}" \
-       "(published or draft), and no release names that digest, so this" \
-       "release replaces it with ${want}."
+       "(published or draft), no release names that digest, and no other" \
+       "release run pushed ${RELEASE_TAG}, so this release replaces it" \
+       "with ${want}."
 }
 
 # A RELEASE'S TAGS ARE MADE ONCE (#2806, third review): before the release
