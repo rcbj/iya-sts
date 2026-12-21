@@ -560,8 +560,20 @@ app.use(function refuseForeignEdge(req, res, next) {
 // cell placement, the pool. `ForwardedClientCertificate.fromTrustedProxy()`
 // also refuses a proxy socket still marked pending.
 // ---------------------------------------------------------------------------
+//
+// **A PROXY'S OWN SESSION WAITS ONLY FOR A PENDING VERDICT (#3105, fourth
+// review).** Here, above the adopter and the edge view, the socket is the
+// raw one of an edge proxy (`global.edgeProxies`) or an RFC 9440 proxy
+// (`tls.trustedProxyAddresses`), whose chain the view below discards or
+// does not use. Waiting for that chain to replicate would stall every
+// resumed proxy connection for nothing, which nothing did before #3105. So
+// for such a peer, only a socket marked pending is waited on, and for its
+// verdict alone (`verdictOnly`); one with no mark goes straight on
+// (`revocation_status.resumedChainMiddleware()`, which decides it).
+// ---------------------------------------------------------------------------
 let resumedChainWait = null;
-// A HOT PATH: every request passes it, so no Entering/Leaving pair.
+// A HOT PATH: every request passes it, so no Entering/Leaving pair. The
+// proxy case is `revocation_status.resumedChainMiddleware()`'s.
 app.use(function awaitResumedChainLazily(req, res, next) {
   if (!resumedChainWait) {
     resumedChainWait = require('./revocation_status').resumedChainMiddleware();

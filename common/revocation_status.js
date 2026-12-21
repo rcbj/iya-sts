@@ -893,14 +893,22 @@ function rememberedChain(raw) {
  */
 function awaitResumedChain(socket, options) {
   log.debug("Entering awaitResumedChain().");
-  // ONE SETTLEMENT PER SOCKET WHILE A VERDICT IS PENDING (#3105 review):
-  // `tls_server.js`'s observer and `common/app.js`'s middleware both wait on
-  // a pending resumption, and the second caller joins the first one's wait
-  // rather than pulling the store again. Once settled the memo is dropped,
-  // so a later request on the connection asks afresh, as before.
-  if (socket && socket.stsResumedSettling) {
+  // ONE SETTLEMENT PER SOCKET AND KIND OF WAIT WHILE A VERDICT IS PENDING
+  // (#3105 reviews): `tls_server.js`'s observer and `common/app.js`'s
+  // middleware both wait on a pending resumption, and a second caller asking
+  // for the same thing joins the first one's wait rather than pulling the
+  // store again. A wait for the verdict alone (`verdictOnly`) and one for the
+  // verdict and the chain are kept apart, so a caller that needs the chain
+  // never returns early on the other's, and one that does not is never held
+  // for a chain. Whichever settles first decides (`settleResumedHold()` acts
+  // once, on the marks it clears); the other's settlement finds nothing
+  // pending. Once settled the memo is dropped, so a later request on the
+  // connection asks afresh, as before.
+  const memo = options && options.verdictOnly
+    ? 'stsResumedVerdictSettling' : 'stsResumedSettling';
+  if (socket && socket[memo]) {
     log.debug("Leaving awaitResumedChain(). Joining the wait in progress.");
-    return socket.stsResumedSettling;
+    return socket[memo];
   }
   const pending = resumedVerdictPending(socket);
   const settling = waitForResumedRow(socket, options || {})
@@ -909,12 +917,12 @@ function awaitResumedChain(socket, options) {
       return arrived;
     });
   if (pending) {
-    socket.stsResumedSettling = settling;
+    socket[memo] = settling;
     settling.then(function () {
-      socket.stsResumedSettling = null;
+      socket[memo] = null;
     }, function (e) {
       log.debug("Caught in awaitResumedChain(): " + ((e && e.message) || e));
-      socket.stsResumedSettling = null;
+      socket[memo] = null;
     });
   }
   log.debug("Leaving awaitResumedChain().");
@@ -1112,6 +1120,51 @@ async function waitForResumedRow(socket, options) {
  *
  * @returns an express middleware
  */
+// A PROXY'S OWN RESUMED SESSION WAITS ONLY FOR A PENDING VERDICT (#3105,
+// fourth review). `common/app.js` mounts the middleware below above the RFC
+// 9440 adopter and the edge view, so for an edge proxy (`global.edgeProxies`)
+// or an RFC 9440 proxy (`tls.trustedProxyAddresses`) the socket here is the
+// proxy's own, whose chain the view discards or does not use. Waiting for
+// that chain would stall every resumed proxy connection for nothing, which
+// nothing did before #3105; a pending verdict is still settled, for itself
+// alone, before the adopter reads `authorized`.
+// Whether a request's peer is such a proxy. A peer that cannot be
+// classified is not one, so it gets the whole wait, which only costs time.
+function proxyPeer(req) {
+  log.debug("Entering proxyPeer().");
+  let proxy = false;
+  try {
+    proxy = require('./client_address').peerInEdgeProxies(req) === true ||
+      require('./forwarded_client_certificate').fromProxyAddress(req) ===
+        true;
+  } catch (e) {
+    log.debug("Caught in proxyPeer(): " + ((e && e.message) || e));
+    proxy = false;
+  }
+  log.debug("Leaving proxyPeer(). " + proxy);
+  return proxy;
+}
+
+// A proxy's resumed session: its pending verdict settled, and no chain
+// waited for. A wait that fails demotes it.
+function settleProxyVerdict(socket, next) {
+  log.debug("Entering settleProxyVerdict().");
+  if (!resumedVerdictPending(socket)) {
+    log.debug("Leaving settleProxyVerdict(). Nothing pending.");
+    next();
+    return;
+  }
+  awaitResumedChain(socket, { verdictOnly: true }).then(function () {
+    next();
+  }, function (e) {
+    log.debug("Caught in settleProxyVerdict(): " + ((e && e.message) || e));
+    socket.authorized = false;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+    next();
+  });
+  log.debug("Leaving settleProxyVerdict(). Waiting for the verdict.");
+}
+
 function resumedChainMiddleware() {
   log.debug("Entering resumedChainMiddleware().");
   log.debug("Leaving resumedChainMiddleware().");
@@ -1122,6 +1175,10 @@ function resumedChainMiddleware() {
     if (!socket || typeof socket.isSessionReused !== 'function' ||
         socket.authorized !== true || !socket.isSessionReused()) {
       next();
+      return;
+    }
+    if (proxyPeer(req)) {
+      settleProxyVerdict(socket, next);
       return;
     }
     awaitResumedChain(socket).then(function () {

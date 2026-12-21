@@ -87,7 +87,15 @@
 //      for no forwarded certificate (the third review):
 //      `fromTrustedProxy()` refuses a proxy socket marked pending, and in
 //      `common/app.js` the wait runs above the RFC 9440 adopter and the
-//      edge view, both of which replace `req.socket`.
+//      edge view, both of which replace `req.socket`;
+//   N. a proxy's own resumption is not held for a chain (the fourth
+//      review): from an edge proxy's address (`global.edgeProxies`), a
+//      resumed session with its verdict here and its chain not is answered
+//      at once, where any other peer waits `tls.resumedChainWaitMs` for the
+//      chain (#406) — the control;
+//   O. and one still marked pending is settled before it is answered: the
+//      broken chain resumed from the edge's address with its row withheld
+//      is unverified once the wait runs out.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -648,8 +656,53 @@ async function run(t) {
             'adopter and the edge view, which replace req.socket',
             'wait at ' + waitAt + ', adopter at ' + adopterAt +
             ', edge view at ' + emptyAt);
+
+    // -----------------------------------------------------------------------
+    t.log.info('N. an edge proxy\'s resumption is not held for a chain');
+    // -----------------------------------------------------------------------
+    config.setOverride('global.mode', 'development');
+    sharing.add(nodes.b);
+    const verdictNoChain = async function () {
+      log.debug("Entering verdictNoChain().");
+      const made = await ask(nodes.a, good, null);
+      revocation.resetCache();
+      // The verdict replicated and the chain not yet: a row with no chain.
+      revocation.rememberPathVerdict(goodLeaf, true);
+      const answer = await ask(nodes.b, good, made.session);
+      log.debug("Leaving verdictNoChain().");
+      return answer;
+    };
+    const notProxy = await verdictNoChain();
+    t.check(notProxy.resumed && notProxy.line === 'verified' &&
+            notProxy.ms >= WAIT_MS - 100,
+            'N. the control: from a peer that is no proxy, the chain is ' +
+            'waited for (#406)', JSON.stringify(notProxy));
+    const edgeSet = config.setOverride('global.edgeProxies', '127.0.0.1/32');
+    t.check(!!edgeSet && edgeSet.ok !== false,
+            'N. the loopback address is an edge proxy for the rest',
+            JSON.stringify(edgeSet && edgeSet.errors));
+    const fromEdge = await verdictNoChain();
+    t.check(fromEdge.resumed && fromEdge.line === 'verified' &&
+            fromEdge.ms < WAIT_MS - 300,
+            'N. from an edge proxy with no verdict pending, it is answered ' +
+            'at once', JSON.stringify(fromEdge));
+
+    // -----------------------------------------------------------------------
+    t.log.info('O. an edge proxy\'s pending verdict is still settled first');
+    // -----------------------------------------------------------------------
+    const edgeBroken = await ask(nodes.a, broken, null);
+    revocation.resetCache();
+    const edgePending = await ask(nodes.b, broken, edgeBroken.session);
+    t.check(edgePending.resumed && edgePending.line === 'unverified' &&
+            edgePending.error.indexOf('ERR_STS_PATH_RULES') === 0 &&
+            edgePending.ms >= WAIT_MS - 100,
+            'O. from an edge proxy with the verdict pending and never ' +
+            'arriving, it is settled, unverified, before it is answered',
+            JSON.stringify(edgePending));
+    sharing.clear();
   } finally {
     tickets.sharesKey = realSharesKey;
+    config.clearOverride('global.edgeProxies');
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');

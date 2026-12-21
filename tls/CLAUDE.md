@@ -2021,7 +2021,16 @@ things in this module's policy, all fixed here.
   `request_pool.peerOf()`) and the pool; below the realm middleware and the
   edge refusal, which read no certificate. Below the placement, a pending
   session was relayed as verified; below the adopter, a pending proxy
-  vouched for a forwarded certificate.
+  vouched for a forwarded certificate. **There, a proxy's own socket waits
+  only for a pending verdict** (the fourth review): for a peer in
+  `global.edgeProxies` or `tls.trustedProxyAddresses`,
+  `resumedChainMiddleware()` settles a
+  marked socket for its verdict alone (`verdictOnly`) and lets an unmarked
+  one straight on, because the chain it would wait for is one the view
+  below discards or does not use. The observer's wait is verdict-only too
+  (before #3105 it waited for nothing), and `awaitResumedChain()` keeps a
+  verdict-only wait and a chain wait apart, so neither caller is held for,
+  or released by, the other's.
   `peerOf()` also reports a socket still marked pending as unverified, and
   so do `recordClientCertificate()` and the RFC 9440 adopter's
   `fromTrustedProxy()` (whose proxy socket it then hides behind a view), by

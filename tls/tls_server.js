@@ -8057,17 +8057,20 @@ function observeConnectionsOn(server, label) {
     // (#3105 review): `authorized` is still OpenSSL's `true` until
     // `awaitResumedChain()` has settled it, and a sighting, an audit success
     // and a person filed for a session about to be demoted would be an
-    // authentication that never was. The wait is the one `common/app.js`'s
-    // middleware joins, so the store is pulled once.
+    // authentication that never was. For the verdict alone: before #3105
+    // the observer waited for nothing, and a proxy's raw socket, which this
+    // also sees, must not be held for a chain it will never use (the fourth
+    // review); a proxy's verdict-only wait in `common/app.js` joins this one.
     const settled = revocationStatus.resumedVerdictPending(socket)
-      ? revocationStatus.awaitResumedChain(socket).then(function () {
-        return null;
-      }, function (e) {
-        log.debug("Caught in the observer's wait: " +
-                  ((e && e.message) || e));
-        socket.authorized = false;
-        socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
-      })
+      ? revocationStatus.awaitResumedChain(socket, { verdictOnly: true })
+        .then(function () {
+          return null;
+        }, function (e) {
+          log.debug("Caught in the observer's wait: " +
+                    ((e && e.message) || e));
+          socket.authorized = false;
+          socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+        })
       : Promise.resolve(null);
     settled.then(function () {
       return checkedSocket(socket);

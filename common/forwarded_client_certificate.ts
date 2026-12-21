@@ -289,6 +289,28 @@ class ForwardedClientCertificate {
   }
 
   /**
+   * Says whether a request's peer is at a trusted proxy's address
+   * (`tls.trustedProxyAddresses`, with a certificate pinned), whatever it
+   * presented (#3105, fourth review). `common/app.js` asks it so that a
+   * proxy's own resumed session waits only for a pending verdict, never for
+   * a chain the adopter replaces.
+   *
+   * @param req - the request
+   * @returns true when the peer is in a trusted proxy's range
+   */
+  fromProxyAddress(req: Json): boolean {
+    const { log, clientAddress: addresses } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.fromProxyAddress().");
+    const wanted = this.configured();
+    const inside = wanted.fingerprints.length + wanted.keys.length > 0 &&
+      wanted.ranges.count > 0 &&
+      addresses.inRanges(addresses.peerAddressOf(req), wanted.ranges);
+    log.debug("Leaving ForwardedClientCertificate.fromProxyAddress(). " +
+              inside);
+    return !!inside;
+  }
+
+  /**
    * Whether a request arrived from a trusted TLS-terminating proxy: on a
    * connection whose own client certificate verified and is one of
    * `tls.trustedProxyCertificates` — by its own SHA-256 or, for an `spki:`
@@ -884,6 +906,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   configured: slot.forward('configured'),
   fromTrustedProxy: slot.forward('fromTrustedProxy'),
+  fromProxyAddress: slot.forward('fromProxyAddress'),
   verify: slot.forward('verify'),
   middleware: slot.forward('middleware')
 };
