@@ -1,0 +1,560 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_holds_routes.js
+//
+// ===========================================================================
+// RESTRICTION-HOLD ROUTES (#3028, section 14), in process.
+//
+// The handlers, called with a fake request and response, against the
+// real hold store. A control that is reversed fails here: a missing
+// host and free text are refusals, restore clears the row without an
+// approvals field and does not drop approvals a body sends as empty,
+// the notify hook is told the caller rather than the body's actor,
+// and a presented token without admin:write is forbidden and places
+// nothing. No Authorization header is the open API, not a 403.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const api = require('../mgmt-api/agent_holds_api');
+const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
+
+const log = require('bunyan').createLogger({
+  name: 'agent_holds_routes',
+  level: process.env.LOG_LEVEL || 'info'
+});
+
+const NAME_HOST = 'Name the agent host.';
+const NAME_TEXT = 'A hold names an agent-host id, not free text.';
+const NAME_CALLER = 'Name the caller.';
+const HELD = 'That agent is held on this host.';
+const NEEDS_WRITE = 'This operation needs admin:write.';
+
+const CODE_HOST = 'STS-AGENT-0215';
+const CODE_TEXT = 'STS-AGENT-0224';
+const CODE_CALLER = 'STS-AGENT-0218';
+const CODE_HELD = 'STS-AGENT-0223';
+const WRITE = 'STS-AGENT-0071';
+
+const PLACE = '/admin-api/agent-holds/place';
+const RESTORE = '/admin-api/agent-holds/restore';
+const CHECK = '/admin-api/agent-holds/check';
+
+function hostList() {
+  log.debug('Entering hostList().');
+  const list = [{ id: 'Host-1' }, { id: 'Host-2' }];
+  log.debug('Leaving hostList().');
+  return list;
+}
+
+function placeBody() {
+  log.debug('Entering placeBody().');
+  const body = {
+    userId: 'alice',
+    hostId: ' host-1 ',
+    hosts: hostList(),
+    actor: 'forged',
+    status: 'cleared',
+    standingApprovalIds: ['keep-me', 'also'],
+    agentId: 'agent-1'
+  };
+  log.debug('Leaving placeBody().');
+  return body;
+}
+
+function restoreBody(id, extra) {
+  log.debug('Entering restoreBody().');
+  const body = {
+    holdId: id,
+    hosts: hostList(),
+    actor: 'forged',
+    status: 'held'
+  };
+  const given = extra || {};
+  const names = Object.keys(given);
+  for (let i = 0; i < names.length; i += 1) {
+    body[names[i]] = given[names[i]];
+  }
+  log.debug('Leaving restoreBody().');
+  return body;
+}
+
+function openCaller(name) {
+  log.debug('Entering openCaller().');
+  const caller = { name: name };
+  log.debug('Leaving openCaller().');
+  return caller;
+}
+
+function build() {
+  log.debug('Entering build().');
+  const notices = [];
+  const rows = [];
+  const deps = api.AgentHoldsApi.defaultDeps();
+  deps.notify = function (notice) {
+    notices.push(notice);
+  };
+  deps.audit = {
+    audit: function (event) {
+      rows.push(event);
+    }
+  };
+  const door = new api.AgentHoldsApi(deps);
+  const handlers = {};
+  door.registerRoutes({
+    post: function (path, handler) {
+      handlers[path] = handler;
+    }
+  });
+  const out = {
+    notices: notices,
+    rows: rows,
+    handlers: handlers
+  };
+  log.debug('Leaving build().');
+  return out;
+}
+
+function call(fn, options) {
+  log.debug('Entering call().');
+  const opts = options || {};
+  const captured = { status: 0, text: '', cache: '' };
+  const headers = { 'content-type': 'application/json' };
+  if (opts.authorization) {
+    headers.authorization = opts.authorization;
+  }
+  const req = {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify(opts.body || {})
+  };
+  const res = {
+    locals: {},
+    status: function (code) {
+      log.debug('Entering status().');
+      captured.status = code;
+      log.debug('Leaving status().');
+      return res;
+    },
+    type: function () {
+      log.debug('Entering type().');
+      log.debug('Leaving type().');
+      return res;
+    },
+    set: function (name, value) {
+      log.debug('Entering set().');
+      if (String(name).toLowerCase() === 'cache-control') {
+        captured.cache = value;
+      }
+      log.debug('Leaving set().');
+      return res;
+    },
+    send: function (text) {
+      log.debug('Entering send().');
+      captured.text = String(text || '');
+      log.debug('Leaving send().');
+      return res;
+    }
+  };
+  if (opts.caller) {
+    res.locals.apiCaller = opts.caller;
+  }
+  let thrown = null;
+  if (typeof fn === 'function') {
+    try {
+      fn(req, res, function (err) {
+        thrown = err || new Error('next');
+      });
+    } catch (e) {
+      log.debug('Caught in call(): ' + ((e && e.message) || e));
+      thrown = e;
+    }
+  }
+  let body = null;
+  try {
+    body = JSON.parse(captured.text || 'null');
+  } catch (e) {
+    log.debug('Caught in call(): ' + ((e && e.message) || e));
+    body = { raw: captured.text };
+  }
+  const out = {
+    status: captured.status,
+    body: body,
+    cache: captured.cache,
+    code: errorCodes.codeOf(res) || '',
+    thrown: thrown
+  };
+  log.debug('Leaving call().');
+  return out;
+}
+
+function clean(body) {
+  log.debug('Entering clean().');
+  const text = JSON.stringify(body);
+  log.debug('Leaving clean().');
+  return text.indexOf('STS-') < 0;
+}
+
+function refused(t, answered, status, code, sentence, what) {
+  log.debug('Entering refused().');
+  const errors = answered.body && answered.body.errors;
+  t.check(!answered.thrown && answered.status === status &&
+    answered.body && answered.body.ok === false &&
+    errors && errors.length === 1 && errors[0] === sentence &&
+    clean(answered.body) && answered.code === code &&
+    answered.cache === 'no-store',
+    what, JSON.stringify({
+      status: answered.status,
+      code: answered.code,
+      cache: answered.cache,
+      body: answered.body,
+      thrown: answered.thrown && String(answered.thrown.message ||
+        answered.thrown)
+    }));
+  log.debug('Leaving refused().');
+}
+
+function approvalsOf(hold) {
+  log.debug('Entering approvalsOf().');
+  const ids = hold && hold.standingApprovalIds;
+  const text = JSON.stringify(Array.isArray(ids) ? ids : null);
+  log.debug('Leaving approvalsOf().');
+  return text;
+}
+
+function noticeAt(built, index) {
+  log.debug('Entering noticeAt().');
+  const list = built && built.notices;
+  const notice = (list && list[index]) || {};
+  log.debug('Leaving noticeAt().');
+  return notice;
+}
+
+function routes(t) {
+  log.debug('Entering routes().');
+  const built = build();
+  const mounted = [];
+  api.registerRoutes({
+    post: function (path, handler) {
+      mounted.push({
+        path: path,
+        fn: typeof handler === 'function'
+      });
+    }
+  });
+  const wanted = [PLACE, RESTORE, CHECK].sort();
+  const got = Object.keys(built.handlers).sort();
+  const exported = [];
+  let eachIsFn = mounted.length === wanted.length;
+  for (let i = 0; i < mounted.length; i += 1) {
+    exported.push(mounted[i].path);
+    if (!mounted[i].fn) {
+      eachIsFn = false;
+    }
+  }
+  exported.sort();
+  const placeFn = typeof built.handlers[PLACE] === 'function';
+  const restoreFn = typeof built.handlers[RESTORE] === 'function';
+  const checkFn = typeof built.handlers[CHECK] === 'function';
+  t.check(got.join('\n') === wanted.join('\n') &&
+    exported.join('\n') === wanted.join('\n') &&
+    eachIsFn && placeFn && restoreFn && checkFn &&
+    typeof api.registerRoutes === 'function',
+    'the three hold posts are functions and are not mounted by load',
+    JSON.stringify({ got: got, exported: exported }));
+  log.debug('Leaving routes().');
+}
+
+function missingHost(t) {
+  log.debug('Entering missingHost().');
+  const built = build();
+  const placed = call(built.handlers[PLACE], {
+    caller: openCaller('ada'),
+    body: {
+      userId: 'alice',
+      agentId: 'agent-1',
+      actor: 'forged'
+    }
+  });
+  refused(t, placed, HttpStatus.BAD_REQUEST, CODE_HOST, NAME_HOST,
+    'a missing host is refused, and the body actor is not enough');
+  const looked = call(built.handlers[CHECK], {
+    caller: openCaller('ada'),
+    body: {
+      agentId: 'agent-1',
+      userId: 'alice',
+      hosts: hostList()
+    }
+  });
+  refused(t, looked, HttpStatus.BAD_REQUEST, CODE_HOST, NAME_HOST,
+    'check refuses a missing host');
+  t.check(built.notices.length === 0,
+    'a missing host does not notify',
+    JSON.stringify(built.notices));
+  log.debug('Leaving missingHost().');
+}
+
+function freeText(t) {
+  log.debug('Entering freeText().');
+  const built = build();
+  const body = {
+    userId: 'alice',
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: ['Host-1'],
+    actor: 'forged'
+  };
+  const placed = call(built.handlers[PLACE], {
+    caller: openCaller('ada'),
+    body: body
+  });
+  refused(t, placed, HttpStatus.BAD_REQUEST, CODE_TEXT, NAME_TEXT,
+    'a host list of free text is refused');
+  const looked = call(built.handlers[CHECK], {
+    caller: openCaller('ada'),
+    body: {
+      agentId: 'agent-1',
+      hostId: 'Host-1',
+      hosts: ['Host-1']
+    }
+  });
+  refused(t, looked, HttpStatus.BAD_REQUEST, CODE_TEXT, NAME_TEXT,
+    'check refuses free text');
+  t.check(built.notices.length === 0,
+    'free text does not notify',
+    JSON.stringify(built.notices));
+  log.debug('Leaving freeText().');
+}
+
+function roundTrip(t) {
+  log.debug('Entering roundTrip().');
+  const built = build();
+  const placed = call(built.handlers[PLACE], {
+    caller: openCaller('ada'),
+    body: placeBody()
+  });
+  const hold = placed.body && placed.body.hold;
+  const told = noticeAt(built, 0);
+  const toldHold = told.hold || {};
+  const audited = built.rows[0] || {};
+  t.check(!placed.thrown && placed.status === HttpStatus.OK &&
+    placed.body && placed.body.ok === true &&
+    clean(placed.body) && placed.cache === 'no-store' &&
+    hold && hold.actor === 'ada' && hold.actor !== 'forged' &&
+    hold.hostId === 'Host-1' && hold.status === 'held' &&
+    hold.userId === 'alice' &&
+    approvalsOf(hold) === '["keep-me","also"]' &&
+    built.notices.length === 1 &&
+    told.kind === 'hold-placed' && told.actor === 'ada' &&
+    told.actor !== 'forged' && toldHold.userId === 'alice' &&
+    audited.actor === 'ada' && audited.actor !== 'forged' &&
+    audited.action === 'agent.hold.placed' &&
+    audited.outcome === 'success',
+    'place records the caller, not the body, and notifies that caller',
+    JSON.stringify({
+      status: placed.status,
+      body: placed.body,
+      notices: built.notices,
+      rows: built.rows
+    }));
+  const held = call(built.handlers[CHECK], {
+    caller: openCaller('ada'),
+    body: {
+      agentId: 'agent-1',
+      userId: 'alice',
+      hostId: 'Host-1',
+      hosts: hostList()
+    }
+  });
+  refused(t, held, HttpStatus.BAD_REQUEST, CODE_HELD, HELD,
+    'check refuses the agent the place is holding');
+  const omitted = restoreBody(hold ? hold.id : '');
+  const cleared = call(built.handlers[RESTORE], {
+    caller: openCaller('bea'),
+    body: omitted
+  });
+  const again = cleared.body && cleared.body.hold;
+  const toldAgain = noticeAt(built, 1);
+  const auditedAgain = built.rows[1] || {};
+  t.check(!Object.prototype.hasOwnProperty.call(omitted,
+    'standingApprovalIds') &&
+    !cleared.thrown && cleared.status === HttpStatus.OK &&
+    cleared.body && cleared.body.ok === true &&
+    clean(cleared.body) && cleared.cache === 'no-store' &&
+    again && again.status === 'cleared' && again.actor === 'bea' &&
+    again.actor !== 'forged' &&
+    approvalsOf(again) === '["keep-me","also"]' &&
+    built.notices.length === 2 &&
+    toldAgain.kind === 'hold-restored' &&
+    toldAgain.actor === 'bea' && toldAgain.actor !== 'forged' &&
+    auditedAgain.actor === 'bea' &&
+    auditedAgain.action === 'agent.hold.restored',
+    'restore needs no approvals field, keeps them, and names the ' +
+      'caller',
+    JSON.stringify({
+      body: cleared.body,
+      notices: built.notices,
+      rows: built.rows
+    }));
+  const read = call(built.handlers[CHECK], {
+    caller: openCaller('ada'),
+    body: {
+      agentId: 'agent-1',
+      userId: 'alice',
+      hostId: 'host-1',
+      hosts: hostList(),
+      holdId: hold ? hold.id : ''
+    }
+  });
+  const readHold = read.body || {};
+  t.check(!read.thrown && read.status === HttpStatus.OK &&
+    readHold.ok === true && readHold.held === false &&
+    readHold.status === 'cleared' &&
+    approvalsOf(readHold) === '["keep-me","also"]' &&
+    clean(read.body),
+    'check after restore is not a hold and still returns the ' +
+      'approvals',
+    JSON.stringify(read.body));
+  const wiped = call(built.handlers[RESTORE], {
+    caller: openCaller('cara'),
+    body: restoreBody(hold ? hold.id : '', {
+      standingApprovalIds: []
+    })
+  });
+  const kept = wiped.body && wiped.body.hold;
+  const toldWiped = noticeAt(built, 2);
+  t.check(!wiped.thrown && wiped.status === HttpStatus.OK &&
+    kept && kept.status === 'cleared' && kept.actor === 'cara' &&
+    approvalsOf(kept) === '["keep-me","also"]' &&
+    built.notices.length === 3 &&
+    toldWiped.actor === 'cara' && toldWiped.kind === 'hold-restored',
+    'an empty approvals field on restore does not delete them',
+    JSON.stringify(wiped.body));
+  log.debug('Leaving roundTrip().');
+}
+
+function noWrite(t) {
+  log.debug('Entering noWrite().');
+  const built = build();
+  const denied = call(built.handlers[PLACE], {
+    caller: { name: 'ada', scopes: ['admin:read'] },
+    body: placeBody()
+  });
+  refused(t, denied, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
+    'a scope list without admin:write is forbidden with no ' +
+      'Authorization header');
+  const row = built.rows[0] || {};
+  t.check(row.actor === 'ada' && row.actor !== 'forged' &&
+    row.action === 'agent.hold.administration.refused' &&
+    row.errorCode === WRITE,
+    'the refusal names the caller, not the body',
+    JSON.stringify(built.rows));
+  const gated = call(built.handlers[CHECK], {
+    caller: { name: 'ada', scopes: ['admin:read'] },
+    body: {
+      agentId: 'agent-1',
+      userId: 'alice',
+      hostId: 'Host-1',
+      hosts: hostList()
+    }
+  });
+  refused(t, gated, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
+    'check refuses a presented token without admin:write');
+  const looked = call(built.handlers[CHECK], {
+    caller: openCaller('ada'),
+    body: {
+      agentId: 'agent-1',
+      userId: 'alice',
+      hostId: 'Host-1',
+      hosts: hostList()
+    }
+  });
+  t.check(!looked.thrown && looked.status === HttpStatus.OK &&
+    looked.body && looked.body.ok === true &&
+    looked.body.held === false && built.notices.length === 0,
+    'the forbidden place did not hold the agent',
+    JSON.stringify(looked.body));
+  log.debug('Leaving noWrite().');
+}
+
+function bearer(t) {
+  log.debug('Entering bearer().');
+  const built = build();
+  const denied = call(built.handlers[PLACE], {
+    caller: openCaller('ada'),
+    authorization: 'Bearer not-a-token',
+    body: placeBody()
+  });
+  refused(t, denied, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
+    'a bearer token without admin:write is forbidden');
+  t.check(built.notices.length === 0,
+    'an unverified token does not place the hold',
+    JSON.stringify(built.notices));
+  const writer = build();
+  const made = call(writer.handlers[PLACE], {
+    caller: { name: 'cara', scopes: ['admin:write'] },
+    authorization: 'Bearer not-a-token',
+    body: placeBody()
+  });
+  const hold = made.body && made.body.hold;
+  const told = noticeAt(writer, 0);
+  t.check(!made.thrown && made.status === HttpStatus.OK &&
+    made.body && made.body.ok === true &&
+    hold && hold.actor === 'cara' && hold.actor !== 'forged' &&
+    hold.status === 'held' &&
+    writer.notices.length === 1 && told.actor === 'cara',
+    'admin:write on the gate is enough, and the actor is the caller',
+    JSON.stringify(made.body));
+  log.debug('Leaving bearer().');
+}
+
+function nobody(t) {
+  log.debug('Entering nobody().');
+  const built = build();
+  const answered = call(built.handlers[PLACE], {
+    body: placeBody()
+  });
+  refused(t, answered, HttpStatus.BAD_REQUEST, CODE_CALLER,
+    NAME_CALLER,
+    'no caller is a refusal, and the body actor is not a caller');
+  t.check(answered.status !== HttpStatus.FORBIDDEN &&
+    built.notices.length === 0,
+    'a request with no Authorization header is not forbidden',
+    JSON.stringify({
+      status: answered.status,
+      body: answered.body
+    }));
+  log.debug('Leaving nobody().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  t.log.info('=== 1. the three posts ===');
+  routes(t);
+  t.log.info('=== 2. a missing host is refused ===');
+  missingHost(t);
+  t.log.info('=== 3. free text is refused ===');
+  freeText(t);
+  t.log.info('=== 4. place, then restore ===');
+  roundTrip(t);
+  t.log.info('=== 5. admin:write is required of a presented token ===');
+  noWrite(t);
+  t.log.info('=== 6. a bearer token is not the open API ===');
+  bearer(t);
+  t.log.info('=== 7. no caller is not a 403 ===');
+  nobody(t);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_holds_routes',
+  describe: 'Restriction-hold routes (#3028): a missing or free-text ' +
+    'host is refused, restore keeps standing approvals, the caller ' +
+    'is the actor who is notified, and a token without admin:write ' +
+    'is forbidden',
+  run: run
+};

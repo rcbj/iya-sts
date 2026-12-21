@@ -13,7 +13,8 @@
 // host is a refusal, not a pass. The actor is the caller argument.
 // Restore reads the row. A cleared hold stays cleared, and place does
 // not delete standing-approval ids. check refuses a held agent and
-// refuses an unknown hold id.
+// refuses an unknown hold id. Place and restore emit a signal and
+// notify the caller. A throw from either hook does not undo the hold.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -91,6 +92,12 @@ function fresh(realm) {
     },
     now: function () {
       return NOW;
+    },
+    // The default hook logs at info. These cases place thousands of
+    // rows, so the hook here records nothing. The notify case covers
+    // the real hook.
+    notify: function () {
+      log.debug('This store records the act without the info hook.');
     }
   });
   log.debug('Leaving fresh().');
@@ -131,6 +138,8 @@ function run(t) {
   capped(t);
   t.log.info('=== 6. another store and another realm ===');
   separated(t);
+  t.log.info('=== 7. a signal and a notification follow the act ===');
+  signalled(t);
   log.debug('Leaving run().');
 }
 
@@ -549,10 +558,142 @@ function separated(t) {
   log.debug('Leaving separated().');
 }
 
+function baseDeps(extra) {
+  log.debug('Entering baseDeps().');
+  const deps = {
+    log: log,
+    errorCodes: errorCodes,
+    realms: {
+      currentId: function () {
+        return 'realm-a';
+      }
+    },
+    now: function () {
+      return NOW;
+    }
+  };
+  const given = extra || {};
+  const names = Object.keys(given);
+  for (let i = 0; i < names.length; i += 1) {
+    deps[names[i]] = given[names[i]];
+  }
+  log.debug('Leaving baseDeps().');
+  return deps;
+}
+
+function signalled(t) {
+  log.debug('Entering signalled().');
+  const Store = holds.constructor;
+  const emitted = [];
+  const noted = [];
+  const store = new Store(baseDeps({
+    signals: {
+      emit: function (body) {
+        emitted.push(body);
+        return { ok: true };
+      }
+    },
+    notify: function (notice) {
+      const row = notice && notice.hold;
+      const approvals = row && row.standingApprovalIds;
+      noted.push({
+        kind: notice && notice.kind,
+        actor: notice && notice.actor,
+        userId: row && row.userId,
+        approvals: Array.isArray(approvals) ? approvals.slice() : null
+      });
+    }
+  }));
+  const placed = placeFor(store, 'alice', 'agent-1', ['keep-me'],
+    'ada');
+  const hold = placed.ok ? placed.hold : null;
+  const sent = emitted[0] || {};
+  const told = noted[0] || {};
+  t.check(placed.ok === true && emitted.length === 1 &&
+    sent.type === 'hold-placed' &&
+    sent.subject === 'alice' &&
+    sent.subject !== 'forged' &&
+    sent.realm === 'realm-a' &&
+    noted.length === 1 && told.kind === 'hold-placed' &&
+    told.actor === 'ada' && told.actor !== 'forged' &&
+    told.userId === 'alice' &&
+    JSON.stringify(told.approvals) === '["keep-me"]',
+    '7a. place emits hold-placed and notifies the caller, not the body',
+    JSON.stringify({ emitted: emitted, noted: noted,
+      placed: placed }));
+  const cleared = store.restore({
+    holdId: hold ? hold.id : '',
+    hosts: hostList(),
+    actor: 'forged'
+  }, 'bea');
+  const again = emitted[1] || {};
+  const toldAgain = noted[1] || {};
+  const clearedHold = cleared.ok ? cleared.hold : {};
+  t.check(cleared.ok === true && clearedHold.status === 'cleared' &&
+    clearedHold.actor === 'bea' &&
+    JSON.stringify(clearedHold.standingApprovalIds) ===
+      '["keep-me"]' &&
+    emitted.length === 2 &&
+    again.type === 'hold-restored' &&
+    again.subject === 'alice' &&
+    noted.length === 2 && toldAgain.kind === 'hold-restored' &&
+    toldAgain.actor === 'bea' && toldAgain.actor !== 'forged' &&
+    JSON.stringify(toldAgain.approvals) === '["keep-me"]',
+    '7b. restore needs no approvals field, emits hold-restored, and ' +
+      'keeps them',
+    JSON.stringify({ cleared: cleared, noted: noted }));
+  const boomNoted = [];
+  const boom = new Store(baseDeps({
+    signals: {
+      emit: function () {
+        throw new Error('transmitter down');
+      }
+    },
+    notify: function (notice) {
+      boomNoted.push(notice.actor);
+    }
+  }));
+  const still = placeFor(boom, 'alice', 'agent-1', ['keep-me'], 'ada');
+  const read = still.ok ? boom.get(still.hold.id) : null;
+  t.check(still.ok === true && read && read.ok === true &&
+    read.hold.status === 'held' && read.hold.actor === 'ada' &&
+    JSON.stringify(read.hold.standingApprovalIds) === '["keep-me"]' &&
+    boomNoted.length === 1 && boomNoted[0] === 'ada',
+    '7c. a throwing emit does not fail place, and the caller is still ' +
+      'told',
+    JSON.stringify(still));
+  const loud = new Store(baseDeps({
+    signals: {
+      emit: function () {
+        return { ok: true };
+      }
+    },
+    notify: function () {
+      throw new Error('notify down');
+    }
+  }));
+  const anyway = placeFor(loud, 'alice', 'agent-1', ['keep-me'],
+    'ada');
+  const kept = anyway.ok ? loud.get(anyway.hold.id) : null;
+  t.check(anyway.ok === true && kept && kept.ok === true &&
+    kept.hold.actor === 'ada' && kept.hold.status === 'held',
+    '7d. a throwing notify does not fail place',
+    JSON.stringify(anyway));
+  const plain = new Store(baseDeps());
+  const quiet = placeFor(plain, 'alice', 'agent-1', ['keep-me'],
+    'ada');
+  t.check(quiet.ok === true && quiet.hold.actor === 'ada' &&
+    quiet.hold.status === 'held',
+    '7e. the default emitter and the default notify do not fail place',
+    JSON.stringify(quiet));
+  log.debug('Leaving signalled().');
+}
+
 module.exports = {
   name: 'agent_holds',
   describe: 'Restriction holds (#3028): a host id, the caller as ' +
-    'actor, restore keeps standing approvals, and check refuses a ' +
-    'held agent',
+    'actor, restore keeps standing approvals, check refuses a held ' +
+    'agent, and place emits and notifies without failing when a ' +
+    'hook throws',
   run: run
 };

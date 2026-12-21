@@ -42,14 +42,28 @@
 // for the same user and host revives that row, standing-approval ids
 // included.
 //
+// PLACE AND RESTORE EMIT A SIGNAL. The types are `hold-placed` and
+// `hold-restored`. The emitter is a dependency. It is built with a
+// sender that does nothing, so a missing transmitter cannot throw
+// into the act. A throw from `emit` is logged and the act still
+// succeeds. This module does not require `ssf.ts` and it does not
+// transmit.
+//
+// NOTIFY THE USER AND AN ADMINISTRATOR. `deps.notify` runs after a
+// successful place or restore, with the hold and the caller who
+// acted. The default logs that at info. It sends no mail and it
+// does not throw. A hook that throws is logged and does not undo
+// the hold.
+//
 // A library. It registers no route and it sends no mail. The codes
-// are marked and are not in the error-code table yet.
+// are marked on the refusal and are not sent.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
 import nodeCrypto = require('crypto');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
+import agentSignals = require('../ssf/agent_signals');
 
 const log = bunyan.createLogger({
   name: 'sts-agent-holds',
@@ -86,6 +100,16 @@ interface HoldCodes {
   tag(code: string): string;
 }
 
+interface HoldSignalBody {
+  type: string;
+  subject: string;
+  realm: string;
+}
+
+interface HoldSignal {
+  emit(body: HoldSignalBody): unknown;
+}
+
 interface HoldDeps {
   log: HoldLog;
   errorCodes: HoldCodes;
@@ -94,6 +118,8 @@ interface HoldDeps {
   };
   now(): number;
   id(): string;
+  signals: HoldSignal;
+  notify(notice: HoldNotice): void;
 }
 
 interface HoldEvent {
@@ -128,6 +154,12 @@ interface HoldView {
   agentIds: string[];
   standingApprovalIds: string[];
   events: HoldEvent[];
+}
+
+interface HoldNotice {
+  kind: 'hold-placed' | 'hold-restored';
+  hold: HoldView;
+  actor: string;
 }
 
 interface Refusal {
@@ -194,8 +226,9 @@ interface PlaceReady {
  * Restriction holds for one user on one agent host (#3028).
  *
  * The rows are fields of this instance. Placing a hold does not send
- * mail, and it does not write the service audit log: the actor is on
- * the row the route will record.
+ * mail and does not write the service audit log: the actor is on the
+ * row, and the route records it. A successful place or restore emits
+ * a signal and calls `notify`.
  */
 class AgentHolds {
   /** Active rows. The next place still fits. */
@@ -262,7 +295,58 @@ class AgentHolds {
   }
 
   /**
-   * The logger, the clock, the realm and a random id.
+   * Logs that the user and an administrator are being told. It sends
+   * no mail. A logger problem is recorded and is not a throw.
+   *
+   * @param notice - the hold, the kind, and the caller who acted
+   */
+  private static defaultNotify(notice: HoldNotice): void {
+    log.debug("Entering AgentHolds.defaultNotify().");
+    try {
+      const hold = notice && notice.hold;
+      const user = hold && typeof hold.userId === 'string' ?
+        hold.userId : '';
+      const actor = notice && typeof notice.actor === 'string' ?
+        notice.actor : '';
+      const kind = notice && typeof notice.kind === 'string' ?
+        notice.kind : '';
+      log.info('Notifying the user ' + user +
+        ' and an administrator of ' + kind + ' by ' + actor + '.');
+    } catch (e) {
+      // The hold is already stored. This hook sends no mail, and a
+      // logger problem must not become a failed place or restore.
+      log.debug("Caught in AgentHolds.defaultNotify(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHolds.defaultNotify().");
+  }
+
+  /**
+   * An emitter whose sender does nothing. `emit` queues. A missing
+   * transmitter must not throw into place or restore.
+   *
+   * @returns the emitter
+   */
+  private static defaultSignals(): HoldSignal {
+    log.debug("Entering AgentHolds.defaultSignals().");
+    const ctor = agentSignals.constructor as new (options?: {
+      sender?: () => void;
+      log?: HoldLog;
+    }) => HoldSignal;
+    const emitter = new ctor({
+      log: log,
+      sender: function (): void {
+        // No transmitter is wired to a hold. Doing nothing here keeps
+        // a missing transmitter from throwing into place or restore.
+      }
+    });
+    log.debug("Leaving AgentHolds.defaultSignals().");
+    return emitter;
+  }
+
+  /**
+   * The logger, the clock, the realm, a random id, the emitter and
+   * the notify hook.
    *
    * @returns the default dependencies
    */
@@ -277,7 +361,9 @@ class AgentHolds {
       },
       id: function () {
         return nodeCrypto.randomUUID();
-      }
+      },
+      signals: AgentHolds.defaultSignals(),
+      notify: AgentHolds.defaultNotify
     };
     log.debug("Leaving AgentHolds.defaultDeps().");
     return deps;
@@ -298,7 +384,9 @@ class AgentHolds {
       errorCodes: given.errorCodes || base.errorCodes,
       realms: given.realms || base.realms,
       now: given.now || base.now,
-      id: given.id || base.id
+      id: given.id || base.id,
+      signals: given.signals || base.signals,
+      notify: given.notify || base.notify
     };
     log.debug("Leaving AgentHolds.resolveDeps().");
     return out;
@@ -370,6 +458,9 @@ class AgentHolds {
     this.rows.set(this.idKey(realm, row.id), row);
     this.slots.set(slot, row);
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
+    // The row is stored. A signal or a hook that throws is not a
+    // failed place, and the actor is the caller, not the body.
+    this.announce('hold-placed', out.hold, ready.actor);
     logger.debug("Leaving AgentHolds.place().");
     return out;
   }
@@ -423,6 +514,9 @@ class AgentHolds {
     row.actor = actor;
     this.touch(row, 'restore', actor);
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
+    // The status read was the row's. Approvals are not deleted, and
+    // a signal or a hook that throws does not undo the restore.
+    this.announce('hold-restored', out.hold, actor);
     logger.debug("Leaving AgentHolds.restore().");
     return out;
   }
@@ -517,6 +611,43 @@ class AgentHolds {
     const out: GetOk = { ok: true, hold: this.copy(row) };
     logger.debug("Leaving AgentHolds.get().");
     return out;
+  }
+
+  /**
+   * Tells the emitter and the notify hook. The hold is already
+   * stored. The subject is the user the hold covers. The actor is
+   * the caller argument. Neither throw fails the act.
+   *
+   * @param kind - hold-placed or hold-restored
+   * @param hold - the stored hold
+   * @param actor - the authenticated caller
+   */
+  private announce(kind: 'hold-placed' | 'hold-restored',
+      hold: HoldView, actor: string): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.announce().");
+    try {
+      this.deps.signals.emit({
+        type: kind,
+        subject: hold.userId,
+        realm: hold.realm
+      });
+    } catch (e) {
+      // The hold is already stored. A transmitter that throws is
+      // recorded and does not fail place or restore.
+      logger.debug("Caught in AgentHolds.announce(): " +
+        ((e && (e as Error).message) || e));
+    }
+    try {
+      this.deps.notify({ kind: kind, hold: hold, actor: actor });
+    } catch (e) {
+      // Notification is not the act. A hook that throws is recorded
+      // and does not undo the hold. The default hook does not throw
+      // and it does not send mail.
+      logger.debug("Caught in AgentHolds.announce(): " +
+        ((e && (e as Error).message) || e));
+    }
+    logger.debug("Leaving AgentHolds.announce().");
   }
 
   /**
