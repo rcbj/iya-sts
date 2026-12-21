@@ -51,6 +51,41 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `agents` | object |  | Agents this process has seen interact, and how many are present now. The unique count is not the live set (#3028). |
+| `agents.approvalsRequested` | integer |  |  |
+| `agents.approvalsSpent` | integer |  |  |
+| `agents.authenticationRefusals` | integer |  |  |
+| `agents.authentications` | integer |  |  |
+| `agents.delegationsRecorded` | integer |  |  |
+| `agents.delegationsRevoked` | integer |  |  |
+| `agents.denies` | integer |  |  |
+| `agents.destroyed` | integer |  |  |
+| `agents.executionSessionsEnded` | integer |  |  |
+| `agents.executionSessionsStarted` | integer |  |  |
+| `agents.hosts` | list |  |  |
+| `agents.hosts[]` | object |  | One agent host's session with this process. Ending the session leaves the figures. The client id is the gateway's, and it is not an agent id (#3028). |
+| `agents.hosts[].clientId` | string |  |  |
+| `agents.hosts[].delegationsRecorded` | integer |  |  |
+| `agents.hosts[].delegationsRevoked` | integer |  |  |
+| `agents.hosts[].destroyed` | integer |  |  |
+| `agents.hosts[].ended` | boolean |  |  |
+| `agents.hosts[].executionSessionsEnded` | integer |  |  |
+| `agents.hosts[].executionSessionsStarted` | integer |  |  |
+| `agents.hosts[].id` | string |  |  |
+| `agents.hosts[].issuances` | integer |  |  |
+| `agents.hosts[].peakPresent` | integer |  |  |
+| `agents.hosts[].present` | integer |  |  |
+| `agents.hosts[].refusals` | integer |  |  |
+| `agents.hosts[].registered` | integer |  |  |
+| `agents.hosts[].unique` | integer |  |  |
+| `agents.issuances` | integer |  |  |
+| `agents.peakPresent` | integer |  |  |
+| `agents.permits` | integer |  |  |
+| `agents.present` | integer |  |  |
+| `agents.refusals` | integer |  |  |
+| `agents.registered` | integer |  |  |
+| `agents.riskDecisions` | integer |  |  |
+| `agents.unique` | integer |  |  |
 | `artifacts` | object |  |  |
 | `artifacts.byKind` | list |  |  |
 | `artifacts.byKind[].expired` | integer |  |  |

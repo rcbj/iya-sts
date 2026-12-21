@@ -1,0 +1,155 @@
+---
+title: Agents
+---
+
+# Agents
+
+An **agent** is an entry of its own under `ou=agents`. It is not a person,
+not an application, not a service account, and not a device. A service
+account is a person entry with a flag. An agent is a different entry, with
+its own name, its own owner and its own sponsor.
+
+The owner and the sponsor are people in the same realm. The same person
+may be both. An agent cannot own or sponsor an agent, including itself.
+Registering an agent, or moving it through its lifecycle, does not change
+any token this service has already issued, and it does not make this
+service run the agent. No token is issued because an agent was registered.
+A credential confers no authority.
+
+The console page is **Directory → Agents**. The same operations are on the
+[management API](management-api.md).
+
+## What an agent is
+
+Each agent has an id this service assigns. It is the entry's name. A
+caller does not choose it. It is not an OAuth client id, and it is not
+the directory's `entryUUID`. The entry also holds a display name, a
+purpose, a description, who created it, and an optional expiry. The expiry
+is an ISO-8601 instant in UTC, such as `2026-12-19T00:00:00Z`. Leaving it
+empty means the agent does not expire. It may also declare capabilities.
+A capability is a description. It is not a permission, and it is not a
+client id or a SPIFFE ID. Storing or changing the list confers no
+authority and issues nothing.
+
+The directory page for the realm lists the entry under `ou=agents`. The
+attribute names are in the [LDAP schema](ldap-schema.md) and the
+[directory model](data-model-directory.md). This page does not copy either
+list.
+
+## Lifecycle
+
+An agent starts **pending**. Nothing moves it except an explicit act:
+
+| From | Acts |
+|---|---|
+| pending | activate, revoke |
+| active | suspend, restrict, expire, revoke |
+| suspended | resume, expire, revoke |
+| restricted | resume, expire, revoke |
+| revoked | terminate |
+| terminated | none |
+| expired | none |
+
+Resume returns the agent to **active**.
+
+**Expired** is also what a reader sees when a pending, active or restricted
+agent's expiry is already past, even though the stored lifecycle has not
+changed. A suspended agent whose expiry is past stays suspended, and it
+may still be resumed. A pending agent whose expiry is past may still be
+activated. After that activation the stored lifecycle is active and a
+reader sees it as expired until the expiry is changed or the agent is
+suspended.
+
+Revoke and terminate keep the entry. They do not delete it.
+
+Suspending the agent suspends each credential that is active. Expiring
+it suspends every credential that is not already revoked. Revoking or
+terminating it revokes those credentials. Activating, resuming or
+restricting the agent leaves the credentials as they are.
+
+The display name, purpose, description, expiry, owner, sponsor and
+capability list can be updated while the stored lifecycle is pending,
+active, suspended or restricted, including an active agent a reader
+already sees as expired. An omitted field stays. An empty display name,
+purpose or description clears it. An empty capability list clears it.
+An empty owner or sponsor is refused. A capability is a description,
+not a permission. A revoked, terminated or stored-expired agent cannot
+be updated. Disabling the owner leaves the entry as it is. The owner
+can still be replaced, and the agent can still be revoked or
+terminated. Reassigning the owner or the sponsor records the previous
+person and the next person. That act issues nothing.
+
+## Credentials and workload bindings
+
+A credential is a reference recorded on the agent. It is not the agent's
+id. The kinds are an OAuth client id, a certificate fingerprint, and a
+SPIFFE ID. The client id is not the agent id. An OAuth client credential
+does not administer the register: holding that client id is not a right
+to list or change agents. The client must already be an application in
+this realm. The fingerprint is `certificate-sha256:` and 64 lowercase
+hexadecimal digits. This service does not mint that certificate when it
+records the reference. The SPIFFE ID must name a workload, and the
+reserved `/spire` path is refused. The ID does not have to exist in the
+SPIRE registry.
+
+A live reference is unique across the agents of the realm. Revoking it
+releases the reference, so it can be recorded again. Rotating revokes
+the old reference and records another of the same kind. The agent's id
+does not change.
+
+The credential starts **active** only when a reader sees the agent as
+active or restricted. Otherwise it starts **inactive**. It stays inactive
+until an administrator activates that credential, and only once the agent
+itself is active or restricted. Suspending one credential does not
+suspend the others. Resuming the agent does not make a suspended
+credential active again.
+
+An answer says whether the credential is **usable**. Usable means the
+credential is active and a reader sees the agent as active or restricted.
+Every credential answer also says `authority: false`. The reference is
+evidence. It is not a permission. Recording it issues no token.
+
+A workload attestation is recorded against a SPIFFE credential that is
+not revoked. The service stores the SHA-256 digest and when the
+attestation stops being fresh. It does not store the bytes. The same
+digest is refused on every agent, including after that expiry. An agent
+holds at most 32 credentials and 32 attestation digests. A full list is
+refused. Nothing already stored is dropped. A digest confers no
+authority.
+
+`resolveCredential` names the agent a live reference is bound to. A
+revoked reference does not resolve. The act does not change the agent.
+An OAuth client that was deleted after it was recorded still resolves:
+the binding is the reference, not a fresh lookup of the application.
+
+## The management API
+
+`GET /admin-api/agents` lists the register. `q` is a case-insensitive
+substring of the id, the display name, the purpose or the description.
+`lifecycle` is the lifecycle a reader sees, so `expired` includes an agent
+whose expiry is past and `active` does not. An unknown lifecycle matches
+nothing. `owner` is a person, by username or distinguished name, or else
+a case-insensitive substring of the stored owner. `page` past the end is
+clamped to the last page. `?agent=<id>` reads one agent.
+
+`POST /admin-api/agents/<action>` is the act. The lifecycle actions are
+`create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
+`expire`, `revoke` and `terminate`. The credential actions are
+`issueCredential`, `rotateCredential`, `activateCredential`,
+`suspendCredential`, `revokeCredential`, `attestWorkload` and
+`resolveCredential`. The caller is the subject of the access token, not a
+field of the body. A create ignores an id, a lifecycle and an actor sent
+in the body. It also ignores a credential.
+
+The OpenAPI document is the [management API reference](openapi/). A
+refusal names what was wrong in `errors` and does not carry an error code.
+An operator finds the code on the audit row and in the log. The codes are
+listed on [Error codes](error-codes.md).
+
+## The console
+
+**Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
+The filter is a GET. Register, update, each lifecycle act, and the
+credential acts are posted on the page. One agent shows its credentials
+and its attestation digests. A reader who may not write sees the list
+and the agent, and no form.

@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agents_api.ts
+//
+// ---------------------------------------------------------------------------
+// `/admin-api/agents` (#3028): Directory → Agents, for a machine (rule 7,
+// the console/API parity rule) — and, since the console is a static
+// application over `/admin-api` (#446), the operations the page is drawn
+// from and posts to.
+//
+//   * `GET /admin-api/agents` — the register, paged, filtered by a
+//     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
+//   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
+//     `suspend`, `resume`, `restrict`, `expire`, `revoke`, `terminate`,
+//     and the credential acts `issueCredential`, `rotateCredential`,
+//     `activateCredential`, `suspendCredential`, `revokeCredential`,
+//     `attestWorkload` and `resolveCredential`. Suspending and
+//     revoking keep those words on the path. Their operationIds are
+//     `suspendAgentCredential` and `revokeAgentCredential`, because
+//     the credential-status operations already own the shorter names.
+//
+// THE CALLER is the subject of the token the gate verified, never the
+// body's (#1579). An agent is not a person, a client, a service account
+// or a device. A credential is a reference and confers no authority.
+// None of these acts changes a token.
+// ---------------------------------------------------------------------------
+
+import ApiRows = require('../common/api_rows');
+import helpers = require('../common/helpers');
+import InstanceSlot = require('../common/instance_slot');
+import errorCodes = require('../common/error_codes');
+import CommonProperties = require('../common/properties');
+
+type Json = any;
+
+interface AgentsApiDeps {
+  log: typeof helpers.log;
+  parseBody: typeof helpers.parseBody;
+  errorCodes: typeof errorCodes;
+  // The register, lazily: it is asked when the routes are built and
+  // inside a handler, not at this module's load.
+  loadAgents(): Json;
+}
+
+const BASE = '/admin-api';
+
+const OPERATION: Record<string, string> = {
+  create: 'createAgent',
+  update: 'updateAgent',
+  activate: 'activateAgent',
+  suspend: 'suspendAgent',
+  resume: 'resumeAgent',
+  restrict: 'restrictAgent',
+  expire: 'expireAgent',
+  revoke: 'revokeAgent',
+  terminate: 'terminateAgent',
+  issueCredential: 'issueCredential',
+  rotateCredential: 'rotateCredential',
+  activateCredential: 'activateCredential',
+  // Credential status already owns `suspendCredential` and
+  // `revokeCredential` as operationIds. The path keeps the short
+  // action; the document gets a name of its own.
+  suspendCredential: 'suspendAgentCredential',
+  revokeCredential: 'revokeAgentCredential',
+  attestWorkload: 'attestWorkload',
+  resolveCredential: 'resolveCredential'
+};
+
+/**
+ * The `/admin-api/agents` operations: the list, the lifecycle acts and
+ * the credential acts.
+ */
+class AgentsApi {
+  /**
+   * Builds the module from its dependencies.
+   *
+   * @param deps - the logger, body parser, error codes and a loader of
+   *   the register
+   */
+  constructor(private readonly deps: AgentsApiDeps) {
+    deps.log.debug("Entering AgentsApi.constructor().");
+    deps.log.debug("Leaving AgentsApi.constructor().");
+  }
+
+  /**
+   * Returns the dependencies built from this module's own imports.
+   *
+   * @returns the default dependency set
+   */
+  static defaultDeps(): AgentsApiDeps {
+    helpers.log.debug("Entering AgentsApi.defaultDeps().");
+    helpers.log.debug("Leaving AgentsApi.defaultDeps().");
+    return {
+      log: helpers.log,
+      parseBody: helpers.parseBody,
+      errorCodes: errorCodes,
+      loadAgents: function (): Json {
+        return require('../common/agents');
+      }
+    };
+  }
+
+  /**
+   * Builds the route table for the installed instance.
+   *
+   * @param instance - the instance installed
+   */
+  static wire(instance: AgentsApi): void {
+    helpers.log.debug("Entering AgentsApi.wire().");
+    routes = instance.buildRoutes();
+    helpers.log.debug("Leaving AgentsApi.wire().");
+  }
+
+  /**
+   * Sends a JSON body with `Cache-Control: no-store`.
+   *
+   * @param res - the response
+   * @param status - the HTTP status
+   * @param body - the body, serialised with indentation
+   */
+  sendJson<R, S extends number>(res: R, status: S,
+      body: IyaApi.AnswerOf<R, S>): void;
+  sendJson(res: Json, status: number, body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.sendJson(). status=" + status);
+    res.status(status).type('application/json')
+      .set('Cache-Control', 'no-store')
+      .send(JSON.stringify(body, null, 2));
+    log.debug("Leaving AgentsApi.sendJson().");
+  }
+
+  /**
+   * The failure answer for a code. 0005 is 404, 0006 is 503, and every
+   * other refusal is 400. The code stays on the response; the JSON
+   * does not carry it.
+   *
+   * @param res - the response
+   * @param code - the error code
+   * @param errors - the sentences
+   */
+  sendRefusal(res: Json, code: string, errors: string[]): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentsApi.sendRefusal(). " + code);
+    // error-code: none — the act's own code, read off the result
+    codes.mark(res, code);
+    const body = { ok: false, errors: errors };
+    if (code === 'STS-AGENT-0005') {
+      this.sendJson(res, 404, body);
+    } else if (code === 'STS-AGENT-0006') {
+      this.sendJson(res, 503, body);
+    } else {
+      this.sendJson(res, 400, body);
+    }
+    log.debug("Leaving AgentsApi.sendRefusal().");
+  }
+
+  /**
+   * Builds the operations' route table.
+   *
+   * @returns the route rows
+   */
+  buildRoutes(): Json[] {
+    const { log, parseBody, errorCodes: codes } = this.deps;
+    const self = this;
+    log.debug("Entering AgentsApi.buildRoutes().");
+    const names: string[] = self.deps.loadAgents().ACTIONS;
+    const ROUTES: IyaApi.AdminRow[] = [
+      { method: 'GET', path: BASE + '/agents',
+        tag: 'Directory', operationId: 'getAgents',
+        mirrors: 'GET /admin/agents',
+        parameters: [
+          { name: 'q', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'A case-insensitive substring of the id, the ' +
+              'display name, the purpose or the description.' },
+          { name: 'lifecycle', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 32 },
+            description: 'The lifecycle a reader sees: pending, active, ' +
+              'suspended, restricted, expired, revoked or terminated. ' +
+              'expired includes an agent whose expiry is past. An ' +
+              'unknown value matches nothing.' },
+          { name: 'owner', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 1024 },
+            description: 'A person, by username or distinguished name, ' +
+              'or a case-insensitive substring of the stored owner.' },
+          { name: 'page', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, examples: [1] },
+            description: 'Which page of the match to return. CLAMPED ' +
+              'rather than refused: a page past the end returns the ' +
+              'last one, and the reply says which page it actually is.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1,
+              maximum: CommonProperties.AGENT_PAGE_MAX, examples: [50] },
+            description: 'Rows per page. Defaults to ' +
+              CommonProperties.AGENT_PAGE_DEFAULT + ' and is capped at ' +
+              CommonProperties.AGENT_PAGE_MAX + '.' },
+          { name: 'agent', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 128 },
+            description: 'One agent, by the id this service assigned. ' +
+              'Empty is the list.' }
+        ],
+        handler: function (req, res): Promise<void> {
+          log.debug("Entering the management API agents endpoint.");
+          return Promise.resolve().then(function (): void {
+            const view = self.deps.loadAgents().list(req.query || {});
+            if (view.kind === 'missing') {
+              codes.mark(res, 'STS-AGENT-0005');
+              self.sendJson(res, 404, {
+                found: false,
+                agent: null,
+                errors: view.errors || ['No such agent.']
+              });
+              log.debug("Leaving the management API agents endpoint. " +
+                "Missing.");
+              return;
+            }
+            if (view.kind === 'one') {
+              self.sendJson(res, 200, {
+                found: true,
+                agent: view.agent
+              });
+              log.debug("Leaving the management API agents endpoint. One.");
+              return;
+            }
+            self.sendJson(res, 200, {
+              total: view.total,
+              matched: view.matched,
+              filter: view.filter,
+              agents: view.agents,
+              page: view.page,
+              pages: view.pages,
+              perPage: view.perPage,
+              agentsPaging: view.agentsPaging
+            });
+            log.debug("Leaving the management API agents endpoint.");
+          }).catch(function (e: Json): void {
+            log.error(codes.tag('STS-AGENT-0006') + 'agents: the list ' +
+              'could not be read: ' + ((e && e.message) || e));
+            codes.mark(res, 'STS-AGENT-0006');
+            self.sendJson(res, 503, { ok: false, errors: [
+              'The agent could not be stored.'] });
+            log.debug("Leaving the management API agents endpoint. Failed.");
+          });
+        } },
+
+      ApiRows.actions({ method: 'POST', route: BASE + '/agents/:action',
+        tag: 'Directory', mirrors: 'POST /admin/agents',
+        handler: function (req, res): Promise<void> {
+          log.debug("Entering the management API agents action.");
+          const body = parseBody(req) || {};
+          const action = String(req.params.action || '');
+          // THE CALLER is the subject of the token the gate verified,
+          // never the body's (#1579). kind and sub travel with the
+          // name. A client id is not passed to the register.
+          const caller = res.locals && res.locals.apiCaller;
+          const actor = {
+            name: String((caller && caller.name) || ''),
+            kind: String((caller && caller.kind) || ''),
+            sub: String((caller && caller.sub) || '')
+          };
+          const register = self.deps.loadAgents();
+          if (names.indexOf(action) < 0) {
+            codes.mark(res, 'STS-AGENT-0003');
+            self.sendJson(res, 400, { ok: false, errors: [
+              'Unknown action "' + action.slice(0, 64) +
+              '". The actions are: ' + names.join(', ') + '.'] });
+            log.debug("Leaving the management API agents action. Unknown.");
+            return Promise.resolve();
+          }
+          return Promise.resolve().then(function (): void {
+            const result = register.act(action, body, actor);
+            if (!result || result.ok !== true) {
+              const code = codes.codeOf(result) || 'STS-AGENT-0006';
+              self.sendRefusal(res, code, (result && result.errors) ||
+                ['The agent could not be stored.']);
+              log.debug("Leaving the management API agents action. " +
+                "Refused.");
+              return;
+            }
+            self.sendJson(res, 200, {
+              ok: true,
+              message: String(result.message || ''),
+              agent: result.agent
+            });
+            log.debug("Leaving the management API agents action. Done.");
+          }).catch(function (e: Json): void {
+            log.error(codes.tag('STS-AGENT-0006') + 'agents: the ' +
+              action + ' act threw: ' + ((e && e.message) || e));
+            codes.mark(res, 'STS-AGENT-0006');
+            self.sendJson(res, 503, { ok: false, errors: [
+              'The agent could not be stored.'] });
+            log.debug("Leaving the management API agents action. Threw.");
+          });
+        },
+        actions: names.map(function (action: string): Json {
+          return { action: action, operationId: OPERATION[action] };
+        }) })
+    ];
+    log.debug("Leaving AgentsApi.buildRoutes().");
+    return ROUTES;
+  }
+}
+
+let routes: Json[] = [];
+
+const slot = new InstanceSlot<AgentsApi>(
+  'mgmt-api/agents_api',
+  () => new AgentsApi(AgentsApi.defaultDeps()),
+  AgentsApi.wire,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * The agent operations of `/admin-api` (#3028), mirroring Directory →
+ * Agents. It registers no route: the management API spreads `ROUTES`
+ * into its table.
+ *
+ * @namespace
+ */
+export = {
+  AgentsApi: AgentsApi,
+  installInstance: (instance: AgentsApi): void => slot.install(instance),
+  instanceOrigin: (): string => slot.origin(),
+  get ROUTES(): Json[] {
+    helpers.log.debug("Entering ROUTES().");
+    slot.get();
+    helpers.log.debug("Leaving ROUTES().");
+    return routes;
+  }
+};

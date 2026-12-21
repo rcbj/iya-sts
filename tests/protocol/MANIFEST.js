@@ -251,6 +251,21 @@ const JOBS = [
   // are ours. The people and the client it creates are deleted, and the
   // settings are put back.
   { file: 'registration.js',             browser: false, local: true },
+  // AN AGENT IS A DIRECTORY ENTRY (#3028). Create starts pending, the
+  // owner and the sponsor are people, and an explicit act is the only
+  // way the lifecycle moves. `local: true`: the register and the
+  // management API are ours. The realm is removed.
+  { file: 'sts_agent_identity.js',       browser: false, local: true },
+  // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
+  // fingerprint or a SPIFFE ID is a reference. A live reference is
+  // unique. Suspending, expiring, revoking or terminating the agent
+  // changes those credentials. Nothing confers authority, and no token
+  // changes. `local: true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_credentials.js',    browser: false, local: true },
+  // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
+  // The same digest is refused on every agent. `local: true`: the
+  // register is ours. The realm is removed.
+  { file: 'sts_agent_workload.js',       browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets

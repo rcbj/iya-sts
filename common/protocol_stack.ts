@@ -356,6 +356,10 @@ class ProtocolStack {
     // #130: the device register (ou=devices), a library over the directory
     // hooks `credentials.ts` carries; Native SSO mints its devices.
     this.build('common/devices', require('./devices'), 'Devices');
+    // #3028: the agent register (ou=agents). A library over the directory
+    // hooks credentials.ts carries. It registers nothing, changes no
+    // token, and is not a person, a client, a service account or a device.
+    this.build('common/agents', require('./agents'), 'Agents');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -1857,6 +1861,12 @@ class ProtocolStack {
     // (built beside the token register) is reached lazily.
     this.build('mgmt-api/openpgp_api', require('../mgmt-api/openpgp_api'),
                'OpenPgpApi');
+    // #3028: the agent operations, spread the same way. The register is
+    // built beside the device register and reached from the handlers.
+    // Building the API here, before admin_api, is what makes ROUTES
+    // exist when that spread runs.
+    this.build('mgmt-api/agents_api', require('../mgmt-api/agents_api'),
+               'AgentsApi');
     // #641: the audit export operations, spread by `mgmt-api/admin_api`.
     // The register is built at 18j-vii and reached from the handlers lazily.
     this.build('mgmt-api/audit_export_api',

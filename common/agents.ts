@@ -1,0 +1,2929 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agents.ts
+//
+// ---------------------------------------------------------------------------
+// THE AGENT REGISTER (#3028).
+//
+// An agent is an identity of its own. It is not a person, an OAuth
+// client, a service account, a workload or a device, and this module
+// does not run one. It records the entry, who owns it, who sponsors it,
+// the lifecycle an administrator set, and credentials held as
+// references. An OAuth client id, a certificate fingerprint and a
+// SPIFFE ID are those references. client_id is never the agent's id.
+// One live SPIFFE ID is bound to at most one agent. Rotating a
+// reference keeps the agent's id. An attestation is stored as a digest
+// and a replay of that digest is refused. Nothing here confers
+// authority, and a token is not issued. A client id is not looked up,
+// and it is never resolved to an agent.
+//
+// THE ENTRY lives under ou=agents, one per agent, cn a UUID this module
+// assigns. A client id is never that id. The container is resident, the
+// way ou=oidfed is: the directory copies the entries, and nothing here
+// is windowed or swept. expiresAt is stored and read. What a reader
+// sees as expired is worked out from the stored lifecycle and that
+// instant. No timer moves an entry.
+//
+// THE OWNER AND THE SPONSOR ARE PEOPLE. An agent does not own or
+// sponsor an agent, including itself, and an application is neither.
+// The same person may be both. The actor is the subject of the token
+// the gate verified, never a field of the body. An agent actor does
+// not administer the register: a client_credentials caller, a
+// distinguished name under ou=agents, or an existing agent's id. A
+// bare username is not an agent. A client id is not looked up.
+//
+// DISABLING THE OWNER leaves the entry as it is. A registration that
+// names that owner is refused, and so is a later change that keeps
+// the same owner and the same sponsor. The owner can still be
+// replaced with an active person, and the sponsor can still be
+// changed. Revoking or terminating the agent still proceeds.
+// Enabling the owner allows the other acts again. Recording an
+// attestation is evidence, and resolving a credential is a read.
+//
+// A CAPABILITY IS A DESCRIPTION. The list is stored on the agent and
+// returned on the view. It is not a permission, and storing or
+// changing it issues nothing. A value is not resolved as a client id
+// or a SPIFFE ID. An operator is a person recorded on the agent. The
+// list confers no authority.
+//
+// A READ GOES THROUGH THE DOMAIN CONCEPT. The attributes are written
+// here as the names the model declares and are never read back by
+// those names: DomainMap.fromEntry('Agent') is the read, and the
+// entry's createTimestamp is DirectoryEntry's field.
+// ---------------------------------------------------------------------------
+
+import nodeCrypto = require('crypto');
+import helpers = require('./helpers');
+import spiffeId = require('../spiffe/spiffe_id');
+import errorCodes = require('./error_codes');
+import DomainMap = require('./domain_map');
+import CommonProperties = require('./properties');
+import InstanceSlot = require('./instance_slot');
+import ModelTables = require('./model_tables');
+
+type Json = any;
+
+interface AgentDeps {
+  log: typeof helpers.log;
+  credentials: typeof import('./credentials');
+  errorCodes: typeof errorCodes;
+  map: typeof DomainMap;
+  properties: typeof CommonProperties;
+}
+
+interface Held {
+  identifier: string;
+  dn: string;
+  owner: string;
+  sponsor: string;
+  lifecycle: string;
+  lifecycleChange: string;
+  displayName: string;
+  purpose: string;
+  createdBy: string;
+  expiresAt: string;
+  description: string;
+  createdAt: string;
+  records: string;
+  capabilities: string[];
+  operators: string[];
+  approvalPolicy: string;
+}
+
+interface TextOk {
+  ok: true;
+  value: string;
+}
+
+interface TextNo {
+  ok: false;
+}
+
+interface CapOk {
+  ok: true;
+  value: string[];
+  absent: boolean;
+}
+
+interface CapNo {
+  ok: false;
+}
+
+interface PersonOk {
+  ok: true;
+  dn: string;
+}
+
+interface PersonNo {
+  ok: false;
+  result: Json;
+}
+
+interface Actor {
+  name: string;
+  kind: string;
+  sub: string;
+}
+
+interface CredEvent {
+  at: string;
+  actor: string;
+  act: string;
+  from: string;
+  to: string;
+}
+
+interface Cred {
+  id: string;
+  kind: string;
+  ref: string;
+  status: string;
+  rotatedFrom: string;
+  history: CredEvent[];
+}
+
+interface Attestation {
+  id: string;
+  credentialId: string;
+  digest: string;
+  presentedAt: string;
+  expiresAt: string;
+}
+
+interface Bundle {
+  credentials: Cred[];
+  attestations: Attestation[];
+}
+
+interface RefOk {
+  ok: true;
+  ref: string;
+}
+
+interface RefNo {
+  ok: false;
+  sentence: string;
+}
+
+interface CascadeOk {
+  ok: true;
+  records: string;
+}
+
+interface CascadeNo {
+  ok: false;
+  result: Json;
+}
+
+const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
+  'activateCredential', 'suspendCredential', 'revokeCredential',
+  'attestWorkload', 'resolveCredential'];
+
+const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
+  'restrict', 'expire', 'revoke', 'terminate'].concat(CREDENTIAL_ACTS);
+
+const KINDS = ['oauth-client', 'certificate', 'spiffe'];
+
+const CERT_REF = /^certificate-sha256:[0-9a-f]{64}$/;
+
+const STATES = ['pending', 'active', 'suspended', 'restricted',
+  'expired', 'revoked', 'terminated'];
+
+const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
+
+// Stored lifecycle, then the act, then the lifecycle the act stores.
+// Resume from restricted returns to active. What is not in a row is
+// refused. Effective expiry is a second check, applied at the read
+// and on resume, and it does not add a row.
+const NEXT: Record<string, Record<string, string>> = {
+  pending: { activate: 'active', revoke: 'revoked' },
+  active: { suspend: 'suspended', restrict: 'restricted',
+    revoke: 'revoked', expire: 'expired' },
+  suspended: { resume: 'active', revoke: 'revoked', expire: 'expired' },
+  restricted: { resume: 'active', revoke: 'revoked', expire: 'expired' },
+  revoked: { terminate: 'terminated' },
+  terminated: {},
+  expired: {}
+};
+
+// The name a stored lifecycle would carry. This cut records nothing.
+// A target with no row has no name. The write has already succeeded.
+const SIGNAL_OF: Record<string, string> = {
+  active: 'agent-activated',
+  suspended: 'agent-suspended',
+  restricted: 'agent-restricted',
+  expired: 'agent-expired',
+  revoked: 'agent-revoked',
+  terminated: 'agent-terminated'
+};
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const CONTROL = /[\u0000-\u001F\u007F]/;
+
+const MISSING_PERSON: Record<string, string> = {
+  owner: 'Name an owner. The owner is a person.',
+  sponsor: 'Name a sponsor. The sponsor is a person.'
+};
+
+const NOT_PERSON: Record<string, string> = {
+  owner: 'The owner is not a person in this realm.',
+  sponsor: 'The sponsor is not a person in this realm.'
+};
+
+const PERSON_CODE: Record<string, string> = {
+  owner: 'STS-AGENT-0001',
+  sponsor: 'STS-AGENT-0002'
+};
+
+const SELF_ADMIN =
+  'An agent cannot own or sponsor an agent, including itself.';
+
+const NOT_ADMIN = 'An agent does not administer the register.';
+
+const NOT_OWNER = 'The agent\'s owner is not an active person.';
+
+const USABLE = 'The credential is usable as evidence. It confers no ' +
+  'authority.';
+
+const NOT_USABLE = 'The credential is not usable. It confers no ' +
+  'authority.';
+
+const NOT_ACTIVE = 'That credential cannot be activated while the ' +
+  'agent is not active.';
+
+const CRED_ACT = 'That credential act is not allowed from the ' +
+  'credential\'s current state.';
+
+/**
+ * The agent register: one directory entry under `ou=agents` per agent.
+ */
+class Agents {
+  /**
+   * Builds the register from its dependencies.
+   *
+   * @param deps - the logger, the directory hooks, the error codes and
+   *   the domain map
+   */
+  constructor(private readonly deps: AgentDeps) {
+    deps.log.debug("Entering Agents.constructor().");
+    deps.log.debug("Leaving Agents.constructor().");
+  }
+
+  /**
+   * Returns the dependencies built from this module's own imports.
+   *
+   * @returns the default dependency set
+   */
+  static defaultDeps(): AgentDeps {
+    helpers.log.debug("Entering Agents.defaultDeps().");
+    helpers.log.debug("Leaving Agents.defaultDeps().");
+    return {
+      log: helpers.log,
+      credentials: require('./credentials'),
+      errorCodes: errorCodes,
+      map: DomainMap,
+      properties: CommonProperties
+    };
+  }
+
+  /**
+   * Whether an instant is already past.
+   *
+   * A value that is not an ISO-8601 instant in UTC is no expiry: a
+   * stored value this module did not write does not expire the agent.
+   *
+   * @param expiresAt - the stored instant, or empty
+   * @param now - the clock, in milliseconds
+   * @returns true when the instant is earlier than now
+   */
+  static past(expiresAt: string, now: number): boolean {
+    helpers.log.debug("Entering Agents.past().");
+    if (!ISO.test(expiresAt)) {
+      helpers.log.debug("Leaving Agents.past(). No expiry.");
+      return false;
+    }
+    const at = Date.parse(expiresAt);
+    const out = isFinite(at) && at < now;
+    helpers.log.debug("Leaving Agents.past(). " + out);
+    return out;
+  }
+
+  /**
+   * Whether the body carries the field, including an empty one.
+   *
+   * An omitted field is left as it is. An empty one is a decision:
+   * a text field clears, and an owner does not.
+   *
+   * @param form - the body
+   * @param name - the field
+   * @returns true when the field was sent
+   */
+  static present(form: Json, name: string): boolean {
+    helpers.log.debug("Entering Agents.present().");
+    const out = !!form &&
+      Object.prototype.hasOwnProperty.call(form, name);
+    helpers.log.debug("Leaving Agents.present(). " + out);
+    return out;
+  }
+
+  /**
+   * The id a non-create act names, or empty when it names none.
+   *
+   * A create assigns the id. A body that sends one on create is
+   * ignored, and this is not that path. Longer than 128 characters
+   * is treated as no id: this module never assigns one that long.
+   *
+   * @param form - the body
+   * @returns the id, or empty
+   */
+  static identity(form: Json): string {
+    helpers.log.debug("Entering Agents.identity().");
+    const raw = Agents.present(form, 'id') ? form.id : '';
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text || text.length > 128) {
+      helpers.log.debug("Leaving Agents.identity(). None.");
+      return '';
+    }
+    helpers.log.debug("Leaving Agents.identity().");
+    return text;
+  }
+
+  /**
+   * The lifecycle change, as the one JSON value the entry stores.
+   *
+   * `reason` is left out when the act had none, so a reader sees null
+   * rather than an empty string.
+   *
+   * @param actor - the token's subject
+   * @param from - the stored lifecycle before the act
+   * @param to - the lifecycle the act stores
+   * @param reason - the reason, or empty
+   * @returns the JSON text
+   */
+  static changeJson(actor: string, from: string, to: string,
+      reason: string): string {
+    helpers.log.debug("Entering Agents.changeJson().");
+    const change: Json = {
+      at: new Date().toISOString(),
+      actor: actor,
+      from: from,
+      to: to
+    };
+    if (reason) {
+      change.reason = reason;
+    }
+    const out = JSON.stringify(change);
+    helpers.log.debug("Leaving Agents.changeJson().");
+    return out;
+  }
+
+  /**
+   * The lifecycle change as the view sends it.
+   *
+   * A value that is not that JSON is shown as none. The entry stays;
+   * one bad value does not fail the list.
+   *
+   * @param raw - the stored JSON, or empty
+   * @returns the change, or null
+   */
+  static changeView(raw: string): Json {
+    helpers.log.debug("Entering Agents.changeView().");
+    if (!raw) {
+      helpers.log.debug("Leaving Agents.changeView(). None.");
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' ||
+          Array.isArray(parsed)) {
+        helpers.log.debug("Leaving Agents.changeView(). Not a change.");
+        return null;
+      }
+      const out = {
+        at: String(parsed.at || ''),
+        actor: String(parsed.actor || ''),
+        from: String(parsed.from || ''),
+        to: String(parsed.to || ''),
+        reason: parsed.reason ? String(parsed.reason) : null
+      };
+      helpers.log.debug("Leaving Agents.changeView().");
+      return out;
+    } catch (e) {
+      // Shown as none, above: the list is still the list.
+      helpers.log.debug("Caught in Agents.changeView(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving Agents.changeView(). Not JSON.");
+      return null;
+    }
+  }
+
+  /**
+   * The attributes a write replaces the entry with, built from the
+   * concept. An empty text is omitted, which is how a cleared field
+   * leaves the entry.
+   *
+   * @param held - the agent as this module holds it
+   * @returns the attributes
+   */
+  static attributesOf(held: Held): Record<string, string[]> {
+    helpers.log.debug("Entering Agents.attributesOf().");
+    const attributes: Record<string, string[]> = {
+      objectClass: ['top', 'stsAgent'],
+      cn: [held.identifier],
+      owner: [held.owner],
+      stsAgentSponsor: [held.sponsor],
+      stsAgentLifecycle: [held.lifecycle],
+      stsAgentLifecycleChange: [held.lifecycleChange],
+      stsAgentCreatedBy: [held.createdBy]
+    };
+    if (held.displayName) {
+      attributes.stsAgentDisplayName = [held.displayName];
+    }
+    if (held.purpose) {
+      attributes.stsAgentPurpose = [held.purpose];
+    }
+    if (held.expiresAt) {
+      attributes.stsAgentExpiresAt = [held.expiresAt];
+    }
+    if (held.description) {
+      attributes.description = [held.description];
+    }
+    if (held.records) {
+      attributes.stsAgentCredential = [held.records];
+    }
+    if (held.capabilities.length > 0) {
+      attributes.stsAgentCapability = held.capabilities.slice();
+    }
+    if (held.operators.length > 0) {
+      attributes.stsAgentOperator = held.operators.slice();
+    }
+    if (held.approvalPolicy) {
+      attributes.stsAgentApprovalPolicy = [held.approvalPolicy];
+    }
+    helpers.log.debug("Leaving Agents.attributesOf().");
+    return attributes;
+  }
+
+  /**
+   * The sentence a lifecycle act's answer carries.
+   *
+   * @param id - the agent
+   * @param lifecycle - the lifecycle just stored
+   * @returns the sentence
+   */
+  static done(id: string, lifecycle: string): string {
+    helpers.log.debug("Entering Agents.done().");
+    const out = 'The agent ' + id + ' is ' + lifecycle + '.';
+    helpers.log.debug("Leaving Agents.done().");
+    return out;
+  }
+
+  /**
+   * The lifecycle a reader sees.
+   *
+   * Pending, active and restricted are expired once `expiresAt` is
+   * past. Suspended stays suspended, so a sponsor can resume it.
+   * Revoked, terminated and a stored expired stay what they are.
+   *
+   * @param lifecycle - the stored lifecycle
+   * @param expiresAt - the stored instant, or empty
+   * @param now - the clock, in milliseconds
+   * @returns the lifecycle a reader sees
+   */
+  effective(lifecycle: string, expiresAt: string, now: number): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.effective().");
+    let out = lifecycle;
+    if ((lifecycle === 'pending' || lifecycle === 'active' ||
+         lifecycle === 'restricted') &&
+        Agents.past(expiresAt, now)) {
+      out = 'expired';
+    }
+    log.debug("Leaving Agents.effective(). " + out);
+    return out;
+  }
+
+  /**
+   * One list's page, clamped the way the console's lists are.
+   *
+   * A page past the end is the last page. An empty list is page 1 of 1.
+   *
+   * @param query - `page` and `per`
+   * @param total - how many rows the list has, after the filter
+   * @returns the paging, including the offset
+   */
+  pageOf(query: Json, total: number): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.pageOf().");
+    const ceiling = properties.AGENT_PAGE_MAX;
+    const fallback = properties.AGENT_PAGE_DEFAULT;
+    const askedPer = parseInt(String((query && query.per) || ''), 10);
+    const perPage = (isFinite(askedPer) && askedPer > 0) ?
+      Math.min(askedPer, ceiling) : Math.min(fallback, ceiling);
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    const asked = parseInt(String((query && query.page) || ''), 10);
+    const page = Math.min(Math.max(isFinite(asked) ? asked : 1, 1),
+      pages);
+    const offset = (page - 1) * perPage;
+    const out = {
+      page: page,
+      pages: pages,
+      perPage: perPage,
+      offset: offset,
+      firstRow: total ? offset + 1 : 0,
+      lastRow: Math.min(offset + perPage, total),
+      total: total,
+      param: 'page',
+      noun: 'agents'
+    };
+    log.debug("Leaving Agents.pageOf(). page=" + page);
+    return out;
+  }
+
+  /**
+   * A refusal. The code is marked on the result and written to the log.
+   * It is never put in the result's JSON.
+   *
+   * @param code - the error code
+   * @param sentence - what the caller is told
+   * @returns `{ ok: false, errors }`
+   */
+  refuse(code: string, sentence: string): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.refuse(). " + code);
+    const out = { ok: false, errors: [sentence] };
+    codes.mark(out, code);
+    const line = codes.tag(code) + 'agents: ' + sentence;
+    if (code === 'STS-AGENT-0006') {
+      log.error(line);
+    } else {
+      log.warn(line);
+    }
+    log.debug("Leaving Agents.refuse().");
+    return out;
+  }
+
+  /**
+   * Whether the owner is an enabled person.
+   *
+   * A missing owner, a name that is not a person, and a disabled
+   * account are not. The directory is read again. An existing
+   * relationship is not this question, and a use does not ask it.
+   * A directory that cannot be read answers no.
+   *
+   * @param dn - the stored owner
+   * @returns true when that person is enabled
+   */
+  ownerActive(dn: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.ownerActive().");
+    const found = this.person(String(dn || ''));
+    if (found.kind !== 'person' || !found.dn) {
+      log.debug("Leaving Agents.ownerActive(). Nobody.");
+      return false;
+    }
+    const match = /^uid=([^,]+)/i.exec(found.dn.trim());
+    const who = match ? match[1] : found.dn;
+    let enabled = false;
+    try {
+      const accounts = require('./account_state');
+      enabled = !!accounts &&
+        typeof accounts.isDisabled === 'function' &&
+        accounts.isDisabled(who) === false;
+    } catch (e) {
+      // A directory that cannot be asked does not leave the
+      // registration open.
+      log.debug("Caught in Agents.ownerActive(): " +
+        ((e && (e as Error).message) || e));
+      enabled = false;
+    }
+    log.debug("Leaving Agents.ownerActive(). " + enabled);
+    return enabled;
+  }
+
+  /**
+   * No such agent, for a one-id read. An empty list is not this.
+   *
+   * @returns the missing result, marked
+   */
+  missing(): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.missing().");
+    const out = {
+      kind: 'missing',
+      found: false,
+      agent: null,
+      errors: ['No such agent.']
+    };
+    codes.mark(out, 'STS-AGENT-0005');
+    log.warn(codes.tag('STS-AGENT-0005') + 'agents: No such agent.');
+    log.debug("Leaving Agents.missing().");
+    return out;
+  }
+
+  /**
+   * A text field. Control characters and a value over the maximum are
+   * rejected before a whitespace-only value is treated as empty.
+   * The length is the raw value's.
+   *
+   * @param raw - the sent value
+   * @param max - the maximum length
+   * @returns the trimmed text, or a rejection
+   */
+  readText(raw: unknown, max: number): TextOk | TextNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.readText().");
+    if (raw === undefined || raw === null) {
+      log.debug("Leaving Agents.readText(). Clear.");
+      return { ok: true, value: '' };
+    }
+    const text = String(raw);
+    if (text.length > max || CONTROL.test(text)) {
+      log.debug("Leaving Agents.readText(). Rejected.");
+      return { ok: false };
+    }
+    log.debug("Leaving Agents.readText().");
+    return { ok: true, value: text.trim() };
+  }
+
+  /**
+   * A text field of a body: absent is empty, which on a create stores
+   * nothing.
+   *
+   * @param form - the body
+   * @param name - the field
+   * @param max - the maximum length
+   * @returns the text, or a rejection
+   */
+  takeText(form: Json, name: string, max: number): TextOk | TextNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.takeText(). " + name);
+    if (!Agents.present(form, name)) {
+      log.debug("Leaving Agents.takeText(). Absent.");
+      return { ok: true, value: '' };
+    }
+    const read = this.readText(form[name], max);
+    log.debug("Leaving Agents.takeText(). " + read.ok);
+    return read;
+  }
+
+  /**
+   * A text field of an update: absent keeps the stored value, and an
+   * accepted empty value clears it.
+   *
+   * @param form - the body
+   * @param name - the field
+   * @param max - the maximum length
+   * @param current - the stored value
+   * @returns the text to store, or a rejection
+   */
+  keepText(form: Json, name: string, max: number,
+      current: string): TextOk | TextNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.keepText(). " + name);
+    if (!Agents.present(form, name)) {
+      log.debug("Leaving Agents.keepText(). Kept.");
+      return { ok: true, value: current };
+    }
+    const read = this.readText(form[name], max);
+    log.debug("Leaving Agents.keepText(). " + read.ok);
+    return read;
+  }
+
+  /**
+   * A capability list. Absent stores none. An empty list stores none.
+   * Each item is trimmed. Duplicates after that trim collapse, and
+   * the first occurrence keeps its place. A value is not looked up.
+   * The whole list is rejected when it is not an array, when it is
+   * longer than the maximum, or when any item is empty, too long, or
+   * carries a control character.
+   *
+   * @param form - the body
+   * @returns the list, or a rejection
+   */
+  takeCapabilities(form: Json): CapOk | CapNo {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.takeCapabilities().");
+    if (!Agents.present(form, 'capabilities')) {
+      log.debug("Leaving Agents.takeCapabilities(). Absent.");
+      return { ok: true, value: [], absent: true };
+    }
+    const raw = form.capabilities;
+    const max = properties.AGENT_CAPABILITY_MAX;
+    const itemMax = properties.AGENT_CAPABILITY_ITEM_MAX;
+    if (!Array.isArray(raw) || raw.length > max) {
+      log.debug("Leaving Agents.takeCapabilities(). Rejected.");
+      return { ok: false };
+    }
+    const seen: Record<string, boolean> = {};
+    const value: string[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (typeof item !== 'string' || item.length > itemMax ||
+          CONTROL.test(item)) {
+        log.debug("Leaving Agents.takeCapabilities(). Rejected.");
+        return { ok: false };
+      }
+      const text = item.trim();
+      if (!text) {
+        log.debug("Leaving Agents.takeCapabilities(). Rejected.");
+        return { ok: false };
+      }
+      if (!seen[text]) {
+        seen[text] = true;
+        value.push(text);
+      }
+    }
+    log.debug("Leaving Agents.takeCapabilities(). " + value.length);
+    return { ok: true, value: value, absent: false };
+  }
+
+  /**
+   * A capability list on an update. Absent keeps the stored list.
+   * An accepted empty list clears it.
+   *
+   * @param form - the body
+   * @param current - the stored list
+   * @returns the list to store, or a rejection
+   */
+  keepCapabilities(form: Json, current: string[]): CapOk | CapNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.keepCapabilities().");
+    const read = this.takeCapabilities(form);
+    if (!read.ok) {
+      log.debug("Leaving Agents.keepCapabilities(). Rejected.");
+      return read;
+    }
+    if (read.absent) {
+      log.debug("Leaving Agents.keepCapabilities(). Kept.");
+      return { ok: true, value: current.slice(), absent: true };
+    }
+    log.debug("Leaving Agents.keepCapabilities(). " +
+      read.value.length);
+    return read;
+  }
+
+  /**
+   * An operator list. Absent stores none. An empty list stores none.
+   * Each item is a person in this realm. An agent is not an operator.
+   * Duplicates after resolution collapse.
+   *
+   * @param form - the body
+   * @returns the distinguished names, or a rejection
+   */
+  takeOperators(form: Json): CapOk | CapNo {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.takeOperators().");
+    if (!Agents.present(form, 'operators')) {
+      log.debug("Leaving Agents.takeOperators(). Absent.");
+      return { ok: true, value: [], absent: true };
+    }
+    const raw = form.operators;
+    if (!Array.isArray(raw) ||
+        raw.length > properties.AGENT_OPERATOR_MAX) {
+      log.debug("Leaving Agents.takeOperators(). Rejected.");
+      return { ok: false };
+    }
+    const value: string[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (typeof item !== 'string' || !item.trim() ||
+          CONTROL.test(item)) {
+        log.debug("Leaving Agents.takeOperators(). Rejected.");
+        return { ok: false };
+      }
+      const found = this.person(item.trim());
+      if (found.kind !== 'person' || !found.dn) {
+        log.debug("Leaving Agents.takeOperators(). Not a person.");
+        return { ok: false };
+      }
+      if (value.indexOf(found.dn) < 0) {
+        value.push(found.dn);
+      }
+    }
+    log.debug("Leaving Agents.takeOperators(). " + value.length);
+    return { ok: true, value: value, absent: false };
+  }
+
+  /**
+   * An operator list on an update. Absent keeps the stored list.
+   *
+   * @param form - the body
+   * @param current - the stored list
+   * @returns the list to store, or a rejection
+   */
+  keepOperators(form: Json, current: string[]): CapOk | CapNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.keepOperators().");
+    const read = this.takeOperators(form);
+    if (!read.ok) {
+      log.debug("Leaving Agents.keepOperators(). Rejected.");
+      return read;
+    }
+    if (read.absent) {
+      log.debug("Leaving Agents.keepOperators(). Kept.");
+      return { ok: true, value: current.slice(), absent: true };
+    }
+    log.debug("Leaving Agents.keepOperators().");
+    return read;
+  }
+
+  /**
+   * Whether this actor is an operator of the agent and is not its
+   * owner. A subject that is not a person is not an operator.
+   *
+   * @param actor - the token's subject
+   * @param held - the agent
+   * @returns true when the operator gate applies
+   */
+  operatorOnly(actor: string, held: Held): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.operatorOnly().");
+    const found = this.person(actor);
+    let yes = false;
+    if (found.kind === 'person' && found.dn &&
+        found.dn !== held.owner &&
+        held.operators.indexOf(found.dn) >= 0) {
+      yes = true;
+    }
+    log.debug("Leaving Agents.operatorOnly(). " + yes);
+    return yes;
+  }
+
+  /**
+   * An expiry. Empty clears it. Anything else must be an ISO-8601
+   * instant in UTC.
+   *
+   * @param raw - the sent value
+   * @returns the instant, or a rejection
+   */
+  static readExpiry(raw: unknown): TextOk | TextNo {
+    helpers.log.debug("Entering Agents.readExpiry().");
+    if (raw === undefined || raw === null) {
+      helpers.log.debug("Leaving Agents.readExpiry(). Clear.");
+      return { ok: true, value: '' };
+    }
+    const text = String(raw);
+    if (CONTROL.test(text) || text.length > 64) {
+      helpers.log.debug("Leaving Agents.readExpiry(). Rejected.");
+      return { ok: false };
+    }
+    const trimmed = text.trim();
+    if (!trimmed) {
+      helpers.log.debug("Leaving Agents.readExpiry(). Clear.");
+      return { ok: true, value: '' };
+    }
+    const at = Date.parse(trimmed);
+    if (!ISO.test(trimmed) || !isFinite(at)) {
+      helpers.log.debug("Leaving Agents.readExpiry(). Not an instant.");
+      return { ok: false };
+    }
+    helpers.log.debug("Leaving Agents.readExpiry().");
+    return { ok: true, value: trimmed };
+  }
+
+  /**
+   * An expiry on an update: absent keeps the stored instant.
+   *
+   * @param form - the body
+   * @param current - the stored instant
+   * @returns the instant to store, or a rejection
+   */
+  keepExpiry(form: Json, current: string): TextOk | TextNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.keepExpiry().");
+    if (!Agents.present(form, 'expiresAt')) {
+      log.debug("Leaving Agents.keepExpiry(). Kept.");
+      return { ok: true, value: current };
+    }
+    const read = Agents.readExpiry(form.expiresAt);
+    log.debug("Leaving Agents.keepExpiry(). " + read.ok);
+    return read;
+  }
+
+  /**
+   * Whether a person lookup is the refusal to return.
+   *
+   * A type predicate, so `result` is visible where `ok` is false.
+   * `strict` is off, and `!person.ok` does not narrow this union.
+   *
+   * @param person - the lookup
+   * @returns true when the caller should return `person.result`
+   */
+  static isRefusal(person: PersonOk | PersonNo): person is PersonNo {
+    helpers.log.debug("Entering Agents.isRefusal().");
+    const out = person.ok === false;
+    helpers.log.debug("Leaving Agents.isRefusal(). " + out);
+    return out;
+  }
+
+  /**
+   * The person a value names, or the refusal.
+   *
+   * An agent distinguished name is refused before a person lookup, and
+   * a bare name is only a person. Empty is a missing person, not a
+   * clear: an update cannot drop its owner.
+   *
+   * @param form - the body
+   * @param which - `owner` or `sponsor`
+   * @param required - true on a create, where an omitted field is missing
+   * @param current - the stored DN, kept when an update omits the field
+   * @returns the DN, or the refusal
+   */
+  namedPerson(form: Json, which: string, required: boolean,
+      current: string): PersonOk | PersonNo {
+    const { log } = this.deps;
+    log.debug("Entering Agents.namedPerson(). " + which);
+    const code = PERSON_CODE[which];
+    if (!Agents.present(form, which)) {
+      if (!required) {
+        log.debug("Leaving Agents.namedPerson(). Kept.");
+        return { ok: true, dn: current };
+      }
+      const refused = this.refuse(code, MISSING_PERSON[which]);
+      log.debug("Leaving Agents.namedPerson(). Missing.");
+      return { ok: false, result: refused };
+    }
+    const raw = form[which];
+    const text = raw === undefined || raw === null ? '' : String(raw);
+    if (!text.trim()) {
+      const refused = this.refuse(code, MISSING_PERSON[which]);
+      log.debug("Leaving Agents.namedPerson(). Empty.");
+      return { ok: false, result: refused };
+    }
+    if (text.length > 1024 || CONTROL.test(text)) {
+      const refused = this.refuse(code, NOT_PERSON[which]);
+      log.debug("Leaving Agents.namedPerson(). Rejected.");
+      return { ok: false, result: refused };
+    }
+    const found = this.person(text.trim());
+    if (found.kind === 'agent') {
+      const refused = this.refuse('STS-AGENT-0004', SELF_ADMIN);
+      log.debug("Leaving Agents.namedPerson(). An agent.");
+      return { ok: false, result: refused };
+    }
+    if (found.kind !== 'person' || !found.dn) {
+      const refused = this.refuse(code, NOT_PERSON[which]);
+      log.debug("Leaving Agents.namedPerson(). Not a person.");
+      return { ok: false, result: refused };
+    }
+    log.debug("Leaving Agents.namedPerson(). A person.");
+    return { ok: true, dn: found.dn };
+  }
+
+  /**
+   * Who a value names, through the directory's own person rule.
+   *
+   * @param value - a username or a distinguished name
+   * @returns `person`, `agent` or `none`, and the person's DN
+   */
+  person(value: string): { kind: string, dn: string } {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.person().");
+    const found = credentials.agentStore('resolveAgentPerson', [value]) ||
+      { kind: 'none', dn: '' };
+    const kind = String(found.kind || 'none');
+    const dn = kind === 'person' ? String(found.dn || '') : '';
+    const out = {
+      kind: kind === 'person' || kind === 'agent' ? kind : 'none',
+      dn: dn
+    };
+    log.debug("Leaving Agents.person(). " + out.kind);
+    return out;
+  }
+
+  /**
+   * Every agent, read through the concept. The container is not one.
+   *
+   * @returns the agents
+   */
+  entries(): Held[] {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.entries().");
+    const rows = credentials.agentStore('listAgentEntries', []) || [];
+    const out: Held[] = [];
+    const self = this;
+    rows.forEach(function (row: Json): void {
+      const held = self.heldOf(row || {});
+      if (held) {
+        out.push(held);
+      }
+    });
+    log.debug("Leaving Agents.entries(). " + out.length);
+    return out;
+  }
+
+  /**
+   * One agent by the id this module assigned.
+   *
+   * @param id - the id
+   * @returns the agent, or null
+   */
+  one(id: string): Held | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.one().");
+    let found: Held | null = null;
+    this.entries().forEach(function (held: Held): void {
+      if (!found && held.identifier === id) {
+        found = held;
+      }
+    });
+    log.debug("Leaving Agents.one(). " + (found ? 'Found.' : 'None.'));
+    return found;
+  }
+
+  /**
+   * One directory row as the concept. An entry with no id is skipped.
+   *
+   * @param row - `{ dn, attributes }` from the directory
+   * @returns the agent, or null
+   */
+  heldOf(row: { dn?: string,
+      attributes?: Record<string, unknown> }): Held | null {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.heldOf().");
+    const attributes = row.attributes || {};
+    const concept = map.fromEntry('Agent', attributes,
+      { derived: { realm: '' } });
+    if (!concept.identifier) {
+      log.debug("Leaving Agents.heldOf(). No identifier.");
+      return null;
+    }
+    const created = map.fieldOf('DirectoryEntry', 'createTimestamp',
+      attributes);
+    const held: Held = {
+      identifier: String(concept.identifier),
+      dn: String(row.dn || ''),
+      owner: String(concept.owner || ''),
+      sponsor: String(concept.sponsor || ''),
+      lifecycle: String(concept.lifecycle || ''),
+      lifecycleChange: String(concept.lifecycleChange || ''),
+      displayName: String(concept.displayName || ''),
+      purpose: String(concept.purpose || ''),
+      createdBy: String(concept.createdBy || ''),
+      expiresAt: String(concept.expiresAt || ''),
+      description: String(concept.description || ''),
+      createdAt: created ? String(created) : '',
+      records: String(concept.records || ''),
+      capabilities: Array.isArray(concept.capabilities) ?
+        concept.capabilities.slice() : [],
+      operators: Array.isArray(concept.operators) ?
+        concept.operators.slice() : [],
+      approvalPolicy: String(concept.approvalPolicy || '')
+    };
+    log.debug("Leaving Agents.heldOf(). " + held.identifier);
+    return held;
+  }
+
+  /**
+   * The agent as an answer sends it. An absent text is null.
+   *
+   * @param held - the agent
+   * @returns the view
+   */
+  viewOf(held: Held): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.viewOf().");
+    const now = Date.now();
+    const effective = this.effective(held.lifecycle, held.expiresAt, now);
+    const out = {
+      id: held.identifier,
+      dn: held.dn || null,
+      displayName: held.displayName || null,
+      purpose: held.purpose || null,
+      owner: held.owner || null,
+      sponsor: held.sponsor || null,
+      lifecycle: held.lifecycle || null,
+      effectiveLifecycle: effective || null,
+      expiresAt: held.expiresAt || null,
+      createdBy: held.createdBy || null,
+      createdAt: held.createdAt || null,
+      description: held.description || null,
+      lifecycleChange: Agents.changeView(held.lifecycleChange),
+      credentials: this.credentialViews(held),
+      attestations: this.attestationViews(held),
+      capabilities: held.capabilities.slice(),
+      operators: held.operators.slice(),
+      approvalPolicy: held.approvalPolicy || null
+    };
+    log.debug("Leaving Agents.viewOf().");
+    return out;
+  }
+
+  /**
+   * Replaces the entry with the concept's attributes.
+   *
+   * @param held - the agent
+   * @returns true when the directory stored it
+   */
+  write(held: Held): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.write(). " + held.identifier);
+    const ok = !!credentials.agentStore('writeAgentEntry',
+      [held.identifier, Agents.attributesOf(held)]);
+    log.debug("Leaving Agents.write(). " + ok);
+    return ok;
+  }
+
+  /**
+   * The list, or one agent when `agent` names an id.
+   *
+   * `total` counts every agent. `matched` counts the filter. The page
+   * is that matched set. A lifecycle filter is matched on the lifecycle
+   * a reader sees, so `expired` includes an active agent whose expiry
+   * is past and `active` does not. An unknown lifecycle matches nothing.
+   *
+   * @param query - `q`, `lifecycle`, `owner`, `page`, `per`, `agent`
+   * @returns `{ kind: 'list' | 'one' | 'missing', ... }`
+   */
+  list(query: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.list().");
+    const asked = String((query && query.agent) || '').trim();
+    if (asked) {
+      const held = asked.length > 128 ? null : this.one(asked);
+      if (!held) {
+        const missing = this.missing();
+        log.debug("Leaving Agents.list(). Missing.");
+        return missing;
+      }
+      const one = { kind: 'one', found: true, agent: this.viewOf(held) };
+      log.debug("Leaving Agents.list(). One.");
+      return one;
+    }
+    const all = this.entries();
+    const q = String((query && query.q) || '').trim().toLowerCase();
+    const life = String((query && query.lifecycle) || '').trim();
+    const ownerAsked = String((query && query.owner) || '').trim();
+    const now = Date.now();
+    const who = ownerAsked ? this.person(ownerAsked) :
+      { kind: 'none', dn: '' };
+    const ownerDn = who.kind === 'person' ? who.dn.toLowerCase() : '';
+    const ownerText = ownerAsked && !ownerDn ? ownerAsked.toLowerCase() :
+      '';
+    const known = !life || STATES.indexOf(life) >= 0;
+    const self = this;
+    const matched = !known ? [] : all.filter(function (held: Held): boolean {
+      const seen = self.effective(held.lifecycle, held.expiresAt, now);
+      if (life && seen !== life) {
+        return false;
+      }
+      if (ownerDn && held.owner.toLowerCase() !== ownerDn) {
+        return false;
+      }
+      if (ownerText &&
+          held.owner.toLowerCase().indexOf(ownerText) < 0) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      const hay = (held.identifier + '\n' + held.displayName + '\n' +
+        held.purpose + '\n' + held.description).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    const ordered = matched.slice().sort(function (a: Held, b: Held): number {
+      if (a.identifier < b.identifier) {
+        return -1;
+      }
+      if (a.identifier > b.identifier) {
+        return 1;
+      }
+      return 0;
+    });
+    const paging = this.pageOf(query, ordered.length);
+    const page = ordered.slice(paging.offset,
+      paging.offset + paging.perPage).map(function (held: Held): Json {
+      return self.viewOf(held);
+    });
+    const out = {
+      kind: 'list',
+      total: all.length,
+      matched: ordered.length,
+      filter: {
+        q: String((query && query.q) || ''),
+        lifecycle: String((query && query.lifecycle) || ''),
+        owner: String((query && query.owner) || '')
+      },
+      agents: page,
+      page: paging.page,
+      pages: paging.pages,
+      perPage: paging.perPage,
+      agentsPaging: {
+        page: paging.page,
+        pages: paging.pages,
+        perPage: paging.perPage,
+        firstRow: paging.firstRow,
+        lastRow: paging.lastRow,
+        total: ordered.length,
+        param: 'page',
+        noun: 'agents'
+      }
+    };
+    log.debug("Leaving Agents.list(). " + out.matched);
+    return out;
+  }
+
+  /**
+   * Whether this actor is an agent and therefore does not administer
+   * the register.
+   *
+   * A client_credentials caller is one. So is a distinguished name
+   * under ou=agents, `urn:uuid:` of an existing agent, or the agent's
+   * own id in the name. A client id is not looked up, and a bare
+   * username is not an agent. An empty name is nobody.
+   *
+   * @param actor - the token's subject
+   * @returns true when the act is refused
+   */
+  actorIsAgent(actor: Actor): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.actorIsAgent().");
+    let yes = false;
+    if (actor.kind === 'application') {
+      yes = true;
+    }
+    if (!yes && this.person(actor.name).kind === 'agent') {
+      yes = true;
+    }
+    if (!yes && this.person(actor.sub).kind === 'agent') {
+      yes = true;
+    }
+    const prefix = 'urn:uuid:';
+    if (!yes && actor.name.indexOf(prefix) === 0 &&
+        this.one(actor.name.slice(prefix.length))) {
+      yes = true;
+    }
+    if (!yes && actor.sub.indexOf(prefix) === 0 &&
+        this.one(actor.sub.slice(prefix.length))) {
+      yes = true;
+    }
+    if (!yes && actor.name && this.one(actor.name)) {
+      yes = true;
+    }
+    log.debug("Leaving Agents.actorIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * One act. The actor is the token's subject: a string, or
+   * `{ name, kind, sub }`. A string is a person of that name. A
+   * field named `actor` on the body is ignored, and so is an id on
+   * a create. A client id is not read.
+   *
+   * @param action - the act
+   * @param body - the body
+   * @param actorIn - the token's subject
+   * @returns the result
+   */
+  act(action: string, body: Json, actorIn: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.act(). " + action);
+    let rawName = '';
+    let rawKind = '';
+    let rawSub = '';
+    if (actorIn && typeof actorIn === 'object' &&
+        !Array.isArray(actorIn)) {
+      const row: Json = actorIn;
+      rawName = String(row.name == null ? '' : row.name);
+      rawKind = String(row.kind == null ? '' : row.kind).trim();
+      rawSub = String(row.sub == null ? '' : row.sub);
+    } else {
+      rawName = String(actorIn == null ? '' : actorIn);
+    }
+    const actor: Actor = {
+      name: rawName.trim().slice(0, 256),
+      kind: rawKind || 'person',
+      sub: rawSub.trim().slice(0, 256)
+    };
+    const asked = String(action || '');
+    const form = body && typeof body === 'object' ? body : {};
+    if (ACTIONS.indexOf(asked) < 0) {
+      const refused = this.refuse('STS-AGENT-0003',
+        'That lifecycle act is not allowed from the agent\'s ' +
+        'current state.');
+      log.debug("Leaving Agents.act(). Unknown.");
+      return refused;
+    }
+    if (asked === 'create') {
+      const made = this.create(form, actor);
+      log.debug("Leaving Agents.act(). Create.");
+      return made;
+    }
+    if (CREDENTIAL_ACTS.indexOf(asked) >= 0) {
+      const recorded = this.credentialAct(asked, form, actor);
+      log.debug("Leaving Agents.act(). Credential.");
+      return recorded;
+    }
+    const id = Agents.identity(form);
+    if (!id) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.act(). No id.");
+      return refused;
+    }
+    const held = this.one(id);
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.act(). Missing.");
+      return refused;
+    }
+    if (asked === 'update') {
+      const changed = this.update(held, form, actor);
+      log.debug("Leaving Agents.act(). Update.");
+      return changed;
+    }
+    const moved = this.move(held, asked, form, actor);
+    log.debug("Leaving Agents.act().");
+    return moved;
+  }
+
+  /**
+   * Registers an agent. It starts pending. The body does not choose
+   * the lifecycle or the id. An agent does not administer the
+   * register, and a disabled owner is not accepted.
+   *
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  create(form: Json, actor: Actor): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.create().");
+    if (this.actorIsAgent(actor)) {
+      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
+      log.debug("Leaving Agents.create(). An agent.");
+      return refused;
+    }
+    const display = this.takeText(form, 'displayName',
+      properties.AGENT_DISPLAY_NAME_MAX);
+    if (!display.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The display name was rejected.');
+      log.debug("Leaving Agents.create(). Display name.");
+      return refused;
+    }
+    const purpose = this.takeText(form, 'purpose',
+      properties.AGENT_TEXT_MAX);
+    if (!purpose.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The purpose was rejected.');
+      log.debug("Leaving Agents.create(). Purpose.");
+      return refused;
+    }
+    const description = this.takeText(form, 'description',
+      properties.AGENT_TEXT_MAX);
+    if (!description.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The description was rejected.');
+      log.debug("Leaving Agents.create(). Description.");
+      return refused;
+    }
+    const expiry = Agents.present(form, 'expiresAt') ?
+      Agents.readExpiry(form.expiresAt) : { ok: true as const, value: '' };
+    if (!expiry.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The expiry must be an ISO-8601 instant in UTC, such as ' +
+        '2026-12-19T00:00:00Z.');
+      log.debug("Leaving Agents.create(). Expiry.");
+      return refused;
+    }
+    const caps = this.takeCapabilities(form);
+    if (!caps.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The capabilities were rejected.');
+      log.debug("Leaving Agents.create(). Capabilities.");
+      return refused;
+    }
+    const operators = this.takeOperators(form);
+    if (!operators.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The operators were rejected.');
+      log.debug("Leaving Agents.create(). Operators.");
+      return refused;
+    }
+    const owner = this.namedPerson(form, 'owner', true, '');
+    if (Agents.isRefusal(owner)) {
+      log.debug("Leaving Agents.create(). Owner.");
+      return owner.result;
+    }
+    const sponsor = this.namedPerson(form, 'sponsor', true, '');
+    if (Agents.isRefusal(sponsor)) {
+      log.debug("Leaving Agents.create(). Sponsor.");
+      return sponsor.result;
+    }
+    if (!this.ownerActive(owner.dn)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.create(). Owner inactive.");
+      return refused;
+    }
+    const id = nodeCrypto.randomUUID();
+    const held: Held = {
+      identifier: id,
+      dn: '',
+      owner: owner.dn,
+      sponsor: sponsor.dn,
+      lifecycle: 'pending',
+      lifecycleChange: Agents.changeJson(actor.name, '', 'pending',
+        ''),
+      displayName: display.value,
+      purpose: purpose.value,
+      createdBy: actor.name,
+      expiresAt: expiry.value,
+      description: description.value,
+      createdAt: '',
+      records: '',
+      capabilities: caps.value.slice(),
+      operators: operators.value.slice(),
+      approvalPolicy: ''
+    };
+    if (Agents.present(form, 'approvalPolicy')) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'That policy name was rejected.');
+      log.debug("Leaving Agents.create(). Policy.");
+      return refused;
+    }
+    if (!this.write(held)) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.create(). Not stored.");
+      return refused;
+    }
+    this.noted(id, form, 'registered');
+    const stored = this.one(id) || held;
+    const out = {
+      ok: true,
+      message: 'The agent ' + id + ' was registered and is pending.',
+      agent: this.viewOf(stored)
+    };
+    log.debug("Leaving Agents.create(). " + id);
+    return out;
+  }
+
+  /**
+   * A registration, a destruction or a departure from the live set.
+   * The directory write has already succeeded. This cut does not
+   * count it.
+   *
+   * @param _id - the agent
+   * @param _form - the body
+   * @param _what - `registered`, `destroyed` or `left`
+   */
+  noted(_id: string, _form: Json, _what: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.noted().");
+    log.debug("Leaving Agents.noted().");
+  }
+
+  /**
+   * Changes the texts, the expiry, the owner or the sponsor. The
+   * lifecycle and who created the agent stay. Refused once the stored
+   * lifecycle is revoked, terminated or expired. An inactive owner
+   * can be replaced, and the sponsor can be changed. A change that
+   * keeps both is refused.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  update(held: Held, form: Json, actor: Actor): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.update().");
+    if (this.actorIsAgent(actor)) {
+      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
+      log.debug("Leaving Agents.update(). An agent.");
+      return refused;
+    }
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.update(). Terminal.");
+      return refused;
+    }
+    const display = this.keepText(form, 'displayName',
+      properties.AGENT_DISPLAY_NAME_MAX, held.displayName);
+    if (!display.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The display name was rejected.');
+      log.debug("Leaving Agents.update(). Display name.");
+      return refused;
+    }
+    const purpose = this.keepText(form, 'purpose',
+      properties.AGENT_TEXT_MAX, held.purpose);
+    if (!purpose.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The purpose was rejected.');
+      log.debug("Leaving Agents.update(). Purpose.");
+      return refused;
+    }
+    const description = this.keepText(form, 'description',
+      properties.AGENT_TEXT_MAX, held.description);
+    if (!description.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The description was rejected.');
+      log.debug("Leaving Agents.update(). Description.");
+      return refused;
+    }
+    const caps = this.keepCapabilities(form, held.capabilities);
+    if (!caps.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The capabilities were rejected.');
+      log.debug("Leaving Agents.update(). Capabilities.");
+      return refused;
+    }
+    const operators = this.keepOperators(form, held.operators);
+    if (!operators.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The operators were rejected.');
+      log.debug("Leaving Agents.update(). Operators.");
+      return refused;
+    }
+    const expiry = this.keepExpiry(form, held.expiresAt);
+    if (!expiry.ok) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'The expiry must be an ISO-8601 instant in UTC, such as ' +
+        '2026-12-19T00:00:00Z.');
+      log.debug("Leaving Agents.update(). Expiry.");
+      return refused;
+    }
+    const owner = this.namedPerson(form, 'owner', false, held.owner);
+    if (Agents.isRefusal(owner)) {
+      log.debug("Leaving Agents.update(). Owner.");
+      return owner.result;
+    }
+    if (owner.dn !== held.owner && !this.ownerActive(owner.dn)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.update(). New owner.");
+      return refused;
+    }
+    const sponsor = this.namedPerson(form, 'sponsor', false,
+      held.sponsor);
+    if (Agents.isRefusal(sponsor)) {
+      log.debug("Leaving Agents.update(). Sponsor.");
+      return sponsor.result;
+    }
+    if (owner.dn === held.owner && sponsor.dn === held.sponsor &&
+        !this.ownerActive(held.owner)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.update(). Owner inactive.");
+      return refused;
+    }
+    if (Agents.present(form, 'approvalPolicy')) {
+      const refused = this.refuse('STS-AGENT-0007',
+        'That policy name was rejected.');
+      log.debug("Leaving Agents.update(). Policy.");
+      return refused;
+    }
+    if (this.operatorOnly(actor.name, held)) {
+      const operatorsChanged = operators.value.join('\n') !==
+        held.operators.join('\n');
+      if (owner.dn !== held.owner || sponsor.dn !== held.sponsor ||
+          operatorsChanged) {
+        const refused = this.refuse('STS-AGENT-0064',
+          'An operator cannot change the owner, the sponsor, or ' +
+          'the operators.');
+        log.debug("Leaving Agents.update(). Operator.");
+        return refused;
+      }
+    }
+    const next: Held = {
+      identifier: held.identifier,
+      dn: held.dn,
+      owner: owner.dn,
+      sponsor: sponsor.dn,
+      lifecycle: held.lifecycle,
+      lifecycleChange: held.lifecycleChange,
+      displayName: display.value,
+      purpose: purpose.value,
+      createdBy: held.createdBy,
+      expiresAt: expiry.value,
+      description: description.value,
+      createdAt: held.createdAt,
+      records: held.records,
+      capabilities: caps.value.slice(),
+      operators: operators.value.slice(),
+      approvalPolicy: held.approvalPolicy
+    };
+    if (!this.write(next)) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.update(). Not stored.");
+      return refused;
+    }
+    const stored = this.one(held.identifier) || next;
+    if (owner.dn !== held.owner) {
+      this.told('agent-owner-changed', next.dn, '', next.identifier,
+        held.owner, owner.dn);
+    }
+    if (sponsor.dn !== held.sponsor) {
+      this.told('agent-sponsor-changed', next.dn, '',
+        next.identifier, held.sponsor, sponsor.dn);
+    }
+    const out = {
+      ok: true,
+      message: 'The agent ' + held.identifier + ' was updated.',
+      agent: this.viewOf(stored)
+    };
+    log.debug("Leaving Agents.update().");
+    return out;
+  }
+
+  /**
+   * One lifecycle act other than create and update.
+   *
+   * Resume of a revoked, terminated or stored-expired agent is a
+   * terminal refusal, and so is resume of an agent a reader already
+   * sees as expired. Any other act the stored lifecycle does not
+   * allow is an unknown transition, including an act on a terminal
+   * agent other than terminate of a revoked one. Revoke and
+   * terminate still proceed when the owner is not an active person.
+   *
+   * @param held - the agent
+   * @param action - the act
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  move(held: Held, action: string, form: Json, actor: Actor): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.move(). " + action);
+    if (this.actorIsAgent(actor)) {
+      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
+      log.debug("Leaving Agents.move(). An agent.");
+      return refused;
+    }
+    const stored = held.lifecycle;
+    const terminal = stored === 'revoked' || stored === 'terminated' ||
+      stored === 'expired';
+    const row = NEXT[stored] || {};
+    const target = row[action] || '';
+    const now = Date.now();
+    if (action === 'resume' && (terminal ||
+        this.effective(stored, held.expiresAt, now) === 'expired')) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.move(). Terminal.");
+      return refused;
+    }
+    if (!target) {
+      const refused = this.refuse('STS-AGENT-0003',
+        'That lifecycle act is not allowed from the agent\'s ' +
+        'current state.');
+      log.debug("Leaving Agents.move(). Not allowed.");
+      return refused;
+    }
+    if (action !== 'revoke' && action !== 'terminate' &&
+        !this.ownerActive(held.owner)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.move(). Owner.");
+      return refused;
+    }
+    let reason = '';
+    if (Agents.present(form, 'reason')) {
+      const read = this.readText(form.reason, properties.AGENT_TEXT_MAX);
+      if (!read.ok) {
+        const refused = this.refuse('STS-AGENT-0007',
+          'The reason was rejected.');
+        log.debug("Leaving Agents.move(). Reason.");
+        return refused;
+      }
+      reason = read.value;
+    }
+    const cascaded = this.cascade(held, action, actor.name);
+    if (Agents.isCascadeNo(cascaded)) {
+      log.debug("Leaving Agents.move(). Credentials.");
+      return cascaded.result;
+    }
+    const next: Held = {
+      identifier: held.identifier,
+      dn: held.dn,
+      owner: held.owner,
+      sponsor: held.sponsor,
+      lifecycle: target,
+      lifecycleChange: Agents.changeJson(actor.name, stored, target,
+        reason),
+      displayName: held.displayName,
+      purpose: held.purpose,
+      createdBy: held.createdBy,
+      expiresAt: held.expiresAt,
+      description: held.description,
+      createdAt: held.createdAt,
+      records: cascaded.records,
+      capabilities: held.capabilities.slice(),
+      operators: held.operators.slice(),
+      approvalPolicy: held.approvalPolicy
+    };
+    if (!this.write(next)) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.move(). Not stored.");
+      return refused;
+    }
+    if (target === 'revoked' || target === 'terminated') {
+      this.noted(next.identifier, form, 'destroyed');
+    } else if (target === 'expired') {
+      this.noted(next.identifier, form, 'left');
+    }
+    if (target === 'suspended' || target === 'expired' ||
+        target === 'revoked' || target === 'terminated') {
+      this.endSessions(next.dn, target);
+    }
+    this.told(SIGNAL_OF[target] || '', next.dn, reason,
+      next.identifier);
+    const shown = this.one(held.identifier) || next;
+    const out = {
+      ok: true,
+      message: Agents.done(held.identifier, target),
+      agent: this.viewOf(shown)
+    };
+    log.debug("Leaving Agents.move(). " + target);
+    return out;
+  }
+
+  /**
+   * A refusal of a reference, as opposed to a reference that parsed.
+   *
+   * @param named - the reference check
+   * @returns whether it was refused
+   */
+  static isRefused(named: RefOk | RefNo): named is RefNo {
+    helpers.log.debug("Entering Agents.isRefused().");
+    const out = named.ok !== true;
+    helpers.log.debug("Leaving Agents.isRefused(). " + out);
+    return out;
+  }
+
+  /**
+   * A cascade that refused, as opposed to one that produced records.
+   *
+   * @param value - the cascade
+   * @returns whether it refused
+   */
+  static isCascadeNo(value: CascadeOk | CascadeNo): value is CascadeNo {
+    helpers.log.debug("Entering Agents.isCascadeNo().");
+    const out = value.ok !== true;
+    helpers.log.debug("Leaving Agents.isCascadeNo(). " + out);
+    return out;
+  }
+
+  /**
+   * One history event. The clock is the time it is built.
+   *
+   * @param actor - the token's subject
+   * @param act - the act
+   * @param from - the status before
+   * @param to - the status after
+   * @returns the event
+   */
+  static event(actor: string, act: string, from: string,
+      to: string): CredEvent {
+    helpers.log.debug("Entering Agents.event().");
+    const out = {
+      at: new Date().toISOString(),
+      actor: actor,
+      act: act,
+      from: from,
+      to: to
+    };
+    helpers.log.debug("Leaving Agents.event().");
+    return out;
+  }
+
+  /**
+   * The history, with the new event, capped at the most recent.
+   *
+   * @param history - the events already stored
+   * @param event - the event to add
+   * @param max - how many to keep
+   * @returns the history to store
+   */
+  static remember(history: CredEvent[], event: CredEvent,
+      max: number): CredEvent[] {
+    helpers.log.debug("Entering Agents.remember().");
+    const next = history.concat([event]);
+    const out = next.length <= max ? next :
+      next.slice(next.length - max);
+    helpers.log.debug("Leaving Agents.remember(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether a reader may treat the credential as current evidence.
+   * Active and restricted agents only, and only an active credential.
+   * Authority is a separate question, and the answer is no.
+   *
+   * @param status - the credential's stored status
+   * @param effective - the lifecycle a reader sees
+   * @returns whether it is usable evidence
+   */
+  static usable(status: string, effective: string): boolean {
+    helpers.log.debug("Entering Agents.usable().");
+    const out = status === 'active' &&
+      (effective === 'active' || effective === 'restricted');
+    helpers.log.debug("Leaving Agents.usable(). " + out);
+    return out;
+  }
+
+  /**
+   * One history event from JSON, or null when it is not one.
+   *
+   * @param row - the parsed value
+   * @returns the event, or null
+   */
+  static credEvent(row: Json): CredEvent | null {
+    helpers.log.debug("Entering Agents.credEvent().");
+    if (!row || typeof row !== 'object' ||
+        typeof row.at !== 'string' || typeof row.actor !== 'string' ||
+        typeof row.act !== 'string' || typeof row.from !== 'string' ||
+        typeof row.to !== 'string') {
+      helpers.log.debug("Leaving Agents.credEvent(). Not one.");
+      return null;
+    }
+    const out = {
+      at: row.at, actor: row.actor, act: row.act,
+      from: row.from, to: row.to
+    };
+    helpers.log.debug("Leaving Agents.credEvent().");
+    return out;
+  }
+
+  /**
+   * One credential from JSON, or null when it is not one.
+   *
+   * @param row - the parsed value
+   * @returns the credential, or null
+   */
+  static cred(row: Json): Cred | null {
+    helpers.log.debug("Entering Agents.cred().");
+    if (!row || typeof row !== 'object' ||
+        typeof row.id !== 'string' || typeof row.kind !== 'string' ||
+        typeof row.ref !== 'string' || typeof row.status !== 'string' ||
+        typeof row.rotatedFrom !== 'string' ||
+        !Array.isArray(row.history)) {
+      helpers.log.debug("Leaving Agents.cred(). Not one.");
+      return null;
+    }
+    const history: CredEvent[] = [];
+    let bad = false;
+    row.history.forEach(function (item: Json): void {
+      const event = Agents.credEvent(item);
+      if (!event) {
+        bad = true;
+      } else {
+        history.push(event);
+      }
+    });
+    if (bad) {
+      helpers.log.debug("Leaving Agents.cred(). Bad history.");
+      return null;
+    }
+    const out = {
+      id: row.id, kind: row.kind, ref: row.ref, status: row.status,
+      rotatedFrom: row.rotatedFrom, history: history
+    };
+    helpers.log.debug("Leaving Agents.cred().");
+    return out;
+  }
+
+  /**
+   * One attestation from JSON, or null when it is not one.
+   *
+   * @param row - the parsed value
+   * @returns the attestation, or null
+   */
+  static attestation(row: Json): Attestation | null {
+    helpers.log.debug("Entering Agents.attestation().");
+    if (!row || typeof row !== 'object' ||
+        typeof row.id !== 'string' ||
+        typeof row.credentialId !== 'string' ||
+        typeof row.digest !== 'string' ||
+        typeof row.presentedAt !== 'string' ||
+        typeof row.expiresAt !== 'string') {
+      helpers.log.debug("Leaving Agents.attestation(). Not one.");
+      return null;
+    }
+    const out = {
+      id: row.id, credentialId: row.credentialId, digest: row.digest,
+      presentedAt: row.presentedAt, expiresAt: row.expiresAt
+    };
+    helpers.log.debug("Leaving Agents.attestation().");
+    return out;
+  }
+
+  /**
+   * The records JSON, or null when it is not this module's document.
+   * An empty attribute is an empty document, not a corrupt one.
+   *
+   * @param raw - the attribute
+   * @returns the records, or null
+   */
+  static bundle(raw: string): Bundle | null {
+    helpers.log.debug("Entering Agents.bundle().");
+    if (!raw) {
+      const empty = { credentials: [], attestations: [] };
+      helpers.log.debug("Leaving Agents.bundle(). Empty.");
+      return empty;
+    }
+    let parsed: Json = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      helpers.log.debug("Caught in Agents.bundle(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving Agents.bundle(). Not JSON.");
+      return null;
+    }
+    if (!parsed || typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        !Array.isArray(parsed.credentials) ||
+        !Array.isArray(parsed.attestations)) {
+      helpers.log.debug("Leaving Agents.bundle(). Not records.");
+      return null;
+    }
+    const credentials: Cred[] = [];
+    const attestations: Attestation[] = [];
+    let bad = false;
+    parsed.credentials.forEach(function (row: Json): void {
+      const cred = Agents.cred(row);
+      if (!cred) {
+        bad = true;
+      } else {
+        credentials.push(cred);
+      }
+    });
+    parsed.attestations.forEach(function (row: Json): void {
+      const att = Agents.attestation(row);
+      if (!att) {
+        bad = true;
+      } else {
+        attestations.push(att);
+      }
+    });
+    if (bad) {
+      helpers.log.debug("Leaving Agents.bundle(). A bad record.");
+      return null;
+    }
+    helpers.log.debug("Leaving Agents.bundle(). " +
+      credentials.length + ".");
+    return { credentials: credentials, attestations: attestations };
+  }
+
+  /**
+   * The records as the attribute stores them. An agent with none
+   * stores no attribute.
+   *
+   * @param bundle - the records
+   * @returns the JSON, or empty
+   */
+  static pack(bundle: Bundle): string {
+    helpers.log.debug("Entering Agents.pack().");
+    if (!bundle.credentials.length && !bundle.attestations.length) {
+      helpers.log.debug("Leaving Agents.pack(). None.");
+      return '';
+    }
+    const out = JSON.stringify({
+      credentials: bundle.credentials.map(function (cred: Cred): Json {
+        return {
+          id: cred.id,
+          kind: cred.kind,
+          ref: cred.ref,
+          status: cred.status,
+          rotatedFrom: cred.rotatedFrom,
+          history: cred.history.map(function (event: CredEvent): Json {
+            return {
+              at: event.at, actor: event.actor, act: event.act,
+              from: event.from, to: event.to
+            };
+          })
+        };
+      }),
+      attestations: bundle.attestations.map(function (
+          att: Attestation): Json {
+        return {
+          id: att.id,
+          credentialId: att.credentialId,
+          digest: att.digest,
+          presentedAt: att.presentedAt,
+          expiresAt: att.expiresAt
+        };
+      })
+    });
+    helpers.log.debug("Leaving Agents.pack().");
+    return out;
+  }
+
+  /**
+   * The credential with that id, or null.
+   *
+   * @param bundle - the records
+   * @param id - the credential id
+   * @returns the credential, or null
+   */
+  static findCredential(bundle: Bundle, id: string): Cred | null {
+    helpers.log.debug("Entering Agents.findCredential().");
+    let found: Cred | null = null;
+    bundle.credentials.forEach(function (cred: Cred): void {
+      if (!found && cred.id === id) {
+        found = cred;
+      }
+    });
+    helpers.log.debug("Leaving Agents.findCredential(). " +
+      (found ? 'Found.' : 'None.'));
+    return found;
+  }
+
+  /**
+   * Moves a credential's status and records the act.
+   *
+   * @param cred - the credential
+   * @param to - the status to store
+   * @param act - the act's name
+   * @param actor - the token's subject
+   * @param max - how many events to keep
+   */
+  static shift(cred: Cred, to: string, act: string, actor: string,
+      max: number): void {
+    helpers.log.debug("Entering Agents.shift().");
+    const from = cred.status;
+    if (from !== to) {
+      cred.status = to;
+      cred.history = Agents.remember(cred.history,
+        Agents.event(actor, act, from, to), max);
+    }
+    helpers.log.debug("Leaving Agents.shift().");
+  }
+
+  /**
+   * The credentials as an answer sends them.
+   *
+   * @param held - the agent
+   * @returns the credentials, or none when the document is corrupt
+   */
+  credentialViews(held: Held): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.credentialViews().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      log.debug("Leaving Agents.credentialViews(). Unreadable.");
+      return [];
+    }
+    const now = Date.now();
+    const effective = this.effective(held.lifecycle, held.expiresAt, now);
+    const out = bundle.credentials.map(function (cred: Cred): Json {
+      return {
+        id: cred.id,
+        kind: cred.kind,
+        ref: cred.ref,
+        status: cred.status,
+        rotatedFrom: cred.rotatedFrom || null,
+        usable: Agents.usable(cred.status, effective),
+        authority: false,
+        history: cred.history.map(function (event: CredEvent): Json {
+          return {
+            at: event.at, actor: event.actor, act: event.act,
+            from: event.from, to: event.to
+          };
+        })
+      };
+    }).sort(function (a: Json, b: Json): number {
+      if (a.id < b.id) {
+        return -1;
+      }
+      if (a.id > b.id) {
+        return 1;
+      }
+      return 0;
+    });
+    log.debug("Leaving Agents.credentialViews(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The attestations as an answer sends them. The digest is the
+   * record. The bytes that were hashed are not.
+   *
+   * @param held - the agent
+   * @returns the attestations, or none when the document is corrupt
+   */
+  attestationViews(held: Held): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.attestationViews().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      log.debug("Leaving Agents.attestationViews(). Unreadable.");
+      return [];
+    }
+    const now = Date.now();
+    const out = bundle.attestations.map(function (att: Attestation): Json {
+      return {
+        id: att.id,
+        credentialId: att.credentialId,
+        digest: att.digest,
+        presentedAt: att.presentedAt,
+        expiresAt: att.expiresAt,
+        fresh: !Agents.past(att.expiresAt, now)
+      };
+    });
+    log.debug("Leaving Agents.attestationViews(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The agent a live reference is bound to, ignoring one credential
+   * that is about to be revoked by a rotation.
+   *
+   * @param kind - the credential kind
+   * @param ref - the canonical reference
+   * @param except - a credential id to ignore, or empty
+   * @returns the agent id, or empty
+   */
+  bound(kind: string, ref: string, except: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.bound().");
+    let owner = '';
+    this.entries().forEach(function (held: Held): void {
+      if (owner) {
+        return;
+      }
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        return;
+      }
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (owner || cred.status === 'revoked' || cred.id === except) {
+          return;
+        }
+        if (cred.kind === kind && cred.ref === ref) {
+          owner = held.identifier;
+        }
+      });
+    });
+    log.debug("Leaving Agents.bound(). " + (owner ? 'Bound.' : 'Free.'));
+    return owner;
+  }
+
+  /**
+   * Whether any agent already stored this attestation digest.
+   *
+   * @param digest - the hex digest
+   * @returns whether it was seen
+   */
+  seen(digest: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.seen().");
+    let found = false;
+    this.entries().forEach(function (held: Held): void {
+      if (found) {
+        return;
+      }
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        return;
+      }
+      bundle.attestations.forEach(function (att: Attestation): void {
+        if (att.digest === digest) {
+          found = true;
+        }
+      });
+    });
+    log.debug("Leaving Agents.seen(). " + found);
+    return found;
+  }
+
+  /**
+   * The reference, canonical for a SPIFFE ID. An OAuth client is
+   * checked against the application register only when recording one.
+   *
+   * @param kind - the kind
+   * @param raw - the sent reference
+   * @param checkClient - whether an OAuth client must exist
+   * @returns the reference, or the sentence that refuses it
+   */
+  reference(kind: string, raw: unknown,
+      checkClient: boolean): RefOk | RefNo {
+    const { log, properties, credentials } = this.deps;
+    log.debug("Entering Agents.reference().");
+    if (KINDS.indexOf(kind) < 0) {
+      log.debug("Leaving Agents.reference(). Kind.");
+      return { ok: false, sentence: 'The credential kind was rejected.' };
+    }
+    const text = String(raw == null ? '' : raw);
+    if (text.length > properties.AGENT_TEXT_MAX || CONTROL.test(text)) {
+      log.debug("Leaving Agents.reference(). Rejected.");
+      return { ok: false, sentence: kind === 'certificate' ?
+        'The certificate reference was rejected.' :
+        (kind === 'spiffe' ? 'That is not a SPIFFE ID.' :
+          'Name the credential.') };
+    }
+    const ref = text.trim();
+    if (!ref) {
+      log.debug("Leaving Agents.reference(). Empty.");
+      return { ok: false, sentence: 'Name the credential.' };
+    }
+    if (kind === 'oauth-client') {
+      if (checkClient &&
+          !credentials.agentStore('applicationDnOf', [ref])) {
+        log.debug("Leaving Agents.reference(). No application.");
+        return { ok: false, sentence: 'That client is not an ' +
+          'application in this realm.' };
+      }
+      log.debug("Leaving Agents.reference(). A client.");
+      return { ok: true, ref: ref };
+    }
+    if (kind === 'certificate') {
+      if (!CERT_REF.test(ref)) {
+        log.debug("Leaving Agents.reference(). Not a fingerprint.");
+        return { ok: false,
+          sentence: 'The certificate reference was rejected.' };
+      }
+      log.debug("Leaving Agents.reference(). A certificate.");
+      return { ok: true, ref: ref };
+    }
+    const parsed = spiffeId.parse(ref);
+    if (!parsed.ok) {
+      log.debug("Leaving Agents.reference(). Not a SPIFFE ID.");
+      return { ok: false, sentence: 'That is not a SPIFFE ID.' };
+    }
+    if (!parsed.path) {
+      log.debug("Leaving Agents.reference(). A trust domain.");
+      return { ok: false, sentence: 'That SPIFFE ID does not name a ' +
+        'workload.' };
+    }
+    if (spiffeId.isReservedPath(parsed.id)) {
+      log.debug("Leaving Agents.reference(). Reserved.");
+      return { ok: false, sentence: 'That SPIFFE ID is reserved.' };
+    }
+    log.debug("Leaving Agents.reference(). A SPIFFE ID.");
+    return { ok: true, ref: String(parsed.id) };
+  }
+
+  /**
+   * Whether a credential may be recorded on this agent. A terminal
+   * stored lifecycle, and an agent a reader already sees as expired,
+   * may not take one.
+   *
+   * @param held - the agent
+   * @returns whether a credential act may change it
+   */
+  openForCredential(held: Held): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.openForCredential().");
+    const now = Date.now();
+    const out = UPDATABLE.indexOf(held.lifecycle) >= 0 &&
+      this.effective(held.lifecycle, held.expiresAt, now) !== 'expired';
+    log.debug("Leaving Agents.openForCredential(). " + out);
+    return out;
+  }
+
+  /**
+   * Stores the records on the agent and answers with the view.
+   *
+   * @param held - the agent
+   * @param bundle - the records to store
+   * @param message - the sentence
+   * @returns the result
+   */
+  commit(held: Held, bundle: Bundle, message: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.commit().");
+    held.records = Agents.pack(bundle);
+    if (!this.write(held)) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.commit(). Not stored.");
+      return refused;
+    }
+    const stored = this.one(held.identifier) || held;
+    const out = {
+      ok: true,
+      message: message,
+      agent: this.viewOf(stored)
+    };
+    log.debug("Leaving Agents.commit().");
+    return out;
+  }
+
+  /**
+   * The initial status of a credential recorded now. An active or
+   * restricted agent gets an active credential. Any other agent that
+   * may still be changed gets an inactive one, which stays inactive
+   * until an explicit activation after the agent itself is active.
+   *
+   * @param held - the agent
+   * @returns the status
+   */
+  born(held: Held): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.born().");
+    const effective = this.effective(held.lifecycle, held.expiresAt,
+      Date.now());
+    const out = (effective === 'active' || effective === 'restricted') ?
+      'active' : 'inactive';
+    log.debug("Leaving Agents.born(). " + out);
+    return out;
+  }
+
+  /**
+   * Records a credential reference. The body's id is the agent. The
+   * credential id is assigned here.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  issue(held: Held, form: Json, actor: string): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.issue().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.issue(). Unreadable.");
+      return refused;
+    }
+    const kind = String((form && form.kind) || '').trim();
+    const named = this.reference(kind, form && form.ref, true);
+    if (Agents.isRefused(named)) {
+      const refused = this.refuse('STS-AGENT-0009', named.sentence);
+      log.debug("Leaving Agents.issue(). Reference.");
+      return refused;
+    }
+    if (this.bound(kind, named.ref, '')) {
+      const refused = this.refuse('STS-AGENT-0010',
+        'That credential is already bound to an agent.');
+      log.debug("Leaving Agents.issue(). Bound.");
+      return refused;
+    }
+    if (bundle.credentials.length >= properties.AGENT_CREDENTIAL_MAX) {
+      const refused = this.refuse('STS-AGENT-0011',
+        'The agent already holds as many of those records as it can.');
+      log.debug("Leaving Agents.issue(). Full.");
+      return refused;
+    }
+    const status = this.born(held);
+    const id = nodeCrypto.randomUUID();
+    bundle.credentials.push({
+      id: id,
+      kind: kind,
+      ref: named.ref,
+      status: status,
+      rotatedFrom: '',
+      history: [Agents.event(actor, 'issue', '', status)]
+    });
+    const done = this.commit(held, bundle,
+      'The credential ' + id + ' was recorded.');
+    log.debug("Leaving Agents.issue(). " + id);
+    return done;
+  }
+
+  /**
+   * Revokes one credential and records another of the same kind.
+   * The agent's id does not change. The old reference stays on the
+   * revoked record.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  rotate(held: Held, form: Json, actor: string): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.rotate().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.rotate(). Unreadable.");
+      return refused;
+    }
+    const current = Agents.findCredential(bundle,
+      String((form && form.credential) || '').trim());
+    if (!current) {
+      const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
+      log.debug("Leaving Agents.rotate(). None.");
+      return refused;
+    }
+    if (current.status === 'revoked') {
+      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
+      log.debug("Leaving Agents.rotate(). Revoked.");
+      return refused;
+    }
+    const named = this.reference(current.kind, form && form.ref, true);
+    if (Agents.isRefused(named)) {
+      const refused = this.refuse('STS-AGENT-0009', named.sentence);
+      log.debug("Leaving Agents.rotate(). Reference.");
+      return refused;
+    }
+    if (this.bound(current.kind, named.ref, current.id)) {
+      const refused = this.refuse('STS-AGENT-0010',
+        'That credential is already bound to an agent.');
+      log.debug("Leaving Agents.rotate(). Bound.");
+      return refused;
+    }
+    if (bundle.credentials.length >= properties.AGENT_CREDENTIAL_MAX) {
+      const refused = this.refuse('STS-AGENT-0011',
+        'The agent already holds as many of those records as it can.');
+      log.debug("Leaving Agents.rotate(). Full.");
+      return refused;
+    }
+    const status = this.born(held);
+    const id = nodeCrypto.randomUUID();
+    Agents.shift(current, 'revoked', 'rotate', actor,
+      properties.AGENT_HISTORY_MAX);
+    bundle.credentials.push({
+      id: id,
+      kind: current.kind,
+      ref: named.ref,
+      status: status,
+      rotatedFrom: current.id,
+      history: [Agents.event(actor, 'rotate', '', status)]
+    });
+    const done = this.commit(held, bundle,
+      'The credential ' + id + ' replaced ' + current.id + '.');
+    log.debug("Leaving Agents.rotate(). " + id);
+    return done;
+  }
+
+  /**
+   * Activates, suspends or revokes one credential. Activation also
+   * requires the agent a reader sees to be active or restricted.
+   *
+   * @param held - the agent
+   * @param action - the act
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  moveCredential(held: Held, action: string, form: Json,
+      actor: string): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.moveCredential(). " + action);
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.moveCredential(). Unreadable.");
+      return refused;
+    }
+    const current = Agents.findCredential(bundle,
+      String((form && form.credential) || '').trim());
+    if (!current) {
+      const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
+      log.debug("Leaving Agents.moveCredential(). None.");
+      return refused;
+    }
+    const from = current.status;
+    let to = '';
+    let act = '';
+    if (action === 'activateCredential') {
+      const effective = this.effective(held.lifecycle, held.expiresAt,
+        Date.now());
+      if (effective !== 'active' && effective !== 'restricted') {
+        const refused = this.refuse('STS-AGENT-0015', NOT_ACTIVE);
+        log.debug("Leaving Agents.moveCredential(). Agent.");
+        return refused;
+      }
+      if (from === 'inactive' || from === 'suspended') {
+        to = 'active';
+        act = 'activate';
+      }
+    } else if (action === 'suspendCredential') {
+      if (from === 'active') {
+        to = 'suspended';
+        act = 'suspend';
+      }
+    } else if (action === 'revokeCredential' &&
+        (from === 'inactive' || from === 'active' ||
+          from === 'suspended')) {
+      to = 'revoked';
+      act = 'revoke';
+    }
+    if (!to) {
+      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
+      log.debug("Leaving Agents.moveCredential(). Not allowed.");
+      return refused;
+    }
+    Agents.shift(current, to, act, actor, properties.AGENT_HISTORY_MAX);
+    const done = this.commit(held, bundle,
+      'The credential ' + current.id + ' is ' + to + '.');
+    if (done && done.ok === true && to === 'revoked') {
+      this.told('agent-credential-revoked', held.dn, '', current.id);
+    }
+    log.debug("Leaving Agents.moveCredential(). " + to);
+    return done;
+  }
+
+  /**
+   * Stores an attestation of a SPIFFE credential as its digest.
+   * The same digest, on any agent, is refused. The bytes are not
+   * stored.
+   *
+   * @param held - the agent
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  attest(held: Held, form: Json, actor: string): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.attest(). actor=" + actor);
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.attest(). Unreadable.");
+      return refused;
+    }
+    const current = Agents.findCredential(bundle,
+      String((form && form.credential) || '').trim());
+    if (!current) {
+      const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
+      log.debug("Leaving Agents.attest(). None.");
+      return refused;
+    }
+    if (current.kind !== 'spiffe') {
+      const refused = this.refuse('STS-AGENT-0009',
+        'That credential is not a SPIFFE binding.');
+      log.debug("Leaving Agents.attest(). Kind.");
+      return refused;
+    }
+    if (current.status === 'revoked') {
+      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
+      log.debug("Leaving Agents.attest(). Revoked.");
+      return refused;
+    }
+    const text = this.readText(form && form.attestation,
+      properties.AGENT_ATTESTATION_TEXT_MAX);
+    if (!text.ok) {
+      const refused = this.refuse('STS-AGENT-0009',
+        'The attestation was rejected.');
+      log.debug("Leaving Agents.attest(). Text.");
+      return refused;
+    }
+    if (!text.value) {
+      const refused = this.refuse('STS-AGENT-0009',
+        'The attestation was rejected.');
+      log.debug("Leaving Agents.attest(). Empty.");
+      return refused;
+    }
+    const material = text.value;
+    const expiry = Agents.readExpiry(form && form.expiresAt);
+    if (!expiry.ok) {
+      const refused = this.refuse('STS-AGENT-0014',
+        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
+        'in the future.');
+      log.debug("Leaving Agents.attest(). Expiry.");
+      return refused;
+    }
+    if (!expiry.value || Agents.past(expiry.value, Date.now())) {
+      const refused = this.refuse('STS-AGENT-0014',
+        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
+        'in the future.');
+      log.debug("Leaving Agents.attest(). Not in the future.");
+      return refused;
+    }
+    const expiresAt = expiry.value;
+    const digest = nodeCrypto.createHash('sha256')
+      .update(material, 'utf8').digest('hex');
+    const done = this.storeDigest(held, current.id, digest, expiresAt);
+    log.debug("Leaving Agents.attest().");
+    return done;
+  }
+
+  /**
+   * Records a digest that was already hashed. The text is not an
+   * argument, so a link can record the same digest the administrative
+   * act records, and a replay is still refused. The digest confers
+   * no authority.
+   *
+   * @param held - the agent
+   * @param credentialId - the SPIFFE credential
+   * @param digest - the SHA-256 hex digest
+   * @param expiresAt - when it stops counting
+   * @returns the result
+   */
+  storeDigest(held: Held, credentialId: string, digest: string,
+      expiresAt: string): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.storeDigest().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.storeDigest(). Unreadable.");
+      return refused;
+    }
+    const current = Agents.findCredential(bundle, credentialId);
+    if (!current || current.kind !== 'spiffe' ||
+        current.status === 'revoked') {
+      const refused = this.refuse('STS-AGENT-0009',
+        'That credential is not a SPIFFE binding.');
+      log.debug("Leaving Agents.storeDigest(). Credential.");
+      return refused;
+    }
+    if (this.seen(digest)) {
+      const refused = this.refuse('STS-AGENT-0012',
+        'That attestation was already presented.');
+      log.debug("Leaving Agents.storeDigest(). Replay.");
+      return refused;
+    }
+    if (bundle.attestations.length >= properties.AGENT_ATTESTATION_MAX) {
+      const refused = this.refuse('STS-AGENT-0011',
+        'The agent already holds as many of those records as it can.');
+      log.debug("Leaving Agents.storeDigest(). Full.");
+      return refused;
+    }
+    const id = nodeCrypto.randomUUID();
+    bundle.attestations.push({
+      id: id,
+      credentialId: current.id,
+      digest: digest,
+      presentedAt: new Date().toISOString(),
+      expiresAt: expiresAt
+    });
+    const done = this.commit(held, bundle,
+      'The attestation ' + id + ' was recorded.');
+    log.debug("Leaving Agents.storeDigest(). " + id);
+    return done;
+  }
+
+  /**
+   * The door a workload-evidence link uses. It names the agent and
+   * the digest. It does not carry the text.
+   *
+   * @param spec - `agent`, `credential`, `digest` and `expiresAt`
+   * @returns the result
+   */
+  recordDigest(spec: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recordDigest().");
+    const form = spec && typeof spec === 'object' ? spec : {};
+    const id = String(form.agent || form.id || '').trim();
+    const held = id ? this.one(id) : null;
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.recordDigest(). Missing.");
+      return refused;
+    }
+    const done = this.storeDigest(held,
+      String(form.credential || '').trim(),
+      String(form.digest || '').trim(),
+      String(form.expiresAt || '').trim());
+    log.debug("Leaving Agents.recordDigest().");
+    return done;
+  }
+
+  /**
+   * Says which agent a live reference names, and that it confers no
+   * authority. A reference bound to a different agent than the one
+   * named in the body is refused.
+   *
+   * @param form - the body
+   * @returns the result
+   */
+  resolve(form: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.resolve().");
+    const kind = String((form && form.kind) || '').trim();
+    const named = this.reference(kind, form && form.ref, false);
+    if (Agents.isRefused(named)) {
+      const refused = this.refuse('STS-AGENT-0009', named.sentence);
+      log.debug("Leaving Agents.resolve(). Reference.");
+      return refused;
+    }
+    const rawId = String((form && form.id) || '').trim();
+    if (rawId.length > 128) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.resolve(). A long id.");
+      return refused;
+    }
+    const owner = this.bound(kind, named.ref, '');
+    if (!owner) {
+      const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
+      log.debug("Leaving Agents.resolve(). Unbound.");
+      return refused;
+    }
+    if (rawId && rawId !== owner) {
+      const refused = this.refuse('STS-AGENT-0010',
+        'That credential is bound to a different agent.');
+      log.debug("Leaving Agents.resolve(). Another agent.");
+      return refused;
+    }
+    const held = this.one(owner);
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.resolve(). Missing.");
+      return refused;
+    }
+    const bundle = Agents.bundle(held.records);
+    let status = '';
+    if (bundle) {
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (!status && cred.kind === kind && cred.ref === named.ref &&
+            cred.status !== 'revoked') {
+          status = cred.status;
+        }
+      });
+    }
+    const effective = this.effective(held.lifecycle, held.expiresAt,
+      Date.now());
+    const usable = Agents.usable(status, effective);
+    const out = {
+      ok: true,
+      message: usable ? USABLE : NOT_USABLE,
+      agent: this.viewOf(held)
+    };
+    log.debug("Leaving Agents.resolve(). " + usable);
+    return out;
+  }
+
+  /**
+   * One credential act. The actor is the token's subject. An agent
+   * does not administer the register. The owner's rule is unchanged:
+   * an attestation and a resolve do not require an active owner.
+   *
+   * @param action - the act
+   * @param form - the body
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  credentialAct(action: string, form: Json, actor: Actor): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.credentialAct(). " + action);
+    if (this.actorIsAgent(actor)) {
+      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
+      log.debug("Leaving Agents.credentialAct(). An agent.");
+      return refused;
+    }
+    if (action === 'resolveCredential') {
+      const answered = this.resolve(form);
+      log.debug("Leaving Agents.credentialAct(). Resolve.");
+      return answered;
+    }
+    const id = Agents.identity(form);
+    if (!id) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.credentialAct(). No id.");
+      return refused;
+    }
+    const held = this.one(id);
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.credentialAct(). Missing.");
+      return refused;
+    }
+    if (!this.openForCredential(held)) {
+      const refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+      log.debug("Leaving Agents.credentialAct(). Terminal.");
+      return refused;
+    }
+    if (action !== 'attestWorkload' &&
+        !this.ownerActive(held.owner)) {
+      const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
+      log.debug("Leaving Agents.credentialAct(). Owner.");
+      return refused;
+    }
+    let done: Json;
+    if (action === 'issueCredential') {
+      done = this.issue(held, form, actor.name);
+    } else if (action === 'rotateCredential') {
+      done = this.rotate(held, form, actor.name);
+    } else if (action === 'attestWorkload') {
+      done = this.attest(held, form, actor.name);
+    } else {
+      done = this.moveCredential(held, action, form, actor.name);
+    }
+    log.debug("Leaving Agents.credentialAct().");
+    return done;
+  }
+
+  /**
+   * The lifecycle write has already succeeded. This cut does not end
+   * an execution session.
+   *
+   * @param _agentDn - the agent's distinguished name
+   * @param _reason - the lifecycle just stored
+   */
+  endSessions(_agentDn: string, _reason: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.endSessions().");
+    log.debug("Leaving Agents.endSessions().");
+  }
+
+  /**
+   * The write has already succeeded. This cut records no signal.
+   * Reassigning the owner or the sponsor still returns success.
+   *
+   * @param _kind - the event's short name
+   * @param _agentDn - the agent's distinguished name
+   * @param _reason - why, or empty
+   * @param _ref - a credential or the agent id
+   * @param _previous - the person before a reassignment, or empty
+   * @param _current - the person after a reassignment, or empty
+   */
+  told(_kind: string, _agentDn: string, _reason: string,
+      _ref: string, _previous?: string, _current?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.told().");
+    log.debug("Leaving Agents.told().");
+  }
+
+  /**
+   * The credential records after a lifecycle act. Suspend makes an
+   * active credential suspended. Expire makes every credential that
+   * is not already revoked suspended. Revoke and terminate revoke
+   * them. Resume and restrict change none of them: a credential
+   * suspended with the agent stays suspended until it is activated.
+   *
+   * @param held - the agent
+   * @param action - the lifecycle act
+   * @param actor - the token's subject
+   * @returns the records to store, or a refusal
+   */
+  cascade(held: Held, action: string, actor: string):
+      CascadeOk | CascadeNo {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.cascade(). " + action);
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.cascade(). Unreadable.");
+      return { ok: false, result: refused };
+    }
+    const max = properties.AGENT_HISTORY_MAX;
+    if (action === 'suspend') {
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.status === 'active') {
+          Agents.shift(cred, 'suspended', 'suspend', actor, max);
+        }
+      });
+    } else if (action === 'expire') {
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.status !== 'revoked') {
+          Agents.shift(cred, 'suspended', 'expire', actor, max);
+        }
+      });
+    } else if (action === 'revoke' || action === 'terminate') {
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.status !== 'revoked') {
+          Agents.shift(cred, 'revoked', 'revoke', actor, max);
+        }
+      });
+    }
+    const out = { ok: true as const, records: Agents.pack(bundle) };
+    log.debug("Leaving Agents.cascade().");
+    return out;
+  }
+
+  /**
+   * The object classes and attributes of an agent entry. The directory
+   * reading page reads this table.
+   */
+  // The table is written in models/directory/agent.tsp (#3028).
+  static readonly SCHEMA = ModelTables.schema('agent');
+}
+
+const slot = new InstanceSlot<Agents>(
+  'common/agents',
+  () => new Agents(Agents.defaultDeps()),
+  null,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * The agent register (#3028). It registers no route.
+ *
+ * The functions forward to the instance the composition root installs.
+ * @namespace
+ */
+export = {
+  Agents: Agents,
+  ACTIONS: ACTIONS,
+  /**
+   * Installs the instance the facades forward to, and runs its wiring.
+   *
+   * Installing twice, or after a default was built, is refused.
+   * @param instance - the instance the composition root built
+   */
+  installInstance: (instance: Agents): void => slot.install(instance),
+  /**
+   * Says where the instance the facades use came from.
+   *
+   * @returns `root`, `default` or `none`
+   */
+  instanceOrigin: (): string => slot.origin(),
+  list: slot.forward('list'),
+  act: slot.forward('act'),
+  person: slot.forward('person'),
+  recordDigest: slot.forward('recordDigest'),
+  SCHEMA: Agents.SCHEMA
+};

@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Ce que dessine Annuaire → Agents : les agents que ce domaine a enregistrés, chacun une entrée à part sous ou=agents, paginés et filtrés par une sous-chaîne, un cycle de vie et un propriétaire. Un agent n'est pas une personne, un client, un compte de service ni un appareil. Un identifiant est un agent. Reflète GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). create crée un agent à l'état pending. update change son nom, son objet, sa description, son expiration, son propriétaire ou son répondant. activate, suspend, resume, restrict, expire, revoke et terminate font avancer le cycle de vie, et une suspension, une expiration, une révocation ou une fin change aussi les justificatifs. issueCredential, rotateCredential, activateCredential, suspendCredential et revokeCredential consignent une référence. attestWorkload enregistre un condensé. resolveCredential nomme l'agent auquel une référence encore valide est liée. Un justificatif ne confère aucune autorité. Rien ici ne change un jeton. Reflète POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "enregistre un agent, fait avancer son cycle de vie ou consigne un justificatif"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ce que dessine Annuaire → Jetons matériels : les clés de sécurité et cartes à puce physiques que ce domaine a enregistrées, chacune à partir de sa propre attestation, paginées et recherchées par numéro de série ou par personne, avec les clés d'accès et certificats de chacune. Reflète GET /admin/hardware-tokens."

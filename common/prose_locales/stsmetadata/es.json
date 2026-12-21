@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Lo que dibuja Directorio → Agents: los agentes que este dominio ha registrado, cada uno una entrada propia bajo ou=agents, paginados y filtrados por una subcadena, un ciclo de vida y un propietario. Un agente no es una persona, un cliente, una cuenta de servicio ni un dispositivo. Un id es un agente. Refleja GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). create inicia un agente en pending. update cambia su nombre, su propósito, su descripción, su caducidad, su propietario o su patrocinador. activate, suspend, resume, restrict, expire, revoke y terminate mueven el ciclo de vida, y suspender, hacer caducar, revocar o terminar también cambia las credenciales. issueCredential, rotateCredential, activateCredential, suspendCredential y revokeCredential anotan una referencia. attestWorkload guarda un resumen. resolveCredential nombra el agente al que está unida una referencia vigente. Una credencial no confiere autoridad. Nada de esto cambia un token. Refleja POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "registra un agente, mueve su ciclo de vida o anota una credencial"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Lo que dibuja Directorio → Tokens de hardware: las llaves de seguridad y tarjetas inteligentes físicas que este dominio registró, cada una a partir de su propia atestación, paginadas y buscadas por número de serie o persona, con las llaves de acceso y certificados de cada una. Refleja GET /admin/hardware-tokens."

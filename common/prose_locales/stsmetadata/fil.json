@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Agents: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). Ang create ay nagsisimula ng ahente sa pending. Ang update ay nagbabago ng pangalan, layunin, paglalarawan, pagkawalang-bisa, may-ari o sponsor. Ang activate, suspend, resume, restrict, expire, revoke at terminate ay naglilipat ng lifecycle, at ang pagsuspinde, pagkawalang-bisa, pagbawi o pagwawakas ay nagbabago rin ng mga kredensyal. Ang issueCredential, rotateCredential, activateCredential, suspendCredential at revokeCredential ay nagtatala ng isang reperensiya. Ang attestWorkload ay nag-iimbak ng isang digest. Ang resolveCredential ay nagpapangalan sa ahenteng nakatali sa isang buhay na reperensiya. Ang isang kredensyal ay hindi nagbibigay ng awtoridad. Wala rito ang nagbabago ng isang token. Sinasalamin ang POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "nagrerehistro ng ahente, naglilipat ng lifecycle nito, o nagtatala ng kredensyal"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ang iginuguhit ng Directory → Mga hardware token: ang mga pisikal na security key at smart card na naitala ng realm na ito, bawat isa mula sa sarili nitong attestation, naka-page at mahahanap ayon sa serial o tao, kasama ang mga passkey at sertipiko sa bawat isa. Sinasalamin ang GET /admin/hardware-tokens."

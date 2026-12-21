@@ -52733,4 +52733,598 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `responses/404/content/application~1json/schema`: `RefusalFailure`,
   `responses/409/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #3028: DIRECTORY → AGENTS (`mgmt-api/agents_api.ts`). An agent is not a
+// person, a client, a service account or a device. The register refuses a
+// missing owner; the schema leaves it optional so that refusal is the
+// register's.
+@hoisted model AgentLifecycleChange {
+  `at`: string;
+  `actor`: string;
+  `from`: string;
+  `to`: string;
+  `reason`: string | null
+}
+
+@hoisted model AgentCredentialEvent {
+  `at`: string;
+  `actor`: string;
+  `act`: string;
+  `from`: string;
+  `to`: string
+}
+
+@hoisted model AgentCredential {
+  `id`: string;
+  `kind`: string;
+  `ref`: string;
+  `status`: string;
+  `rotatedFrom`: string | null;
+  `usable`: boolean;
+  `authority`: boolean;
+  `history`: AgentCredentialEvent[]
+}
+
+@hoisted model AgentAttestation {
+  `id`: string;
+  `credentialId`: string;
+  `digest`: string;
+  `presentedAt`: string;
+  `expiresAt`: string;
+  `fresh`: boolean
+}
+
+@hoisted model AgentView {
+  `id`: string;
+  `dn`: string | null;
+  `displayName`: string | null;
+  `purpose`: string | null;
+  `owner`: string | null;
+  `sponsor`: string | null;
+  `lifecycle`: string | null;
+  `effectiveLifecycle`: string | null;
+  `expiresAt`: string | null;
+  `createdBy`: string | null;
+  `createdAt`: string | null;
+  `description`: string | null;
+  `lifecycleChange`: AgentLifecycleChange | null;
+  `credentials`: AgentCredential[];
+  `attestations`: AgentAttestation[];
+  @js(#{`description`:"Declared capabilities. Each is a description, not a permission. Empty when none are stored."})
+  `capabilities`: string[];
+  @js(#{`description`:"The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
+  `operators`: string[];
+  @js(#{`description`:"The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority."})
+  `approvalPolicy`: string | null
+}
+
+@hoisted model AgentFilter {
+  `q`: string;
+  `lifecycle`: string;
+  `owner`: string
+}
+
+@hoisted model AgentPaging {
+  `page`: integer;
+  `pages`: integer;
+  `perPage`: integer;
+  `firstRow`: integer;
+  `lastRow`: integer;
+  `total`: integer;
+  `param`: string;
+  `noun`: string
+}
+
+// One schema for the list and for one agent: each answer omits the
+// other's fields.
+@hoisted model AgentListBody {
+  `total`?: integer;
+  `matched`?: integer;
+  `filter`?: AgentFilter;
+  `agents`?: AgentView[];
+  `page`?: integer;
+  `pages`?: integer;
+  `perPage`?: integer;
+  `agentsPaging`?: AgentPaging;
+  `found`?: boolean;
+  `agent`?: AgentView | null
+}
+
+@hoisted model AgentMissingBody {
+  `found`: boolean;
+  `agent`: AgentView | null;
+  `errors`: string[]
+}
+
+@hoisted model AgentActOk {
+  `ok`: boolean;
+  `message`: string;
+  `agent`: AgentView
+}
+
+@hoisted model AgentActNo {
+  `ok`: boolean;
+  `errors`: string[]
+}
+
+@hoisted model AgentWriteBody {
+  @js(#{`description`:"The id this service assigned. Ignored on create.",`maxLength`:128})
+  `id`?: string;
+  @js(#{`description`:"The name an administrator sees. Empty clears it.",`maxLength`:256})
+  `displayName`?: string;
+  @js(#{`description`:"What the agent is for. Empty clears it.",`maxLength`:1024})
+  `purpose`?: string;
+  @js(#{`description`:"A note. Empty clears it.",`maxLength`:1024})
+  `description`?: string;
+  @js(#{`description`:"When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it.",`maxLength`:64})
+  `expiresAt`?: string;
+  @js(#{`description`:"The person who owns the agent, by username or distinguished name.",`maxLength`:1024})
+  `owner`?: string;
+  @js(#{`description`:"The person who sponsors the agent. The same person may own it.",`maxLength`:1024})
+  `sponsor`?: string;
+  @js(#{`description`:"Why the lifecycle act was taken. Empty records none. Ignored on create and update.",`maxLength`:1024})
+  `reason`?: string;
+  @js(#{`description`:"The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved.",`maxLength`:32})
+  `kind`?: string;
+  @js(#{`description`:"The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected.",`maxLength`:1024})
+  `ref`?: string;
+  @js(#{`description`:"The credential id this service assigned. Ignored when a credential is first recorded.",`maxLength`:128})
+  `credential`?: string;
+  @js(#{`description`:"The attestation text. It is hashed and not stored.",`maxLength`:4096})
+  `attestation`?: string;
+  @js(#{`description`:"Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id."})
+  `capabilities`?: string[];
+  @js(#{`description`:"The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list."})
+  `operators`?: string[];
+  @js(#{`description`:"The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority.",`maxLength`:64})
+  `approvalPolicy`?: string
+}
+
+@endpoint("/admin-api/agents",
+  "get",
+  #{
+    `operationId`:"getAgents",
+    `summary`:"The agents this realm has registered (#3028)",
+    `description`:"The register, paged and filtered. `q` is a case-insensitive substring of the id, the display name, the purpose or the description. `lifecycle` is the lifecycle a reader sees, so expired includes an agent whose expiry is past and active does not. An unknown lifecycle matches nothing. `owner` is a person, or a case-insensitive substring of the stored owner. `agent` is one agent by the id this service assigned.\n\n**Mirrors** `GET /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The list, or one agent.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No agent has that id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The register could not be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A case-insensitive substring of the id, the display name, the purpose or the description."},
+      #{`name`:"lifecycle",`in`:"query",`required`:false,`schema`:null,`description`:"The lifecycle a reader sees. An unknown value matches nothing."},
+      #{`name`:"owner",`in`:"query",`required`:false,`schema`:null,`description`:"A person, or a case-insensitive substring of the stored owner."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page of the match to return. CLAMPED rather than refused."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page. Defaults to 50 and is capped at 300."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by the id this service assigned. Empty is the list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agents"
+  })
+op `getAgents`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:1024}) `parameters/2/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/3/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/4/schema`: integer,
+  @js(#{`maxLength`:128}) `parameters/5/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentListBody,
+  `responses/404/content/application~1json/schema`: AgentMissingBody,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/create",
+  "post",
+  #{
+    `operationId`:"createAgent",
+    `summary`:"Register an agent (#3028)",
+    `description`:"Registers an agent. It starts pending. This service assigns the id. The owner and the sponsor are people. An agent does not own or sponsor an agent.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent was registered and is pending.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `createAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/update",
+  "post",
+  #{
+    `operationId`:"updateAgent",
+    `summary`:"Update an agent (#3028)",
+    `description`:"Changes the display name, purpose, description, expiry, owner, sponsor or capability list. An omitted field stays. An empty text clears. An empty capability list clears it. An empty owner or sponsor is refused. A capability is a description, not a permission. The lifecycle is unchanged.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent was updated.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `updateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/activate",
+  "post",
+  #{
+    `operationId`:"activateAgent",
+    `summary`:"Activate a pending agent (#3028)",
+    `description`:"Moves a pending agent to active. A pending agent whose expiry is past may still be activated.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `activateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/suspend",
+  "post",
+  #{
+    `operationId`:"suspendAgent",
+    `summary`:"Suspend an active agent (#3028)",
+    `description`:"Moves an active agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `suspendAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/resume",
+  "post",
+  #{
+    `operationId`:"resumeAgent",
+    `summary`:"Resume a suspended or restricted agent (#3028)",
+    `description`:"Moves a suspended or restricted agent to active. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/restrict",
+  "post",
+  #{
+    `operationId`:"restrictAgent",
+    `summary`:"Restrict an active agent (#3028)",
+    `description`:"Moves an active agent to restricted. Credentials stay as they are. Resume returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is restricted.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `restrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/expire",
+  "post",
+  #{
+    `operationId`:"expireAgent",
+    `summary`:"Expire an agent (#3028)",
+    `description`:"Stores expired on an active, suspended or restricted agent. Each credential that is not already revoked becomes suspended. A pending agent is not expired by this act.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is expired.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `expireAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/revoke",
+  "post",
+  #{
+    `operationId`:"revokeAgent",
+    `summary`:"Revoke an agent (#3028)",
+    `description`:"Moves a pending, active, suspended or restricted agent to revoked. Each credential that is not already revoked is revoked. The entry stays.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `revokeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/terminate",
+  "post",
+  #{
+    `operationId`:"terminateAgent",
+    `summary`:"Terminate a revoked agent (#3028)",
+    `description`:"Moves a revoked agent to terminated. Each credential that is not already revoked is revoked. The entry stays. No other act is allowed afterwards.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is terminated.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `terminateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/issueCredential",
+  "post",
+  #{
+    `operationId`:"issueCredential",
+    `summary`:"Record a credential reference on an agent (#3028)",
+    `description`:"Records a reference. The kind is `oauth-client`, `certificate` or `spiffe`. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `issueCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/rotateCredential",
+  "post",
+  #{
+    `operationId`:"rotateCredential",
+    `summary`:"Rotate a credential reference (#3028)",
+    `description`:"Revokes the named credential and records another of the same kind. The agent's id does not change. The old reference may be recorded again, because a revoked reference does not hold the binding.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The new credential replaced the old one.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `rotateCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/activateCredential",
+  "post",
+  #{
+    `operationId`:"activateCredential",
+    `summary`:"Activate a credential (#3028)",
+    `description`:"Moves an inactive or suspended credential to active. Refused unless the agent a reader sees is active or restricted. An active credential confers no authority.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `activateCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/suspendCredential",
+  "post",
+  #{
+    `operationId`:"suspendAgentCredential",
+    `summary`:"Suspend a credential (#3028)",
+    `description`:"Moves an active credential to suspended. Resuming the agent does not make it active again.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `suspendAgentCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/revokeCredential",
+  "post",
+  #{
+    `operationId`:"revokeAgentCredential",
+    `summary`:"Revoke a credential (#3028)",
+    `description`:"Moves an inactive, active or suspended credential to revoked. A revoked reference does not block another agent from recording it.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The credential is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `revokeAgentCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/attestWorkload",
+  "post",
+  #{
+    `operationId`:"attestWorkload",
+    `summary`:"Record a workload attestation digest (#3028)",
+    `description`:"Stores the SHA-256 digest of `attestation` against a SPIFFE credential that is not revoked. The bytes are not stored. The same digest is refused on every agent, including after the recorded expiry. `expiresAt` is when this attestation stops being fresh, and it must be an ISO-8601 instant in UTC in the future. The digest confers no authority.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The attestation digest was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `attestWorkload`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/resolveCredential",
+  "post",
+  #{
+    `operationId`:"resolveCredential",
+    `summary`:"Resolve a live credential reference (#3028)",
+    `description`:"Names the agent a live reference is bound to, and whether that credential is usable as evidence. A revoked reference is not live. The body's id, when set, must be that agent. This act does not change the agent, and the credential confers no authority. A deleted application still resolves when the reference was an OAuth client.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The live reference names this agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Was Verzeichnis → Agents zeigt: die Agents, die dieser Bereich registriert hat, jeder ein eigener Eintrag unter ou=agents, seitenweise und gefiltert nach einer Teilzeichenkette, einem Lebenszyklus und einem Eigentümer. Ein Agent ist keine Person, kein Client, kein Dienstkonto und kein Gerät. Eine Id ist ein Agent. Spiegelt GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). create legt einen Agenten als pending an. update ändert seinen Namen, seinen Zweck, seine Beschreibung, seinen Ablauf, seinen Eigentümer oder seinen Sponsor. activate, suspend, resume, restrict, expire, revoke und terminate verschieben den Lebenszyklus, und ein Aussetzen, ein Ablauf, ein Widerruf oder eine Beendigung ändert auch die Berechtigungsnachweise. issueCredential, rotateCredential, activateCredential, suspendCredential und revokeCredential zeichnen eine Referenz auf. attestWorkload speichert einen Digest. resolveCredential nennt den Agenten, an den eine noch gültige Referenz gebunden ist. Ein Berechtigungsnachweis verleiht keine Befugnis. Hier ändert nichts ein Token. Spiegelt POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "registriert einen Agenten, verschiebt seinen Lebenszyklus oder zeichnet einen Berechtigungsnachweis auf"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Was Verzeichnis → Hardware-Token zeigt: die physischen Sicherheitsschlüssel und Smartcards, die dieser Bereich erfasst hat, jedes aus seiner eigenen Attestierung, seitenweise und nach Seriennummer oder Person durchsuchbar, mit den Passkeys und Zertifikaten auf jedem. Spiegelt GET /admin/hardware-tokens."

@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). ما تعرضه صفحة الدليل → Agents: الوكلاء الذين سجّلهم هذا النطاق، كل واحد إدخال خاص به تحت ou=agents، مقسّمون إلى صفحات ومصفّون بسلسلة فرعية ودورة حياة ومالك. الوكيل ليس شخصًا ولا عميلًا ولا حساب خدمة ولا جهازًا. معرّف واحد هو وكيل واحد. تعكس GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). ينشئ create وكيلًا في حالة pending. يغيّر update اسمه أو غرضه أو وصفه أو انتهاءه أو مالكه أو راعيه. تنقل activate وsuspend وresume وrestrict وexpire وrevoke وterminate دورة الحياة، كما يغيّر التعليق أو الانتهاء أو الإبطال أو الإنهاء بيانات الاعتماد. تسجّل issueCredential وrotateCredential وactivateCredential وsuspendCredential وrevokeCredential مرجعًا. يخزّن attestWorkload ملخّصًا. يسمّي resolveCredential الوكيل الذي يرتبط به مرجع حي. لا يمنح الاعتماد أي سلطة. لا يغيّر شيء هنا رمزًا. تعكس POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "يسجّل وكيلًا، أو ينقل دورة حياته، أو يسجّل اعتمادًا"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). ما تعرضه صفحة الدليل → الرموز المادية: مفاتيح الأمان والبطاقات الذكية المادية التي سجّلها هذا النطاق، كل منها من شهادته الخاصة، مقسّمة إلى صفحات وقابلة للبحث بالرقم التسلسلي أو الشخص، مع مفاتيح المرور والشهادات على كل منها. تعكس GET /admin/hardware-tokens."

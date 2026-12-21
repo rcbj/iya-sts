@@ -10797,6 +10797,35 @@ class Credentials {
     return answer;
   }
 
+  // THE AGENT REGISTER (#3028), for `common/agents.ts`: the directory's
+  // hooks over ou=agents. Each answers nothing where no directory is
+  // loaded in this process. A person the register cannot see is
+  // `{ kind: 'none' }`, so a missing directory is "no such person" and
+  // never "this names an agent".
+  /**
+   * Calls one of the directory's agent hooks over `ou=agents`; answers
+   * nothing where no directory is loaded.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  agentStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.agentStore(). ' + operation);
+    const empty = operation === 'listAgentEntries' ? [] :
+      (operation === 'resolveAgentPerson' ? { kind: 'none', dn: '' } :
+       false);
+    if (!directory || typeof directory[operation] !== 'function') {
+      log.debug('Leaving Credentials.agentStore(). No store.');
+      return empty;
+    }
+    const answer = directory[operation].apply(null, args);
+    log.debug('Leaving Credentials.agentStore().');
+    return answer;
+  }
+
   // THE CLAIMS PROVIDER REGISTER AND A PERSON'S TOKENS AT EACH (#147), for
   // `oauth-oidc/claims_providers.ts`: the directory function of that name,
   // or an empty answer where no directory is loaded (`oidfedStore()`'s
@@ -14926,6 +14955,7 @@ export = {
   selfIssuedSubjectOwner: slot.forward('selfIssuedSubjectOwner'),
   deviceStore: slot.forward('deviceStore'),
   oidfedStore: slot.forward('oidfedStore'),
+  agentStore: slot.forward('agentStore'),
   audSubsOf: slot.forward('audSubsOf'),
   writeAudSubs: slot.forward('writeAudSubs'),
   claimsAggregationStore: slot.forward('claimsAggregationStore'),

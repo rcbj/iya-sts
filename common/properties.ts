@@ -287,6 +287,28 @@ class CommonProperties {
   static readonly NONCE_MAX_BYTES = 64;
   // common/device_enrolment.ts
   static readonly NONCE_DEFAULT_BYTES = 32;
+  // common/agents.ts
+  static readonly AGENT_DISPLAY_NAME_MAX = 256;
+  // common/agents.ts: purpose, description and a lifecycle reason
+  static readonly AGENT_TEXT_MAX = 1024;
+  // common/agents.ts: the list's own page, the console's sizes
+  static readonly AGENT_PAGE_DEFAULT = 50;
+  // common/agents.ts
+  static readonly AGENT_PAGE_MAX = 300;
+  // common/agents.ts: credentials and attestations kept on one agent
+  static readonly AGENT_CREDENTIAL_MAX = 32;
+  // common/agents.ts
+  static readonly AGENT_ATTESTATION_MAX = 32;
+  // common/agents.ts: events kept on one credential
+  static readonly AGENT_HISTORY_MAX = 16;
+  // common/agents.ts: the attestation text that is hashed and not stored
+  static readonly AGENT_ATTESTATION_TEXT_MAX = 4096;
+  // common/agents.ts: declared capabilities stored on one agent
+  static readonly AGENT_CAPABILITY_MAX = 32;
+  // common/agents.ts: one declared capability
+  static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
+  // common/agents.ts: named operators stored on one agent
+  static readonly AGENT_OPERATOR_MAX = 32;
   // common/devices.ts
   static readonly ANDROID_BATCH = 200;
   // common/devices.ts and others

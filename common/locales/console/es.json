@@ -131,6 +131,7 @@
   "nav.roles": "Roles",
   "nav.applications": "Aplicaciones",
   "nav.devices": "Dispositivos",
+  "nav.agents": "Agentes",
   "nav.hardware-tokens": "Tokens de hardware",
   "nav.hardware-tokens-settings": "Tokens de hardware",
   "nav.piv": "PIV",

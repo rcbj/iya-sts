@@ -588,6 +588,20 @@ namespace IyaSts.Directory;
   // browser it was bound to, as one JSON value — `common/browser_devices.ts`.
   "stsDeviceBrowser",
 
+  // AND THE AGENT REGISTER'S (#3028): the class of an `ou=agents` entry,
+  // who sponsors it, the lifecycle this service stored and the last act
+  // that changed it, the name and purpose an administrator sees, who
+  // created it, when it expires, the capabilities it declares, and
+  // the credential document. A capability is a description, not a
+  // permission. `cn`, `owner` and `description` are the standard names.
+  // `common/agents.ts` keeps them. An agent is not a
+  // person, so none of these is an auxiliary class on `ou=users`.
+  "stsAgent", "stsAgentSponsor", "stsAgentLifecycle",
+  "stsAgentLifecycleChange", "stsAgentDisplayName", "stsAgentPurpose",
+  "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
+  "stsAgentOperator", "stsAgentApprovalPolicy",
+  "stsAgentCredential",
+
   // AND A PERSON'S CIBA USER CODE (#131, 2026-09-23): a secret they set on
   // /portal/ciba that a backchannel authentication request must carry when
   // its client registered backchannel_user_code_parameter. Hashed like a

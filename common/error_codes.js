@@ -374,6 +374,13 @@ const SUBSYSTEMS = [
           'its attestation, compliance and status, the bounds on how many ' +
           'a person or an application holds, and the console\'s and the ' +
           'management API\'s doors to it.' },
+  { id: 'AGENT', label: 'Agent register',
+    where: 'common/agents.ts, mgmt-api/agents_api.ts, ' +
+           'admin-ui/web_agents.ts',
+    what: 'The agent register (#3028): an agent as its own directory ' +
+          'entry, its owner and sponsor, and the explicit lifecycle ' +
+          'acts. An agent is not a person, a client, a service account ' +
+          'or a device, and nothing here changes a token.' },
   { id: 'HWTOKEN', label: 'Hardware tokens',
     where: 'common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, ' +
            'portal/account_tokens.ts',
@@ -13735,6 +13742,152 @@ const CODES = [
       'fails closed: nothing is recorded, and the person may try again.',
     spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
       'this code; the console test control (STS-ADMIN-0813) refuses' },
+  { code: 'STS-OAUTH-1034',
+    summary: 'An identity assertion was asked for ' +
+      '(requested_token_type urn:ietf:params:oauth:token-type:id-jag) ' +
+      'where this realm does not issue one ' +
+      '(oauth2.identityAssertionGrant is off or resource). The response ' +
+      'is not an access token (#3028).',
+    spec: 'invalid_request — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.3' },
+  { code: 'STS-OAUTH-1035',
+    summary: 'An identity-assertion request carried an actor_token. ' +
+      'This slice does not process one, and ignoring it would make the ' +
+      'assertion look stronger than the request was (#3028).',
+    spec: 'invalid_request — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 9.10' },
+  { code: 'STS-OAUTH-1036',
+    summary: 'The subject token of an identity-assertion request was ' +
+      'refused: it was not an ID Token this realm issued for the ' +
+      'authenticated client, it was expired or revoked, it had no jti, ' +
+      'its subject is not a person here, or the type was a refresh ' +
+      'token or a SAML assertion, which this slice does not accept ' +
+      '(#3028).',
+    spec: 'invalid_request — RFC 8693 section 2.2.2' },
+  { code: 'STS-OAUTH-1037',
+    summary: 'An identity-assertion request named no audience, or more ' +
+      'than one. The audience is the resource authorization server\'s ' +
+      'issuer identifier, and exactly one is required (#3028).',
+    spec: 'invalid_request — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.3' },
+  { code: 'STS-OAUTH-1038',
+    summary: 'An identity-assertion request named an audience that ' +
+      'oauth2.idJagAudiences does not list. A resource parameter that ' +
+      'is not an absolute URI is STS-OAUTH-0154, not this code (#3028).',
+    spec: 'invalid_target — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.3' },
+  { code: 'STS-OAUTH-1039',
+    summary: 'An identity-assertion request had no authenticated ' +
+      'client. The grant requires client authentication in every mode, ' +
+      'including development (#3028).',
+    spec: 'invalid_client — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.3' },
+  { code: 'STS-OAUTH-1040',
+    summary: 'A JWT bearer grant presented an identity assertion ' +
+      '(typ oauth-id-jag+jwt) where this realm does not accept one ' +
+      '(oauth2.identityAssertionGrant is off or idp). It is not ' +
+      'processed as a generic JWT bearer assertion (#3028).',
+    spec: 'invalid_grant — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1041',
+    summary: 'An identity assertion failed validation: the signature, ' +
+      'the issuer, the audience, exp, iat or jti, a cnf this realm ' +
+      'cannot check, a lifetime over the JWT bearer ceiling, a scope ' +
+      'claim that is not a string, or an issuer that is not a local ' +
+      'realm this resource server was configured to trust (#3028).',
+    spec: 'invalid_grant — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1042',
+    summary: 'A realm accepted an identity assertion it had itself ' +
+      'issued, and oauth2.identityAssertionDualRole is off. One realm ' +
+      'playing both roles is refused unless that setting is on (#3028).',
+    spec: 'invalid_grant — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 9.4' },
+  { code: 'STS-OAUTH-1043',
+    summary: 'An identity assertion\'s client_id claim was missing, ' +
+      'not a string, or not the client that authenticated at the ' +
+      'resource authorization server (#3028).',
+    spec: 'invalid_grant — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1044',
+    summary: 'The subject of an identity assertion is not authorized ' +
+      'at this authorization server. The same refusal is recorded ' +
+      'whether or not a directory entry exists, and the response does ' +
+      'not say which (#3028).',
+    spec: 'access_denied — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1045',
+    summary: 'An identity assertion\'s jti was already used, or the ' +
+      'used-assertion history could not record it. The history is the ' +
+      'JWT bearer grant\'s, use authorization-grant (#3028).',
+    spec: 'invalid_grant — RFC 7523 section 3' },
+  { code: 'STS-OAUTH-1046',
+    summary: 'An identity assertion was presented with no ' +
+      'authenticated client. The resource authorization server ' +
+      'requires client authentication in every mode (#3028).',
+    spec: 'invalid_client — draft-ietf-oauth-identity-assertion-' +
+      'authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1047',
+    summary: 'An identity assertion was redeemed for a resource or a ' +
+      'scope it does not grant: the request\'s resource missed the ' +
+      'assertion\'s, the assertion\'s resource claim was not an ' +
+      'absolute URI, or the scope was wider than the assertion\'s ' +
+      '(#3028).',
+    spec: 'access_denied, invalid_scope or invalid_grant — ' +
+      'draft-ietf-oauth-identity-assertion-authz-grant-06 section 4.4' },
+  { code: 'STS-OAUTH-1048',
+    summary: 'authorization_details was present on an identity-' +
+      'assertion request or inside the assertion. This slice refuses ' +
+      'it rather than dropping a restriction the client asked for ' +
+      '(#3028).',
+    spec: 'invalid_request on the mint, invalid_grant on the redeem — ' +
+      'draft-ietf-oauth-identity-assertion-authz-grant-06 section 4.3' },
+  { code: 'STS-OAUTH-1049',
+    summary: 'A JWT bearer grant presented a workload authorization ' +
+      'grant (typ oauth-wag+jwt) where this realm does not accept ' +
+      'one (oauth2.workloadGrant is off). It is not processed as a ' +
+      'generic JWT bearer assertion (#3028).',
+    spec: 'invalid_grant — draft-carleton-workload-authz-grant-02' },
+  { code: 'STS-OAUTH-1050',
+    summary: 'A workload authorization grant could not be validated: ' +
+      'the typ was not oauth-wag+jwt, the issuer was not a local ' +
+      'realm named in oauth2.wagIssuers, the signature did not ' +
+      'verify under that realm\'s own keys, the audience was not ' +
+      'this authorization server, or the time or jti was not ' +
+      'acceptable. Key locations on the assertion are not fetched ' +
+      '(#3028).',
+    spec: 'invalid_grant — draft-carleton-workload-authz-grant-02 ' +
+      'and RFC 7523 section 3' },
+  { code: 'STS-OAUTH-1051',
+    summary: 'The sub of a workload authorization grant is not an ' +
+      'agent this realm already holds. The agent is not created. A ' +
+      'client id, a display name and an oauth-client credential ' +
+      'reference are not the agent id. The response does not say ' +
+      'which check failed (#3028).',
+    spec: 'access_denied — draft-carleton-workload-authz-grant-02' },
+  { code: 'STS-OAUTH-1052',
+    summary: 'A workload authorization grant\'s jti was already ' +
+      'used, or the used-assertion history could not record it. ' +
+      'The history is the JWT bearer grant\'s, use ' +
+      'authorization-grant (#3028).',
+    spec: 'invalid_grant — RFC 7523 section 3' },
+  { code: 'STS-OAUTH-1053',
+    summary: 'A workload authorization grant was presented without ' +
+      'exactly one absolute resource URI. The issued audience is ' +
+      'that resource and no other (#3028).',
+    spec: 'invalid_target — RFC 8707 section 2 and ' +
+      'draft-carleton-workload-authz-grant-02' },
+  { code: 'STS-OAUTH-1054',
+    summary: 'The workload-grant policy did not permit the token. ' +
+      'The agent is not active or restricted, or no live ' +
+      'relationship names that agent. NotApplicable and ' +
+      'Indeterminate issue nothing. The relationship\'s own lists ' +
+      'are not the grant (#3028).',
+    spec: 'access_denied — draft-carleton-workload-authz-grant-02' },
+  { code: 'STS-OAUTH-1055',
+    summary: 'The workload-grant policy could not be evaluated. ' +
+      'No token is issued (#3028).',
+    spec: 'access_denied — draft-carleton-workload-authz-grant-02' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
@@ -19710,6 +19863,13 @@ const CODES = [
       'realm\'s ADMIN_WRITE role; an unauthenticated caller never does. ' +
       'Nothing was written.',
     spec: 'SCIM HTTP 403' },
+  // #3028: an agent resource is not a credential store. A missing body
+  // is the same refusal, because nothing was written either way.
+  { code: 'STS-SCIM-0094',
+    summary: 'A SCIM Agent write carried a credential, a token or a ' +
+      'client id, or the create or replace body was missing. None of ' +
+      'those is a field of an agent, and nothing was written.',
+    spec: 'SCIM invalidValue or invalidSyntax (HTTP 400)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -22063,6 +22223,18 @@ const CODES = [
       'for both until the revoked one expires. It happens when cells or ' +
       'builds allocated indexes apart; revoke and issue the other again.',
     spec: 'none (logged)' },
+  { code: 'STS-VC-0200',
+    summary: 'An agent credential was presented at a sign-in. It is ' +
+      'evidence about an agent. It signs nobody in and it issues no ' +
+      'access token (#3028).',
+    spec: 'none (the sign-in outcome; the presentation verdict is ' +
+      'unchanged)' },
+  { code: 'STS-VC-0201',
+    summary: 'A delegation credential was presented at a sign-in. It ' +
+      'states a relationship. It signs nobody in and it issues no ' +
+      'access token (#3028).',
+    spec: 'none (the sign-in outcome; the presentation verdict is ' +
+      'unchanged)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',
@@ -25618,6 +25790,335 @@ const CODES = [
       'uncompromised device (#2179).',
     spec: 'the token endpoint\'s access_denied, whose description says ' +
       'the admin console requires a compliant registered device' },
+  // ===== AGENT =============================================================
+  { code: 'STS-AGENT-0001',
+    summary: 'An agent was refused because its owner was missing, empty, ' +
+      'or not a person in this realm. An application is not an owner, and ' +
+      'a username that is an agent id is not one either (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0002',
+    summary: 'An agent was refused because its sponsor was missing, ' +
+      'empty, or not a person in this realm. The same person may also ' +
+      'own the agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0003',
+    summary: 'A lifecycle act was refused because the agent\'s stored ' +
+      'lifecycle does not allow it, or the act\'s name is not one this ' +
+      'register performs (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0004',
+    summary: 'An agent was refused because its owner or its sponsor is an ' +
+      'agent, including itself, or is the agents container. An agent does ' +
+      'not administer an agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0005',
+    summary: 'No agent in this realm has the id that was asked for. An ' +
+      'empty register is not this (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0006',
+    summary: 'An agent could not be stored. The directory is full, or it ' +
+      'refused the entry. The directory\'s own code is recorded as well ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0007',
+    summary: 'A display name, purpose, description, capability list, ' +
+      'expiry or lifecycle reason was rejected: a control character, ' +
+      'a value over its length, an empty capability, or an expiry ' +
+      'that is not an ISO-8601 instant in UTC (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0008',
+    summary: 'An agent in a terminal stored lifecycle (revoked, ' +
+      'terminated or expired) cannot be updated or resumed, and resume ' +
+      'is also refused when the agent is already effectively expired. ' +
+      'A credential is not recorded or activated on such an agent, and ' +
+      'an attestation is not stored for one (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0009',
+    summary: 'A credential reference was rejected: the kind is not an ' +
+      'OAuth client, a certificate fingerprint or a SPIFFE ID; the ' +
+      'reference is empty or not that kind; the client is not an ' +
+      'application in this realm; the SPIFFE ID is reserved or names ' +
+      'only a trust domain; or the attestation text was rejected ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0010',
+    summary: 'A live credential reference is already bound to an agent, ' +
+      'or the reference presented for one agent is bound to another. ' +
+      'A revoked reference does not hold the binding (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0011',
+    summary: 'The agent already holds as many credential or attestation ' +
+      'records as it can. Nothing was added (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0012',
+    summary: 'An attestation digest was already stored, on this agent ' +
+      'or another. The bytes are not kept, and the same digest is ' +
+      'refused again (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0013',
+    summary: 'No credential of this agent has the id that was asked ' +
+      'for, or no live credential has the reference that was presented ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0014',
+    summary: 'An attestation expiry was rejected because it is not an ' +
+      'ISO-8601 instant in UTC, or that instant is not in the future ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0015',
+    summary: 'A credential act was refused because the credential\'s ' +
+      'stored status does not allow it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0016',
+    summary: 'A delegator was not named, is not a person in this ' +
+      'realm, is an agent, is not an active person, or is not the ' +
+      'agent the parent delegation names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0017',
+    summary: 'An agent was not named, is not in this realm, or is not ' +
+      'active or restricted, so it cannot be delegated to (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0018',
+    summary: 'The sponsor of a human-to-agent relationship is not an ' +
+      'active person (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0019',
+    summary: 'A live relationship already names that delegator and ' +
+      'that agent. The delegator is a person or an agent. A ' +
+      'suspended or revoked one does not hold the pair (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0020',
+    summary: 'A relationship constraint was rejected: a depth and a ' +
+      'further flag that disagree, further delegation with nobody ' +
+      'named, a list that is not an array, an item over its length ' +
+      'or with a control character, no list at all, an approval ' +
+      'this realm does not record, or an expiry that is not a ' +
+      'future ISO-8601 instant in UTC (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0021',
+    summary: 'No such relationship, or the act is not allowed from ' +
+      'the relationship\'s stored status (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0022',
+    summary: 'A relationship could not be stored, or its constraint ' +
+      'could not be read on a change. A revoke that cannot store a ' +
+      'child leaves the parent as it was (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0023',
+    summary: 'A further delegation named a parent that is missing, ' +
+      'not in this realm, not live, or does not allow a further ' +
+      'delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0024',
+    summary: 'A further delegation widened a parent: a scope, an ' +
+      'audience, a resource, an operation, a downstream agent, a ' +
+      'later expiry, or a weaker approval (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0025',
+    summary: 'A delegation is deeper than its parent\'s remaining ' +
+      'depth, or deeper than the realm ceiling (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0026',
+    summary: 'A further delegation would name an agent the chain ' +
+      'already names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0027',
+    summary: 'The delegate of a further delegation is not an agent ' +
+      'the parent delegation names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0028',
+    summary: 'An execution session named no relationship, or named ' +
+      'one that is missing or not live. Starting a session confers ' +
+      'no authority (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0029',
+    summary: 'An execution session named an agent other than the ' +
+      'delegate of the relationship (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0030',
+    summary: 'An agent already holds as many execution sessions as ' +
+      'it can, active or stored. Nothing was started (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0031',
+    summary: 'No execution session has the id that was asked for ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0032',
+    summary: 'An execution session was already ended. Ending it ' +
+      'again does not change the relationship (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0033',
+    summary: 'An execution session could not be stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0034',
+    summary: 'The execution-session act is not one this register ' +
+      'performs (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0035',
+    summary: 'A relationship named a semantics word this register ' +
+      'does not record (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0036',
+    summary: 'A further delegation added a semantics word the parent ' +
+      'relationship does not name (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0037',
+    summary: 'An agent impersonation was asked for a relationship ' +
+      'that does not name impersonation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0038',
+    summary: 'An agent exchange kept a subject-token audience, or ' +
+      'named none, while the actor changed (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0039',
+    summary: 'An agent exchange asked for a scope the subject token ' +
+      'does not carry (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0040',
+    summary: 'An agent exchange had no single live execution session ' +
+      'to bind, and named none (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0041',
+    summary: 'An agent exchange named a session that is not a live ' +
+      'session of that relationship (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0042',
+    summary: 'A presented agent token did not match the agent, the ' +
+      'session, or the audience it was issued for (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0043',
+    summary: 'An agent token\'s relationship or execution session was ' +
+      'not live when it was read again (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0044',
+    summary: 'An agent token\'s context could not be stored. Nothing ' +
+      'already stored was dropped (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0045',
+    summary: 'More than one live relationship names that agent for ' +
+      'the parties of the exchange (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0046',
+    summary: 'An action approval was asked without a binding field, ' +
+      'or an answer named nobody (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0047',
+    summary: 'An action approval could not be stored. Nothing ' +
+      'already stored was dropped (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0048',
+    summary: 'An action approval could not be asked of the person ' +
+      'through CIBA (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0049',
+    summary: 'An action approval was named that this realm does not ' +
+      'hold (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0050',
+    summary: 'An action approval named an approval word this register ' +
+      'does not record (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0051',
+    summary: 'The person\'s answer to an action approval could not ' +
+      'be recorded (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0052',
+    summary: 'The approval policy did not answer an action approval ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0053',
+    summary: 'An agent risk or signal named a word this register does ' +
+      'not record (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0054',
+    summary: 'An agent risk fact or a continuous evaluation was asked ' +
+      'without a binding field (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0055',
+    summary: 'An agent risk fact could not be stored. Nothing already ' +
+      'stored was dropped (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0056',
+    summary: 'The risk policy did not answer a continuous evaluation ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0057',
+    summary: 'An agent signal could not be stored. Nothing already ' +
+      'stored was dropped (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0058',
+    summary: 'An external agent registry statement named an issuer ' +
+      'this realm does not trust. Nothing was written and nothing ' +
+      'was issued (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0059',
+    summary: 'An agent tried to register itself, or a registry ' +
+      'registration named an actor that is not an administrator or ' +
+      'a provisioning client. Nothing was written (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0060',
+    summary: 'A cross-domain delegation dropped the originator or ' +
+      'replaced the subject with the agent. Nothing was issued ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0061',
+    summary: 'A delegation credential named an agent that is not the ' +
+      'delegate of that relationship. Nothing was written and ' +
+      'nothing was issued (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0062',
+    summary: 'A parent agent was refused a child registration. The ' +
+      'named relationship is not a live delegation that allows ' +
+      'that parent to register a child, or its delegator or ' +
+      'sponsor is not a person. Nothing was written (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0063',
+    summary: 'A registration, a new delegation, or an administrative ' +
+      'change was refused because the agent\'s owner is not an ' +
+      'active person. An existing delegation is left as it is, and ' +
+      'a use does not read the owner. Nothing was written by this ' +
+      'refusal (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0064',
+    summary: 'An operator changed the owner, the sponsor, or the ' +
+      'operators of an agent. Those acts stay with the owner. The ' +
+      'operator may still disable and enable the agent and change ' +
+      'its other configuration in this realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0065',
+    summary: 'A standing approval was asked where the realm policy ' +
+      'does not allow one, or the schedule passes the limits the ' +
+      'policy stores. A one-transaction approval is unchanged (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0066',
+    summary: 'A standing approval was presented outside the limits ' +
+      'stored on it: the end date, the run bound, an error class it ' +
+      'had not recorded, the realm\'s HIGH risk line, or after the ' +
+      'activity was revoked. The way through is a new one-transaction ' +
+      'approval (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0067',
+    summary: 'A use was refused because that person is held on that ' +
+      'agent host. Nothing else is held. The relationship and its ' +
+      'standing approvals stay stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0068',
+    summary: 'A workload-evidence link could not be sent or followed. ' +
+      'The attestation text is not stored. A repeated digest is still ' +
+      'refused as a replay (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0069',
+    summary: 'An agent host was refused. Creating, deleting, and ' +
+      'renaming it are not portal acts. The last owner stays. ' +
+      'Authenticating the host registers no agent and issues no ' +
+      'token (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0070',
+    summary: 'A security administrator\'s policy was changed by ' +
+      'somebody who does not hold that role, or it was changed from ' +
+      'a page that does not change one. Admin Write is not that ' +
+      'role (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
@@ -34907,8 +35408,9 @@ const CODES = [
     spec: 'recorded' },
   { code: 'STS-REPORT-0061',
     summary: 'A report over a source for report administrators only ' +
-      '(auditEvents, authActivity, credentialHolders: the catalog marks ' +
-      'them adminOnly) was refused because the caller — or, for a ' +
+      '(auditEvents, authActivity, credentialHolders, ' +
+      'agentCorrelation: the catalog marks them adminOnly) was refused ' +
+      'because the caller — or, for a ' +
       'scheduled run, the definition\'s owner — does not hold ' +
       'REPORT_ADMIN, or the access-control policy refused the source: a ' +
       'query, a job, a definition saved or run, or a result downloaded ' +

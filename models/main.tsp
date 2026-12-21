@@ -8,6 +8,7 @@
 import "./directory/application.tsp";
 import "./directory/role.tsp";
 import "./directory/device.tsp";
+import "./directory/agent.tsp";
 import "./directory/service_account.tsp";
 import "./directory/spiffe.tsp";
 import "./directory/xacml_policy.tsp";

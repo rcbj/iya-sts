@@ -151,6 +151,1973 @@ Scope: `admin:read`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/agents
+
+`getAgents`
+
+**The agents this realm has registered (#3028)**
+
+The register, paged and filtered. `q` is a case-insensitive substring of the id, the display name, the purpose or the description. `lifecycle` is the lifecycle a reader sees, so expired includes an agent whose expiry is past and active does not. An unknown lifecycle matches nothing. `owner` is a person, or a case-insensitive substring of the stored owner. `agent` is one agent by the id this service assigned.
+
+**Mirrors** `GET /admin/agents` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `q` | query | string |  | A case-insensitive substring of the id, the display name, the purpose or the description. |
+| `lifecycle` | query | string |  | The lifecycle a reader sees. An unknown value matches nothing. |
+| `owner` | query | string |  | A person, or a case-insensitive substring of the stored owner. |
+| `page` | query | integer |  | Which page of the match to return. CLAMPED rather than refused. |
+| `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. |
+| `agent` | query | string |  | One agent, by the id this service assigned. Empty is the list. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The list, or one agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object, or null |  |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agents` | list |  |  |
+| `agents[].attestations` | list | yes |  |
+| `agents[].attestations[].credentialId` | string | yes |  |
+| `agents[].attestations[].digest` | string | yes |  |
+| `agents[].attestations[].expiresAt` | string | yes |  |
+| `agents[].attestations[].fresh` | boolean | yes |  |
+| `agents[].attestations[].id` | string | yes |  |
+| `agents[].attestations[].presentedAt` | string | yes |  |
+| `agents[].capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agents[].capabilities[]` | string |  |  |
+| `agents[].createdAt` | string, or null | yes |  |
+| `agents[].createdBy` | string, or null | yes |  |
+| `agents[].credentials` | list | yes |  |
+| `agents[].credentials[].authority` | boolean | yes |  |
+| `agents[].credentials[].history` | list | yes |  |
+| `agents[].credentials[].history[].act` | string | yes |  |
+| `agents[].credentials[].history[].actor` | string | yes |  |
+| `agents[].credentials[].history[].at` | string | yes |  |
+| `agents[].credentials[].history[].from` | string | yes |  |
+| `agents[].credentials[].history[].to` | string | yes |  |
+| `agents[].credentials[].id` | string | yes |  |
+| `agents[].credentials[].kind` | string | yes |  |
+| `agents[].credentials[].ref` | string | yes |  |
+| `agents[].credentials[].rotatedFrom` | string, or null | yes |  |
+| `agents[].credentials[].status` | string | yes |  |
+| `agents[].credentials[].usable` | boolean | yes |  |
+| `agents[].description` | string, or null | yes |  |
+| `agents[].displayName` | string, or null | yes |  |
+| `agents[].dn` | string, or null | yes |  |
+| `agents[].effectiveLifecycle` | string, or null | yes |  |
+| `agents[].expiresAt` | string, or null | yes |  |
+| `agents[].id` | string | yes |  |
+| `agents[].lifecycle` | string, or null | yes |  |
+| `agents[].lifecycleChange` | object, or null | yes |  |
+| `agents[].lifecycleChange.actor` | string | yes |  |
+| `agents[].lifecycleChange.at` | string | yes |  |
+| `agents[].lifecycleChange.from` | string | yes |  |
+| `agents[].lifecycleChange.reason` | string, or null | yes |  |
+| `agents[].lifecycleChange.to` | string | yes |  |
+| `agents[].owner` | string, or null | yes |  |
+| `agents[].purpose` | string, or null | yes |  |
+| `agents[].sponsor` | string, or null | yes |  |
+| `agentsPaging` | object |  |  |
+| `agentsPaging.firstRow` | integer | yes |  |
+| `agentsPaging.lastRow` | integer | yes |  |
+| `agentsPaging.noun` | string | yes |  |
+| `agentsPaging.page` | integer | yes |  |
+| `agentsPaging.pages` | integer | yes |  |
+| `agentsPaging.param` | string | yes |  |
+| `agentsPaging.perPage` | integer | yes |  |
+| `agentsPaging.total` | integer | yes |  |
+| `filter` | object |  |  |
+| `filter.lifecycle` | string | yes |  |
+| `filter.owner` | string | yes |  |
+| `filter.q` | string | yes |  |
+| `found` | boolean |  |  |
+| `matched` | integer |  |  |
+| `page` | integer |  |  |
+| `pages` | integer |  |  |
+| `perPage` | integer |  |  |
+| `total` | integer |  |  |
+
+**404**: No agent has that id.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object, or null | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `found` | boolean | yes |  |
+
+**503**: The register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/activate
+
+`activateAgent`
+
+**Activate a pending agent (#3028)**
+
+Moves a pending agent to active. A pending agent whose expiry is past may still be activated.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/activateCredential
+
+`activateCredential`
+
+**Activate a credential (#3028)**
+
+Moves an inactive or suspended credential to active. Refused unless the agent a reader sees is active or restricted. An active credential confers no authority.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The credential is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/attestWorkload
+
+`attestWorkload`
+
+**Record a workload attestation digest (#3028)**
+
+Stores the SHA-256 digest of `attestation` against a SPIFFE credential that is not revoked. The bytes are not stored. The same digest is refused on every agent, including after the recorded expiry. `expiresAt` is when this attestation stops being fresh, and it must be an ISO-8601 instant in UTC in the future. The digest confers no authority.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The attestation digest was recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/create
+
+`createAgent`
+
+**Register an agent (#3028)**
+
+Registers an agent. It starts pending. This service assigns the id. The owner and the sponsor are people. An agent does not own or sponsor an agent.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent was registered and is pending.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/expire
+
+`expireAgent`
+
+**Expire an agent (#3028)**
+
+Stores expired on an active, suspended or restricted agent. Each credential that is not already revoked becomes suspended. A pending agent is not expired by this act.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is expired.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/issueCredential
+
+`issueCredential`
+
+**Record a credential reference on an agent (#3028)**
+
+Records a reference. The kind is `oauth-client`, `certificate` or `spiffe`. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The credential was recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/resolveCredential
+
+`resolveCredential`
+
+**Resolve a live credential reference (#3028)**
+
+Names the agent a live reference is bound to, and whether that credential is usable as evidence. A revoked reference is not live. The body's id, when set, must be that agent. This act does not change the agent, and the credential confers no authority. A deleted application still resolves when the reference was an OAuth client.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The live reference names this agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/restrict
+
+`restrictAgent`
+
+**Restrict an active agent (#3028)**
+
+Moves an active agent to restricted. Credentials stay as they are. Resume returns it to active, unless its expiry is already past.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is restricted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/resume
+
+`resumeAgent`
+
+**Resume a suspended or restricted agent (#3028)**
+
+Moves a suspended or restricted agent to active. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/revoke
+
+`revokeAgent`
+
+**Revoke an agent (#3028)**
+
+Moves a pending, active, suspended or restricted agent to revoked. Each credential that is not already revoked is revoked. The entry stays.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/revokeCredential
+
+`revokeAgentCredential`
+
+**Revoke a credential (#3028)**
+
+Moves an inactive, active or suspended credential to revoked. A revoked reference does not block another agent from recording it.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The credential is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/rotateCredential
+
+`rotateCredential`
+
+**Rotate a credential reference (#3028)**
+
+Revokes the named credential and records another of the same kind. The agent's id does not change. The old reference may be recorded again, because a revoked reference does not hold the binding.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The new credential replaced the old one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/suspend
+
+`suspendAgent`
+
+**Suspend an active agent (#3028)**
+
+Moves an active agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is suspended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/suspendCredential
+
+`suspendAgentCredential`
+
+**Suspend a credential (#3028)**
+
+Moves an active credential to suspended. Resuming the agent does not make it active again.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The credential is suspended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/terminate
+
+`terminateAgent`
+
+**Terminate a revoked agent (#3028)**
+
+Moves a revoked agent to terminated. Each credential that is not already revoked is revoked. The entry stays. No other act is allowed afterwards.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent is terminated.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/update
+
+`updateAgent`
+
+**Update an agent (#3028)**
+
+Changes the display name, purpose, description, expiry, owner, sponsor or capability list. An omitted field stays. An empty text clears. An empty capability list clears it. An empty owner or sponsor is refused. A capability is a description, not a permission. The lifecycle is unchanged.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+
+**200**: The agent was updated.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/attribute-sources
 
 `getAttributeSources`

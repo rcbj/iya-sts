@@ -875,6 +875,18 @@ function oidfedDn() {
   return 'ou=oidfed,' + baseDn();
 }
 
+// ou=agents IS THE AGENT REGISTER (#3028). An agent is an identity of its
+// own — not a person, a client, a service account or a device — so it is
+// an entry under its own container, the way an OpenID Federation entry is,
+// and not a flag on a person. The container is resident: listing it copies
+// the entries, and nothing here is windowed. `common/agents.ts` owns what
+// an entry means. The cn is a UUID that module assigns.
+function agentsDn() {
+  log.debug('Entering agentsDn().');
+  log.debug('Leaving agentsDn().');
+  return 'ou=agents,' + baseDn();
+}
+
 // ou=claimproviders IS THE REGISTER OF OPENID CONNECT CLAIMS PROVIDERS
 // (#147, 2026-09-24): the other OpenID Providers this realm fetches claims
 // from for a person who linked one, and hands on as aggregated or
@@ -5840,6 +5852,13 @@ function seedTree() {
       'and the Trust Marks it issues and holds (oidfed/oidfed_store.ts). A ' +
       'Subordinate here is published at the fetch endpoint as signed; an ' +
       'ldapmodify of one changes what this realm vouches for.'
+  }, { origin: 'seed' });
+  putEntry(agentsDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'agents',
+    description: 'Agents: one entry per agent this realm has registered. ' +
+      'An agent is not a person, a client, a service account or a device. ' +
+      'The cn is a UUID this service assigns (common/agents.ts).'
   }, { origin: 'seed' });
   // THE KERBEROS TRUST REGISTER (#430), structural like the others, with
   // the development trust with PARTNER.COM in the default realm while it
@@ -16121,6 +16140,106 @@ function deleteOidfedEntry(cn) {
   return true;
 }
 
+// THE AGENT REGISTER (#3028): every entry under ou=agents, whole; one
+// written (created or replaced) by its cn. common/agents.ts decides what
+// they say. The container itself is not an agent. A write that the
+// directory refuses (a full directory, a NUL, an operator code in a
+// description) returns false BEFORE anything is written onto that refusal:
+// putEntry's failure is an object with ok false, and stamping a timestamp
+// onto it would throw. A successful replace keeps the entry's createdAt;
+// putEntry always stamps now, and an agent does not change its birth.
+function agentEntryDn(cn) {
+  log.debug('Entering agentEntryDn().');
+  log.debug('Leaving agentEntryDn().');
+  return 'cn=' + escapeDnValue(String(cn)) + ',' + agentsDn();
+}
+
+function listAgentEntries() {
+  log.debug('Entering listAgentEntries().');
+  const out = entriesUnder(agentsDn()).filter(function (stored) {
+    return normalizeDn(stored.dn) !== normalizeDn(agentsDn());
+  }).map(function (stored) {
+    const attributes = {};
+    Object.keys(stored.attributes).forEach(function (name) {
+      attributes[name] = stored.attributes[name].slice(0);
+    });
+    return { dn: stored.dn, attributes: attributes };
+  });
+  log.debug('Leaving listAgentEntries(). ' + out.length + '.');
+  return out;
+}
+
+function writeAgentEntry(cn, attributes) {
+  log.debug('Entering writeAgentEntry(). cn=' + cn);
+  const dn = agentEntryDn(cn);
+  const existing = getEntry(dn);
+  if (!existing && cappedEntries() >= maxEntries()) {
+    log.warn(errorCodes.tag('STS-LDAP-0007') +
+             'ldap: not creating ' + dn + '; the directory holds its ' +
+             'maximum of ' + maxEntries() + ' entries.');
+    log.debug('Leaving writeAgentEntry(). The directory is full.');
+    return false;
+  }
+  const stored = putEntry(dn, attributes, {
+    origin: existing ? existing.origin : 'agent'
+  });
+  if (!stored || stored.ok === false) {
+    log.debug('Leaving writeAgentEntry(). Not stored.');
+    return false;
+  }
+  const created = existing ? existing.createdAt : stored.createdAt;
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [generalizedTime()];
+  log.debug('Leaving writeAgentEntry(). ' +
+            (existing ? 'Replaced.' : 'Created.'));
+  return true;
+}
+
+// True for the container itself and for any DN under it, whether or not
+// an entry is there. A caller uses this to refuse an agent as an owner
+// or a sponsor before asking whether the DN names a person.
+function isAgentDn(dn) {
+  log.debug('Entering isAgentDn().');
+  const under = isUnder(dn, agentsDn());
+  log.debug('Leaving isAgentDn(). ' + under);
+  return under;
+}
+
+// Who a value names, for an agent's owner or sponsor. A DN under
+// ou=agents (the container included) is an agent, even when no entry
+// sits there yet, and that answer comes before any person lookup. A
+// bare name is only ever a person: an agent's cn is a UUID, and a
+// username that happens to be one is "no such person", not an agent.
+function resolveAgentPerson(value) {
+  log.debug('Entering resolveAgentPerson().');
+  const text = String(value == null ? '' : value).trim();
+  if (!text) {
+    log.debug('Leaving resolveAgentPerson(). Empty.');
+    return { kind: 'none', dn: '' };
+  }
+  if (text.indexOf('=') >= 0 && text.indexOf(',') >= 0) {
+    if (isAgentDn(text)) {
+      log.debug('Leaving resolveAgentPerson(). An agent.');
+      return { kind: 'agent', dn: '' };
+    }
+    const located = locateEntry(text);
+    if (located.stored && isPersonEntry(located.stored)) {
+      log.debug('Leaving resolveAgentPerson(). A person.');
+      return { kind: 'person', dn: located.stored.dn };
+    }
+    log.debug('Leaving resolveAgentPerson(). Not a person.');
+    return { kind: 'none', dn: '' };
+  }
+  const dn = personDnOf(text);
+  if (dn) {
+    log.debug('Leaving resolveAgentPerson(). A person by name.');
+    return { kind: 'person', dn: dn };
+  }
+  log.debug('Leaving resolveAgentPerson(). No such person.');
+  return { kind: 'none', dn: '' };
+}
+
 // A person's DN, and an application's, for a device entry to link to; ''
 // where the directory holds no such entry.
 function personDnOf(username) {
@@ -16396,6 +16515,12 @@ if (typeof credentials.setDirectory === 'function') {
     listOidfedEntries: listOidfedEntries,
     writeOidfedEntry: writeOidfedEntry,
     deleteOidfedEntry: deleteOidfedEntry,
+    // The agent register (#3028), checked where it is used. Resident,
+    // like the OpenID Federation register: an identity of its own.
+    listAgentEntries: listAgentEntries,
+    writeAgentEntry: writeAgentEntry,
+    isAgentDn: isAgentDn,
+    resolveAgentPerson: resolveAgentPerson,
     // A person's account ids at clients (#148), checked where used.
     readAudSubs: readAudSubs,
     writeAudSubs: writeAudSubs,

@@ -1527,6 +1527,18 @@ const SECTIONS = [
                'compliance, and when it was last used. Click one to edit ' +
                'it, add or remove a key, give it to another owner or remove ' +
                'it; register one by hand at the foot of the list.' },
+      // AGENTS (#3028): a resident container, ou=agents, beside the people
+      // who own and sponsor the entries. An agent is not a person, a
+      // client, a service account or a device, and nothing here issues a
+      // token for one. Drawn by `admin-ui/web_agents.ts`.
+      { path: '/admin/agents', label: 'Agents',
+        blurb: 'Every agent this realm has registered, each an entry of ' +
+               'its own under <code>ou=agents</code>. An agent is not a ' +
+               'person, a client, a service account or a device. It starts ' +
+               'pending. The owner and the sponsor are people, and the ' +
+               'same person may be both. Activate, suspend, resume, ' +
+               'restrict, expire, revoke or terminate it here. None of ' +
+               'that changes a token.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a

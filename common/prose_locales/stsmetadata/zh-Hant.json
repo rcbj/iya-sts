@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028)。目錄 → Agents 所顯示的內容：此領域已登記的代理，每一個都是 ou=agents 下的獨立項目，可分頁並依子字串、生命週期和擁有者篩選。代理不是人、用戶端、服務帳戶或裝置。一個 id 是一個代理。對應 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028)。create 以 pending 開始一個代理。update 更改其名稱、用途、說明、到期時間、擁有者或擔保人。activate、suspend、resume、restrict、expire、revoke 和 terminate 推進生命週期，而暫停、到期、撤銷或終止也會更改憑證。issueCredential、rotateCredential、activateCredential、suspendCredential 和 revokeCredential 記錄一項引用。attestWorkload 儲存一個摘要。resolveCredential 指出一項仍然有效的引用所繫結的代理。憑證不授予任何權限。這裡沒有任何操作會更改權杖。對應 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "登記一個代理、推進其生命週期，或記錄一項憑證"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955)。目錄 → 硬體權杖所顯示的內容：本領域記錄的實體安全金鑰與智慧卡，每個都依其本身的證明記錄，可分頁並依序號或人員搜尋，並列出每個權杖上的密碼金鑰與憑證。對應 GET /admin/hardware-tokens。"

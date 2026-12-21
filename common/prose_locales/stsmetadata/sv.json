@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). Det som Katalog → Agents visar: de agenter den här sfären har registrerat, var och en en egen post under ou=agents, sidindelade och filtrerade på en delsträng, en livscykel och en ägare. En agent är inte en person, en klient, ett tjänstekonto eller en enhet. Ett id är en agent. Speglar GET /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). create startar en agent som pending. update ändrar dess namn, syfte, beskrivning, förfall, ägare eller sponsor. activate, suspend, resume, restrict, expire, revoke och terminate flyttar livscykeln, och ett uppehåll, ett förfall, ett återkallande eller ett avslut ändrar också uppgifterna. issueCredential, rotateCredential, activateCredential, suspendCredential och revokeCredential antecknar en referens. attestWorkload lagrar ett kondensat. resolveCredential namnger den agent en levande referens är bunden till. En referens ger ingen befogenhet. Ingenting här ändrar en token. Speglar POST /admin/agents."
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "registrerar en agent, flyttar dess livscykel eller antecknar en referens"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Det som Katalog → Maskinvarutokens visar: de fysiska säkerhetsnycklar och smarta kort som den här sfären registrerat, var och en utifrån sin egen attestering, sidindelade och sökbara på serienummer eller person, med nycklarna och certifikaten på var och en. Speglar GET /admin/hardware-tokens."

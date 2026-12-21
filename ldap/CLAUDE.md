@@ -1316,6 +1316,13 @@ realm of this service is keyed `realm:<id>`, not by its identifier
 (`oidfed/subordinate_events.ts` argues why), and an `events` entry is never
 deleted — it outlives the subordinate it is about.
 
+## `ou=agents`: AN AGENT (#3028)
+
+`ou=agents` is the agent register: one entry per agent under the realm's
+base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
+It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
+confers no authority.
+
 ## `stsCibaUserCode`: THE PERSON'S CIBA USER CODE (2026-09-23, #131)
 
 The secret a CIBA client that registered `backchannel_user_code_parameter`

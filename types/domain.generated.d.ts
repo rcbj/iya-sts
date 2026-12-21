@@ -7,6 +7,58 @@
 
 declare namespace IyaDomain {
   /**
+   * An agent registered in a realm. It is not a person, a client, a service
+   * account or a device.
+   */
+  interface Agent {
+    identifier: string;
+    owner?: string;
+    sponsor?: string;
+    lifecycle?: string;
+    lifecycleChange?: string;
+    displayName?: string;
+    purpose?: string;
+    createdBy?: string;
+    expiresAt?: string;
+    description?: string;
+    capabilities?: string[];
+    operators?: string[];
+    approvalPolicy?: string;
+    records?: string;
+    realm?: string;
+  }
+
+  /**
+   * A human-to-agent relationship. It is not an OAuth delegated permission and
+   * it confers no authority.
+   */
+  interface AgentDelegation {
+    identifier: string;
+    delegator?: string;
+    delegate?: string;
+    sponsor?: string;
+    status?: string;
+    constraint?: string;
+    createdBy?: string;
+    realm?: string;
+  }
+
+  /**
+   * An agent host. It has owners. Authenticating it registers no agent and
+   * issues no token.
+   */
+  interface AgentHost {
+    identifier: string;
+    displayName?: string;
+    owners?: string[];
+    operators?: string[];
+    roles?: string[];
+    clientId?: string;
+    spiffeIds?: string[];
+    realm?: string;
+  }
+
+  /**
    * Something this service issues to or accepts from, in any protocol.
    */
   interface Application {
@@ -1317,6 +1369,9 @@ declare namespace IyaDomain {
   }
 
   interface Concepts {
+    Agent: Agent;
+    AgentDelegation: AgentDelegation;
+    AgentHost: AgentHost;
     Application: Application;
     AttributePolicy: AttributePolicy;
     AttributeSource: AttributeSource;

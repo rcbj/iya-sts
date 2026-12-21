@@ -131,6 +131,7 @@
   "nav.roles": "Roller",
   "nav.applications": "Applikationer",
   "nav.devices": "Enheter",
+  "nav.agents": "Agenter",
   "nav.hardware-tokens": "Maskinvarutoken",
   "nav.hardware-tokens-settings": "Maskinvarutoken",
   "nav.piv": "PIV",

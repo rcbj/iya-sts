@@ -7784,6 +7784,29 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'removes one federation link from a person',
     what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
           'POST /admin/registration.' },
+  { path: '/admin-api/agents', group: 'Management API',
+    name: 'Agents', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). What Directory → Agents draws: the agents ' +
+          'this realm has registered, each an entry of its own under ' +
+          'ou=agents, paged and filtered by a substring, a lifecycle and ' +
+          'an owner. An agent is not a person, a client, a service ' +
+          'account or a device. One id is one agent. Mirrors GET ' +
+          '/admin/agents.' },
+  { path: '/admin-api/agents/:action', group: 'Management API',
+    name: 'Agent acts', specs: ['openapi'],
+    effect: 'registers an agent, moves its lifecycle, or records a ' +
+            'credential',
+    what: 'NON-SPEC (#3028). create starts an agent at pending. update ' +
+          'changes its name, purpose, description, expiry, owner or ' +
+          'sponsor. activate, suspend, resume, restrict, expire, revoke ' +
+          'and terminate move the lifecycle, and suspending, expiring, ' +
+          'revoking or terminating also changes the credentials. ' +
+          'issueCredential, rotateCredential, activateCredential, ' +
+          'suspendCredential and revokeCredential record a reference. ' +
+          'attestWorkload stores a digest. resolveCredential names the ' +
+          'agent a live reference is bound to. A credential confers no ' +
+          'authority. Nothing here changes a token. Mirrors POST ' +
+          '/admin/agents.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +

@@ -861,7 +861,18 @@
   "stsTruststoreJwks": 1008,
   "stsTruststoreJwksUri": 1009,
   "stsTruststoreSshKeys": 1010,
-  "stsTruststoreDocument": 1011
+  "stsTruststoreDocument": 1011,
+  "stsAgentSponsor": 1700,
+  "stsAgentLifecycle": 1701,
+  "stsAgentLifecycleChange": 1702,
+  "stsAgentDisplayName": 1703,
+  "stsAgentPurpose": 1704,
+  "stsAgentCreatedBy": 1705,
+  "stsAgentExpiresAt": 1706,
+  "stsAgentCredential": 1707,
+  "stsAgentCapability": 1714,
+  "stsAgentOperator": 1715,
+  "stsAgentApprovalPolicy": 1716
  },
  "classes": {
   "spiffeAgent": 1,
@@ -890,7 +901,8 @@
   "xacmlPep": 22,
   "xacmlPepCluster": 24,
   "xacmlPolicy": 23,
-  "xacmlPolicyRepository": 27
+  "xacmlPolicyRepository": 27,
+  "stsAgent": 28
  },
  "publishedElsewhere": {
   "attributes": [

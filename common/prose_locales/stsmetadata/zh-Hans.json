@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028)。目录 → Agents 所显示的内容：本领域已登记的代理，每一个都是 ou=agents 下的独立条目，可分页并按子串、生命周期和所有者筛选。代理不是人、客户端、服务帐户或设备。一个 id 是一个代理。对应 GET /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028)。create 以 pending 开始一个代理。update 更改其名称、用途、说明、到期时间、所有者或担保人。activate、suspend、resume、restrict、expire、revoke 和 terminate 推进生命周期，而暂停、到期、撤销或终止也会更改凭证。issueCredential、rotateCredential、activateCredential、suspendCredential 和 revokeCredential 记录一项引用。attestWorkload 存储一个摘要。resolveCredential 指出一项仍然有效的引用所绑定的代理。凭证不授予任何权限。这里没有任何操作会更改令牌。对应 POST /admin/agents。"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "登记一个代理、推进其生命周期，或记录一项凭证"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955)。目录 → 硬件令牌所显示的内容：本领域记录的实体安全密钥和智能卡，每个都根据其自身证明记录，可分页并按序列号或人员搜索，并列出每个令牌上的通行密钥和证书。对应 GET /admin/hardware-tokens。"

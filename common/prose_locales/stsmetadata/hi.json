@@ -2471,6 +2471,18 @@
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
+  "stsmetadata.endpoints./admin-api/agents.what": {
+    "en": "3cd1a73dcbd1ea5b",
+    "text": "NON-SPEC (#3028). डायरेक्टरी → Agents जो दिखाता है: इस रीयल्म के पंजीकृत एजेंट, प्रत्येक ou=agents के नीचे अपनी प्रविष्टि, एक उप-स्ट्रिंग, जीवन-चक्र और स्वामी से पृष्ठांकित और छने हुए। एजेंट व्यक्ति, क्लाइंट, सेवा खाता या उपकरण नहीं है। एक id एक एजेंट है। GET /admin/agents को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.what": {
+    "en": "f0869886ab0507a2",
+    "text": "NON-SPEC (#3028). create एक एजेंट को pending पर शुरू करता है। update उसका नाम, उद्देश्य, विवरण, समाप्ति, स्वामी या प्रायोजक बदलता है। activate, suspend, resume, restrict, expire, revoke और terminate जीवन-चक्र आगे बढ़ाते हैं, और निलंबन, समाप्ति, निरस्तीकरण या समापन क्रेडेंशियल भी बदलता है। issueCredential, rotateCredential, activateCredential, suspendCredential और revokeCredential एक संदर्भ दर्ज करते हैं। attestWorkload एक डाइजेस्ट संग्रहीत करता है। resolveCredential उस एजेंट का नाम बताता है जिससे एक जीवित संदर्भ बंधा है। एक क्रेडेंशियल कोई अधिकार नहीं देता। यहाँ कुछ भी टोकन नहीं बदलता। POST /admin/agents को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agents/:action.effect": {
+    "en": "cd5fad367ed6006c",
+    "text": "एक एजेंट पंजीकृत करता है, उसका जीवन-चक्र बदलता है, या एक क्रेडेंशियल दर्ज करता है"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). डायरेक्टरी → हार्डवेयर टोकन जो दिखाता है: इस रीयल्म द्वारा दर्ज भौतिक सुरक्षा कुंजियाँ और स्मार्ट कार्ड, हर एक अपने सत्यापन से, पेजों में और सीरियल नंबर या व्यक्ति से खोजे जा सकने वाले, हर एक पर पासकी और प्रमाणपत्रों के साथ। GET /admin/hardware-tokens को दर्शाता है।"

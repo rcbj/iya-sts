@@ -548,6 +548,58 @@ model Device {
 
 @domain(#{
   area: "Identity",
+  entry: "agent",
+  what: "An agent registered in a realm. It is not a person, a client, a service account or a device."
+})
+model Agent {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "owner"})
+  owner?: string;
+
+  @fromAttr(#{attr: "stsAgentSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsAgentLifecycle"})
+  lifecycle?: string;
+
+  @fromAttr(#{attr: "stsAgentLifecycleChange"})
+  lifecycleChange?: string;
+
+  @fromAttr(#{attr: "stsAgentDisplayName"})
+  displayName?: string;
+
+  @fromAttr(#{attr: "stsAgentPurpose"})
+  purpose?: string;
+
+  @fromAttr(#{attr: "stsAgentCreatedBy"})
+  createdBy?: string;
+
+  @fromAttr(#{attr: "stsAgentExpiresAt"})
+  expiresAt?: string;
+
+  @fromAttr(#{attr: "description"})
+  description?: string;
+
+  @fromAttr(#{attr: "stsAgentCapability"})
+  capabilities?: string[];
+
+  @fromAttr(#{attr: "stsAgentOperator"})
+  operators?: string[];
+
+  @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
+  approvalPolicy?: string;
+
+  @fromAttr(#{attr: "stsAgentCredential"})
+  records?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
   entry: "person",
   what: "What this service keeps about a person beyond their profile and credentials: federation links, delegation, consent and SPIFFE subjects."
 })

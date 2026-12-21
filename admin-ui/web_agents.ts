@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: web_agents.ts
+//
+// ---------------------------------------------------------------------------
+// DIRECTORY → AGENTS (#3028), drawn in the browser from `GET
+// /admin-api/agents` (`mgmt-api/agents_api.ts`): the realm's agents, each
+// an entry under `ou=agents` and none of them a person, a client, a
+// service account or a device. `?agent=<id>` is one agent. The acts post
+// to `/admin/agents` and so reach `POST /admin-api/agents/<action>`
+// (rule 7). A GET form only navigates: the runtime leaves a non-POST
+// form to the address bar.
+//
+// A static utility class, on `web_kit.ts`'s terms: it holds no state, logs
+// nothing, and is bundled for a browser because `web_pages.ts` imports it.
+// ---------------------------------------------------------------------------
+import WebKit = require('./web_kit');
+
+type Json = any;
+
+const PAGE = '/admin/agents';
+
+const LIFECYCLES = ['pending', 'active', 'suspended', 'restricted',
+  'expired', 'revoked', 'terminated'];
+
+/**
+ * Draws Directory → Agents from its view.
+ */
+class AgentsPage {
+  /**
+   * One act's form. The hidden action is the operation's last segment.
+   *
+   * @param id - the agent, or '' for a create
+   * @param action - the act
+   * @param fields - the HTML of its fields
+   * @param button - the button's HTML label
+   * @param danger - whether it is destructive
+   * @returns the HTML
+   */
+  static form(id: string, action: string, fields: string, button: string,
+              danger?: boolean): string {
+    const esc = WebKit.esc;
+    return '<form method="post" action="' + PAGE + '"' +
+      (id ? ' class="inline"' : '') + '>' +
+      '<input type="hidden" name="action" value="' + esc(action) + '">' +
+      (id ? '<input type="hidden" name="id" value="' + esc(id) + '">' : '') +
+      fields + '<button type="submit"' +
+      (danger ? ' class="danger"' : '') + '>' + button + '</button></form>';
+  }
+
+  /**
+   * A labelled text input.
+   *
+   * @param id - the input's id
+   * @param name - the field name
+   * @param label - the label as HTML
+   * @param value - the current value
+   * @param max - the maximum length
+   * @returns the HTML
+   */
+  static textRow(id: string, name: string, label: string, value: string,
+                 max: number): string {
+    const esc = WebKit.esc;
+    return '<div class="formrow"><label for="' + esc(id) + '">' + label +
+      '</label><input type="text" id="' + esc(id) + '" name="' +
+      esc(name) + '" size="32" maxlength="' + String(max) + '" value="' +
+      esc(value || '') + '"></div>';
+  }
+
+  /**
+   * One row of a definition table.
+   *
+   * @param label - the heading as HTML
+   * @param value - the cell as HTML
+   * @returns the HTML
+   */
+  static row(label: string, value: string): string {
+    return '<tr><th>' + label + '</th><td>' + value + '</td></tr>';
+  }
+
+  /**
+   * The register: the filter, the page, and a create form for a writer.
+   *
+   * @param t - the translator
+   * @param v - the list answer
+   * @param c - the render context
+   * @returns the HTML
+   */
+  static list(t: Json, v: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const filter = v.filter || {};
+    const params: Json = {};
+    if (filter.q) {
+      params.q = filter.q;
+    }
+    if (filter.lifecycle) {
+      params.lifecycle = filter.lifecycle;
+    }
+    if (filter.owner) {
+      params.owner = filter.owner;
+    }
+    if (v.perPage) {
+      params.per = String(v.perPage);
+    }
+    const nav = WebKit.pageNavPair(PAGE, params, v.agentsPaging ||
+      { pages: 1 }, t);
+    const life = String(filter.lifecycle || '');
+    const options = ['<option value="">' + t.html('consoleAgents.all') +
+      '</option>'].concat(LIFECYCLES.map(function (state: string): string {
+      return '<option value="' + esc(state) + '"' +
+        (state === life ? ' selected' : '') + '>' + esc(state) +
+        '</option>';
+    })).join('');
+    const form = '<form method="get" action="' + PAGE + '">' +
+      (v.perPage ? '<input type="hidden" name="per" value="' +
+        esc(String(v.perPage)) + '">' : '') +
+      '<div class="formrow"><label for="agents-q">' +
+      t.html('consoleAgents.filter') + '</label>' +
+      '<input type="text" id="agents-q" name="q" size="24" ' +
+      'maxlength="256" value="' + esc(filter.q || '') + '">' +
+      '<label for="agents-lifecycle">' +
+      t.html('consoleAgents.lifecycle') + '</label>' +
+      '<select id="agents-lifecycle" name="lifecycle">' + options +
+      '</select><label for="agents-owner">' +
+      t.html('consoleAgents.owner') + '</label>' +
+      '<input type="text" id="agents-owner" name="owner" size="24" ' +
+      'maxlength="1024" value="' + esc(filter.owner || '') + '">' +
+      '<button type="submit">' + t.html('consoleAgents.apply') +
+      '</button></div></form>';
+    const agents: Json[] = v.agents || [];
+    const rows = agents.map(function (agent: Json): string {
+      const href = PAGE + '?agent=' + encodeURIComponent(
+        String(agent.id || ''));
+      return '<tr><td><a href="' + esc(href) + '"><code>' +
+        esc(agent.id) + '</code></a> ' +
+        '<a href="' + esc(href) + '">' + t.html('consoleAgents.show') +
+        '</a></td><td>' + esc(agent.displayName || '—') + '</td><td>' +
+        esc(agent.purpose || '—') + '</td><td>' +
+        esc(agent.owner || '—') + '</td><td>' +
+        esc(agent.sponsor || '—') + '</td><td>' +
+        esc(agent.lifecycle || '—') + '</td><td>' +
+        esc(agent.effectiveLifecycle || '—') + '</td><td>' +
+        esc(agent.expiresAt || '—') + '</td></tr>';
+    }).join('');
+    const table = '<table class="grid"><caption>' +
+      t.html('consoleAgents.page') + '</caption><thead><tr><th>' +
+      t.html('consoleAgents.id') + '</th><th>' +
+      t.html('consoleAgents.displayName') + '</th><th>' +
+      t.html('consoleAgents.purpose') + '</th><th>' +
+      t.html('consoleAgents.owner') + '</th><th>' +
+      t.html('consoleAgents.sponsor') + '</th><th>' +
+      t.html('consoleAgents.lifecycle') + '</th><th>' +
+      t.html('consoleAgents.effective') + '</th><th>' +
+      t.html('consoleAgents.expires') + '</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="8">' +
+        t.html('consoleAgents.empty') + '</td></tr>') +
+      '</tbody></table>';
+    return WebKit.frame(form + nav.head + table + nav.foot) +
+      (c.write ? AgentsPage.createForm(t) : '');
+  }
+
+  /**
+   * The create form. It posts `create` and names no id.
+   *
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static createForm(t: Json): string {
+    const fields = AgentsPage.textRow('agents-new-name', 'displayName',
+      t.html('consoleAgents.displayName'), '', 256) +
+      AgentsPage.textRow('agents-new-purpose', 'purpose',
+        t.html('consoleAgents.purpose'), '', 1024) +
+      AgentsPage.textRow('agents-new-owner', 'owner',
+        t.html('consoleAgents.owner'), '', 1024) +
+      AgentsPage.textRow('agents-new-sponsor', 'sponsor',
+        t.html('consoleAgents.sponsor'), '', 1024) +
+      AgentsPage.textRow('agents-new-description', 'description',
+        t.html('consoleAgents.description'), '', 1024) +
+      AgentsPage.textRow('agents-new-expires', 'expiresAt',
+        t.html('consoleAgents.expires'), '', 64);
+    return WebKit.frame(AgentsPage.form('', 'create', fields,
+      t.html('consoleAgents.create')));
+  }
+
+  /**
+   * One agent, and the acts a writer may post.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @param c - the render context
+   * @returns the HTML
+   */
+  static detail(t: Json, agent: Json, c: Json): string {
+    const esc = WebKit.esc;
+    const change = agent.lifecycleChange;
+    const changeCell = change
+      ? esc(change.from) + ' → ' + esc(change.to) + ' ' +
+        esc(change.actor) + ' ' + esc(change.at) +
+        (change.reason ? ' ' + esc(change.reason) : '')
+      : '—';
+    const table = '<table class="grid"><tbody>' +
+      AgentsPage.row(t.html('consoleAgents.id'),
+        '<code>' + esc(agent.id) + '</code>') +
+      AgentsPage.row(t.html('consoleAgents.displayName'),
+        esc(agent.displayName || '—')) +
+      AgentsPage.row(t.html('consoleAgents.purpose'),
+        esc(agent.purpose || '—')) +
+      AgentsPage.row(t.html('consoleAgents.description'),
+        esc(agent.description || '—')) +
+      AgentsPage.row(t.html('consoleAgents.owner'),
+        esc(agent.owner || '—')) +
+      AgentsPage.row(t.html('consoleAgents.sponsor'),
+        esc(agent.sponsor || '—')) +
+      AgentsPage.row(t.html('consoleAgents.lifecycle'),
+        esc(agent.lifecycle || '—')) +
+      AgentsPage.row(t.html('consoleAgents.effective'),
+        esc(agent.effectiveLifecycle || '—')) +
+      AgentsPage.row(t.html('consoleAgents.expires'),
+        esc(agent.expiresAt || '—')) +
+      AgentsPage.row(t.html('consoleAgents.createdBy'),
+        esc(agent.createdBy || '—') +
+        (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
+          '')) +
+      AgentsPage.row(t.html('consoleAgents.reason'), changeCell) +
+      '</tbody></table>';
+    const back = '<p><a href="' + PAGE + '">' +
+      t.html('console.nav.agents') + '</a></p>';
+    const records = AgentsPage.credentialTable(t, agent) +
+      AgentsPage.attestationTable(t, agent);
+    return WebKit.frame(back + table + records) +
+      (c.write ? AgentsPage.updateForm(t, agent) +
+        AgentsPage.acts(t, agent) +
+        AgentsPage.credentialForms(t, agent) : '');
+  }
+
+  /**
+   * The update form. An empty text clears. An empty owner does not.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static updateForm(t: Json, agent: Json): string {
+    const fields = AgentsPage.textRow('agents-name', 'displayName',
+      t.html('consoleAgents.displayName'), agent.displayName || '', 256) +
+      AgentsPage.textRow('agents-purpose', 'purpose',
+        t.html('consoleAgents.purpose'), agent.purpose || '', 1024) +
+      AgentsPage.textRow('agents-description', 'description',
+        t.html('consoleAgents.description'),
+        agent.description || '', 1024) +
+      AgentsPage.textRow('agents-owner', 'owner',
+        t.html('consoleAgents.owner'), agent.owner || '', 1024) +
+      AgentsPage.textRow('agents-sponsor', 'sponsor',
+        t.html('consoleAgents.sponsor'), agent.sponsor || '', 1024) +
+      AgentsPage.textRow('agents-expires', 'expiresAt',
+        t.html('consoleAgents.expires'), agent.expiresAt || '', 64);
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''), 'update',
+      fields, t.html('consoleAgents.update')));
+  }
+
+  /**
+   * The lifecycle acts. Each posts its own reason.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static acts(t: Json, agent: Json): string {
+    const id = String(agent.id || '');
+    const reason = '<label>' + t.html('consoleAgents.reason') +
+      ' <input type="text" name="reason" size="24" maxlength="1024">' +
+      '</label> ';
+    const buttons = AgentsPage.form(id, 'activate', reason,
+        t.html('consoleAgents.activate')) +
+      AgentsPage.form(id, 'suspend', reason,
+        t.html('consoleAgents.suspend')) +
+      AgentsPage.form(id, 'resume', reason,
+        t.html('consoleAgents.resume')) +
+      AgentsPage.form(id, 'restrict', reason,
+        t.html('consoleAgents.restrict')) +
+      AgentsPage.form(id, 'expire', reason,
+        t.html('consoleAgents.expire')) +
+      AgentsPage.form(id, 'revoke', reason,
+        t.html('consoleAgents.revoke'), true) +
+      AgentsPage.form(id, 'terminate', reason,
+        t.html('consoleAgents.terminate'), true);
+    return WebKit.frame(buttons);
+  }
+
+  /**
+   * The credentials recorded on the agent. A missing array is none.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static credentialTable(t: Json, agent: Json): string {
+    const esc = WebKit.esc;
+    const rows = Array.isArray(agent.credentials) ? agent.credentials : [];
+    const body = rows.map(function (cred: Json): string {
+      return '<tr><td><code>' + esc(cred.id) + '</code></td><td>' +
+        esc(cred.kind) + '</td><td><code>' + esc(cred.ref) +
+        '</code></td><td>' + esc(cred.status) + '</td><td>' +
+        esc(String(cred.usable)) + '</td><td>' +
+        esc(String(cred.authority)) + '</td><td>' +
+        esc(cred.rotatedFrom || '—') + '</td></tr>';
+    }).join('');
+    const empty = '<tr><td colspan="7">' +
+      t.html('consoleAgents.noCredentials') + '</td></tr>';
+    return '<table class="grid"><caption>' +
+      t.html('consoleAgents.credentials') + '</caption><thead><tr><th>' +
+      t.html('consoleAgents.id') + '</th><th>' +
+      t.html('consoleAgents.kind') + '</th><th>' +
+      t.html('consoleAgents.ref') + '</th><th>' +
+      t.html('consoleAgents.status') + '</th><th>' +
+      t.html('consoleAgents.usable') + '</th><th>' +
+      t.html('consoleAgents.authority') + '</th><th>' +
+      t.html('consoleAgents.rotatedFrom') +
+      '</th></tr></thead><tbody>' + (body || empty) +
+      '</tbody></table>';
+  }
+
+  /**
+   * The attestation digests. The bytes that were hashed are not drawn.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static attestationTable(t: Json, agent: Json): string {
+    const esc = WebKit.esc;
+    const rows = Array.isArray(agent.attestations) ?
+      agent.attestations : [];
+    const body = rows.map(function (att: Json): string {
+      return '<tr><td><code>' + esc(att.id) + '</code></td><td><code>' +
+        esc(att.credentialId) + '</code></td><td><code>' +
+        esc(att.digest) + '</code></td><td>' + esc(att.presentedAt) +
+        '</td><td>' + esc(att.expiresAt) + '</td><td>' +
+        esc(String(att.fresh)) + '</td></tr>';
+    }).join('');
+    const empty = '<tr><td colspan="6">' +
+      t.html('consoleAgents.noAttestations') + '</td></tr>';
+    return '<table class="grid"><caption>' +
+      t.html('consoleAgents.attestations') +
+      '</caption><thead><tr><th>' +
+      t.html('consoleAgents.id') + '</th><th>' +
+      t.html('consoleAgents.credential') + '</th><th>' +
+      t.html('consoleAgents.digest') + '</th><th>' +
+      t.html('consoleAgents.presented') + '</th><th>' +
+      t.html('consoleAgents.expires') + '</th><th>' +
+      t.html('consoleAgents.fresh') + '</th></tr></thead><tbody>' +
+      (body || empty) + '</tbody></table>';
+  }
+
+  /**
+   * The forms that record and change a credential. Each posts to the
+   * same page as the lifecycle acts.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static credentialForms(t: Json, agent: Json): string {
+    const esc = WebKit.esc;
+    const id = String(agent.id || '');
+    const kinds = ['oauth-client', 'certificate', 'spiffe'];
+    const options = kinds.map(function (kind: string): string {
+      return '<option value="' + esc(kind) + '">' + esc(kind) +
+        '</option>';
+    }).join('');
+    const issue = AgentsPage.form(id, 'issueCredential',
+      '<div class="formrow"><label for="agents-kind">' +
+      t.html('consoleAgents.kind') + '</label><select id="agents-kind" ' +
+      'name="kind">' + options + '</select></div>' +
+      AgentsPage.textRow('agents-ref', 'ref',
+        t.html('consoleAgents.ref'), '', 1024),
+      t.html('consoleAgents.issueCredential'));
+    const rows = Array.isArray(agent.credentials) ? agent.credentials : [];
+    const each = rows.map(function (cred: Json): string {
+      const credId = String(cred.id || '');
+      const hidden = '<input type="hidden" name="credential" value="' +
+        esc(credId) + '">';
+      const buttons = AgentsPage.form(id, 'activateCredential', hidden,
+          t.html('consoleAgents.activateCredential')) +
+        AgentsPage.form(id, 'suspendCredential', hidden,
+          t.html('consoleAgents.suspendCredential')) +
+        AgentsPage.form(id, 'revokeCredential', hidden,
+          t.html('consoleAgents.revokeCredential'), true);
+      const rotate = AgentsPage.form(id, 'rotateCredential', hidden +
+        AgentsPage.textRow('agents-rot-' + credId, 'ref',
+          t.html('consoleAgents.ref'), '', 1024),
+        t.html('consoleAgents.rotateCredential'));
+      let attest = '';
+      if (cred.kind === 'spiffe' && cred.status !== 'revoked') {
+        attest = AgentsPage.form(id, 'attestWorkload', hidden +
+          AgentsPage.textRow('agents-att-' + credId, 'attestation',
+            t.html('consoleAgents.attestation'), '', 4096) +
+          AgentsPage.textRow('agents-exp-' + credId, 'expiresAt',
+            t.html('consoleAgents.expires'), '', 64),
+          t.html('consoleAgents.attestWorkload'));
+      }
+      return '<section><h3><code>' + esc(credId) + '</code></h3>' +
+        buttons + rotate + attest + '</section>';
+    }).join('');
+    return WebKit.frame(issue + each);
+  }
+
+  /**
+   * Draws the page's body from its view.
+   *
+   * @param view - `GET /admin-api/agents`'s answer
+   * @param ctx - the render context
+   * @returns the body as HTML
+   */
+  static render(view: Json, ctx: Json): string {
+    const c = ctx || WebKit.context();
+    const t = c.t;
+    const v = view || {};
+    const lead = WebKit.note(t.html('consoleAgents.lead'));
+    if (v.agent) {
+      return lead + AgentsPage.detail(t, v.agent, c);
+    }
+    if (v.found === false) {
+      return lead + WebKit.note(t.html('consoleAgents.notFound'));
+    }
+    return lead + AgentsPage.list(t, v, c);
+  }
+}
+
+export = AgentsPage;

@@ -84,6 +84,7 @@ import PostLoginActivitiesPage = require('./web_post_login_activities');
 import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
+import AgentsPage = require('./web_agents');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
 import PoliciesPage = require('./web_policies');
@@ -734,6 +735,8 @@ const PAGES: WebPage[] = [
     } },
   { path: '/admin/devices', title: 'Devices',
     operation: '/admin-api/devices', render: DevicesPage.render },
+  { path: '/admin/agents', title: 'Agents',
+    operation: '/admin-api/agents', render: AgentsPage.render },
   // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
   // list's Register tab.
   { path: '/admin/devices/new', title: 'Register a device',

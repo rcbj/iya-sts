@@ -630,6 +630,8 @@ interface AdminApiDeps {
   loadRegistrationApi(): typeof import('./registration_api');
   // Directory → OpenPGP keys' operations (#1955 P6).
   loadOpenPgpApi(): typeof import('./openpgp_api');
+  // Directory → Agents' operations (#3028).
+  loadAgentsApi(): typeof import('./agents_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -960,6 +962,9 @@ class AdminApi {
       },
       loadOpenPgpApi: function () {
         return require('./openpgp_api');
+      },
+      loadAgentsApi: function () {
+        return require('./agents_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -3356,6 +3361,7 @@ class AdminApi {
             loadPasskeyReportApi, loadPostLoginActivitiesApi,
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
+            loadAgentsApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -11810,6 +11816,9 @@ class AdminApi {
       // and mail encryption, and the portal's seven acts for them
       // (`mgmt-api/openpgp_api.ts`).
       ...loadOpenPgpApi().ROUTES,
+      // DIRECTORY → AGENTS (#3028): the register and its lifecycle acts
+      // (`mgmt-api/agents_api.ts`). An agent is not a person.
+      ...loadAgentsApi().ROUTES,
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,

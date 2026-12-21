@@ -504,6 +504,9 @@ they are:
   fields. The split with the kind's own page is the section below. An
   XACML policy in `ou=policies` is `authorization.md` and `xacml.md`, not
   a profile.
+* **`agents.md` is the agent register** (#3028). The entry, the lifecycle
+  and the credential references. The attribute rows stay in
+  `ldap-schema.md`.
 
 A new fact about how the three objects relate goes in `directory.md`. A
 new fact about one object goes on that object's page. The sidebar's
