@@ -15,7 +15,8 @@
 // published release; `M.N` only when it is at least every published release
 // of its line; and neither ever to a lower M.N.O than the image it names now
 // (released or not, its build number ignored). It also says whether a
-// maintenance line is below main's. Several lines are patched at once, so
+// maintenance line may release beside main's and develop's VERSIONs (rule
+// 6, #3119). Several lines are patched at once, so
 // the cases are a release of an older line beside a newer one.
 //
 // WHY IN PROCESS: the rule runs in a CI workflow, and every case below is a
@@ -1121,6 +1122,43 @@ function run(t) {
               JSON.stringify(got));
     });
 
+  // Rule 6 whole (#3119, rcbj 2026-12-21): main's own line may release from
+  // its maintenance branch once develop is on a higher one, so 1.2.1 need
+  // not wait for 1.3.0; a line above main's never may, and develop unread
+  // is refused rather than read as "not above".
+  t.log.info('=== a maintenance line beside main and develop (#3119) ===');
+  [['1.2', '1.2.0', '1.3.0', true,
+    'main\'s line, develop on the next minor'],
+   ['1.2', '1.2.0', '2.0.0', true, 'main\'s line, develop on the next major'],
+   ['1.2', '1.2.0', '1.2.0', false, 'main\'s line, develop on it too'],
+   ['1.2', '1.2.0', '1.2.5', false,
+     'main\'s line, develop on a later patch of it'],
+   ['1.2', '1.2.3', '1.1.0', false, 'main\'s line, develop below it'],
+   ['1.3', '1.2.0', '1.3.0', false, 'above main\'s line, develop on it'],
+   ['1.3', '1.2.0', '1.4.0', false, 'above main\'s line, develop above'],
+   ['1.1', '1.2.0', '1.3.0', true, 'below main\'s line'],
+   ['1.1', '1.2.0', '1.2.0', true, 'below main\'s line, develop at main\'s'],
+   ['1.9', '1.10.0', '1.10.0', true, 'below main\'s line as numbers'],
+   ['1.10', '1.10.0', '1.9.0', false, 'develop below as numbers']
+  ].forEach(function (c) {
+    const got = rf.lineMayRelease(String(c[0]), String(c[1]), String(c[2]));
+    t.check(got.ok === true && got.allowed === c[3],
+            c[0] + '.x beside main ' + c[1] + ' and develop ' + c[2] +
+            ' (' + c[4] + ') -> ' + (c[3] ? 'may' : 'may NOT') + ' release',
+            JSON.stringify(got));
+  });
+  [['1.2', '1.2.0', ''], ['1.2', '1.2.0', undefined],
+   ['1.2', '1.2.0', 'v1.3.0'], ['1.2', '1.2.0', '1.3'],
+   ['1.1', '1.2.0', ''], ['1.2', '', '1.3.0'], ['1.2.x', '1.2.0', '1.3.0']]
+    .forEach(function (c) {
+      const got = rf.lineMayRelease(String(c[0]), String(c[1]),
+        /** @type {string} */ (c[2]));
+      t.check(got.ok === false, 'line ' + JSON.stringify(c[0]) +
+              ', main ' + JSON.stringify(c[1]) + ', develop ' +
+              JSON.stringify(c[2]) + ' is refused (fails closed)',
+              JSON.stringify(got));
+    });
+
   t.log.info('=== the command line ===');
   const cli = path.join(__dirname, 'tools', 'release-floats.js');
   const tags = 'v1.0.0\nv1.1.0\nv1.1.1\nv1.2.0\nv1.1.2\n';
@@ -1153,14 +1191,31 @@ function run(t) {
     { input: tags, encoding: 'utf8' });
   t.check(missing.status !== 0 && missing.stdout === '',
           'no --release exits non-zero', 'status ' + missing.status);
-  const below = cp.spawnSync(process.execPath,
-    [cli, '--line', '1.1', '--main-version', '1.2.0'], { encoding: 'utf8' });
-  t.check(below.status === 0 && below.stdout === 'below=true\n',
-          '--line below main exits 0', JSON.stringify(below.stdout));
-  const notBelow = cp.spawnSync(process.execPath,
-    [cli, '--line', '1.2', '--main-version', '1.2.0'], { encoding: 'utf8' });
-  t.check(notBelow.status === 1 && notBelow.stdout === 'below=false\n',
-          '--line at main\'s line exits 1', JSON.stringify(notBelow.stdout));
+  // The workflow's form, as *Work out the release* runs it (#3119).
+  [[['1.1', '1.2.0', '1.3.0'], 0, '--line below main exits 0'],
+   [['1.2', '1.2.0', '1.3.0'], 0,
+     '--line at main\'s line with develop above it exits 0'],
+   [['1.2', '1.2.0', '1.2.0'], 1,
+     '--line at main\'s line with develop on it exits 1'],
+   [['1.3', '1.2.0', '1.3.0'], 1, '--line above main\'s line exits 1'],
+   [['1.2', '1.2.0', null], 1,
+     '--line with no --develop-version exits 1'],
+   [['1.1', '1.2.0', null], 1,
+     '--line below main with no --develop-version exits 1 too'],
+   [['1.2', '1.2.0', ''], 1,
+     '--line with an empty --develop-version (develop unread) exits 1']
+  ].forEach(function (c) {
+    const args = [cli, '--line', c[0][0], '--main-version', c[0][1]];
+    if (c[0][2] !== null) {
+      args.push('--develop-version', c[0][2]);
+    }
+    const got = cp.spawnSync(process.execPath, args,
+      { input: '', encoding: 'utf8' });
+    t.check(got.status === c[1] &&
+            got.stdout === 'allowed=' + (c[1] === 0) + '\n',
+            c[2] + ', printing allowed=' + (c[1] === 0) + ' alone',
+            'status ' + got.status + ': ' + JSON.stringify(got.stdout));
+  });
   const point = cp.spawnSync(process.execPath, [cli, '--point',
     CANDIDATE_120, '--current-latest', '1.2.0.20261127085500'],
   { input: '', encoding: 'utf8' });
