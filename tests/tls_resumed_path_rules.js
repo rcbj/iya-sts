@@ -109,15 +109,18 @@
 //      kind answers false for a reader asking the other; another
 //      listener's record is not this one's;
 //   R. a refusal's expiry is its own (the merger's review of the
-//      redesign): good full handshakes of the leaf never renew it, so it
-//      lapses a lifetime after the handshake that refused; and a demoted
-//      resumption extends it past the ticket OpenSSL issues it;
+//      redesign): an ok's write or renewal never renews it, so it lapses a
+//      lifetime after the handshake that refused; and a demoted resumption
+//      extends it past the ticket OpenSSL issues it;
 //   S. a wait that fails (the record's lookup throwing) demotes the socket
 //      it was settling, through `awaitResumedChain()` and through the
 //      middleware, rather than leaving it pending and verified;
 //   T. a refusal on a custom listener whose own session lifetime (24 h,
 //      in its record) is longer than the settings' still stands three
-//      hours later: a verdict's expiry is its listener's.
+//      hours later: a verdict's expiry is its listener's;
+//   U. a later GOOD full handshake of the leaf on the listener ends a
+//      refusal and stops its extension, and a refusal after a good
+//      handshake still demotes (the merger's second review).
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -790,13 +793,12 @@ async function run(t) {
             'Q. a refusal past its own expiry is dropped by the merge',
             JSON.stringify(lapsed));
     revocation.resetCache();
-    revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', false);
-    revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', true);
     revocation.recordHandshakeVerdict('main', goodLeaf, 'guards', true);
+    revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', false);
     revocation.keepHandshakeVerdict('main', goodLeaf);
     t.equal(revocation.handshakeVerdict('main', goodLeaf, ['paths']), false,
-            'Q. an ok recorded after a refusal, and a renewal, leave the ' +
-            'refusal standing');
+            'Q. a refusal recorded after an ok stands, and a renewal of the ' +
+            'ok leaves it standing');
     t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']), false,
             'Q. a refusal of the path rules answers false for a reader ' +
             'asking the guards: a refusal is never out-voted');
@@ -824,18 +826,49 @@ async function run(t) {
     try {
       revocation.resetCache();
       revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', false);
-      // Good full handshakes of the same leaf go on through a re-issued
-      // chain, until just before the refusal's own expiry.
-      clock = base + life - 1000;
-      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', true);
+      // Renewing an ok, or another kind's ok, does not touch the refusal.
+      clock = base + 1000;
       revocation.recordHandshakeVerdict('main', brokenLeaf, 'guards', true);
       revocation.keepHandshakeVerdict('main', brokenLeaf);
+      clock = base + life - 1000;
       t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
               false, 'R1. the refusal still stands before its own expiry');
       clock = base + life + 1000;
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf,
+                                          ['guards']), true,
+              'R1. and once its own expiry has passed it is gone: nothing ' +
+              'but its own handshake or a resumption it demoted renewed it');
+
+      // U. A later GOOD full handshake of the same leaf on the same
+      // listener ends a refusal (the merger's second review): its
+      // resumptions verify and no demotion extends the refusal. A refusal
+      // after a good handshake still demotes.
+      revocation.resetCache();
+      clock = base;
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', false);
+      clock = base + 5000;
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', true);
       t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
-              true, 'R1. and once its own expiry has passed, the good ' +
-              'handshakes\' ok stands: a good handshake never renewed it');
+              true, 'U. a good full handshake after a refusal: its ' +
+              'resumptions verify');
+      revocation.extendHandshakeRefusal('main', brokenLeaf);
+      clock = base + life + 1000;
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', true);
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+              true, 'U. and an extension asked after it changes nothing a ' +
+              'reader sees: the ended refusal is not revived');
+      clock = base + life + 6000;
+      revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', false);
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+              false, 'U. a refusal after a good handshake still demotes');
+      const reordered = revocation.mergeHandshakeVerdict(
+        { listener: 'main', pathsRefused: base + 3 * life,
+          pathsRefusedAt: base + 10 },
+        { listener: 'main', pathsOk: base + 3 * life, pathsOkAt: base + 20 });
+      t.check(reordered.pathsRefusedAt === base + 10 &&
+              reordered.pathsOkAt === base + 20,
+              'U. the merge keeps both handshake times; the read compares ' +
+              'them', JSON.stringify(reordered));
 
       // A refused session resumed and demoted just before the refusal's
       // expiry: OpenSSL issues it a fresh ticket, and the refusal must

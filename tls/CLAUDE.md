@@ -2015,6 +2015,26 @@ things in this module's policy, all fixed here.
     A good handshake never renews it — with one `until` per row it did,
     and a leaf refused once stayed demoted for as long as it was used (the
     merger's review of the redesign);
+  - **a later GOOD handshake ends a refusal** (the merger's second review;
+    it relaxes "a refusal is never overwritten by a verification", so it
+    is its own commit, pending rcbj): each verdict carries the time of its
+    newest full handshake (`<kind>OkAt`, `<kind>RefusedAt`, each the later
+    of two copies, compared at the read), and a refusal stands only while
+    its handshake is at least as new as the newest that verified; only
+    then does a demoted resumption extend it. Without this the key
+    (listener, leaf) made a refusal demote the sessions of a good handshake
+    of the same leaf too, every demotion extended it, and a client whose
+    chain was fixed (an Intermediate re-issued) stayed demoted for as long
+    as it kept resuming. **Why it is sound**: the same leaf has just
+    verified on that same listener through a chain that meets every check.
+    A session resumed from the refused handshake presents that leaf, proved
+    by the same key, and authenticates the same identity, so the refused
+    chain gives its holder nothing a compliant chain has not just given
+    them. What it does not cover is a leaf whose own fields are the
+    problem, and the leaf's own fields are asked again on every resumption
+    (`holdToPathRules()`'s `problem` from the leaf alone). Clock skew
+    between nodes can order two handshakes of one leaf made within it
+    either way; a tie goes to the refusal;
   - **as long as ITS listener's tickets**: a verdict's lifetime is the
     longest the settings give and, beside it, the listener's own session
     lifetime and a minute (`listenerLifetimeMs()`, from `policyFor()`), on

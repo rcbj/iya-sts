@@ -758,6 +758,21 @@ function rememberedHold(raw) {
 //     renewed an old refusal, and a leaf refused once (an Intermediate since
 //     re-issued) stayed demoted on every resumption for as long as it was
 //     used.
+//   * A LATER GOOD HANDSHAKE ENDS A REFUSAL (the merger's second review,
+//     pending rcbj's word): each verdict also carries the time of the
+//     newest full handshake that made it (`<kind>OkAt`, `<kind>RefusedAt`,
+//     each the later of two copies), and a refusal stands only while its
+//     handshake is at least as new as the newest one that verified
+//     (`kindRefused()`), compared at the read. Keyed by (listener, leaf), a
+//     refusal otherwise demoted the sessions of a GOOD handshake of the
+//     same leaf too, and each demotion extended it, so a client whose
+//     chain was fixed stayed demoted for as long as it resumed. Sound
+//     because the leaf has just verified through a chain that meets every
+//     check on that same listener: a session resumed from the refused
+//     handshake carries the same leaf, the same key and the same
+//     identity, so trusting it gives its holder nothing that holder does
+//     not already have. The handshake times come from each node's clock;
+//     a tie goes to the refusal.
 //   * MONOTONIC (`mergeHandshakeVerdict()`): each expiry the later of the
 //     two, and a refusal whose expiry has passed dropped. Every write is
 //     that merge — the local `set()` with what is held, the flush with the
@@ -821,8 +836,29 @@ function refusedField(kind) {
 // read, every eviction candidate), so no Entering/Leaving pair.
 function refusalStands(row, now) {
   return !!row && VERDICT_KINDS.some(function (kind) {
-    return Number(row[refusedField(kind)]) > now;
+    return kindRefused(row, kind, now);
   });
+}
+
+// When the newest full handshake of each verdict was made, beside the
+// expiries (the merger's second review): a refusal stands only while the
+// handshake that refused is newer than every one that verified. A HOT
+// PATH, no pair.
+function okAtField(kind) {
+  return kind + 'OkAt';
+}
+
+function refusedAtField(kind) {
+  return kind + 'RefusedAt';
+}
+
+// One kind's refusal stands at `now`: not expired, and made after the
+// newest full handshake of the leaf on this listener that met the checks.
+// A tie goes to the refusal. A HOT PATH, no pair.
+function kindRefused(row, kind, now) {
+  return Number(row[refusedField(kind)]) > now &&
+    (Number(row[refusedAtField(kind)]) || 0) >=
+      (Number(row[okAtField(kind)]) || 0);
 }
 
 // THE ONE WAY TWO COPIES OF A ROW BECOME ONE: each expiry the later of the
@@ -843,6 +879,15 @@ function mergeHandshakeVerdict(mine, theirs) {
       if (at > 0 && (field === okField(kind) || at > now)) {
         out[field] = at;
         out.until = Math.max(out.until, at);
+      }
+    });
+    // The handshake times, each the later of the two and compared only at
+    // a read, kept while the verdict they date is.
+    [[okAtField(kind), okField(kind)],
+     [refusedAtField(kind), refusedField(kind)]].forEach(function (pair) {
+      const at = Math.max(Number(a[pair[0]]) || 0, Number(b[pair[0]]) || 0);
+      if (at > 0 && out[pair[1]]) {
+        out[pair[0]] = at;
       }
     });
   });
@@ -926,13 +971,17 @@ function makeRoomForVerdict(store, refusing) {
 
 // Writes one expiry onto a listener's row of a leaf, through the merge,
 // unless the row already holds it at least `keep` milliseconds ahead.
-function writeVerdictExpiry(listener, raw, field, at, keep, refusing) {
+function writeVerdictExpiry(listener, raw, field, at, keep, refusing,
+                            dated) {
   log.debug("Entering writeVerdictExpiry(). " + field);
   const store = verdictsHere();
   const key = verdictKey(listener, raw);
   const held = store.get(key);
   const now = Date.now();
-  if (held && Number(held[field]) - now > keep) {
+  // `dated`: the handshake time to write beside the expiry; `dated.force`
+  // when writing it changes what a reader concludes, whatever the expiry.
+  if (held && Number(held[field]) - now > keep &&
+      !(dated && dated.force)) {
     // A rewrite would change nothing a reader asks before the next one:
     // every handshake with a client certificate would otherwise be a
     // replicated write.
@@ -948,6 +997,9 @@ function writeVerdictExpiry(listener, raw, field, at, keep, refusing) {
   }
   const patch = { listener: String(listener) };
   patch[field] = at;
+  if (dated) {
+    patch[dated.field] = dated.at;
+  }
   store.set(key, mergeHandshakeVerdict(held, patch));
   log.debug("Leaving writeVerdictExpiry().");
 }
@@ -972,8 +1024,15 @@ function recordHandshakeVerdict(listener, raw, kind, ok, listenerMs) {
   // A refusal is written whenever its handshake happens, so it stands a
   // whole lifetime after the last handshake that refused; an `ok` only
   // when half of it has gone.
+  const now = Date.now();
+  const held = verdictsHere().get(verdictKey(listener, raw));
+  // An `ok` behind a refusal is written however fresh the `ok` already
+  // held: its time is what ends that refusal at the next read.
+  const force = !!ok && !!held && kindRefused(held, kind, now);
   writeVerdictExpiry(listener, raw, ok ? okField(kind) : refusedField(kind),
-                     Date.now() + life, ok ? life / 2 : life - 1000, !ok);
+                     now + life, ok ? life / 2 : life - 1000, !ok,
+                     { field: ok ? okAtField(kind) : refusedAtField(kind),
+                       at: now, force: force });
   log.debug("Leaving recordHandshakeVerdict(). " + (ok ? 'ok' : 'refused'));
 }
 
@@ -1015,11 +1074,13 @@ function extendHandshakeRefusal(listener, raw, listenerMs) {
   const now = Date.now();
   const life = verdictLifetimeMs(listenerMs);
   VERDICT_KINDS.forEach(function (kind) {
-    if (held && Number(held[refusedField(kind)]) > now) {
-      // Two lifetimes ahead, rewritten once less than one is left: a
-      // ticket issued now lives at most a session lifetime, which is
-      // under `life`, so the refusal always outlives it, and a client
-      // resuming every few seconds costs one replicated write a lifetime.
+    if (held && kindRefused(held, kind, now)) {
+      // Only a refusal still standing — not one a later good handshake
+      // of the leaf has ended. Two lifetimes ahead, rewritten once less
+      // than one is left: a ticket issued now lives at most a session
+      // lifetime, which is under `life`, so the refusal always outlives
+      // it, and a client resuming every few seconds costs one replicated
+      // write a lifetime.
       writeVerdictExpiry(listener, raw, refusedField(kind), now + 2 * life,
                          life, true);
     }
@@ -6767,7 +6828,7 @@ function registerCaches() {
                         String((row && row.listener) || '?') + ': ' +
                         VERDICT_KINDS.map(function (kind) {
                           const state = row &&
-                            Number(row[refusedField(kind)]) > now
+                            kindRefused(row, kind, now)
                             ? 'refused'
                             : (row && Number(row[okField(kind)]) > now
                               ? 'ok' : '-');
