@@ -1892,6 +1892,16 @@ class ProtocolStack {
                'ProviderCommandsApi');
     this.build('ssf/ssf_transmitters_api',
                require('../ssf/ssf_transmitters_api'), 'SsfTransmittersApi');
+    // #3028: delegation and session operations, spread by admin_api
+    // the same way the agent register is. Building them here, before
+    // admin_api, is what makes ROUTES exist when that spread runs,
+    // and the instance stays the root's.
+    this.build('mgmt-api/agent_delegations_api',
+               require('../mgmt-api/agent_delegations_api'),
+               'AgentDelegationsApi');
+    this.build('mgmt-api/agent_sessions_api',
+               require('../mgmt-api/agent_sessions_api'),
+               'AgentSessionsApi');
     this.build('mgmt-api/admin_api', require('../mgmt-api/admin_api'),
                'AdminApi');
     this.register(app, require('../mgmt-api/admin_api'), 'mgmt-api/admin_api');

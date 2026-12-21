@@ -2902,6 +2902,35 @@ class GnapGrants {
                 "refused it.");
       return decided;
     }
+    // AN AGENT PARTY IS A PROJECTION (#3028). The client instance id
+    // is not an agent id. No agent party keeps the token this
+    // derivation already decided. A party the projection refuses is
+    // not issued. One it allows carries only the intersection as the
+    // access token's scope.
+    const projected = this.projectDerived(grant, app, existing,
+      derivedJudged.tokens, originalRo);
+    let issuedTokens = derivedJudged.tokens;
+    if (projected.applies) {
+      if (!projected.ok) {
+        grant.state = STATE.FINALIZED;
+        store.saveGrant(grant, 'refused: ' + projected.why);
+        log.debug("Leaving GnapGrants.deriveToken(). The agent " +
+                  "projection refused it.");
+        return this.refusal(projected.code, projected.why,
+          'request_denied', HttpStatus.FORBIDDEN);
+      }
+      issuedTokens = this.scopesOnly(derivedJudged.tokens,
+        projected.scopes);
+      if (!issuedTokens.length) {
+        grant.state = STATE.FINALIZED;
+        store.saveGrant(grant, 'refused: the intersection is empty');
+        log.debug("Leaving GnapGrants.deriveToken(). Nothing in the " +
+                  "intersection.");
+        return this.refusal('STS-AGENT-0106',
+          'The intersection of the request and the relationship ' +
+          'is empty.', 'request_denied', HttpStatus.FORBIDDEN);
+      }
+    }
     // The original's acr carried over (#432 phase 6), so the issue stage
     // holds each right to the session the original was approved on.
     grant.ro = existing.username ? { username: existing.username, sessionId:
@@ -2916,7 +2945,7 @@ class GnapGrants {
     grant.actorChain = chain.act;
     grant.approval = 'derived';
     grant.narrowed = derivedJudged.narrowed;
-    store.decide(grant, { approved: true, tokens: derivedJudged.tokens,
+    store.decide(grant, { approved: true, tokens: issuedTokens,
                           subject: false });
     const before = (grant.tokens || []).length;
     const body = await this.release(req, grant);
@@ -2929,6 +2958,414 @@ class GnapGrants {
     monitor.record(app.identifier, 'rs.derivation', {});
     log.debug("Leaving GnapGrants.deriveToken().");
     return { ok: true, status: HttpStatus.OK, body: body, grant: grant };
+  }
+
+  /**
+   * The agent projection of a derived GNAP access token (#3028).
+   *
+   * `protocol` is `gnap`. A client instance id is the client, never
+   * `agentId`, and it is not looked up as an agent. A person's
+   * `urn:uuid:` is an agent only when the register holds that id, so
+   * today's derivation is unchanged when no party is an agent. The
+   * caller branches on `applies` and `ok`.
+   *
+   * @param grant - the derived grant
+   * @param app - the deriving resource server
+   * @param existing - the token being derived from
+   * @param tokens - the rights today's derivation would issue
+   * @param originalRo - the original grant's resource owner
+   * @returns `{ applies, ok, code, why, scopes }`
+   */
+  private projectDerived(grant, app, existing, tokens, originalRo) {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering GnapGrants.projectDerived().");
+    const clientIds = this.clientIdsOf(grant, app, existing);
+    const instanceId = clientIds.length ? clientIds[0] : '';
+    const sub = existing ? existing.sub : '';
+    const username = existing ? existing.username : '';
+    const agentFromSub = this.registeredAgentId(sub, clientIds);
+    const agentFromName = this.registeredAgentId(username, clientIds);
+    const agentId = agentFromSub || agentFromName;
+    const sessionId = String(
+      (originalRo && originalRo.sessionId) || '');
+    const input: Record<string, any> = {
+      protocol: 'gnap',
+      client: { instance_id: instanceId },
+      access: this.flatAccess(tokens),
+      sessionId: sessionId,
+      exchangeId: String((grant && grant.id) || '')
+    };
+    if (existing && existing.act) {
+      input.act = existing.act;
+    }
+    if (agentId) {
+      const personUrn = agentFromSub ? '' : String(sub || '');
+      const relationship = this.relationshipFor(agentId, username,
+        personUrn);
+      input.agentId = agentId;
+      input.subject = this.derivedSubject(agentId, username,
+        relationship);
+      if (relationship) {
+        input.relationship = relationship;
+      }
+    } else {
+      const name = String(username || '');
+      if (name && clientIds.indexOf(name) < 0) {
+        input.subject = name;
+      }
+    }
+    const agentExchange = require('../oauth-oidc/agent_exchange');
+    const projected = agentExchange.evaluate(input);
+    const applies = !!(projected && projected.applies);
+    const ok = !!(projected && projected.ok);
+    let code = '';
+    let why = '';
+    if (!ok) {
+      code = String(errorCodes.codeOf(projected) || 'STS-AGENT-0105');
+      const errors = projected && projected.errors;
+      if (errors && errors.length) {
+        why = String(errors[0]);
+      } else {
+        why = 'the agent projection refused the derived token';
+      }
+    }
+    const scopes = projected && Array.isArray(projected.scopes) ?
+      projected.scopes.slice() : [];
+    log.debug("Leaving GnapGrants.projectDerived(). applies=" +
+      applies + " ok=" + ok);
+    return {
+      applies: applies, ok: ok, code: code, why: why, scopes: scopes
+    };
+  }
+
+  /**
+   * The client credentials on a derivation.
+   *
+   * None of them is an agent id. The dynamic instance id leads, then
+   * the token's client, then the resource server's application id.
+   *
+   * @param grant - the derived grant
+   * @param app - the deriving resource server
+   * @param existing - the token being derived from
+   * @returns the ids, without blanks
+   */
+  private clientIdsOf(grant, app, existing) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.clientIdsOf().");
+    const client = grant && grant.client;
+    const raw = [
+      client && client.instanceId,
+      existing && existing.instanceId,
+      client && client.identifier,
+      app && app.identifier
+    ];
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const text = String(raw[i] || '').trim();
+      if (text && out.indexOf(text) < 0) {
+        out.push(text);
+      }
+    }
+    log.debug("Leaving GnapGrants.clientIdsOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The agent id a derivation party names, or empty.
+   *
+   * A value equal to a client instance id is not an agent id, and
+   * neither is the `urn:uuid:` of that instance id. A person's
+   * subject is an agent only when the register holds that id. A
+   * register that cannot be read does not invent one.
+   *
+   * @param value - the token subject or the resource-owner name
+   * @param clientIds - the client credentials, which are not agents
+   * @returns `urn:uuid:` of the agent, or the agent DN, or ''
+   */
+  private registeredAgentId(value, clientIds) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.registeredAgentId().");
+    const text = String(value || '').trim();
+    const blocked = Array.isArray(clientIds) ? clientIds : [];
+    const prefix = 'urn:uuid:';
+    let body = text;
+    if (text.toLowerCase().indexOf(prefix) === 0) {
+      body = text.slice(prefix.length).trim();
+    }
+    let id = '';
+    if (text && body && blocked.indexOf(text) < 0 &&
+        blocked.indexOf(body) < 0) {
+      try {
+        const agents = require('../common/agents');
+        const looked = agents.list({ agent: body });
+        const held = looked && looked.kind === 'one' ?
+          looked.agent : null;
+        if (held && held.id && blocked.indexOf(String(held.id)) < 0) {
+          id = prefix + held.id;
+        }
+        if (!id && agents.person(text).kind === 'agent') {
+          const leaf = String(agents.Agents.agentIdOf(text) || '');
+          if (leaf && blocked.indexOf(leaf) < 0) {
+            id = text;
+          }
+        }
+      } catch (e) {
+        log.debug("Caught in GnapGrants.registeredAgentId(): " +
+          ((e && e.message) || e));
+        id = '';
+      }
+    }
+    log.debug("Leaving GnapGrants.registeredAgentId(). " +
+      (id ? 'An agent.' : 'None.'));
+    return id;
+  }
+
+  /**
+   * The subject the projection records beside the agent.
+   *
+   * A person the directory names is that person, so a person's
+   * `urn:uuid:` is not the subject. Otherwise a delegator that is
+   * not the agent is the subject. With neither, the subject is the
+   * agent.
+   *
+   * @param agentId - the agent, never a client instance id
+   * @param username - the resource owner's name
+   * @param relationship - the live row, or null
+   * @returns the subject
+   */
+  private derivedSubject(agentId, username, relationship) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.derivedSubject().");
+    let subject = agentId;
+    try {
+      const agents = require('../common/agents');
+      const who = agents.person(String(username || ''));
+      if (who && who.kind === 'person' && who.dn) {
+        subject = String(who.dn);
+      }
+    } catch (e) {
+      log.debug("Caught in GnapGrants.derivedSubject(): " +
+        ((e && e.message) || e));
+    }
+    const delegator = relationship && relationship.delegator;
+    if (subject === agentId && delegator &&
+        !this.delegateMatches(delegator, agentId)) {
+      const named = String(delegator);
+      if (named.toLowerCase().indexOf('urn:uuid:') !== 0) {
+        subject = named;
+      }
+    }
+    log.debug("Leaving GnapGrants.derivedSubject().");
+    return subject;
+  }
+
+  /**
+   * The one live relationship this agent is the delegate of.
+   *
+   * The person's name wins when several rows name the agent. A
+   * person who is not that row's delegator does not take it. One
+   * row and no person is that row. Several, or none that match, is
+   * none: guessing a relationship would issue its scopes.
+   *
+   * @param agentId - the agent
+   * @param username - the resource owner's name
+   * @param personUrn - a subject urn that is not the agent
+   * @returns the relationship, or null
+   */
+  private relationshipFor(agentId, username, personUrn) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.relationshipFor().");
+    let row = null;
+    try {
+      const agents = require('../common/agents');
+      const delegations = require('../common/agent_delegations');
+      const who = agents.person(String(username || ''));
+      const personDn = who && who.kind === 'person' ?
+        String(who.dn || '') : '';
+      const listed = delegations.list();
+      const rows = listed && Array.isArray(listed.relationships) ?
+        listed.relationships : [];
+      const hits = [];
+      for (let i = 0; i < rows.length; i++) {
+        const one = rows[i];
+        if (one && one.status === 'active' &&
+            this.delegateMatches(one.delegate, agentId)) {
+          hits.push(one);
+        }
+      }
+      const wanted = [];
+      for (let j = 0; j < hits.length; j++) {
+        const delegator = String(hits[j].delegator || '');
+        if (personDn && delegator === personDn) {
+          wanted.push(hits[j]);
+        } else if (personUrn && delegator === personUrn) {
+          wanted.push(hits[j]);
+        }
+      }
+      if (wanted.length === 1) {
+        row = wanted[0];
+      } else if (!wanted.length && hits.length === 1 &&
+          !personDn && !personUrn) {
+        row = hits[0];
+      }
+    } catch (e) {
+      log.debug("Caught in GnapGrants.relationshipFor(): " +
+        ((e && e.message) || e));
+      row = null;
+    }
+    log.debug("Leaving GnapGrants.relationshipFor(). " +
+      (row ? 'Yes.' : 'None.'));
+    return row;
+  }
+
+  /**
+   * Whether a relationship's delegate is this agent.
+   *
+   * Compared by the id inside `urn:uuid:` or the cn of an agent DN.
+   *
+   * @param delegate - the row's delegate
+   * @param agentId - the agent id this derivation named
+   * @returns true when they are the same agent
+   */
+  private delegateMatches(delegate, agentId) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.delegateMatches().");
+    const left = this.agentLeaf(delegate);
+    const right = this.agentLeaf(agentId);
+    const same = !!left &&
+      left.toLowerCase() === right.toLowerCase();
+    log.debug("Leaving GnapGrants.delegateMatches(). " + same);
+    return same;
+  }
+
+  /**
+   * The id an agent urn or an agent DN carries.
+   *
+   * @param value - the party text
+   * @returns the id, or '' when a DN names none
+   */
+  private agentLeaf(value) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.agentLeaf().");
+    const text = String(value || '').trim();
+    const prefix = 'urn:uuid:';
+    let leaf = text;
+    if (text.toLowerCase().indexOf(prefix) === 0) {
+      leaf = text.slice(prefix.length).trim();
+    } else if (text.indexOf('=') >= 0) {
+      try {
+        const agents = require('../common/agents');
+        leaf = String(agents.Agents.agentIdOf(text) || '');
+      } catch (e) {
+        log.debug("Caught in GnapGrants.agentLeaf(): " +
+          ((e && e.message) || e));
+        leaf = '';
+      }
+    }
+    log.debug("Leaving GnapGrants.agentLeaf().");
+    return leaf;
+  }
+
+  /**
+   * The access rights the derived tokens would carry.
+   *
+   * @param tokens - `{ access }` requests
+   * @returns the rights, in order
+   */
+  private flatAccess(tokens) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.flatAccess().");
+    const access = [];
+    const list = tokens || [];
+    for (let i = 0; i < list.length; i++) {
+      const rights = list[i] && list[i].access;
+      if (Array.isArray(rights)) {
+        for (let j = 0; j < rights.length; j++) {
+          access.push(rights[j]);
+        }
+      }
+    }
+    log.debug("Leaving GnapGrants.flatAccess(). " + access.length);
+    return access;
+  }
+
+  /**
+   * Copies the token requests so each right's actions are the
+   * intersection only.
+   *
+   * A right that named actions keeps those the intersection also
+   * names. A right that named none was every action, so it is cut
+   * to the intersection. A right left with no action is dropped. A
+   * reference string has no actions and stays.
+   *
+   * @param tokens - the requests today's derivation would issue
+   * @param scopes - the projection's intersection
+   * @returns the requests that still carry access
+   */
+  private scopesOnly(tokens, scopes) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.scopesOnly().");
+    const allowed = Array.isArray(scopes) ? scopes : [];
+    const out = [];
+    const list = tokens || [];
+    for (let i = 0; i < list.length; i++) {
+      const token = list[i];
+      const rights = token && token.access;
+      const access = [];
+      if (Array.isArray(rights)) {
+        for (let j = 0; j < rights.length; j++) {
+          const kept = this.rightWithin(rights[j], allowed);
+          if (kept) {
+            access.push(kept);
+          }
+        }
+      }
+      if (access.length) {
+        out.push(Object.assign({}, token, { access: access }));
+      }
+    }
+    log.debug("Leaving GnapGrants.scopesOnly(). " + out.length);
+    return out;
+  }
+
+  /**
+   * One right limited to the intersection, or null when it would
+   * carry no action.
+   *
+   * @param right - a reference string or an access object
+   * @param allowed - the intersection
+   * @returns the right, or null
+   */
+  private rightWithin(right, allowed) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.rightWithin().");
+    let kept = null;
+    if (typeof right === 'string') {
+      if (right) {
+        kept = right;
+      }
+    } else if (right && typeof right === 'object' &&
+        !Array.isArray(right)) {
+      const actions = [];
+      if (Array.isArray(right.actions)) {
+        for (let i = 0; i < right.actions.length; i++) {
+          const action = right.actions[i];
+          if (allowed.indexOf(action) >= 0 &&
+              actions.indexOf(action) < 0) {
+            actions.push(action);
+          }
+        }
+      } else {
+        for (let k = 0; k < allowed.length; k++) {
+          actions.push(allowed[k]);
+        }
+      }
+      if (actions.length) {
+        kept = Object.assign({}, right, { actions: actions });
+      }
+    }
+    log.debug("Leaving GnapGrants.rightWithin().");
+    return kept;
   }
 
   // WHO DECIDED, AND HOW THEY HAD SIGNED IN (#1579): the session read

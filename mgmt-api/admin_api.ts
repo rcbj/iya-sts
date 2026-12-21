@@ -632,6 +632,14 @@ interface AdminApiDeps {
   loadOpenPgpApi(): typeof import('./openpgp_api');
   // Directory → Agents' operations (#3028).
   loadAgentsApi(): typeof import('./agents_api');
+  // Directory → Agent delegations' operations (#3028).
+  loadAgentDelegationsApi(): typeof import('./agent_delegations_api');
+  // Directory → Agent sessions' operations (#3028). The module
+  // exports a route table when it has one. A missing table is no
+  // rows, so building this API does not throw.
+  loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
+    ROUTES?: any[];
+  };
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -965,6 +973,12 @@ class AdminApi {
       },
       loadAgentsApi: function () {
         return require('./agents_api');
+      },
+      loadAgentDelegationsApi: function () {
+        return require('./agent_delegations_api');
+      },
+      loadAgentSessionsApi: function () {
+        return require('./agent_sessions_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -3362,6 +3376,8 @@ class AdminApi {
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
             loadAgentsApi,
+            loadAgentDelegationsApi,
+            loadAgentSessionsApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -11819,6 +11835,16 @@ class AdminApi {
       // DIRECTORY → AGENTS (#3028): the register and its lifecycle acts
       // (`mgmt-api/agents_api.ts`). An agent is not a person.
       ...loadAgentsApi().ROUTES,
+      // DIRECTORY → AGENT DELEGATIONS (#3028): one relationship, and
+      // grant, suspend, resume and revoke
+      // (`mgmt-api/agent_delegations_api.ts`). A relationship is not
+      // authority.
+      ...loadAgentDelegationsApi().ROUTES,
+      // DIRECTORY → AGENT SESSIONS (#3028): the retained sessions,
+      // open and terminate (`mgmt-api/agent_sessions_api.ts`). Ending
+      // one session does not end its delegation. No route table is
+      // no rows, so a missing ROUTES does not stop the start.
+      ...(loadAgentSessionsApi().ROUTES || []),
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,
@@ -14644,6 +14670,17 @@ class AdminApi {
         });
       });
     });
+    // AGENT SESSIONS (#3028). The table spread carries these once the
+    // module exports ROUTES. Until it does, its registerRoutes mounts
+    // the handlers, and that call has to follow the gate, which
+    // registerGate() has already installed. Rows already in the table
+    // are not registered a second time.
+    const sessionApi = this.deps.loadAgentSessionsApi();
+    const sessionRows = sessionApi && sessionApi.ROUTES;
+    if (!sessionRows && sessionApi &&
+        typeof sessionApi.registerRoutes === 'function') {
+      sessionApi.registerRoutes(app);
+    }
     log.debug("Leaving AdminApi.registerRoutes().");
   }
 }

@@ -256,6 +256,23 @@ const JOBS = [
   // way the lifecycle moves. `local: true`: the register and the
   // management API are ours. The realm is removed.
   { file: 'sts_agent_identity.js',       browser: false, local: true },
+  // A DELEGATION RELATIONSHIP (#3028). An administrator grants,
+  // suspends, resumes, revokes and reads one relationship. One
+  // direction is not the other, and a child cannot widen. Revoking
+  // the parent stores the child revoked. `local: true`: the routes
+  // are ours. The realm is removed.
+  { file: 'sts_agent_delegation.js',     browser: false, local: true },
+  // AN EXECUTION SESSION (#3028). Terminating one leaves another
+  // that names the same delegation live, and the ended row stays
+  // readable. A missing id is refused. `local: true`: the routes
+  // are ours. The realms are removed.
+  { file: 'sts_agent_session.js',        browser: false, local: true },
+  // ONE TRANSACTION, SPENT ONCE (#3028). The caller is the
+  // relationship's delegator. An inactive relationship, a redeem
+  // field the body omitted, and the agent's own credential are
+  // refused. `local: true`: the register is ours. The realm is
+  // removed.
+  { file: 'sts_agent_approval.js',       browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent

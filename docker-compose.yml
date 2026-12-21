@@ -351,6 +351,63 @@ services:
       retries: 5
       start_period: 5s
 
+  agentgateway:
+    container_name: ${STS_AGENTGATEWAY_CONTAINER_NAME:-sts-agentgateway}
+    hostname: agentgateway
+    profiles: ["agent-gateways"]
+    image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+    ports:
+      - "${AGENTGATEWAY_HOST_PORT:-14000}:4000"
+    depends_on:
+      sts:
+        condition: service_healthy
+    environment:
+      - AGENTGATEWAY_STS_URL=${AGENTGATEWAY_STS_URL:-https://sts:8081}
+      - AGENTGATEWAY_STS_PUBLIC_URL=${AGENTGATEWAY_STS_PUBLIC_URL:-https://localhost:8081}
+
+  contextforge:
+    container_name: ${STS_CONTEXTFORGE_CONTAINER_NAME:-sts-contextforge}
+    hostname: contextforge
+    profiles: ["agent-gateways"]
+    image: ghcr.io/ibm/mcp-context-forge:v1.1.3@sha256:527b7e267387f8631d45380fcfec4a25f88e4b5a1a160ec80a1f3a8784f59c0f
+    ports:
+      - "${CONTEXTFORGE_HOST_PORT:-14444}:4444"
+    depends_on:
+      sts:
+        condition: service_healthy
+    environment:
+      - HOST=0.0.0.0
+      - CONTEXTFORGE_STS_URL=${CONTEXTFORGE_STS_URL:-https://sts:8081}
+      - CONTEXTFORGE_STS_PUBLIC_URL=${CONTEXTFORGE_STS_PUBLIC_URL:-https://localhost:8081}
+
+  obot:
+    container_name: ${STS_OBOT_CONTAINER_NAME:-sts-obot}
+    hostname: obot
+    profiles: ["agent-gateways"]
+    image: ghcr.io/obot-platform/obot:v0.30.0@sha256:a23b9e2ac01bd8249bd7e9a05fe5e52cac5bdd507f7463d2cdd615175a646075
+    ports:
+      - "${OBOT_HOST_PORT:-18080}:8080"
+    depends_on:
+      sts:
+        condition: service_healthy
+    environment:
+      - OBOT_STS_URL=${OBOT_STS_URL:-https://sts:8081}
+      - OBOT_STS_PUBLIC_URL=${OBOT_STS_PUBLIC_URL:-https://localhost:8081}
+
+  bifrost:
+    container_name: ${STS_BIFROST_CONTAINER_NAME:-sts-bifrost}
+    hostname: bifrost
+    profiles: ["agent-gateways"]
+    image: docker.io/maximhq/bifrost:v2.9.2@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e
+    ports:
+      - "${BIFROST_HOST_PORT:-18081}:8080"
+    depends_on:
+      sts:
+        condition: service_healthy
+    environment:
+      - BIFROST_STS_URL=${BIFROST_STS_URL:-https://sts:8081}
+      - BIFROST_STS_PUBLIC_URL=${BIFROST_STS_PUBLIC_URL:-https://localhost:8081}
+
 networks:
   default:
     ipam:

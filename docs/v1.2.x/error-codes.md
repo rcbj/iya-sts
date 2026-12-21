@@ -5489,6 +5489,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
 | `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
+| `STS-AGENT-0290` | Name a script (#3028). | — |
+| `STS-AGENT-0291` | That script is not one of the fixed scripts (#3028). | — |
+| `STS-AGENT-0292` | A tool call that carries a token is not forwarded (#3028). | — |
+| `STS-AGENT-0293` | A tool call that carries a relationship is not forwarded (#3028). | — |
+| `STS-AGENT-0294` | A tool call that carries a permit is not forwarded (#3028). | — |
+| `STS-AGENT-0295` | The lab grants no authority (#3028). | — |
+| `STS-AGENT-0296` | The lab is not an MCP server (#3028). | — |
+| `STS-AGENT-0297` | The lab is not an LLM gateway (#3028). | — |
+| `STS-AGENT-0298` | The lab does not use the network (#3028). | — |
+| `STS-AGENT-0299` | The lab does not start a container (#3028). | — |
 
 ## STS-HWTOKEN
 

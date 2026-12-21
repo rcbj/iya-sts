@@ -29,14 +29,11 @@
 // read from `res.locals.apiCaller.scopes`. A token the gate did not
 // look at is verified here. GET is a read and is not this check.
 //
-// THIS MODULE IS NOT IN `common/protocol_stack.ts`. `registerRoutes`
-// is exported so a later registration can call it. That call has to
-// come AFTER `admin_api`'s `registerRoutes`: the gate is middleware,
-// and express applies middleware only to routes added after it. A
-// successful JSON answer on a path the OpenAPI document does not list
-// is replaced with 500 by the response-model check, so the operations
-// also have to exist in `models/api/management.tsp` before a 200 from
-// here can leave the process. This slice does not edit either file.
+// The composition root builds this module before `admin_api`, and
+// that API spreads `ROUTES`. `registerRoutes` walks the same table.
+// A successful JSON answer on a path the OpenAPI document does not
+// list is replaced with 500, so the operations also exist in
+// `models/api/management.tsp`.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -129,6 +126,17 @@ class AgentSessionsApi {
         return require('../common/agent_sessions');
       }
     };
+  }
+
+  /**
+   * Builds the route table for the installed instance.
+   *
+   * @param instance - the instance installed
+   */
+  static wire(instance: AgentSessionsApi): void {
+    helpers.log.debug("Entering AgentSessionsApi.wire().");
+    routes = instance.buildRoutes();
+    helpers.log.debug("Leaving AgentSessionsApi.wire().");
   }
 
   /**
@@ -701,28 +709,78 @@ class AgentSessionsApi {
   }
 
   /**
-   * Mounts the three routes. The caller has to do this after the
-   * management API's gate.
+   * The three operations. The handlers own the body, so the table's
+   * schema check does not replace their sentences.
+   *
+   * @returns the route rows
+   */
+  buildRoutes(): Json[] {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AgentSessionsApi.buildRoutes().");
+    const fault = function (err: Json): void {
+      log.debug("Caught in AgentSessionsApi.buildRoutes(): " +
+        ((err && err.message) || err));
+      throw err;
+    };
+    const table: Json[] = [
+      { method: 'GET', path: LIST_PATH,
+        tag: 'Directory', operationId: 'getAgentSessions',
+        mirrors: 'GET /admin/agent-sessions',
+        parameters: LIST_QUERY.slice(),
+        handler: function (req: Json, res: Json): void {
+          log.debug("Entering the management API session list.");
+          self.list(req, res, fault);
+          log.debug("Leaving the management API session list.");
+        } },
+      { method: 'POST', path: OPEN_PATH,
+        tag: 'Directory', operationId: 'openAgentSession',
+        mirrors: 'POST /admin/agent-sessions',
+        handlerOwnsBody: true,
+        handler: function (req: Json, res: Json): void {
+          log.debug("Entering the management API session open.");
+          self.open(req, res, fault);
+          log.debug("Leaving the management API session open.");
+        } },
+      { method: 'POST', path: TERMINATE_PATH,
+        tag: 'Directory', operationId: 'terminateAgentSession',
+        mirrors: 'POST /admin/agent-sessions',
+        handlerOwnsBody: true,
+        handler: function (req: Json, res: Json): void {
+          log.debug("Entering the management API session terminate.");
+          self.terminate(req, res, fault);
+          log.debug("Leaving the management API session terminate.");
+        } }
+    ];
+    log.debug("Leaving AgentSessionsApi.buildRoutes().");
+    return table;
+  }
+
+  /**
+   * Mounts the three routes from the table. The management API spreads
+   * that table itself; this remains for a caller that mounts the
+   * module after the gate.
    *
    * @param app - the express application
    */
   registerRoutes(app: Json): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering AgentSessionsApi.registerRoutes().");
-    app.get(LIST_PATH, function (req: Json, res: Json, next: Json): void {
-      self.list(req, res, next);
-    });
-    app.post(OPEN_PATH, function (req: Json, res: Json, next: Json): void {
-      self.open(req, res, next);
-    });
-    app.post(TERMINATE_PATH, function (req: Json, res: Json,
-        next: Json): void {
-      self.terminate(req, res, next);
-    });
+    const table = routes;
+    for (let i = 0; i < table.length; i++) {
+      const row = table[i];
+      const method = String(row.method || '').toLowerCase();
+      if (method === 'get') {
+        app.get(row.path, row.handler);
+      } else if (method === 'post') {
+        app.post(row.path, row.handler);
+      }
+    }
     log.debug("Leaving AgentSessionsApi.registerRoutes().");
   }
 }
+
+let routes: Json[] = [];
 
 const slot = new InstanceSlot<AgentSessionsApi>(
   'mgmt-api/agent_sessions_api',
@@ -732,7 +790,7 @@ const slot = new InstanceSlot<AgentSessionsApi>(
     helpers.log.debug("Leaving AgentSessionsApi.build().");
     return instance;
   },
-  null,
+  AgentSessionsApi.wire,
   helpers.log);
 
 slot.buildNowUnlessDeferred();
@@ -740,7 +798,8 @@ slot.buildNowUnlessDeferred();
 /**
  * Execution-session operations for `/admin-api` (#3028).
  *
- * `registerRoutes` is not called from `common/protocol_stack.ts`.
+ * The composition root builds the instance. `admin_api` spreads
+ * `ROUTES`.
  *
  * @namespace
  */
@@ -756,6 +815,12 @@ export = {
     const origin = slot.origin();
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
+  },
+  get ROUTES(): Json[] {
+    helpers.log.debug("Entering ROUTES().");
+    slot.get();
+    helpers.log.debug("Leaving ROUTES().");
+    return routes;
   },
   registerRoutes: function (app: Json): void {
     helpers.log.debug("Entering registerRoutes().");

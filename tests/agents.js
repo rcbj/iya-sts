@@ -51,6 +51,10 @@
 //      deleted owner, delegations and sessions, a sponsor's
 //      departure, a role, the entry's uuid, an OAuth client the token
 //      endpoint would refuse, and a digest spent before it is stored.
+//  14. a stored credential or delegation act queues a signal, and the
+//      module's sender is handed that event. A throw does not undo
+//      the act. A result that asks to suspend the agent does not
+//      ask again.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -475,6 +479,7 @@ function body(t) {
   return bindings(t, alice, stamp).then(function () {
     return sections(t, alice, bob, stamp);
   }).then(function () {
+    signalsOf(t, alice, stamp);
     principals(t, alice, bob, stamp);
     realmsOf(t, stamp);
     log.debug('Leaving body().');
@@ -1902,6 +1907,239 @@ async function sections(t, alice, bob, stamp) {
   log.debug('Leaving sections().');
 }
 
+function saw(seen, type, subject, realm) {
+  log.debug('Entering saw().');
+  let found = null;
+  seen.forEach(function (event) {
+    if (event && event.type === type && event.subject === subject &&
+        event.realm === realm && typeof event.id === 'number') {
+      found = event;
+    }
+  });
+  log.debug('Leaving saw().');
+  return found;
+}
+
+function counted(seen, type, subject) {
+  log.debug('Entering counted().');
+  let n = 0;
+  seen.forEach(function (event) {
+    if (event && event.type === type && event.subject === subject) {
+      n += 1;
+    }
+  });
+  log.debug('Leaving counted().');
+  return n;
+}
+
+function compromised(seen) {
+  log.debug('Entering compromised().');
+  let found = false;
+  seen.forEach(function (event) {
+    if (event && event.type === 'runtime-compromise') {
+      found = true;
+    }
+  });
+  log.debug('Leaving compromised().');
+  return found;
+}
+
+function hand(signals) {
+  log.debug('Entering hand().');
+  const sent = signals.transmit();
+  log.debug('Leaving hand().');
+  return sent;
+}
+
+function signalsOf(t, alice, stamp) {
+  log.debug('Entering signalsOf().');
+  t.log.info('=== 14. signals ===');
+  const signals = require('../ssf/agent_signals');
+  const realms = require('../common/realms');
+  const seen = [];
+  const previous = signals.sender;
+  signals.sender = function (event) {
+    seen.push(event);
+  };
+  const realm = String(realms.currentId() || '');
+  const aliceDn = personDn(alice);
+  try {
+    const drained = hand(signals);
+    seen.length = 0;
+    t.check(drained && drained.ok === true && realm !== '',
+      '14. the sender is attached and the realm has a name',
+      JSON.stringify({ drained: drained, realm: realm }));
+
+    const made = make(alice, alice, { purpose: 'sig ' + stamp });
+    const id = made.agent && made.agent.id;
+    const active = move(id, 'activate');
+    const refusedIssue = move(id, 'issueCredential', {
+      kind: 'certificate', ref: 'not-a-reference'
+    });
+    const none = hand(signals);
+    t.check(made.ok === true && active.ok === true &&
+      refusedIssue.ok === false && none && none.ok === true &&
+      seen.length === 0,
+      '14a. a refused credential and a lifecycle act queue nothing',
+      JSON.stringify({ issue: refusedIssue, seen: seen }));
+
+    const issued = move(id, 'issueCredential', {
+      kind: 'certificate', ref: fingerprint('sig-iss-' + stamp)
+    });
+    const issuedHand = hand(signals);
+    const issuedEvent = saw(seen, 'credential-issued', id, realm);
+    t.check(issued.ok === true && issuedHand && issuedHand.ok === true &&
+      issuedEvent && issuedEvent.suspendAgent === undefined &&
+      counted(seen, 'credential-issued', id) === 1,
+      '14b. issuing a credential queues credential-issued',
+      JSON.stringify(seen));
+
+    const rotated = move(id, 'rotateCredential', {
+      credential: issued.message && issued.message.split(' ')[2],
+      ref: fingerprint('sig-rot-' + stamp)
+    });
+    hand(signals);
+    t.check(rotated.ok === true &&
+      saw(seen, 'credential-rotated', id, realm) &&
+      counted(seen, 'credential-issued', id) === 1 &&
+      counted(seen, 'credential-rotated', id) === 1,
+      '14c. rotating a credential queues credential-rotated',
+      JSON.stringify(seen));
+
+    const granted = agents.delegate(grantBody(aliceDn, urnOf(id),
+      aliceDn, { depth: 1 }));
+    const relId = granted.relationship && granted.relationship.id;
+    hand(signals);
+    t.check(granted.ok === true &&
+      saw(seen, 'delegation-created', relId, realm) &&
+      counted(seen, 'delegation-created', relId) === 1,
+      '14d. granting a delegation queues delegation-created',
+      JSON.stringify({ granted: granted.ok, seen: seen }));
+
+    const other = make(alice, alice, { purpose: 'sig-r ' + stamp });
+    const otherId = other.agent && other.agent.id;
+    move(otherId, 'activate');
+    move(otherId, 'restrict');
+    const beforeRestrict = seen.length;
+    const blocked = agents.delegate(grantBody(urnOf(otherId), urnOf(id),
+      aliceDn, {}));
+    hand(signals);
+    expect(t, blocked, 'STS-AGENT-0160', CANNOT_DELEGATE,
+      '14e. a restricted agent queues no delegation');
+    t.check(seen.length === beforeRestrict,
+      '14e. that refusal adds no event',
+      JSON.stringify(seen.slice(beforeRestrict)));
+
+    const suspended = move(id, 'suspend');
+    hand(signals);
+    t.check(suspended.ok === true &&
+      suspended.agent.lifecycle === 'suspended' &&
+      saw(seen, 'delegation-suspended', relId, realm) &&
+      counted(seen, 'delegation-suspended', relId) === 1 &&
+      counted(seen, 'credential-rotated', id) === 1,
+      '14f. suspending the agent queues delegation-suspended',
+      JSON.stringify(seen));
+
+    const revoked = move(id, 'revoke');
+    hand(signals);
+    t.check(revoked.ok === true &&
+      revoked.agent.lifecycle === 'revoked' &&
+      saw(seen, 'delegation-revoked', relId, realm) &&
+      counted(seen, 'delegation-revoked', relId) === 1 &&
+      compromised(seen) === false,
+      '14g. revoking the agent queues delegation-revoked',
+      JSON.stringify(seen));
+
+    const sponsorName = 'agt-sig-s-' + stamp;
+    const madeSponsor = userOf(sponsorName);
+    const sponsorDn = personDn(sponsorName);
+    const sponsored = make(alice, alice, {
+      purpose: 'sig-spon ' + stamp });
+    const sponsoredId = sponsored.agent && sponsored.agent.id;
+    move(sponsoredId, 'activate');
+    const named = agents.delegate(grantBody(aliceDn, urnOf(sponsoredId),
+      sponsorDn, { depth: 1 }));
+    const namedId = named.relationship && named.relationship.id;
+    hand(signals);
+    const accounts = require('../common/account_state');
+    const beforeLock = counted(seen, 'delegation-suspended', namedId);
+    const disabled = accounts.setDisabled(sponsorName, true, {
+      actor: 'the-admin' });
+    hand(signals);
+    const enabled = accounts.setDisabled(sponsorName, false, {
+      actor: 'the-admin' });
+    hand(signals);
+    t.check(madeSponsor && madeSponsor.ok !== false &&
+      named.ok === true && disabled && disabled.ok === true &&
+      enabled && enabled.ok === true &&
+      saw(seen, 'delegation-created', namedId, realm) &&
+      beforeLock === 0 &&
+      counted(seen, 'delegation-suspended', namedId) === 1,
+      '14h. disabling the sponsor queues delegation-suspended once',
+      JSON.stringify(seen));
+
+    const thrownAgent = make(alice, alice, {
+      purpose: 'sig-throw ' + stamp });
+    const thrownId = thrownAgent.agent && thrownAgent.agent.id;
+    const original = signals.emit;
+    signals.emit = function () {
+      throw new Error('signal down');
+    };
+    let thrown = null;
+    try {
+      thrown = move(thrownId, 'issueCredential', {
+        kind: 'certificate', ref: fingerprint('sig-throw-' + stamp)
+      });
+    } finally {
+      signals.emit = original;
+    }
+    t.check(thrownAgent.ok === true && thrown && thrown.ok === true &&
+      thrown.agent && thrown.agent.credentials.length === 1,
+      '14i. a thrown emit does not fail the act',
+      JSON.stringify(thrown));
+
+    const loopAgent = make(alice, alice, { purpose: 'sig-loop ' + stamp });
+    const loopId = loopAgent.agent && loopAgent.agent.id;
+    move(loopId, 'activate');
+    const loopGrant = agents.delegate(grantBody(aliceDn, urnOf(loopId),
+      aliceDn, { depth: 1 }));
+    let calls = 0;
+    const asked = [];
+    signals.emit = function (body) {
+      calls += 1;
+      asked.push(body && body.type);
+      if (calls > 3) {
+        throw new Error('signal loop');
+      }
+      return {
+        ok: true,
+        id: calls,
+        type: body && body.type,
+        subject: body && body.subject,
+        realm: body && body.realm,
+        suspendAgent: true
+      };
+    };
+    let looped = null;
+    try {
+      looped = move(loopId, 'suspend');
+    } finally {
+      signals.emit = original;
+    }
+    t.check(loopAgent.ok === true && loopGrant.ok === true &&
+      looped && looped.ok === true &&
+      looped.agent.lifecycle === 'suspended' &&
+      calls === 1 && asked[0] === 'delegation-suspended',
+      '14j. suspendAgent does not suspend the agent again',
+      JSON.stringify({ calls: calls, asked: asked,
+        lifecycle: looped && looped.agent &&
+          looped.agent.lifecycle }));
+  } finally {
+    signals.sender = previous;
+    log.debug('Leaving signalsOf().');
+  }
+}
+
 function principals(t, alice, bob, stamp) {
   log.debug('Entering principals().');
   t.log.info('=== 12. a group and an application ===');
@@ -2320,6 +2558,7 @@ module.exports = {
   name: 'agents',
   describe: 'The agent register (#3028): the entry, the owner and the ' +
     'sponsor, the lifecycle, credential references, workload ' +
-    'attestation digests, and the management API door',
+    'attestation digests, the management API door, and the signals ' +
+    'a stored act queues',
   run: run
 };

@@ -21,6 +21,13 @@
 // agent's id. It is read only to see whether that client id is a
 // stored OAuth credential of some agent.
 //
+// A STORED ACT QUEUES A SIGNAL. Issuing or rotating a credential,
+// granting a delegation, and suspending or revoking a delegation ask
+// ssf/agent_signals to queue the event. The act is already stored.
+// A throw is logged and does not undo it. A result that asks to
+// suspend the agent is not acted on, so the signal cannot suspend
+// again. runtime-compromise is not asked for here.
+//
 // THE ENTRY lives under ou=agents, one per agent, cn a UUID this module
 // assigns. A client id is never that id. The container is resident, the
 // way ou=oidfed is: the directory copies the entries, and nothing here
@@ -2764,6 +2771,9 @@ class Agents {
     });
     const done = this.commit(held, bundle,
       'The credential ' + id + ' was recorded.');
+    if (done && done.ok === true) {
+      this.signal('credential-issued', held.identifier);
+    }
     log.debug("Leaving Agents.issue(). " + id);
     return done;
   }
@@ -2832,6 +2842,9 @@ class Agents {
     });
     const done = this.commit(held, bundle,
       'The credential ' + id + ' replaced ' + current.id + '.');
+    if (done && done.ok === true) {
+      this.signal('credential-rotated', held.identifier);
+    }
     log.debug("Leaving Agents.rotate(). " + id);
     return done;
   }
@@ -3448,6 +3461,7 @@ class Agents {
       const listed = delegations.list() || {};
       const rows = listed.relationships || [];
       const now = Date.now();
+      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status !== 'active') {
           return;
@@ -3460,7 +3474,10 @@ class Agents {
         if (!named) {
           return;
         }
-        delegations.suspend(row.id);
+        const suspended = delegations.suspend(row.id);
+        if (suspended && suspended.ok === true) {
+          self.signal('delegation-suspended', String(row.id));
+        }
       });
     } catch (e) {
       // The agent is already suspended. A delegation store that
@@ -3485,6 +3502,7 @@ class Agents {
       const delegations = require('./agent_delegations');
       const listed = delegations.list() || {};
       const rows = listed.relationships || [];
+      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status === 'revoked') {
           return;
@@ -3494,7 +3512,10 @@ class Agents {
         if (!named) {
           return;
         }
-        delegations.revoke(row.id);
+        const revoked = delegations.revoke(row.id);
+        if (revoked && revoked.ok === true) {
+          self.signal('delegation-revoked', String(row.id));
+        }
       });
     } catch (e) {
       log.debug("Caught in Agents.revokeDelegations(): " +
@@ -3577,6 +3598,11 @@ class Agents {
       }
     }
     const granted = delegations.grant(form);
+    if (granted && granted.ok === true && granted.relationship &&
+        granted.relationship.id) {
+      this.signal('delegation-created',
+        String(granted.relationship.id));
+    }
     log.debug("Leaving Agents.delegate().");
     return granted;
   }
@@ -3685,6 +3711,7 @@ class Agents {
       const listed = delegations.list() || {};
       const rows = listed.relationships || [];
       const now = Date.now();
+      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status !== 'active') {
           return;
@@ -3695,7 +3722,10 @@ class Agents {
         if (!Agents.sameSponsor(row.sponsor, dn)) {
           return;
         }
-        delegations.suspend(row.id);
+        const suspended = delegations.suspend(row.id);
+        if (suspended && suspended.ok === true) {
+          self.signal('delegation-suspended', String(row.id));
+        }
       });
     } catch (e) {
       log.debug("Caught in Agents.sponsorWent(): " +
@@ -3729,7 +3759,38 @@ class Agents {
   }
 
   /**
-   * The write has already succeeded. This cut records no signal.
+   * Queues one event after the act is stored. A throw is logged and
+   * does not undo the act. `suspendAgent` is not acted on: suspending
+   * here would ask for the event again.
+   *
+   * @param type - the event
+   * @param subject - the agent, or the relationship
+   */
+  signal(type: string, subject: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.signal().");
+    try {
+      const signals = require('../ssf/agent_signals');
+      const realm = String(require('./realms').currentId() || '');
+      const answer = signals.emit({
+        type: type,
+        subject: subject,
+        realm: realm
+      });
+      if (answer && answer.suspendAgent === true) {
+        log.debug("Leaving Agents.signal(). Not suspending.");
+        return;
+      }
+    } catch (e) {
+      log.debug("Caught in Agents.signal(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.signal().");
+  }
+
+  /**
+   * The write has already succeeded. These names are not events the
+   * signal module accepts, so this hook still records nothing.
    * Reassigning the owner or the sponsor still returns success.
    *
    * @param _kind - the event's short name

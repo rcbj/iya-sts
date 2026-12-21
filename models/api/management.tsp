@@ -53327,4 +53327,351 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: DELEGATION RELATIONSHIPS
+// (`mgmt-api/agent_delegations_api.ts`). One relationship, by the id
+// this service assigned. There is no list. Grant, suspend, resume and
+// revoke are one path each, as the agent lifecycle is. A relationship
+// is not a grant of authority: `authority` on a success is false. The
+// JSON carries no error code.
+@hoisted model AgentDelegationHistory {
+  `at`: string;
+  `act`: string;
+  `from`: string;
+  `to`: string
+}
+
+@hoisted model AgentDelegationView {
+  `id`: string;
+  `dn`: string;
+  `delegator`: string;
+  `delegate`: string;
+  `sponsor`: string;
+  `scopes`: string[];
+  `audiences`: string[];
+  `resources`: string[];
+  `operations`: string[];
+  `depth`: integer;
+  `expiresAt`: string;
+  `status`: string;
+  `history`: AgentDelegationHistory[];
+  `parent`: string | null;
+  `delegates`: string[];
+  `approval`: string;
+  `notBefore`: string | null
+}
+
+@hoisted model AgentDelegationOk {
+  `ok`: boolean;
+  `authority`: boolean;
+  `relationship`: AgentDelegationView
+}
+
+@hoisted model AgentDelegationGrantBody {
+  @js(#{`description`:"Who delegates: a person, a group, an application or an agent."})
+  `delegator`?: string;
+  @js(#{`description`:"Who receives it, in the same forms. The reverse order is a different relationship."})
+  `delegate`?: string;
+  @js(#{`description`:"The sponsor: a person, a group or an application. Not an agent."})
+  `sponsor`?: string;
+  @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
+  `expiresAt`?: string;
+  @js(#{`description`:"Scopes the delegator holds. Not stored. Absent means the delegator holds none, so a scope on the relationship is refused."})
+  `heldScopes`?: string[];
+  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one."})
+  `scopes`?: string[];
+  @js(#{`description`:"Audiences the relationship allows. A child cannot add one."})
+  `audiences`?: string[];
+  @js(#{`description`:"Resources the relationship allows. A child cannot add one."})
+  `resources`?: string[];
+  @js(#{`description`:"Operations the relationship allows. A child cannot add one."})
+  `operations`?: string[];
+  @js(#{`description`:"Downstream parties a child may name. A child cannot add one."})
+  `delegates`?: string[];
+  @js(#{`description`:"How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more."})
+  `depth`?: integer;
+  @js(#{`description`:"none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root."})
+  `approval`?: string;
+  @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
+  `parent`?: string;
+  @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})
+  `notBefore`?: string
+}
+
+@hoisted model AgentDelegationIdBody {
+  @js(#{`description`:"The relationship id. `relationship` is read when this is empty. An agent id is not this id."})
+  `id`?: string;
+  @js(#{`description`:"The relationship id, when `id` is empty."})
+  `relationship`?: string
+}
+
+@endpoint("/admin-api/agent-delegations",
+  "get",
+  #{
+    `operationId`:"getAgentDelegation",
+    `summary`:"One delegation relationship (#3028)",
+    `description`:"The relationship named by `relationship`, whatever its status. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.\n\n**Mirrors** `GET /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The relationship.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"No relationship id, or the read was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such relationship.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The relationship could not be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"relationship",`in`:"query",`required`:true,`schema`:null,`description`:"The relationship id this service assigned. Empty is refused. There is no list of every relationship."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-delegations"
+  })
+op `getAgentDelegation`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/grant",
+  "post",
+  #{
+    `operationId`:"grantAgentDelegation",
+    `summary`:"Record a delegation relationship (#3028)",
+    `description`:"Records one relationship. The delegator, the delegate and the sponsor are in the body. `heldScopes` is the body's list; this operation does not invent one. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship was recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `grantAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationGrantBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/suspend",
+  "post",
+  #{
+    `operationId`:"suspendAgentDelegation",
+    `summary`:"Suspend a delegation relationship (#3028)",
+    `description`:"Suspends the relationship named by `id` or `relationship`. An agent id is not that id. Suspending an agent does not do this. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `suspendAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/resume",
+  "post",
+  #{
+    `operationId`:"resumeAgentDelegation",
+    `summary`:"Resume a delegation relationship (#3028)",
+    `description`:"Resumes the relationship named by `id` or `relationship`. An agent id is not that id. Resuming an agent does not resume a relationship. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `resumeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/revoke",
+  "post",
+  #{
+    `operationId`:"revokeAgentDelegation",
+    `summary`:"Revoke a delegation relationship (#3028)",
+    `description`:"Revokes the relationship named by `id` or `relationship`, and the relationships under it. An agent id is not that id. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The relationship is revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `revokeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// #3028: EXECUTION SESSIONS (`mgmt-api/agent_sessions_api.ts`). The
+// list includes ended sessions. `?session=` is one session. Opening
+// one does not end another. Terminating one does not end its
+// delegation, and the ended row stays in the list. `live` is not a
+// member of either body.
+@hoisted model AgentSessionView {
+  `id`: string;
+  `agentId`: string;
+  `delegationId`: string;
+  `audience`: string;
+  `live`: boolean
+}
+
+// One schema for the list and for one session: each answer omits the
+// other's field.
+@hoisted model AgentSessionOk {
+  `ok`: boolean;
+  `session`?: AgentSessionView;
+  `sessions`?: AgentSessionView[]
+}
+
+@hoisted model AgentSessionOpenBody {
+  @js(#{`description`:"The agent this session is for. The id this service assigned, not a client id."})
+  `agentId`?: string;
+  @js(#{`description`:"The delegation relationship this session names."})
+  `delegationId`?: string;
+  @js(#{`description`:"The audience this session is opened for."})
+  `audience`?: string
+}
+
+@hoisted model AgentSessionIdBody {
+  @js(#{`description`:"The session id. `session` is not read as this id."})
+  `id`?: string
+}
+
+@endpoint("/admin-api/agent-sessions",
+  "get",
+  #{
+    `operationId`:"getAgentSessions",
+    `summary`:"Execution sessions this realm retains (#3028)",
+    `description`:"The realm's retained sessions, ended ones included. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The list, or one session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One session, by the id this service assigned. Empty is the list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-sessions"
+  })
+op `getAgentSessions`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-sessions/open",
+  "post",
+  #{
+    `operationId`:"openAgentSession",
+    `summary`:"Open an execution session (#3028)",
+    `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The session is live.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-sessions"
+  })
+op `openAgentSession`(
+  `requestBody/content/application~1json/schema`: AgentSessionOpenBody,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-sessions/terminate",
+  "post",
+  #{
+    `operationId`:"terminateAgentSession",
+    `summary`:"Terminate an execution session (#3028)",
+    `description`:"Ends the session named by `id`, and no other. The delegation stays. The ended row stays in the list. A session that is not live is refused. `live` is not applied from the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The session is ended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-sessions"
+  })
+op `terminateAgentSession`(
+  `requestBody/content/application~1json/schema`: AgentSessionIdBody,
+  `responses/200/content/application~1json/schema`: AgentSessionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }
