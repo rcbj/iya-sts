@@ -4226,12 +4226,14 @@ function holdChainGuardVerdict(socket, read, label) {
     held = revocationStatus.handshakeVerdict(listener, leafRaw, ['guards']);
     if (held === true) {
       // A session in use keeps its record.
-      revocationStatus.keepHandshakeVerdict(listener, leafRaw);
+      revocationStatus.keepHandshakeVerdict(listener, leafRaw,
+                                            listenerLifetimeMs(socket));
     } else if (held === false) {
       // A demoted resumption is issued a ticket of its own, dated now
       // (`revocation_status`, above `recordHandshakeVerdict()`): the
       // refusal that demoted it must outlive that ticket.
-      revocationStatus.extendHandshakeRefusal(listener, leafRaw);
+      revocationStatus.extendHandshakeRefusal(listener, leafRaw,
+                                              listenerLifetimeMs(socket));
     }
   } catch (e) {
     // A record that cannot be read can only demote.
@@ -4257,7 +4259,8 @@ function holdChainGuardVerdict(socket, read, label) {
     return true;
   }
   if (held === null && missingRecordFailsClosed(socket)) {
-    revocationStatus.markVerdictPending(socket, listener, 'guards');
+    revocationStatus.markVerdictPending(socket, listener, 'guards',
+                                        listenerLifetimeMs(socket));
     log.debug("Leaving holdChainGuardVerdict(). Pending.");
     return false;
   }
@@ -4297,6 +4300,30 @@ function listenerIdOf(socket, label) {
   return 'listener:' + String(label || 'a listener');
 }
 
+// THE LISTENER'S OWN SESSION LIFETIME, in ms (the merger's second review of
+// the redesign): a custom listener's `sessionTimeoutS` is in its own record
+// (`policyFor('custom', id)`), up to 86400 s, which the settings rows
+// `revocation_status` reads do not show, and a verdict must outlive the
+// tickets of the listener it is for. 0 for a listener nothing registered
+// or a policy that cannot be read: the settings' lifetime applies then. A
+// HOT PATH (every handshake with a client certificate), no pair.
+function listenerLifetimeMs(socket) {
+  const server = socket && socket.server;
+  const entry = server ? externalServers.find(function (one) {
+    return one.server === server;
+  }) : null;
+  if (!entry) {
+    return 0;
+  }
+  try {
+    const s = Number(policyFor(entry.kind, entry.realm).sessionTimeoutS);
+    return Number.isFinite(s) && s > 0 ? s * 1000 : 0;
+  } catch (e) {
+    log.debug("Caught in listenerLifetimeMs(): " + ((e && e.message) || e));
+    return 0;
+  }
+}
+
 // One kind of check's verdict of a full handshake, recorded for its
 // listener and leaf. A write that throws is logged with its code, and from
 // then on this process no longer takes a missing record for one evicted
@@ -4308,7 +4335,8 @@ function recordVerdict(socket, label, leafRaw, kind, ok) {
   log.debug("Entering recordVerdict(). " + kind);
   try {
     revocationStatus.recordHandshakeVerdict(listenerIdOf(socket, label),
-                                            leafRaw, kind, ok);
+                                            leafRaw, kind, ok,
+                                            listenerLifetimeMs(socket));
   } catch (e) {
     verdictRecordFailed = true;
     log.error(errorCodes.tag('STS-TLS-0107') + 'tls: the ' + kind +
@@ -7808,11 +7836,13 @@ function pathVerdictOfResumption(socket, label, peer, how) {
     if (held === true) {
       // A session in use keeps its record: renewed only when half its life
       // has gone, so a resumption costs no replicated write otherwise.
-      revocationStatus.keepHandshakeVerdict(listener, peer.raw);
+      revocationStatus.keepHandshakeVerdict(listener, peer.raw,
+                                            listenerLifetimeMs(socket));
     } else if (held === false) {
       // And a demoted one keeps the refusal standing past the ticket it
       // is issued (`revocation_status.extendHandshakeRefusal()`).
-      revocationStatus.extendHandshakeRefusal(listener, peer.raw);
+      revocationStatus.extendHandshakeRefusal(listener, peer.raw,
+                                              listenerLifetimeMs(socket));
     }
   } catch (e) {
     log.debug("Caught in pathVerdictOfResumption(): " +
@@ -7827,7 +7857,8 @@ function pathVerdictOfResumption(socket, label, peer, how) {
                   'resumes it' };
   }
   if (held === null && missingRecordFailsClosed(socket)) {
-    revocationStatus.markVerdictPending(socket, listener, 'paths');
+    revocationStatus.markVerdictPending(socket, listener, 'paths',
+                                        listenerLifetimeMs(socket));
   }
   log.debug("Leaving pathVerdictOfResumption(). " + held);
   return null;
@@ -9423,6 +9454,8 @@ module.exports = {
   // tests/tls_resumed_path_rules.js, which asks that a resumption whose
   // verdict is pending is not recorded as an authentication.
   recordClientCertificate: recordClientCertificate,
+  // For the test of a verdict's per-listener lifetime (#3105).
+  listenerLifetimeMs: listenerLifetimeMs,
   anchorCertificates: anchorCertificates,
   // #2012: a certificate a TLS-terminating proxy forwarded is held to what the
   // listener the proxy reached holds a handshake's to — its own `ca` list and

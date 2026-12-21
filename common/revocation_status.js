@@ -872,15 +872,22 @@ function verdictKey(listener, raw) {
 }
 
 /**
- * How long a verdict written now stands: the longest session lifetime of
- * any listener and a minute, at least an hour.
+ * How long a verdict written now stands: the longest session lifetime any
+ * listener's SETTINGS give and a minute, at least an hour — and, when the
+ * caller names its listener's own session lifetime, at least that and a
+ * minute. A custom listener keeps its lifetime in its own record
+ * (`listener_map`), up to 86400 s, which no setting row shows (the merger's
+ * second review of the redesign): a refusal there must outlive the
+ * listener's own tickets, so `tls_server.js` passes it in.
  *
+ * @param listenerMs - optional; the listener's own session lifetime in ms
  * @returns milliseconds
  */
-function verdictLifetimeMs() {
+function verdictLifetimeMs(listenerMs) {
   log.debug("Entering verdictLifetimeMs().");
+  const own = Number(listenerMs) > 0 ? Number(listenerMs) + 60 * 1000 : 0;
   log.debug("Leaving verdictLifetimeMs().");
-  return presentedChainLifetimeMs();
+  return Math.max(presentedChainLifetimeMs(), own);
 }
 
 // Room for one more row: the first row this process holds with no refusal
@@ -953,14 +960,15 @@ function writeVerdictExpiry(listener, raw, field, at, keep, refusing) {
  * @param raw - the leaf's DER
  * @param kind - `guards` or `paths`
  * @param ok - whether the chain met them
+ * @param listenerMs - optional; the listener's own session lifetime in ms
  */
-function recordHandshakeVerdict(listener, raw, kind, ok) {
+function recordHandshakeVerdict(listener, raw, kind, ok, listenerMs) {
   log.debug("Entering recordHandshakeVerdict(). " + kind);
   if (VERDICT_KINDS.indexOf(kind) === -1) {
     log.debug("Leaving recordHandshakeVerdict(). Unknown kind.");
     throw new Error('recordHandshakeVerdict(): unknown kind ' + kind);
   }
-  const life = verdictLifetimeMs();
+  const life = verdictLifetimeMs(listenerMs);
   // A refusal is written whenever its handshake happens, so it stands a
   // whole lifetime after the last handshake that refused; an `ok` only
   // when half of it has gone.
@@ -976,12 +984,13 @@ function recordHandshakeVerdict(listener, raw, kind, ok) {
  *
  * @param listener - the listener's id
  * @param raw - the leaf's DER
+ * @param listenerMs - optional; the listener's own session lifetime in ms
  */
-function keepHandshakeVerdict(listener, raw) {
+function keepHandshakeVerdict(listener, raw, listenerMs) {
   log.debug("Entering keepHandshakeVerdict().");
   const held = verdictsHere().get(verdictKey(listener, raw));
   const now = Date.now();
-  const life = verdictLifetimeMs();
+  const life = verdictLifetimeMs(listenerMs);
   VERDICT_KINDS.forEach(function (kind) {
     if (held && Number(held[okField(kind)]) > now) {
       writeVerdictExpiry(listener, raw, okField(kind), now + life,
@@ -998,12 +1007,13 @@ function keepHandshakeVerdict(listener, raw) {
  *
  * @param listener - the listener's id
  * @param raw - the leaf's DER
+ * @param listenerMs - optional; the listener's own session lifetime in ms
  */
-function extendHandshakeRefusal(listener, raw) {
+function extendHandshakeRefusal(listener, raw, listenerMs) {
   log.debug("Entering extendHandshakeRefusal().");
   const held = verdictsHere().get(verdictKey(listener, raw));
   const now = Date.now();
-  const life = verdictLifetimeMs();
+  const life = verdictLifetimeMs(listenerMs);
   VERDICT_KINDS.forEach(function (kind) {
     if (held && Number(held[refusedField(kind)]) > now) {
       // Two lifetimes ahead, rewritten once less than one is left: a
@@ -1048,11 +1058,14 @@ function handshakeVerdict(listener, raw, kinds) {
  * @param socket - the TLS socket
  * @param listener - the listener's id
  * @param kind - `guards` or `paths`
+ * @param listenerMs - optional; the listener's own session lifetime in ms,
+ *   for the record the settlement keeps or extends
  */
-function markVerdictPending(socket, listener, kind) {
+function markVerdictPending(socket, listener, kind, listenerMs) {
   log.debug("Entering markVerdictPending(). " + kind);
   const wanted = socket.stsResumedVerdictWanted ||
-    { listener: String(listener), kinds: [] };
+    { listener: String(listener), kinds: [],
+      lifeMs: Number(listenerMs) > 0 ? Number(listenerMs) : 0 };
   if (wanted.kinds.indexOf(kind) === -1) {
     wanted.kinds.push(kind);
   }
@@ -1254,11 +1267,11 @@ function settleResumedHold(socket) {
     try {
       if (held === true) {
         // A session in use keeps its record.
-        keepHandshakeVerdict(wanted.listener, raw);
+        keepHandshakeVerdict(wanted.listener, raw, wanted.lifeMs);
       } else {
         // A demoted resumption is issued a ticket of its own: the refusal
         // that demoted it must outlive that ticket.
-        extendHandshakeRefusal(wanted.listener, raw);
+        extendHandshakeRefusal(wanted.listener, raw, wanted.lifeMs);
       }
     } catch (e) {
       log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));

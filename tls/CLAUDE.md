@@ -2015,6 +2015,13 @@ things in this module's policy, all fixed here.
     A good handshake never renews it — with one `until` per row it did,
     and a leaf refused once stayed demoted for as long as it was used (the
     merger's review of the redesign);
+  - **as long as ITS listener's tickets**: a verdict's lifetime is the
+    longest the settings give and, beside it, the listener's own session
+    lifetime and a minute (`listenerLifetimeMs()`, from `policyFor()`), on
+    the record and on every extension. A custom listener keeps its
+    `sessionTimeoutS` in its own record, up to 86400 s, where no settings
+    row shows it, and a refusal there lapsed after the settings' hour while
+    its tickets lived a day (the merger's second review);
   - **settled on every exit**: `awaitResumedChain()` demotes a socket still
     pending when its wait or its settlement throws (`demoteUnsettled()`),
     and so does the middleware's failure handler;

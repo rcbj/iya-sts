@@ -114,7 +114,10 @@
 //      resumption extends it past the ticket OpenSSL issues it;
 //   S. a wait that fails (the record's lookup throwing) demotes the socket
 //      it was settling, through `awaitResumedChain()` and through the
-//      middleware, rather than leaving it pending and verified.
+//      middleware, rather than leaving it pending and verified;
+//   T. a refusal on a custom listener whose own session lifetime (24 h,
+//      in its record) is longer than the settings' still stands three
+//      hours later: a verdict's expiry is its listener's.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -907,6 +910,66 @@ async function run(t) {
             !revocation.resumedVerdictPending(viaMiddleware),
             'S. the middleware goes on with the socket demoted, not verified',
             JSON.stringify({ authorized: viaMiddleware.authorized }));
+
+    // -----------------------------------------------------------------------
+    t.log.info('T. a refusal lasts as long as its own listener\'s tickets');
+    // -----------------------------------------------------------------------
+    const listenerMapT = require('../common/listener_map');
+    const realById = listenerMapT.listenerById;
+    const DAY_S = 86400;
+    listenerMapT.listenerById = function (id) {
+      log.debug("Entering the stubbed listenerById(). " + id);
+      log.debug("Leaving the stubbed listenerById().");
+      return String(id) === 'long3105'
+        ? { id: 'long3105', clientAuth: 'optional',
+            tls: { sessionTimeoutS: DAY_S } }
+        : realById.apply(listenerMapT, arguments);
+    };
+    const realNowT = Date.now;
+    try {
+      const custom = https.createServer(
+        Object.assign(tlsServer.clientAuthOptions('optional'),
+                      tlsServer.clientTruststoreOptions(),
+                      { key: SERVER.key, cert: SERVER.cert }),
+        function (req, res) {
+          resumedWait(req, res, function () {
+            res.end(verdictLine(req.socket));
+          });
+        });
+      tlsServer.trustClientCertificatesOn(custom, 'issue-3105 custom',
+                                          certificateOf,
+                                          { kind: 'custom',
+                                            realm: 'long3105' });
+      tlsServer.observeConnectionsOn(custom, 'issue-3105 custom');
+      listeners.push(custom);
+      await new Promise(function (ok) {
+        custom.listen(0, '127.0.0.1', ok);
+      });
+      t.equal(tlsServer.listenerLifetimeMs({ server: custom }),
+              DAY_S * 1000, 'T. the custom listener\'s own session ' +
+              'lifetime is read from its record, not the settings');
+      const threeHours = 3 * 3600 * 1000;
+      t.check(revocation.verdictLifetimeMs() < threeHours,
+              'T. the settings alone would give a verdict under three hours',
+              String(revocation.verdictLifetimeMs()));
+      revocation.resetCache();
+      const customRefused = await ask(custom, broken, null);
+      t.check(customRefused.line === 'unverified' &&
+              customRefused.error.indexOf('ERR_STS_PATH_RULES') === 0,
+              'T. the broken chain is demoted on the custom listener',
+              JSON.stringify(customRefused));
+      const at = realNowT();
+      Date.now = function () {
+        return at + threeHours;
+      };
+      t.equal(revocation.handshakeVerdict('custom:long3105', brokenLeaf,
+                                          ['paths']), false,
+              'T. three hours later, within the listener\'s 24-hour ' +
+              'tickets, the refusal still stands');
+    } finally {
+      Date.now = realNowT;
+      listenerMapT.listenerById = realById;
+    }
   } finally {
     tickets.sharesKey = realSharesKey;
     config.clearOverride('global.edgeProxies');
