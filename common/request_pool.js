@@ -2197,7 +2197,7 @@ function peerOf(req) {
   }
   // A RESUMED SESSION WHOSE VERDICT IS STILL PENDING IS NOT VERIFIED
   // (#3105). `revocation_status.awaitResumedChain()` settles paranoid PKI
-  // mode's hold, the chain guards' and the path rules' verdicts, and until it
+  // mode's hold and the row of the ticket the session resumes, and until it
   // has, `authorized` is OpenSSL's `true` for a chain this process may
   // already have demoted. `common/app.js` runs that wait above every reader
   // of this function, the cell relay included; this is the backstop for any

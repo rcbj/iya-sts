@@ -11197,24 +11197,19 @@ are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
 **The chain guards' and the path rules' verdicts are NOT on that row (#3082,
-#3105; rcbj's redesign of 2026-12-21, "a refusal may never be lost,
-overwritten or out-voted").** They are in `tls.handshakeVerdicts`, a per-realm
-`realms.map()` keyed by (listener, leaf). Each verdict carries its own expiry
-(`<kind>Ok`, `<kind>Refused`); `mergeRow` keeps each the later of the two and
-drops a refusal past its own, with `mergeOnApply`, so no write, flush or
-arriving change can shorten a refusal. Only the handshake that refused sets a
-refusal's expiry and only a resumption it demotes extends it (OpenSSL dates
-the ticket a TLS 1.3 resumption is issued now); a good handshake never does.
-A resumption is judged and extended only by the kinds its listener asks now,
-so a kind it no longer asks lapses at its own expiry.
-A row is never evicted for room while it holds a refusal, and leaves memory only once
-expired, through `dropHeld()` (no delete journalled, so a node whose copy
-expired cannot delete a row another renewed). A resumed session with no record
-waits for one only on a listener sharing the cluster's ticket key
-(`session_tickets.sharesKey()`), in every mode; elsewhere OpenSSL's verdict
-stands. Paranoid mode's `held` is never read in their place. The store and its
-concurrency argument are above `recordHandshakeVerdict()` in
-`revocation_status.js`; `tls/CLAUDE.md` argues the rest.
+#3105; rcbj's design of 2026-12-21, "record only the tickets of handshakes
+that verified").** A full handshake whose chain passed every check its
+listener asked records its session TICKETS in `tls.verifiedTickets`, a
+per-realm `realms.map()` keyed by a digest of the listener and of the
+ticket's own digest (the TLS 1.3 ticket's session id, the TLS 1.2 session's
+master secret; neither is held), written once with the kinds it passed and
+an expiry one listener session lifetime away, and never for a refusal. A
+resumed session is verified only by its own ticket's row; a missing row is
+a read barrier away on a listener sharing the cluster's ticket key, and
+otherwise demotes, which is all a lost row can do. Paranoid mode's `held` is
+never read in its place. The store and its concurrency argument are above
+`recordVerifiedTicket()` in `revocation_status.js`; `tls/CLAUDE.md` argues
+the rest.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS

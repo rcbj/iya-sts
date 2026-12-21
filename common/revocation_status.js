@@ -722,420 +722,203 @@ function rememberedHold(raw) {
 }
 
 // ---------------------------------------------------------------------------
-// WHAT A FULL HANDSHAKE'S CHECKS SAID, FOR EVERY SESSION RESUMED FROM IT
-// (#3105, rcbj's redesign of 2026-12-21: "a refusal may never be lost,
-// overwritten or out-voted").
+// THE TICKETS OF FULL HANDSHAKES THAT VERIFIED (#3105, rcbj's design of
+// 2026-12-21: "record only the tickets of handshakes that verified"; it
+// replaces #3082's guard record and the first designs of #3105).
 //
 // A resumed session hands a listener the leaf alone, with OpenSSL's verdict
 // of the full handshake, so what this service asks of the CHAIN after
 // OpenSSL — `tls_server.js`'s hash and curve guards (#3070, #212: kind
 // `guards`) and #201's path rules (kind `paths`) — cannot be asked again.
-// Their verdict of the full handshake is written here, and a resumption,
-// on this node or another that shares the ticket key, is held to it.
+// So a resumption keeps OpenSSL's `authorized` only when the TICKET it
+// presents was issued by a full handshake whose chain met those checks,
+// and this store is the list of such tickets. Nothing is ever written for a
+// refusal: a refusal is the ABSENCE of a row, which cannot be lost,
+// overwritten or out-voted, and a row that is lost or evicted can only make
+// a good session resume unverified until its next full handshake.
 //
-// IT REPLACES TWO FIELDS ON `tls.presentedChains` (#3082's `guards`,
-// #3105's first `paths`). That row is a cache: last write wins, the oldest
-// of 1024 dropped when full, and every write a copy of the whole row. So a
-// refusal could be evicted, overwritten by another handshake's `true`, or
-// put back to `true` by a copy made before it arrived.
-//
+//   * WHAT A TICKET IS, ON EVERY NODE (the investigation on #3105, node
+//     24.22.1, OpenSSL 3.5.9): in TLS 1.3, the session id OpenSSL generates
+//     for each NewSessionTicket while building it
+//     (`tls_construct_new_session_ticket()`), which node's `newSession`
+//     event reports as the ticket is issued and `getSession()` returns on
+//     the resumption, sealed inside the ticket where no client can choose
+//     it; in TLS 1.2, the session's master secret, the same on the full
+//     handshake and on every resumption of it, as #507 keys ticket names.
+//     `tls_server.js` computes both (`ticketOf()`), and only a DIGEST of
+//     either ever reaches this module: the row key is a second digest of
+//     the listener and that one. Neither the id nor the secret is held.
+//   * KEYED BY (LISTENER, TICKET): the listener's registered kind and id
+//     (`main`, `ldaps`, `debugger`, `custom:<id>`), the same string on
+//     every node. Two handshakes of one leaf have tickets of their own, so
+//     a refused handshake's sessions never verify and a good handshake's
+//     are never demoted by another's refusal of the same certificate.
+//   * WITH THE KINDS ITS HANDSHAKE PASSED. A resumption is judged by the
+//     kinds its listener asks NOW: verified only when the row holds every
+//     one of them. A kind the listener no longer asks (paranoid PKI mode's
+//     `paths` on LDAPS once the mode is off) is not asked of the row; a
+//     kind it asks now that its full handshake was not asked demotes.
+//   * WRITTEN ONCE, NEVER UPDATED: no merge, no extension. Node never
+//     renews a ticket on a resumption — its ticket-key callback answers
+//     `1`, never `2`, on a decrypt (`crypto_context.cc`,
+//     `TicketCompatibilityCallback()`), so OpenSSL leaves
+//     `ticket_expected` at 0 and sends a resumption no NewSessionTicket —
+//     so every ticket a client holds came from a full handshake and dies a
+//     listener's session lifetime after it. A row lives exactly that long
+//     (`until`), and a test pins the fact it rests on
+//     (`tests/tls_resumed_path_rules.js`, X).
 //   * PER REALM AT ITS DECLARATION (`tests/realm_isolation.js`), in the
-//     partition of the realm whose rules decided the verdict: every
-//     listener asks `tls-client` trust of the default realm today.
-//   * KEYED BY (LISTENER, LEAF): the listener's registered kind and id
-//     (`main`, `ldaps`, `debugger`, `custom:<id>`), the same string on every
-//     node, so a verdict asked on one listener never meets another's. NOT
-//     its anchor set: a rotation would move the key, and a refusal would no
-//     longer be found by sessions that outlive it.
-//   * EACH VERDICT CARRIES ITS OWN EXPIRY (the merger's review of the
-//     redesign): per kind, `<kind>Ok` and `<kind>Refused`, each the instant
-//     until which that verdict stands. A refusal stands while its expiry is
-//     ahead, whatever `ok` says beside it; an `ok` counts only where no
-//     refusal stands. A refusal's expiry is set by the full handshake that
-//     refused and moved on only by a resumption that met it and was demoted
-//     (`extendHandshakeRefusal()`), never by a GOOD handshake's write: with
-//     one `until` for the row, every later good handshake of the leaf
-//     renewed an old refusal, and a leaf refused once (an Intermediate since
-//     re-issued) stayed demoted on every resumption for as long as it was
-//     used.
-//   * A LATER GOOD HANDSHAKE ENDS A REFUSAL (the merger's second review,
-//     pending rcbj's word): each verdict also carries the time of the
-//     newest full handshake that made it (`<kind>OkAt`, `<kind>RefusedAt`,
-//     each the later of two copies), and a refusal stands only while its
-//     handshake is at least as new as the newest one that verified
-//     (`kindRefused()`), compared at the read. Keyed by (listener, leaf), a
-//     refusal otherwise demoted the sessions of a GOOD handshake of the
-//     same leaf too, and each demotion extended it, so a client whose
-//     chain was fixed stayed demoted for as long as it resumed. Sound
-//     because the leaf has just verified through a chain that meets every
-//     check on that same listener: a session resumed from the refused
-//     handshake carries the same leaf, the same key and the same
-//     identity, so trusting it gives its holder nothing that holder does
-//     not already have. The handshake times come from each node's clock;
-//     a tie goes to the refusal.
-//   * MONOTONIC (`mergeHandshakeVerdict()`): each expiry the later of the
-//     two, and a refusal whose expiry has passed dropped. Every write is
-//     that merge — the local `set()` with what is held, the flush with the
-//     row read under its lock (`mergeRow`), an arriving change with the
-//     local copy (`mergeOnApply`) — so no write, copy or arriving row can
-//     shorten or remove a refusal still standing.
-//   * A DEMOTED RESUMPTION KEEPS ITS REFUSAL STANDING. OpenSSL issues ONE
-//     new ticket on a TLS 1.3 resumption, a copy of the resumed session
-//     with its `time` set to now (openssl-3.5.4, 06a93bceb,
-//     `ssl/statem/statem_srvr.c`: `ossl_statem_server_write_transition()`,
-//     `TLS_ST_SW_SESSION_TICKET`, "In a resumption we only ever send a
-//     maximum of one new ticket"; `tls_construct_new_session_ticket()`,
-//     `ssl_session_dup()` when `s->hit`, then `s->session->time =
-//     ossl_time_now(); ssl_session_calculate_timeout()`), and node (24,
-//     OpenSSL 3.5) leaves the server's ticket count at OpenSSL's default.
-//     The verify result and the peer certificate travel in that copy, so a
-//     client resuming within each ticket's lifetime keeps a session — and
-//     OpenSSL's `authorized` — alive indefinitely. A refusal fixed at its
-//     full handshake would expire under it, and its next resumption on a
-//     listener with tickets of its own would find no record and verify. So
-//     a resumption demoted by a refusal extends that refusal to cover the
-//     ticket it is issued.
-//   * A REFUSAL IS NEVER EVICTED. A row leaves only when its `until` has
-//     passed, which is at least every listener's session lifetime after
-//     its last full handshake or resumption: from this process's memory
-//     through `dropHeld()`, which journals no delete, so a node whose copy
-//     expired cannot delete a row another node has just renewed; from the
-//     database by `persistence.minted-expiry-purge`, by the `expires_at`
-//     the merged row carries. At the bound (`HANDSHAKE_VERDICT_ENTRIES`) an
-//     `ok` row is forgotten from THIS process's memory to make room —
-//     which only makes a resumption of it wait and fail closed on a
-//     shared-key listener — and a refusal is written whatever the bound
-//     says (`STS-TLS-0106` past it).
+//     partition of the realm whose rules decided: every listener asks
+//     `tls-client` trust of the default realm today.
+//   * BOUNDED: at `VERIFIED_TICKET_ENTRIES` the oldest row this process
+//     holds is forgotten from its memory, which only demotes; an expired
+//     row leaves through the cache registry's ejection (a scheduler job),
+//     from memory by `dropHeld()`, from the database by its `expires_at`.
 //   * CELL-TIER (`persistence/tiers.js`), beside `tls.sessionTicketKey`: a
 //     ticket resumes only inside the cell whose key sealed it.
 //
-// Concurrency: the shared state is a row per (listener, leaf), written by
-// each process from its one thread, synchronously in `secureConnection`,
-// before node's HTTP parser reads a request, and replicated by the change
-// log. The merge is commutative, associative and idempotent, so neither the
-// order two nodes write in nor the order a node pulls in can change the
-// answer; a resumption keeps `authorized` only when this node holds `ok`
-// for every kind its listener asks and no refusal standing, and only a
-// handshake whose checks held writes `ok`. Replication timing decides how
-// long a good session waits, never whether a refused one is trusted.
+// Concurrency: a row is written once, by the one process that holds the
+// handshake, from its one thread, and never changed. A TLS 1.3 ticket on a
+// listener sharing the cluster's ticket key leaves the process only after
+// its row has been FLUSHED (`tls_server.js`, `releaseTicket()`),
+// so a node that resumes it and finds nothing has one read barrier to make
+// (`persistence.syncNow()`); a TLS 1.2 ticket leaves with the handshake's
+// last flight, so its row is flushed as it is recorded and a miss is given
+// a few barriers, #507's arrangement. Two handshakes of one leaf at once
+// write two rows under two keys and cannot meet. Replication timing decides
+// whether a good session waits or is demoted, never whether a refused one
+// is trusted.
 // ---------------------------------------------------------------------------
 const VERDICT_KINDS = ['guards', 'paths'];
-const HANDSHAKE_VERDICT_ENTRIES =
-  CommonProperties.HANDSHAKE_VERDICT_ENTRIES;
+const VERIFIED_TICKET_ENTRIES = CommonProperties.VERIFIED_TICKET_ENTRIES;
+const TICKET_BARRIER_PAUSE_MS =
+  CommonProperties.VERIFIED_TICKET_BARRIER_PAUSE_MS;
 
-// The two expiries of one kind's verdicts. A HOT PATH, no pair.
-function okField(kind) {
-  return kind + 'Ok';
-}
-
-function refusedField(kind) {
-  return kind + 'Refused';
-}
-
-// Whether a row holds a refusal still standing at `now`. A HOT PATH (every
-// read, every eviction candidate), so no Entering/Leaving pair.
-function refusalStands(row, now) {
-  return !!row && VERDICT_KINDS.some(function (kind) {
-    return kindRefused(row, kind, now);
-  });
-}
-
-// When the newest full handshake of each verdict was made, beside the
-// expiries (the merger's second review): a refusal stands only while the
-// handshake that refused is newer than every one that verified. A HOT
-// PATH, no pair.
-function okAtField(kind) {
-  return kind + 'OkAt';
-}
-
-function refusedAtField(kind) {
-  return kind + 'RefusedAt';
-}
-
-// One kind's refusal stands at `now`: not expired, and made after the
-// newest full handshake of the leaf on this listener that met the checks.
-// A tie goes to the refusal. A HOT PATH, no pair.
-function kindRefused(row, kind, now) {
-  return Number(row[refusedField(kind)]) > now &&
-    (Number(row[refusedAtField(kind)]) || 0) >=
-      (Number(row[okAtField(kind)]) || 0);
-}
-
-// THE ONE WAY TWO COPIES OF A ROW BECOME ONE: each expiry the later of the
-// two, a refusal already past its own dropped, and `until` the latest
-// instant anything in the row stands. Neither argument is changed. The
-// clock enters only to drop what every reader already ignores, so two
-// merges at different instants differ only in a refusal no reader would
-// honour. A HOT PATH (every write, every flush of the store and every
-// arriving change), so no Entering/Leaving pair — one would drown the log.
-function mergeHandshakeVerdict(mine, theirs) {
-  const a = mine && typeof mine === 'object' ? mine : {};
-  const b = theirs && typeof theirs === 'object' ? theirs : {};
-  const now = Date.now();
-  const out = { listener: String(a.listener || b.listener || ''), until: 0 };
-  VERDICT_KINDS.forEach(function (kind) {
-    [okField(kind), refusedField(kind)].forEach(function (field) {
-      const at = Math.max(Number(a[field]) || 0, Number(b[field]) || 0);
-      if (at > 0 && (field === okField(kind) || at > now)) {
-        out[field] = at;
-        out.until = Math.max(out.until, at);
-      }
-    });
-    // The handshake times, each the later of the two and compared only at
-    // a read, kept while the verdict they date is.
-    [[okAtField(kind), okField(kind)],
-     [refusedAtField(kind), refusedField(kind)]].forEach(function (pair) {
-      const at = Math.max(Number(a[pair[0]]) || 0, Number(b[pair[0]]) || 0);
-      if (at > 0 && out[pair[1]]) {
-        out[pair[0]] = at;
-      }
-    });
-  });
-  return out;
-}
-
-const handshakeVerdicts = realms.map({
-  persist: 'tls.handshakeVerdicts',
-  retain: 'keep',
-  expiresAt: realms.expiryField('until', 1),
-  mergeRow: mergeHandshakeVerdict,
-  mergeOnApply: true
+const verifiedTickets = realms.map({
+  persist: 'tls.verifiedTickets',
+  retain: 'age',
+  expiresAt: realms.expiryField('until', 1)
 });
-let handshakeVerdictCount = NO_COUNT;
-let pastBoundSaid = false;
+let verifiedTicketCount = NO_COUNT;
 
-// The partition every listener's verdicts are in: the default realm's,
+// The partition every listener's tickets are in: the default realm's,
 // whose `tls-client` trust each of them asks. A HOT PATH, no pair.
-function verdictsHere() {
-  return handshakeVerdicts.realmMap(realms.DEFAULT_ID);
+function ticketsHere() {
+  return verifiedTickets.realmMap(realms.DEFAULT_ID);
 }
 
-// A HOT PATH: one per handshake and per pull while waiting, no pair.
-function verdictKey(listener, raw) {
-  return stsCrypto.digest('sha256', 'tls-handshake-verdict\n' +
-                          String(listener) + '\n' + leafKey(raw), 'hex');
+// The row key: a digest of the listener and the ticket's own digest. A HOT
+// PATH (every handshake with a client certificate), no pair.
+function ticketRowKey(listener, ticket) {
+  return stsCrypto.digest('sha256', 'tls-verified-ticket\n' +
+                          String(listener) + '\n' + String(ticket), 'hex');
 }
 
 /**
- * How long a verdict written now stands: the longest session lifetime any
- * listener's SETTINGS give and a minute, at least an hour — and, when the
- * caller names its listener's own session lifetime, at least that and a
- * minute. A custom listener keeps its lifetime in its own record
- * (`listener_map`), up to 86400 s, which no setting row shows (the merger's
- * second review of the redesign): a refusal there must outlive the
- * listener's own tickets, so `tls_server.js` passes it in.
+ * How long a ticket's row stands: its listener's session lifetime, which is
+ * as long as the ticket can be presented, and a minute; without one, the
+ * longest lifetime the settings give.
  *
  * @param listenerMs - optional; the listener's own session lifetime in ms
  * @returns milliseconds
  */
-function verdictLifetimeMs(listenerMs) {
-  log.debug("Entering verdictLifetimeMs().");
+function ticketLifetimeMs(listenerMs) {
+  log.debug("Entering ticketLifetimeMs().");
   const own = Number(listenerMs) > 0 ? Number(listenerMs) + 60 * 1000 : 0;
-  log.debug("Leaving verdictLifetimeMs().");
-  return Math.max(presentedChainLifetimeMs(), own);
+  log.debug("Leaving ticketLifetimeMs().");
+  return own || presentedChainLifetimeMs();
 }
 
-// Room for one more row: the first row this process holds with no refusal
-// standing is forgotten here (never journalled as a delete), and a refusal
-// goes in whatever is left.
-function makeRoomForVerdict(store, refusing) {
-  log.debug("Entering makeRoomForVerdict().");
-  if (store.size < HANDSHAKE_VERDICT_ENTRIES) {
-    log.debug("Leaving makeRoomForVerdict(). Room.");
-    return true;
-  }
-  const now = Date.now();
-  let dropped = false;
-  for (const [key, row] of store) {
-    if (!refusalStands(row, now) &&
-        handshakeVerdicts.dropHeld(realms.DEFAULT_ID, key) === true) {
-      if (typeof handshakeVerdictCount.evicted === 'function') {
-        handshakeVerdictCount.evicted(1);
-      }
-      dropped = true;
+// Room for one more row: the oldest this process holds is forgotten here,
+// never journalled as a delete, so another node keeps its copy. Forgetting
+// a row only makes a session resume unverified.
+function makeRoomForTicket(store) {
+  log.debug("Entering makeRoomForTicket().");
+  let dropped = 0;
+  for (const key of store.keys()) {
+    if (store.size < VERIFIED_TICKET_ENTRIES) {
       break;
     }
+    if (verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true) {
+      dropped++;
+    }
   }
-  if (!dropped && refusing && !pastBoundSaid) {
-    pastBoundSaid = true;
-    log.warn(errorCodes.tag('STS-TLS-0106') + 'tls: the record of ' +
-             'refused client-certificate handshakes holds ' + store.size +
-             ' rows, every one a refusal, past its bound of ' +
-             HANDSHAKE_VERDICT_ENTRIES + '; refusals are kept anyway, ' +
-             'because forgetting one would let a session resumed from it ' +
-             'verify.');
+  if (dropped && typeof verifiedTicketCount.evicted === 'function') {
+    verifiedTicketCount.evicted(dropped);
   }
-  log.debug("Leaving makeRoomForVerdict(). " + dropped);
-  return dropped || refusing;
-}
-
-// Writes one expiry onto a listener's row of a leaf, through the merge,
-// unless the row already holds it at least `keep` milliseconds ahead.
-function writeVerdictExpiry(listener, raw, field, at, keep, refusing,
-                            dated) {
-  log.debug("Entering writeVerdictExpiry(). " + field);
-  const store = verdictsHere();
-  const key = verdictKey(listener, raw);
-  const held = store.get(key);
-  const now = Date.now();
-  // `dated`: the handshake time to write beside the expiry; `dated.force`
-  // when writing it changes what a reader concludes, whatever the expiry.
-  if (held && Number(held[field]) - now > keep &&
-      !(dated && dated.force)) {
-    // A rewrite would change nothing a reader asks before the next one:
-    // every handshake with a client certificate would otherwise be a
-    // replicated write.
-    log.debug("Leaving writeVerdictExpiry(). Already held.");
-    return;
-  }
-  if (!held && !makeRoomForVerdict(store, refusing)) {
-    // Not recorded: a resumption of it finds nothing, which fails closed
-    // where it may resume on another node and leaves OpenSSL's `ok`
-    // standing elsewhere — what an `ok` would have said.
-    log.debug("Leaving writeVerdictExpiry(). No room for an ok.");
-    return;
-  }
-  const patch = { listener: String(listener) };
-  patch[field] = at;
-  if (dated) {
-    patch[dated.field] = dated.at;
-  }
-  store.set(key, mergeHandshakeVerdict(held, patch));
-  log.debug("Leaving writeVerdictExpiry().");
+  log.debug("Leaving makeRoomForTicket(). " + dropped);
 }
 
 /**
- * Records what one kind of check said of a full handshake's chain, for
- * every session resumed from it on that listener.
+ * Records a ticket issued by a full handshake whose chain met the kinds of
+ * check named, for every session resumed from it on that listener. Never
+ * called for a refusal.
  *
  * @param listener - the listener's id, the same on every node
- * @param raw - the leaf's DER
- * @param kind - `guards` or `paths`
- * @param ok - whether the chain met them
+ * @param ticket - the ticket's digest (`tls_server.js`'s `ticketOf()`)
+ * @param kinds - the kinds the handshake was asked and passed
  * @param listenerMs - optional; the listener's own session lifetime in ms
+ * @returns whether a row was written
  */
-function recordHandshakeVerdict(listener, raw, kind, ok, listenerMs) {
-  log.debug("Entering recordHandshakeVerdict(). " + kind);
-  if (VERDICT_KINDS.indexOf(kind) === -1) {
-    log.debug("Leaving recordHandshakeVerdict(). Unknown kind.");
-    throw new Error('recordHandshakeVerdict(): unknown kind ' + kind);
-  }
-  const life = verdictLifetimeMs(listenerMs);
-  // A refusal is written whenever its handshake happens, so it stands a
-  // whole lifetime after the last handshake that refused; an `ok` only
-  // when half of it has gone.
-  const now = Date.now();
-  const held = verdictsHere().get(verdictKey(listener, raw));
-  // An `ok` behind a refusal is written however fresh the `ok` already
-  // held: its time is what ends that refusal at the next read.
-  const force = !!ok && !!held && kindRefused(held, kind, now);
-  writeVerdictExpiry(listener, raw, ok ? okField(kind) : refusedField(kind),
-                     now + life, ok ? life / 2 : life - 1000, !ok,
-                     { field: ok ? okAtField(kind) : refusedAtField(kind),
-                       at: now, force: force });
-  log.debug("Leaving recordHandshakeVerdict(). " + (ok ? 'ok' : 'refused'));
-}
-
-/**
- * Keeps a listener's `ok` of a leaf for another session lifetime, when half
- * of it has gone; for a resumption that met it and stays verified. It never
- * touches a refusal.
- *
- * @param listener - the listener's id
- * @param raw - the leaf's DER
- * @param listenerMs - optional; the listener's own session lifetime in ms
- */
-function keepHandshakeVerdict(listener, raw, listenerMs) {
-  log.debug("Entering keepHandshakeVerdict().");
-  const held = verdictsHere().get(verdictKey(listener, raw));
-  const now = Date.now();
-  const life = verdictLifetimeMs(listenerMs);
-  VERDICT_KINDS.forEach(function (kind) {
-    if (held && Number(held[okField(kind)]) > now) {
-      writeVerdictExpiry(listener, raw, okField(kind), now + life,
-                         life / 2, false);
-    }
+function recordVerifiedTicket(listener, ticket, kinds, listenerMs) {
+  log.debug("Entering recordVerifiedTicket().");
+  const passed = (kinds || []).filter(function (kind) {
+    return VERDICT_KINDS.indexOf(kind) !== -1;
   });
-  log.debug("Leaving keepHandshakeVerdict().");
-}
-
-/**
- * Extends the refusals standing in a listener's record of a leaf, of the
- * kinds that listener asks now, to cover the ticket a demoted resumption is
- * about to be issued: OpenSSL issues one on a TLS 1.3 resumption, dated
- * now (the comment above). A kind the listener no longer asks lapses at its
- * own expiry (the merger's third review).
- *
- * @param listener - the listener's id
- * @param raw - the leaf's DER
- * @param listenerMs - optional; the listener's own session lifetime in ms
- * @param kinds - the kinds the listener asks of this resumption
- */
-function extendHandshakeRefusal(listener, raw, listenerMs, kinds) {
-  log.debug("Entering extendHandshakeRefusal().");
-  const held = verdictsHere().get(verdictKey(listener, raw));
-  const now = Date.now();
-  const life = verdictLifetimeMs(listenerMs);
-  (kinds || []).forEach(function (kind) {
-    if (held && VERDICT_KINDS.indexOf(kind) !== -1 &&
-        kindRefused(held, kind, now)) {
-      // Only a refusal still standing — not one a later good handshake
-      // of the leaf has ended. Two lifetimes ahead, rewritten once less
-      // than one is left: a ticket issued now lives at most a session
-      // lifetime, which is under `life`, so the refusal always outlives
-      // it, and a client resuming every few seconds costs one replicated
-      // write a lifetime.
-      writeVerdictExpiry(listener, raw, refusedField(kind), now + 2 * life,
-                         life, true);
-    }
-  });
-  log.debug("Leaving extendHandshakeRefusal().");
-}
-
-// What a listener's record says of a leaf, for the kinds that listener asks
-// NOW: false while a refusal of one of them stands, true when each holds an
-// `ok` still standing, null while one is missing or expired. A kind it no
-// longer asks (paranoid PKI mode's `paths` on LDAPS once the mode is off,
-// where `holdToPathRules()` is not asked and could never clear it) neither
-// demotes nor is extended, and lapses at its own expiry (the merger's third
-// review). A HOT PATH (per resumption and per pull while
-// waiting), so no Entering/Leaving pair.
-function handshakeVerdict(listener, raw, kinds) {
-  const held = verdictsHere().get(verdictKey(listener, raw));
-  if (held) {
-    handshakeVerdictCount.hit();
-  } else {
-    handshakeVerdictCount.miss();
-  }
-  const now = Date.now();
-  if (!held) {
-    return null;
-  }
-  if ((kinds || []).some(function (kind) {
-    return kindRefused(held, kind, now);
-  })) {
+  if (!ticket || !passed.length) {
+    log.debug("Leaving recordVerifiedTicket(). Nothing passed.");
     return false;
   }
+  const store = ticketsHere();
+  const key = ticketRowKey(listener, ticket);
+  if (!store.has(key)) {
+    makeRoomForTicket(store);
+  }
+  store.set(key, { listener: String(listener), kinds: passed.slice().sort(),
+                   until: Date.now() + ticketLifetimeMs(listenerMs) });
+  log.debug("Leaving recordVerifiedTicket(). " + passed.join(','));
+  return true;
+}
+
+// What a listener's record says of a resumed session's ticket, for the
+// kinds that listener asks NOW: true when its row stands and holds every
+// one, false when it stands and lacks one, null when there is no row (none
+// was written, it has not arrived, or it is gone). A HOT PATH (per
+// resumption), so no Entering/Leaving pair.
+function verifiedTicket(listener, ticket, kinds) {
+  const held = ticket ? ticketsHere().get(ticketRowKey(listener, ticket))
+                      : null;
+  const standing = !!held && Number(held.until) > Date.now();
+  if (standing) {
+    verifiedTicketCount.hit();
+  } else {
+    verifiedTicketCount.miss();
+  }
+  if (!standing) {
+    return null;
+  }
+  const has = Array.isArray(held.kinds) ? held.kinds : [];
   return (kinds || []).every(function (kind) {
-    return Number(held[okField(kind)]) > now;
-  }) ? true : null;
+    return has.indexOf(kind) !== -1;
+  });
 }
 
 /**
- * Marks a resumed session as waiting for its listener's record of one kind
- * of check; `awaitResumedChain()` settles it.
+ * Marks a resumed session as waiting for its ticket's row, for one kind of
+ * check; `awaitResumedChain()` settles it after a read barrier.
  *
  * @param socket - the TLS socket
  * @param listener - the listener's id
+ * @param ticket - the ticket's digest
  * @param kind - `guards` or `paths`
- * @param listenerMs - optional; the listener's own session lifetime in ms,
- *   for the record the settlement keeps or extends
+ * @param barriers - optional; how many read barriers a miss is given (a
+ *   TLS 1.2 ticket's row can be a moment behind its ticket), at least one
  */
-function markVerdictPending(socket, listener, kind, listenerMs) {
+function markVerdictPending(socket, listener, ticket, kind, barriers) {
   log.debug("Entering markVerdictPending(). " + kind);
   const wanted = socket.stsResumedVerdictWanted ||
-    { listener: String(listener), kinds: [],
-      lifeMs: Number(listenerMs) > 0 ? Number(listenerMs) : 0 };
+    { listener: String(listener), ticket: String(ticket), kinds: [],
+      barriers: Math.max(1, Number(barriers) || 1) };
   if (wanted.kinds.indexOf(kind) === -1) {
     wanted.kinds.push(kind);
   }
@@ -1186,13 +969,14 @@ function rememberedChain(raw) {
 // ---------------------------------------------------------------------------
 /**
  * Waits, bounded by `tls.resumedChainWaitMs`, for the replicated chain of a
- * resumed TLS session's client certificate, and for the verdict a marked
- * socket is waiting for.
+ * resumed TLS session's client certificate and for paranoid PKI mode's
+ * verdict, and by read barriers for its ticket's row (#3105), as a marked
+ * socket needs.
  *
  * @param socket - the request's TLS socket
  * @param options - optional; `verdictOnly` for a listener that needs the
- *   chain guards' verdict and not the chain (LDAPS and the debugger outside
- *   paranoid PKI mode, #3082)
+ *   ticket's row and not the chain (LDAPS and the debugger outside paranoid
+ *   PKI mode, #3082, #3105)
  * @returns a promise of true when no wait was needed or the chain arrived,
  *   false when the wait ran out
  */
@@ -1275,8 +1059,8 @@ function demoteUnsettled(socket, e) {
 }
 
 // WHETHER A RESUMED SESSION'S VERDICT IS STILL TO BE SETTLED (#3105 review):
-// paranoid PKI mode's hold (#1360), or its listener's record of the chain
-// guards and the path rules (`stsResumedVerdictWanted`, #3105's redesign).
+// paranoid PKI mode's hold (#1360), or the row of the ticket it presents
+// (`stsResumedVerdictWanted`, `tls.verifiedTickets`, #3105).
 // Until `awaitResumedChain()` settles it, `authorized` is OpenSSL's `true`
 // for a chain this process may already have demoted, so every reader that
 // records or forwards a verdict — `tls_server.js`'s
@@ -1299,12 +1083,12 @@ function resumedVerdictPending(socket) {
 
 // A RESUMED SESSION WHOSE VERDICT IS NOT KNOWN HERE YET. Paranoid PKI mode's
 // hold (#1360) ran on whichever node saw the full handshake, and its verdict
-// is on its way in the same row as the chain; the listener's record of the
-// chain guards and the path rules (#3105) is on its way in
-// `tls.handshakeVerdicts`. Neither can answer inside the handshake that
-// resumes, so the socket is left marked, this settles it before any request
-// is answered, and what nothing established after the wait is demoted. A
-// socket marked for both needs both.
+// is on its way in the same row as the chain; the row of the ticket the
+// session presents (#3105) may be on its way in `tls.verifiedTickets`.
+// Neither can answer inside the handshake that resumes, so the socket is
+// left marked, this settles it before any request is answered, and what
+// nothing established after the wait is demoted. A socket marked for both
+// needs both.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
   if (!resumedVerdictPending(socket)) {
@@ -1333,35 +1117,21 @@ function settleResumedHold(socket) {
     log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
              'certificate is treated as unverified: ' + why + '.');
   }
-  if (wanted && raw && held !== null) {
-    try {
-      if (held === true) {
-        // A session in use keeps its record.
-        keepHandshakeVerdict(wanted.listener, raw, wanted.lifeMs);
-      } else {
-        // A demoted resumption is issued a ticket of its own: the refusal
-        // that demoted it must outlive that ticket.
-        extendHandshakeRefusal(wanted.listener, raw, wanted.lifeMs,
-                               wanted.kinds);
-      }
-    } catch (e) {
-      log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
-    }
-  }
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
-// What the verdicts a socket is marked for say of its leaf together: false
-// when either says false, true when every one asked says true, null while
-// one is still missing. A HOT PATH: read per pull while a resumed session
-// waits, so no Entering/Leaving pair.
+// What the verdicts a socket is marked for say of it together: false when
+// either says false, true when every one asked says true, null while one is
+// still missing. A HOT PATH: read per pull while a resumed session waits,
+// so no Entering/Leaving pair.
 function pendingVerdict(raw, holdPending, wanted) {
   const verdicts = [];
   if (holdPending) {
     verdicts.push(rememberedHold(raw));
   }
   if (wanted) {
-    verdicts.push(handshakeVerdict(wanted.listener, raw, wanted.kinds));
+    verdicts.push(verifiedTicket(wanted.listener, wanted.ticket,
+                                 wanted.kinds));
   }
   if (verdicts.indexOf(false) !== -1) {
     return false;
@@ -1369,12 +1139,27 @@ function pendingVerdict(raw, holdPending, wanted) {
   return verdicts.length && verdicts.indexOf(null) === -1 ? true : null;
 }
 
+// One read barrier: everything committed before now, pulled. A store that
+// cannot pull answers at once, and a barrier that fails is only one fewer
+// chance for a row to arrive.
+async function readBarrier(persistence) {
+  log.debug("Entering readBarrier().");
+  try {
+    if (persistence && typeof persistence.syncNow === 'function') {
+      await persistence.syncNow();
+    }
+  } catch (e) {
+    log.debug("Caught in readBarrier(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving readBarrier().");
+}
+
 async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
   // What the socket is marked as waiting for: paranoid PKI mode's hold
-  // (#1360) needs the verdict AND the chain; the listener's record of the
-  // chain guards and the path rules (#3105) the verdict, and the chain only
-  // where this wait is for it too.
+  // (#1360) needs the verdict AND the chain; the row of the ticket the
+  // session presents (#3105) the verdict, and the chain only where this
+  // wait is for it too.
   const holdPending = !!(socket && socket.stsResumedHoldPending);
   const wanted = (socket && socket.stsResumedVerdictWanted) || null;
   if (!socket || typeof socket.isSessionReused !== 'function' ||
@@ -1406,7 +1191,8 @@ async function waitForResumedRow(socket, options) {
     // pair. The chain alone will not do while a verdict is awaited.
     if (holdPending || wanted) {
       // A refusal settles it at once; verdicts that held, with the chain
-      // when the chain is what this wait is also for.
+      // when the chain is what this wait is also for. The ticket's row is
+      // asked through its barrier above, never waited for on a clock.
       const verdict = pendingVerdict(peer.raw, holdPending, wanted);
       return verdict === false ||
              (verdict === true && (!needsChain || !!heldChain(key)));
@@ -1417,16 +1203,42 @@ async function waitForResumedRow(socket, options) {
     log.debug("Leaving waitForResumedRow(). Held.");
     return true;
   }
-  const budget = Number(config.value('tls.resumedChainWaitMs'));
-  const waitMs = Number.isFinite(budget) && budget > 0 ? budget : 0;
-  const started = Date.now();
-  const deadline = started + waitMs;
   let persistence = null;
   try {
     persistence = require('../persistence/persistence');
   } catch (e) {
     log.debug("Caught in waitForResumedRow(): " + ((e && e.message) || e));
   }
+  if (wanted) {
+    // THE TICKET'S ROW IS A READ BARRIER AWAY, NOT A TIMEOUT (#3105): a TLS
+    // 1.3 ticket left the node that issued it only once its row was
+    // flushed, so everything committed before this moment, pulled, holds
+    // it if it was ever written; a TLS 1.2 ticket's row is flushed as it
+    // is recorded, a moment after its ticket, so a miss there is given a
+    // few. What is still missing then was never written — a refused
+    // handshake — or is lost, and the settlement demotes it.
+    for (let i = 0; i < wanted.barriers &&
+         verifiedTicket(wanted.listener, wanted.ticket,
+                        wanted.kinds) === null; i++) {
+      if (i > 0) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, TICKET_BARRIER_PAUSE_MS);
+        });
+      }
+      await readBarrier(persistence);
+    }
+    if (verifiedTicket(wanted.listener, wanted.ticket,
+                       wanted.kinds) !== true || here()) {
+      // Refused, absent or lost: the settlement demotes it, and no chain
+      // is waited for a session that will not be trusted.
+      log.debug("Leaving waitForResumedRow(). Settled by the barrier.");
+      return true;
+    }
+  }
+  const budget = Number(config.value('tls.resumedChainWaitMs'));
+  const waitMs = Number.isFinite(budget) && budget > 0 ? budget : 0;
+  const started = Date.now();
+  const deadline = started + waitMs;
   while (Date.now() < deadline) {
     const left = deadline - Date.now();
     try {
@@ -6785,65 +6597,57 @@ function registerCaches() {
       return out;
     }
   });
-  handshakeVerdictCount = cacheRegistry.register({
-    name: 'tls.handshake-verdicts',
-    title: 'Client certificate handshakes, for resumed sessions',
-    description: 'What the chain guards and the path rules said of a ' +
-      'verified client certificate chain on a full TLS handshake, per ' +
-      'listener and leaf, which every session resumed from it is held to ' +
-      '(#3105). A refusal is never written over and never forgotten ' +
-      'before every session made from it has expired.',
+  verifiedTicketCount = cacheRegistry.register({
+    name: 'tls.verified-tickets',
+    title: 'Verified client certificate tickets, for resumed sessions',
+    description: 'The session tickets issued by full TLS handshakes whose ' +
+      'client certificate chain met the chain guards and the path rules, ' +
+      'per listener, each with the kinds of check it passed (#3105). A ' +
+      'resumed session keeps its certificate verified only when its ' +
+      'ticket is here; nothing is written for a refused handshake, so a ' +
+      'lost row can only demote. Keyed by digests only: no ticket id or ' +
+      'session secret is held.',
     owner: 'common/revocation_status.js',
     scope: 'realm',
     persisted: true,
     maxEntries: function () {
-      return HANDSHAKE_VERDICT_ENTRIES;
+      return VERIFIED_TICKET_ENTRIES;
     },
-    bound: 'Enforced: ' + HANDSHAKE_VERDICT_ENTRIES + ' rows per realm; ' +
-      'the first row this process holds that refused nothing is forgotten ' +
-      'here to make room, and a refusal is kept past the bound ' +
-      '(STS-TLS-0106).',
+    bound: 'Enforced: ' + VERIFIED_TICKET_ENTRIES + ' rows per realm; ' +
+      'the oldest row this process holds is forgotten here to make room, ' +
+      'which only makes a resumption of it unverified.',
     lifetime: function () {
-      return 'Replicated and merged, a refusal never overwritten: an ' +
-        'hour, or the longest session lifetime of any listener and a ' +
-        'minute when longer, renewed by the next full handshake of the ' +
-        'leaf on that listener or a resumption that meets it.';
+      return 'Written once and replicated: the listener\'s session ' +
+        'lifetime and a minute from the full handshake, which is as long ' +
+        'as its ticket can be presented.';
     },
     // Ejected from THIS process's memory only (`dropHeld()`, no delete
-    // journalled): a node whose copy has expired must not delete a row
-    // another node has just renewed. The database's copy goes by its
-    // `expires_at` (`persistence.minted-expiry-purge`).
+    // journalled); the database's copy goes by its `expires_at`
+    // (`persistence.minted-expiry-purge`).
     eject: function (now) {
-      log.debug("Entering eject() (handshake verdicts).");
+      log.debug("Entering eject() (verified tickets).");
       const at = Number(now) || Date.now();
       const gone = [];
-      verdictsHere().forEach(function (row, key) {
+      ticketsHere().forEach(function (row, key) {
         if (!row || !(Number(row.until) > at)) {
           gone.push(key);
         }
       });
       const n = gone.filter(function (key) {
-        return handshakeVerdicts.dropHeld(realms.DEFAULT_ID, key) === true;
+        return verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true;
       }).length;
-      log.debug("Leaving eject() (handshake verdicts). " + n);
+      log.debug("Leaving eject() (verified tickets). " + n);
       return n;
     },
     entries: function () {
       const out = [];
-      const now = Date.now();
-      verdictsHere().forEach(function (row, key) {
+      ticketsHere().forEach(function (row, key) {
         const until = row && Number(row.until) > 0 ? Number(row.until) : null;
         out.push({ realm: realms.DEFAULT_ID,
-                   key: String(key).slice(0, 16) + '… (' +
+                   key: String(key).slice(0, 16) + '\u2026 (' +
                         String((row && row.listener) || '?') + ': ' +
-                        VERDICT_KINDS.map(function (kind) {
-                          const state = row &&
-                            kindRefused(row, kind, now)
-                            ? 'refused'
-                            : (row && Number(row[okField(kind)]) > now
-                              ? 'ok' : '-');
-                          return kind + ' ' + state;
-                        }).join(', ') + ')',
+                        (row && Array.isArray(row.kinds)
+                          ? row.kinds.join(', ') : '-') + ')',
                    validUntil: until, basis: 'content-keyed' });
       });
       return out;
@@ -6898,7 +6702,7 @@ function resetCache() {
   inFlight.clear();
   parsed.clear();
   presentedChains.clear();
-  verdictsHere().clear();
+  ticketsHere().clear();
   certCache.clear();
   pemFiles.clear();
   log.debug("Leaving resetCache().");
@@ -6936,14 +6740,11 @@ module.exports = {
   rememberHold: rememberHold,
   rememberedHold: rememberedHold,
   awaitResumedChain: awaitResumedChain,
-  recordHandshakeVerdict: recordHandshakeVerdict,
-  keepHandshakeVerdict: keepHandshakeVerdict,
-  extendHandshakeRefusal: extendHandshakeRefusal,
+  recordVerifiedTicket: recordVerifiedTicket,
+  verifiedTicket: verifiedTicket,
+  ticketLifetimeMs: ticketLifetimeMs,
   demoteUnsettled: demoteUnsettled,
-  verdictLifetimeMs: verdictLifetimeMs,
-  handshakeVerdict: handshakeVerdict,
   markVerdictPending: markVerdictPending,
-  mergeHandshakeVerdict: mergeHandshakeVerdict,
   resumedVerdictPending: resumedVerdictPending,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the

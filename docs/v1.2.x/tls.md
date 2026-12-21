@@ -243,42 +243,41 @@ listeners, every chain OpenSSL verifies is also held to RFC 5280's path
 rules, which OpenSSL does not fully enforce, and a chain that breaks one is
 unverified (#201).
 
-Each full handshake records what these checks said of the chain, for the
-listener and the client's certificate, and the record replicates to every
-node (#3082, #3105). A record that says refused is never overwritten: not by
-a later handshake that passed, not by another node's copy, and not by the
-store making room. It stays until every session made from that handshake
-has expired. A resumed session then gets the verdict of the full handshake
-it resumes, in every mode:
+So this service records the session TICKETS of full handshakes whose chain
+passed every check the listener asked, and nothing for a handshake that did
+not (#3082, #3105). The record replicates to every node. A resumed session
+is verified only when the ticket it resumes is recorded for its listener,
+with every check that listener asks now, in every mode:
 
-* **The full handshake was refused**: the resumed session is unverified
-  (`STS-TLS-0058`).
-* **No record has reached this node yet, on a listener that shares an
+* **The full handshake was refused**: none of its tickets was recorded, so
+  every session resumed from it is unverified (`STS-TLS-0058`), on every
+  node. A later full handshake of the same certificate that passes does not
+  change that: its own tickets are recorded, not the refused one's.
+* **The full handshake passed**: its sessions are verified wherever they
+  resume, for as long as the ticket can be presented, which is the
+  listener's session lifetime from the full handshake. This service never
+  issues a new ticket on a resumption, so no session outlives the full
+  handshake it came from by more than that.
+* **The record has not reached this node yet, on a listener that shares an
   active-active cluster's session-ticket key** (the main port unless
-  `tls.mainPortSharedTickets` is off, and LDAPS): the connection waits for
-  the record before any request on it is answered or relayed to another
-  cell, for at most `tls.resumedChainWaitMs` (2000 ms by default). If the
-  record says the chain was accepted, the session is verified. If it says
-  refused, or nothing arrives in time, the session is unverified
-  (`STS-TLS-0058`). With `tls.resumedChainWaitMs` at `0`, such a session is
-  unverified at once.
-* **On a single node, in an active-passive pair, and on a listener with
-  tickets of its own** (a custom listener), a session always resumes on the
-  node that made it, whose record was written before the session's first
-  request, so nothing waits.
+  `tls.mainPortSharedTickets` is off, and LDAPS): a TLS 1.3 ticket of a
+  verified handshake is sent only once its record is committed, so the
+  node makes one read of the store before any request on the connection is
+  answered or relayed to another cell; a TLS 1.2 session, whose ticket
+  leaves a moment before its record, gets a few. Nothing waits on a clock.
+  A session whose record is still missing then is unverified.
+* **The record is lost** (the store dropped it to make room, or a node lost
+  its copy): the session is unverified (`STS-TLS-0058`) until the client's
+  next full handshake. A lost record can only demote a good session; it
+  can never make a refused one verified.
 
-A refusal ends early only one way: a later full handshake on the same
-listener in which the same certificate passes every check, for example
-through a re-issued Intermediate. The certificate has then just proved
-itself through a compliant chain, so its sessions, including any resumed
-from the refused handshake, are verified from then on.
-
-A refusal lasts as long as sessions keep resuming from it. Each resumed
-session it makes unverified extends it, under paranoid PKI mode too, so a
-session resumed again and again never outlives the refusal. A listener asks
-only the checks it asks now. LDAPS and the debugger listener ask the path
-rules only under paranoid PKI mode, so once the mode is off, a path-rule
-refusal recorded there under it no longer applies, and it expires on its own.
+The record holds digests only: of the ticket's session ID in TLS 1.3, and
+of the session's master secret in TLS 1.2, under a digest of the listener.
+No ticket and no session secret is stored. A listener asks only the checks
+it asks now: LDAPS and the debugger listener ask the path rules only under
+paranoid PKI mode, so a session made there before the mode was turned on is
+unverified once it is on, and one made under the mode resumes verified once
+it is off if its handshake passed.
 
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.

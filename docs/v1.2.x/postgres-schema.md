@@ -602,7 +602,7 @@ tests):
 | OpenID Federation | `oidfed.registerGeneration` |
 | Reports | `report.definitions`, `report.jobs`, `report.control` (the finished bytes are in `sts_report_artifacts`) |
 | Console statistics and audit | `admin_stats.tokens`, `admin_stats.artifacts`, `admin_stats.revokedArtifacts`, `admin_stats.revokedJtis`, `admin_stats.claimSets`, `admin_stats.users`, `admin_stats.calls`, `admin_stats.nums`, `admin_stats.scimCounts`, `claim_attributes.selections`, `xacml_monitor.counters`, `xacml_pep_registry.liveness`, `audit.events`, `audit.nums` |
-| TLS | `tls.handshakeVerdicts` (what a full handshake's checks said, per listener and leaf, merged so a refusal is never written over) |
+| TLS | `tls.verifiedTickets` (the session tickets of full handshakes whose client chain passed the chain guards and the path rules, per listener, keyed by digests only; nothing is written for a refusal) |
 | Process-wide | `security.rateLimitBuckets`, `ldap.clusterConnections`, `ldap.clusterSignOuts`, `scheduler.runs`, `signing.history`, `tls.listenerAnnounced`, `tls.listenerKeys`, `tls.presentedChains`, `tls.ticketNames` |
 
 To list them from a running tree:

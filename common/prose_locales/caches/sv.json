@@ -1595,21 +1595,21 @@
     "en": "7e34d7e487ace8d1",
     "text": "Ingen utgång: en ersatt Issuing CA ändrar nyckeln. När det är fullt töms hela minnet på en gång."
   },
-  "caches.store.tls.handshake-verdicts.title": {
-    "en": "d87f3259bf14b9b8",
-    "text": "Handskakningar med klientcertifikat, för återupptagna sessioner"
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Verifierade klientcertifikatbiljetter, för återupptagna sessioner"
   },
-  "caches.store.tls.handshake-verdicts.description": {
-    "en": "c4ada56187cc53c7",
-    "text": "Vad kedjekontrollerna och sökvägsreglerna kom fram till om en verifierad klientcertifikatkedja vid en fullständig TLS-handskakning, per lyssnare och lövcertifikat, och som varje session som återupptas från den hålls till (#3105). En avvisning skrivs aldrig över och glöms aldrig innan varje session som skapats från den har gått ut."
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Sessionsbiljetterna som utfärdats av fullständiga TLS-handskakningar vars klientcertifikatkedja klarade kedjekontrollerna och sökvägsreglerna, per lyssnare, var och en med de typer av kontroller den klarade (#3105). En återupptagen session behåller sitt certifikat som verifierat endast när dess biljett finns här; ingenting skrivs för en avvisad handskakning, så en förlorad rad kan bara nedgradera. Nycklad endast med kontrollsummor: inget biljett-id eller sessionshemlighet lagras."
   },
-  "caches.store.tls.handshake-verdicts.bound": {
-    "en": "f86575996b6fbbdb",
-    "text": "Upprätthålls: 65536 rader per sfär; för att ge plats glöms här den första rad som processen har som inte avvisade något, och en avvisning behålls även över gränsen (STS-TLS-0106)."
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "dfb080d0730c9932",
+    "text": "Upprätthålls: 65536 rader per realm; den äldsta rad den här processen håller glöms här för att ge plats, vilket bara gör en återupptagning av den overifierad."
   },
-  "caches.store.tls.handshake-verdicts.lifetime": {
-    "en": "f80c368ccf7039a5",
-    "text": "Replikerad och sammanslagen, en avvisning skrivs aldrig över: en timme, eller den längsta sessionslivslängden för någon lyssnare plus en minut när den är längre, förnyad av lövcertifikatets nästa fullständiga handskakning på den lyssnaren eller av en återupptagning som möter den."
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Skrivs en gång och replikeras: lyssnarens sessionslivslängd plus en minut från den fullständiga handskakningen, vilket är så länge dess biljett kan visas upp."
   },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",

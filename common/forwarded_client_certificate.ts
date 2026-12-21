@@ -265,7 +265,7 @@ class ForwardedClientCertificate {
   // A PROXY WHOSE OWN RESUMED SESSION IS STILL UNSETTLED IS NOT TRUSTED
   // (#3105, third review). `authorized` is OpenSSL's `true` until
   // `revocation_status.awaitResumedChain()` has settled the proxy's
-  // resumption against its full handshake's verdict, and a chain demoted
+  // resumption against its ticket's row, and a chain demoted
   // there must not vouch for a forwarded certificate. `common/app.js` runs
   // that wait above this middleware; this is the backstop, by the one
   // predicate every reader asks. Required lazily: `revocation_status`
