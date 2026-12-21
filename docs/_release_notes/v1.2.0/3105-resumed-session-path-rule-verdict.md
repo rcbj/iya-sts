@@ -2,6 +2,7 @@
 title: "A TLS session resumed on any node gets its full handshake's path-rule verdict"
 kind: security
 issue: 3105
+pr: 3106
 backport: "1.1.x"
 ---
 
