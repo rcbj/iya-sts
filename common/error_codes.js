@@ -25744,6 +25744,170 @@ const CODES = [
       'attempt is audited. A request that presents no token is ' +
       'development\'s open management API and is not this (#3028).',
     spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0072',
+    summary: 'A delegation was refused because there is none in that ' +
+      'direction, one already exists in that direction, or the one ' +
+      'named is not live. The reverse direction is not a delegation ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0073',
+    summary: 'A child delegation was refused because it widens a scope, ' +
+      'an audience, a resource, an operation, an approval, a time, or ' +
+      'the downstream list, or because a constraint was rejected ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0074',
+    summary: 'A delegation was refused because it is deeper than the ' +
+      'parent allows. A human-to-agent delegation defaults to one hop ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0075',
+    summary: 'A delegation was refused because it would repeat an agent ' +
+      'already on the chain (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0076',
+    summary: 'A delegation was refused because the delegate is not one ' +
+      'the parent delegation names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0077',
+    summary: 'A delegation was refused at use because it is expired or ' +
+      'revoked. Resuming an agent does not revive it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0078',
+    summary: 'A delegation was refused because it does not say when it ' +
+      'expires (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0079',
+    summary: 'A delegation was refused because a scope is not one the ' +
+      'delegator holds (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0080',
+    summary: 'A use was refused because the requested scopes, audiences, ' +
+      'resources, and operations do not overlap the delegation ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0081',
+    summary: 'A delegation was refused because a party was not named, ' +
+      'is not a person, a group, an application, or an agent, or ' +
+      'because the sponsor is not a person, a group, or an application ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0090',
+    summary: 'A session was refused because the agent, the delegation, ' +
+      'the audience, or the session id was not named (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0091',
+    summary: 'A session was refused because no session has that id ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0092',
+    summary: 'A session was refused because that session is not live ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0105',
+    summary: 'Issuance was refused because the relationship was not ' +
+      'named, is not active, or has expired (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0106',
+    summary: 'Issuance was refused because the intersection of the ' +
+      'request and the relationship is empty (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0107',
+    summary: 'Issuance was refused because the agent was not named, is ' +
+      'not the delegate, or is not the agent of this exchange ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0108',
+    summary: 'Issuance was refused because the session was not named or ' +
+      'is not the session of this exchange (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0109',
+    summary: 'Issuance was refused because the audience was not named ' +
+      'or is not the audience of this exchange (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0110',
+    summary: 'A presented act chain was refused as authority. The chain ' +
+      'is not the grant (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0111',
+    summary: 'A human token was refused at the tool (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0112',
+    summary: 'OnBehalfOf was refused because the relationship does not ' +
+      'include impersonation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0113',
+    summary: 'A workload grant was refused because the requested scope ' +
+      'is outside the relationship (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0120',
+    summary: 'An authorization was denied because a capability was ' +
+      'treated as a grant. A capability is a description (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0121',
+    summary: 'An authorization was denied because the operation or the ' +
+      'resource is not in the delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0122',
+    summary: 'An authorization was denied because an explicit deny wins ' +
+      'over the delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0123',
+    summary: 'An authorization was denied because the subject, the ' +
+      'operation, the resource, or the relationship was not named ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0124',
+    summary: 'An authorization was denied because there is no ' +
+      'relationship (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0135',
+    summary: 'An approval was refused because a required field was ' +
+      'missing, the expiry is not an instant, the approval was already ' +
+      'asked, the list is full, or no approval has that id (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0136',
+    summary: 'A redeem was refused because the presented approval does ' +
+      'not match the transaction. A missing field is not filled from ' +
+      'the stored row (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0137',
+    summary: 'A redeem was refused because the approval was already ' +
+      'spent, or the single-use claim could not confirm it unused ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0138',
+    summary: 'A redeem was refused because the approval has expired ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0139',
+    summary: 'A redeem was refused because the approval was rejected ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0140',
+    summary: 'A redeem was refused because the approver is the agent ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0150',
+    summary: 'A risk fact was refused because the subject was not named ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0151',
+    summary: 'A risk fact was refused because the caller supplied a ' +
+      'level. The level is derived from the score (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0152',
+    summary: 'A risk evaluation was refused because the delegation ' +
+      'relationship was not named (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0153',
+    summary: 'A risk evaluation was refused because the execution ' +
+      'session was not named (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0154',
+    summary: 'A compromise mark was refused because it could not be ' +
+      'stored (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

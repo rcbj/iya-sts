@@ -1,0 +1,819 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_approvals.ts
+//
+// ---------------------------------------------------------------------------
+// ONE TRANSACTION, SPENT ONCE (#3028, section 12).
+//
+// ask() stores a pending approval. redeem() hashes the fields the
+// caller presents and, when they are the approval that was asked,
+// spends it by calling cluster_claims.claim(). The scope is
+// `agent-approval` and the value is the approval id. The claim is
+// the spend: two redeems at once produce one success, and a claim
+// that answers `store` is refused. Nothing here takes its own lock.
+//
+// The hash covers the approval id, the payment id, the amount, the
+// payee, the agent, the relationship and the delegator, in that
+// order. A field omitted on redeem is hashed as absent. It is not
+// copied off the stored row, and a row with no hash is not given
+// one. The row keeps the hash, the agent id, the expiry and the
+// state. It does not keep the amount or the payee, so a later
+// redeem cannot fill them in. The approver is not in the hash. An
+// approver who is the agent, or the urn:uuid of that agent, is
+// refused, and that attempt does not spend the approval.
+//
+// The pending list holds at most CAP rows. An ask that finds the
+// list full drops expired unspent rows first. A new ask is not
+// refused while those rows were the only reason it was full.
+//
+// A library (rule 3). It registers no route. Standing approval,
+// holds and hosts are not this module.
+// ---------------------------------------------------------------------------
+
+import bunyan = require('bunyan');
+import config = require('./config');
+import errorCodes = require('./error_codes');
+import stsCrypto = require('./crypto');
+import realms = require('./realms');
+import claims = require('../cluster/cluster_claims');
+
+const log = bunyan.createLogger({ name: 'sts-agent-approvals' });
+config.registerLogger(log);
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+const NAME_APPROVAL = 'Name the approval.';
+const NAME_DELEGATOR = 'Name the delegator.';
+const NAME_AGENT = 'Name the agent.';
+const NAME_RELATIONSHIP = 'Name the relationship.';
+const NAME_PAYMENT = 'Name the payment.';
+const NAME_AMOUNT = 'Name the amount.';
+const NAME_PAYEE = 'Name the payee.';
+const NAME_EXPIRY = 'Name when the approval expires.';
+const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, ' +
+  'such as 2026-12-19T00:00:00Z.';
+const ALREADY = 'That approval was already asked.';
+const FULL = 'The list of approvals is full.';
+const MISMATCH = 'The approval does not match the transaction.';
+const SPENT = 'That approval was already spent.';
+const EXPIRED = 'That approval has expired.';
+const REJECTED = 'That approval was rejected.';
+const AGENT = 'An agent cannot approve its own action.';
+const UNCONFIRMED = 'The approval could not be confirmed unused.';
+const NO_APPROVAL = 'No such approval.';
+
+interface Refusal {
+  ok: false;
+  errors: string[];
+}
+
+interface Accepted {
+  ok: true;
+}
+
+type Decision = Refusal | Accepted;
+
+interface ApprovalRow {
+  approvalId: string;
+  agentId: string;
+  hash: string;
+  expiresAt: number;
+  status: 'pending' | 'rejected' | 'spent';
+  realm: string;
+}
+
+interface AskReady {
+  ok: true;
+  realm: string;
+  approvalId: string;
+  agentId: string;
+  delegator: string;
+  relationshipId: string;
+  paymentId: string;
+  amount: string;
+  payee: string;
+  expiresAt: number;
+}
+
+interface RedeemReady {
+  ok: true;
+  row: ApprovalRow;
+  hash: string;
+  approver: string;
+}
+
+interface ExpiryMissing {
+  kind: 'missing';
+}
+
+interface ExpiryBad {
+  kind: 'bad';
+}
+
+interface ExpiryAt {
+  kind: 'at';
+  at: number;
+}
+
+type ExpiryRead = ExpiryMissing | ExpiryBad | ExpiryAt;
+
+interface ClaimAnswer {
+  ok?: boolean;
+  reason?: string;
+}
+
+interface AgentApprovalDeps {
+  log: {
+    debug(message: string): void;
+    warn(message: string): void;
+  };
+  errorCodes: {
+    mark(target: object, code: string): object;
+    tag(code: string): string;
+  };
+  crypto: {
+    digest(algorithm: string, data: string, encoding: string): string;
+    constantTimeEquals(left: string, right: string): boolean;
+  };
+  realms: {
+    currentId(): string;
+  };
+  claims: {
+    claim(opts: {
+      scope: string;
+      value: string;
+      ttlMs: number;
+      realm: string;
+    }): Promise<ClaimAnswer>;
+  };
+  now(): number;
+}
+
+/**
+ * One-transaction approvals for an agent payment (#3028).
+ *
+ * The instance the module exports is the one the process uses. A
+ * second instance has a list of its own and the same claim store.
+ */
+class AgentApprovals {
+  // The pending list's ceiling. Expired unspent rows are dropped
+  // before an ask is refused for being full.
+  static readonly CAP = 10000;
+  static readonly CLAIM_SCOPE = 'agent-approval';
+  static readonly CODE_ASK = 'STS-AGENT-0135';
+  static readonly CODE_MISMATCH = 'STS-AGENT-0136';
+  static readonly CODE_SPENT = 'STS-AGENT-0137';
+  static readonly CODE_EXPIRED = 'STS-AGENT-0138';
+  static readonly CODE_REJECTED = 'STS-AGENT-0139';
+  static readonly CODE_AGENT = 'STS-AGENT-0140';
+
+  private readonly rows = new Map<string, ApprovalRow>();
+
+  /**
+   * @param deps - the logger, the claim store, the clock and the
+   *   hash
+   */
+  constructor(private readonly deps: AgentApprovalDeps) {
+    deps.log.debug("Entering AgentApprovals.constructor().");
+    deps.log.debug("Leaving AgentApprovals.constructor().");
+  }
+
+  /**
+   * The dependencies of the instance this module exports.
+   *
+   * @returns the real claim store, clock and hash
+   */
+  static defaultDeps(): AgentApprovalDeps {
+    log.debug("Entering AgentApprovals.defaultDeps().");
+    const deps: AgentApprovalDeps = {
+      log: log,
+      errorCodes: errorCodes,
+      crypto: stsCrypto,
+      realms: realms,
+      claims: claims,
+      now: function () {
+        return Date.now();
+      }
+    };
+    log.debug("Leaving AgentApprovals.defaultDeps().");
+    return deps;
+  }
+
+  /**
+   * Stores a pending approval. A missing field is refused. Nothing
+   * is invented for it.
+   *
+   * @param input - the approval id, the delegator, the agent, the
+   *   relationship, the payment, the amount, the payee and the expiry
+   * @returns the acceptance, or one sentence
+   */
+  ask(input: unknown): Decision {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.ask().");
+    const read = this.readAsk(input);
+    if (!read.ok) {
+      logger.debug("Leaving AgentApprovals.ask().");
+      return read;
+    }
+    const key = this.keyOf(read.realm, read.approvalId);
+    if (this.rows.has(key)) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, ALREADY);
+      logger.debug("Leaving AgentApprovals.ask().");
+      return refusal;
+    }
+    if (!this.roomForAnother()) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, FULL);
+      logger.debug("Leaving AgentApprovals.ask().");
+      return refusal;
+    }
+    const parts = [read.approvalId, read.paymentId, read.amount,
+      read.payee, read.agentId, read.relationshipId, read.delegator];
+    this.rows.set(key, {
+      approvalId: read.approvalId,
+      agentId: read.agentId,
+      hash: this.hashOf(parts),
+      expiresAt: read.expiresAt,
+      status: 'pending',
+      realm: read.realm
+    });
+    logger.debug("Leaving AgentApprovals.ask().");
+    return { ok: true };
+  }
+
+  /**
+   * Spends a pending approval when the presented fields hash to the
+   * stored approval. An omitted field is a mismatch.
+   *
+   * @param input - the same transaction fields, plus the approver
+   * @returns a promise of the acceptance, or one sentence
+   */
+  redeem(input: unknown): Promise<Decision> {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.redeem().");
+    const ready = this.readRedeem(input);
+    if (!ready.ok) {
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(ready);
+    }
+    const agent = this.agentApprover(ready.approver, ready.row);
+    if (agent) {
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(agent);
+    }
+    if (!this.sameHash(ready.hash, ready.row.hash)) {
+      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
+        MISMATCH);
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(refusal);
+    }
+    const closed = this.closed(ready.row);
+    if (closed) {
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(closed);
+    }
+    const ttlMs = this.ttl(ready.row);
+    const row = ready.row;
+    let pending: Promise<ClaimAnswer>;
+    try {
+      pending = this.deps.claims.claim({
+        scope: AgentApprovals.CLAIM_SCOPE,
+        value: row.approvalId,
+        ttlMs: ttlMs,
+        realm: row.realm
+      });
+    } catch (e) {
+      logger.debug("Caught in AgentApprovals.redeem(): " +
+        ((e && (e as Error).message) || e));
+      const refusal = this.refuse(AgentApprovals.CODE_SPENT,
+        UNCONFIRMED);
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(refusal);
+    }
+    const self = this;
+    logger.debug("Leaving AgentApprovals.redeem().");
+    return Promise.resolve(pending).then(function (claimed) {
+      return self.afterClaim(row, claimed);
+    }, function (e) {
+      self.deps.log.debug("Caught in AgentApprovals.redeem(): " +
+        ((e && (e as Error).message) || e));
+      return self.refuse(AgentApprovals.CODE_SPENT, UNCONFIRMED);
+    });
+  }
+
+  /**
+   * Marks a pending approval rejected. A later redeem is refused.
+   *
+   * @param approvalId - the approval that was asked
+   * @returns the acceptance, or one sentence
+   */
+  reject(approvalId: unknown): Decision {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.reject().");
+    const id = this.textOf(approvalId);
+    if (!id) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NO_APPROVAL);
+      logger.debug("Leaving AgentApprovals.reject().");
+      return refusal;
+    }
+    const row = this.rows.get(this.keyOf(this.realmNow(), id));
+    if (!row) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NO_APPROVAL);
+      logger.debug("Leaving AgentApprovals.reject().");
+      return refusal;
+    }
+    if (row.status === 'spent') {
+      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
+      logger.debug("Leaving AgentApprovals.reject().");
+      return refusal;
+    }
+    row.status = 'rejected';
+    logger.debug("Leaving AgentApprovals.reject().");
+    return { ok: true };
+  }
+
+  /**
+   * A refusal. The code is marked on the result and is not one of
+   * its enumerable fields.
+   *
+   * @param code - the operator's code
+   * @param sentence - what the caller is told
+   * @returns `{ ok: false, errors }`
+   */
+  refuse(code: string, sentence: string): Refusal {
+    const { log: logger, errorCodes: codes } = this.deps;
+    logger.debug("Entering AgentApprovals.refuse().");
+    const out: Refusal = { ok: false, errors: [sentence] };
+    codes.mark(out, code);
+    logger.warn(codes.tag(code) + 'agent approvals: ' + sentence);
+    logger.debug("Leaving AgentApprovals.refuse().");
+    return out;
+  }
+
+  /**
+   * The ask, or the first missing field. The parts are not hashed
+   * here: the caller hashes the values it just checked.
+   *
+   * @param input - the ask body
+   * @returns the fields, or a refusal
+   */
+  readAsk(input: unknown): AskReady | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.readAsk().");
+    const record = this.recordOf(input);
+    const approvalId = record ? this.textOf(record.approvalId) : null;
+    if (!approvalId) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK,
+        NAME_APPROVAL);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const delegator = this.textOf(record && record.delegator);
+    if (!delegator) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK,
+        NAME_DELEGATOR);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const agentId = this.textOf(record && record.agentId);
+    if (!agentId) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_AGENT);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const relationshipId = this.textOf(record &&
+      record.relationshipId);
+    if (!relationshipId) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK,
+        NAME_RELATIONSHIP);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const paymentId = this.textOf(record && record.paymentId);
+    if (!paymentId) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK,
+        NAME_PAYMENT);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const amount = this.amountOf(record && record.amount);
+    if (!amount) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_AMOUNT);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const payee = this.textOf(record && record.payee);
+    if (!payee) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_PAYEE);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const expiry = this.expiryOf(record && record.expiresAt);
+    if (expiry.kind === 'missing') {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_EXPIRY);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    if (expiry.kind === 'bad') {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, BAD_EXPIRY);
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return refusal;
+    }
+    const ready: AskReady = {
+      ok: true,
+      realm: this.realmNow(),
+      approvalId: approvalId,
+      agentId: agentId,
+      delegator: delegator,
+      relationshipId: relationshipId,
+      paymentId: paymentId,
+      amount: amount,
+      payee: payee,
+      expiresAt: expiry.at
+    };
+    logger.debug("Leaving AgentApprovals.readAsk().");
+    return ready;
+  }
+
+  /**
+   * The presented hash. The stored row is found by the approval id
+   * and is not a source of fields. An unknown id is a mismatch.
+   *
+   * @param input - the redeem body
+   * @returns the row and the presented hash, or a mismatch
+   */
+  readRedeem(input: unknown): RedeemReady | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.readRedeem().");
+    const record = this.recordOf(input);
+    const approvalId = record ? this.textOf(record.approvalId) : null;
+    if (!approvalId) {
+      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
+        MISMATCH);
+      logger.debug("Leaving AgentApprovals.readRedeem().");
+      return refusal;
+    }
+    const row = this.rows.get(this.keyOf(this.realmNow(), approvalId));
+    if (!row) {
+      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
+        MISMATCH);
+      logger.debug("Leaving AgentApprovals.readRedeem().");
+      return refusal;
+    }
+    const approver = record ? this.textOf(record.approver) : null;
+    if (!approver || approver.trim().length === 0) {
+      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
+        MISMATCH);
+      logger.debug("Leaving AgentApprovals.readRedeem().");
+      return refusal;
+    }
+    const parts = this.presentedParts(record);
+    const ready: RedeemReady = {
+      ok: true,
+      row: row,
+      hash: this.hashOf(parts),
+      approver: approver
+    };
+    logger.debug("Leaving AgentApprovals.readRedeem().");
+    return ready;
+  }
+
+  /**
+   * The seven hashed fields, taken only from the object the caller
+   * passed. A missing one is null. The stored row is not read.
+   *
+   * @param record - the redeem body, or null
+   * @returns the parts, in hash order
+   */
+  presentedParts(record: Record<string, unknown> | null):
+      Array<string | null> {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.presentedParts().");
+    const source = record || {};
+    const parts = [
+      this.textOf(source.approvalId),
+      this.textOf(source.paymentId),
+      this.amountOf(source.amount),
+      this.textOf(source.payee),
+      this.textOf(source.agentId),
+      this.textOf(source.relationshipId),
+      this.textOf(source.delegator)
+    ];
+    logger.debug("Leaving AgentApprovals.presentedParts().");
+    return parts;
+  }
+
+  /**
+   * The approver is the agent whose approval this is. Compared with
+   * the stored agent id, not with a presented agent id that a caller
+   * could swap.
+   *
+   * @param approver - the presented approver
+   * @param row - the stored approval
+   * @returns the refusal, or null when the approver is someone else
+   */
+  agentApprover(approver: string, row: ApprovalRow): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.agentApprover().");
+    const who = approver.trim().toLowerCase();
+    const id = row.agentId.trim().toLowerCase();
+    let self = false;
+    if (who.length > 0 && id.length > 0) {
+      if (who === id || who === 'urn:uuid:' + id) {
+        self = true;
+      }
+    }
+    if (!self) {
+      logger.debug("Leaving AgentApprovals.agentApprover().");
+      return null;
+    }
+    const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
+    logger.debug("Leaving AgentApprovals.agentApprover().");
+    return refusal;
+  }
+
+  /**
+   * Rejected, expired, or already spent. Pending returns null so the
+   * caller can spend it.
+   *
+   * @param row - the stored approval
+   * @returns the refusal, or null while it is still pending
+   */
+  closed(row: ApprovalRow): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.closed().");
+    if (row.status === 'rejected') {
+      const refusal = this.refuse(AgentApprovals.CODE_REJECTED,
+        REJECTED);
+      logger.debug("Leaving AgentApprovals.closed().");
+      return refusal;
+    }
+    if (row.expiresAt <= this.deps.now()) {
+      const refusal = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
+      logger.debug("Leaving AgentApprovals.closed().");
+      return refusal;
+    }
+    if (row.status === 'spent') {
+      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
+      logger.debug("Leaving AgentApprovals.closed().");
+      return refusal;
+    }
+    logger.debug("Leaving AgentApprovals.closed().");
+    return null;
+  }
+
+  /**
+   * What the claim answered. A `used` claim records the spend. A
+   * `store` claim does not: the approval stays pending and the
+   * redeem is still refused.
+   *
+   * @param row - the approval the claim was for
+   * @param claimed - the claim's answer, which does not reject
+   * @returns the acceptance, or one sentence
+   */
+  afterClaim(row: ApprovalRow, claimed: ClaimAnswer | null): Decision {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.afterClaim().");
+    if (row.status === 'rejected') {
+      const refusal = this.refuse(AgentApprovals.CODE_REJECTED,
+        REJECTED);
+      logger.debug("Leaving AgentApprovals.afterClaim().");
+      return refusal;
+    }
+    if (row.expiresAt <= this.deps.now()) {
+      const refusal = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
+      logger.debug("Leaving AgentApprovals.afterClaim().");
+      return refusal;
+    }
+    if (claimed && claimed.ok === true) {
+      row.status = 'spent';
+      logger.debug("Leaving AgentApprovals.afterClaim().");
+      return { ok: true };
+    }
+    if (claimed && claimed.reason === 'used') {
+      row.status = 'spent';
+      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
+      logger.debug("Leaving AgentApprovals.afterClaim().");
+      return refusal;
+    }
+    const refusal = this.refuse(AgentApprovals.CODE_SPENT, UNCONFIRMED);
+    logger.debug("Leaving AgentApprovals.afterClaim().");
+    return refusal;
+  }
+
+  /**
+   * How long the claim has to outlive the approval. The claim's own
+   * ceiling may be shorter; the row's spent state is what refuses a
+   * redeem after that.
+   *
+   * @param row - the stored approval
+   * @returns a lifetime in milliseconds, at least one second
+   */
+  ttl(row: ApprovalRow): number {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.ttl().");
+    let ttlMs = Math.floor(row.expiresAt - this.deps.now());
+    if (!isFinite(ttlMs) || ttlMs < 1000) {
+      ttlMs = 1000;
+    }
+    logger.debug("Leaving AgentApprovals.ttl().");
+    return ttlMs;
+  }
+
+  /**
+   * True when the presented hash is the stored one. An empty stored
+   * hash does not match, and it is not replaced.
+   *
+   * @param presented - the hash of the redeem body
+   * @param stored - the hash written at ask
+   * @returns true when they are the same
+   */
+  sameHash(presented: string, stored: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.sameHash().");
+    let same = false;
+    if (typeof stored === 'string' && stored.length > 0 &&
+        typeof presented === 'string' && presented.length > 0) {
+      same = this.deps.crypto.constantTimeEquals(presented, stored);
+    }
+    logger.debug("Leaving AgentApprovals.sameHash().");
+    return same;
+  }
+
+  /**
+   * SHA-256 of the parts, in hash order. Null is a missing field and
+   * is not a stand-in for a stored value.
+   *
+   * @param parts - the seven fields
+   * @returns the base64url digest
+   */
+  hashOf(parts: Array<string | null>): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.hashOf().");
+    const digest = this.deps.crypto.digest('sha256',
+      JSON.stringify(parts), 'base64url');
+    logger.debug("Leaving AgentApprovals.hashOf().");
+    return digest;
+  }
+
+  /**
+   * Room for one more row. At the cap, expired unspent rows go first.
+   *
+   * @returns true when a row can be stored
+   */
+  roomForAnother(): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.roomForAnother().");
+    if (this.rows.size < AgentApprovals.CAP) {
+      logger.debug("Leaving AgentApprovals.roomForAnother().");
+      return true;
+    }
+    this.evictExpired(this.deps.now());
+    const open = this.rows.size < AgentApprovals.CAP;
+    logger.debug("Leaving AgentApprovals.roomForAnother(). " + open);
+    return open;
+  }
+
+  /**
+   * Drops expired approvals that were never spent. Rejected and
+   * spent rows stay until something else removes them.
+   *
+   * @param now - the clock, in milliseconds
+   * @returns how many rows were dropped
+   */
+  evictExpired(now: number): number {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.evictExpired().");
+    const dead: string[] = [];
+    this.rows.forEach(function (row, key) {
+      if (row.status === 'pending' && row.expiresAt <= now) {
+        dead.push(key);
+      }
+    });
+    const self = this;
+    dead.forEach(function (key) {
+      self.rows.delete(key);
+    });
+    logger.debug("Leaving AgentApprovals.evictExpired(). " +
+      dead.length);
+    return dead.length;
+  }
+
+  /**
+   * A non-empty string, or null. A number is not coerced into one.
+   *
+   * @param raw - the presented value
+   * @returns the string, or null when it is not one
+   */
+  textOf(raw: unknown): string | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.textOf().");
+    let out: string | null = null;
+    if (typeof raw === 'string' && raw.length > 0) {
+      out = raw;
+    }
+    logger.debug("Leaving AgentApprovals.textOf().");
+    return out;
+  }
+
+  /**
+   * The amount as hashed. A finite number is its JSON form. A string
+   * is that string. Anything else is missing.
+   *
+   * @param raw - the presented amount
+   * @returns the canonical text, or null
+   */
+  amountOf(raw: unknown): string | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.amountOf().");
+    let out: string | null = null;
+    if (typeof raw === 'number' && isFinite(raw)) {
+      out = JSON.stringify(raw);
+    } else if (typeof raw === 'string' && raw.length > 0) {
+      out = raw;
+    }
+    logger.debug("Leaving AgentApprovals.amountOf().");
+    return out;
+  }
+
+  /**
+   * An ISO-8601 instant in UTC. A missing value is not a bad one,
+   * and a bad one is not treated as never expiring.
+   *
+   * @param raw - the presented expiry
+   * @returns missing, bad, or the instant
+   */
+  expiryOf(raw: unknown): ExpiryRead {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.expiryOf().");
+    if (raw === undefined || raw === null || raw === '') {
+      logger.debug("Leaving AgentApprovals.expiryOf(). Missing.");
+      return { kind: 'missing' };
+    }
+    if (typeof raw !== 'string' || !ISO.test(raw)) {
+      logger.debug("Leaving AgentApprovals.expiryOf(). Bad.");
+      return { kind: 'bad' };
+    }
+    const at = Date.parse(raw);
+    if (!isFinite(at)) {
+      logger.debug("Leaving AgentApprovals.expiryOf(). Unparsed.");
+      return { kind: 'bad' };
+    }
+    logger.debug("Leaving AgentApprovals.expiryOf().");
+    return { kind: 'at', at: at };
+  }
+
+  /**
+   * The body as a record. An array is not one: its indexes are not
+   * the fields.
+   *
+   * @param input - the caller's argument
+   * @returns the record, or null
+   */
+  recordOf(input: unknown): Record<string, unknown> | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.recordOf().");
+    let out: Record<string, unknown> | null = null;
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+      out = input as Record<string, unknown>;
+    }
+    logger.debug("Leaving AgentApprovals.recordOf().");
+    return out;
+  }
+
+  /**
+   * The ambient realm. The list and the claim are both keyed by it.
+   *
+   * @returns the realm id
+   */
+  realmNow(): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.realmNow().");
+    const id = this.deps.realms.currentId();
+    const out = id === undefined || id === null ? '' : String(id);
+    logger.debug("Leaving AgentApprovals.realmNow().");
+    return out;
+  }
+
+  /**
+   * The list key. Both parts are kept whole, so an id that contains
+   * the other realm's text does not collide with it.
+   *
+   * @param realm - the realm id
+   * @param approvalId - the approval id
+   * @returns the key
+   */
+  keyOf(realm: string, approvalId: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.keyOf().");
+    const out = JSON.stringify([realm, approvalId]);
+    logger.debug("Leaving AgentApprovals.keyOf().");
+    return out;
+  }
+}
+
+const approvals = new AgentApprovals(AgentApprovals.defaultDeps());
+
+export = approvals;

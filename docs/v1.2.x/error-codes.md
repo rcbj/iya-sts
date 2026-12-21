@@ -5361,6 +5361,44 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0063` | A registration, a credential change other than an attestation, or a change that leaves the owner and the sponsor where they are, was refused because the agent's owner is not an active person. A group or an application is accepted. Revoke, terminate, and a change of owner or sponsor are not this refusal (#3028). | — |
 | `STS-AGENT-0064` | An operator changed the owner, the sponsor, or the operators of an agent. Those acts stay with the owner. The operator may still disable and enable the agent and change its other configuration in this realm (#3028). | — |
 | `STS-AGENT-0071` | A presented access token was refused on registration, update, or a lifecycle act because it does not carry admin:write. The refusal is the same in every mode, and the attempt is audited. A request that presents no token is development's open management API and is not this (#3028). | HTTP 403 |
+| `STS-AGENT-0072` | A delegation was refused because there is none in that direction, one already exists in that direction, or the one named is not live. The reverse direction is not a delegation (#3028). | — |
+| `STS-AGENT-0073` | A child delegation was refused because it widens a scope, an audience, a resource, an operation, an approval, a time, or the downstream list, or because a constraint was rejected (#3028). | — |
+| `STS-AGENT-0074` | A delegation was refused because it is deeper than the parent allows. A human-to-agent delegation defaults to one hop (#3028). | — |
+| `STS-AGENT-0075` | A delegation was refused because it would repeat an agent already on the chain (#3028). | — |
+| `STS-AGENT-0076` | A delegation was refused because the delegate is not one the parent delegation names (#3028). | — |
+| `STS-AGENT-0077` | A delegation was refused at use because it is expired or revoked. Resuming an agent does not revive it (#3028). | — |
+| `STS-AGENT-0078` | A delegation was refused because it does not say when it expires (#3028). | — |
+| `STS-AGENT-0079` | A delegation was refused because a scope is not one the delegator holds (#3028). | — |
+| `STS-AGENT-0080` | A use was refused because the requested scopes, audiences, resources, and operations do not overlap the delegation (#3028). | — |
+| `STS-AGENT-0081` | A delegation was refused because a party was not named, is not a person, a group, an application, or an agent, or because the sponsor is not a person, a group, or an application (#3028). | — |
+| `STS-AGENT-0090` | A session was refused because the agent, the delegation, the audience, or the session id was not named (#3028). | — |
+| `STS-AGENT-0091` | A session was refused because no session has that id (#3028). | — |
+| `STS-AGENT-0092` | A session was refused because that session is not live (#3028). | — |
+| `STS-AGENT-0105` | Issuance was refused because the relationship was not named, is not active, or has expired (#3028). | — |
+| `STS-AGENT-0106` | Issuance was refused because the intersection of the request and the relationship is empty (#3028). | — |
+| `STS-AGENT-0107` | Issuance was refused because the agent was not named, is not the delegate, or is not the agent of this exchange (#3028). | — |
+| `STS-AGENT-0108` | Issuance was refused because the session was not named or is not the session of this exchange (#3028). | — |
+| `STS-AGENT-0109` | Issuance was refused because the audience was not named or is not the audience of this exchange (#3028). | — |
+| `STS-AGENT-0110` | A presented act chain was refused as authority. The chain is not the grant (#3028). | — |
+| `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
+| `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
+| `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0120` | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
+| `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
+| `STS-AGENT-0122` | An authorization was denied because an explicit deny wins over the delegation (#3028). | — |
+| `STS-AGENT-0123` | An authorization was denied because the subject, the operation, the resource, or the relationship was not named (#3028). | — |
+| `STS-AGENT-0124` | An authorization was denied because there is no relationship (#3028). | — |
+| `STS-AGENT-0135` | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
+| `STS-AGENT-0136` | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
+| `STS-AGENT-0137` | A redeem was refused because the approval was already spent, or the single-use claim could not confirm it unused (#3028). | — |
+| `STS-AGENT-0138` | A redeem was refused because the approval has expired (#3028). | — |
+| `STS-AGENT-0139` | A redeem was refused because the approval was rejected (#3028). | — |
+| `STS-AGENT-0140` | A redeem was refused because the approver is the agent (#3028). | — |
+| `STS-AGENT-0150` | A risk fact was refused because the subject was not named (#3028). | — |
+| `STS-AGENT-0151` | A risk fact was refused because the caller supplied a level. The level is derived from the score (#3028). | — |
+| `STS-AGENT-0152` | A risk evaluation was refused because the delegation relationship was not named (#3028). | — |
+| `STS-AGENT-0153` | A risk evaluation was refused because the execution session was not named (#3028). | — |
+| `STS-AGENT-0154` | A compromise mark was refused because it could not be stored (#3028). | — |
 
 ## STS-HWTOKEN
 
