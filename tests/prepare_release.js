@@ -632,9 +632,162 @@ function notesSections(t) {
   log.debug("Leaving notesSections().");
 }
 
+// A section of COUNT notes in three groups, each note BODY bytes long, as
+// the fold writes one (#3112); `heads` are its note headings in its order.
+function bigSection(count, body) {
+  log.debug("Entering bigSection().");
+  const groups = ['Security', 'Fixes', 'Dependencies'];
+  const out = [];
+  const heads = [];
+  groups.forEach(function (g, k) {
+    out.push('### ' + g + '\n');
+    for (let n = k; n < count; n += groups.length) {
+      const h = 'Note ' + n + ' does a thing ([#' + (1000 + n) +
+        '](https://github.com/rcbj/iya-sts/pull/' + (1000 + n) + '))';
+      heads.push(h);
+      out.push('#### ' + h + '\n\n' + 'x'.repeat(body) +
+        '\n\n##### Inside\n\nMore.\n');
+    }
+  });
+  log.debug("Leaving bigSection().");
+  return { text: out.join('\n').trim(), heads: heads, groups: groups };
+}
+
+// The headings of a body, `* ` items, in order.
+function itemsOf(text) {
+  log.debug("Entering itemsOf().");
+  log.debug("Leaving itemsOf().");
+  return text.split('\n').filter(function (l) {
+    return /^\* /.test(l);
+  }).map(function (l) {
+    return l.slice(2);
+  });
+}
+
+// THE BODIES THAT CARRY A SECTION FIT THEIR CEILINGS (#3112): 1.2.0's
+// section is 472,848 characters, a GitHub release takes 125,000 and a pull
+// request 65,536.
+function releaseBodies(t) {
+  log.debug("Entering releaseBodies().");
+  t.log.info('=== release-prepare-notes.js body (#3112) ===');
+  const URL = 'https://rcbj.github.io/iya-sts/release-notes/v1.2.0.html';
+  const before = '## Images\n\n| Image | Digest |\n|---|---|\n| a | b |\n\n' +
+    '## Release notes\n\n';
+  const changelog = '\n## What\'s changed in 1.2.0\n\n* one by @x in ' +
+    'https://github.com/rcbj/iya-sts/pull/1\n\n**Full Changelog**: ' +
+    'https://github.com/rcbj/iya-sts/compare/v1.1.1...v1.2.0\n';
+  const budget = notes.BODY_LIMITS.release.budget;
+  t.check(notes.BODY_LIMITS.release.limit === 125000 &&
+    notes.BODY_LIMITS['pull-request'].limit === 65536 &&
+    Object.keys(notes.BODY_LIMITS).every(function (k) {
+      return notes.BODY_LIMITS[k].budget < notes.BODY_LIMITS[k].limit;
+    }), 'each ceiling is GitHub\'s, and each budget leaves a margin under it',
+  JSON.stringify(notes.BODY_LIMITS));
+
+  const small = bigSection(9, 200);
+  const same = notes.fitBody({ before: before, section: small.text,
+    after: changelog, afterUrl: 'u', url: URL, budget: budget });
+  t.check(same.ok && same.form === 'whole' &&
+    same.text === before + small.text + '\n' + changelog,
+  'a section that fits is carried byte for byte as before: the table, the ' +
+  'section as `section` prints it, the change log',
+  same.ok ? same.form : same.problem);
+
+  const big = bigSection(450, 1100);
+  t.check(notes.sizeOf(big.text) > notes.BODY_LIMITS.release.limit,
+    'the fixture is over a release\'s ceiling', notes.sizeOf(big.text));
+  const cut = notes.fitBody({ before: before, section: big.text,
+    after: changelog, afterUrl: 'u', url: URL, budget: budget });
+  t.check(cut.ok && notes.sizeOf(cut.text) <= budget &&
+    cut.form === 'headings' && cut.text.indexOf(before) === 0 &&
+    cut.text.indexOf('](' + URL + ')') > 0 &&
+    cut.text.slice(-changelog.length) === changelog &&
+    cut.text.indexOf('xxxxxxxx') < 0 && cut.text.indexOf('#####') < 0,
+  'over the ceiling: the table, a link to the notes page, the headings, ' +
+  'the change log, and no body', cut.ok ? cut.form + ' ' +
+    notes.sizeOf(cut.text) : cut.problem);
+  // The change log's own items are left out: it ends the body.
+  const items = cut.ok ?
+    itemsOf(cut.text.slice(0, cut.text.length - changelog.length)) : [];
+  t.equal(items.join('\n'), big.heads.join('\n'),
+    'every heading, with its pull request\'s link, in the section\'s order');
+  t.check(cut.ok && big.groups.map(function (g) {
+    return cut.text.indexOf('\n### ' + g + '\n');
+  }).every(function (at, k, all) {
+    return at > 0 && (k === 0 || at > all[k - 1]);
+  }), 'under the same group headings, in the same order',
+  cut.ok ? cut.text.slice(0, 600) : '');
+
+  const longLog = '\n## What\'s changed in 1.2.0\n\n' +
+    '* a change\n'.repeat(15000) + '\n**Full Changelog**: ' +
+    'https://github.com/rcbj/iya-sts/compare/v1.1.1...v1.2.0\n';
+  const logged = notes.fitBody({ before: before, section: small.text,
+    after: longLog, afterUrl: 'https://github.com/rcbj/iya-sts/commits/v1',
+    url: URL, budget: budget });
+  t.check(logged.ok && logged.form === 'whole, change log linked' &&
+    logged.text.indexOf(before + small.text + '\n') === 0 &&
+    /## What's changed in 1\.2\.0\n\nThe change log is too long[^\n]*\(https:\/\/github\.com\/rcbj\/iya-sts\/compare\/v1\.1\.1\.\.\.v1\.2\.0\)/
+      .test(logged.text) && notes.sizeOf(logged.text) <= budget,
+  'a change log that is what does not fit is linked, its Full Changelog ' +
+  'comparison, and the section kept whole', logged.ok ? logged.form :
+    logged.problem);
+
+  const huge = bigSection(3000, 10);
+  const prBudget = notes.BODY_LIMITS['pull-request'].budget;
+  const trimmed = notes.fitBody({ before: before, section: huge.text,
+    after: '\nPrepared by x.\n', url: URL, budget: prBudget });
+  const shown = trimmed.ok ? itemsOf(trimmed.text) : [];
+  const more = trimmed.ok ?
+    trimmed.text.match(/\n…and ([0-9]+) more notes, on \[the release notes page\]\(([^)]+)\)\.\n/) :
+    null;
+  t.check(trimmed.ok && trimmed.form === 'headings, cut' &&
+    notes.sizeOf(trimmed.text) <= prBudget &&
+    shown.length > 100 && shown.length < huge.heads.length &&
+    more !== null && Number(more[1]) === huge.heads.length - shown.length &&
+    more[2] === URL && /\nPrepared by x\.\n$/.test(trimmed.text),
+  'headings over the budget are cut, in order, with a count of the rest ' +
+  'and the page that has them; an AFTER with no URL is kept',
+  trimmed.ok ? trimmed.form + ' ' + shown.length + ' ' +
+    notes.sizeOf(trimmed.text) : trimmed.problem);
+  t.equal(shown.join('\n'), huge.heads.slice(0, shown.length).join('\n'),
+  'the headings kept are the first ones, in the section\'s order');
+  t.check(!notes.fitBody({ before: 'b'.repeat(prBudget), section: 'x',
+    after: '', url: URL, budget: prBudget }).ok,
+  'a BEFORE that leaves no room is refused rather than overrun');
+
+  t.equal(notes.notesUrlOf('1.2.0', 'rcbj/iya-sts', path.join(ROOT, 'docs')),
+    URL, 'the notes page is the site\'s, from docs/_config.yml');
+  t.equal(notes.notesUrlOf('1.2', 'rcbj/iya-sts'), '',
+    'and a malformed release has none');
+
+  // The command, end to end, as the workflow calls it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-body-'));
+  const page = path.join(dir, 'v1.2.0.md');
+  fs.writeFileSync(page, '# Release notes\n\n## 1.2.0\n\n' + big.text +
+    '\n\n## 1.1.0\n\nOld.\n');
+  fs.writeFileSync(path.join(dir, 'before.md'), before);
+  fs.writeFileSync(path.join(dir, 'after.md'), changelog);
+  const r = cp.spawnSync(process.execPath, [path.join(__dirname, 'tools',
+    'release-prepare-notes.js'), 'body', page, '1.2.0', 'release', URL,
+  path.join(dir, 'before.md'), path.join(dir, 'after.md'), 'u'],
+  { encoding: 'utf8' });
+  t.check(r.status === 0 && cut.ok && r.stdout === cut.text &&
+    /release body: [0-9]+ bytes of 120000 \(the ceiling is 125000\), headings, 450 of 450 notes/
+      .test(r.stderr),
+  '`body` prints what fitBody() makes and says how big it is', r.stderr);
+  const bad = cp.spawnSync(process.execPath, [path.join(__dirname, 'tools',
+    'release-prepare-notes.js'), 'body', page, '1.2.0', 'tweet', URL,
+  path.join(dir, 'before.md'), path.join(dir, 'after.md')],
+  { encoding: 'utf8' });
+  t.check(bad.status === 2, 'an unknown ceiling is a usage error', bad.stderr);
+  fs.rmSync(dir, { recursive: true, force: true });
+  log.debug("Leaving releaseBodies().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   notesSections(t);
+  releaseBodies(t);
 
   t.log.info('=== refused before anything: a LINE that is not one ===');
   ['1.1', 'develop', '1.1.x.y', 'v1.1.x'].forEach(function (bad) {
