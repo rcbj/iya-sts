@@ -9217,7 +9217,78 @@ function restorePki(realmId, row) {
   writeScope.independent(function () {
     holdAndWritePki(String(realmId || ''), row || null, false);
   });
+  // A ROLLED-BACK ROOT IS NO NEW ROOT (#3102): the answer of the act that
+  // failed is not held for the listener.
+  if (String(realmId || '') === PKI_SERVICE_SCOPE) {
+    tellListenerRoot(false);
+  }
   log.debug('Leaving restorePki().');
+}
+
+// ---------------------------------------------------------------------------
+// THE SERVICE ROOT WAS REPLACED, SAID TO WHOEVER IS ANSWERING (#3102,
+// 2026-12-20). `POST /admin-api/pki/build-root` answered on a worker while
+// the front process still presented a chain under the old Root — nine
+// seconds on MariaDB in run 50660909304 — and a client that read the new
+// Root off the revocation listener could not verify the main port. The act
+// that replaces the Root AND re-issues the process branch under it in the
+// same act (`admin-ui/pki_admin.ts`, `rebuildEveryScope()`, through
+// `pki.listenerRootReplaced()`) calls `listenerRootReplaced()`, and the
+// observer a request worker installs (`request_worker.ts`,
+// `installListenerRootMarker()`) marks THE ANSWER OF THAT REQUEST, through
+// its own async context: the front process holds that answer until its
+// listener chains to the new Root (`request_pool.js`, `holdForListener()`).
+//
+// **ONLY THAT ACT, AND NOT A ROLLBACK** (the two reviews of #3103). A
+// process-wide count of saves held every request in flight beside a
+// build-root. A save that moved the Root without rebuilding the branch —
+// `import-ca` with a Root, `ensureRoot()` building a missing one inside a
+// sign-in — was marked and then waited the whole budget for a branch nobody
+// was building. And a rolled-back build-root restored the old Root through
+// `restorePki()` and stamped its error answer with that fingerprint. So
+// nothing here fires on a save: the act says so once its branch is
+// rebuilt, and a rollback of the service row CLEARS the mark
+// (`observer(false)`), so a failed act is answered at once.
+// ---------------------------------------------------------------------------
+let listenerRootObserver = null;
+
+/**
+ * Installs the function told, in the request's context, that the act it is
+ * answering replaced the service Root and rebuilt the process branch under
+ * it (`true`), or that a rollback undid the service row (`false`).
+ *
+ * @param fn - the observer; anything but a function clears it
+ */
+function onListenerRootSaved(fn) {
+  log.debug("Entering onListenerRootSaved().");
+  listenerRootObserver = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving onListenerRootSaved().");
+}
+
+// Tells the observer, if there is one; its throw never reaches the caller,
+// and the answer then goes unmarked and is forwarded at once.
+function tellListenerRoot(replaced) {
+  log.debug("Entering tellListenerRoot(). " + replaced);
+  if (!listenerRootObserver) {
+    log.debug("Leaving tellListenerRoot(). No observer.");
+    return;
+  }
+  try {
+    listenerRootObserver(replaced);
+  } catch (e) {
+    log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tellListenerRoot().");
+}
+
+/**
+ * Says, in the answering request's context, that its act replaced the
+ * service Root and rebuilt the process branch under it in the same act.
+ */
+function listenerRootReplaced() {
+  log.debug("Entering listenerRootReplaced().");
+  tellListenerRoot(true);
+  log.debug("Leaving listenerRootReplaced().");
 }
 
 // A LOCAL save is never refused as stale: it was made from what this process
@@ -10685,6 +10756,8 @@ module.exports = {
   // why it is in this file and why it has a channel of its own.
   setPkiPublisher: setPkiPublisher,
   adoptPki: adoptPki,
+  onListenerRootSaved: onListenerRootSaved,
+  listenerRootReplaced: listenerRootReplaced,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
   // The CA tiers' keys held without PEM text (#2361), and how.
