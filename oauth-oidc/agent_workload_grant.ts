@@ -21,15 +21,17 @@
 // below 1e11 is seconds when now is milliseconds, and the reverse, so
 // a JWT NumericDate and Date.now() compare as the same instant.
 //
-// holderJkt is required. This module does not check a DPoP proof. The
-// caller checks the proof and passes the thumbprint. A missing
-// thumbprint is a refusal, not an unbound token.
+// holderJkt is required unless the caller passes holderRequired
+// false. That is a realm that does not require a DPoP proof. The
+// default refuses a missing thumbprint. This module does not check
+// a proof. A thumbprint the caller did pass is not returned: the
+// caller binds the token to it.
 //
 // stsAgent is the relationship's delegate. A field on the request is
 // not the agent. Nothing here issues a token, registers a route, or
-// reads a store. A later edit of oauth2.ts calls issue() and, on
-// ok, puts only scopes and audiences on the token, sets the agent
-// from stsAgent, and binds the token to the same holderJkt.
+// reads a store. oauth2.ts calls issue() and, on ok, puts only
+// scopes and audiences on the token, sets the agent from stsAgent,
+// and binds the token to the same holderJkt when one was passed.
 //
 // The codes 0275 through 0282 are marked and are not registered in
 // common/error_codes.js by this change. mark() still records them.
@@ -111,7 +113,7 @@ class AgentWorkloadGrant {
    * The scopes and audiences the relationship allows the ask.
    *
    * @param input - relationship, requestedScope, requestedAudience,
-   *   holderJkt, and optional nbf, iat, now
+   *   holderJkt, optional holderRequired, and optional nbf, iat, now
    * @returns the intersection and the delegate, or a refusal
    */
   issue(input: unknown): Granted | Refused {
@@ -139,7 +141,8 @@ class AgentWorkloadGrant {
       log.debug("Leaving AgentWorkloadGrant.issue(). Live.");
       return refused;
     }
-    if (!this.thumbprint(body.holderJkt)) {
+    if (body.holderRequired !== false &&
+        !this.thumbprint(body.holderJkt)) {
       const refused = this.refuse(JKT_CODE, JKT);
       log.debug("Leaving AgentWorkloadGrant.issue(). Confirmation.");
       return refused;

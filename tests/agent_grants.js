@@ -342,6 +342,48 @@ function workload(t) {
     '1ac. a workload grant without a relationship is refused');
   expect(t, none, MISSING_RELATIONSHIP, NAME_RELATIONSHIP,
     '1ad. a workload grant without an input is refused');
+  const optional = issue({
+    holderJkt: undefined,
+    holderRequired: false
+  });
+  const stillRequired = issue({
+    holderJkt: undefined,
+    holderRequired: true
+  });
+  const blankOptional = issue({
+    holderJkt: '   ',
+    holderRequired: false
+  });
+  const futureUnbound = issue({
+    holderJkt: undefined,
+    holderRequired: false,
+    nbf: FUTURE_AT
+  });
+  const widerUnbound = issue({
+    holderJkt: undefined,
+    holderRequired: false,
+    requestedScope: READ + ' ' + WRITE
+  });
+  t.check(optional.ok === true && optional.scopes.join(' ') === READ &&
+    optional.audiences.join(' ') === PAY &&
+    optional.stsAgent === AGENT && optional.holderJkt === undefined,
+    '1ae. a realm that does not require a proof does not refuse a ' +
+      'missing confirmation',
+    JSON.stringify(optional));
+  expect(t, stillRequired, JKT_CODE, JKT_SENTENCE,
+    '1af. holderRequired true still refuses a missing confirmation');
+  t.check(blankOptional.ok === true &&
+    blankOptional.scopes.join(' ') === READ,
+    '1ag. a blank confirmation is not required when the realm does ' +
+      'not require a proof',
+    JSON.stringify(blankOptional));
+  expect(t, futureUnbound, NBF_CODE, NBF_FUTURE,
+    '1ah. a missing confirmation does not skip a future not-before');
+  t.check(widerUnbound.ok === true &&
+    widerUnbound.scopes.join(' ') === READ &&
+    widerUnbound.scopes.indexOf(WRITE) < 0,
+    '1ai. a missing confirmation does not widen the scope',
+    JSON.stringify(widerUnbound));
   log.debug('Leaving workload().');
 }
 
@@ -499,6 +541,30 @@ function identity(t) {
     '2aa. an assertion without a relationship is refused');
   expect(t, reversed, PERSON_CODE, PERSON_SENTENCE,
     '2ab. the reverse direction, agent to person, is not this grant');
+  const optional = map({
+    holderJkt: undefined,
+    holderRequired: false
+  });
+  const stillRequired = map({
+    holderJkt: '',
+    holderRequired: true
+  });
+  const clientStill = map({
+    clientId: AGENT,
+    agentId: OTHER,
+    holderRequired: false,
+    holderJkt: undefined
+  });
+  t.check(optional.ok === true && optional.agentId === AGENT &&
+    optional.stsAgent === AGENT && optional.clientId === CLIENT &&
+    optional.scopes === undefined && optional.holderJkt === undefined,
+    '2ac. a realm that does not require a proof still names the agent',
+    JSON.stringify(optional));
+  expect(t, stillRequired, ASSERTION_JKT, JKT_SENTENCE,
+    '2ad. holderRequired true still refuses a missing confirmation');
+  expect(t, clientStill, MATCH_CODE, MATCH,
+    '2ae. dropping the proof does not let the client id select the ' +
+      'agent');
   log.debug('Leaving identity().');
 }
 

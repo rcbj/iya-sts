@@ -24,14 +24,15 @@
 // RDN is ou=agents. Agent-to-agent is a different grant. A prefix of a
 // DN, including `cn=<id>,`, is not a match.
 //
-// holderJkt is required the same way as the workload grant: the
-// caller checks the DPoP proof and passes the thumbprint. A missing
-// thumbprint is a refusal.
+// holderJkt is required unless the caller passes holderRequired
+// false, the same opt-out as the workload grant. The default
+// refuses a missing thumbprint. This module does not check a proof.
 //
 // A success names the agent. It does not copy the relationship's
-// scopes or audiences, and it does not issue a token. A later edit of
-// oauth2.ts calls map() and binds the token to the same holderJkt.
-// The agent claim is stsAgent, never clientId.
+// scopes or audiences, and it does not issue a token. oauth2.ts
+// calls map() and binds the token to the same holderJkt when one
+// was passed. The agent claim is stsAgent, never clientId. The
+// scope and the audience are the workload grant's intersection.
 //
 // The codes 0283 through 0289 are marked and are not registered in
 // common/error_codes.js by this change. mark() still records them.
@@ -120,8 +121,8 @@ class AgentIdentityAssertion {
    * has to be agentId. holderJkt is required and is not returned: the
    * caller already holds it and binds the token to it.
    *
-   * @param input - clientId, agentId, relationship, holderJkt, and
-   *   optional now
+   * @param input - clientId, agentId, relationship, holderJkt,
+   *   optional holderRequired, and optional now
    * @returns the agent, or a refusal
    */
   map(input: unknown): Mapped | Refused {
@@ -138,7 +139,7 @@ class AgentIdentityAssertion {
       log.debug("Leaving AgentIdentityAssertion.map(). Clock.");
       return refused;
     }
-    if (!this.named(body.holderJkt)) {
+    if (body.holderRequired !== false && !this.named(body.holderJkt)) {
       const refused = this.refuse(JKT_CODE, JKT);
       log.debug("Leaving AgentIdentityAssertion.map(). Confirmation.");
       return refused;
