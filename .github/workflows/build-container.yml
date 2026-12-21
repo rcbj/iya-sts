@@ -821,7 +821,22 @@ jobs:
               echo ""
               echo "#### The release notes (\`## ${RELEASE_TAG}\`)"
               echo ""
-              cat "${RUNNER_TEMP}/publish/release-notes.md"
+              # A step's summary is at most 1 MiB (#3112): the section
+              # whole when it fits, its headings and the page otherwise
+              # (release-prepare-notes.js `body ... summary`).
+              shown="${RUNNER_TEMP}/summary-notes"
+              mkdir -p "${shown}"
+              {
+                echo "## ${RELEASE_TAG}"
+                echo ""
+                cat "${RUNNER_TEMP}/publish/release-notes.md"
+              } > "${shown}/page.md"
+              : > "${shown}/none.md"
+              url="$(node tests/tools/release-prepare-notes.js notes-url \
+                "${RELEASE_TAG}" "${GITHUB_REPOSITORY}")"
+              node tests/tools/release-prepare-notes.js body \
+                "${shown}/page.md" "${RELEASE_TAG}" summary "${url}" \
+                "${shown}/none.md" "${shown}/none.md"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

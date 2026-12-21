@@ -31,8 +31,14 @@
 //   6. a dry run pushes nothing (origin's refs unchanged), calls no `gh pr
 //      create`, leaves no worktree and no local branch behind, and prints
 //      the pull request's body.
+//   7. a section over a pull request's 65,536 characters (#3112): the
+//      body carries every note's heading and link to the page on the
+//      branch, under the ceiling, and the page every note whole.
 //   And `tests/tools/release-prepare-notes.js` directly: the fold's order,
-//   a body note's bounds, and the section check.
+//   a body note's bounds, the section check, and `body` (#3112): a section
+//   that fits carried byte for byte, one over a GitHub release's ceiling
+//   as its headings in order, a change log linked, headings cut with a
+//   count, and a BEFORE that leaves no room refused.
 //
 // WHY IN PROCESS: a git repository in a temporary directory and a stub `gh`
 // stand in for GitHub; nothing is pushed anywhere real. THE TESTS IMAGE HAS
@@ -172,6 +178,15 @@ function makeRepo(opts) {
   write(seed, 'docs/_release_notes/v1.2.0/2600-changed-default.md',
     fragment(2600, 'behaviour-change', 'A default changed', '',
       'It changed.'));
+  if (opts.big) {
+    // A section over a pull request's 65,536 characters (#3112).
+    for (let n = 0; n < 90; n++) {
+      write(seed, 'docs/_release_notes/v1.2.0/' + (3000 + n) + '-big.md',
+        fragment(3000 + n, n % 2 ? 'fixed' : 'security', 'Big note ' + n,
+          n % 2 ? '' : 'none — a test', 'y'.repeat(1000))
+          .replace('\n---\n', '\npr: ' + (4000 + n) + '\n---\n'));
+    }
+  }
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'develop 1.2.0'],
     at('2026-12-01T00:00:00Z'));
@@ -1033,6 +1048,33 @@ function run(t) {
   'pages', om.err + om.out);
   nothingLeft(t, own, before4, 'the release-page dry runs');
   fs.rmSync(own.dir, { recursive: true, force: true });
+
+  t.log.info('=== a section over a pull request\'s ceiling (#3112) ===');
+  const big = makeRepo({ pages: true, big: true });
+  const before5 = refs(big);
+  const b = prepare(big, ['main', '--dry-run'], []);
+  const PR = '=== the pull request: ';
+  const bBody = b.out.indexOf(PR) >= 0 ?
+    b.out.slice(b.out.indexOf('\n', b.out.indexOf(PR)) + 1) : '';
+  t.check(b.status === 0 && /^\+y{1000}$/m.test(b.out),
+    'the page still gets every note whole', b.err);
+  t.check(bBody.length < 65536 && notes.sizeOf(bBody) <=
+    notes.BODY_LIMITS['pull-request'].budget + 40 &&
+    bBody.indexOf('](https://github.com/rcbj/iya-sts/blob/' +
+      'release/prepare-1.2.0/docs/release-notes/v1.2.0.md)') > 0 &&
+    bBody.indexOf('yyyyyyyy') < 0 &&
+    /^\* Big note 0 \(\[#4000\]\(https:\/\/github\.com\/rcbj\/iya-sts\/pull\/4000\)\)$/m
+      .test(bBody) &&
+    /\n<\/details>\n\nPrepared by `tests\/tools\/prepare-release\.sh main`\.\n$/
+      .test(bBody),
+  'the pull request\'s body fits, links the page on the branch, and keeps ' +
+  'each note\'s heading and link, without the bodies', b.err + '\n' +
+    bBody.length + '\n' + bBody.slice(0, 1500));
+  t.equal(bBody.split('\n').filter(function (l) {
+    return /^\* Big note /.test(l);
+  }).length, 90, 'all ninety headings are there');
+  nothingLeft(t, big, before5, 'the oversized dry run');
+  fs.rmSync(big.dir, { recursive: true, force: true });
   log.debug("Leaving run().");
 }
 
