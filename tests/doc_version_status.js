@@ -6,12 +6,13 @@
 // File: doc_version_status.js
 //
 // ===========================================================================
-// THE 1.2.0 DOCUMENTATION TAB SAYS PRERELEASE (#2307).
+// A VERSION STILL IN DEVELOPMENT SAYS PRERELEASE (#2307), AND A SHIPPED
+// ONE DOES NOT.
 //
-// 1.2.0 is the development line. The version switcher draws a row's
-// `status` beside its label, and that row's status is Prerelease. The
-// shipped versions have none. The landing page and the line on an older
-// version's pages use the same word.
+// The version switcher draws a row's `status` beside its label; a line
+// still in development carries Prerelease there and on the landing page.
+// 1.2.x shipped as 1.2.0 on 2026-12-21, so no row here carries a status and
+// the landing page calls no version Prerelease.
 //
 // AND A LONG-TERM SUPPORT LINE SAYS LTS (#2992, rcbj 2026-12-19). The
 // 1.2.x row carries `lts: true`, which stays when the line ships; 1.1.x and
@@ -55,11 +56,10 @@ function run(t) {
   log.debug("Entering run().");
   const versions = read('_data/versions.yml');
   const current = row(versions, 'v1.2.x');
-  t.check(/status:\s*"Prerelease"/.test(current),
-          'the 1.2.x row carries status Prerelease', current);
-  t.check(!/status:/.test(row(versions, 'v1.1.x')) &&
+  t.check(!/status:/.test(current) &&
+          !/status:/.test(row(versions, 'v1.1.x')) &&
           !/status:/.test(row(versions, 'v1.0.0')),
-          'a shipped version has no status');
+          'a shipped version has no status', current);
   const header = read('_includes/header.html');
   t.check(header.indexOf('v.status') >= 0 &&
           header.indexOf('version-status') >= 0,
@@ -71,9 +71,9 @@ function run(t) {
   t.check(layout.indexOf('doc_latest.status') >= 0,
           'an older version\'s page names the latest with its status');
   const landing = read('index.md');
-  t.check(landing.indexOf('**Prerelease.**') >= 0 &&
+  t.check(landing.indexOf('**Prerelease.**') < 0 &&
           landing.indexOf('[1.2.x](v1.2.x/index.md)') >= 0,
-          'the landing page marks 1.2.x Prerelease');
+          'the landing page lists 1.2.x and calls no version Prerelease');
   t.check(/lts:\s*true/.test(current) &&
           !/lts:/.test(row(versions, 'v1.1.x')) &&
           !/lts:/.test(row(versions, 'v1.0.0')),
@@ -104,7 +104,7 @@ function run(t) {
 
 module.exports = {
   name: 'doc_version_status',
-  describe: 'the 1.2.x documentation tab shows Prerelease, from the ' +
-            'version row\'s status, and LTS, from its lts',
+  describe: 'a shipped version shows no Prerelease status, and the ' +
+            '1.2.x tab shows LTS, from its lts',
   run: run
 };
