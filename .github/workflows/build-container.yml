@@ -821,7 +821,22 @@ jobs:
               echo ""
               echo "#### The release notes (\`## ${RELEASE_TAG}\`)"
               echo ""
-              cat "${RUNNER_TEMP}/publish/release-notes.md"
+              # A step's summary is at most 1 MiB (#3112): the section
+              # whole when it fits, its headings and the page otherwise
+              # (release-prepare-notes.js `body ... summary`).
+              shown="${RUNNER_TEMP}/summary-notes"
+              mkdir -p "${shown}"
+              {
+                echo "## ${RELEASE_TAG}"
+                echo ""
+                cat "${RUNNER_TEMP}/publish/release-notes.md"
+              } > "${shown}/page.md"
+              : > "${shown}/none.md"
+              url="$(node tests/tools/release-prepare-notes.js notes-url \
+                "${RELEASE_TAG}" "${GITHUB_REPOSITORY}")"
+              node tests/tools/release-prepare-notes.js body \
+                "${shown}/page.md" "${RELEASE_TAG}" summary "${url}" \
+                "${shown}/none.md" "${shown}/none.md"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -1170,6 +1185,16 @@ jobs:
       # and leaves it; a DRAFT of the same tag (made by hand, or by a run
       # before #2806) is refused, since publishing someone's draft is not
       # this job's to decide.
+      #
+      # THE BODY ALWAYS FITS (#3112). GitHub refuses a release body over
+      # 125,000 characters, and this step runs after the images and the git
+      # tags, so a body over it left the release half published and every
+      # re-run refused alike; 1.2.0's section alone is 472,848. So the body
+      # is release-prepare-notes.js `body ... release`: the image table and
+      # the whole section and change log whenever they fit under its
+      # budget, as before; otherwise a link to the release's page on the
+      # site and every note's heading (and the change log linked, when it
+      # is what does not fit). The ceiling and its source are BODY_LIMITS.
       # -------------------------------------------------------------------
       - name: Publish the GitHub release
         run: |
@@ -1190,6 +1215,8 @@ jobs:
           page="$(node tests/tools/release-prepare-notes.js page \
             "${RELEASE_TAG}")"
           notes="${RUNNER_TEMP}/release-body.md"
+          before="${RUNNER_TEMP}/release-body-before.md"
+          after="${RUNNER_TEMP}/release-body-after.md"
           {
             echo "## Images"
             echo ""
@@ -1204,12 +1231,17 @@ jobs:
             echo ""
             echo "## Release notes"
             echo ""
-            node tests/tools/release-prepare-notes.js section "${page}" \
-              "${RELEASE_TAG}"
+          } > "${before}"
+          {
             echo ""
             bash tests/tools/publish-images.sh changelog \
               "${release}" "${RELEASE_TAG}" "${SHA}"
-          } > "${notes}"
+          } > "${after}"
+          url="$(node tests/tools/release-prepare-notes.js notes-url \
+            "${RELEASE_TAG}" "${repo}")"
+          node tests/tools/release-prepare-notes.js body "${page}" \
+            "${RELEASE_TAG}" release "${url}" "${before}" "${after}" \
+            "https://github.com/${repo}/commits/${release}" > "${notes}"
           title="$(node tests/tools/release-prepare-notes.js title \
             "${RELEASE_TAG}" "${VERSION}")"
           gh release create "${release}" --repo "${repo}" --verify-tag \
