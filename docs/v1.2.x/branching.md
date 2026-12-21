@@ -274,7 +274,9 @@ release job counts the image under `M.N.O` as a candidate when there is no
 git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), no
 GitHub release whose notes name that image's digest, and no other run of
 the workflow that reached its *Publish the images* step for `M.N.O` (an
-earlier attempt at the same release, which is refused). It then pushes the
+earlier attempt at the same release, which is refused, unless it is an
+earlier attempt of this same run with this same build, which
+**Re-run failed jobs** finishes). It then pushes the
 release over it, in both registries and for both images, and the run shows
 a notice naming the digest it replaced. Only `M.N.O` moves: the candidate's
 own `M.N.O.<build>` tags stay as they are. When any of the four says the

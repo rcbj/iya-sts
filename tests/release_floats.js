@@ -166,7 +166,17 @@ const STUBS = {
     '    then exit 1; fi',
     '    j="${JOBS_JSON:-}"; [ -n "${j}" ] || j="{}"',
     '    jq -c --arg r "${id}" \'.[$r] // {"jobs":[]}\' <<<"${j}" ;;',
-    '  *contents/VERSION*)',
+    // A release job's log: JOBLOGS_JSON maps a job id to the STS_ID its
+  // env prints (absent: a log naming none); GH_FAIL_LOGS fails the read.
+  '  *actions/jobs/*/logs*)',
+  '    if [ -n "${GH_FAIL_LOGS:-}" ]; then exit 1; fi',
+  '    all="$*"; id="${all##*actions/jobs/}"; id="${id%%/*}"',
+  '    j="${JOBLOGS_JSON:-}"; [ -n "${j}" ] || j="{}"',
+  '    sts="$(jq -r --arg r "${id}" \'.[$r] // empty\' <<<"${j}")"',
+  '    echo "2026-12-21T16:28:01.6070000Z   KIND: main"',
+  '    if [ -n "${sts}" ]; then',
+  '      echo "2026-12-21T16:28:01.6071736Z   STS_ID: ${sts}"; fi ;;',
+  '  *contents/VERSION*)',
     '    printf \'{"content":"%s"}\\n\' ' +
       '"$(printf \'%s\\n\' "${VERSION_AT:-}" | base64)" ;;',
     '  *) exit 1 ;;',
@@ -466,16 +476,55 @@ function candidateSections(t, held, mine) {
     .length === 1,
   'check-held asks for the git tag and the releases once, not per tag',
   replaced.calls);
-  const half = stubbed(['check-held'], registry({ '1.1.1':
-    function (reg, name) {
-      return reg === 'ghcr.io/rcbj' ? mine('1.1.1.0')(reg, name) :
-        candidate(reg, name);
-    } }), Object.assign({ RELEASES_JSON: '[]' }, held));
+  // AN EARLIER RELEASE ATTEMPT'S PUSH IS NOT A CANDIDATE (the merger's
+  // review of #3115): a run that reached *Publish the images* for 1.1.1
+  // and failed before it tagged git makes :1.1.1 a release's.
+  function runs(ids) {
+    return JSON.stringify({ workflow_runs: ids.map(function (id) {
+      return { id: id, head_sha: 'f'.repeat(40) };
+    }) });
+  }
+  function jobs(conclusion, status) {
+    return { jobs: [{ name: 'Publish the release', id: 500, steps: [
+      { name: 'Check the release is still this run\'s',
+        status: 'completed', conclusion: 'success' },
+      { name: 'Publish the images', status: status || 'completed',
+        conclusion: conclusion }] }] };
+  }
+  // A PUSH THAT FAILED HALF WAY, THEN "Re-run failed jobs" (the third
+  // review of #3115): attempt 1 pushed this build to ghcr.io and failed at
+  // docker.io, whose :1.1.1 is still the candidate's; attempt 2 reuses the
+  // build, and its own attempt 1's log names this STS_ID, so it finishes.
+  // Against "Re-run all jobs" after the same half push: attempt 1's log
+  // names another build, and it is refused.
+  function halfPushed(sts) {
+    return stubbed(['check-held'], registry({
+      '1.1.1': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? mine('1.1.1.0')(reg, name) :
+          candidate(reg, name);
+      }, '1.1.1.0': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? mine('1.1.1.0')(reg, name) : null;
+      } }), Object.assign({ RELEASES_JSON: '[]', RUNS_JSON: runs([99, 41]),
+      JOBS_JSON: JSON.stringify({ '99/attempts/1': jobs('failure') }),
+      JOBLOGS_JSON: JSON.stringify({ 500: sts }), VERSION_AT: '1.1.1',
+      GITHUB_RUN_ATTEMPT: '2' }, held));
+  }
+  const half = halfPushed(held.STS_ID);
   t.check(half.status === 0 && half.output === 'pushed=false\n' &&
-          (half.stdout.match(/^::notice::/gm) || []).length === 2,
-  'check-held, this build in ghcr.io and the candidate still in docker.io ' +
-  '(a push that failed half way): passes, two notices, and pushes again',
-  half.stdout + half.stderr.slice(-300));
+          (half.stdout.match(/^::notice::/gm) || []).length === 2 &&
+          /actions\/jobs\/500\/logs/.test(half.calls),
+  'check-held, attempt 1 pushed this build to ghcr.io and failed at ' +
+  'docker.io, and attempt 2 is "Re-run failed jobs": attempt 1\'s log ' +
+  'names this build, so it passes, two notices (docker.io), and pushes ' +
+  'again', half.stdout + half.stderr.slice(-300));
+  const halfRebuilt = halfPushed(cfg('1'));
+  t.check(halfRebuilt.status !== 0 &&
+          /run 99 \(attempt 1, this run\) already pushed/
+            .test(halfRebuilt.stderr) &&
+          !/^::notice::/m.test(halfRebuilt.stdout),
+  'check-held, the same half push followed by "Re-run all jobs" (attempt ' +
+  '1\'s log names another build): refused', halfRebuilt.stderr.slice(-300));
+
   [
     ['git tag v1.1.1 exists', { GIT_TAGS: 'v1.1.1', RELEASES_JSON: '[]' },
       /git tag v1\.1\.1 exists/],
@@ -510,21 +559,6 @@ function candidateSections(t, held, mine) {
     ': refused, as a release\'s', 'status ' + r.status + '; ' +
     r.stderr.slice(-400));
   });
-  // AN EARLIER RELEASE ATTEMPT'S PUSH IS NOT A CANDIDATE (the merger's
-  // review of #3115): a run that reached *Publish the images* for 1.1.1
-  // and failed before it tagged git makes :1.1.1 a release's.
-  function runs(ids) {
-    return JSON.stringify({ workflow_runs: ids.map(function (id) {
-      return { id: id, head_sha: 'f'.repeat(40) };
-    }) });
-  }
-  function jobs(conclusion, status) {
-    return { jobs: [{ name: 'Publish the release', steps: [
-      { name: 'Check the release is still this run\'s',
-        status: 'completed', conclusion: 'success' },
-      { name: 'Publish the images', status: status || 'completed',
-        conclusion: conclusion }] }] };
-  }
   // THIS run's earlier attempts count too (the second review of #3115):
   // a "Re-run all jobs" builds b2, and attempt 1's b1 under :1.1.1 must
   // not read as a candidate's. Run 99 is this run, 41 and 40 others.
@@ -547,15 +581,29 @@ function candidateSections(t, held, mine) {
     ['THIS run\'s attempt 1 was refused before its push (skipped)',
       { '99/attempts/1': jobs('skipped') }, '1.1.1', 0, '2'],
     ['THIS run\'s jobs show a push, but this is its first attempt',
-      { 99: jobs('success') }, '1.1.1', 0, '1']
+      { 99: jobs('success') }, '1.1.1', 0, '1'],
+    ['THIS run\'s attempt 1 reached its push with THIS build and pushed ' +
+     'nothing, and attempt 2 is "Re-run failed jobs"',
+    { '99/attempts/1': jobs('failure') }, '1.1.1', 0, '2', null,
+    { JOBLOGS_JSON: JSON.stringify({ 500: cfg('5') }) }],
+    ['THIS run\'s attempt 1 pushed, and its log cannot be read',
+      { '99/attempts/1': jobs('failure') }, '1.1.1', 1, '2',
+      /which build attempt 1 of this run \(99\) pushed could not be read/,
+      { GH_FAIL_LOGS: '1' }],
+    ['THIS run\'s attempt 1 pushed, and its log names no STS_ID',
+      { '99/attempts/1': jobs('failure') }, '1.1.1', 1, '2',
+      /which build attempt 1 of this run \(99\) pushed could not be read/,
+      { JOBLOGS_JSON: '{}' }]
   ].forEach(function (c) {
     const r = stubbed(['check-held'], state, Object.assign({
       RELEASES_JSON: '[]', RUNS_JSON: runs([99, 41, 40]),
       JOBS_JSON: JSON.stringify(c[1]), VERSION_AT: c[2],
-      GITHUB_RUN_ATTEMPT: c[4] }, held));
+      JOBLOGS_JSON: JSON.stringify({ 500: cfg('1') }),
+      GITHUB_RUN_ATTEMPT: c[4] }, held, c[6] || {}));
     if (c[3] === 1) {
       t.check(r.status !== 0 && c[5].test(r.stderr) &&
-              /made once/.test(r.stderr) && !/^::notice::/m.test(r.stdout),
+              /made once|could not be read/.test(r.stderr) &&
+              !/^::notice::/m.test(r.stdout),
       'check-held, :1.1.1 held by another image and ' + c[0] + ': refused, ' +
       'as a release\'s', 'status ' + r.status + '; ' + r.stderr.slice(-400));
     } else {
