@@ -3145,6 +3145,29 @@ function listenerAwaitsBranch() {
 // with no Root have nothing to wait for, and answer true.
 // ---------------------------------------------------------------------------
 /**
+ * Says whether the service Root this process holds has this SHA-256
+ * fingerprint.
+ *
+ * @param fingerprint - as node spells it
+ * @returns true when it does
+ */
+function holdsRoot(fingerprint) {
+  log.debug("Entering holdsRoot().");
+  const rootPem = currentRootPem();
+  let held = '';
+  try {
+    held = rootPem
+      ? String(stsCrypto.parseCertificate(rootPem).fingerprint256 || '') : '';
+  } catch (e) {
+    // A Root that will not parse is not the one asked about.
+    log.debug("Caught in holdsRoot(): " + ((e && e.message) || e));
+    held = '';
+  }
+  log.debug("Leaving holdsRoot().");
+  return !!held && held.toUpperCase() === String(fingerprint).toUpperCase();
+}
+
+/**
  * Says whether every certificate this process's listeners present chains,
  * through the branch held here, to the service Root with this fingerprint.
  *
@@ -3165,16 +3188,7 @@ function listenerChainsTo(fingerprint) {
     return true;
   }
   if (fingerprint) {
-    let held = '';
-    try {
-      held = String(stsCrypto.parseCertificate(rootPem).fingerprint256 ||
-                    '');
-    } catch (e) {
-      // A Root that will not parse is not the one the answer names.
-      log.debug("Caught in listenerChainsTo(): " + ((e && e.message) || e));
-      held = '';
-    }
-    if (held.toUpperCase() !== String(fingerprint).toUpperCase()) {
+    if (!holdsRoot(fingerprint)) {
       log.debug("Leaving listenerChainsTo(). Another Root is held here.");
       return false;
     }
@@ -9130,6 +9144,7 @@ module.exports = {
   // building (2026-09-13) — `common/request_pool.js` arms its fallback on it.
   listenerAwaitsBranch: listenerAwaitsBranch,
   listenerChainsTo: listenerChainsTo,
+  holdsRoot: holdsRoot,
   serverCertificateBundle: serverCertificateBundle,
   adoptServerCertificate: adoptServerCertificate,
   /**

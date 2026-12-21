@@ -716,18 +716,19 @@ class RequestWorker {
   }
 
   // ---------------------------------------------------------------------------
-  // A NEW SERVICE ROOT, SAID ON THE ANSWER OF THE REQUEST THAT SAVED IT
-  // (#3102, 2026-12-20). The keystore tells `installListenerRootMarker()`'s
-  // observer, inside the saving request's own context, when a save of the
-  // service scope's row changes the Root; the observer flags THAT answer
-  // (`currentResponse`, the revoking marker's arrangement), and its
-  // `writeHead()` carries LISTENER_ROOT_HEADER with the fingerprint of the
-  // Root this worker holds then. The front process owns the socket and
-  // re-issues its certificate when the branch reaches it, which on MariaDB
-  // took nine seconds after `build-root` had answered (run 50660909304); it
-  // holds the answer until its listener chains to that Root. A request in
-  // flight beside it carries no flag and is not held (the review of #3103:
-  // a process-wide counter held every answer that overlapped the save).
+  // A NEW SERVICE ROOT, SAID ON THE ANSWER OF THE REQUEST THAT MADE IT
+  // (#3102, 2026-12-20). The act that replaces the Root and rebuilds the
+  // process branch under it (`pki_admin.ts`, `rebuildEveryScope()`) tells
+  // `installListenerRootMarker()`'s observer, inside that request's own
+  // context; the observer flags THAT answer (`currentResponse`, the revoking
+  // marker's arrangement), and its `writeHead()` carries
+  // LISTENER_ROOT_HEADER with the fingerprint of the Root this worker holds
+  // then. The front process owns the socket and re-issues its certificate
+  // when the branch reaches it, which on MariaDB took nine seconds after
+  // `build-root` had answered (run 50660909304); it holds the answer until
+  // its listener chains to that Root. A request in flight beside it carries
+  // no flag, a rollback of the service row clears it, and an error answer
+  // is never marked (the two reviews of #3103).
   // A HOT PATH (every dispatched request): no Entering/Leaving pair in
   // markListenerAnswer() or its writeHead() wrapper, which would drown the
   // log.
@@ -745,7 +746,11 @@ class RequestWorker {
                             rootFingerprint: () => string): void {
     const writeHead = res.writeHead;
     (res as any).writeHead = function (this: any, ...args: any[]): any {
-      if ((res as any)[LISTENER_ROOT_FLAG] && !res.headersSent) {
+      // A FAILED ACT IS ANSWERED AT ONCE (the second review of #3103): an
+      // error answer replaced nothing a client needs to verify.
+      const status = Number(args[0]) || res.statusCode;
+      if ((res as any)[LISTENER_ROOT_FLAG] && !res.headersSent &&
+          status < HttpStatus.BAD_REQUEST) {
         const fingerprint = rootFingerprint();
         if (fingerprint) {
           res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
@@ -757,13 +762,16 @@ class RequestWorker {
 
   /**
    * Flags the answer in flight in this context, if there is one, as the
-   * answer of a request that saved a new service Root. Outside a request (a
-   * job's body) there is no answer, and nothing is flagged.
+   * answer of a request whose act replaced the service Root and rebuilt the
+   * process branch, or clears that flag after a rollback. Outside a request
+   * (a job's body) there is no answer, and nothing is flagged.
    *
    * @param res - the answer in flight; `currentResponse`'s when omitted
+   * @param replaced - false to clear the flag (a rollback); true otherwise
    * @returns whether an answer was flagged
    */
-  static flagListenerRoot(res?: http.ServerResponse): boolean {
+  static flagListenerRoot(res?: http.ServerResponse,
+                          replaced?: boolean): boolean {
     log.debug('Entering RequestWorker.flagListenerRoot().');
     const answer = res || currentResponse.getStore();
     if (!answer || answer.headersSent) {
@@ -771,8 +779,10 @@ class RequestWorker {
                 'flag.');
       return false;
     }
-    (answer as any)[LISTENER_ROOT_FLAG] = true;
-    log.debug('Leaving RequestWorker.flagListenerRoot(). Flagged.');
+    // `replaced === false` is a rollback of the service row: the mark goes.
+    (answer as any)[LISTENER_ROOT_FLAG] = replaced !== false;
+    log.debug('Leaving RequestWorker.flagListenerRoot(). ' +
+              (replaced !== false ? 'Flagged.' : 'Cleared.'));
     return true;
   }
 
@@ -783,8 +793,9 @@ class RequestWorker {
   installListenerRootMarker(): void {
     const { log } = this.deps;
     log.debug('Entering RequestWorker.installListenerRootMarker().');
-    require('./keystore').onListenerRootSaved(function (): void {
-      RequestWorker.flagListenerRoot();
+    require('./keystore').onListenerRootSaved(function (
+      replaced: boolean): void {
+      RequestWorker.flagListenerRoot(undefined, replaced);
     });
     log.debug('Leaving RequestWorker.installListenerRootMarker().');
   }

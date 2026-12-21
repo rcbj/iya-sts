@@ -9217,35 +9217,45 @@ function restorePki(realmId, row) {
   writeScope.independent(function () {
     holdAndWritePki(String(realmId || ''), row || null, false);
   });
+  // A ROLLED-BACK ROOT IS NO NEW ROOT (#3102): the answer of the act that
+  // failed is not held for the listener.
+  if (String(realmId || '') === PKI_SERVICE_SCOPE) {
+    tellListenerRoot(false);
+  }
   log.debug('Leaving restorePki().');
 }
 
 // ---------------------------------------------------------------------------
-// THE SERVICE ROOT CHANGED, SAID TO WHOEVER IS ANSWERING (#3102, 2026-12-20).
-// `POST /admin-api/pki/build-root` answered on a worker while the front
-// process still presented a chain under the old Root — nine seconds on
-// MariaDB in run 50660909304 — and a client that read the new Root off the
-// revocation listener could not verify the main port. So a LOCAL save of the
-// service scope's row whose Root certificate differs from the one held tells
-// the observer a request worker installs (`request_worker.ts`,
-// `installListenerRootMarker()`), which marks THE ANSWER OF THE REQUEST THAT
-// MADE THE SAVE, through its own async context: the front process holds that
-// answer until its listener chains to the new Root (`request_pool.js`,
-// `holdForListener()`).
+// THE SERVICE ROOT WAS REPLACED, SAID TO WHOEVER IS ANSWERING (#3102,
+// 2026-12-20). `POST /admin-api/pki/build-root` answered on a worker while
+// the front process still presented a chain under the old Root — nine
+// seconds on MariaDB in run 50660909304 — and a client that read the new
+// Root off the revocation listener could not verify the main port. The act
+// that replaces the Root AND re-issues the process branch under it in the
+// same act (`admin-ui/pki_admin.ts`, `rebuildEveryScope()`, through
+// `pki.listenerRootReplaced()`) calls `listenerRootReplaced()`, and the
+// observer a request worker installs (`request_worker.ts`,
+// `installListenerRootMarker()`) marks THE ANSWER OF THAT REQUEST, through
+// its own async context: the front process holds that answer until its
+// listener chains to the new Root (`request_pool.js`, `holdForListener()`).
 //
-// **ONLY THE ROOT, AND ONLY THE SAVING REQUEST** (the review of #3103). The
-// first version counted every save of the service or process row in the
-// process, and a request merely in flight beside a build-root — a token, a
-// SCIM write, a stale copy re-asserted by `adoptPki()` — was held with it.
-// A save that leaves the Root as it was (a re-assert, a CRL number, a
-// branch) changes nothing `/pki/ca/service/root.cer` serves, so it marks
-// nothing; a save outside any request (a job) has no answer to mark.
+// **ONLY THAT ACT, AND NOT A ROLLBACK** (the two reviews of #3103). A
+// process-wide count of saves held every request in flight beside a
+// build-root. A save that moved the Root without rebuilding the branch —
+// `import-ca` with a Root, `ensureRoot()` building a missing one inside a
+// sign-in — was marked and then waited the whole budget for a branch nobody
+// was building. And a rolled-back build-root restored the old Root through
+// `restorePki()` and stamped its error answer with that fingerprint. So
+// nothing here fires on a save: the act says so once its branch is
+// rebuilt, and a rollback of the service row CLEARS the mark
+// (`observer(false)`), so a failed act is answered at once.
 // ---------------------------------------------------------------------------
 let listenerRootObserver = null;
 
 /**
- * Installs the function told, in the saving request's context, that this
- * process saved a service Root different from the one it held.
+ * Installs the function told, in the request's context, that the act it is
+ * answering replaced the service Root and rebuilt the process branch under
+ * it (`true`), or that a rollback undid the service row (`false`).
  *
  * @param fn - the observer; anything but a function clears it
  */
@@ -9255,11 +9265,30 @@ function onListenerRootSaved(fn) {
   log.debug("Leaving onListenerRootSaved().");
 }
 
-// The Root certificate a service-scope row carries, or ''.
-function rootPemOf(chain) {
-  log.debug("Entering rootPemOf().");
-  log.debug("Leaving rootPemOf().");
-  return String((chain && chain.root && chain.root.certificatePem) || '');
+// Tells the observer, if there is one; its throw never reaches the caller,
+// and the answer then goes unmarked and is forwarded at once.
+function tellListenerRoot(replaced) {
+  log.debug("Entering tellListenerRoot(). " + replaced);
+  if (!listenerRootObserver) {
+    log.debug("Leaving tellListenerRoot(). No observer.");
+    return;
+  }
+  try {
+    listenerRootObserver(replaced);
+  } catch (e) {
+    log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tellListenerRoot().");
+}
+
+/**
+ * Says, in the answering request's context, that its act replaced the
+ * service Root and rebuilt the process branch under it in the same act.
+ */
+function listenerRootReplaced() {
+  log.debug("Entering listenerRootReplaced().");
+  tellListenerRoot(true);
+  log.debug("Leaving listenerRootReplaced().");
 }
 
 // A LOCAL save is never refused as stale: it was made from what this process
@@ -9267,8 +9296,6 @@ function rootPemOf(chain) {
 // restore (#1590 P3), which is no operation's write.
 function holdAndWritePki(id, chain, noted) {
   log.debug('Entering holdAndWritePki(). realm=' + id);
-  const rootMoved = id === PKI_SERVICE_SCOPE && !!listenerRootObserver &&
-    rootPemOf(pkiHeld.get(id) || null) !== rootPemOf(chain);
   if (noted && writeScope.active()) {
     const after = pkiAfter.get(id);
     const now = pkiHeld.get(id) || null;
@@ -9289,15 +9316,6 @@ function holdAndWritePki(id, chain, noted) {
   }
   if (noted) {
     writeScope.wrote('p', id);
-  }
-  if (rootMoved) {
-    try {
-      listenerRootObserver();
-    } catch (e) {
-      // An observer's throw never reaches the save; the answer goes unmarked
-      // and is forwarded at once, as every answer was before #3102.
-      log.debug("Caught in holdAndWritePki(): " + ((e && e.message) || e));
-    }
   }
   // The plain copy (#2361): a held tier's keys are not enumerable, and a
   // message carries only what is — as bytes, zeroed once sent.
@@ -10739,6 +10757,7 @@ module.exports = {
   setPkiPublisher: setPkiPublisher,
   adoptPki: adoptPki,
   onListenerRootSaved: onListenerRootSaved,
+  listenerRootReplaced: listenerRootReplaced,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
   // The CA tiers' keys held without PEM text (#2361), and how.

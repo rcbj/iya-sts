@@ -649,6 +649,11 @@ class CommonProperties {
   static readonly LISTENER_HOLD_MS = 20000;
   // common/request_pool.js
   static readonly LISTENER_HOLD_RETRY_MS = 100;
+  // common/request_pool.js: how long a held answer waits once this process
+  // holds the new Root and the process branch read from the store still
+  // does not hang from it — nothing is coming then (#3102's second review).
+  // Short next to the hold, long next to a row's commit.
+  static readonly LISTENER_NOTHING_COMING_MS = 3000;
   // common/request_pool.js
   static readonly EXITS_KEPT = 20;
   // common/request_pool.js

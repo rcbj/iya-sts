@@ -1087,12 +1087,15 @@ under the new Root in the same act* (`docs/v1.2.x/pki.md`), so this was a
 defect and not a contract the job had to wait out.
 
 **The fix is the settings catch-up's shape (`request_pool.js`,
-`SETTINGS_HEADER`) for a different row.** A save of the service scope's row
-whose Root certificate differs from the one held tells the keystore's
-observer (`keystore.onListenerRootSaved()`), which `request_worker.ts`'s
-`installListenerRootMarker()` installs: it flags the answer of THE REQUEST
-THAT MADE THE SAVE, found through its own async context (`currentResponse`,
-the revoking marker's arrangement), and that answer's `writeHead()` carries
+`SETTINGS_HEADER`) for a different row.** The act that replaces the Root
+AND rebuilds the process branch under it in the same act —
+`admin-ui/pki_admin.ts`'s `rebuildEveryScope()`, which both build-root and
+the HSM re-key of the Root run — calls `pki.listenerRootReplaced()` once
+the process branch is rebuilt. That tells the keystore's observer
+(`keystore.onListenerRootSaved()`), which `request_worker.ts`'s
+`installListenerRootMarker()` installs: it flags the answer of THAT request,
+found through its own async context (`currentResponse`, the revoking
+marker's arrangement), and that answer's `writeHead()` carries
 `x-sts-pool-listener-root`, the SHA-256 fingerprint of the Root the worker
 holds then. The front holds it (`holdForListener()`): it reads both rows
 from the store, runs one listener pass, and asks
@@ -1102,6 +1105,7 @@ from the store, runs one listener pass, and asks
 branch fallback) runs out, when it forwards the answer anyway under
 `STS-WORKER-0060`. It never builds a branch: the pass is the
 `buildBranch: false` one. `tests/front_listener_hold.js` holds both halves.
+The header is one of `common/request_headers.ts`'s internal names.
 
 **Three things the first version got wrong (the review of #3103).**
 * **It held answers that had nothing to do with it.** The mark was a
@@ -1119,6 +1123,20 @@ branch fallback) runs out, when it forwards the answer anyway under
   look, and the answer, without limit, and `STS-WORKER-0060` was never
   logged. Each step of a look is now bounded by the time left
   (`withinMs()`, a timeout cleared when the step settles).
+
+**And two more the second review found.**
+* **A Root moved without its branch was marked.** The mark fired on any
+  save that changed the Root, so `import-ca` with a Root (which leaves every
+  branch under the old one and asks for a Rebuild) and `ensureRoot()`
+  building a missing Root inside a sign-in each waited the whole budget for
+  a chain nobody was building, and logged a false `STS-WORKER-0060`. Now
+  only the act that rebuilt the branch says so; and, as a second guard, a
+  wait that finds this process holding the new Root while the process
+  branch read from the store still does not hang from it for
+  `LISTENER_NOTHING_COMING_MS` (3 s) ends early, at debug, with no warning.
+* **A rollback stamped the failed act's answer.** `restorePki()` of the
+  service row now CLEARS the mark (`observer(false)`), and an error answer
+  is never marked, so a failed build-root is answered at once.
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of
