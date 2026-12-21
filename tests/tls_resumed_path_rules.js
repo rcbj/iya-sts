@@ -95,7 +95,11 @@
 //      chain (#406) — the control;
 //   O. and one still marked pending is settled before it is answered: the
 //      broken chain resumed from the edge's address with its row withheld
-//      is unverified once the wait runs out.
+//      is unverified once the wait runs out;
+//   P. an RFC 9440 proxy is one by its address AND its pin (the fifth
+//      review): an ordinary client from inside `tls.trustedProxyAddresses`,
+//      its certificate unpinned, still waits for its chain; pinned, the
+//      same client is a proxy and does not.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -699,10 +703,34 @@ async function run(t) {
             'O. from an edge proxy with the verdict pending and never ' +
             'arriving, it is settled, unverified, before it is answered',
             JSON.stringify(edgePending));
+
+    // -----------------------------------------------------------------------
+    t.log.info('P. an RFC 9440 proxy is one by its address and its pin');
+    // -----------------------------------------------------------------------
+    config.clearOverride('global.edgeProxies');
+    config.setOverride('tls.trustedProxyAddresses', '127.0.0.1/32');
+    const stsCryptoP = require('../common/crypto');
+    const rootDer = new crypto.X509Certificate(root.cert).raw;
+    config.setOverride('tls.trustedProxyCertificates',
+                       stsCryptoP.digest('sha256', rootDer, 'hex'));
+    const unpinned = await verdictNoChain();
+    t.check(unpinned.resumed && unpinned.line === 'verified' &&
+            unpinned.ms >= WAIT_MS - 100,
+            'P. an unpinned client from inside the proxy range still waits ' +
+            'for its chain (#406)', JSON.stringify(unpinned));
+    config.setOverride('tls.trustedProxyCertificates',
+                       stsCryptoP.digest('sha256', goodLeaf, 'hex'));
+    const pinned = await verdictNoChain();
+    t.check(pinned.resumed && pinned.line === 'verified' &&
+            pinned.ms < WAIT_MS - 300,
+            'P. the same client, pinned, is a proxy and is answered at once',
+            JSON.stringify(pinned));
     sharing.clear();
   } finally {
     tickets.sharesKey = realSharesKey;
     config.clearOverride('global.edgeProxies');
+    config.clearOverride('tls.trustedProxyAddresses');
+    config.clearOverride('tls.trustedProxyCertificates');
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');

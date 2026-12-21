@@ -1128,14 +1128,21 @@ async function waitForResumedRow(socket, options) {
 // that chain would stall every resumed proxy connection for nothing, which
 // nothing did before #3105; a pending verdict is still settled, for itself
 // alone, before the adopter reads `authorized`.
-// Whether a request's peer is such a proxy. A peer that cannot be
-// classified is not one, so it gets the whole wait, which only costs time.
+// Whether a request's peer is such a proxy. An RFC 9440 proxy is one only
+// by its address AND its pinned certificate, the adopter's own test
+// (`fromPinnedProxy()`, the fifth review): an ordinary client inside
+// `tls.trustedProxyAddresses` is not adopted, keeps its socket, and needs
+// its chain for the revocation check, so it keeps #406's wait. An edge is
+// one by address alone, because `common/app.js`'s `emptyEdgeCertificate`
+// replaces the certificate of EVERY peer in `global.edgeProxies`, so no
+// chain waited for there is ever used. A peer that cannot be classified is
+// not a proxy, so it gets the whole wait, which only costs time.
 function proxyPeer(req) {
   log.debug("Entering proxyPeer().");
   let proxy = false;
   try {
     proxy = require('./client_address').peerInEdgeProxies(req) === true ||
-      require('./forwarded_client_certificate').fromProxyAddress(req) ===
+      require('./forwarded_client_certificate').fromPinnedProxy(req) ===
         true;
   } catch (e) {
     log.debug("Caught in proxyPeer(): " + ((e && e.message) || e));

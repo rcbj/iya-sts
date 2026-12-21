@@ -2022,8 +2022,11 @@ things in this module's policy, all fixed here.
   edge refusal, which read no certificate. Below the placement, a pending
   session was relayed as verified; below the adopter, a pending proxy
   vouched for a forwarded certificate. **There, a proxy's own socket waits
-  only for a pending verdict** (the fourth review): for a peer in
-  `global.edgeProxies` or `tls.trustedProxyAddresses`,
+  only for a pending verdict** (the fourth and fifth reviews): for a peer
+  in `global.edgeProxies` (whose certificate the edge view replaces,
+  whoever it is), or a peer in `tls.trustedProxyAddresses` presenting a
+  pinned certificate (`fromPinnedProxy()`, the adopter's own test; an
+  ordinary client from inside the range keeps #406's chain wait),
   `resumedChainMiddleware()` settles a
   marked socket for its verdict alone (`verdictOnly`) and lets an unmarked
   one straight on, because the chain it would wait for is one the view

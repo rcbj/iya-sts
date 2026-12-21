@@ -563,10 +563,12 @@ app.use(function refuseForeignEdge(req, res, next) {
 //
 // **A PROXY'S OWN SESSION WAITS ONLY FOR A PENDING VERDICT (#3105, fourth
 // review).** Here, above the adopter and the edge view, the socket is the
-// raw one of an edge proxy (`global.edgeProxies`) or an RFC 9440 proxy
-// (`tls.trustedProxyAddresses`), whose chain the view below discards or
-// does not use. Waiting for that chain to replicate would stall every
-// resumed proxy connection for nothing, which nothing did before #3105. So
+// raw one of an edge proxy (`global.edgeProxies`) or an RFC 9440 proxy (at
+// a `tls.trustedProxyAddresses` address with a pinned certificate), whose
+// chain the view below discards or does not use. Waiting for that chain to
+// replicate would stall every resumed proxy connection for nothing, which
+// nothing did before #3105. An ordinary client from inside the proxy range
+// is not one, and keeps the chain wait the revocation check needs. So
 // for such a peer, only a socket marked pending is waited on, and for its
 // verdict alone (`verdictOnly`); one with no mark goes straight on
 // (`revocation_status.resumedChainMiddleware()`, which decides it).
