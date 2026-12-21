@@ -3145,6 +3145,28 @@ function listenerAwaitsBranch() {
 // with no Root have nothing to wait for, and answer true.
 // ---------------------------------------------------------------------------
 /**
+ * The SHA-256 fingerprint of the service Root this process holds, upper
+ * case, as node spells it; empty when there is none or it will not parse.
+ *
+ * @returns the fingerprint, or ''
+ */
+function heldRootFingerprint() {
+  log.debug("Entering heldRootFingerprint().");
+  const rootPem = currentRootPem();
+  let held = '';
+  try {
+    held = rootPem
+      ? String(stsCrypto.parseCertificate(rootPem).fingerprint256 || '') : '';
+  } catch (e) {
+    // A Root that will not parse is not one anybody is waiting for.
+    log.debug("Caught in heldRootFingerprint(): " + ((e && e.message) || e));
+    held = '';
+  }
+  log.debug("Leaving heldRootFingerprint().");
+  return held.toUpperCase();
+}
+
+/**
  * Says whether the service Root this process holds has this SHA-256
  * fingerprint.
  *
@@ -3153,18 +3175,9 @@ function listenerAwaitsBranch() {
  */
 function holdsRoot(fingerprint) {
   log.debug("Entering holdsRoot().");
-  const rootPem = currentRootPem();
-  let held = '';
-  try {
-    held = rootPem
-      ? String(stsCrypto.parseCertificate(rootPem).fingerprint256 || '') : '';
-  } catch (e) {
-    // A Root that will not parse is not the one asked about.
-    log.debug("Caught in holdsRoot(): " + ((e && e.message) || e));
-    held = '';
-  }
+  const held = heldRootFingerprint();
   log.debug("Leaving holdsRoot().");
-  return !!held && held.toUpperCase() === String(fingerprint).toUpperCase();
+  return !!held && held === String(fingerprint).toUpperCase();
 }
 
 /**
@@ -9145,6 +9158,7 @@ module.exports = {
   listenerAwaitsBranch: listenerAwaitsBranch,
   listenerChainsTo: listenerChainsTo,
   holdsRoot: holdsRoot,
+  heldRootFingerprint: heldRootFingerprint,
   serverCertificateBundle: serverCertificateBundle,
   adoptServerCertificate: adoptServerCertificate,
   /**

@@ -758,10 +758,15 @@ const SETTINGS_HEADER = 'x-sts-pool-settings';
 // shares ONE such wait (`sharedListenerWait()`), and every step of a look
 // is bounded by the time left, so a store that stalls cannot keep an answer
 // past the budget. A pause or a step's timeout inside one held answer is a
-// retry within one operation, not periodic work. A wait that finds this
-// process holding the new Root and the stored process branch still not
-// hanging from it for LISTENER_NOTHING_COMING_MS ends early, without a
-// warning: nothing is coming. A hold that runs out
+// retry within one operation, not periodic work. **There is no early exit
+// for "the Root is here and its branch is not"**: only the act that rebuilt
+// the branch is marked, so a branch is always coming, and that state is the
+// very window being waited out (the third review of #3103). **A wait whose
+// Root has since been replaced AGAIN** — two build-roots, or a build-root
+// and an HSM re-key, answered by two workers — ends as superseded, at
+// debug, once the listener chains to the newer Root this process holds now
+// (neither the one asked for nor the one held when the wait began), so it
+// never goes out while the port is on a stale chain. A hold that runs out
 // forwards the answer anyway, logged under STS-WORKER-0060: the listener is
 // re-issued when the branch arrives, as
 // before. **What it does not cover is another NODE's listener**: each node
@@ -771,12 +776,10 @@ const SETTINGS_HEADER = 'x-sts-pool-settings';
 const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
 const LISTENER_HOLD_MS = CommonProperties.LISTENER_HOLD_MS;
 const LISTENER_HOLD_RETRY_MS = CommonProperties.LISTENER_HOLD_RETRY_MS;
-const LISTENER_NOTHING_COMING_MS =
-  CommonProperties.LISTENER_NOTHING_COMING_MS;
 let listenerHolds = 0;
 let listenerHoldsRunOut = 0;
 let listenerWaitsStarted = 0;
-let listenerHoldsNothingComing = 0;
+let listenerHoldsSuperseded = 0;
 let settingsCatchUp = null;
 let settingsCatchUpQueued = null;
 let settingsHolds = 0;
@@ -3502,28 +3505,29 @@ function withinMs(step, ms) {
  * (LISTENER_ROOT_HEADER's block). Every step of a look is bounded by the time
  * left, so it answers by the deadline whatever the store does.
  *
- * NOTHING IS COMING (#3102's second review): once this process holds that
- * Root and the process branch the store holds still does not hang from it
- * for `graceMs`, the branch is not being rebuilt under it, and the wait ends
- * early — the answer goes without a warning.
+ * SUPERSEDED (#3103's third review): when, after a look, the Root this
+ * process holds is neither `fingerprint` nor the Root it held when the wait
+ * began, and the listener chains to it, a later act has replaced the Root
+ * this answer was for and the port has converged on that one: the wait
+ * ends without a warning. The starting Root is excluded because it is the
+ * one being replaced, and the listener chaining to it says nothing.
  *
  * @param fingerprint - the Root's fingerprint, as node spells it
  * @param budgetMs - how long to wait at most
- * @param graceMs - optional: how long "nothing is coming" must hold;
- *   LISTENER_NOTHING_COMING_MS when omitted
- * @returns a promise of `'chains'`, `'nothing-coming'` or `'ran-out'`;
- *   never rejected
+ * @returns a promise of `'chains'`, `'superseded'` or `'ran-out'`; never
+ *   rejected
  */
-async function awaitListenerUnder(fingerprint, budgetMs, graceMs) {
+async function awaitListenerUnder(fingerprint, budgetMs) {
   log.debug("Entering awaitListenerUnder().");
   // Lazily, for runListenerPass()'s reason (rule 1): tls_server.js registers
   // routes when it is required.
   const tls = require('../tls/tls_server');
   const pki = require('./pki');
   const deadline = Date.now() + budgetMs;
-  const grace = Number(graceMs) > 0 ? Number(graceMs)
-    : LISTENER_NOTHING_COMING_MS;
-  let nothingSince = 0;
+  const wanted = String(fingerprint).toUpperCase();
+  // PER WAIT, not per answer: the wait is shared by fingerprint, and the Root
+  // held when it began is what a later Root is told apart from.
+  const startRoot = tls.heldRootFingerprint();
   const left = function () {
     return deadline - Date.now();
   };
@@ -3554,17 +3558,12 @@ async function awaitListenerUnder(fingerprint, budgetMs, graceMs) {
         log.debug("Leaving awaitListenerUnder(). It does.");
         return 'chains';
       }
-      if (tls.holdsRoot(fingerprint) &&
-          !pki.scopeChainsToRoot(pki.PROCESS_SCOPE)) {
-        nothingSince = nothingSince || Date.now();
-        if (Date.now() - nothingSince >= grace) {
-          log.debug("Leaving awaitListenerUnder(). Nothing is coming: the " +
-                    "process branch the store holds does not hang from " +
-                    "the new Root.");
-          return 'nothing-coming';
-        }
-      } else {
-        nothingSince = 0;
+      const heldNow = tls.heldRootFingerprint();
+      if (heldNow && heldNow !== wanted && heldNow !== startRoot &&
+          tls.listenerChainsTo(heldNow)) {
+        log.debug("Leaving awaitListenerUnder(). Superseded: the listener " +
+                  "chains to a later Root.");
+        return 'superseded';
       }
       if (left() < LISTENER_HOLD_RETRY_MS) {
         log.debug("Leaving awaitListenerUnder(). Ran out.");
@@ -3594,11 +3593,10 @@ const listenerWaits = new Map();
  *
  * @param fingerprint - the Root's fingerprint
  * @param budgetMs - the budget of a new wait
- * @param graceMs - the "nothing is coming" grace of a new wait
  * @returns a promise of the wait's outcome (awaitListenerUnder()); never
  *   rejected
  */
-function sharedListenerWait(fingerprint, budgetMs, graceMs) {
+function sharedListenerWait(fingerprint, budgetMs) {
   log.debug("Entering sharedListenerWait().");
   const held = listenerWaits.get(fingerprint);
   if (held) {
@@ -3606,7 +3604,7 @@ function sharedListenerWait(fingerprint, budgetMs, graceMs) {
     return held;
   }
   listenerWaitsStarted++;
-  const wait = awaitListenerUnder(fingerprint, budgetMs, graceMs)
+  const wait = awaitListenerUnder(fingerprint, budgetMs)
     .then(function (outcome) {
       listenerWaits.delete(fingerprint);
       return outcome;
@@ -3625,8 +3623,8 @@ function sharedListenerWait(fingerprint, budgetMs, graceMs) {
  * @param answer - the worker's answer
  * @param onAnswer - what forwards it
  * @param path - the request's path, for the log
- * @param testing - optional, for a test: `{ budgetMs, graceMs }` in place of
- *   LISTENER_HOLD_MS and LISTENER_NOTHING_COMING_MS
+ * @param testing - optional, for a test: `{ budgetMs }` in place of
+ *   LISTENER_HOLD_MS
  */
 function holdForListener(answer, onAnswer, path, testing) {
   log.debug("Entering holdForListener().");
@@ -3640,15 +3638,12 @@ function holdForListener(answer, onAnswer, path, testing) {
   listenerHolds++;
   const budget = testing && Number(testing.budgetMs) > 0
     ? Number(testing.budgetMs) : LISTENER_HOLD_MS;
-  const grace = testing && Number(testing.graceMs) > 0
-    ? Number(testing.graceMs) : LISTENER_NOTHING_COMING_MS;
-  sharedListenerWait(String(fingerprint), budget, grace).then(function (
-    outcome) {
-    if (outcome === 'nothing-coming') {
-      listenerHoldsNothingComing++;
-      log.debug('holdForListener(): the answer to ' + path + ' named a Root ' +
-                'no process branch here hangs from, so nothing is coming; ' +
-                'it is forwarded.');
+  sharedListenerWait(String(fingerprint), budget).then(function (outcome) {
+    if (outcome === 'superseded') {
+      listenerHoldsSuperseded++;
+      log.debug('holdForListener(): the Root the answer to ' + path +
+                ' named has been replaced again, and the listener chains ' +
+                'to the later one; it is forwarded.');
     } else if (outcome !== 'chains') {
       listenerHoldsRunOut++;
       warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
@@ -10442,7 +10437,7 @@ module.exports = {
     log.debug("Leaving listenerHoldCounts().");
     return { holds: listenerHolds, runOut: listenerHoldsRunOut,
              waits: listenerWaitsStarted,
-             nothingComing: listenerHoldsNothingComing };
+             superseded: listenerHoldsSuperseded };
   },
   settingsCatchUpCounts: function () {
     log.debug("Entering settingsCatchUpCounts().");

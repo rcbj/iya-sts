@@ -40,8 +40,11 @@
 //        store on every look, builds no branch of its own, and forwards them
 //        once the branch has arrived and the listener is re-issued under it;
 //        an unmarked answer goes at once;
-//      - a hold for a Root this process holds and no stored branch hangs
-//        from ends early without a warning (nothing is coming);
+//      - a hold for a Root another act has replaced again ends as
+//        superseded, without a warning, once the listener chains to the
+//        later Root (the third review; the second review's "nothing is
+//        coming" early exit is gone, because it ended the very window
+//        being waited out);
 //      - a hold for a Root that never comes runs out, and one whose store
 //        read never settles is still forwarded at its budget, counted as
 //        run out (STS-WORKER-0060).
@@ -323,27 +326,39 @@ function childSource() {
     '  out.waits = pool.listenerHoldCounts().waits - waitsBefore;',
     '  out.counts = pool.listenerHoldCounts();',
     '',
-    '  // NOTHING IS COMING: a Root held here with no branch being built',
-    '  // under it ends the wait early, with no warning.',
-    "  await pki.buildRoot({ organisation: 'iya-sts' });",
-    '  const fp3 = rootFp();',
+    '  // SUPERSEDED: an answer held for a Root (fpA) another act has',
+    '  // replaced before it reached here; the store moves on to a later',
+    '  // Root and its branch (the third read), and the wait ends once the',
+    '  // listener chains to that one, with no STS-WORKER-0060.',
+    "  const fpA = 'FE:ED:FA:CE';",
+    '  let supersedeReads = 0;',
+    '  let laterRoot = null;',
     '  keystore.applyStoredChange = async function (key) {',
+    '    supersedeReads++;',
+    '    if (supersedeReads === 3) {',
+    "      await pki.buildRoot({ organisation: 'iya-sts' });",
+    '      await pki.buildScope(pki.PROCESS_SCOPE, {});',
+    '      laterRoot = rootFp();',
+    '    }',
     "    return { kind: 'pki', realm: key, adopted: false };",
     '  };',
-    '  const lonely = {};',
-    '  lonely[H] = fp3;',
-    '  const runOutLonely = pool.listenerHoldCounts().runOut;',
-    '  const nothingBefore = pool.listenerHoldCounts().nothingComing;',
-    '  const lonelyStarted = Date.now();',
-    '  out.lonelyMs = await new Promise(function (resolve) {',
-    "    pool.holdForListener({ name: 'lonely', headers: lonely },",
+    '  const stale = {};',
+    '  stale[H] = fpA;',
+    '  const runOutStale = pool.listenerHoldCounts().runOut;',
+    '  const supersededBefore = pool.listenerHoldCounts().superseded;',
+    '  const staleStarted = Date.now();',
+    '  out.staleChains = false;',
+    '  out.staleMs = await new Promise(function (resolve) {',
+    "    pool.holdForListener({ name: 'stale', headers: stale },",
     '      function () {',
-    '        resolve(Date.now() - lonelyStarted);',
-    "      }, '/import-ca', { budgetMs: 10000, graceMs: 300 });",
+    '        out.staleChains = !!laterRoot && rootFp() === laterRoot &&',
+    '          tls.listenerChainsTo(laterRoot);',
+    '        resolve(Date.now() - staleStarted);',
+    "      }, '/admin-api/pki/build-root', { budgetMs: 10000 });",
     '  });',
-    '  out.lonelyNothing = pool.listenerHoldCounts().nothingComing -',
-    '    nothingBefore;',
-    '  out.lonelyRunOut = pool.listenerHoldCounts().runOut - runOutLonely;',
+    '  out.staleSuperseded = pool.listenerHoldCounts().superseded -',
+    '    supersededBefore;',
+    '  out.staleRunOut = pool.listenerHoldCounts().runOut - runOutStale;',
     '',
     '  // A Root that never comes: the hold runs out.',
     "  out.runsOut = await pool.awaitListenerUnder('00:11', 300);",
@@ -460,11 +475,14 @@ function checkChild(t, out) {
           out.builtWhenForwarded === true && out.chainsWhenForwarded === true,
           'C13. they are forwarded once the branch has arrived and the ' +
           'listener presents a chain under the new Root', JSON.stringify(out));
-  t.check(out.lonelyNothing === 1 && out.lonelyRunOut === 0 &&
-          out.lonelyMs < 3000,
-          'C13a. **A MARKED ANSWER FOR A ROOT NO BRANCH HANGS FROM ENDS ' +
-          'EARLY**, without STS-WORKER-0060: nothing is coming',
-          out.lonelyMs + ' ms');
+  t.check(out.staleSuperseded === 1 && out.staleRunOut === 0 &&
+          out.staleChains === true && out.staleMs < 5000,
+          'C13a. **AN ANSWER HELD FOR A ROOT REPLACED AGAIN GOES AS ' +
+          'SUPERSEDED** once the listener chains to the later Root, ' +
+          'promptly and without STS-WORKER-0060 (the third review of #3103)',
+          out.staleMs + ' ms, ' + JSON.stringify({
+            superseded: out.staleSuperseded, runOut: out.staleRunOut,
+            chains: out.staleChains }));
   t.check(out.runsOut === 'ran-out',
           'C14. a wait for a Root that never comes runs out');
   t.check(out.stalledRunOut === 1 && out.stalledMs >= 350 &&

@@ -1130,13 +1130,35 @@ The header is one of `common/request_headers.ts`'s internal names.
   branch under the old one and asks for a Rebuild) and `ensureRoot()`
   building a missing Root inside a sign-in each waited the whole budget for
   a chain nobody was building, and logged a false `STS-WORKER-0060`. Now
-  only the act that rebuilt the branch says so; and, as a second guard, a
-  wait that finds this process holding the new Root while the process
-  branch read from the store still does not hang from it for
-  `LISTENER_NOTHING_COMING_MS` (3 s) ends early, at debug, with no warning.
+  only the act that rebuilt the branch says so: `rebuildEveryScope()`, which
+  only `build-root` and the HSM Root re-key call, through
+  `pki.listenerRootReplaced()`.
 * **A rollback stamped the failed act's answer.** `restorePki()` of the
   service row now CLEARS the mark (`observer(false)`), and an error answer
   is never marked, so a failed build-root is answered at once.
+
+**And the third review took one of those fixes back and found one more.**
+* **THERE IS NO EARLY EXIT FOR "THE ROOT IS HERE AND ITS BRANCH IS NOT".**
+  The second round added one (three seconds of this process holding the
+  new Root while the stored process branch did not hang from it). That is
+  exactly the state `listenerAwaitsBranch()` describes as a Root published
+  ahead of its branch, the window this hold exists to wait out: a
+  `*process` read that lagged, answered pending or threw sent the answer
+  after three seconds, at debug, with the port still on the old chain,
+  which is #3102 again. Now that only an act that rebuilt the branch is
+  marked, a branch is always coming, so the guard had no case left. A wait
+  that does not converge runs the whole `LISTENER_HOLD_MS` and logs
+  `STS-WORKER-0060`, which is the truth.
+* **An answer held for a Root replaced AGAIN waited the whole budget** (two
+  build-roots, or a build-root and an HSM re-key, answered by two workers),
+  and logged a false `STS-WORKER-0060`. The wait now ends as SUPERSEDED, at
+  debug, when the Root this process holds after a look is neither the one
+  asked for nor the one held when the wait began (recorded per wait, since
+  the wait is shared by fingerprint) AND the listener chains to it
+  (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
+  answer never goes out while the port is on a stale chain. One limit: if
+  this process already held the later Root when the wait began, it cannot
+  tell it from the old one, and the wait runs out as before.
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of
