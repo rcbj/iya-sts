@@ -23,15 +23,29 @@
 //     the credential-status operations already own the shorter names.
 //
 // THE CALLER is the subject of the token the gate verified, never the
-// body's (#1579). An agent is not a person, a client, a service account
-// or a device. A credential is a reference and confers no authority.
-// None of these acts changes a token.
+// body's (#1579). The token's client id is passed only so the register
+// can see whether that client id is a stored OAuth credential of some
+// agent. It is never the agent's id. An agent is not a person, a
+// client, a service account or a device. The owner and the sponsor are
+// a person, a group, or an application. A credential is a reference
+// and confers no authority. None of these acts changes a token.
+//
+// A presented token without admin:write is refused here, in every mode.
+// The management API's own gate checks scopes only when the mode checks
+// them, and development's open API does not. A request that presents
+// no token stays that open API. A token the gate already verified is
+// read from `res.locals.apiCaller.scopes`. A token the gate did not
+// look at is verified here, against this realm's key and then the
+// default realm's, so a service-wide token under a realm prefix is the
+// same caller.
 // ---------------------------------------------------------------------------
 
 import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
+import audit = require('../common/audit');
+import realms = require('../common/realms');
 import CommonProperties = require('../common/properties');
 
 type Json = any;
@@ -40,10 +54,16 @@ interface AgentsApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
+  audit: typeof audit;
+  realms: typeof realms;
+  verifyOwnJws: typeof helpers.verifyOwnJws;
   // The register, lazily: it is asked when the routes are built and
   // inside a handler, not at this module's load.
   loadAgents(): Json;
 }
+
+const NEEDS_WRITE = 'This operation needs admin:write.';
+const WRITE_CODE = 'STS-AGENT-0071';
 
 const BASE = '/admin-api';
 
@@ -77,8 +97,8 @@ class AgentsApi {
   /**
    * Builds the module from its dependencies.
    *
-   * @param deps - the logger, body parser, error codes and a loader of
-   *   the register
+   * @param deps - the logger, body parser, error codes, audit, realms,
+   *   the verifier and a loader of the register
    */
   constructor(private readonly deps: AgentsApiDeps) {
     deps.log.debug("Entering AgentsApi.constructor().");
@@ -97,6 +117,9 @@ class AgentsApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
+      audit: audit,
+      realms: realms,
+      verifyOwnJws: helpers.verifyOwnJws,
       loadAgents: function (): Json {
         return require('../common/agents');
       }
@@ -158,6 +181,228 @@ class AgentsApi {
   }
 
   /**
+   * One audit row for a refusal. A throw here does not change the
+   * HTTP answer.
+   *
+   * @param actor - the caller, never a field of the body
+   * @param action - the act that was asked for
+   * @returns nothing
+   */
+  note(actor: string, action: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.note().");
+    try {
+      this.deps.audit.audit({
+        action: 'agent.administration.refused',
+        actor: actor || '',
+        errorCode: WRITE_CODE,
+        outcome: 'refused',
+        protocol: 'Management API',
+        channel: 'https',
+        target: action || '',
+        summary: NEEDS_WRITE
+      });
+    } catch (e) {
+      // The refusal is already the answer. Losing the row is recorded
+      // here and does not become a second failure.
+      log.debug("Caught in AgentsApi.note(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentsApi.note().");
+  }
+
+  /**
+   * Refuses a presented token that does not carry admin:write. The
+   * code is marked and audited, and is not in the JSON.
+   *
+   * @param res - the response
+   * @param action - the act that was asked for
+   * @param actor - the caller
+   * @returns nothing
+   */
+  refuseWrite(res: Json, action: string, actor: string): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentsApi.refuseWrite().");
+    this.note(actor, action);
+    codes.mark(res, WRITE_CODE);
+    this.sendJson(res, 403, { ok: false, errors: [NEEDS_WRITE] });
+    log.debug("Leaving AgentsApi.refuseWrite().");
+  }
+
+  /**
+   * The access token the request presents, or empty.
+   *
+   * Bearer and DPoP are both a presented token. Anything else is no
+   * token, which is development's open management API.
+   *
+   * @param req - the request
+   * @returns the compact token, or empty
+   */
+  presentedToken(req: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.presentedToken().");
+    const headers = (req && req.headers) || {};
+    const said = String(headers.authorization ||
+      headers.Authorization || '');
+    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
+    const token = matched ? matched[2].trim() : '';
+    log.debug("Leaving AgentsApi.presentedToken(). " +
+      (token ? 'Presented.' : 'None.'));
+    return token;
+  }
+
+  /**
+   * The claims of a token this service signed, or null.
+   *
+   * This realm's key is tried first. A service-wide token presented
+   * under a realm prefix was signed by the default realm, so that
+   * key is the second try. A token neither key verifies is refused.
+   *
+   * @param token - the compact token
+   * @returns the claims, or null
+   */
+  verifiedClaims(token: string): Json | null {
+    const { log, verifyOwnJws, realms: realmTable } = this.deps;
+    log.debug("Entering AgentsApi.verifiedClaims().");
+    try {
+      const claims = verifyOwnJws(token);
+      log.debug("Leaving AgentsApi.verifiedClaims(). This realm.");
+      return claims;
+    } catch (e) {
+      // The ambient key did not verify it. The default realm's key
+      // is a different signature, not a second error to the caller.
+      log.debug("Caught in AgentsApi.verifiedClaims(): " +
+        ((e && (e as Error).message) || e));
+    }
+    try {
+      const claims = realmTable.run(
+        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
+          return verifyOwnJws(token);
+        });
+      log.debug("Leaving AgentsApi.verifiedClaims(). " +
+        "The default realm.");
+      return claims;
+    } catch (e) {
+      // Neither key verified it. The act is refused, not retried.
+      log.debug("Caught in AgentsApi.verifiedClaims(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentsApi.verifiedClaims(). None.");
+    return null;
+  }
+
+  /**
+   * A name for the audit row: the caller's name or client id, never
+   * a field of the body.
+   *
+   * @param caller - the gate's caller, if it set one
+   * @param claims - the verified claims, if this door verified them
+   * @returns the name, or empty
+   */
+  callerLabel(caller: Json, claims: Json | null): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.callerLabel().");
+    let name = '';
+    if (claims) {
+      name = String(claims.username || claims.client_id || '').trim();
+    } else if (caller) {
+      name = String(caller.name || caller.clientId || '').trim();
+    }
+    log.debug("Leaving AgentsApi.callerLabel().");
+    return name.slice(0, 256);
+  }
+
+  /**
+   * Whether this write may proceed.
+   *
+   * A scope list on the caller is the gate's decision, and
+   * admin:write has to be in it. No list and no token is
+   * development's open API. A token the gate did not read is
+   * verified here, and a scope list that does not include
+   * admin:write is refused. The response is already sent when
+   * this returns false.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns whether to act, and the claims when this door verified
+   */
+  writeAdmitted(req: Json, res: Json): { ok: boolean, claims: Json | null } {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.writeAdmitted().");
+    const caller = res.locals && res.locals.apiCaller;
+    const action = String((req.params && req.params.action) || '');
+    if (caller && Array.isArray(caller.scopes)) {
+      if (caller.scopes.indexOf('admin:write') >= 0) {
+        log.debug("Leaving AgentsApi.writeAdmitted(). The gate's token.");
+        return { ok: true, claims: null };
+      }
+      this.refuseWrite(res, action, this.callerLabel(caller, null));
+      log.debug("Leaving AgentsApi.writeAdmitted(). Refused.");
+      return { ok: false, claims: null };
+    }
+    const token = this.presentedToken(req);
+    if (!token) {
+      log.debug("Leaving AgentsApi.writeAdmitted(). No token.");
+      return { ok: true, claims: null };
+    }
+    const claims = this.verifiedClaims(token);
+    if (!claims) {
+      this.refuseWrite(res, action, '');
+      log.debug("Leaving AgentsApi.writeAdmitted(). Unverified.");
+      return { ok: false, claims: null };
+    }
+    const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
+    if (scopes.indexOf('admin:write') < 0) {
+      this.refuseWrite(res, action, this.callerLabel(null, claims));
+      log.debug("Leaving AgentsApi.writeAdmitted(). No admin:write.");
+      return { ok: false, claims: null };
+    }
+    log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
+    return { ok: true, claims: claims };
+  }
+
+  /**
+   * The actor the register sees.
+   *
+   * Claims this door verified are the caller: client_credentials
+   * carries no username, so the name is the client id. The client id
+   * is passed only for the register's credential check. The gate's
+   * caller is used when the gate already verified the token, and when
+   * development presented none.
+   *
+   * @param caller - the gate's caller
+   * @param claims - the claims this door verified, or null
+   * @returns the actor
+   */
+  actorOf(caller: Json, claims: Json | null): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.actorOf().");
+    if (claims) {
+      const clientId = String(claims.client_id || '').trim().slice(0, 256);
+      const sub = String(claims.sub || '').trim().slice(0, 256);
+      const username = String(claims.username || '').trim();
+      const application = sub === clientId ||
+        sub.indexOf('urn:sts:client:') === 0;
+      const actor = {
+        name: (username || clientId).slice(0, 256),
+        kind: application ? 'application' : 'person',
+        sub: sub,
+        clientId: clientId
+      };
+      log.debug("Leaving AgentsApi.actorOf(). From the token.");
+      return actor;
+    }
+    const actor = {
+      name: String((caller && caller.name) || ''),
+      kind: String((caller && caller.kind) || ''),
+      sub: String((caller && caller.sub) || ''),
+      clientId: String((caller && caller.clientId) || '')
+    };
+    log.debug("Leaving AgentsApi.actorOf(). From the caller.");
+    return actor;
+  }
+
+  /**
    * Builds the operations' route table.
    *
    * @returns the route rows
@@ -184,8 +429,9 @@ class AgentsApi {
               'unknown value matches nothing.' },
           { name: 'owner', in: 'query', required: false,
             schema: { type: 'string', maxLength: 1024 },
-            description: 'A person, by username or distinguished name, ' +
-              'or a case-insensitive substring of the stored owner.' },
+            description: 'A person, a group, or an application, by ' +
+              'name or distinguished name, or a case-insensitive ' +
+              'substring of the stored owner.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page of the match to return. CLAMPED ' +
@@ -252,15 +498,19 @@ class AgentsApi {
           log.debug("Entering the management API agents action.");
           const body = parseBody(req) || {};
           const action = String(req.params.action || '');
+          // A presented token without admin:write is refused before
+          // the act is named, in every mode. No token is development.
+          const admitted = self.writeAdmitted(req, res);
+          if (!admitted.ok) {
+            log.debug("Leaving the management API agents action. " +
+              "No admin:write.");
+            return Promise.resolve();
+          }
           // THE CALLER is the subject of the token the gate verified,
-          // never the body's (#1579). kind and sub travel with the
-          // name. A client id is not passed to the register.
+          // never the body's (#1579). The client id is read only to
+          // match a stored OAuth credential.
           const caller = res.locals && res.locals.apiCaller;
-          const actor = {
-            name: String((caller && caller.name) || ''),
-            kind: String((caller && caller.kind) || ''),
-            sub: String((caller && caller.sub) || '')
-          };
+          const actor = self.actorOf(caller, admitted.claims);
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');

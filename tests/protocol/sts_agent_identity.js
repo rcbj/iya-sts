@@ -9,11 +9,14 @@
 // AN AGENT IS A DIRECTORY ENTRY (#3028), OVER HTTP.
 //
 // In a realm this job creates and removes: a create starts pending, a
-// body id is ignored, the owner and the sponsor are people (the same
-// person may be both), an agent cannot own or sponsor an agent, and an
-// explicit act is the only way the lifecycle moves. Effective expiry is
-// what a reader sees. A refusal's sentence is the answer; the JSON
-// never carries an STS- code.
+// body id is ignored, the owner and the sponsor are a person, a group,
+// or an application (the same principal may be both), an agent cannot
+// own or sponsor an agent, and an explicit act is the only way the
+// lifecycle moves. Effective expiry is what a reader sees. A refusal's
+// sentence is the answer; the JSON never carries an STS- code. Every
+// agent call sends an access token. A token without admin:write is
+// refused. An agent's own client id, urn:uuid of its id, and a stored
+// SPIFFE ID do not administer the register.
 //
 // Credentials and a workload attestation are sts_agent_credentials.js
 // and sts_agent_workload.js. Delegation, a session, and any token this
@@ -54,14 +57,18 @@ const base = String(process.env.OID4VCI_ISSUER_URL ||
 const STAMP = Date.now().toString(36) +
   crypto.randomBytes(3).toString('hex');
 const REALM = ('agt' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const REALM_B = ('b' + REALM).slice(0, 30);
 const ALICE = ('agta' + STAMP).slice(0, 32);
 const BOB = ('agtb' + STAMP).slice(0, 32);
 const PAST = '2000-01-01T00:00:00Z';
 const FUTURE = '2099-01-01T00:00:00Z';
 const NAME_OWNER = 'Name an owner. The owner is a person.';
-const NOT_OWNER = 'The owner is not a person in this realm.';
-const NOT_SPONSOR = 'The sponsor is not a person in this realm.';
+const NOT_OWNER = 'The owner is not a person, a group, or an ' +
+  'application in this realm.';
+const NOT_SPONSOR = 'The sponsor is not a person, a group, or an ' +
+  'application in this realm.';
 const SELF = 'An agent cannot own or sponsor an agent, including itself.';
+const NOT_ADMIN = 'An agent does not administer the register.';
 const NOT_ALLOWED = 'That lifecycle act is not allowed from the agent\'s ' +
   'current state.';
 const TERMINAL = 'The agent is in a terminal state, so it cannot be ' +
@@ -77,7 +84,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let checks = 0;
 let realmMade = false;
+let realmBMade = false;
 let prefix = '';
+let writer = '';
+let reader = '';
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -100,9 +110,16 @@ function site() {
   return base + prefix;
 }
 
-async function call(method, path, payload) {
+async function call(method, path, payload, headers) {
   log.debug('Entering call(). ' + method + ' ' + path);
   const options = { method: method, redirect: 'manual', headers: {} };
+  if (writer) {
+    options.headers.authorization = 'Bearer ' + writer;
+  }
+  const extra = headers || {};
+  Object.keys(extra).forEach(function (key) {
+    options.headers[key] = extra[key];
+  });
   if (payload !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(payload);
@@ -144,10 +161,10 @@ async function person(username) {
   log.debug('Leaving person().');
 }
 
-async function act(action, payload) {
+async function act(action, payload, headers) {
   log.debug('Entering act(). ' + action);
   const answer = await call('POST', '/admin-api/agents/' + action,
-    payload);
+    payload, headers);
   noCode(answer.text);
   log.debug('Leaving act().');
   return answer;
@@ -168,8 +185,289 @@ function people() {
   return { owner: ALICE, sponsor: ALICE };
 }
 
+function bearer(token) {
+  log.debug('Entering bearer().');
+  log.debug('Leaving bearer().');
+  return { authorization: 'Bearer ' + token };
+}
+
+async function mint(url, id, secret, scope, resource, basic) {
+  log.debug('Entering mint().');
+  const form = new URLSearchParams({
+    grant_type: 'client_credentials',
+    scope: scope,
+    resource: resource
+  });
+  const headers = {
+    'content-type': 'application/x-www-form-urlencoded'
+  };
+  if (basic) {
+    headers.authorization = 'Basic ' +
+      Buffer.from(id + ':' + secret).toString('base64');
+  } else {
+    form.set('client_id', id);
+    form.set('client_secret', secret);
+  }
+  const response = await fetch(url, {
+    method: 'POST', redirect: 'manual', headers: headers,
+    body: form.toString()
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in mint(): ' + ((e && e.message) || e));
+    body = null;
+  }
+  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
+  assert.ok(body && body.access_token, text.slice(0, 300));
+  log.debug('Leaving mint().');
+  return body.access_token;
+}
+
+async function adminTokens() {
+  log.debug('Entering adminTokens().');
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || '';
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET or ' +
+    'ADMIN_API_CLIENT_SECRET is set');
+  const resource = base + '/admin-api';
+  const url = base + '/oauth2/token';
+  writer = await mint(url, 'sts-api-client', secret,
+    'admin:read admin:write', resource, true);
+  reader = await mint(url, 'sts-api-client', secret, 'admin:read',
+    resource, true);
+  log.debug('Leaving adminTokens().');
+}
+
+async function admit(id, secret) {
+  log.debug('Entering admit().');
+  const made = await call('POST', '/admin-api/applications/create', {
+    identifier: id, name: id.slice(0, 64), protocols: ['oauth2'],
+    fields: {
+      oauthClientId: [id],
+      oauthClientSecret: secret,
+      oauthGrantType: ['client_credentials'],
+      oauthTokenEndpointAuthMethod: 'client_secret_post'
+    }
+  });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  const read = await call('POST',
+    '/admin-api/permissions/grant-permission', {
+      client: id, permission: 'urn:sts:admin-api:admin:read'
+    });
+  assert.strictEqual(read.status, HttpStatus.OK, read.text.slice(0, 400));
+  const write = await call('POST',
+    '/admin-api/permissions/grant-permission', {
+      client: id, permission: 'urn:sts:admin-api:admin:write'
+    });
+  assert.strictEqual(write.status, HttpStatus.OK,
+    write.text.slice(0, 400));
+  const roleRead = await call('POST', '/admin-api/roles/add-member', {
+    role: 'ADMIN_READ', kind: 'application', member: id
+  });
+  assert.strictEqual(roleRead.status, HttpStatus.OK,
+    roleRead.text.slice(0, 400));
+  const roleWrite = await call('POST', '/admin-api/roles/add-member', {
+    role: 'ADMIN_WRITE', kind: 'application', member: id
+  });
+  assert.strictEqual(roleWrite.status, HttpStatus.OK,
+    roleWrite.text.slice(0, 400));
+  const token = await mint(site() + '/oauth2/token', id, secret,
+    'admin:read admin:write', site() + '/admin-api', false);
+  log.debug('Leaving admit().');
+  return token;
+}
+
+function needsWrite(answer) {
+  log.debug('Entering needsWrite().');
+  assert.strictEqual(answer.status, HttpStatus.FORBIDDEN,
+    answer.text.slice(0, 400));
+  const errors = (answer.body && answer.body.errors) || [];
+  assert.ok(errors.join('\n').indexOf('admin:write') >= 0,
+    answer.text.slice(0, 400));
+  log.debug('Leaving needsWrite().');
+}
+
+async function refusedWrite(id) {
+  log.debug('Entering refusedWrite().');
+  const headers = bearer(reader);
+  const created = await act('create', Object.assign(people(), {
+    purpose: 'denied ' + STAMP
+  }), headers);
+  check('a token without admin:write does not register', function () {
+    needsWrite(created);
+  });
+  const updated = await act('update', {
+    id: id, purpose: 'denied update ' + STAMP
+  }, headers);
+  check('a token without admin:write does not update', function () {
+    needsWrite(updated);
+  });
+  const suspended = await act('suspend', { id: id }, headers);
+  check('a token without admin:write does not suspend', function () {
+    needsWrite(suspended);
+  });
+  log.debug('Leaving refusedWrite().');
+}
+
+async function ownCaller(hostId) {
+  log.debug('Entering ownCaller().');
+  const secret = crypto.randomBytes(24).toString('hex');
+  const client = ('agtc' + STAMP).slice(0, 32);
+  const token = await admit(client, secret);
+  const recorded = await act('issueCredential', {
+    id: hostId, kind: 'oauth-client', ref: client
+  });
+  assert.strictEqual(recorded.status, HttpStatus.OK,
+    recorded.text.slice(0, 400));
+  const headers = bearer(token);
+  const created = await act('create', Object.assign(people(), {
+    purpose: 'own client ' + STAMP
+  }), headers);
+  check('the agent\'s own client id does not register', function () {
+    assert.strictEqual(created.status, HttpStatus.BAD_REQUEST,
+      created.text.slice(0, 400));
+    says(created, NOT_ADMIN);
+  });
+  const changed = await act('update', { id: hostId, owner: BOB }, headers);
+  check('the agent\'s own client id does not change an owner', function () {
+    assert.strictEqual(changed.status, HttpStatus.BAD_REQUEST,
+      changed.text.slice(0, 400));
+    says(changed, NOT_ADMIN);
+  });
+  log.debug('Leaving ownCaller().');
+}
+
+async function urnCaller(hostId) {
+  log.debug('Entering urnCaller().');
+  const secret = crypto.randomBytes(24).toString('hex');
+  const client = 'urn:uuid:' + hostId;
+  const token = await admit(client, secret);
+  const headers = bearer(token);
+  const created = await act('create', Object.assign(people(), {
+    purpose: 'urn ' + STAMP
+  }), headers);
+  check('urn:uuid of the agent id does not register', function () {
+    assert.strictEqual(created.status, HttpStatus.BAD_REQUEST,
+      created.text.slice(0, 400));
+    says(created, NOT_ADMIN);
+  });
+  const changed = await act('update', { id: hostId, owner: BOB }, headers);
+  check('urn:uuid of the agent id does not change an owner', function () {
+    assert.strictEqual(changed.status, HttpStatus.BAD_REQUEST,
+      changed.text.slice(0, 400));
+    says(changed, NOT_ADMIN);
+  });
+  log.debug('Leaving urnCaller().');
+}
+
+async function spiffeCaller(hostId) {
+  log.debug('Entering spiffeCaller().');
+  const secret = crypto.randomBytes(24).toString('hex');
+  const client = 'spiffe://example.test/w/' + STAMP.slice(0, 12);
+  const token = await admit(client, secret);
+  const recorded = await act('issueCredential', {
+    id: hostId, kind: 'spiffe', ref: client
+  });
+  assert.strictEqual(recorded.status, HttpStatus.OK,
+    recorded.text.slice(0, 400));
+  const headers = bearer(token);
+  const created = await act('create', Object.assign(people(), {
+    purpose: 'spiffe ' + STAMP
+  }), headers);
+  check('a stored SPIFFE ID does not register', function () {
+    assert.strictEqual(created.status, HttpStatus.BAD_REQUEST,
+      created.text.slice(0, 400));
+    says(created, NOT_ADMIN);
+  });
+  const changed = await act('update', { id: hostId, owner: BOB }, headers);
+  check('a stored SPIFFE ID does not change an owner', function () {
+    assert.strictEqual(changed.status, HttpStatus.BAD_REQUEST,
+      changed.text.slice(0, 400));
+    says(changed, NOT_ADMIN);
+  });
+  log.debug('Leaving spiffeCaller().');
+}
+
+async function otherPrincipals() {
+  log.debug('Entering otherPrincipals().');
+  const group = ('agtg' + STAMP).slice(0, 32);
+  const madeGroup = await call('POST', '/admin-api/groups/create',
+    { group: group });
+  assert.strictEqual(madeGroup.status, HttpStatus.OK,
+    madeGroup.text.slice(0, 400));
+  const owned = await act('create', {
+    owner: group, sponsor: ALICE, displayName: 'group ' + STAMP,
+    purpose: 'group owner ' + STAMP
+  });
+  check('a group can own an agent', function () {
+    assert.strictEqual(owned.status, HttpStatus.OK,
+      owned.text.slice(0, 400));
+    assert.ok(String(owned.body.agent.owner).indexOf(group) >= 0,
+      owned.body.agent.owner);
+  });
+  const app = ('agts' + STAMP).slice(0, 32);
+  const madeApp = await call('POST', '/admin-api/applications/create', {
+    identifier: app, name: app, protocols: ['oauth2']
+  });
+  assert.strictEqual(madeApp.status, HttpStatus.OK,
+    madeApp.text.slice(0, 400));
+  const sponsored = await act('create', {
+    owner: ALICE, sponsor: app, purpose: 'app sponsor ' + STAMP
+  });
+  check('an application can sponsor an agent', function () {
+    assert.strictEqual(sponsored.status, HttpStatus.OK,
+      sponsored.text.slice(0, 400));
+    assert.ok(String(sponsored.body.agent.sponsor).indexOf(app) >= 0,
+      sponsored.body.agent.sponsor);
+  });
+  log.debug('Leaving otherPrincipals().');
+}
+
+async function otherRealm(agentId, displayName) {
+  log.debug('Entering otherRealm().');
+  const saved = prefix;
+  prefix = '';
+  const made = await call('POST', '/admin-api/realms/create', {
+    id: REALM_B, domain: REALM_B + '.example.net',
+    name: 'agents B (#3028)',
+    overrides: { 'mail.transport': 'off' }
+  });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  realmBMade = true;
+  prefix = '/realm/' + REALM_B;
+  await person(BOB);
+  const missing = await one(agentId);
+  check('realm B does not return realm A\'s agent', function () {
+    assert.strictEqual(missing.status, HttpStatus.NOT_FOUND,
+      missing.text.slice(0, 400));
+    assert.strictEqual(missing.body.found, false);
+    assert.strictEqual(missing.body.agent, null);
+  });
+  const other = await act('create', {
+    owner: BOB, sponsor: BOB, displayName: displayName,
+    purpose: 'realm b ' + STAMP
+  });
+  check('the same display name in realm B is a different agent',
+    function () {
+      assert.strictEqual(other.status, HttpStatus.OK,
+        other.text.slice(0, 400));
+      assert.notStrictEqual(other.body.agent.id, agentId);
+    });
+  const still = await one(agentId);
+  check('realm A\'s id is still missing in realm B', function () {
+    assert.strictEqual(still.status, HttpStatus.NOT_FOUND,
+      still.text.slice(0, 400));
+  });
+  prefix = saved;
+  log.debug('Leaving otherRealm().');
+}
+
 async function main() {
   log.debug('Entering main().');
+  await adminTokens();
   const made = await call('POST', '/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net',
     name: 'agents (#3028)',
@@ -595,15 +893,31 @@ async function main() {
       ACTIONS + '.');
   });
 
-  assert.ok(checks >= 24, 'only ' + checks + ' checks ran');
+  const hostMade = await act('create', Object.assign(people(), {
+    displayName: 'Shared ' + STAMP, purpose: 'host ' + STAMP
+  }));
+  const hostId = hostMade.body.agent.id;
+  await refusedWrite(hostId);
+  await ownCaller(hostId);
+  await urnCaller(hostId);
+  await spiffeCaller(hostId);
+  await otherPrincipals();
+  await otherRealm(hostId, 'Shared ' + STAMP);
+
+  assert.ok(checks >= 38, 'only ' + checks + ' checks ran');
   log.info('sts_agent_identity: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }
 
 async function cleanup() {
   log.debug('Entering cleanup().');
+  prefix = '';
+  if (realmBMade) {
+    const gone = await call('POST', '/admin-api/realms/remove',
+      { id: REALM_B });
+    log.info('removed the realm ' + REALM_B + ' (' + gone.status + ')');
+  }
   if (realmMade) {
-    prefix = '';
     const answer = await call('POST', '/admin-api/realms/remove',
       { id: REALM });
     log.info('removed the realm ' + REALM + ' (' + answer.status + ')');

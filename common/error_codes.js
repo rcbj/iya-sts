@@ -25636,13 +25636,14 @@ const CODES = [
   // ===== AGENT =============================================================
   { code: 'STS-AGENT-0001',
     summary: 'An agent was refused because its owner was missing, empty, ' +
-      'or not a person in this realm. An application is not an owner, and ' +
-      'a username that is an agent id is not one either (#3028).',
+      'or not a person, a group, or an application in this realm. An ' +
+      'agent distinguished name is STS-AGENT-0004, and a username that ' +
+      'is an agent id is not an owner (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0002',
     summary: 'An agent was refused because its sponsor was missing, ' +
-      'empty, or not a person in this realm. The same person may also ' +
-      'own the agent (#3028).',
+      'empty, or not a person, a group, or an application in this ' +
+      'realm. The same principal may also own the agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0003',
     summary: 'A lifecycle act was refused because the agent\'s stored ' +
@@ -25651,9 +25652,11 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0004',
     summary: 'An agent was refused as an owner or a sponsor, including ' +
-      'itself and the agents container, or the caller administering the ' +
-      'register is an agent, a client-credentials caller, or the urn:uuid ' +
-      'of an agent. An agent does not administer the register (#3028).',
+      'itself and the agents container, or the caller administering ' +
+      'the register is an agent: a distinguished name under ou=agents, ' +
+      'the agent\'s own id, urn:uuid: of that id, or a stored OAuth ' +
+      'client id or SPIFFE ID. An unbound application client is not ' +
+      'this (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0005',
     summary: 'No agent in this realm has the id that was asked for. An ' +
@@ -25720,8 +25723,9 @@ const CODES = [
     summary: 'A registration, a credential change other than an ' +
       'attestation, or a change that leaves the owner and the sponsor ' +
       'where they are, was refused because the agent\'s owner is not ' +
-      'an active person. Revoke, terminate, and a change of owner or ' +
-      'sponsor are not this refusal (#3028).',
+      'an active person. A group or an application is accepted. ' +
+      'Revoke, terminate, and a change of owner or sponsor are not ' +
+      'this refusal (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0064',
     summary: 'An operator changed the owner, the sponsor, or the ' +
@@ -25733,6 +25737,13 @@ const CODES = [
   // standing approval, holds, evidence mail, hosts and the policy
   // page of #3028 and dropped before they shipped. Those numbers
   // are not reused.
+  { code: 'STS-AGENT-0071',
+    summary: 'A presented access token was refused on registration, ' +
+      'update, or a lifecycle act because it does not carry ' +
+      'admin:write. The refusal is the same in every mode, and the ' +
+      'attempt is audited. A request that presents no token is ' +
+      'development\'s open management API and is not this (#3028).',
+    spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

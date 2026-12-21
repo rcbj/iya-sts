@@ -16169,6 +16169,24 @@ function listAgentEntries() {
   return out;
 }
 
+// One agent by the cn this service assigned, without copying the
+// register. The container is not an agent. Nothing at that DN is null.
+function readAgentEntry(cn) {
+  log.debug('Entering readAgentEntry().');
+  const dn = agentEntryDn(cn);
+  const stored = getEntry(dn);
+  if (!stored || normalizeDn(stored.dn) === normalizeDn(agentsDn())) {
+    log.debug('Leaving readAgentEntry(). None.');
+    return null;
+  }
+  const attributes = {};
+  Object.keys(stored.attributes || {}).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  log.debug('Leaving readAgentEntry(). Found.');
+  return { dn: stored.dn, attributes: attributes };
+}
+
 function writeAgentEntry(cn, attributes) {
   log.debug('Entering writeAgentEntry(). cn=' + cn);
   const dn = agentEntryDn(cn);
@@ -16518,6 +16536,7 @@ if (typeof credentials.setDirectory === 'function') {
     // The agent register (#3028), checked where it is used. Resident,
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
+    readAgentEntry: readAgentEntry,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,

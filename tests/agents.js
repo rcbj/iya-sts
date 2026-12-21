@@ -9,8 +9,10 @@
 // THE AGENT REGISTER (#3028), in process, against the real directory.
 //
 // An agent is an entry under ou=agents. It is not a person. The owner and
-// the sponsor are people, an agent cannot be either, and the lifecycle
-// moves only by an explicit act. Nothing here changes a token.
+// the sponsor are a person, a group, or an application. An agent cannot
+// be either, and the lifecycle moves only by an explicit act. Nothing
+// here changes a token. A presented token without admin:write is refused.
+// A request with no token is development's open management API.
 //
 //   1. the refusals: a missing owner before a missing sponsor, a name
 //      that is not a person, an agent DN before that check, a container
@@ -27,7 +29,8 @@
 //   6. the list filters on what a reader sees, and a page past the end
 //      clamps;
 //   7. the management API door: an unknown action names the acts, a
-//      missing owner is 400, and no answer carries a code;
+//      missing owner is 400, no answer carries a code, and a presented
+//      token without admin:write is 403;
 //   8. the page escapes an id, and a missing credentials array is an
 //      empty table;
 //   9. a credential is a reference. It confers no authority. A live
@@ -37,8 +40,11 @@
 //  10. a capability is a description. It is stored and returned.
 //      Updating the list issues nothing, and a search for one does
 //      not return the agent.
-//  11. an agent does not administer the register. A disabled owner
-//      can be replaced, and the agent can still be revoked.
+//  11. an agent does not administer the register. An unbound client
+//      does, until that client id is stored on an agent. A disabled
+//      owner can be replaced, and the agent can still be revoked.
+//  12. a group can own an agent and an application can sponsor one.
+//      Realm B does not return realm A's agent.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -57,8 +63,11 @@ const log = require('bunyan').createLogger({ name: 'agents',
 
 const NAME_OWNER = 'Name an owner. The owner is a person.';
 const NAME_SPONSOR = 'Name a sponsor. The sponsor is a person.';
-const NOT_OWNER = 'The owner is not a person in this realm.';
-const NOT_SPONSOR = 'The sponsor is not a person in this realm.';
+const NOT_OWNER = 'The owner is not a person, a group, or an ' +
+  'application in this realm.';
+const NOT_SPONSOR = 'The sponsor is not a person, a group, or an ' +
+  'application in this realm.';
+const NEEDS_WRITE = 'This operation needs admin:write.';
 const SELF = 'An agent cannot own or sponsor an agent, including itself.';
 const NOT_ADMIN = 'An agent does not administer the register.';
 const NOT_ACTIVE_OWNER = 'The agent\'s owner is not an active person.';
@@ -167,7 +176,7 @@ function response() {
 function run(t) {
   log.debug('Entering run().');
   const done = body(t).then(function () {
-    return handlers(t);
+    return bodyThen(t);
   }).then(function () {
     drawn(t);
     log.debug('Leaving run().');
@@ -200,9 +209,9 @@ function body(t) {
   expect(t, make(alice, undefined), 'STS-AGENT-0002', NAME_SPONSOR,
     '1b. a create with no sponsor names the sponsor, after the owner');
   expect(t, make('nobody-' + stamp, alice), 'STS-AGENT-0001', NOT_OWNER,
-    '1c. an unknown owner is not a person');
+    '1c. an unknown owner is not a principal');
   expect(t, make(alice, 'nobody-' + stamp), 'STS-AGENT-0002',
-    NOT_SPONSOR, '1d. an unknown sponsor is not a person');
+    NOT_SPONSOR, '1d. an unknown sponsor is not a principal');
   expect(t, make('   ', alice), 'STS-AGENT-0001', NAME_OWNER,
     '1e. a whitespace owner is missing, not a clear');
   expect(t, make('a'.repeat(1025), alice), 'STS-AGENT-0001', NOT_OWNER,
@@ -217,7 +226,7 @@ function body(t) {
   t.check(pending.ok === true, '1j. precondition: an agent exists',
     JSON.stringify(pending));
   expect(t, make(pending.agent.id, alice), 'STS-AGENT-0001', NOT_OWNER,
-    '1k. a bare agent id is no such person, not self-administration');
+    '1k. a bare agent id is not a principal, not self-administration');
   expect(t, make(alice, alice, { displayName: 'n'.repeat(257) }),
     'STS-AGENT-0007', BAD_NAME, '1l. a display name over 256 is rejected');
   expect(t, make(alice, alice, { purpose: 'two\nlines' }),
@@ -437,6 +446,9 @@ function body(t) {
 
   bindings(t, alice, stamp);
 
+  principals(t, alice, bob, stamp);
+  realmsOf(t, stamp);
+
   log.debug('Leaving body().');
   return Promise.resolve({ stamp: stamp, alice: alice, bob: bob });
 }
@@ -580,20 +592,39 @@ function declared(t, alice, bob, stamp) {
     '11a. that refusal does not add an agent',
     JSON.stringify({ before: before, after: afterId }));
 
-  const beforeClient = agents.list({}).total;
-  const byClient = make(alice, bob, {
-    purpose: 'client ' + stamp
-  }, {
+  const client = 'agt-free-' + stamp;
+  const madeApp = applications.createApplication({ identifier: client });
+  const beforeFree = agents.list({}).total;
+  const caller = {
     kind: 'application',
-    name: 'agt-client-' + stamp,
-    sub: ''
+    name: client,
+    sub: '',
+    clientId: client
+  };
+  const free = make(alice, bob, { purpose: 'free ' + stamp }, caller);
+  const afterFree = agents.list({}).total;
+  t.check(madeApp.ok === true && free.ok === true &&
+    afterFree === beforeFree + 1 && clean(free),
+    '11b. an unbound client is not refused as an agent',
+    JSON.stringify(free));
+  const stored = move(free.agent.id, 'issueCredential', {
+    kind: 'oauth-client', ref: client
   });
-  const afterClient = agents.list({}).total;
-  expect(t, byClient, 'STS-AGENT-0004', NOT_ADMIN,
-    '11b. a client_credentials caller does not register');
-  t.check(afterClient === beforeClient,
+  const beforeBound = agents.list({}).total;
+  const bound = make(alice, bob, { purpose: 'bound ' + stamp }, caller);
+  const afterBound = agents.list({}).total;
+  expect(t, bound, 'STS-AGENT-0004', NOT_ADMIN,
+    '11b. that client, once stored, does not register');
+  t.check(stored.ok === true && afterBound === beforeBound,
     '11b. that refusal does not add an agent',
-    JSON.stringify({ before: beforeClient, after: afterClient }));
+    JSON.stringify({ stored: stored.ok, before: beforeBound,
+      after: afterBound }));
+  const byOwner = move(seedId, 'update', { owner: bob }, caller);
+  const bySponsor = move(seedId, 'update', { sponsor: alice }, caller);
+  expect(t, byOwner, 'STS-AGENT-0004', NOT_ADMIN,
+    '11b. the stored client does not change an owner');
+  expect(t, bySponsor, 'STS-AGENT-0004', NOT_ADMIN,
+    '11b. the stored client does not change a sponsor');
 
   const sponsor = seed.agent ? String(seed.agent.sponsor) : '';
   const byDn = move(seedId, 'update', { sponsor: alice },
@@ -633,6 +664,64 @@ function declared(t, alice, bob, stamp) {
     accounts.isDisabled(alice) === false,
     '11f. an active person can replace a disabled owner',
     JSON.stringify(reassigned.agent));
+
+  const urnName = {
+    name: 'urn:uuid:' + seedId,
+    kind: 'person',
+    sub: '',
+    clientId: ''
+  };
+  const urnSub = {
+    name: 'agt-person-' + stamp,
+    kind: 'person',
+    sub: 'urn:uuid:' + seedId,
+    clientId: ''
+  };
+  expect(t, make(alice, bob, { purpose: 'urn-name ' + stamp }, urnName),
+    'STS-AGENT-0004', NOT_ADMIN,
+    '11g. urn:uuid of an agent id does not register');
+  expect(t, make(alice, bob, { purpose: 'urn-sub ' + stamp }, urnSub),
+    'STS-AGENT-0004', NOT_ADMIN,
+    '11g. the same subject on sub does not register');
+  const urnOwner = move(seedId, 'update', { owner: bob }, urnName);
+  expect(t, urnOwner, 'STS-AGENT-0004', NOT_ADMIN,
+    '11g. urn:uuid of an agent id does not change an owner');
+
+  const spiffe = 'spiffe://example.test/workload/actor-' + stamp;
+  const spiffeCred = move(seedId, 'issueCredential', {
+    kind: 'spiffe', ref: spiffe
+  });
+  t.check(spiffeCred.ok === true,
+    '11h. precondition: the SPIFFE credential was stored',
+    JSON.stringify(spiffeCred));
+  const spiffeName = {
+    name: spiffe, kind: 'person', sub: '', clientId: ''
+  };
+  const spiffeSub = {
+    name: 'agt-person-' + stamp, kind: 'person', sub: spiffe, clientId: ''
+  };
+  expect(t, make(alice, bob, { purpose: 'spiffe-name ' + stamp },
+    spiffeName), 'STS-AGENT-0004', NOT_ADMIN,
+    '11h. a stored SPIFFE ID does not register');
+  expect(t, make(alice, bob, { purpose: 'spiffe-sub ' + stamp },
+    spiffeSub), 'STS-AGENT-0004', NOT_ADMIN,
+    '11h. the same SPIFFE ID on sub does not register');
+  const spiffeOwner = move(seedId, 'update', { owner: alice }, spiffeName);
+  expect(t, spiffeOwner, 'STS-AGENT-0004', NOT_ADMIN,
+    '11h. a stored SPIFFE ID does not change an owner');
+
+  const stray = '11111111-1111-4111-8111-' +
+    nodeCrypto.randomBytes(6).toString('hex');
+  const beforeStray = agents.list({}).total;
+  const byStray = make(alice, bob, { purpose: 'stray ' + stamp }, {
+    name: stray, kind: 'person', sub: '',
+    clientId: 'not-stored-' + stamp
+  });
+  t.check(byStray.ok === true && byStray.agent &&
+    byStray.agent.createdBy === stray &&
+    agents.list({}).total === beforeStray + 1 && clean(byStray),
+    '11i. a bare uuid that is not an agent id is not an agent',
+    JSON.stringify(byStray));
   log.debug('Leaving declared().');
 }
 
@@ -975,9 +1064,298 @@ function bindings(t, alice, stamp) {
   log.debug('Leaving bindings().');
 }
 
-function handlers(t) {
-  log.debug('Entering handlers().');
-  return bodyThen(t);
+function principals(t, alice, bob, stamp) {
+  log.debug('Entering principals().');
+  t.log.info('=== 12. a group and an application ===');
+  const group = 'agt-group-' + stamp;
+  const madeGroup = ldap.createGroup(group, { members: [] });
+  const owned = make(group, alice, { purpose: 'group ' + stamp });
+  const byGroup = agents.list({ owner: group, q: stamp });
+  t.check(madeGroup && madeGroup.ok === true && owned.ok === true &&
+    owned.agent && String(owned.agent.owner).indexOf(group) >= 0 &&
+    String(owned.agent.sponsor).indexOf(alice) >= 0 &&
+    byGroup.kind === 'list' && byGroup.matched >= 1 && clean(owned),
+    '12a. a group can own an agent',
+    JSON.stringify({ group: madeGroup, agent: owned.agent }));
+  const app = 'agt-app-' + stamp;
+  const madeApp = applications.createApplication({ identifier: app });
+  const sponsored = make(alice, app, { purpose: 'app ' + stamp });
+  t.check(madeApp.ok === true && sponsored.ok === true &&
+    sponsored.agent &&
+    String(sponsored.agent.sponsor).indexOf(app) >= 0 &&
+    String(sponsored.agent.owner).indexOf(alice) >= 0 &&
+    clean(sponsored),
+    '12b. an application can sponsor an agent',
+    JSON.stringify(sponsored.agent));
+  const agentDn = 'cn=00000000-0000-4000-8000-000000000099,ou=agents,' +
+    ldap.baseDn();
+  expect(t, make(agentDn, group), 'STS-AGENT-0004', SELF,
+    '12c. an agent distinguished name is refused before a group');
+  expect(t, make(alice, agentDn), 'STS-AGENT-0004', SELF,
+    '12c. an agent distinguished name is refused before an application');
+  const replaced = move(owned.agent.id, 'update', { owner: app });
+  t.check(replaced.ok === true && replaced.agent &&
+    String(replaced.agent.owner).indexOf(app) >= 0,
+    '12d. an application can replace a group owner',
+    JSON.stringify(replaced.agent));
+  log.debug('Leaving principals().');
+}
+
+function realmsOf(t, stamp) {
+  log.debug('Entering realmsOf().');
+  t.log.info('=== 12. two realms ===');
+  const realms = require('../common/realms');
+  const idA = ('za' + String(stamp)).replace(/[^a-z0-9]/g, '').slice(0, 31);
+  const idB = ('zb' + String(stamp)).replace(/[^a-z0-9]/g, '').slice(0, 31);
+  const madeA = realms.create({ id: idA, name: 'A ' + stamp,
+    description: 'agents A' });
+  const madeB = realms.create({ id: idB, name: 'B ' + stamp,
+    description: 'agents B' });
+  const who = ('agtr' + String(stamp)).replace(/[^a-z0-9]/g, '')
+    .slice(0, 32);
+  const display = 'Shared ' + stamp;
+  let agentId = '';
+  try {
+    if (madeA.ok && madeB.ok) {
+      realms.run(madeA.realm, function () {
+        const user = ldap.createUser(who, { invent: false, attributes: {
+          givenName: 'Realm', sn: 'A', mail: who + '@example.test',
+          cn: 'Realm A' } });
+        const made = make(who, who, { displayName: display,
+          purpose: 'realm-a ' + stamp });
+        agentId = made.agent && made.agent.id;
+        const seen = agents.list({ agent: agentId });
+        t.check(user && user.ok !== false && made.ok === true &&
+          seen.kind === 'one' && seen.agent && seen.agent.id === agentId,
+          '12e. realm A returns the agent it registered',
+          JSON.stringify(made));
+      });
+      realms.run(madeB.realm, function () {
+        const user = ldap.createUser(who, { invent: false, attributes: {
+          givenName: 'Realm', sn: 'B', mail: who + '@example.test',
+          cn: 'Realm B' } });
+        const missing = agents.list({ agent: agentId });
+        const listed = agents.list({ q: display });
+        const rows = listed.agents || [];
+        let hit = false;
+        rows.forEach(function (row) {
+          if (row.id === agentId) {
+            hit = true;
+          }
+        });
+        const other = make(who, who, { displayName: display,
+          purpose: 'realm-b ' + stamp });
+        const still = agents.list({ agent: agentId });
+        t.check(user && user.ok !== false &&
+          missing.kind === 'missing' && hit === false &&
+          other.ok === true && other.agent &&
+          other.agent.id !== agentId &&
+          other.agent.displayName === display &&
+          still.kind === 'missing',
+          '12f. realm B does not return realm A\'s agent, and the same ' +
+            'display name is a different id',
+          JSON.stringify({ missing: missing.kind,
+            other: other.agent && other.agent.id, hit: hit }));
+      });
+    } else {
+      t.check(false, '12e. the two realms were created',
+        JSON.stringify([madeA, madeB]));
+    }
+  } finally {
+    if (madeA && madeA.ok) {
+      realms.remove(idA);
+    }
+    if (madeB && madeB.ok) {
+      realms.remove(idB);
+    }
+  }
+  log.debug('Leaving realmsOf().');
+}
+
+function minted(scope, clientId) {
+  log.debug('Entering minted().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  const token = oauth2.accessToken('https://agents.example', {
+    client_id: clientId,
+    sub: clientId,
+    grant: 'client_credentials',
+    scope: scope
+  });
+  log.debug('Leaving minted().');
+  return String(token || '');
+}
+
+function posted(post, action, payload, res, headers) {
+  log.debug('Entering posted().');
+  const sent = Object.assign({
+    'content-type': 'application/json'
+  }, headers || {});
+  const work = post.handler({
+    params: { action: action },
+    headers: sent,
+    body: JSON.stringify(payload || {})
+  }, res);
+  log.debug('Leaving posted().');
+  return work;
+}
+
+function scopeDoor(t, post) {
+  log.debug('Entering scopeDoor().');
+  const auditLog = require('../common/audit');
+  const realms = require('../common/realms');
+  const stamp = 'scope-' + nodeCrypto.randomBytes(3).toString('hex');
+  const who = 'agt-scope-' + stamp;
+  const made = ldap.createUser(who, { invent: false, attributes: {
+    givenName: 'Scope', sn: 'Agent', mail: who + '@example.test',
+    cn: 'Scope Agent' } });
+  t.check(made && made.ok !== false,
+    '7 precondition: the scope person exists', JSON.stringify(made));
+  const weak = response();
+  weak.locals.apiCaller = { name: 'reader', scopes: ['admin:read'] };
+  const update = response();
+  update.locals.apiCaller = { name: 'reader', scopes: ['admin:read'] };
+  const life = response();
+  life.locals.apiCaller = { name: 'reader', scopes: [] };
+  const garbage = response();
+  const readRes = response();
+  const writeRes = response();
+  const client = 'agt-door-client-' + stamp;
+  const clientRes = response();
+  clientRes.locals.apiCaller = {
+    name: client, kind: 'application', sub: '', clientId: client,
+    scopes: ['admin:write']
+  };
+  const boundRes = response();
+  boundRes.locals.apiCaller = {
+    name: client, kind: 'application', sub: '', clientId: client,
+    scopes: ['admin:write']
+  };
+  const work = posted(post, 'create', { owner: who, sponsor: who,
+    purpose: 'weak ' + stamp }, weak).then(function () {
+    const json = JSON.parse(weak.body);
+    const rows = auditLog.list().filter(function (row) {
+      return row.errorCode === 'STS-AGENT-0071';
+    });
+    t.check(weak.statusCode === 403 && codeOf(weak) === 'STS-AGENT-0071' &&
+      json.ok === false && json.errors && json.errors[0] === NEEDS_WRITE &&
+      weak.body.indexOf('STS-') < 0 && rows.length >= 1 &&
+      rows[0].outcome === 'refused' &&
+      rows[0].summary === errorCodes.tag('STS-AGENT-0071') +
+        NEEDS_WRITE &&
+      rows[0].actor === 'reader',
+      '7f. a token without admin:write is 403 and audited', weak.body);
+    return posted(post, 'update', { id: 'missing-scope', purpose: 'no' },
+      update);
+  }).then(function () {
+    const json = JSON.parse(update.body);
+    t.check(update.statusCode === 403 &&
+      codeOf(update) === 'STS-AGENT-0071' &&
+      json.errors[0] === NEEDS_WRITE && update.body.indexOf('STS-') < 0,
+      '7g. an update without admin:write is refused', update.body);
+    return posted(post, 'suspend', { id: 'missing-scope' }, life);
+  }).then(function () {
+    const json = JSON.parse(life.body);
+    t.check(life.statusCode === 403 && codeOf(life) === 'STS-AGENT-0071' &&
+      json.errors[0] === NEEDS_WRITE && life.body.indexOf('STS-') < 0,
+      '7h. a lifecycle act without admin:write is refused', life.body);
+    return posted(post, 'create', { owner: who, sponsor: who,
+      purpose: 'garbage ' + stamp }, garbage, {
+      authorization: 'Bearer not-a-token'
+    });
+  }).then(function () {
+    const json = JSON.parse(garbage.body);
+    t.check(garbage.statusCode === 403 &&
+      codeOf(garbage) === 'STS-AGENT-0071' &&
+      json.errors[0] === NEEDS_WRITE && garbage.body.indexOf('STS-') < 0,
+      '7i. a token that does not verify is refused', garbage.body);
+    const read = minted('admin:read', 'sts-api-client');
+    return posted(post, 'create', { owner: who, sponsor: who,
+      purpose: 'read ' + stamp }, readRes, {
+      authorization: 'Bearer ' + read
+    });
+  }).then(function () {
+    const json = JSON.parse(readRes.body);
+    t.check(readRes.statusCode === 403 &&
+      codeOf(readRes) === 'STS-AGENT-0071' &&
+      json.errors[0] === NEEDS_WRITE && readRes.body.indexOf('STS-') < 0,
+      '7j. a verified token without admin:write is refused', readRes.body);
+    const write = minted('admin:read admin:write', 'sts-api-client');
+    return posted(post, 'create', { owner: who, sponsor: who,
+      purpose: 'write ' + stamp }, writeRes, {
+      authorization: 'Bearer ' + write
+    });
+  }).then(function () {
+    const json = JSON.parse(writeRes.body);
+    t.check(writeRes.statusCode === 200 && json.ok === true &&
+      json.agent && json.agent.lifecycle === 'pending' &&
+      writeRes.body.indexOf('STS-') < 0,
+      '7k. a verified token with admin:write registers', writeRes.body);
+    const madeApp = applications.createApplication({ identifier: client });
+    t.check(madeApp.ok === true, '7l. precondition: the client exists',
+      JSON.stringify(madeApp));
+    return posted(post, 'create', { owner: who, sponsor: who,
+      purpose: 'client ' + stamp }, clientRes);
+  }).then(function () {
+    const json = JSON.parse(clientRes.body);
+    t.check(clientRes.statusCode === 200 && json.ok === true &&
+      json.agent && json.agent.id,
+      '7l. an unbound client id is not refused at the door',
+      clientRes.body);
+    const issuedFor = json.agent && json.agent.id;
+    const stored = issuedFor ? agents.act('issueCredential', {
+      id: issuedFor, kind: 'oauth-client', ref: client
+    }, 'the-admin') : { ok: false };
+    t.check(stored.ok === true, '7l. the client id was stored',
+      JSON.stringify(stored));
+    return posted(post, 'create', { owner: who, sponsor: who,
+      purpose: 'bound ' + stamp }, boundRes);
+  }).then(function () {
+    const json = JSON.parse(boundRes.body);
+    t.check(boundRes.statusCode === 400 &&
+      codeOf(boundRes) === 'STS-AGENT-0004' &&
+      json.errors[0] === NOT_ADMIN && boundRes.body.indexOf('STS-') < 0,
+      '7l. the stored client id does not administer the register',
+      boundRes.body);
+    return crossRealmToken(t, post, realms, who);
+  }).then(function () {
+    log.debug('Leaving scopeDoor().');
+  });
+  log.debug('Leaving scopeDoor(). Pending.');
+  return work;
+}
+
+function crossRealmToken(t, post, realms, who) {
+  log.debug('Entering crossRealmToken().');
+  const id = ('zc' + nodeCrypto.randomBytes(4).toString('hex')).slice(0, 31);
+  const made = realms.create({ id: id, name: id,
+    description: 'agent token' });
+  if (!made.ok) {
+    t.check(false, '7m. a realm for the default-realm token',
+      JSON.stringify(made));
+    log.debug('Leaving crossRealmToken(). Not created.');
+    return Promise.resolve();
+  }
+  const write = minted('admin:write', 'sts-api-client');
+  const res = response();
+  const ran = realms.run(made.realm, function () {
+    return posted(post, 'create', {
+      owner: who, sponsor: who, purpose: 'cross-realm'
+    }, res, { authorization: 'Bearer ' + write });
+  });
+  return Promise.resolve(ran).then(function () {
+    const json = JSON.parse(res.body);
+    t.check(res.statusCode === 400 && codeOf(res) === 'STS-AGENT-0001' &&
+      json.errors[0] === NOT_OWNER && res.body.indexOf('STS-') < 0,
+      '7m. a default-realm token with admin:write is accepted in ' +
+        'another realm', res.body);
+    realms.remove(id);
+    log.debug('Leaving crossRealmToken().');
+  }, function (e) {
+    realms.remove(id);
+    log.debug('Caught in crossRealmToken(): ' + ((e && e.message) || e));
+    log.debug('Leaving crossRealmToken(). Failed.');
+    throw e;
+  });
 }
 
 function bodyThen(t) {
@@ -1054,6 +1432,8 @@ function bodyThen(t) {
       json.kind === undefined && list.body.indexOf('STS-') < 0,
       '7e. the list is 200 and does not send its internal kind',
       list.body.slice(0, 400));
+    return scopeDoor(t, post);
+  }).then(function () {
     log.debug('Leaving bodyThen().');
   });
   log.debug('Leaving bodyThen(). Pending.');

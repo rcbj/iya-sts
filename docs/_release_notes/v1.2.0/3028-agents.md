@@ -7,15 +7,20 @@ issue: 3028
 An agent is an entry under `ou=agents`. It is not a person, an application,
 a service account or a device. It starts pending. An administrator moves it
 with an explicit act: activate, suspend, resume, restrict, expire, revoke
-or terminate. The owner and the sponsor are people in the same realm. An
-agent cannot own or sponsor an agent. A disabled owner can still be
-replaced, and the agent can still be revoked or terminated.
+or terminate. The owner and the sponsor are a person, a group, or an
+application in the same realm. An agent cannot own or sponsor an agent.
+A disabled owner can still be replaced by an active person, a group, or
+an application, and the agent can still be revoked or terminated.
 
 Directory → Agents lists them. [Agents](agents.md) says what the entry holds
 and which act is allowed from which lifecycle. A credential on that entry
 is a reference: an OAuth client id, a certificate fingerprint, or a SPIFFE
-ID. The client id is not the agent id, and that client credential does not
-administer the register. An attestation is stored as a digest, and the same
+ID. The client id is not the agent id. An agent does not administer the
+register with its own OAuth client, with `urn:uuid:` of its id, or with
+a SPIFFE ID stored on it. An application whose client id is stored on no
+agent is not that refusal. A presented token without `admin:write` is
+refused on registration, update, and every lifecycle act, and the
+attempt is audited. An attestation is stored as a digest, and the same
 digest is refused again. A capability is a description. The reference
 confers no authority. Registering an agent does not issue a token.
 

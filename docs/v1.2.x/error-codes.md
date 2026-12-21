@@ -5343,10 +5343,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 
 | Code | What failed | Client sees |
 |---|---|---|
-| `STS-AGENT-0001` | An agent was refused because its owner was missing, empty, or not a person in this realm. An application is not an owner, and a username that is an agent id is not one either (#3028). | — |
-| `STS-AGENT-0002` | An agent was refused because its sponsor was missing, empty, or not a person in this realm. The same person may also own the agent (#3028). | — |
+| `STS-AGENT-0001` | An agent was refused because its owner was missing, empty, or not a person, a group, or an application in this realm. An agent distinguished name is STS-AGENT-0004, and a username that is an agent id is not an owner (#3028). | — |
+| `STS-AGENT-0002` | An agent was refused because its sponsor was missing, empty, or not a person, a group, or an application in this realm. The same principal may also own the agent (#3028). | — |
 | `STS-AGENT-0003` | A lifecycle act was refused because the agent's stored lifecycle does not allow it, or the act's name is not one this register performs (#3028). | — |
-| `STS-AGENT-0004` | An agent was refused as an owner or a sponsor, including itself and the agents container, or the caller administering the register is an agent, a client-credentials caller, or the urn:uuid of an agent. An agent does not administer the register (#3028). | — |
+| `STS-AGENT-0004` | An agent was refused as an owner or a sponsor, including itself and the agents container, or the caller administering the register is an agent: a distinguished name under ou=agents, the agent's own id, urn:uuid: of that id, or a stored OAuth client id or SPIFFE ID. An unbound application client is not this (#3028). | — |
 | `STS-AGENT-0005` | No agent in this realm has the id that was asked for. An empty register is not this (#3028). | — |
 | `STS-AGENT-0006` | An agent could not be stored. The directory is full, or it refused the entry. The directory's own code is recorded as well (#3028). | — |
 | `STS-AGENT-0007` | A display name, purpose, description, capability list, expiry or lifecycle reason was rejected: a control character, a value over its length, an empty capability, or an expiry that is not an ISO-8601 instant in UTC (#3028). | — |
@@ -5358,8 +5358,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0013` | No credential of this agent has the id that was asked for, or no live credential has the reference that was presented (#3028). | — |
 | `STS-AGENT-0014` | An attestation expiry was rejected because it is not an ISO-8601 instant in UTC, or that instant is not in the future (#3028). | — |
 | `STS-AGENT-0015` | A credential act was refused because the credential's stored status does not allow it (#3028). | — |
-| `STS-AGENT-0063` | A registration, a credential change other than an attestation, or a change that leaves the owner and the sponsor where they are, was refused because the agent's owner is not an active person. Revoke, terminate, and a change of owner or sponsor are not this refusal (#3028). | — |
+| `STS-AGENT-0063` | A registration, a credential change other than an attestation, or a change that leaves the owner and the sponsor where they are, was refused because the agent's owner is not an active person. A group or an application is accepted. Revoke, terminate, and a change of owner or sponsor are not this refusal (#3028). | — |
 | `STS-AGENT-0064` | An operator changed the owner, the sponsor, or the operators of an agent. Those acts stay with the owner. The operator may still disable and enable the agent and change its other configuration in this realm (#3028). | — |
+| `STS-AGENT-0071` | A presented access token was refused on registration, update, or a lifecycle act because it does not carry admin:write. The refusal is the same in every mode, and the attempt is audited. A request that presents no token is development's open management API and is not this (#3028). | HTTP 403 |
 
 ## STS-HWTOKEN
 

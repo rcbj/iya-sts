@@ -17,8 +17,9 @@
 // One live SPIFFE ID is bound to at most one agent. Rotating a
 // reference keeps the agent's id. An attestation is stored as a digest
 // and a replay of that digest is refused. Nothing here confers
-// authority, and a token is not issued. A client id is not looked up,
-// and it is never resolved to an agent.
+// authority, and a token is not issued. A client id is never the
+// agent's id. It is read only to see whether that client id is a
+// stored OAuth credential of some agent.
 //
 // THE ENTRY lives under ou=agents, one per agent, cn a UUID this module
 // assigns. A client id is never that id. The container is resident, the
@@ -27,19 +28,24 @@
 // sees as expired is worked out from the stored lifecycle and that
 // instant. No timer moves an entry.
 //
-// THE OWNER AND THE SPONSOR ARE PEOPLE. An agent does not own or
-// sponsor an agent, including itself, and an application is neither.
-// The same person may be both. The actor is the subject of the token
-// the gate verified, never a field of the body. An agent actor does
-// not administer the register: a client_credentials caller, a
-// distinguished name under ou=agents, or an existing agent's id. A
-// bare username is not an agent. A client id is not looked up.
+// THE OWNER AND THE SPONSOR ARE A PERSON, A GROUP, OR AN APPLICATION
+// in this realm. An agent does not own or sponsor an agent, including
+// itself, and the agents container does not either. The same principal
+// may be both. The actor is the subject of the token the gate
+// verified, never a field of the body. An agent does not administer
+// the register. The caller is an agent when a distinguished name is
+// under ou=agents, when the name or the subject is urn:uuid: of an
+// agent's id, when the name is that id, or when the token's client id
+// or SPIFFE ID is a credential stored on an agent. A bare username is
+// not an agent. An application whose client id is stored on no agent
+// is not one. A client id is never looked up as an agent id.
 //
 // DISABLING THE OWNER leaves the entry as it is. A registration that
 // names that owner is refused, and so is a later change that keeps
 // the same owner and the same sponsor. The owner can still be
-// replaced with an active person, and the sponsor can still be
-// changed. Revoking or terminating the agent still proceeds.
+// replaced with an active person, a group, or an application, and
+// the sponsor can still be changed. Revoking or terminating the
+// agent still proceeds.
 // Enabling the owner allows the other acts again. Recording an
 // attestation is evidence, and resolving a credential is a read.
 //
@@ -126,6 +132,9 @@ interface Actor {
   name: string;
   kind: string;
   sub: string;
+  // The token's client_id. Read only to match a stored OAuth
+  // credential. It is never the agent's id and never createdBy.
+  clientId: string;
 }
 
 interface CredEvent {
@@ -229,8 +238,10 @@ const MISSING_PERSON: Record<string, string> = {
 };
 
 const NOT_PERSON: Record<string, string> = {
-  owner: 'The owner is not a person in this realm.',
-  sponsor: 'The sponsor is not a person in this realm.'
+  owner: 'The owner is not a person, a group, or an application in ' +
+    'this realm.',
+  sponsor: 'The sponsor is not a person, a group, or an application ' +
+    'in this realm.'
 };
 
 const PERSON_CODE: Record<string, string> = {
@@ -567,20 +578,26 @@ class Agents {
   }
 
   /**
-   * Whether the owner is an enabled person.
+   * Whether the owner may still be named on a registration.
    *
-   * A missing owner, a name that is not a person, and a disabled
-   * account are not. The directory is read again. An existing
-   * relationship is not this question, and a use does not ask it.
-   * A directory that cannot be read answers no.
+   * A missing owner and a disabled person are not. A group and an
+   * application are: they have no account to disable. The directory
+   * is read again. An existing relationship is not this question,
+   * and a use does not ask it. A directory that cannot be read
+   * answers no.
    *
    * @param dn - the stored owner
-   * @returns true when that person is enabled
+   * @returns true when that principal may be named
    */
   ownerActive(dn: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.ownerActive().");
-    const found = this.person(String(dn || ''));
+    const found = this.principal(String(dn || ''));
+    if (found.kind === 'group' || found.kind === 'application') {
+      const active = !!found.dn;
+      log.debug("Leaving Agents.ownerActive(). " + active);
+      return active;
+    }
     if (found.kind !== 'person' || !found.dn) {
       log.debug("Leaving Agents.ownerActive(). Nobody.");
       return false;
@@ -921,11 +938,12 @@ class Agents {
   }
 
   /**
-   * The person a value names, or the refusal.
+   * The principal a value names, or the refusal.
    *
-   * An agent distinguished name is refused before a person lookup, and
-   * a bare name is only a person. Empty is a missing person, not a
-   * clear: an update cannot drop its owner.
+   * An agent distinguished name is refused before a person, group,
+   * or application lookup. A bare name is a person, then a group,
+   * then an application. Empty is a missing principal, not a clear:
+   * an update cannot drop its owner.
    *
    * @param form - the body
    * @param which - `owner` or `sponsor`
@@ -959,19 +977,123 @@ class Agents {
       log.debug("Leaving Agents.namedPerson(). Rejected.");
       return { ok: false, result: refused };
     }
-    const found = this.person(text.trim());
+    const found = this.principal(text.trim());
     if (found.kind === 'agent') {
       const refused = this.refuse('STS-AGENT-0004', SELF_ADMIN);
       log.debug("Leaving Agents.namedPerson(). An agent.");
       return { ok: false, result: refused };
     }
-    if (found.kind !== 'person' || !found.dn) {
+    if ((found.kind !== 'person' && found.kind !== 'group' &&
+        found.kind !== 'application') || !found.dn) {
       const refused = this.refuse(code, NOT_PERSON[which]);
-      log.debug("Leaving Agents.namedPerson(). Not a person.");
+      log.debug("Leaving Agents.namedPerson(). Not a principal.");
       return { ok: false, result: refused };
     }
-    log.debug("Leaving Agents.namedPerson(). A person.");
+    log.debug("Leaving Agents.namedPerson(). " + found.kind);
     return { ok: true, dn: found.dn };
+  }
+
+  /**
+   * Who a value names: an agent, a person, a group, or an application.
+   *
+   * An agent distinguished name is decided first, by the directory's
+   * own person rule, before a group or an application is asked.
+   *
+   * @param value - a name or a distinguished name
+   * @returns the kind and the distinguished name
+   */
+  principal(value: string): { kind: string, dn: string } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.principal().");
+    const found = this.person(value);
+    if (found.kind === 'agent' || found.kind === 'person') {
+      log.debug("Leaving Agents.principal(). " + found.kind);
+      return found;
+    }
+    const group = this.groupDn(value);
+    if (group) {
+      log.debug("Leaving Agents.principal(). A group.");
+      return { kind: 'group', dn: group };
+    }
+    const application = this.applicationDn(value);
+    if (application) {
+      log.debug("Leaving Agents.principal(). An application.");
+      return { kind: 'application', dn: application };
+    }
+    log.debug("Leaving Agents.principal(). None.");
+    return { kind: 'none', dn: '' };
+  }
+
+  /**
+   * The group a value names, or empty.
+   *
+   * A distinguished name is read as a group. A bare name is the
+   * group's display name. The agents container is not asked here:
+   * an agent distinguished name was already refused.
+   *
+   * @param value - a display name or a distinguished name
+   * @returns the group's distinguished name, or empty
+   */
+  groupDn(value: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.groupDn().");
+    const text = String(value || '').trim();
+    let dn = '';
+    if (!text) {
+      log.debug("Leaving Agents.groupDn(). Empty.");
+      return '';
+    }
+    try {
+      // The directory, not a new hook: groupDnFor and readGroupEntry
+      // are already how a group is resolved. Loaded here so this
+      // module's require does not run the directory's load.
+      const ldap = require('../ldap/ldap_server');
+      const named = text.indexOf('=') >= 0 && text.indexOf(',') >= 0;
+      const entry = named ?
+        ldap.readGroupEntry(text) :
+        ldap.readGroupEntry(ldap.groupDnFor(text));
+      dn = entry && entry.dn ? String(entry.dn) : '';
+    } catch (e) {
+      // A directory that cannot be asked does not invent a group.
+      log.debug("Caught in Agents.groupDn(): " +
+        ((e && (e as Error).message) || e));
+      dn = '';
+    }
+    log.debug("Leaving Agents.groupDn(). " + (dn ? 'Found.' : 'None.'));
+    return dn;
+  }
+
+  /**
+   * The application a value names, or empty.
+   *
+   * A distinguished name is an application when the directory's
+   * owner rule says so. A bare name is a client id or the
+   * application's identifier.
+   *
+   * @param value - a client id, an identifier, or a distinguished name
+   * @returns the application's distinguished name, or empty
+   */
+  applicationDn(value: string): string {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.applicationDn().");
+    const text = String(value || '').trim();
+    if (!text) {
+      log.debug("Leaving Agents.applicationDn(). Empty.");
+      return '';
+    }
+    if (text.indexOf('=') >= 0 && text.indexOf(',') >= 0) {
+      const owned = credentials.agentStore('ownerOf', [text]);
+      const dn = owned && owned.kind === 'application' ?
+        String(owned.dn || '') : '';
+      log.debug("Leaving Agents.applicationDn(). " +
+        (dn ? 'A distinguished name.' : 'Not an application.'));
+      return dn;
+    }
+    const found = credentials.agentStore('applicationDnOf', [text]);
+    const dn = found ? String(found) : '';
+    log.debug("Leaving Agents.applicationDn(). " +
+      (dn ? 'Found.' : 'None.'));
+    return dn;
   }
 
   /**
@@ -1019,20 +1141,26 @@ class Agents {
   /**
    * One agent by the id this module assigned.
    *
+   * The directory reads that entry. The list is not copied.
+   *
    * @param id - the id
    * @returns the agent, or null
    */
   one(id: string): Held | null {
-    const { log } = this.deps;
+    const { log, credentials } = this.deps;
     log.debug("Entering Agents.one().");
-    let found: Held | null = null;
-    this.entries().forEach(function (held: Held): void {
-      if (!found && held.identifier === id) {
-        found = held;
-      }
-    });
-    log.debug("Leaving Agents.one(). " + (found ? 'Found.' : 'None.'));
-    return found;
+    if (!id) {
+      log.debug("Leaving Agents.one(). None.");
+      return null;
+    }
+    const row = credentials.agentStore('readAgentEntry', [id]);
+    const held = row && row.attributes ? this.heldOf(row) : null;
+    if (!held || held.identifier !== id) {
+      log.debug("Leaving Agents.one(). None.");
+      return null;
+    }
+    log.debug("Leaving Agents.one(). Found.");
+    return held;
   }
 
   /**
@@ -1159,9 +1287,10 @@ class Agents {
     const life = String((query && query.lifecycle) || '').trim();
     const ownerAsked = String((query && query.owner) || '').trim();
     const now = Date.now();
-    const who = ownerAsked ? this.person(ownerAsked) :
+    const who = ownerAsked ? this.principal(ownerAsked) :
       { kind: 'none', dn: '' };
-    const ownerDn = who.kind === 'person' ? who.dn.toLowerCase() : '';
+    const ownerDn = (who.kind === 'person' || who.kind === 'group' ||
+      who.kind === 'application') ? who.dn.toLowerCase() : '';
     const ownerText = ownerAsked && !ownerDn ? ownerAsked.toLowerCase() :
       '';
     const known = !life || STATES.indexOf(life) >= 0;
@@ -1231,10 +1360,12 @@ class Agents {
    * Whether this actor is an agent and therefore does not administer
    * the register.
    *
-   * A client_credentials caller is one. So is a distinguished name
-   * under ou=agents, `urn:uuid:` of an existing agent, or the agent's
-   * own id in the name. A client id is not looked up, and a bare
-   * username is not an agent. An empty name is nobody.
+   * A distinguished name under ou=agents is one. So is `urn:uuid:` of
+   * an agent's id, the id itself in the name, a client id stored as
+   * an OAuth credential, and a SPIFFE ID stored as a SPIFFE
+   * credential. A bare username is not an agent. An application whose
+   * client id is stored on no agent is not one. A client id is never
+   * read as an agent id. An empty name is nobody.
    *
    * @param actor - the token's subject
    * @returns true when the act is refused
@@ -1243,10 +1374,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.actorIsAgent().");
     let yes = false;
-    if (actor.kind === 'application') {
-      yes = true;
-    }
-    if (!yes && this.person(actor.name).kind === 'agent') {
+    if (this.person(actor.name).kind === 'agent') {
       yes = true;
     }
     if (!yes && this.person(actor.sub).kind === 'agent') {
@@ -1264,15 +1392,88 @@ class Agents {
     if (!yes && actor.name && this.one(actor.name)) {
       yes = true;
     }
+    if (!yes && actor.clientId &&
+        this.credentialHeld('oauth-client', actor.clientId)) {
+      yes = true;
+    }
+    const spiffe = yes ? '' : this.spiffeSubject(actor);
+    if (!yes && spiffe && this.credentialHeld('spiffe', spiffe)) {
+      yes = true;
+    }
     log.debug("Leaving Agents.actorIsAgent(). " + yes);
     return yes;
   }
 
   /**
+   * The SPIFFE ID this actor presents, or empty.
+   *
+   * The name and the subject are tried. The stored form is the
+   * parsed identifier, which is what a credential records.
+   *
+   * @param actor - the token's subject
+   * @returns the canonical SPIFFE ID, or empty
+   */
+  spiffeSubject(actor: Actor): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.spiffeSubject().");
+    const candidates = [actor.name, actor.sub];
+    let found = '';
+    candidates.forEach(function (raw: string): void {
+      if (found || raw.indexOf('spiffe://') !== 0) {
+        return;
+      }
+      const parsed = spiffeId.parse(raw);
+      if (parsed && parsed.ok && parsed.id) {
+        found = String(parsed.id);
+      }
+    });
+    log.debug("Leaving Agents.spiffeSubject(). " +
+      (found ? 'A SPIFFE ID.' : 'None.'));
+    return found;
+  }
+
+  /**
+   * Whether some agent stored this credential, revoked included.
+   *
+   * The register is read only for this question. A caller with no
+   * client id and no SPIFFE ID does not ask it. `one()` does not.
+   *
+   * @param kind - the credential kind
+   * @param ref - the canonical reference
+   * @returns whether an agent holds it
+   */
+  credentialHeld(kind: string, ref: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.credentialHeld().");
+    let yes = false;
+    if (!kind || !ref) {
+      log.debug("Leaving Agents.credentialHeld(). None.");
+      return false;
+    }
+    this.entries().forEach(function (held: Held): void {
+      if (yes) {
+        return;
+      }
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        return;
+      }
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.kind === kind && cred.ref === ref) {
+          yes = true;
+        }
+      });
+    });
+    log.debug("Leaving Agents.credentialHeld(). " + yes);
+    return yes;
+  }
+
+  /**
    * One act. The actor is the token's subject: a string, or
-   * `{ name, kind, sub }`. A string is a person of that name. A
-   * field named `actor` on the body is ignored, and so is an id on
-   * a create. A client id is not read.
+   * `{ name, kind, sub, clientId }`. A string is a person of that
+   * name. A field named `actor` on the body is ignored, and so is an
+   * id on a create. `clientId` is read only to match a stored OAuth
+   * credential. It is not the agent's id.
    *
    * @param action - the act
    * @param body - the body
@@ -1285,19 +1486,22 @@ class Agents {
     let rawName = '';
     let rawKind = '';
     let rawSub = '';
+    let rawClient = '';
     if (actorIn && typeof actorIn === 'object' &&
         !Array.isArray(actorIn)) {
       const row: Json = actorIn;
       rawName = String(row.name == null ? '' : row.name);
       rawKind = String(row.kind == null ? '' : row.kind).trim();
       rawSub = String(row.sub == null ? '' : row.sub);
+      rawClient = String(row.clientId == null ? '' : row.clientId);
     } else {
       rawName = String(actorIn == null ? '' : actorIn);
     }
     const actor: Actor = {
       name: rawName.trim().slice(0, 256),
       kind: rawKind || 'person',
-      sub: rawSub.trim().slice(0, 256)
+      sub: rawSub.trim().slice(0, 256),
+      clientId: rawClient.trim().slice(0, 256)
     };
     const asked = String(action || '');
     const form = body && typeof body === 'object' ? body : {};

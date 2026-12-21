@@ -9,8 +9,10 @@ not an application, not a service account, and not a device. A service
 account is a person entry with a flag. An agent is a different entry, with
 its own name, its own owner and its own sponsor.
 
-The owner and the sponsor are people in the same realm. The same person
-may be both. An agent cannot own or sponsor an agent, including itself.
+The owner and the sponsor are a person, a group, or an application in
+the same realm. The same principal may be both. An agent cannot own or
+sponsor an agent, including itself, and the agents container cannot
+either.
 Registering an agent, or moving it through its lifecycle, does not change
 any token this service has already issued, and it does not make this
 service run the agent. No token is issued because an agent was registered.
@@ -77,16 +79,21 @@ not a permission. A revoked, terminated or stored-expired agent cannot
 be updated. Disabling the owner leaves the entry as it is. The owner
 can still be replaced, and the agent can still be revoked or
 terminated. Reassigning the owner or the sponsor records the previous
-person and the next person. That act issues nothing.
+principal and the next principal. That act issues nothing. A disabled
+person can be replaced by an active person, a group, or an application.
 
 ## Credentials and workload bindings
 
 A credential is a reference recorded on the agent. It is not the agent's
 id. The kinds are an OAuth client id, a certificate fingerprint, and a
 SPIFFE ID. The client id is not the agent id. An OAuth client credential
-does not administer the register: holding that client id is not a right
-to list or change agents. The client must already be an application in
-this realm. The fingerprint is `certificate-sha256:` and 64 lowercase
+administers nothing. Once that client id is stored on an agent, a token
+for that client does not register an agent or change one. An application
+whose client id is stored on no agent is not that refusal, and a bare
+username is not an agent. A token whose subject is `urn:uuid:` plus an
+agent's id, or whose SPIFFE ID is a credential stored on an agent, is
+the same refusal. The client must already be an application in this
+realm before its id can be stored. The fingerprint is `certificate-sha256:` and 64 lowercase
 hexadecimal digits. This service does not mint that certificate when it
 records the reference. The SPIFFE ID must name a workload, and the
 reserved `/spire` path is refused. The ID does not have to exist in the
@@ -128,8 +135,9 @@ the binding is the reference, not a fresh lookup of the application.
 substring of the id, the display name, the purpose or the description.
 `lifecycle` is the lifecycle a reader sees, so `expired` includes an agent
 whose expiry is past and `active` does not. An unknown lifecycle matches
-nothing. `owner` is a person, by username or distinguished name, or else
-a case-insensitive substring of the stored owner. `page` past the end is
+nothing. `owner` is a person, a group, or an application, by name or
+distinguished name, or else a case-insensitive substring of the stored
+owner. `page` past the end is
 clamped to the last page. `?agent=<id>` reads one agent.
 
 `POST /admin-api/agents/<action>` is the act. The lifecycle actions are
@@ -139,7 +147,12 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
 field of the body. A create ignores an id, a lifecycle and an actor sent
-in the body. It also ignores a credential.
+in the body. It also ignores a credential. A presented access token
+without `admin:write` is refused on registration, update, and every
+lifecycle act, in every mode, and the attempt is audited. A request
+that presents no token is development's open management API. The
+token's client id is read only to see whether it is a stored OAuth
+credential of some agent.
 
 The OpenAPI document is the [management API reference](openapi/). A
 refusal names what was wrong in `errors` and does not carry an error code.
