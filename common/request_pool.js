@@ -2195,8 +2195,19 @@ function peerOf(req) {
     log.debug("Leaving peerOf().");
     return null;
   }
+  // A RESUMED SESSION WHOSE VERDICT IS STILL PENDING IS NOT VERIFIED
+  // (#3105). `revocation_status.awaitResumedChain()` settles paranoid PKI
+  // mode's hold, the chain guards' and the path rules' verdicts, and until it
+  // has, `authorized` is OpenSSL's `true` for a chain this process may
+  // already have demoted. `common/app.js` runs that wait above every reader
+  // of this function, the cell relay included; this is the backstop for any
+  // reader that gets here first, so it can only fail closed.
+  const pending = !!(socket.stsResumedHoldPending ||
+                     socket.stsResumedGuardPending ||
+                     socket.stsResumedPathPending);
   log.debug("Leaving peerOf().");
-  return { cert: encoded, authorized: socket.authorized === true };
+  return { cert: encoded,
+           authorized: socket.authorized === true && !pending };
 }
 
 // The session cookie, which is the affinity key. Named here rather than

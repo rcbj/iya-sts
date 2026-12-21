@@ -33,9 +33,13 @@
 // on A and the resumption on B, and "the row arriving" is a second full
 // handshake on A. The main port's shape only (`observeConnectionsOn()` and
 // the wait as `common/app.js` mounts it): LDAPS and the debugger's listener
-// ask these rules only under paranoid PKI mode. With `pki.paranoid` off:
+// ask these rules only under paranoid PKI mode. A record can be on its way
+// only between the nodes of an active-active cluster, which is where the
+// wait is (`resumptionMayComeFromAnotherNode()`), so E and F stub
+// `cluster.isActiveActive()` true, as `tests/answer_after_commit.js` does,
+// and G leaves it false. With `pki.paranoid` off:
 //
-//   E. product:
+//   E. product, active-active:
 //      1. a good chain through a good Intermediate verifies on A, resumes
 //         verified on B with the row there, and with the row withheld waits
 //         and verifies once it arrives;
@@ -43,11 +47,23 @@
 //         A (`ERR_STS_PATH_RULES`) with the refusal recorded, and a
 //         resumption of it is unverified on A, on B with the row there, and
 //         on B with the row withheld — the gap #3105 closes;
-//   F. development, where the rules demote too:
+//   F. development, active-active, where the rules demote too:
 //      1. the same demotion, and the same three resumptions unverified;
 //      2. the good chain resumes verified with the row there, waits for a
 //         withheld row and verifies once it arrives, and is demoted when it
-//         never does (fails closed, after `tls.resumedChainWaitMs`).
+//         never does (fails closed, after `tls.resumedChainWaitMs`);
+//   G. a single node: in development a good chain whose row is gone
+//      (evicted or expired — `resetCache()`) resumes verified AT ONCE, on
+//      OpenSSL's verdict, where before the merger's review it stalled for
+//      `tls.resumedChainWaitMs` and was demoted (in product #3082's guard
+//      wait still fails closed there, unchanged); in both modes the broken
+//      chain with its row still there is demoted on resumption, and the
+//      record survives it;
+//   H. nothing is relayed unsettled (the merger's review): in
+//      `common/app.js` the wait runs above the cell placement, and
+//      `request_pool.peerOf()`, which forwards `authorized` to the cell a
+//      request is relayed to, reports a socket still marked pending as
+//      unverified.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -291,6 +307,9 @@ async function run(t) {
   const config = require('../common/config');
   const tlsServer = require('../tls/tls_server');
   const revocation = require('../common/revocation_status');
+  const cluster = require('../cluster/cluster');
+  const realActiveActive = cluster.isActiveActive;
+  let activeActive = false;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-3105-'));
   const stamp = String(process.pid) + '-' + Date.now();
   const listeners = [];
@@ -349,6 +368,12 @@ async function run(t) {
     t.equal(added.added, 1, 'the test Root is an anchor');
     config.setOverride('pki.paranoid', 'off');
     config.setOverride('tls.resumedChainWaitMs', WAIT_MS);
+    cluster.isActiveActive = function () {
+      log.debug("Entering the stubbed isActiveActive().");
+      log.debug("Leaving the stubbed isActiveActive().");
+      return activeActive;
+    };
+    activeActive = true;
 
     // -----------------------------------------------------------------------
     t.log.info('E. product, paranoid PKI mode off');
@@ -372,7 +397,87 @@ async function run(t) {
             'development: resumed on B with the row never arriving, it is ' +
             'demoted once tls.resumedChainWaitMs has passed: it fails ' +
             'closed', JSON.stringify(never));
+
+    // -----------------------------------------------------------------------
+    t.log.info('G. a single node: a missing row is not one in transit');
+    // -----------------------------------------------------------------------
+    activeActive = false;
+    for (const mode of ['development', 'product']) {
+      config.setOverride('global.mode', mode);
+      // In product the chain guards' own wait (#3082) still fails closed on
+      // a row that is gone; that is #3082's, not this file's, to change.
+      if (mode === 'development') {
+        const made = await ask(nodes.a, good, null);
+        revocation.resetCache();
+        const gone = await ask(nodes.a, good, made.session);
+        t.check(gone.resumed && gone.line === 'verified' &&
+                gone.ms < WAIT_MS - 300,
+                mode + ', one node: a good chain whose row is gone resumes ' +
+                'verified at once, on OpenSSL\'s verdict',
+                JSON.stringify(gone));
+      }
+      const refused = await ask(nodes.a, broken, null);
+      t.check(refused.line === 'unverified' &&
+              refused.error.indexOf('ERR_STS_PATH_RULES') === 0,
+              mode + ', one node: the broken chain is demoted at its full ' +
+              'handshake', JSON.stringify(refused));
+      const resumed = await ask(nodes.a, broken, refused.session);
+      t.check(resumed.resumed && resumed.line === 'unverified' &&
+              resumed.error.indexOf('ERR_STS_PATH_RULES') === 0,
+              mode + ', one node: and resumed with its row there, it is ' +
+              'unverified', JSON.stringify(resumed));
+      t.equal(revocation.rememberedPathVerdict(brokenLeaf), false,
+              mode + ', one node: the refusal is still recorded after ' +
+              'the resumption');
+    }
+
+    // -----------------------------------------------------------------------
+    t.log.info('H. nothing is relayed to another cell unsettled');
+    // -----------------------------------------------------------------------
+    const appSource = fs.readFileSync(path.join(__dirname, '..', 'common',
+                                                'app.js'), 'utf8');
+    const waitAt = appSource.indexOf('app.use(function ' +
+                                     'awaitResumedChainLazily(');
+    const placeAt = appSource.indexOf(
+      "app.use(require('./cell_placement').middleware());");
+    t.check(waitAt > 0 && placeAt > 0 && waitAt < placeAt,
+            'common/app.js settles a resumed session above the cell ' +
+            'placement, so a relay reads a settled verdict',
+            'wait at ' + waitAt + ', placement at ' + placeAt);
+    const pool = require('../common/request_pool');
+    const pendingSocket = function (mark) {
+      log.debug("Entering pendingSocket(). " + mark);
+      const socket = {
+        authorized: true,
+        isSessionReused: function () {
+          return true;
+        },
+        getPeerCertificate: function () {
+          return { raw: goodLeaf, subject: { CN: 'under-good' } };
+        }
+      };
+      if (mark) {
+        socket[mark] = true;
+      }
+      log.debug("Leaving pendingSocket().");
+      return socket;
+    };
+    const settled = pool.peerOf({ socket: pendingSocket('') });
+    t.check(!!settled && settled.authorized === true,
+            'peerOf(): a settled verified socket is forwarded as verified',
+            JSON.stringify(settled && settled.authorized));
+    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
+                        'stsResumedPathPending']) {
+      const forwarded = pool.peerOf({ socket: pendingSocket(mark) });
+      t.check(!!forwarded && forwarded.authorized === false,
+              'peerOf(): a socket still marked ' + mark + ' is forwarded ' +
+              'as unverified', JSON.stringify(forwarded &&
+                                              forwarded.authorized));
+    }
   } finally {
+    if (cluster) {
+      cluster.isActiveActive = realActiveActive;
+    }
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');
@@ -397,8 +502,9 @@ module.exports = {
   name: 'tls_resumed_path_rules',
   describe: 'a TLS session resumed on any node meets its full handshake\'s ' +
             'path-rule verdict outside paranoid PKI mode, in every mode: a ' +
-            'chain a path rule demoted is never trusted on resumption, a ' +
-            'good chain waits for a withheld row, and nothing arriving ' +
-            'fails closed (#3105)',
+            'chain a path rule demoted is never trusted on resumption, in ' +
+            'active-active a good chain waits for a withheld row and ' +
+            'nothing arriving fails closed, a single node does not wait, ' +
+            'and nothing is relayed to another cell unsettled (#3105)',
   run: run
 };

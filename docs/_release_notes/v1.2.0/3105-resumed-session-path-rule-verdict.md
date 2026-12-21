@@ -22,14 +22,21 @@ replicates to every node, as #3082 did for the SHA-224 and curve checks:
 
 * A resumed session whose full handshake broke a path rule is unverified
   (`STS-TLS-0058`).
-* A resumed session whose record has not reached the node waits for it
-  before any request is answered, for at most `tls.resumedChainWaitMs`. It
-  is verified only if the record says the chain met the rules. This applies
-  in development mode as well as product, because the rules demote in both.
+* In an active-active cluster, a resumed session whose record has not
+  reached the node waits for it before any request is answered or relayed
+  to another cell, for at most `tls.resumedChainWaitMs`. It is verified
+  only if the record says the chain met the rules. This applies in
+  development mode as well as product, because the rules demote in both.
+* On a single node, or in an active-passive pair, a session always resumes
+  on the node that made it, so the path-rule verdict is not waited for. If
+  its record has been dropped from the store, OpenSSL's verdict stands, as
+  before.
+* A resumed session whose verdict is still being settled is no longer
+  relayed to another cell as verified.
 * Paranoid PKI mode is unchanged.
 
-**Upgrading.** Nothing to run. In a cluster, a client whose session resumes
-on another node before the record replicates may wait up to
+**Upgrading.** Nothing to run. In an active-active cluster, a client whose
+session resumes on another node before the record replicates may wait up to
 `tls.resumedChainWaitMs` (2000 ms by default) on its first request. A
 session resumed just after the upgrade, from a full handshake made before
 it, has no record. After that wait it is unverified until the client's next

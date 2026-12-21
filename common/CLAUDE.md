@@ -11202,8 +11202,9 @@ and in product a resumed session with none here waits for it the same way
 outside paranoid mode too. It is not `held`, so it can never stand in for the
 path rules' verdict; `tls/CLAUDE.md` argues it.
 **So does the path rules' verdict outside paranoid mode (#3105):** `paths`,
-written only by `holdToPathRules()`, and a resumed session on the main port or
-a custom listener with none here waits for it in every mode. It is neither
+written only by `holdToPathRules()`, and in active-active a resumed session on
+the main port or a custom listener with none here waits for it in every mode.
+The wait runs above the cell placement, so nothing is relayed unsettled. It is neither
 `guards` (which LDAPS writes too) nor `held`; `tls/CLAUDE.md` argues it.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
