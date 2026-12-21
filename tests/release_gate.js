@@ -1471,7 +1471,10 @@ const FIXED_STEPS = {
     'Check the release is still this run\'s': '6bc64807a0892799',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
-    'Publish the GitHub release': 'cb5a63a5d6e61906',
+    // #3112: the body is release-prepare-notes.js `body ... release`,
+    // which fits GitHub's 125,000-character ceiling (was cb5a63a5d6e61906;
+    // 1.1.x keeps its own title, without #2992's LTS word).
+    'Publish the GitHub release': 'a21b94cead9e96c9',
     'Mark the GitHub release the latest': 'eb4455d251fd9fb2'
   },
   'release-published.yml/floats': {
