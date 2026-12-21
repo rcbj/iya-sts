@@ -1306,6 +1306,9 @@ class PortalRuntime extends SpaClient {
     }
     const query = SpaClient.queryOf(this.env.location.search);
     const page = PortalPages.find(path);
+    // Approval tasks, notifications and agent hosts are drawn by
+    // this same account-api GET, as CIBA is. A host id is the
+    // query. There is no second router.
     const forNobody = page && (page.access || 'person') !== 'person';
     // SIGN IN WITH ANOTHER ACCOUNT, ASKED FROM ANOTHER PAGE (#561): a public
     // page's control links here with `accounts=another`, and the portal's

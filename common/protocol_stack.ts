@@ -619,6 +619,14 @@ class ProtocolStack {
     // #131: /portal/ciba, where a person answers a backchannel sign-in.
     this.build('portal/portal_ciba', require('../portal/portal_ciba'),
                'PortalCiba');
+    // #3028: approval tasks, notifications and agent hosts. Built
+    // here, before the account API registers their operations.
+    this.build('portal/portal_agent_approvals',
+               require('../portal/portal_agent_approvals'),
+               'PortalAgentApprovals');
+    this.build('portal/portal_agent_hosts',
+               require('../portal/portal_agent_hosts'),
+               'PortalAgentHosts');
     // #1180: /portal/access-requests, where an approver decides an AuthZEN
     // access request. It reaches the AuthZEN family (23c-ii) only when
     // asked, so building it here loads none of it.

@@ -195,6 +195,13 @@ const PROVIDERS: Array<() => Json> = [
   function () {
     return require('../portal/portal_ciba');
   },
+  // #3028: approval tasks, notifications and agent hosts.
+  function () {
+    return require('../portal/portal_agent_approvals');
+  },
+  function () {
+    return require('../portal/portal_agent_hosts');
+  },
   // #1180: /portal/access-requests, beside the sign-in requests.
   function () {
     return require('../portal/portal_access_requests');
