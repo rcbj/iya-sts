@@ -872,7 +872,22 @@
   "stsAgentCredential": 1707,
   "stsAgentCapability": 1714,
   "stsAgentOperator": 1715,
-  "stsAgentApprovalPolicy": 1716
+  "stsAgentApprovalPolicy": 1716,
+  "stsDelegationDelegator": 1717,
+  "stsDelegationDelegate": 1718,
+  "stsDelegationSponsor": 1719,
+  "stsDelegationScope": 1720,
+  "stsDelegationAudience": 1721,
+  "stsDelegationResource": 1722,
+  "stsDelegationOperation": 1723,
+  "stsDelegationDepth": 1724,
+  "stsDelegationExpiresAt": 1725,
+  "stsDelegationStatus": 1726,
+  "stsDelegationHistory": 1727,
+  "stsDelegationParent": 1728,
+  "stsDelegationDownstream": 1729,
+  "stsDelegationApproval": 1730,
+  "stsDelegationNotBefore": 1731
  },
  "classes": {
   "spiffeAgent": 1,
@@ -902,7 +917,8 @@
   "xacmlPepCluster": 24,
   "xacmlPolicy": 23,
   "xacmlPolicyRepository": 27,
-  "stsAgent": 28
+  "stsAgent": 28,
+  "stsDelegation": 29
  },
  "publishedElsewhere": {
   "attributes": [

@@ -887,6 +887,18 @@ function agentsDn() {
   return 'ou=agents,' + baseDn();
 }
 
+// ou=delegations IS ONE RELATIONSHIP PER ENTRY (#3028). The row is a
+// constraint between a delegator and a delegate. It is not a grant of
+// authority, and it is not an agent. The container is resident, like
+// ou=agents. common/agent_delegations.ts owns what an entry means. The
+// cn is a UUID that module assigns. Revoking a relationship replaces
+// the entry; it does not only change a process map.
+function delegationsDn() {
+  log.debug('Entering delegationsDn().');
+  log.debug('Leaving delegationsDn().');
+  return 'ou=delegations,' + baseDn();
+}
+
 // ou=claimproviders IS THE REGISTER OF OPENID CONNECT CLAIMS PROVIDERS
 // (#147, 2026-09-24): the other OpenID Providers this realm fetches claims
 // from for a person who linked one, and hands on as aggregated or
@@ -5859,6 +5871,13 @@ function seedTree() {
     description: 'Agents: one entry per agent this realm has registered. ' +
       'An agent is not a person, a client, a service account or a device. ' +
       'The cn is a UUID this service assigns (common/agents.ts).'
+  }, { origin: 'seed' });
+  putEntry(delegationsDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'delegations',
+    description: 'Delegations: one entry per relationship. The row is a ' +
+      'constraint, not a grant of authority. The cn is a UUID this ' +
+      'service assigns (common/agent_delegations.ts).'
   }, { origin: 'seed' });
   // THE KERBEROS TRUST REGISTER (#430), structural like the others, with
   // the development trust with PARTNER.COM in the default realm while it
@@ -16214,6 +16233,91 @@ function writeAgentEntry(cn, attributes) {
   return true;
 }
 
+// THE DELEGATION REGISTER (#3028): every entry under ou=delegations,
+// whole; one written or removed by its cn. common/agent_delegations.ts
+// decides what they say. The container itself is not a relationship.
+// A write the directory refuses returns false before a timestamp is
+// stamped onto that refusal. A successful replace keeps createdAt.
+function delegationEntryDn(cn) {
+  log.debug('Entering delegationEntryDn().');
+  log.debug('Leaving delegationEntryDn().');
+  return 'cn=' + escapeDnValue(String(cn)) + ',' + delegationsDn();
+}
+
+function listDelegationEntries() {
+  log.debug('Entering listDelegationEntries().');
+  const out = entriesUnder(delegationsDn()).filter(function (stored) {
+    return normalizeDn(stored.dn) !== normalizeDn(delegationsDn());
+  }).map(function (stored) {
+    const attributes = {};
+    Object.keys(stored.attributes).forEach(function (name) {
+      attributes[name] = stored.attributes[name].slice(0);
+    });
+    return { dn: stored.dn, attributes: attributes };
+  });
+  log.debug('Leaving listDelegationEntries(). ' + out.length + '.');
+  return out;
+}
+
+// One relationship by the cn this service assigned. The container is
+// not a relationship. Nothing at that DN is null.
+function readDelegationEntry(cn) {
+  log.debug('Entering readDelegationEntry().');
+  const dn = delegationEntryDn(cn);
+  const stored = getEntry(dn);
+  if (!stored || normalizeDn(stored.dn) === normalizeDn(delegationsDn())) {
+    log.debug('Leaving readDelegationEntry(). None.');
+    return null;
+  }
+  const attributes = {};
+  Object.keys(stored.attributes || {}).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  log.debug('Leaving readDelegationEntry(). Found.');
+  return { dn: stored.dn, attributes: attributes };
+}
+
+function writeDelegationEntry(cn, attributes) {
+  log.debug('Entering writeDelegationEntry(). cn=' + cn);
+  const dn = delegationEntryDn(cn);
+  const existing = getEntry(dn);
+  if (!existing && cappedEntries() >= maxEntries()) {
+    log.warn(errorCodes.tag('STS-LDAP-0007') +
+             'ldap: not creating ' + dn + '; the directory holds its ' +
+             'maximum of ' + maxEntries() + ' entries.');
+    log.debug('Leaving writeDelegationEntry(). The directory is full.');
+    return false;
+  }
+  const stored = putEntry(dn, attributes, {
+    origin: existing ? existing.origin : 'delegation'
+  });
+  if (!stored || stored.ok === false) {
+    log.debug('Leaving writeDelegationEntry(). Not stored.');
+    return false;
+  }
+  const created = existing ? existing.createdAt : stored.createdAt;
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [generalizedTime()];
+  log.debug('Leaving writeDelegationEntry(). ' +
+            (existing ? 'Replaced.' : 'Created.'));
+  return true;
+}
+
+function deleteDelegationEntry(cn) {
+  log.debug('Entering deleteDelegationEntry(). cn=' + cn);
+  const stored = getEntry(delegationEntryDn(cn));
+  if (!stored ||
+      normalizeDn(stored.dn) === normalizeDn(delegationsDn())) {
+    log.debug('Leaving deleteDelegationEntry(). Not here.');
+    return false;
+  }
+  entries.delete(normalizeDn(stored.dn));
+  touchDirectory();
+  log.debug('Leaving deleteDelegationEntry().');
+  return true;
+}
+
 // True for the container itself and for any DN under it, whether or not
 // an entry is there. A caller uses this to refuse an agent as an owner
 // or a sponsor before asking whether the DN names a person.
@@ -16540,6 +16644,12 @@ if (typeof credentials.setDirectory === 'function') {
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
+    // The delegation register (#3028), on the same object. One entry
+    // per relationship. Revoke replaces that entry.
+    listDelegationEntries: listDelegationEntries,
+    readDelegationEntry: readDelegationEntry,
+    writeDelegationEntry: writeDelegationEntry,
+    deleteDelegationEntry: deleteDelegationEntry,
     // A person's account ids at clients (#148), checked where used.
     readAudSubs: readAudSubs,
     writeAudSubs: writeAudSubs,

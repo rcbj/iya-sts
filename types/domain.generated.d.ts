@@ -37,9 +37,18 @@ declare namespace IyaDomain {
     delegator?: string;
     delegate?: string;
     sponsor?: string;
+    scopes?: string[];
+    audiences?: string[];
+    resources?: string[];
+    operations?: string[];
+    depth?: number;
+    expiresAt?: string;
     status?: string;
-    constraint?: string;
-    createdBy?: string;
+    history?: string;
+    parent?: string;
+    delegates?: string[];
+    approval?: string;
+    notBefore?: string;
     realm?: string;
   }
 

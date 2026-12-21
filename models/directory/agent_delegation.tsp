@@ -4,10 +4,10 @@
 // File: models/directory/agent_delegation.tsp
 //
 // Written by hand (#3028, sections 6 and 7). THIS IS THE SOURCE of one
-// delegation relationship. It is not imported yet: the register is owned
-// elsewhere, and oid_register.json is not edited from this change. The
-// attribute numbers below are the OIDs, from 1717. Recording a row confers
-// no authority. OAuth, GNAP and WS-Trust only project it.
+// delegation relationship. models/main.tsp imports it. The attribute
+// numbers below are the OIDs, from 1717, and the class is stsDelegation.
+// Recording a row confers no authority. OAuth, GNAP and WS-Trust only
+// project it.
 
 import "../lib/model_lib.tsp";
 

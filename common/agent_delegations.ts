@@ -44,24 +44,31 @@
 // the write is an empty overlap.
 //
 // THE STORE is the constructor argument { list, write, read, delete }.
-// With no store, the instance keeps a Map capped at 10000. Only an
-// expired or revoked row is evicted, oldest first, and a new live row is
-// never refused merely because dead rows filled the cap. The index lives
-// on the instance. Nothing here is a module-global array.
+// A caller-supplied store is never replaced, and it is not capped. With
+// no store, a call uses the directory hooks over ou=delegations when
+// they are installed, and otherwise a Map capped at 10000. Only an
+// expired or revoked row of that Map is evicted, oldest first, and a
+// new live row is never refused merely because dead rows filled the
+// cap. A directory row is not evicted. Revoke replaces the entry. The
+// index lives on the instance. Nothing here is a module-global array.
 //
 // Parties are syntactic. A person, a group, an application, an agent
 // urn:uuid, or a DN whose immediate parent RDN is exactly ou=agents.
 // ou=agentsmith and ou=secret-agents are not agents. A client id is not
-// looked up. This module does not read credentials.
+// looked up. The directory store calls the delegation hooks. It does
+// not resolve a party through the directory.
 //
-// The codes 0071-0080 are marked and are not registered in
-// common/error_codes.js by this change. mark() still records them.
+// STS-AGENT-0072 through STS-AGENT-0081 are the relationship refusals.
+// STS-AGENT-0071 is the presented-token scope refusal and is not used
+// here.
 // ---------------------------------------------------------------------------
 
 import nodeCrypto = require('crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
+import DomainMap = require('./domain_map');
 import InstanceSlot = require('./instance_slot');
+import ModelTables = require('./model_tables');
 
 type Json = any;
 
@@ -167,7 +174,7 @@ interface Deps {
     mark(target: object, code: string): object;
     tag(code: string): string;
   };
-  store: Store;
+  store: Store | null;
 }
 
 /**
@@ -247,6 +254,289 @@ class MemoryStore {
 }
 
 /**
+ * One relationship per directory entry under ou=delegations.
+ *
+ * The hooks are the directory's. A process with none of them keeps
+ * the Map. Rows are read through the domain concept, so this file
+ * does not read an attribute by its LDAP name. seq is not stored:
+ * the Map is the only store that evicts, and a directory row is not
+ * a candidate. A failed write throws, so a full directory is not
+ * reported as stored.
+ */
+class DirectoryStore {
+  private static cached: DirectoryStore | null = null;
+
+  /**
+   * @param log - the instance logger
+   * @param credentials - the module that holds the directory hooks
+   */
+  constructor(private readonly log: Log,
+      private readonly credentials: {
+        delegationStore(operation: string, args: Json[]): Json;
+      }) {
+    log.debug("Entering DirectoryStore.constructor().");
+    log.debug("Leaving DirectoryStore.constructor().");
+  }
+
+  /**
+   * The directory store when the four hooks are installed, or null.
+   * One instance is reused. The hooks read the realm that is current
+   * when they are called, so the instance does not cache entries.
+   *
+   * @param log - the instance logger
+   * @returns the store, or null
+   */
+  static open(log: Log): DirectoryStore | null {
+    log.debug("Entering DirectoryStore.open().");
+    let credentials: Json = null;
+    let ready = false;
+    try {
+      credentials = require('./credentials');
+      const installed = credentials && credentials.directoryInstalled ?
+        credentials.directoryInstalled() : null;
+      ready = !!installed &&
+        typeof installed.listDelegationEntries === 'function' &&
+        typeof installed.readDelegationEntry === 'function' &&
+        typeof installed.writeDelegationEntry === 'function' &&
+        typeof installed.deleteDelegationEntry === 'function';
+    } catch (e) {
+      // No directory module: the caller keeps the Map.
+      const err = e as { message?: string };
+      log.debug("Caught in DirectoryStore.open(): " +
+        ((err && err.message) || e));
+      log.debug("Leaving DirectoryStore.open(). No module.");
+      return null;
+    }
+    if (!ready) {
+      DirectoryStore.cached = null;
+      log.debug("Leaving DirectoryStore.open(). No hooks.");
+      return null;
+    }
+    if (!DirectoryStore.cached) {
+      DirectoryStore.cached = new DirectoryStore(log, credentials);
+    }
+    log.debug("Leaving DirectoryStore.open().");
+    return DirectoryStore.cached;
+  }
+
+  /**
+   * The status history. A value that is not that JSON list is empty.
+   * One bad item is dropped. The entry stays.
+   *
+   * @param raw - the stored JSON, or empty
+   * @returns the history
+   */
+  static historyOf(raw: unknown): History[] {
+    helpers.log.debug("Entering DirectoryStore.historyOf().");
+    let parsed: unknown = raw;
+    if (typeof raw === 'string') {
+      if (!raw) {
+        helpers.log.debug("Leaving DirectoryStore.historyOf(). Empty.");
+        return [];
+      }
+      try {
+        parsed = JSON.parse(raw);
+      } catch (e) {
+        // Shown as empty, above: the relationship is still the row.
+        const err = e as { message?: string };
+        helpers.log.debug("Caught in DirectoryStore.historyOf(): " +
+          ((err && err.message) || e));
+        helpers.log.debug("Leaving DirectoryStore.historyOf(). Not JSON.");
+        return [];
+      }
+    }
+    if (!Array.isArray(parsed)) {
+      helpers.log.debug("Leaving DirectoryStore.historyOf(). Not a list.");
+      return [];
+    }
+    const out: History[] = [];
+    parsed.forEach(function (item: unknown): void {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return;
+      }
+      const row = item as Record<string, unknown>;
+      out.push({
+        at: String(row.at || ''),
+        act: String(row.act || ''),
+        from: String(row.from || ''),
+        to: String(row.to || '')
+      });
+    });
+    helpers.log.debug("Leaving DirectoryStore.historyOf().");
+    return out;
+  }
+
+  /**
+   * @param value - a concept list, or nothing
+   * @returns the strings
+   */
+  static texts(value: unknown): string[] {
+    helpers.log.debug("Entering DirectoryStore.texts().");
+    const out = Array.isArray(value) ? value.map(String) : [];
+    helpers.log.debug("Leaving DirectoryStore.texts().");
+    return out;
+  }
+
+  /**
+   * One directory row as the concept. An entry with no id is skipped.
+   * seq is not an attribute.
+   *
+   * @param entry - `{ dn, attributes }` from the directory, or null
+   * @returns the row, or null
+   */
+  static rowFrom(entry: { dn?: string,
+      attributes?: Record<string, unknown> } | null): Row | null {
+    helpers.log.debug("Entering DirectoryStore.rowFrom().");
+    const attributes = (entry && entry.attributes) || {};
+    const concept = DomainMap.fromEntry('AgentDelegation', attributes,
+      { derived: { realm: '' } });
+    if (!concept.identifier) {
+      helpers.log.debug("Leaving DirectoryStore.rowFrom(). No id.");
+      return null;
+    }
+    const depth = typeof concept.depth === 'number' ? concept.depth : 0;
+    const row: Row = {
+      id: String(concept.identifier),
+      dn: String((entry && entry.dn) || ''),
+      delegator: String(concept.delegator || ''),
+      delegate: String(concept.delegate || ''),
+      sponsor: String(concept.sponsor || ''),
+      scopes: DirectoryStore.texts(concept.scopes),
+      audiences: DirectoryStore.texts(concept.audiences),
+      resources: DirectoryStore.texts(concept.resources),
+      operations: DirectoryStore.texts(concept.operations),
+      depth: depth,
+      expiresAt: String(concept.expiresAt || ''),
+      status: String(concept.status || ''),
+      history: DirectoryStore.historyOf(concept.history),
+      parent: String(concept.parent || ''),
+      delegates: DirectoryStore.texts(concept.delegates),
+      approval: String(concept.approval || ''),
+      notBefore: String(concept.notBefore || ''),
+      seq: 0
+    };
+    helpers.log.debug("Leaving DirectoryStore.rowFrom().");
+    return row;
+  }
+
+  /**
+   * The attributes a write replaces the entry with. An empty list or
+   * an empty optional text is omitted, which is how a cleared field
+   * leaves the entry. The history is one JSON value.
+   *
+   * @param row - the relationship as this module holds it
+   * @returns the attributes
+   */
+  static attributesOf(row: Row): Record<string, string[]> {
+    helpers.log.debug("Entering DirectoryStore.attributesOf().");
+    const attributes: Record<string, string[]> = {
+      objectClass: ['top', 'stsDelegation'],
+      cn: [row.id],
+      stsDelegationDelegator: [row.delegator],
+      stsDelegationDelegate: [row.delegate],
+      stsDelegationSponsor: [row.sponsor],
+      stsDelegationDepth: [String(row.depth)],
+      stsDelegationExpiresAt: [row.expiresAt],
+      stsDelegationStatus: [row.status],
+      stsDelegationHistory: [JSON.stringify(row.history || [])],
+      stsDelegationApproval: [row.approval]
+    };
+    if (row.scopes.length > 0) {
+      attributes.stsDelegationScope = row.scopes.slice();
+    }
+    if (row.audiences.length > 0) {
+      attributes.stsDelegationAudience = row.audiences.slice();
+    }
+    if (row.resources.length > 0) {
+      attributes.stsDelegationResource = row.resources.slice();
+    }
+    if (row.operations.length > 0) {
+      attributes.stsDelegationOperation = row.operations.slice();
+    }
+    if (row.parent) {
+      attributes.stsDelegationParent = [row.parent];
+    }
+    if (row.delegates.length > 0) {
+      attributes.stsDelegationDownstream = row.delegates.slice();
+    }
+    if (row.notBefore) {
+      attributes.stsDelegationNotBefore = [row.notBefore];
+    }
+    helpers.log.debug("Leaving DirectoryStore.attributesOf().");
+    return attributes;
+  }
+
+  /**
+   * @returns a clone of every stored row
+   */
+  list(): Row[] {
+    this.log.debug("Entering DirectoryStore.list().");
+    const entries = this.credentials.delegationStore(
+      'listDelegationEntries', []) || [];
+    const out: Row[] = [];
+    const rows = Array.isArray(entries) ? entries : [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = DirectoryStore.rowFrom(rows[i]);
+      if (row) {
+        out.push(JSON.parse(JSON.stringify(row)));
+      }
+    }
+    this.log.debug("Leaving DirectoryStore.list().");
+    return out;
+  }
+
+  /**
+   * Replaces the entry. A directory that refuses the write throws, so
+   * the caller does not report the row as stored. The row's dn becomes
+   * the distinguished name the directory kept.
+   *
+   * @param row - the row to store
+   */
+  write(row: Row): void {
+    this.log.debug("Entering DirectoryStore.write().");
+    const ok = this.credentials.delegationStore('writeDelegationEntry',
+      [row.id, DirectoryStore.attributesOf(row)]);
+    if (ok !== true) {
+      this.log.debug("Leaving DirectoryStore.write(). Not stored.");
+      throw new Error('The delegation was not stored.');
+    }
+    const stored = this.credentials.delegationStore(
+      'readDelegationEntry', [row.id]);
+    if (stored && stored.dn) {
+      row.dn = String(stored.dn);
+    }
+    this.log.debug("Leaving DirectoryStore.write().");
+  }
+
+  /**
+   * @param id - the relationship id
+   * @returns a clone, or null
+   */
+  read(id: string): Row | null {
+    this.log.debug("Entering DirectoryStore.read().");
+    const entry = this.credentials.delegationStore('readDelegationEntry',
+      [id]);
+    const row = DirectoryStore.rowFrom(entry);
+    if (!row || row.id !== id) {
+      this.log.debug("Leaving DirectoryStore.read(). Missing.");
+      return null;
+    }
+    const copy = JSON.parse(JSON.stringify(row));
+    this.log.debug("Leaving DirectoryStore.read().");
+    return copy;
+  }
+
+  /**
+   * @param id - the relationship id
+   */
+  delete(id: string): void {
+    this.log.debug("Entering DirectoryStore.delete().");
+    this.credentials.delegationStore('deleteDelegationEntry', [id]);
+    this.log.debug("Leaving DirectoryStore.delete().");
+  }
+}
+
+/**
  * Delegation relationships for one process (#3028).
  */
 class AgentDelegations {
@@ -263,7 +553,9 @@ class AgentDelegations {
   static readonly HISTORY_MAX = 16;
 
   private readonly deps: Deps;
-  private readonly own: boolean;
+  private readonly explicit: boolean;
+  private memory: MemoryStore | null = null;
+  private backing: 'memory' | 'directory' | 'explicit' = 'memory';
   private readonly pairs = new Map<string, string>();
   private readonly children = new Map<string, Set<string>>();
   private indexed = false;
@@ -271,7 +563,8 @@ class AgentDelegations {
 
   /**
    * @param given - a store, or `{ log, errorCodes, store }`. Omitted,
-   *   the instance keeps its own capped Map.
+   *   a call uses the directory hooks when they exist, and the capped
+   *   Map otherwise.
    */
   constructor(given?: Deps | Store | null) {
     helpers.log.debug("Entering AgentDelegations.constructor().");
@@ -280,32 +573,38 @@ class AgentDelegations {
       this.deps = {
         log: base.log,
         errorCodes: base.errorCodes,
-        store: new MemoryStore(base.log)
+        store: null
       };
-      this.own = true;
+      this.explicit = false;
     } else if (AgentDelegations.isStore(given)) {
       this.deps = {
         log: base.log,
         errorCodes: base.errorCodes,
         store: given
       };
-      this.own = false;
+      this.explicit = true;
+      this.backing = 'explicit';
     } else {
       const form = given as Partial<Deps>;
       const log = form.log || base.log;
+      const store = form.store || null;
       this.deps = {
         log: log,
         errorCodes: form.errorCodes || base.errorCodes,
-        store: form.store || new MemoryStore(log)
+        store: store
       };
-      this.own = !form.store;
+      this.explicit = !!store;
+      if (store) {
+        this.backing = 'explicit';
+      }
     }
     helpers.log.debug("Leaving AgentDelegations.constructor().");
   }
 
   /**
-   * Dependencies for the instance the slot builds. No store: the
-   * constructor supplies the capped Map. Credentials are not required.
+   * Dependencies for the instance the slot builds. No store: a call
+   * uses the directory hooks when they exist, and the capped Map
+   * otherwise. Credentials are required only on that call.
    *
    * @returns the logger and the error codes
    */
@@ -340,6 +639,42 @@ class AgentDelegations {
       typeof candidate.delete === 'function';
     helpers.log.debug("Leaving AgentDelegations.isStore(). " + yes);
     return yes;
+  }
+
+  /**
+   * The store this call writes. A caller-supplied store is never
+   * replaced. Otherwise the directory hooks win when they are
+   * installed, and the capped Map is what a test with no directory
+   * keeps. Switching store clears the index, which was built from
+   * the previous one.
+   *
+   * @returns the store
+   */
+  private activeStore(): Store {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.activeStore().");
+    if (this.explicit && this.deps.store) {
+      log.debug("Leaving AgentDelegations.activeStore(). Caller.");
+      return this.deps.store;
+    }
+    const directory = DirectoryStore.open(log);
+    if (directory) {
+      if (this.backing !== 'directory') {
+        this.backing = 'directory';
+        this.indexed = false;
+      }
+      log.debug("Leaving AgentDelegations.activeStore(). Directory.");
+      return directory;
+    }
+    if (this.backing === 'directory') {
+      this.indexed = false;
+    }
+    this.backing = 'memory';
+    if (!this.memory) {
+      this.memory = new MemoryStore(log);
+    }
+    log.debug("Leaving AgentDelegations.activeStore(). Map.");
+    return this.memory;
   }
 
   /**
@@ -600,7 +935,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.readRow().");
     try {
-      const row = this.deps.store.read(id);
+      const row = this.activeStore().read(id);
       log.debug("Leaving AgentDelegations.readRow().");
       return row || null;
     } catch (e) {
@@ -619,7 +954,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.readAll().");
     try {
-      const rows = this.deps.store.list();
+      const rows = this.activeStore().list();
       if (!Array.isArray(rows)) {
         log.debug("Leaving AgentDelegations.readAll(). Not a list.");
         return [];
@@ -642,7 +977,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.writeRow().");
     try {
-      this.deps.store.write(row);
+      this.activeStore().write(row);
       log.debug("Leaving AgentDelegations.writeRow().");
     } catch (e) {
       const err = e as { message?: string };
@@ -660,7 +995,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.removeRow().");
     try {
-      this.deps.store.delete(id);
+      this.activeStore().delete(id);
       log.debug("Leaving AgentDelegations.removeRow().");
     } catch (e) {
       const err = e as { message?: string };
@@ -680,7 +1015,7 @@ class AgentDelegations {
   private count(): number {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.count().");
-    const store = this.deps.store;
+    const store = this.activeStore();
     if (typeof store.size === 'function') {
       const count = store.size();
       log.debug("Leaving AgentDelegations.count().");
@@ -698,6 +1033,7 @@ class AgentDelegations {
   private ensure(): void {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.ensure().");
+    this.activeStore();
     if (this.indexed) {
       log.debug("Leaving AgentDelegations.ensure(). Warm.");
       return;
@@ -961,8 +1297,9 @@ class AgentDelegations {
   private makeRoom(id: string): void {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.makeRoom().");
-    if (!this.own) {
-      log.debug("Leaving AgentDelegations.makeRoom(). Caller store.");
+    const store = this.activeStore();
+    if (!(store instanceof MemoryStore)) {
+      log.debug("Leaving AgentDelegations.makeRoom(). Not the map.");
       return;
     }
     if (this.readRow(id)) {
@@ -2150,6 +2487,13 @@ class AgentDelegations {
     log.debug("Leaving AgentDelegations.list().");
     return out;
   }
+
+  /**
+   * The object classes and attributes of a delegation entry. The
+   * directory reading page reads this table.
+   */
+  // The table is written in models/directory/agent_delegation.tsp.
+  static readonly SCHEMA = ModelTables.schema('agentDelegation');
 }
 
 const slot = new InstanceSlot<AgentDelegations>(
@@ -2191,5 +2535,6 @@ export = {
   resume: slot.forward('resume'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
-  list: slot.forward('list')
+  list: slot.forward('list'),
+  SCHEMA: AgentDelegations.SCHEMA
 };

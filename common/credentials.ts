@@ -10827,6 +10827,34 @@ class Credentials {
     return answer;
   }
 
+  // THE DELEGATION REGISTER (#3028), for `common/agent_delegations.ts`:
+  // the directory's hooks over ou=delegations. Each answers nothing
+  // where no directory is loaded. One relationship
+  // (`readDelegationEntry`) is null when the hook is missing. The
+  // list is empty. A write or a delete is false.
+  /**
+   * Calls one of the directory's delegation hooks over
+   * `ou=delegations`. Answers nothing where no directory is loaded.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  delegationStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.delegationStore(). ' + operation);
+    const empty = operation === 'listDelegationEntries' ? [] :
+      (operation === 'readDelegationEntry' ? null : false);
+    if (!directory || typeof directory[operation] !== 'function') {
+      log.debug('Leaving Credentials.delegationStore(). No store.');
+      return empty;
+    }
+    const answer = directory[operation].apply(null, args);
+    log.debug('Leaving Credentials.delegationStore().');
+    return answer;
+  }
+
   // THE CLAIMS PROVIDER REGISTER AND A PERSON'S TOKENS AT EACH (#147), for
   // `oauth-oidc/claims_providers.ts`: the directory function of that name,
   // or an empty answer where no directory is loaded (`oidfedStore()`'s
@@ -14957,6 +14985,7 @@ export = {
   deviceStore: slot.forward('deviceStore'),
   oidfedStore: slot.forward('oidfedStore'),
   agentStore: slot.forward('agentStore'),
+  delegationStore: slot.forward('delegationStore'),
   audSubsOf: slot.forward('audSubsOf'),
   writeAudSubs: slot.forward('writeAudSubs'),
   claimsAggregationStore: slot.forward('claimsAggregationStore'),

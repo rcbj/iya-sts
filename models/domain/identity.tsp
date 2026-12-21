@@ -600,6 +600,64 @@ model Agent {
 
 @domain(#{
   area: "Identity",
+  entry: "agentDelegation",
+  what: "A human-to-agent relationship. It is not an OAuth delegated permission and it confers no authority."
+})
+model AgentDelegation {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "stsDelegationDelegator"})
+  delegator?: string;
+
+  @fromAttr(#{attr: "stsDelegationDelegate"})
+  delegate?: string;
+
+  @fromAttr(#{attr: "stsDelegationSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsDelegationScope"})
+  scopes?: string[];
+
+  @fromAttr(#{attr: "stsDelegationAudience"})
+  audiences?: string[];
+
+  @fromAttr(#{attr: "stsDelegationResource"})
+  resources?: string[];
+
+  @fromAttr(#{attr: "stsDelegationOperation"})
+  operations?: string[];
+
+  @fromAttr(#{attr: "stsDelegationDepth"})
+  depth?: integer;
+
+  @fromAttr(#{attr: "stsDelegationExpiresAt"})
+  expiresAt?: string;
+
+  @fromAttr(#{attr: "stsDelegationStatus"})
+  status?: string;
+
+  @fromAttr(#{attr: "stsDelegationHistory"})
+  history?: string;
+
+  @fromAttr(#{attr: "stsDelegationParent"})
+  parent?: string;
+
+  @fromAttr(#{attr: "stsDelegationDownstream"})
+  delegates?: string[];
+
+  @fromAttr(#{attr: "stsDelegationApproval"})
+  approval?: string;
+
+  @fromAttr(#{attr: "stsDelegationNotBefore"})
+  notBefore?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
   entry: "person",
   what: "What this service keeps about a person beyond their profile and credentials: federation links, delegation, consent and SPIFFE subjects."
 })

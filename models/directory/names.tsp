@@ -602,6 +602,16 @@ namespace IyaSts.Directory;
   "stsAgentOperator", "stsAgentApprovalPolicy",
   "stsAgentCredential",
 
+  // AND ONE DELEGATION RELATIONSHIP (#3028): who delegated, to whom,
+  // the sponsor, and the constraints. The row confers no authority.
+  // `common/agent_delegations.ts` keeps them. `cn` is the standard name.
+  "stsDelegation", "stsDelegationDelegator", "stsDelegationDelegate",
+  "stsDelegationSponsor", "stsDelegationScope", "stsDelegationAudience",
+  "stsDelegationResource", "stsDelegationOperation", "stsDelegationDepth",
+  "stsDelegationExpiresAt", "stsDelegationStatus", "stsDelegationHistory",
+  "stsDelegationParent", "stsDelegationDownstream",
+  "stsDelegationApproval", "stsDelegationNotBefore",
+
   // AND A PERSON'S CIBA USER CODE (#131, 2026-09-23): a secret they set on
   // /portal/ciba that a backchannel authentication request must carry when
   // its client registered backchannel_user_code_parameter. Hashed like a
