@@ -6423,13 +6423,22 @@ such tag", and the run moved `:1.1` and `:latest`. `publish-images.sh` sets
 explicit `|| die`; `cmd_tag_commit` tells a 404 from any other error. And
 `:M.N.O` and `:M.N.O.<build>` are made once by IMAGE CONFIG DIGEST
 (`check-held`, against `STS_ID` and `PEP_ID`), because a full re-run builds
-a different image under the same release. It assumes the classic image
+a different image under the same release. **Except a candidate's
+`:M.N.O` (#3114, rcbj 2026-12-21)**: builds made before a release tag
+`M.N.O`, so the release finds it held by another image every time, and
+`check-held` lets the push replace it when there is no git tag `vM.N.O`,
+no GitHub release `vM.N.O` (published or draft) and no release body naming
+the digest it holds (`candidate_of`), with a `::notice::` naming the digest.
+Anything that cannot be read refuses. `:M.N.O.<build>` is never a
+candidate's to replace. It assumes the classic image
 store (`.Id` is the config digest), which the runners use; on the
 containerd store it would refuse a re-run, never overwrite.
 `tests/release_floats.js` runs `floats`, `check-held` and `point-latest`
 against stub `curl`, `docker` and `gh`: 503, 401 and a refused token each
 fail and move nothing (each moved before the fix), a different image under
-the same version is refused, a tag moved higher between the read and the
+the same version is refused, a candidate's `:M.N.O` is replaced and a
+released one (git tag, published or draft release, a release body naming
+its digest) refused, a tag moved higher between the read and the
 copy is left, and a malformed `point-latest` SOURCE makes no registry read
 at all.
 
