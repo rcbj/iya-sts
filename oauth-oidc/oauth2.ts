@@ -8888,19 +8888,69 @@ class OAuth2Server {
   }
 
   /**
+   * The restriction hold for an agent the pure grant would issue.
+   *
+   * `hostId` is a host this process already accepted. Absent, the
+   * check is asked with no host and refuses. A string the host store
+   * does not return is that store's refusal. The raw string is not
+   * passed through as a host that matches itself.
+   *
+   * @param agentId - the agent party
+   * @param hostId - the accepted host id, or not one
+   * @returns the refusal, or null when the agent may proceed
+   */
+  private agentGrantHold(agentId: string, hostId: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.agentGrantHold().");
+    const holds = require('../common/agent_holds');
+    const named = typeof hostId === 'string' ? hostId.trim() : '';
+    let checked: Json = null;
+    if (!named) {
+      checked = holds.check({ agentId: agentId });
+    } else {
+      const hosts = require('../common/agent_hosts');
+      const got = hosts.get(named);
+      const host = got && got.host;
+      const id = host && got.ok === true ? String(host.id || '') : '';
+      if (got && got.ok === true && id) {
+        checked = holds.check({
+          agentId: agentId,
+          hostId: id,
+          hosts: [{ id: id }]
+        });
+      } else if (got && got.ok !== true) {
+        checked = got;
+      } else {
+        checked = holds.check({ agentId: agentId });
+      }
+    }
+    let refused: Json = null;
+    if (!checked || checked.ok !== true) {
+      refused = checked;
+    }
+    log.debug("Leaving OAuth2Server.agentGrantHold().");
+    return refused;
+  }
+
+  /**
    * The workload grant or the identity assertion (#3028).
    *
    * `applies` false means no party is an agent: the caller issues the
    * token it already decided. The client id is never the agent. A
    * throw before a party was confirmed an agent is the same false.
-   * An agent party that cannot be checked fails closed.
+   * An agent party that cannot be checked fails closed. A would-be
+   * issuance is then the restriction hold. `hostId` is a host this
+   * process already accepted. It is not a member of `input`. Absent,
+   * the check is asked with no host and refuses, and nothing is
+   * issued. A string the host store does not return is that refusal.
    *
    * @param input - `kind` (`wag` or `id-jag`), `clientId`, `parties`,
    *   `delegators`, `scope`, `audiences`, `holderJkt`,
-   *   `holderRequired`, `nbf`, `iat`
+   *   `holderRequired`, `nbf`, `iat`. A `hostId` member is ignored
+   * @param hostId - the accepted host id, or omitted
    * @returns `{ applies: false }`, a refusal, or the intersection
    */
-  private applyAgentGrant(input: Json): Json {
+  private applyAgentGrant(input: Json, hostId?: unknown): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.applyAgentGrant().");
     const body = input || {};
@@ -8939,7 +8989,6 @@ class OAuth2Server {
         }
         stsFromMap = String(mapped.stsAgent || '');
       }
-      // The hold check is not this slice.
       const workload = require('./agent_workload_grant');
       const granted = workload.issue({
         relationship: relationship,
@@ -8953,6 +9002,18 @@ class OAuth2Server {
       if (!granted || granted.ok !== true) {
         const refused = this.agentGrantRefused(granted);
         log.debug("Leaving OAuth2Server.applyAgentGrant(). Refused.");
+        return refused;
+      }
+      // The pure grant would issue. The restriction hold still has
+      // to pass. hostId is a host this process already accepted, not
+      // a field of the token body or the assertion. Absent, the check
+      // is asked with no host and this returns that refusal. A string
+      // the host store does not know is the store's refusal, not a
+      // host that matches itself.
+      const held = this.agentGrantHold(agentId, hostId);
+      if (held) {
+        const refused = this.agentGrantRefused(held);
+        log.debug("Leaving OAuth2Server.applyAgentGrant(). Held.");
         return refused;
       }
       const out = {
@@ -19618,7 +19679,9 @@ class OAuth2Server {
       // A workload grant or an identity assertion, and only when a party
       // is an agent (#3028). No agent leaves applies false, and the
       // person path below is the one this grant had. The client id is
-      // not a party. The hold check is not this slice.
+      // not a party. This handler accepted no host id, so none is
+      // passed. A host on the body or in the assertion is not
+      // authority, and an agent party is the missing-host refusal.
       const claimTyp = String((checked.claims && checked.claims.typ) ||
         '');
       const headerTyp = self.assertionHeaderTyp(
@@ -21384,8 +21447,9 @@ class OAuth2Server {
           : (askedTokenType === WAG_TOKEN_TYPE ? 'wag' : '');
         // A skip is not an agent exchange, whatever token type was
         // asked for, and today's issuance follows. An explicit WAG or
-        // ID-JAG whose projection did not skip is the pure check. The
-        // hold check is not this slice.
+        // ID-JAG whose projection did not skip is the pure check.
+        // This handler accepted no host id, so none is passed. A host
+        // on the body is not authority.
         if (projected.skip === true || !agentKind) {
           if (projected.refused === true) {
             if (projected.code) {

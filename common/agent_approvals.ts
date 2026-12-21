@@ -48,8 +48,14 @@
 // list full drops expired unspent rows first. A new ask is not
 // refused while those rows were the only reason it was full.
 //
-// A library (rule 3). It registers no route. Standing approval,
-// holds and hosts are not this module.
+// A library (rule 3). It registers no route. Standing approval is
+// not this module. A redeem whose stored agent id is an agent form
+// is checked against the restriction hold before the claim. The
+// hold is not a hashed field, and a host on the redeem body is not
+// read and is not filled from the row. No host id was accepted with
+// the redeem, so an agent form is the missing-host refusal and the
+// approval is not spent. A username is not an agent form and is not
+// checked.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -313,6 +319,16 @@ class AgentApprovals {
         NEEDS_WEBAUTHN);
       logger.debug("Leaving AgentApprovals.redeem().");
       return Promise.resolve(refusal);
+    }
+    // An agent form is the restriction hold, before the claim, so a
+    // refusal does not spend the approval. No host id was accepted
+    // with this redeem. The check is asked with no host. A host on
+    // the body is not read, and an omitted field is still not filled
+    // from the row. A username is not an agent form.
+    const held = this.agentHold(ready.row);
+    if (held) {
+      logger.debug("Leaving AgentApprovals.redeem(). Held.");
+      return Promise.resolve(held);
     }
     const ttlMs = this.ttl(ready.row);
     const row = ready.row;
@@ -999,6 +1015,85 @@ class AgentApprovals {
     }
     logger.debug("Leaving AgentApprovals.includesAmr().");
     return found;
+  }
+
+  /**
+   * The restriction hold for an agent-form approval, or null when
+   * this redeem is not one.
+   *
+   * No host id was accepted with the redeem, so the check is asked
+   * with no host and refuses. The redeem body is not a source of
+   * that host. A username is not checked.
+   *
+   * @param row - the stored approval
+   * @returns the check's refusal, or null
+   */
+  private agentHold(row: ApprovalRow): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.agentHold().");
+    let refused: Refusal | null = null;
+    if (this.agentForm(row.agentId)) {
+      const holds = require('./agent_holds');
+      const checked = holds.check({ agentId: row.agentId });
+      if (!checked || checked.ok !== true) {
+        refused = checked as Refusal;
+      }
+    }
+    logger.debug("Leaving AgentApprovals.agentHold().");
+    return refused;
+  }
+
+  /**
+   * Whether the stored agent id is an agent form.
+   *
+   * `urn:uuid:` with a body is an agent. A DN whose parent RDN is
+   * exactly `ou=agents` is an agent. A username, a client id and
+   * `urn:sts:client:` are not, so identity is not authority here.
+   *
+   * @param value - the agent id stored on the approval
+   * @returns true when the hold applies
+   */
+  private agentForm(value: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.agentForm().");
+    const text = String(value || '').trim();
+    const lower = text.toLowerCase();
+    let agent = false;
+    if (lower.indexOf('urn:sts:client:') !== 0) {
+      if (lower.indexOf('urn:uuid:') === 0 &&
+          text.length > 'urn:uuid:'.length &&
+          text.slice('urn:uuid:'.length).trim() !== '') {
+        agent = true;
+      } else if (this.agentsParent(text)) {
+        agent = true;
+      }
+    }
+    logger.debug("Leaving AgentApprovals.agentForm(). " + agent);
+    return agent;
+  }
+
+  /**
+   * Whether the immediate parent RDN is exactly `ou=agents`.
+   *
+   * `ou=agentsmith` and `ou=secret-agents` are not that RDN.
+   *
+   * @param text - a distinguished name
+   * @returns true when the second RDN is `ou=agents`
+   */
+  private agentsParent(text: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.agentsParent().");
+    const parts = String(text || '').split(',');
+    let yes = false;
+    if (parts.length >= 2) {
+      const rdn = parts[1].trim().toLowerCase();
+      const eq = rdn.indexOf('=');
+      const key = eq < 0 ? '' : (rdn.slice(0, eq).trim() + '=' +
+        rdn.slice(eq + 1).trim());
+      yes = key === 'ou=agents';
+    }
+    logger.debug("Leaving AgentApprovals.agentsParent(). " + yes);
+    return yes;
   }
 }
 

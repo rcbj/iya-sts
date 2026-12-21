@@ -34,10 +34,12 @@
 // authorization is the one exception (#564, P4)**: its evaluations are
 // decided against ITS OWN policy, through `xacml/fga_pep.ts`'s
 // `decideAccess()`, with the same result rules — `evaluateOne()` argues it.
-// **An agent subject is the other (#3028).** `decideAgent()` asks
-// `agent_decision.ts` first. A denial is the answer. Anyone else is
-// decided exactly as before, and no AuthZEN subject type is registered
-// for an agent.
+// **An agent subject is the other (#3028).** `decideAgent()` checks the
+// restriction hold first. No host id was accepted for the evaluation,
+// so an agent is the missing-host denial and `agent_decision.ts` is not
+// asked. A hold that passed is still that decision. A denial is the
+// answer. Anyone else is decided exactly as before, and no AuthZEN
+// subject type is registered for an agent.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -863,10 +865,14 @@ class AuthzenSurface {
    * The agent authorization decision for one evaluation (#3028).
    *
    * Null when the subject is not an agent, and the caller leaves the
-   * evaluation unchanged. Otherwise `agent_decision.decide` is asked
-   * with the question's subject, action and resource, and with server
-   * facts only. Context is not passed, so a relationship, a session,
-   * a policy, a risk or a capability on the request is not a fact.
+   * evaluation unchanged. An agent is the restriction hold before
+   * `agent_decision.decide`. No host id was accepted for this
+   * evaluation, so the check is asked with no host and refuses. That
+   * refusal is a denial: the agent PDP is not asked, and nothing is
+   * granted. A hold that passed is still `agent_decision.decide`, and
+   * a permit still falls through the evaluation. Context is not a
+   * host and is not passed, so a relationship, a session, a policy, a
+   * risk or a capability on the request is not a fact.
    *
    * @param evaluation - the evaluation `authzen_map.ts` read
    * @returns the decision, or null when this subject is not an agent
@@ -880,20 +886,28 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.decideAgent(). Not an agent.");
       return null;
     }
-    const action = String(evaluation && evaluation.action &&
-      evaluation.action.name || '').trim();
-    const resourceId = String(evaluation && evaluation.resource &&
-      evaluation.resource.id || '').trim();
-    const realm = String(realms.currentId() || '');
-    const supplied = this.agentServerFacts(subjectId, action, resourceId,
-      realm);
-    const question = {
-      subject: { id: subjectId },
-      action: { name: action },
-      resource: { id: resourceId }
-    };
     let result: any = null;
     try {
+      // No host id was accepted for this evaluation. The check is
+      // asked with no host and refuses before the agent PDP is asked,
+      // and before server facts are read for that PDP.
+      const held = this.agentHold(subjectId);
+      if (held) {
+        log.debug("Leaving AuthzenSurface.decideAgent(). Held.");
+        return held;
+      }
+      const action = String(evaluation && evaluation.action &&
+        evaluation.action.name || '').trim();
+      const resourceId = String(evaluation && evaluation.resource &&
+        evaluation.resource.id || '').trim();
+      const realm = String(realms.currentId() || '');
+      const supplied = this.agentServerFacts(subjectId, action,
+        resourceId, realm);
+      const question = {
+        subject: { id: subjectId },
+        action: { name: action },
+        resource: { id: resourceId }
+      };
       result = agentDecision.decide(question, supplied);
     } catch (e) {
       // The PDP could not be asked. That is a denial, not the policy's
@@ -908,6 +922,38 @@ class AuthzenSurface {
     }
     log.debug("Leaving AuthzenSurface.decideAgent(). " + result.decision);
     return result;
+  }
+
+  /**
+   * The restriction hold for an agent subject, or null when the
+   * agent may be asked of the agent PDP.
+   *
+   * No host id was accepted for this evaluation. The check is asked
+   * with no host, which refuses. The evaluation body is not a host.
+   * The refusal is a denial carrying the check's sentence and code.
+   * It does not call the agent PDP.
+   *
+   * @param agentId - the subject id, already an agent
+   * @returns the denial, or null
+   */
+  private agentHold(agentId: string): any {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AuthzenSurface.agentHold().");
+    const holds = require('../common/agent_holds');
+    const checked = holds.check({ agentId: agentId });
+    let refused: any = null;
+    if (!checked || checked.ok !== true) {
+      const errors = checked && Array.isArray(checked.errors)
+        ? checked.errors.slice() : [];
+      refused = { ok: false, decision: 'deny', errors: errors };
+      const marked = String((checked && errorCodes.codeOf(checked)) ||
+        '');
+      if (marked) {
+        errorCodes.mark(refused, marked);
+      }
+    }
+    log.debug("Leaving AuthzenSurface.agentHold().");
+    return refused;
   }
 
   /**
@@ -970,11 +1016,12 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateOne(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS ASKED OF THE AGENT PDP BEFORE THE POLICY.
-    // The batch runs each item through here, so an agent item is the
-    // same decision. A denial is the AuthZEN answer. A permit does
-    // not grant by itself: the evaluation below still runs. A subject
-    // that is not an agent is unchanged.
+    // AN AGENT (#3028) IS HELD, THEN ASKED OF THE AGENT PDP, BEFORE
+    // THE POLICY. No host id was accepted, so an agent is the
+    // missing-host denial and the PDP is not asked. A hold that
+    // passed is still the agent decision. A denial is the AuthZEN
+    // answer. A permit does not grant by itself: the evaluation
+    // below still runs. A subject that is not an agent is unchanged.
     const agent = self.decideAgent(evaluation);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
@@ -1263,10 +1310,11 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS ASKED OF THE AGENT PDP BEFORE THE EXCHANGE.
-    // A denial is the AuthZEN answer. A permit does not grant by
-    // itself: the binding's answer below still runs. A subject that
-    // is not an agent is unchanged.
+    // AN AGENT (#3028) IS HELD, THEN ASKED OF THE AGENT PDP, BEFORE
+    // THE EXCHANGE. No host id was accepted, so an agent is the
+    // missing-host denial and the PDP is not asked. A permit does
+    // not grant by itself: the binding's answer below still runs.
+    // A subject that is not an agent is unchanged.
     const agent = self.decideAgent(evaluation);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');

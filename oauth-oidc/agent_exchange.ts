@@ -53,6 +53,15 @@
 // result, not the request. Introspection tells the four situations
 // apart by `situation`, `subject`, `actor` and `relationshipId`.
 //
+// That acceptance is then the restriction hold. `hostId`, the second
+// argument, is a host id this process already accepted. It is not a
+// field of the input. Omitted, the check is asked with no host and
+// refuses, and nothing is issued. A string the host store does not
+// return is that store's refusal, not a host that matches itself. A
+// call with no agent party is not checked, and a refusal the
+// projection already made — an empty intersection included — is left
+// as it was.
+//
 // GNAP's `deriveToken` and WS-Trust's OnBehalfOf / ActAs call the same
 // `evaluate` with `protocol` `gnap` or `wstrust`. The three share the
 // projection's exchange store, so the same agent, session, audience
@@ -131,43 +140,150 @@ class AgentExchange {
    * party without a relationship id is a refusal. The client id is
    * not the agent. The act chain is not the grant. A human token is
    * refused at the tool. OnBehalfOf requires impersonation. A
-   * workload grant's scope is the intersection.
+   * workload grant's scope is the intersection. An agent acceptance
+   * is then the restriction hold: `hostId` is a host this process
+   * already accepted, not a field of `input`.
    *
    * @param input - the door's request, or the normalized fields
+   * @param hostId - the accepted host id, or omitted
    * @returns the projection's result, plus the situation
    */
-  evaluate(input: unknown): Answer {
+  evaluate(input: unknown, hostId?: unknown): Answer {
     log.debug("Entering AgentExchange.evaluate().");
     const norm = this.normalize(input);
     const presented = this.presented(norm);
     if (presented) {
+      const out = this.release(presented, norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). Tool.");
-      return presented;
+      return out;
     }
     const presenter = this.presenterOf(norm);
     const chain = this.chainRefusal(norm, presenter);
     if (chain) {
+      const out = this.release(chain, norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). Chain.");
-      return chain;
+      return out;
     }
     const behalf = this.behalf(norm, presenter);
     if (behalf) {
+      const out = this.release(behalf, norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). OnBehalfOf.");
-      return behalf;
+      return out;
     }
     const workload = this.workload(norm, presenter);
     if (workload) {
+      const out = this.release(workload, norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). Workload.");
-      return workload;
+      return out;
     }
     if (!presenter) {
-      const open = this.withoutAgent(norm);
+      const open = this.release(this.withoutAgent(norm), norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). No agent.");
       return open;
     }
-    const bound = this.note(this.bind(norm, presenter), norm, presenter);
+    const bound = this.release(this.note(this.bind(norm, presenter),
+      norm, presenter), norm, hostId);
     log.debug("Leaving AgentExchange.evaluate().");
     return bound;
+  }
+
+  /**
+   * The hold gate on a would-be agent issuance.
+   *
+   * A refusal, and a call that names no agent, are returned as the
+   * projection decided them. Only an acceptance that names an agent
+   * is checked. A workload grant with no presenter is not an agent
+   * party, so a missing host does not refuse it.
+   *
+   * @param answer - the projection's result
+   * @param norm - the normalized input
+   * @param hostId - the accepted host id, or not one
+   * @returns the projection, or the hold refusal
+   */
+  private release(answer: Answer, norm: Norm, hostId: unknown): Answer {
+    log.debug("Entering AgentExchange.release().");
+    let out = answer;
+    if (answer && answer.ok === true && answer.applies === true) {
+      const presenter = this.presenterOf(norm);
+      if (presenter) {
+        const held = this.holdOf(presenter, hostId);
+        if (held) {
+          out = this.note(held, norm, presenter);
+        }
+      }
+    }
+    log.debug("Leaving AgentExchange.release().");
+    return out;
+  }
+
+  /**
+   * The restriction hold, or null when the agent may proceed.
+   *
+   * Absent, the check is asked with no host and refuses. A string
+   * the host store does not return is that store's refusal. The raw
+   * string is not offered as a host that matches itself. The id the
+   * store returned is what the check matches, so case folding stays
+   * the check's.
+   *
+   * @param agentId - the agent party
+   * @param hostId - the accepted host id, or not one
+   * @returns the refusal, or null
+   */
+  private holdOf(agentId: string, hostId: unknown): Answer | null {
+    log.debug("Entering AgentExchange.holdOf().");
+    let refused: Answer | null = null;
+    try {
+      const holds = require('../common/agent_holds');
+      const named = typeof hostId === 'string' ? hostId.trim() : '';
+      let checked: Answer;
+      if (!named) {
+        checked = holds.check({ agentId: agentId }) as Answer;
+      } else {
+        checked = this.heldOn(holds, agentId, named);
+      }
+      if (!checked || checked.ok !== true) {
+        refused = checked;
+      }
+    } catch (e) {
+      log.debug("Caught in AgentExchange.holdOf(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentExchange.holdOf(). Fault.");
+      throw e;
+    }
+    log.debug("Leaving AgentExchange.holdOf().");
+    return refused;
+  }
+
+  /**
+   * The check against one host the store returned, or the store's
+   * refusal when it did not return that host.
+   *
+   * @param holds - the hold store
+   * @param agentId - the agent party
+   * @param named - the trimmed host id
+   * @returns the check, or the store's refusal
+   */
+  private heldOn(holds: { check: (query: unknown) => Answer },
+      agentId: string, named: string): Answer {
+    log.debug("Entering AgentExchange.heldOn().");
+    const hosts = require('../common/agent_hosts');
+    const got = hosts.get(named);
+    const host = got && got.host;
+    const id = host && got.ok === true ? String(host.id || '') : '';
+    let checked: Answer;
+    if (got && got.ok === true && id) {
+      checked = holds.check({
+        agentId: agentId,
+        hostId: id,
+        hosts: [{ id: id }]
+      });
+    } else if (got && got.ok !== true) {
+      checked = got as Answer;
+    } else {
+      checked = holds.check({ agentId: agentId });
+    }
+    log.debug("Leaving AgentExchange.heldOn().");
+    return checked;
   }
 
   /**
@@ -576,7 +692,8 @@ class AgentExchange {
   /**
    * The door's input as one shape. An absent field is empty, which
    * the projection refuses, rather than a value copied from the
-   * client id or the act chain.
+   * client id or the act chain. `host`, `hostId` and `hosts` are not
+   * copied: a host is `evaluate`'s second argument.
    *
    * @param input - the caller's argument
    * @returns the normalized fields

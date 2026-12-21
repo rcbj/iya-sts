@@ -4434,6 +4434,8 @@ class WsTrust {
         input.sessionId = sessionId;
       }
     }
+    // This request accepted no host id. None is passed, so an agent
+    // party is the missing-host refusal. A SOAP element is not a host.
     let projected: any = null;
     try {
       projected = agentExchange.evaluate(input);

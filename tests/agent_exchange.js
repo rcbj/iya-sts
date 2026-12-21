@@ -14,7 +14,8 @@
 // and audience are allowed or refused the same way through RFC 8693,
 // GNAP and WS-Trust. The act chain is not authority. A human token is
 // refused at the tool. OnBehalfOf needs impersonation. A workload grant
-// is the intersection.
+// is the intersection. An agent acceptance with no host is the
+// missing-host refusal. A call with no agent party is not checked.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -49,6 +50,8 @@ const BAD_ACT = 'STS-AGENT-0110';
 const BAD_HUMAN = 'STS-AGENT-0111';
 const BAD_BEHALF = 'STS-AGENT-0112';
 const BAD_SCOPE = 'STS-AGENT-0113';
+const NO_HOST = 'STS-AGENT-0215';
+const NAME_HOST = 'Name the agent host.';
 const FUTURE = '2099-01-01T00:00:00Z';
 const AUDIENCE = 'https://pay.example/';
 const OTHER = 'https://other.example/';
@@ -84,6 +87,12 @@ function expect(t, result, code, sentence, what) {
     result.scopes === undefined,
     what, JSON.stringify(result));
   log.debug('Leaving expect().');
+}
+
+function held(t, result, what) {
+  log.debug('Entering held().');
+  expect(t, result, NO_HOST, NAME_HOST, what);
+  log.debug('Leaving held().');
 }
 
 function issued(t, result, scopes, what) {
@@ -232,14 +241,13 @@ function situations(t) {
     relationship: relation({ id: 'rel-h2a' }),
     exchangeId: 'ax-sit-h2a'
   });
-  issued(t, forPerson, 'payroll.read',
-    '1b. an agent acting for a person gets the intersection');
+  held(t, forPerson,
+    '1b. an agent acting for a person needs a host');
   t.check(forPerson.situation === 'agent-for-person' &&
     forPerson.subject === PERSON && forPerson.actor &&
     forPerson.actor.sub === AGENT &&
     forPerson.relationshipId === 'rel-h2a' &&
-    forPerson.scopes.indexOf('payroll.pay') < 0 &&
-    forPerson.scopes.indexOf('payroll.list') < 0,
+    forPerson.scopes === undefined,
     '1b. the actor is the agent and the subject is the person',
     JSON.stringify(forPerson));
   const sponsored = exchange.evaluate({
@@ -254,8 +262,8 @@ function situations(t) {
     relationship: relation({ id: 'rel-s2a' }),
     exchangeId: 'ax-sit-sponsor'
   });
-  issued(t, sponsored, 'payroll.read',
-    '1c. an agent acting for its sponsor is a projection');
+  held(t, sponsored,
+    '1c. an agent acting for its sponsor needs a host');
   t.check(sponsored.situation === 'agent-for-sponsor' &&
     sponsored.subject === AGENT && sponsored.actor &&
     sponsored.actor.sub === SPONSOR &&
@@ -273,7 +281,10 @@ function situations(t) {
     relationship: relation({ id: 'rel-s2a-none' }),
     exchangeId: 'ax-sit-sponsor-none'
   });
-  t.check(alone.ok === true && alone.situation === 'agent-for-sponsor' &&
+  held(t, alone,
+    '1c. an agent with no named sponsor still needs a host');
+  t.check(alone.ok === false &&
+    alone.situation === 'agent-for-sponsor' &&
     alone.subject === AGENT && alone.actor === null &&
     alone.relationshipId === 'rel-s2a-none',
     '1c. a sponsor who is not named is no actor',
@@ -295,8 +306,8 @@ function situations(t) {
     relationship: relation({ id: 'rel-leaf', delegate: CHILD }),
     exchangeId: 'ax-sit-a2a'
   });
-  issued(t, nested, 'payroll.read',
-    '1d. an agent acting for an agent gets the leaf intersection');
+  held(t, nested,
+    '1d. an agent acting for an agent needs a host');
   t.check(nested.situation === 'agent-for-agent' &&
     nested.subject === PERSON && nested.actor &&
     nested.actor.sub === CHILD && nested.actor.act &&
@@ -375,8 +386,8 @@ function clientNotAgent(t) {
     relationship: relation({ id: 'rel-named' }),
     exchangeId: 'ax-named'
   });
-  issued(t, named, 'payroll.read',
-    '2d. the urn, not the client id, is the agent that is allowed');
+  held(t, named,
+    '2d. the urn, not the client id, is the agent, and it needs a host');
   t.check(named.actor && named.actor.sub === AGENT &&
     named.actor.sub !== 'agent-client',
     '2d. the actor is the urn', JSON.stringify(named));
@@ -424,13 +435,11 @@ function sameDoor(t) {
     relationship: relationship,
     exchangeId: 'ax-same'
   });
-  issued(t, rfc, 'payroll.read', '3a. RFC 8693 issues the intersection');
-  issued(t, gnap, 'payroll.read', '3a. GNAP issues the same intersection');
-  issued(t, trust, 'payroll.read',
-    '3a. WS-Trust ActAs issues the same intersection');
+  held(t, rfc, '3a. RFC 8693 with an agent needs a host');
+  held(t, gnap, '3a. GNAP with an agent needs a host');
+  held(t, trust, '3a. WS-Trust ActAs with an agent needs a host');
   t.check(stamp(rfc) === stamp(gnap) && stamp(rfc) === stamp(trust) &&
-    rfc.scopes.indexOf('payroll.pay') < 0 &&
-    rfc.scopes.indexOf('payroll.list') < 0,
+    rfc.scopes === undefined,
     '3a. the three doors record the same situation',
     JSON.stringify([stamp(rfc), stamp(gnap), stamp(trust)]));
   const otherAgent = exchange.evaluate({
@@ -544,8 +553,8 @@ function sameDoor(t) {
     relationship: relation({ id: 'rel-res' }),
     exchangeId: 'ax-res'
   });
-  issued(t, byResource, 'payroll.read',
-    '3g. a resource is the audience only when no audience was named');
+  held(t, byResource,
+    '3g. naming the audience by resource still needs a host');
   log.debug('Leaving sameDoor().');
 }
 
@@ -633,8 +642,8 @@ function human(t) {
     exchangeId: 'ax-kind-agent',
     presentedKind: 'agent'
   });
-  issued(t, agentKind, 'payroll.read',
-    '5d. an agent token is not a human token');
+  held(t, agentKind,
+    '5d. an agent token is not a human token, and it needs a host');
   log.debug('Leaving human().');
 }
 
@@ -676,8 +685,8 @@ function behalf(t) {
     }),
     exchangeId: 'ax-obo-ok'
   });
-  issued(t, allowed, 'payroll.read',
-    '6b. impersonation allows OnBehalfOf at the intersection');
+  held(t, allowed,
+    '6b. impersonation allows OnBehalfOf, and the agent needs a host');
   const missing = exchange.evaluate({
     protocol: 'wstrust',
     element: 'OnBehalfOf',
@@ -713,8 +722,8 @@ function behalf(t) {
     }),
     exchangeId: 'ax-actas-fresh'
   });
-  issued(t, actAs, 'payroll.read',
-    '6e. ActAs does not require impersonation');
+  held(t, actAs,
+    '6e. ActAs does not require impersonation, and it needs a host');
   log.debug('Leaving behalf().');
 }
 
@@ -780,9 +789,9 @@ function workload(t) {
     relationship: relation({ id: 'rel-wag', scopes: ['read'] }),
     exchangeId: 'ax-wag'
   });
-  issued(t, bound, 'read',
-    '7g. a workload grant for an agent is the intersection');
-  t.check(bound.scopes.indexOf('write') < 0,
+  held(t, bound,
+    '7g. a workload grant for an agent needs a host');
+  t.check(bound.scopes === undefined,
     '7g. the wider scope is not copied out', JSON.stringify(bound));
   const swapped = exchange.evaluate({
     protocol: 'rfc8693',
@@ -864,8 +873,8 @@ function subjectForm(t) {
     relationship: relation({ id: 'rel-dn' }),
     exchangeId: 'ax-dn'
   });
-  issued(t, byDn, 'payroll.read',
-    '8f. a DN under ou=agents is the delegate');
+  held(t, byDn,
+    '8f. a DN under ou=agents is the delegate, and it needs a host');
   const folded = exchange.evaluate({
     clientId: 'agent-client',
     agentId: 'cn=agent-1,OU=Agents,dc=example,dc=com',
@@ -876,8 +885,8 @@ function subjectForm(t) {
     relationship: relation({ id: 'rel-dn-2' }),
     exchangeId: 'ax-dn-case'
   });
-  issued(t, folded, 'payroll.read',
-    '8f. the agent OU is compared folded');
+  held(t, folded,
+    '8f. the agent OU is compared folded, and it needs a host');
   const subjectDn = exchange.evaluate({
     clientId: 'agent-client',
     subject: AGENT_DN,

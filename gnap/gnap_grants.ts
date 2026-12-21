@@ -3014,6 +3014,9 @@ class GnapGrants {
         input.subject = name;
       }
     }
+    // This derivation accepted no host id. None is passed, so an
+    // agent party is the missing-host refusal. A host is not read
+    // from the request.
     const agentExchange = require('../oauth-oidc/agent_exchange');
     const projected = agentExchange.evaluate(input);
     const applies = !!(projected && projected.applies);
