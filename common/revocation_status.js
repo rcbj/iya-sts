@@ -1060,21 +1060,25 @@ function keepHandshakeVerdict(listener, raw, listenerMs) {
 }
 
 /**
- * Extends every refusal standing in a listener's record of a leaf to cover
- * the ticket a demoted resumption is about to be issued: OpenSSL issues
- * one on a TLS 1.3 resumption, dated now (the comment above).
+ * Extends the refusals standing in a listener's record of a leaf, of the
+ * kinds that listener asks now, to cover the ticket a demoted resumption is
+ * about to be issued: OpenSSL issues one on a TLS 1.3 resumption, dated
+ * now (the comment above). A kind the listener no longer asks lapses at its
+ * own expiry (the merger's third review).
  *
  * @param listener - the listener's id
  * @param raw - the leaf's DER
  * @param listenerMs - optional; the listener's own session lifetime in ms
+ * @param kinds - the kinds the listener asks of this resumption
  */
-function extendHandshakeRefusal(listener, raw, listenerMs) {
+function extendHandshakeRefusal(listener, raw, listenerMs, kinds) {
   log.debug("Entering extendHandshakeRefusal().");
   const held = verdictsHere().get(verdictKey(listener, raw));
   const now = Date.now();
   const life = verdictLifetimeMs(listenerMs);
-  VERDICT_KINDS.forEach(function (kind) {
-    if (held && kindRefused(held, kind, now)) {
+  (kinds || []).forEach(function (kind) {
+    if (held && VERDICT_KINDS.indexOf(kind) !== -1 &&
+        kindRefused(held, kind, now)) {
       // Only a refusal still standing — not one a later good handshake
       // of the leaf has ended. Two lifetimes ahead, rewritten once less
       // than one is left: a ticket issued now lives at most a session
@@ -1088,10 +1092,13 @@ function extendHandshakeRefusal(listener, raw, listenerMs) {
   log.debug("Leaving extendHandshakeRefusal().");
 }
 
-// What a listener's record says of a leaf: false while any refusal stands
-// in it — of a kind asked or not, since a refusal is never out-voted —
-// true when every kind asked holds an `ok` still standing, null while one
-// is missing or expired. A HOT PATH (per resumption and per pull while
+// What a listener's record says of a leaf, for the kinds that listener asks
+// NOW: false while a refusal of one of them stands, true when each holds an
+// `ok` still standing, null while one is missing or expired. A kind it no
+// longer asks (paranoid PKI mode's `paths` on LDAPS once the mode is off,
+// where `holdToPathRules()` is not asked and could never clear it) neither
+// demotes nor is extended, and lapses at its own expiry (the merger's third
+// review). A HOT PATH (per resumption and per pull while
 // waiting), so no Entering/Leaving pair.
 function handshakeVerdict(listener, raw, kinds) {
   const held = verdictsHere().get(verdictKey(listener, raw));
@@ -1104,7 +1111,9 @@ function handshakeVerdict(listener, raw, kinds) {
   if (!held) {
     return null;
   }
-  if (refusalStands(held, now)) {
+  if ((kinds || []).some(function (kind) {
+    return kindRefused(held, kind, now);
+  })) {
     return false;
   }
   return (kinds || []).every(function (kind) {
@@ -1332,7 +1341,8 @@ function settleResumedHold(socket) {
       } else {
         // A demoted resumption is issued a ticket of its own: the refusal
         // that demoted it must outlive that ticket.
-        extendHandshakeRefusal(wanted.listener, raw, wanted.lifeMs);
+        extendHandshakeRefusal(wanted.listener, raw, wanted.lifeMs,
+                               wanted.kinds);
       }
     } catch (e) {
       log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));

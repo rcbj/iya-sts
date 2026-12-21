@@ -4233,7 +4233,8 @@ function holdChainGuardVerdict(socket, read, label) {
       // (`revocation_status`, above `recordHandshakeVerdict()`): the
       // refusal that demoted it must outlive that ticket.
       revocationStatus.extendHandshakeRefusal(listener, leafRaw,
-                                              listenerLifetimeMs(socket));
+                                              listenerLifetimeMs(socket),
+                                              ['guards']);
     }
   } catch (e) {
     // A record that cannot be read can only demote.
@@ -7824,10 +7825,15 @@ function pathVerdictOfResumption(socket, label, peer, how) {
     return problem;
   }
   if (how.inForce || problem) {
-    // Paranoid PKI mode's hold settles its own resumptions; and the leaf
-    // itself breaks a rule, whatever its full handshake said.
+    // Paranoid PKI mode's hold settles its own resumptions, and a leaf that
+    // itself breaks a rule is demoted whatever its full handshake said —
+    // but the path rules' refusal in this listener's record is still held
+    // to and kept alive (the merger's third review): every resumption
+    // demoted for it, in force or not, extends it, so a session chained
+    // through tickets meets it once the mode is off or the rule changes.
+    const refused = pathRefusalKept(socket, label, peer);
     log.debug("Leaving pathVerdictOfResumption(). Decided.");
-    return problem;
+    return problem || refused;
   }
   const listener = listenerIdOf(socket, label);
   let held = null;
@@ -7842,7 +7848,8 @@ function pathVerdictOfResumption(socket, label, peer, how) {
       // And a demoted one keeps the refusal standing past the ticket it
       // is issued (`revocation_status.extendHandshakeRefusal()`).
       revocationStatus.extendHandshakeRefusal(listener, peer.raw,
-                                              listenerLifetimeMs(socket));
+                                              listenerLifetimeMs(socket),
+                                              ['paths']);
     }
   } catch (e) {
     log.debug("Caught in pathVerdictOfResumption(): " +
@@ -7862,6 +7869,33 @@ function pathVerdictOfResumption(socket, label, peer, how) {
   }
   log.debug("Leaving pathVerdictOfResumption(). " + held);
   return null;
+}
+
+// A resumption the hold or the leaf decides, whose listener's record holds
+// a standing `paths` refusal: demoted for it, and the refusal extended past
+// the ticket it is issued. Anything else is left to what decided it
+// (null); a record that cannot be read too, since paranoid PKI mode's hold
+// fails closed on its own and a leaf's own problem demotes already.
+function pathRefusalKept(socket, label, peer) {
+  log.debug("Entering pathRefusalKept().");
+  const listener = listenerIdOf(socket, label);
+  let held = null;
+  try {
+    held = revocationStatus.handshakeVerdict(listener, peer.raw, ['paths']);
+    if (held === false) {
+      revocationStatus.extendHandshakeRefusal(listener, peer.raw,
+                                              listenerLifetimeMs(socket),
+                                              ['paths']);
+    }
+  } catch (e) {
+    log.debug("Caught in pathRefusalKept(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving pathRefusalKept(). " + held);
+  return held === false ? {
+    check: 'path', code: 'STS-TLS-0058',
+    why: 'its full handshake was refused, and this session resumes it'
+  } : null;
 }
 
 // WHETHER A SESSION RESUMED HERE MAY HAVE BEEN MADE ON ANOTHER NODE (#3105

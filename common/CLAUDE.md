@@ -11205,6 +11205,8 @@ drops a refusal past its own, with `mergeOnApply`, so no write, flush or
 arriving change can shorten a refusal. Only the handshake that refused sets a
 refusal's expiry and only a resumption it demotes extends it (OpenSSL dates
 the ticket a TLS 1.3 resumption is issued now); a good handshake never does.
+A resumption is judged and extended only by the kinds its listener asks now,
+so a kind it no longer asks lapses at its own expiry.
 A row is never evicted for room while it holds a refusal, and leaves memory only once
 expired, through `dropHeld()` (no delete journalled, so a node whose copy
 expired cannot delete a row another renewed). A resumed session with no record

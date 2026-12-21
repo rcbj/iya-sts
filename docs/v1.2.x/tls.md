@@ -273,6 +273,13 @@ through a re-issued Intermediate. The certificate has then just proved
 itself through a compliant chain, so its sessions, including any resumed
 from the refused handshake, are verified from then on.
 
+A refusal lasts as long as sessions keep resuming from it. Each resumed
+session it makes unverified extends it, under paranoid PKI mode too, so a
+session resumed again and again never outlives the refusal. A listener asks
+only the checks it asks now. LDAPS and the debugger listener ask the path
+rules only under paranoid PKI mode, so once the mode is off, a path-rule
+refusal recorded there under it no longer applies, and it expires on its own.
+
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.
 

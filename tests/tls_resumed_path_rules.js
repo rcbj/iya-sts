@@ -105,8 +105,7 @@
 //   Q. THE STORE (the redesign): the merge is commutative, idempotent and
 //      keeps a refusal with its own expiry whichever side it is on, and
 //      drops one past it; an `ok` recorded after a refusal, or a
-//      resumption renewing the row, leaves the refusal; a refusal of either
-//      kind answers false for a reader asking the other; another
+//      resumption renewing the row, leaves the refusal; another
 //      listener's record is not this one's;
 //   R. a refusal's expiry is its own (the merger's review of the
 //      redesign): an ok's write or renewal never renews it, so it lapses a
@@ -120,7 +119,15 @@
 //      hours later: a verdict's expiry is its listener's;
 //   U. a later GOOD full handshake of the leaf on the listener ends a
 //      refusal and stops its extension, and a refusal after a good
-//      handshake still demotes (the merger's second review).
+//      handshake still demotes (the merger's second review);
+//   V. under paranoid PKI mode (the merger's third review, A), a
+//      resumption demoted with the path rules' refusal in its listener's
+//      record extends that refusal, as one out of force does, so a session
+//      chained through tickets under the mode meets it once the mode is off;
+//   W. a resumption is judged and extended only by the kinds its listener
+//      asks NOW (the third review, B): a `paths` refusal written on LDAPS
+//      under paranoid PKI mode neither demotes a reader asking the guards
+//      nor is extended with theirs, and lapses at its own expiry.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -612,6 +619,40 @@ async function run(t) {
             JSON.stringify(offNow));
 
     // -----------------------------------------------------------------------
+    t.log.info('V. under paranoid PKI mode a demoted resumption extends ' +
+               'the path rules\' refusal');
+    // -----------------------------------------------------------------------
+    revocation.resetCache();
+    const realExtend = revocation.extendHandshakeRefusal;
+    const extended = [];
+    config.setOverride('pki.paranoid', 'on');
+    let paranoidResumed = null;
+    try {
+      const paranoidMade = await ask(nodes.a, broken, null);
+      revocation.extendHandshakeRefusal = function (listener, raw, ms,
+                                                    kinds) {
+        log.debug("Entering the spying extendHandshakeRefusal().");
+        extended.push({ listener: listener, kinds: kinds,
+                        leaf: Buffer.compare(raw, brokenLeaf) === 0 });
+        log.debug("Leaving the spying extendHandshakeRefusal().");
+        return realExtend.apply(revocation, arguments);
+      };
+      paranoidResumed = await ask(nodes.a, broken, paranoidMade.session);
+    } finally {
+      revocation.extendHandshakeRefusal = realExtend;
+      config.setOverride('pki.paranoid', 'off');
+    }
+    t.check(paranoidResumed.resumed &&
+            paranoidResumed.line === 'unverified',
+            'V. the resumption under paranoid PKI mode is demoted',
+            JSON.stringify(paranoidResumed));
+    t.check(extended.some(function (call) {
+      return call.listener === 'main' && call.leaf &&
+             JSON.stringify(call.kinds) === '["paths"]';
+    }), 'V. and it extended the path rules\' refusal for that listener ' +
+        'and leaf', JSON.stringify(extended));
+
+    // -----------------------------------------------------------------------
     t.log.info('L. a listener with tickets of its own, beside one sharing');
     // -----------------------------------------------------------------------
     // B shares the cluster's key and A does not, as the main port beside a
@@ -799,9 +840,9 @@ async function run(t) {
     t.equal(revocation.handshakeVerdict('main', goodLeaf, ['paths']), false,
             'Q. a refusal recorded after an ok stands, and a renewal of the ' +
             'ok leaves it standing');
-    t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']), false,
-            'Q. a refusal of the path rules answers false for a reader ' +
-            'asking the guards: a refusal is never out-voted');
+    t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']), true,
+            'Q. a refusal of the path rules is not a reader\'s that asks ' +
+            'the guards alone (the third review, B)');
     t.equal(revocation.handshakeVerdict('custom:other', goodLeaf,
                                         ['paths']), null,
             'Q. another listener\'s record is not this one\'s');
@@ -851,7 +892,8 @@ async function run(t) {
       t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
               true, 'U. a good full handshake after a refusal: its ' +
               'resumptions verify');
-      revocation.extendHandshakeRefusal('main', brokenLeaf);
+      revocation.extendHandshakeRefusal('main', brokenLeaf, undefined,
+                                        ['paths']);
       clock = base + life + 1000;
       revocation.recordHandshakeVerdict('main', brokenLeaf, 'paths', true);
       t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
@@ -877,7 +919,8 @@ async function run(t) {
       clock = base;
       revocation.recordHandshakeVerdict('main', goodLeaf, 'guards', false);
       clock = base + life - 1000;
-      revocation.extendHandshakeRefusal('main', goodLeaf);
+      revocation.extendHandshakeRefusal('main', goodLeaf, undefined,
+                                        ['guards']);
       clock = base + 2 * life - 1000;
       t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']),
               false, 'R2. a demoted resumption extends the refusal that ' +
@@ -885,6 +928,42 @@ async function run(t) {
       clock = base + 3 * life;
       t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']),
               null, 'R2. and with no resumption since, it expires');
+
+      // W. LDAPS asks the guards alone once paranoid PKI mode is off; a
+      // `paths` refusal written there under the mode can never be cleared
+      // by a full handshake that no longer asks the path rules.
+      revocation.resetCache();
+      clock = base;
+      revocation.recordHandshakeVerdict('ldaps', goodLeaf, 'paths', false);
+      revocation.recordHandshakeVerdict('ldaps', goodLeaf, 'guards', true);
+      t.equal(revocation.handshakeVerdict('ldaps', goodLeaf, ['guards']),
+              true, 'W. a paths refusal does not demote a resumption ' +
+              'judged by the guards alone');
+      t.equal(revocation.handshakeVerdict('ldaps', goodLeaf, ['paths']),
+              false, 'W. though it stands for a reader still asking the ' +
+              'path rules');
+      clock = base + life - 1000;
+      revocation.extendHandshakeRefusal('ldaps', goodLeaf, undefined,
+                                        ['guards']);
+      revocation.keepHandshakeVerdict('ldaps', goodLeaf);
+      clock = base + life + 1000;
+      t.equal(revocation.handshakeVerdict('ldaps', goodLeaf, ['paths']),
+              null, 'W. extending and keeping for the guards leave the ' +
+              'paths refusal to lapse at its own expiry');
+      revocation.resetCache();
+      clock = base;
+      revocation.recordHandshakeVerdict('ldaps', goodLeaf, 'paths', false);
+      revocation.recordHandshakeVerdict('ldaps', goodLeaf, 'guards', false);
+      clock = base + life - 1000;
+      revocation.extendHandshakeRefusal('ldaps', goodLeaf, undefined,
+                                        ['guards']);
+      clock = base + life + 1000;
+      t.check(revocation.handshakeVerdict('ldaps', goodLeaf,
+                                          ['guards']) === false &&
+              revocation.handshakeVerdict('ldaps', goodLeaf,
+                                          ['paths']) === null,
+              'W. an extension for the guards extends the guards\' ' +
+              'refusal and not the path rules\'');
     } finally {
       Date.now = realNow;
     }
@@ -892,8 +971,20 @@ async function run(t) {
     const extendAt = fs.readFileSync(path.join(__dirname, '..', 'tls',
                                                'tls_server.js'), 'utf8')
       .split('revocationStatus.extendHandshakeRefusal(').length - 1;
-    t.equal(extendAt, 2, 'R2. both places a resumption is demoted by its ' +
-            'record (the guards\' and the path rules\') extend the refusal');
+    t.equal(extendAt, 3, 'R2. every place a resumption is demoted by its ' +
+            'record (the guards\', the path rules\' and the path rules\' ' +
+            'under paranoid PKI mode or a leaf of its own) extends the ' +
+            'refusal');
+    const extendCalls = fs.readFileSync(path.join(__dirname, '..', 'tls',
+                                                  'tls_server.js'), 'utf8')
+      .split('revocationStatus.extendHandshakeRefusal(').slice(1)
+      .map(function (call) {
+        return call.slice(0, call.indexOf(');'));
+      });
+    t.check(extendCalls.every(function (call) {
+      return /\['(guards|paths)'\]\s*$/.test(call);
+    }), 'W. each extends only the kind it was demoted for',
+            JSON.stringify(extendCalls));
 
     // -----------------------------------------------------------------------
     t.log.info('S. a wait that fails demotes the socket it was settling');

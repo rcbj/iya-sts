@@ -2042,6 +2042,24 @@ things in this module's policy, all fixed here.
     `sessionTimeoutS` in its own record, up to 86400 s, where no settings
     row shows it, and a refusal there lapsed after the settings' hour while
     its tickets lived a day (the merger's second review);
+  - **judged and extended only by the kinds its listener asks NOW** (the
+    merger's third review): `handshakeVerdict()` reads the refusals of the
+    kinds asked and no other, and `extendHandshakeRefusal()` extends only
+    the kind the resumption was demoted for. A kind a listener no longer
+    asks neither demotes nor is extended, and lapses at its own expiry.
+    LDAPS and the debugger ask the path rules only under paranoid PKI mode
+    (`holdConnectionsOn()` returns before `holdToPathRules()` out of it), so
+    a `paths` refusal written there under the mode could never be ended by
+    a later good handshake once it was off, and while a guards reader still
+    counted it, every demotion extended it: a leaf refused once stayed
+    demoted on that listener for as long as it kept resuming;
+  - **extended by every resumption demoted for it, in force or not** (the
+    merger's third review): a resumption paranoid PKI mode's hold settles,
+    or whose leaf breaks a rule of its own, still reads the listener's
+    `paths` record and, on a refusal, is demoted for it and extends it
+    (`pathRefusalKept()`). Before, those returned early, so a session
+    chained through tickets under the mode outlived the refusal, and once
+    the mode was turned off it resumed on OpenSSL's verdict;
   - **settled on every exit**: `awaitResumedChain()` demotes a socket still
     pending when its wait or its settlement throws (`demoteUnsettled()`),
     and so does the middleware's failure handler;

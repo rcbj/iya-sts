@@ -44,6 +44,10 @@ replicates to every node and merges so that a refusal always wins:
   trusted as a TLS-terminating proxy forwarding a client certificate.
 * A session made while paranoid PKI mode was on, and resumed after it was
   turned off, is held to its own handshake's path-rule verdict.
+* A refusal is extended by every resumed session it makes unverified,
+  under paranoid PKI mode too. A listener applies only the checks it asks
+  now: on LDAPS and the debugger listener, a path-rule refusal recorded
+  under paranoid PKI mode no longer applies once the mode is off.
 * A refusal ends early only when a later full handshake on the same
   listener verifies the same certificate through a chain that passes
   every check.
