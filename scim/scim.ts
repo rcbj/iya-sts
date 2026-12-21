@@ -380,6 +380,10 @@ const BASE = '/scim/v2';
 // The one refused name, beside the one refused password. See the header.
 const REFUSED_USERNAME = 'invalid';
 
+// The register's own sentence (#3028). An agent caller is refused with
+// it, and the code stays off the JSON. See agentRegisterRefusal().
+const NOT_ADMIN = 'An agent does not administer the register.';
+
 // RFC 7644 section 3.4.2.2 sets no length on a filter, so this is this
 // service's own bound. A real filter over a dozen attributes is a few hundred
 // characters; 4096 leaves room for one nobody would write by hand.
@@ -1104,6 +1108,213 @@ class Scim {
     log.debug("Leaving Scim.groupCnOf().");
     return group.name !== undefined ? group.name
                                     : rdn.slice(rdn.indexOf('=') + 1);
+  }
+
+  // ---------------------------------------------------------------------------
+  // AN AGENT DOES NOT ADMINISTER THE REGISTER (#3028).
+  //
+  // `/admin-api/agents` refuses that caller with STS-AGENT-0004 and the
+  // sentence above. This door is the same refusal, and only for a write
+  // or a delete whose entry's immediate parent RDN is exactly
+  // `ou=agents`. There is no Agent resource. A User is a person under
+  // `ou=users`, and a Group create is `cn=<name>,ou=groups`, so every
+  // write those paths name today is not this question — a person's
+  // `active: false` included. `ou=agentsmith`, `ou=secret-agents` and a
+  // later `ou=agents` are not that RDN. A child of `ou=agents,ou=spiffe`
+  // has it, and is the same question.
+  //
+  // THE CALLER is resolved the way the register resolves one. A stored
+  // OAuth client id, `urn:uuid:` of an agent id, and a stored SPIFFE ID
+  // are an agent. So is a distinguished name whose immediate parent RDN
+  // is exactly `ou=agents`. A bare username is not. A client id is not
+  // looked up as an agent id, and an application is not an agent because
+  // its kind is application. Identity is not authority. A credential
+  // confers none: this refusal issues nothing. The code is marked on the
+  // error and is not in the JSON.
+  // ---------------------------------------------------------------------------
+  /**
+   * The self-administration refusal for a DN under `ou=agents`, or null
+   * when the write is not one.
+   *
+   * A person, a group under `ou=groups`, and any other parent are null,
+   * before the caller is asked. An agent caller of an agent entry is
+   * 403, `STS-AGENT-0004`.
+   *
+   * @param req - the request, whose `scimAuth` is the caller
+   * @param dn - the distinguished name about to be written or deleted
+   * @returns the SCIM error to throw, or null
+   */
+  agentRegisterRefusal(req: ScimRequest, dn: unknown): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.agentRegisterRefusal().");
+    if (!this.agentEntryDn(dn)) {
+      log.debug("Leaving Scim.agentRegisterRefusal(). Not an agent.");
+      return null;
+    }
+    let agent = false;
+    try {
+      agent = this.callerIsAgent(req);
+    } catch (e) {
+      // The register could not be read. An agent entry is refused
+      // rather than written: not knowing is not a grant.
+      log.debug("Caught in Scim.agentRegisterRefusal(): " +
+        ((e && e.message) || e));
+      agent = true;
+    }
+    if (!agent) {
+      log.debug("Leaving Scim.agentRegisterRefusal(). Not the caller.");
+      return null;
+    }
+    const refused = coded('STS-AGENT-0004',
+      new SCIMMY.Types.Error(403, null, NOT_ADMIN));
+    log.debug("Leaving Scim.agentRegisterRefusal(). Refused.");
+    return refused;
+  }
+
+  /**
+   * Whether the immediate parent RDN is exactly `ou=agents`.
+   *
+   * The second RDN decides. `ou=agentsmith`, `ou=secret-agents` and a
+   * later `ou=agents` are not it. The container itself is not an entry.
+   *
+   * @param dn - a distinguished name, or anything else
+   * @returns true when that parent RDN is `ou=agents`
+   */
+  private agentEntryDn(dn: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.agentEntryDn().");
+    const text = String(dn == null ? '' : dn).trim();
+    const parts = this.dnRdns(text);
+    let yes = false;
+    if (parts.length >= 2) {
+      yes = this.rdnKey(parts[1]) === 'ou=agents';
+    }
+    log.debug("Leaving Scim.agentEntryDn(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether this caller is an agent.
+   *
+   * A stored OAuth client id, `urn:uuid:` of an agent id, a stored
+   * SPIFFE ID, or a DN whose immediate parent RDN is exactly
+   * `ou=agents`. A bare username is not. A client id is not an agent
+   * id. An empty caller is nobody.
+   *
+   * @param req - the request
+   * @returns true when the caller resolves to an agent
+   */
+  private callerIsAgent(req: ScimRequest): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.callerIsAgent().");
+    const decision: any = (req && req.scimAuth) || null;
+    if (!decision || decision.anonymous) {
+      log.debug("Leaving Scim.callerIsAgent(). Nobody.");
+      return false;
+    }
+    const principal = String(decision.principal || '').trim();
+    const sub = String(decision.sub || '').trim();
+    const clientId = String(decision.clientId || '').trim();
+    const register = this.agentRegister();
+    let yes = this.agentEntryDn(principal) || this.agentEntryDn(sub);
+    const prefix = 'urn:uuid:';
+    if (!yes && principal.indexOf(prefix) === 0 &&
+        register.one(principal.slice(prefix.length))) {
+      yes = true;
+    }
+    if (!yes && sub.indexOf(prefix) === 0 &&
+        register.one(sub.slice(prefix.length))) {
+      yes = true;
+    }
+    // A client id matches a stored credential only. It is never passed
+    // to one(), and a bare username is not either.
+    const oauth = decision.isClient ? (clientId || principal) : clientId;
+    if (!yes && oauth &&
+        register.credentialHeld('oauth-client', oauth)) {
+      yes = true;
+    }
+    const actor = {
+      name: principal,
+      sub: sub,
+      kind: '',
+      clientId: ''
+    };
+    const spiffe = yes ? '' : register.spiffeSubject(actor);
+    if (!yes && spiffe && register.credentialHeld('spiffe', spiffe)) {
+      yes = true;
+    }
+    log.debug("Leaving Scim.callerIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * A register instance. It reads the directory the module's own
+   * instance writes; this one holds nothing.
+   *
+   * @returns the register
+   */
+  private agentRegister(): any {
+    const { log } = this.deps;
+    log.debug("Entering Scim.agentRegister().");
+    // Loaded at the call. agents.ts registers nothing, and requiring
+    // it from the top of this file is not what the write is asking.
+    const loaded = require('../common/agents');
+    const register = new loaded.Agents(loaded.Agents.defaultDeps());
+    log.debug("Leaving Scim.agentRegister().");
+    return register;
+  }
+
+  /**
+   * The RDNs of a DN, split on unescaped commas.
+   *
+   * @param dn - a distinguished name
+   * @returns the RDNs, untrimmed
+   */
+  private dnRdns(dn: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Scim.dnRdns().");
+    const parts: string[] = [];
+    let cur = '';
+    let i = 0;
+    while (i < dn.length) {
+      const ch = dn.charAt(i);
+      if (ch === '\\' && i + 1 < dn.length) {
+        cur += ch + dn.charAt(i + 1);
+        i += 2;
+      } else if (ch === ',') {
+        parts.push(cur);
+        cur = '';
+        i += 1;
+      } else {
+        cur += ch;
+        i += 1;
+      }
+    }
+    parts.push(cur);
+    log.debug("Leaving Scim.dnRdns(). " + parts.length);
+    return parts;
+  }
+
+  /**
+   * One RDN as `type=value`, lower case, or empty.
+   *
+   * @param rdn - one RDN
+   * @returns the key
+   */
+  private rdnKey(rdn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Scim.rdnKey().");
+    const eq = rdn.indexOf('=');
+    if (eq < 0) {
+      log.debug("Leaving Scim.rdnKey(). None.");
+      return '';
+    }
+    const type = rdn.slice(0, eq).trim().toLowerCase();
+    const value = rdn.slice(eq + 1).trim().toLowerCase();
+    const key = type + '=' + value;
+    log.debug("Leaving Scim.rdnKey().");
+    return key;
   }
 
   private sendScimError(req: ScimRequest, res: any, info: CallInfo,
@@ -2988,6 +3199,12 @@ class Scim {
         // A `cn` derived above where the entry held none is the service's
         // filling of an empty name, not the caller's change of one
         // (`ProtectedFields.filling()`).
+        // #3028: a person is under ou=users, so this is null. An entry
+        // whose immediate parent RDN is ou=agents is the register.
+        const agentRefusal = this.agentRegisterRefusal(req, dn);
+        if (agentRefusal) {
+          throw undoCreate(agentRefusal);
+        }
         const writePersonNow = (): any => {
           const write = (): any => {
             return directory.writePerson(dn, converted.attributes,
@@ -3071,6 +3288,12 @@ class Scim {
           if (refusedHere) {
             throw refusedHere;
           }
+        }
+        // #3028: a person id is not an ou=agents DN, so this is null.
+        const agentRefusal = this.agentRegisterRefusal((ctx || {}).req,
+          resource.id);
+        if (agentRefusal) {
+          throw agentRefusal;
         }
         const removed = directory.deletePerson(resource.id);
         if (!removed.ok && removed.reason === 'protected') {
@@ -3229,6 +3452,12 @@ class Scim {
               return directory.dnForResourceId(value);
             });
         }
+        // #3028: a new group is under ou=groups. An entry already sitting
+        // directly under ou=agents is the register.
+        const agentRefusal = this.agentRegisterRefusal(req, dn);
+        if (agentRefusal) {
+          throw agentRefusal;
+        }
         const written = directory.writeGroupEntry(dn, converted.attributes);
         if (!written.ok && written.reason === 'protected-field') {
           throw this.protectedRefusal(req, written);
@@ -3278,6 +3507,14 @@ class Scim {
             'delete the Security Administrator\'s group');
           if (refusedHere) {
             throw refusedHere;
+          }
+        }
+        if (doomed) {
+          // #3028: the same refusal as the group write, on the stored DN.
+          const agentRefusal = this.agentRegisterRefusal((ctx || {}).req,
+            doomed.dn);
+          if (agentRefusal) {
+            throw agentRefusal;
           }
         }
         const removed = directory.deleteGroupEntry(resource.id);
@@ -4446,5 +4683,6 @@ export = {
   PROSE_ROUTES: Scim.PROSE_ROUTES,
   prose: Scim.prose,
   enabled: slot.forward('enabled'),
-  description: slot.forward('description')
+  description: slot.forward('description'),
+  agentRegisterRefusal: slot.forward('agentRegisterRefusal')
 };

@@ -385,6 +385,31 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 
 ---
 
+## AN AGENT DOES NOT ADMINISTER THE REGISTER (#3028)
+
+There is no Agent resource. A User is a person under `ou=users`
+(`isPersonEntry`), and a Group create is `cn=<name>,ou=groups`. Neither
+names an entry whose immediate parent RDN is exactly `ou=agents`.
+`ou=agentsmith`, `ou=secret-agents`, and a later `ou=agents` are not
+that RDN. A child of `ou=agents,ou=spiffe` has it.
+
+`Scim.agentRegisterRefusal()` is asked where a DN is written or deleted:
+the User ingress before `writePerson`, the Group ingress before
+`writeGroupEntry`, and both degress handlers. Any other parent is not
+this question, so a person write, including `active: false`, is
+unchanged. An agent caller of such an entry is 403, `STS-AGENT-0004`,
+"An agent does not administer the register." The code is marked and is
+not in the JSON.
+
+The caller resolves the way `/admin-api/agents` does. A stored OAuth
+client id, `urn:uuid:` of an agent id, and a stored SPIFFE ID are an
+agent. So is a DN whose immediate parent RDN is exactly `ou=agents`. A
+bare username is not. A client id is not looked up as an agent id. An
+application is not an agent because its kind is application. A
+credential confers no authority: the refusal issues nothing.
+
+---
+
 ## THE SECURITY ADMINISTRATOR'S GROUP AND HOLDERS (#645, 2026-11-02)
 
 (Since #2733 every caller is refused these writes first while
