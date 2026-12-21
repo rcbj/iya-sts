@@ -1,0 +1,558 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_holds.js
+//
+// ===========================================================================
+// RESTRICTION HOLDS (#3028, section 14), in process.
+//
+// The real store, not a stub and not a scan of its source. A hold
+// names an agent-host id from the list the caller passes. A missing
+// host is a refusal, not a pass. The actor is the caller argument.
+// Restore reads the row. A cleared hold stays cleared, and place does
+// not delete standing-approval ids. check refuses a held agent and
+// refuses an unknown hold id.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const holds = require('../common/agent_holds');
+const errorCodes = require('../common/error_codes');
+
+const log = require('bunyan').createLogger({ name: 'agent_holds',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const NAME_HOST = 'Name the agent host.';
+const NAME_HOSTS = 'Name the agent hosts.';
+const NOT_HOST = 'That host is not an agent host.';
+const NAME_TEXT = 'A hold names an agent-host id, not free text.';
+const NAME_CALLER = 'Name the caller.';
+const NAME_USER = 'Name the user.';
+const NAME_AGENT = 'Name the agent.';
+const NAME_HOLD = 'Name the hold.';
+const NO_HOLD = 'No such hold.';
+const HELD = 'That agent is held on this host.';
+const CODE_HOST = 'STS-AGENT-0215';
+const CODE_HOSTS = 'STS-AGENT-0216';
+const CODE_NOT_HOST = 'STS-AGENT-0217';
+const CODE_TEXT = 'STS-AGENT-0224';
+const CODE_CALLER = 'STS-AGENT-0218';
+const CODE_USER = 'STS-AGENT-0219';
+const CODE_AGENT = 'STS-AGENT-0220';
+const CODE_HOLD = 'STS-AGENT-0221';
+const CODE_NO_HOLD = 'STS-AGENT-0222';
+const CODE_HELD = 'STS-AGENT-0223';
+const NOW = 1700000000000;
+const HOLD_CAP = 10000;
+const ARCHIVE_CAP = 1000;
+
+function codeOf(result) {
+  log.debug('Entering codeOf().');
+  const code = errorCodes.codeOf(result);
+  log.debug('Leaving codeOf().');
+  return code;
+}
+
+function clean(result) {
+  log.debug('Entering clean().');
+  const text = JSON.stringify(result);
+  log.debug('Leaving clean().');
+  return text.indexOf('STS-') < 0;
+}
+
+function expect(t, result, code, sentence, what) {
+  log.debug('Entering expect().');
+  const errors = result && result.errors;
+  t.check(codeOf(result) === code && result && result.ok === false &&
+    errors && errors.length === 1 && errors[0] === sentence &&
+    clean(result), what, JSON.stringify(result));
+  log.debug('Leaving expect().');
+}
+
+function hostList() {
+  log.debug('Entering hostList().');
+  const list = [{ id: 'Host-1' }, { id: 'Host-2' }];
+  log.debug('Leaving hostList().');
+  return list;
+}
+
+function fresh(realm) {
+  log.debug('Entering fresh().');
+  const Store = holds.constructor;
+  const store = new Store({
+    log: log,
+    errorCodes: errorCodes,
+    realms: {
+      currentId: function () {
+        return realm || 'realm-a';
+      }
+    },
+    now: function () {
+      return NOW;
+    }
+  });
+  log.debug('Leaving fresh().');
+  return store;
+}
+
+function placeFor(store, user, agent, approvals, caller) {
+  log.debug('Entering placeFor().');
+  const body = {
+    userId: user,
+    hostId: '  HOST-1 ',
+    hosts: hostList(),
+    actor: 'forged',
+    status: 'cleared',
+    at: 1,
+    realm: 'somewhere-else',
+    standingApprovalIds: approvals
+  };
+  if (agent) {
+    body.agentId = agent;
+  }
+  const placed = store.place(body, caller || 'ada');
+  log.debug('Leaving placeFor().');
+  return placed;
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  t.log.info('=== 1. the host is an agent-host id ===');
+  hostId(t);
+  t.log.info('=== 2. the actor is the caller ===');
+  actor(t);
+  t.log.info('=== 3. restore reads the row ===');
+  restored(t);
+  t.log.info('=== 4. check refuses a held agent ===');
+  checked(t);
+  t.log.info('=== 5. a full store still accepts a place ===');
+  capped(t);
+  t.log.info('=== 6. another store and another realm ===');
+  separated(t);
+  log.debug('Leaving run().');
+}
+
+function hostId(t) {
+  log.debug('Entering hostId().');
+  const store = fresh();
+  expect(t, store.place({ actor: 'ada' }), CODE_HOST, NAME_HOST,
+    '1a. a missing host is refused, and the body actor is not enough');
+  expect(t, store.place({ hostId: '   ', hosts: hostList(),
+    userId: 'alice' }, 'ada'), CODE_HOST, NAME_HOST,
+    '1b. a blank host is missing');
+  expect(t, store.place({ hostId: 'Host-1', userId: 'alice' }, 'ada'),
+    CODE_HOSTS, NAME_HOSTS,
+    '1c. a missing host list is refused');
+  expect(t, store.place({ hostId: 'Host-1', hosts: ['Host-1'],
+    userId: 'alice' }, 'ada'), CODE_TEXT, NAME_TEXT,
+    '1d. a list of free text is not a host list');
+  expect(t, store.place({ hostId: { id: 'Host-1' }, hosts: hostList(),
+    userId: 'alice' }, 'ada'), CODE_TEXT, NAME_TEXT,
+    '1e. a host object is not a host id');
+  expect(t, store.place({ hostId: 'Host-9', hosts: hostList(),
+    userId: 'alice' }, 'ada'), CODE_NOT_HOST, NOT_HOST,
+    '1f. an id that is not in the list is refused');
+  expect(t, store.check({ agentId: 'agent-1', hosts: hostList(),
+    holdId: 'missing' }), CODE_HOST, NAME_HOST,
+    '1g. check does not skip a missing host, even with a hold id');
+  expect(t, store.check({ agentId: 'agent-1', hostId: 'Host-1',
+    holdId: 'missing' }), CODE_HOSTS, NAME_HOSTS,
+    '1h. check does not skip a missing host list');
+  expect(t, store.check({ agentId: 'agent-1', hostId: 'Host-9',
+    hosts: hostList(), holdId: 'missing', at: 0 }), CODE_NOT_HOST,
+    NOT_HOST, '1i. check does not treat an unknown host as no hold');
+  const open = store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  t.check(open.ok === true && open.held === false &&
+    open.status === 'none' && clean(open),
+    '1j. a refusal did not leave a hold behind', JSON.stringify(open));
+  log.debug('Leaving hostId().');
+}
+
+function actor(t) {
+  log.debug('Entering actor().');
+  const store = fresh();
+  expect(t, store.place({ hostId: 'Host-1', hosts: hostList(),
+    userId: 'alice', actor: 'forged' }), CODE_CALLER, NAME_CALLER,
+    '2a. a missing caller is refused, even when the body names one');
+  expect(t, store.place({ hostId: 'Host-1', hosts: hostList(),
+    actor: 'ada' }, 'ada'), CODE_USER, NAME_USER,
+    '2b. a missing user is refused');
+  const placed = placeFor(store, 'alice', 'agent-1',
+    ['keep-me', 'also'], { name: 'ada', sub: 'urn:uuid:other' });
+  const hold = placed.ok ? placed.hold : null;
+  const event = hold && hold.events && hold.events[0];
+  t.check(placed.ok === true && hold && hold.actor === 'ada' &&
+    hold.actor !== 'forged' && hold.status === 'held' &&
+    hold.hostId === 'Host-1' && hold.realm === 'realm-a' &&
+    hold.userId === 'alice' && event && event.actor === 'ada' &&
+    event.at === NOW && event.status === 'held' &&
+    event.action === 'place' &&
+    JSON.stringify(hold.standingApprovalIds) ===
+      JSON.stringify(['keep-me', 'also']),
+    '2c. place records the caller, the list\'s host id, and the ' +
+      'server clock', JSON.stringify(placed));
+  const bySub = placeFor(store, 'bob', 'agent-2', ['one'],
+    { sub: 'urn:uuid:op' });
+  t.check(bySub.ok === true && bySub.hold.actor === 'urn:uuid:op',
+    '2d. a caller with no name is recorded by sub',
+    JSON.stringify(bySub));
+  log.debug('Leaving actor().');
+}
+
+function restored(t) {
+  log.debug('Entering restored().');
+  const store = fresh();
+  const placed = placeFor(store, 'alice', 'agent-1',
+    ['keep-me', 'also']);
+  const id = placed.ok ? placed.hold.id : '';
+  expect(t, store.restore({ hosts: hostList() }, 'bea'), CODE_HOLD,
+    NAME_HOLD, '3a. restore without a hold id is refused');
+  expect(t, store.restore({ holdId: 'no-such', hosts: hostList() },
+    'bea'), CODE_NO_HOLD, NO_HOLD,
+    '3b. an unknown hold id is refused');
+  expect(t, store.restore({ holdId: id }, 'bea'), CODE_HOSTS,
+    NAME_HOSTS, '3c. restore does not skip a missing host list');
+  const still = store.get(id);
+  t.check(still.ok === true && still.hold.status === 'held',
+    '3d. a refused restore leaves the hold in place',
+    JSON.stringify(still));
+  expect(t, store.restore({ holdId: id, hosts: [{ id: 'Host-2' }],
+    status: 'cleared' }, 'bea'), CODE_NOT_HOST, NOT_HOST,
+    '3e. restore refuses when the stored host is not in the list');
+  const dropped = store.get(id);
+  t.check(dropped.ok === true && dropped.hold.status === 'held' &&
+    JSON.stringify(dropped.hold.standingApprovalIds) ===
+      JSON.stringify(['keep-me', 'also']),
+    '3f. a host miss does not clear the hold or its approvals',
+    JSON.stringify(dropped));
+  const cleared = store.restore({
+    holdId: id,
+    hosts: hostList(),
+    hostId: 'Host-2',
+    status: 'held',
+    actor: 'forged',
+    standingApprovalIds: []
+  }, 'bea');
+  const again = store.restore({
+    holdId: id,
+    hosts: hostList(),
+    status: 'held',
+    actor: 'forged',
+    standingApprovalIds: ['gone']
+  }, 'cara');
+  const read = store.get(id);
+  const ids = '["keep-me","also"]';
+  t.check(cleared.ok === true && cleared.hold.status === 'cleared' &&
+    cleared.hold.actor === 'bea' &&
+    JSON.stringify(cleared.hold.standingApprovalIds) === ids &&
+    again.ok === true && again.hold.status === 'cleared' &&
+    again.hold.actor === 'cara' &&
+    JSON.stringify(again.hold.standingApprovalIds) === ids &&
+    read.ok === true && read.hold.status === 'cleared' &&
+    JSON.stringify(read.hold.standingApprovalIds) === ids,
+    '3g. a cleared hold stays cleared and the approvals stay',
+    JSON.stringify([cleared, again, read]));
+  if (again.ok) {
+    again.hold.standingApprovalIds.push('extra');
+    again.hold.status = 'held';
+  }
+  const reread = store.get(id);
+  t.check(reread.ok === true && reread.hold.status === 'cleared' &&
+    reread.hold.standingApprovalIds.indexOf('extra') < 0,
+    '3h. a returned list is not the stored list',
+    JSON.stringify(reread));
+  const replaced = store.place({
+    userId: 'alice',
+    hostId: 'host-1',
+    hosts: hostList(),
+    actor: 'forged',
+    standingApprovalIds: ['also', 'added']
+  }, 'ada');
+  const kept = replaced.ok ? replaced.hold.standingApprovalIds : [];
+  t.check(replaced.ok === true && replaced.hold.id === id &&
+    replaced.hold.status === 'held' &&
+    replaced.hold.actor === 'ada' &&
+    JSON.stringify(kept) === JSON.stringify(['keep-me', 'also',
+      'added']),
+    '3i. place holds again and does not delete stored approvals',
+    JSON.stringify(replaced));
+  log.debug('Leaving restored().');
+}
+
+function checked(t) {
+  log.debug('Entering checked().');
+  const store = fresh();
+  const placed = placeFor(store, 'alice', 'agent-1',
+    ['keep-me', 'also']);
+  const id = placed.ok ? placed.hold.id : '';
+  expect(t, store.check({
+    agentId: 'agent-1',
+    hostId: 'host-1',
+    hosts: hostList(),
+    at: 0,
+    actor: 'forged'
+  }), CODE_HELD, HELD,
+    '4a. a held agent is refused, and a past at does not open it');
+  const otherAgent = store.check({
+    agentId: 'agent-9',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  t.check(otherAgent.ok === true && otherAgent.held === false,
+    '4b. an agent the hold did not list is not held',
+    JSON.stringify(otherAgent));
+  expect(t, store.check({
+    agentId: 'agent-9',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    userId: 'alice',
+    at: 0
+  }), CODE_HELD, HELD,
+    '4c. every agent for that user on that host is held');
+  const otherUser = store.check({
+    agentId: 'agent-9',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    userId: 'bob',
+    at: 0
+  });
+  t.check(otherUser.ok === true && otherUser.held === false,
+    '4d. another user on the same host is not held',
+    JSON.stringify(otherUser));
+  const otherHost = store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-2',
+    hosts: hostList(),
+    userId: 'alice'
+  });
+  t.check(otherHost.ok === true && otherHost.held === false,
+    '4e. the same agent on another host is not held',
+    JSON.stringify(otherHost));
+  expect(t, store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    holdId: 'no-such-hold',
+    at: 0
+  }), CODE_NO_HOLD, NO_HOLD,
+    '4f. an unknown hold id is a refusal, not a pass');
+  expect(t, store.check({
+    hostId: 'Host-1',
+    hosts: hostList()
+  }), CODE_AGENT, NAME_AGENT,
+    '4g. a missing agent is refused');
+  const row = store.get(id);
+  t.check(row.ok === true && row.hold.status === 'held' &&
+    row.hold.actor === 'ada',
+    '4h. check does not rewrite the actor or the status',
+    JSON.stringify(row));
+  const cleared = store.restore({ holdId: id, hosts: hostList() },
+    'bea');
+  const seen = store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    holdId: id,
+    at: 1
+  });
+  t.check(cleared.ok === true && seen.ok === true &&
+    seen.held === false && seen.status === 'cleared' &&
+    seen.holdId === id && seen.at === NOW &&
+    JSON.stringify(seen.standingApprovalIds) ===
+      JSON.stringify(['keep-me', 'also']) && clean(seen),
+    '4i. a cleared hold is not a hold, and its approvals come back',
+    JSON.stringify(seen));
+  const wide = fresh();
+  wide.place({
+    userId: 'alice',
+    hostId: 'Host-1',
+    hosts: hostList()
+  }, 'ada');
+  expect(t, wide.check({
+    agentId: 'agent-9',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  }), CODE_HELD, HELD,
+    '4j. a hold that names no agent holds every agent there');
+  const outside = wide.check({
+    agentId: 'agent-9',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    userId: 'bob'
+  });
+  t.check(outside.ok === true && outside.held === false,
+    '4k. that hold still does not cover another user',
+    JSON.stringify(outside));
+  log.debug('Leaving checked().');
+}
+
+function capped(t) {
+  log.debug('Entering capped().');
+  const store = fresh();
+  const hosts = [{ id: 'Host-1' }];
+  const first = store.place({
+    userId: 'user-0',
+    hostId: 'Host-1',
+    hosts: hosts,
+    agentId: 'agent-0',
+    standingApprovalIds: ['keep-a', 'keep-b']
+  }, 'admin');
+  let failed = null;
+  if (!first.ok) {
+    failed = first;
+  }
+  for (let i = 1; i < HOLD_CAP && !failed; i += 1) {
+    const placed = store.place({
+      userId: 'user-' + i,
+      hostId: 'Host-1',
+      hosts: hosts,
+      agentId: 'agent-' + i
+    }, 'admin');
+    if (!placed.ok) {
+      failed = placed;
+    }
+  }
+  const extra = failed ? null : store.place({
+    userId: 'user-extra',
+    hostId: 'Host-1',
+    hosts: hosts,
+    agentId: 'agent-extra'
+  }, 'admin');
+  const evicted = first.ok ? store.get(first.hold.id) : null;
+  t.check(!failed && extra && extra.ok === true &&
+    evicted && evicted.ok === true &&
+    evicted.hold.status === 'cleared' &&
+    JSON.stringify(evicted.hold.standingApprovalIds) ===
+      JSON.stringify(['keep-a', 'keep-b']),
+    '5a. the next place succeeds and the oldest hold is kept cleared',
+    failed ? JSON.stringify(failed) : JSON.stringify(evicted));
+  const revived = store.place({
+    userId: 'user-0',
+    hostId: 'host-1',
+    hosts: hosts,
+    actor: 'forged',
+    standingApprovalIds: []
+  }, 'boss');
+  t.check(revived.ok === true && first.ok &&
+    revived.hold.id === first.hold.id &&
+    revived.hold.status === 'held' && revived.hold.actor === 'boss' &&
+    JSON.stringify(revived.hold.standingApprovalIds) ===
+      JSON.stringify(['keep-a', 'keep-b']),
+    '5b. placing that user again keeps the hold and its approvals',
+    JSON.stringify(revived));
+  // The revived row is active again. A full store evicts an older
+  // row and still accepts the next place.
+  let more = true;
+  let last = null;
+  for (let n = 0; n < ARCHIVE_CAP && more; n += 1) {
+    last = store.place({
+      userId: 'archive-' + n,
+      hostId: 'Host-1',
+      hosts: hosts,
+      agentId: 'agent-archive-' + n
+    }, 'admin');
+    if (!last || last.ok !== true) {
+      more = false;
+    }
+  }
+  t.check(more && last && last.ok === true,
+    '5c. places past the archive cap still succeed',
+    last ? JSON.stringify(last) : 'no place');
+  expect(t, store.check({
+    agentId: 'agent-0',
+    hostId: 'Host-1',
+    hosts: hosts,
+    holdId: 'not-a-hold',
+    at: 0
+  }), CODE_NO_HOLD, NO_HOLD,
+    '5d. an unknown hold id is still not a pass when the store is full');
+  log.debug('Leaving capped().');
+}
+
+function separated(t) {
+  log.debug('Entering separated().');
+  const one = fresh();
+  const two = fresh();
+  const placed = placeFor(one, 'alice', 'agent-1', ['keep-me']);
+  const other = two.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  t.check(placed.ok === true && other.ok === true &&
+    other.held === false,
+    '6a. a second store does not see the first store\'s hold',
+    JSON.stringify(other));
+  const state = { id: 'realm-a' };
+  const Store = holds.constructor;
+  const store = new Store({
+    log: log,
+    errorCodes: errorCodes,
+    realms: {
+      currentId: function () {
+        return state.id;
+      }
+    },
+    now: function () {
+      return NOW;
+    }
+  });
+  const local = placeFor(store, 'alice', 'agent-1', ['keep-me']);
+  state.id = 'realm-b';
+  const abroad = store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  const gone = local.ok ? store.get(local.hold.id) : null;
+  state.id = 'realm-a';
+  const home = store.check({
+    agentId: 'agent-1',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  t.check(local.ok === true && abroad.ok === true &&
+    abroad.held === false && gone && gone.ok === false &&
+    codeOf(gone) === CODE_NO_HOLD && home.ok === false &&
+    codeOf(home) === CODE_HELD,
+    '6b. a hold in realm A is not a pass, or a hold, in realm B',
+    JSON.stringify([abroad, gone, home]));
+  const viaModule = holds.place({
+    userId: 'module-user',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    agentId: 'module-agent'
+  }, 'ada');
+  const moduleCheck = holds.check({
+    agentId: 'module-agent',
+    hostId: 'host-1',
+    hosts: hostList(),
+    at: 0
+  });
+  t.check(viaModule.ok === true && moduleCheck.ok === false &&
+    codeOf(moduleCheck) === CODE_HELD &&
+    moduleCheck.errors[0] === HELD,
+    '6c. the module is the store token exchange will call',
+    JSON.stringify([viaModule, moduleCheck]));
+  log.debug('Leaving separated().');
+}
+
+module.exports = {
+  name: 'agent_holds',
+  describe: 'Restriction holds (#3028): a host id, the caller as ' +
+    'actor, restore keeps standing approvals, and check refuses a ' +
+    'held agent',
+  run: run
+};

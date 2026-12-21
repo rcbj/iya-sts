@@ -30,12 +30,16 @@
 // a person, a group, or an application. A credential is a reference
 // and confers no authority. None of these acts changes a token.
 //
-// A presented token without admin:write is refused here, in every mode.
-// The management API's own gate checks scopes only when the mode checks
-// them, and development's open API does not. A request that presents
-// no token stays that open API. A token the gate already verified is
-// read from `res.locals.apiCaller.scopes`. A token the gate did not
-// look at is verified here, against this realm's key and then the
+// A presented token with admin:write is a realm administrator, including
+// one who is also an operator. A presented token without admin:write is
+// admitted here only when its subject is the owner or an operator of the
+// named agent, and that caller is not an administrator. Create, and an
+// act on an agent that person does not hold, stay refused. The management
+// API's own gate checks scopes only when the mode checks them, and
+// development's open API does not. A request that presents no token stays
+// that open API and is not an administrator. A token the gate already
+// verified is read from `res.locals.apiCaller.scopes`. A token the gate
+// did not look at is verified here, against this realm's key and then the
 // default realm's, so a service-wide token under a realm prefix is the
 // same caller.
 // ---------------------------------------------------------------------------
@@ -313,52 +317,116 @@ class AgentsApi {
   }
 
   /**
-   * Whether this write may proceed.
+   * Whether the subject holds this agent, as owner or operator.
+   * Create is never that. A missing id, a long id, and a register
+   * that cannot be read are not. The answer fails closed.
    *
-   * A scope list on the caller is the gate's decision, and
-   * admin:write has to be in it. No list and no token is
-   * development's open API. A token the gate did not read is
-   * verified here, and a scope list that does not include
-   * admin:write is refused. The response is already sent when
+   * @param action - the act
+   * @param body - the body
+   * @param name - the token's subject
+   * @returns whether that person holds the named agent
+   */
+  relates(action: string, body: Json, name: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.relates().");
+    const who = String(name || '').trim();
+    if (action === 'create' || !who || who.length > 128) {
+      log.debug("Leaving AgentsApi.relates(). No.");
+      return false;
+    }
+    const id = String((body && (body.id || body.agent)) || '').trim();
+    if (!id || id.length > 128) {
+      log.debug("Leaving AgentsApi.relates(). No id.");
+      return false;
+    }
+    try {
+      const register = this.deps.loadAgents();
+      const view = register.list({ agent: id });
+      if (!view || view.kind !== 'one' || !view.agent) {
+        log.debug("Leaving AgentsApi.relates(). Missing.");
+        return false;
+      }
+      const found = register.person(who);
+      if (!found || found.kind !== 'person' || !found.dn) {
+        log.debug("Leaving AgentsApi.relates(). Not a person.");
+        return false;
+      }
+      const agent = view.agent;
+      const operators = Array.isArray(agent.operators) ?
+        agent.operators : [];
+      const yes = found.dn === agent.owner ||
+        operators.indexOf(found.dn) >= 0;
+      log.debug("Leaving AgentsApi.relates(). " + yes);
+      return yes;
+    } catch (e) {
+      log.debug("Caught in AgentsApi.relates(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentsApi.relates(). Unreadable.");
+      return false;
+    }
+  }
+
+  /**
+   * Whether this write may proceed, and whether the caller is a
+   * realm administrator.
+   *
+   * admin:write is an administrator, before the owner is considered.
+   * A token without it is admitted only when the subject is the
+   * owner or an operator of the named agent, and is not an
+   * administrator. No list and no token is development's open API,
+   * and is not an administrator. The response is already sent when
    * this returns false.
    *
    * @param req - the request
    * @param res - the response
-   * @returns whether to act, and the claims when this door verified
+   * @param action - the act
+   * @param body - the body
+   * @returns whether to act, the claims this door verified, and the
+   *   administrator flag
    */
-  writeAdmitted(req: Json, res: Json): { ok: boolean, claims: Json | null } {
+  writeAdmitted(req: Json, res: Json, action: string, body: Json):
+      { ok: boolean, claims: Json | null, administrator: boolean } {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.writeAdmitted().");
     const caller = res.locals && res.locals.apiCaller;
-    const action = String((req.params && req.params.action) || '');
+    const asked = String(action || '');
     if (caller && Array.isArray(caller.scopes)) {
       if (caller.scopes.indexOf('admin:write') >= 0) {
         log.debug("Leaving AgentsApi.writeAdmitted(). The gate's token.");
-        return { ok: true, claims: null };
+        return { ok: true, claims: null, administrator: true };
       }
-      this.refuseWrite(res, action, this.callerLabel(caller, null));
+      if (this.relates(asked, body, caller.name)) {
+        log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
+        return { ok: true, claims: null, administrator: false };
+      }
+      this.refuseWrite(res, asked, this.callerLabel(caller, null));
       log.debug("Leaving AgentsApi.writeAdmitted(). Refused.");
-      return { ok: false, claims: null };
+      return { ok: false, claims: null, administrator: false };
     }
     const token = this.presentedToken(req);
     if (!token) {
       log.debug("Leaving AgentsApi.writeAdmitted(). No token.");
-      return { ok: true, claims: null };
+      return { ok: true, claims: null, administrator: false };
     }
     const claims = this.verifiedClaims(token);
     if (!claims) {
-      this.refuseWrite(res, action, '');
+      this.refuseWrite(res, asked, '');
       log.debug("Leaving AgentsApi.writeAdmitted(). Unverified.");
-      return { ok: false, claims: null };
+      return { ok: false, claims: null, administrator: false };
     }
     const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
-    if (scopes.indexOf('admin:write') < 0) {
-      this.refuseWrite(res, action, this.callerLabel(null, claims));
-      log.debug("Leaving AgentsApi.writeAdmitted(). No admin:write.");
-      return { ok: false, claims: null };
+    const username = String(claims.username || '').trim();
+    if (scopes.indexOf('admin:write') >= 0) {
+      log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
+      return { ok: true, claims: claims, administrator: true };
     }
-    log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
-    return { ok: true, claims: claims };
+    if (this.relates(asked, body, username)) {
+      log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
+      return { ok: true, claims: claims, administrator: false };
+    }
+    this.refuseWrite(res, asked, this.callerLabel(null, claims));
+    log.debug("Leaving AgentsApi.writeAdmitted(). No admin:write.");
+    return { ok: false, claims: null, administrator: false };
   }
 
   /**
@@ -372,11 +440,14 @@ class AgentsApi {
    *
    * @param caller - the gate's caller
    * @param claims - the claims this door verified, or null
+   * @param administrator - whether the token carries admin:write
    * @returns the actor
    */
-  actorOf(caller: Json, claims: Json | null): Json {
+  actorOf(caller: Json, claims: Json | null,
+      administrator: boolean): Json {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.actorOf().");
+    const admin = administrator === true;
     if (claims) {
       const clientId = String(claims.client_id || '').trim().slice(0, 256);
       const sub = String(claims.sub || '').trim().slice(0, 256);
@@ -387,7 +458,8 @@ class AgentsApi {
         name: (username || clientId).slice(0, 256),
         kind: application ? 'application' : 'person',
         sub: sub,
-        clientId: clientId
+        clientId: clientId,
+        administrator: admin
       };
       log.debug("Leaving AgentsApi.actorOf(). From the token.");
       return actor;
@@ -396,7 +468,8 @@ class AgentsApi {
       name: String((caller && caller.name) || ''),
       kind: String((caller && caller.kind) || ''),
       sub: String((caller && caller.sub) || ''),
-      clientId: String((caller && caller.clientId) || '')
+      clientId: String((caller && caller.clientId) || ''),
+      administrator: admin
     };
     log.debug("Leaving AgentsApi.actorOf(). From the caller.");
     return actor;
@@ -498,9 +571,10 @@ class AgentsApi {
           log.debug("Entering the management API agents action.");
           const body = parseBody(req) || {};
           const action = String(req.params.action || '');
-          // A presented token without admin:write is refused before
-          // the act is named, in every mode. No token is development.
-          const admitted = self.writeAdmitted(req, res);
+          // admin:write is an administrator. A token without it is
+          // admitted only for that agent's owner or an operator.
+          // No token is development, and is not an administrator.
+          const admitted = self.writeAdmitted(req, res, action, body);
           if (!admitted.ok) {
             log.debug("Leaving the management API agents action. " +
               "No admin:write.");
@@ -510,7 +584,8 @@ class AgentsApi {
           // never the body's (#1579). The client id is read only to
           // match a stored OAuth credential.
           const caller = res.locals && res.locals.apiCaller;
-          const actor = self.actorOf(caller, admitted.claims);
+          const actor = self.actorOf(caller, admitted.claims,
+            admitted.administrator);
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');
@@ -520,8 +595,9 @@ class AgentsApi {
             log.debug("Leaving the management API agents action. Unknown.");
             return Promise.resolve();
           }
-          return Promise.resolve().then(function (): void {
-            const result = register.act(action, body, actor);
+          return Promise.resolve().then(function (): Json {
+            return register.act(action, body, actor);
+          }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || 'STS-AGENT-0006';
               self.sendRefusal(res, code, (result && result.errors) ||

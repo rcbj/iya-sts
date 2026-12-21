@@ -16534,6 +16534,47 @@ class OAuth2Server {
                              unknownClient.description);
     }
 
+    // AN AGENT'S OAUTH CLIENT (#3028): a client id stored on an agent
+    // as a suspended credential, or only as revoked ones, cannot
+    // authenticate. An ordinary client is not stored there and is not
+    // asked. An active or inactive row, including one recorded again
+    // after a revoked row of the same reference, continues. Removing
+    // the reference is not this check. A clientless grant names none.
+    if (client.client_id) {
+      let block: any = null;
+      let blockCode = 'STS-AGENT-0161';
+      let blockSentence =
+        'That OAuth client credential is suspended or revoked.';
+      try {
+        const agents = require('../common/agents');
+        block = agents.oauthClientBlock(client.client_id);
+        if (block) {
+          blockCode = errorCodes.codeOf(block) || blockCode;
+          if (block.errors && block.errors[0]) {
+            blockSentence = String(block.errors[0]);
+          }
+        }
+      } catch (e) {
+        // The register could not be asked. Fail closed, and do not
+        // call that the credential's own status.
+        log.debug("Caught in OAuth2Server.tokenGrant(): " +
+                  ((e && e.message) || e));
+        block = { ok: false };
+        blockCode = 'STS-AGENT-0006';
+        blockSentence = 'The agent could not be stored.';
+      }
+      if (block) {
+        if (presented.basic) {
+          res.set('WWW-Authenticate', self.basicChallenge());
+        }
+        log.debug("Leaving the token endpoint. An agent client.");
+        errorCodes.mark(res, blockCode);
+        log.debug("Leaving OAuth2Server.tokenGrant().");
+        return self.oauthError(res, 401, 'invalid_client',
+                               blockSentence);
+      }
+    }
+
     // FAPI (#138): one client, however many ways the request names it.
     const identified = fapi.clientIdentifierRefusal(
       self.presentedClientIds(req, body));

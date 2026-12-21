@@ -11,8 +11,9 @@
 // An agent is an entry under ou=agents. It is not a person. The owner and
 // the sponsor are a person, a group, or an application. An agent cannot
 // be either, and the lifecycle moves only by an explicit act. Nothing
-// here changes a token. A presented token without admin:write is refused.
-// A request with no token is development's open management API.
+// here changes a token. A presented token without admin:write is refused
+// unless its subject is that agent's owner or an operator. A request
+// with no token is development's open management API.
 //
 //   1. the refusals: a missing owner before a missing sponsor, a name
 //      that is not a person, an agent DN before that check, a container
@@ -30,7 +31,8 @@
 //      clamps;
 //   7. the management API door: an unknown action names the acts, a
 //      missing owner is 400, no answer carries a code, and a presented
-//      token without admin:write is 403;
+//      token without admin:write is 403 unless the subject is that
+//      agent's owner or an operator;
 //   8. the page escapes an id, and a missing credentials array is an
 //      empty table;
 //   9. a credential is a reference. It confers no authority. A live
@@ -45,6 +47,10 @@
 //      owner can be replaced, and the agent can still be revoked.
 //  12. a group can own an agent and an application can sponsor one.
 //      Realm B does not return realm A's agent.
+//  13. history and audit, reassignment, operators, a disabled or
+//      deleted owner, delegations and sessions, a sponsor's
+//      departure, a role, the entry's uuid, an OAuth client the token
+//      endpoint would refuse, and a digest spent before it is stored.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -103,6 +109,11 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
 const NOT_ACTIVE_CRED = 'That credential cannot be activated while ' +
   'the agent is not active.';
+const OPERATOR = 'An operator cannot change the owner, the sponsor, ' +
+  'or the operators.';
+const CANNOT_DELEGATE = 'A restricted agent cannot delegate further.';
+const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
+  'revoked.';
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
 const NOT_USABLE = 'The credential is not usable. It confers no ' +
@@ -314,12 +325,19 @@ function body(t) {
   const terminated = move(secondId, 'terminate');
   t.check(terminated.ok === true &&
     terminated.agent.lifecycle === 'terminated',
-    '3n. terminate is the one act a revoked agent allows',
+    '3n. terminate of a revoked agent stores terminated',
     JSON.stringify(terminated));
   expect(t, move(secondId, 'resume'), 'STS-AGENT-0008', TERMINAL,
     '3o. a terminated agent cannot be resumed');
-  expect(t, move(secondId, 'expire'), 'STS-AGENT-0003', NOT_ALLOWED,
-    '3p. another act on a terminated agent is not a transition');
+  const expiredTerminated = move(secondId, 'expire');
+  t.check(expiredTerminated.ok === true &&
+    expiredTerminated.agent.lifecycle === 'expired',
+    '3p. expire of a terminated agent stores expired',
+    JSON.stringify(expiredTerminated));
+  expect(t, move(secondId, 'resume'), 'STS-AGENT-0008', TERMINAL,
+    '3p. that agent cannot be resumed');
+  expect(t, move(secondId, 'activate'), 'STS-AGENT-0003', NOT_ALLOWED,
+    '3p. that agent cannot be activated');
 
   t.log.info('=== 4. effective expiry ===');
   const pastPending = make(alice, bob, { expiresAt: PAST,
@@ -330,8 +348,18 @@ function body(t) {
     pastPending.agent.effectiveLifecycle === 'expired',
     '4a. a pending agent past its expiry is still pending, and a ' +
     'reader sees expired', JSON.stringify(pastPending));
-  expect(t, move(pastId, 'expire'), 'STS-AGENT-0003', NOT_ALLOWED,
-    '4b. expire is not an act on a pending agent');
+  const pendingLife = make(alice, bob, {
+    purpose: 'pending-expire ' + stamp });
+  const pendingExpired = move(pendingLife.agent.id, 'expire');
+  t.check(pendingLife.ok === true && pendingExpired.ok === true &&
+    pendingExpired.agent.lifecycle === 'expired' &&
+    pendingExpired.agent.effectiveLifecycle === 'expired',
+    '4b. expire of a pending agent stores expired',
+    JSON.stringify(pendingExpired));
+  expect(t, move(pendingLife.agent.id, 'resume'), 'STS-AGENT-0008',
+    TERMINAL, '4b. that expired agent cannot be resumed');
+  expect(t, move(pendingLife.agent.id, 'activate'), 'STS-AGENT-0003',
+    NOT_ALLOWED, '4b. that expired agent cannot be activated');
   const pastActive = move(pastId, 'activate');
   t.check(pastActive.ok === true &&
     pastActive.agent.lifecycle === 'active' &&
@@ -444,13 +472,14 @@ function body(t) {
 
   declared(t, alice, bob, stamp);
 
-  bindings(t, alice, stamp);
-
-  principals(t, alice, bob, stamp);
-  realmsOf(t, stamp);
-
-  log.debug('Leaving body().');
-  return Promise.resolve({ stamp: stamp, alice: alice, bob: bob });
+  return bindings(t, alice, stamp).then(function () {
+    return sections(t, alice, bob, stamp);
+  }).then(function () {
+    principals(t, alice, bob, stamp);
+    realmsOf(t, stamp);
+    log.debug('Leaving body().');
+    return { stamp: stamp, alice: alice, bob: bob };
+  });
 }
 
 function fingerprint(label) {
@@ -725,7 +754,7 @@ function declared(t, alice, bob, stamp) {
   log.debug('Leaving declared().');
 }
 
-function bindings(t, alice, stamp) {
+async function bindings(t, alice, stamp) {
   log.debug('Entering bindings().');
   t.log.info('=== 9. credentials ===');
   const client = 'agt-client-' + stamp;
@@ -943,7 +972,7 @@ function bindings(t, alice, stamp) {
   const material = 'workload-attestation-' + stamp;
   const digest = nodeCrypto.createHash('sha256').update(material)
     .digest('hex');
-  const attested = move(pendingId, 'attestWorkload', {
+  const attested = await move(pendingId, 'attestWorkload', {
     credential: workload.id, attestation: material, expiresAt: FUTURE
   });
   const att = attestationOf(attested.agent, digest);
@@ -967,9 +996,10 @@ function bindings(t, alice, stamp) {
   t.check(secondSpiffe.ok === true && secondWorkload.ok === true,
     '9af. precondition: the second agent has a SPIFFE credential',
     JSON.stringify(secondWorkload));
-  expect(t, move(secondId, 'attestWorkload', {
+  const replayed = await move(secondId, 'attestWorkload', {
     credential: secondCred.id, attestation: material, expiresAt: FUTURE
-  }), 'STS-AGENT-0012', REPLAY,
+  });
+  expect(t, replayed, 'STS-AGENT-0012', REPLAY,
     '9ag. the same digest is refused on another agent');
   expect(t, move(pendingId, 'attestWorkload', {
     credential: workload.id, attestation: '   ', expiresAt: FUTURE
@@ -1044,7 +1074,7 @@ function bindings(t, alice, stamp) {
     capWorkload.message && capWorkload.message.split(' ')[2]);
   let lastDigest = null;
   for (let k = 0; k < 32; k += 1) {
-    lastDigest = move(attestedId, 'attestWorkload', {
+    lastDigest = await move(attestedId, 'attestWorkload', {
       credential: capCred.id,
       attestation: 'digest-cap-' + stamp + '-' + k,
       expiresAt: FUTURE
@@ -1054,14 +1084,822 @@ function bindings(t, alice, stamp) {
     lastDigest.agent.attestations.length === 32,
     '9at. an agent can hold 32 attestation digests',
     String(lastDigest.agent.attestations.length));
-  expect(t, move(attestedId, 'attestWorkload', {
+  const overfull = await move(attestedId, 'attestWorkload', {
     credential: capCred.id,
     attestation: 'digest-cap-' + stamp + '-more',
     expiresAt: FUTURE
-  }), 'STS-AGENT-0011', FULL,
+  });
+  expect(t, overfull, 'STS-AGENT-0011', FULL,
     '9au. a full attestation list is refused rather than dropped');
 
+  const room = make(alice, alice, { purpose: 'room ' + stamp });
+  const roomId = room.agent.id;
+  move(roomId, 'activate');
+  const roomWorkload = move(roomId, 'issueCredential', {
+    kind: 'spiffe', ref: 'spiffe://example.test/room/' + stamp
+  });
+  const roomCred = byId(roomWorkload.agent,
+    roomWorkload.message && roomWorkload.message.split(' ')[2]);
+  const spilled = await move(roomId, 'attestWorkload', {
+    credential: roomCred.id,
+    attestation: 'digest-cap-' + stamp + '-more',
+    expiresAt: FUTURE
+  });
+  const spilledDigest = nodeCrypto.createHash('sha256')
+    .update('digest-cap-' + stamp + '-more').digest('hex');
+  const spilledRow = attestationOf(spilled.agent, spilledDigest);
+  t.check(room.ok === true && roomWorkload.ok === true &&
+    spilled.ok === true && spilledRow &&
+    spilled.agent.attestations.length === 1,
+    '9av. a digest refused for a full list is not spent',
+    JSON.stringify(spilled));
+
   log.debug('Leaving bindings().');
+}
+
+function userOf(name) {
+  log.debug('Entering userOf().');
+  const made = ldap.createUser(name, { invent: false, attributes: {
+    givenName: 'Agent', sn: name, mail: name + '@example.test',
+    cn: name } });
+  log.debug('Leaving userOf().');
+  return made;
+}
+
+function personDn(name) {
+  log.debug('Entering personDn().');
+  const found = agents.person(name);
+  const dn = found && found.dn ? found.dn : '';
+  log.debug('Leaving personDn().');
+  return dn;
+}
+
+function urnOf(id) {
+  log.debug('Entering urnOf().');
+  log.debug('Leaving urnOf().');
+  return 'urn:uuid:' + id;
+}
+
+function grantBody(delegator, delegate, sponsor, extra) {
+  log.debug('Entering grantBody().');
+  const body = Object.assign({
+    delegator: delegator,
+    delegate: delegate,
+    sponsor: sponsor,
+    expiresAt: FUTURE,
+    scopes: ['payroll.read'],
+    audiences: ['https://payroll.example'],
+    resources: ['acct:1'],
+    heldScopes: ['payroll.read']
+  }, extra || {});
+  log.debug('Leaving grantBody().');
+  return body;
+}
+
+function storedChange(id) {
+  log.debug('Entering storedChange().');
+  const credentials = require('../common/credentials');
+  const row = credentials.agentStore('readAgentEntry', [id]);
+  const attrs = (row && row.attributes) || {};
+  let raw = '';
+  Object.keys(attrs).forEach(function (name) {
+    if (name.toLowerCase() === 'stsagentlifecyclechange') {
+      raw = String((attrs[name] || [])[0] || '');
+    }
+  });
+  let parsed = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      log.debug('Caught in storedChange(): ' +
+        ((e && e.message) || e));
+      parsed = null;
+    }
+  }
+  log.debug('Leaving storedChange().');
+  return parsed;
+}
+
+function historyOf(id) {
+  log.debug('Entering historyOf().');
+  const change = storedChange(id) || {};
+  const history = Array.isArray(change.history) ? change.history : [];
+  log.debug('Leaving historyOf().');
+  return history;
+}
+
+function entryUuid(id) {
+  log.debug('Entering entryUuid().');
+  const credentials = require('../common/credentials');
+  const row = credentials.agentStore('readAgentEntry', [id]);
+  const attrs = (row && row.attributes) || {};
+  let value = '';
+  Object.keys(attrs).forEach(function (name) {
+    if (name.toLowerCase() === 'entryuuid') {
+      value = String((attrs[name] || [])[0] || '');
+    }
+  });
+  log.debug('Leaving entryUuid().');
+  return value;
+}
+
+function relationships() {
+  log.debug('Entering relationships().');
+  const delegations = require('../common/agent_delegations');
+  const listed = delegations.list() || {};
+  const rows = listed.relationships || [];
+  log.debug('Leaving relationships().');
+  return rows;
+}
+
+function relationshipOf(id) {
+  log.debug('Entering relationshipOf().');
+  let found = null;
+  relationships().forEach(function (row) {
+    if (row && row.id === id) {
+      found = row;
+    }
+  });
+  log.debug('Leaving relationshipOf().');
+  return found;
+}
+
+function sessionOf(id) {
+  log.debug('Entering sessionOf().');
+  const sessions = require('../common/agent_sessions');
+  const listed = sessions.list() || {};
+  let found = null;
+  (listed.sessions || []).forEach(function (row) {
+    if (row && row.id === id) {
+      found = row;
+    }
+  });
+  log.debug('Leaving sessionOf().');
+  return found;
+}
+
+function credByRef(agent, ref) {
+  log.debug('Entering credByRef().');
+  const rows = (agent && agent.credentials) || [];
+  let found = null;
+  rows.forEach(function (row) {
+    if (row.ref === ref && row.status !== 'revoked') {
+      found = row;
+    }
+  });
+  log.debug('Leaving credByRef().');
+  return found;
+}
+
+function lifecycleRows(id) {
+  log.debug('Entering lifecycleRows().');
+  const audit = require('../common/audit');
+  const rows = audit.list().filter(function (row) {
+    return row && row.action === 'agent.lifecycle' && row.target === id;
+  });
+  log.debug('Leaving lifecycleRows().');
+  return rows;
+}
+
+function reassignEvent(id) {
+  log.debug('Entering reassignEvent().');
+  let found = null;
+  historyOf(id).forEach(function (event) {
+    if (event && event.kind === 'reassign') {
+      found = event;
+    }
+  });
+  log.debug('Leaving reassignEvent().');
+  return found;
+}
+
+async function sections(t, alice, bob, stamp) {
+  log.debug('Entering sections().');
+  try {
+    t.log.info('=== 13. history, owners, delegations ===');
+    const capped = make(alice, alice, { purpose: 'hist ' + stamp });
+    const cappedId = capped.agent && capped.agent.id;
+    let lastExpire = capped;
+    for (let i = 0; i < 20; i += 1) {
+      lastExpire = move(cappedId, 'expire');
+    }
+    const history = historyOf(cappedId);
+    let blankFrom = false;
+    history.forEach(function (event) {
+      if (event && event.from === '') {
+        blankFrom = true;
+      }
+    });
+    const rows = lifecycleRows(cappedId);
+    let none = false;
+    let firstExpired = false;
+    let again = false;
+    let badRow = false;
+    rows.forEach(function (row) {
+      if (row.outcome !== 'success' || row.errorCode) {
+        badRow = true;
+      }
+      if (row.summary === 'none to pending') {
+        none = true;
+      }
+      if (row.summary === 'pending to expired') {
+        firstExpired = true;
+      }
+      if (row.summary === 'expired to expired') {
+        again = true;
+      }
+    });
+    const shown = agents.list({ agent: cappedId });
+    t.check(capped.ok === true && lastExpire.ok === true &&
+      lastExpire.agent.lifecycle === 'expired' &&
+      history.length === 16 && blankFrom === false &&
+      shown.agent.lifecycleChange.history === undefined &&
+      none === true && firstExpired === true && again === true &&
+      badRow === false,
+      '13a. history appends, caps, and each expire is audited',
+      JSON.stringify({ length: history.length, blankFrom: blankFrom,
+        none: none, firstExpired: firstExpired, again: again,
+        badRow: badRow, rows: rows.length }));
+
+    const revoked = make(alice, alice, { purpose: 'rev ' + stamp });
+    const revokedId = revoked.agent.id;
+    const once = move(revokedId, 'revoke');
+    const twice = move(revokedId, 'revoke');
+    expect(t, move(revokedId, 'resume'), 'STS-AGENT-0008', TERMINAL,
+      '13b. a revoked agent cannot be resumed');
+    expect(t, move(revokedId, 'activate'), 'STS-AGENT-0003', NOT_ALLOWED,
+      '13b. a revoked agent cannot be activated');
+    t.check(once.ok === true && twice.ok === true &&
+      twice.agent.lifecycle === 'revoked',
+      '13b. revoke of a revoked agent stores revoked',
+      JSON.stringify(twice));
+
+    const ended = make(alice, alice, { purpose: 'end ' + stamp });
+    const endedId = ended.agent.id;
+    const stopped = move(endedId, 'terminate');
+    const stoppedAgain = move(endedId, 'terminate');
+    const endedExpired = move(endedId, 'expire');
+    expect(t, move(endedId, 'resume'), 'STS-AGENT-0008', TERMINAL,
+      '13c. expire of a terminated agent does not make it resumable');
+    expect(t, move(endedId, 'activate'), 'STS-AGENT-0003', NOT_ALLOWED,
+      '13c. that agent cannot be activated');
+    t.check(stopped.ok === true && stoppedAgain.ok === true &&
+      stoppedAgain.agent.lifecycle === 'terminated' &&
+      endedExpired.ok === true &&
+      endedExpired.agent.lifecycle === 'expired',
+      '13c. terminate again, then expire, stores expired',
+      JSON.stringify(endedExpired));
+
+    const moved = make(alice, alice, { purpose: 'own ' + stamp });
+    const movedId = moved.agent.id;
+    move(movedId, 'activate');
+    const suspended = move(movedId, 'suspend');
+    const aliceDn = personDn(alice);
+    const bobDn = personDn(bob);
+    const reassigned = move(movedId, 'update', { owner: bob });
+    const event = reassignEvent(movedId);
+    const view = agents.list({ agent: movedId });
+    t.check(suspended.ok === true &&
+      suspended.agent.lifecycleChange.from === 'active' &&
+      suspended.agent.lifecycleChange.to === 'suspended' &&
+      reassigned.ok === true &&
+      String(reassigned.agent.owner) === bobDn &&
+      view.agent.lifecycleChange.from === 'active' &&
+      view.agent.lifecycleChange.to === 'suspended' &&
+      view.agent.lifecycleChange.history === undefined &&
+      event && event.from === aliceDn && event.to === bobDn,
+      '13d. reassignment records both distinguished names',
+      JSON.stringify({ event: event, view: view.agent &&
+        view.agent.lifecycleChange }));
+
+    const ownerName = 'agt-own-' + stamp;
+    const opName = 'agt-op-' + stamp;
+    const op2Name = 'agt-op2-' + stamp;
+    const madeOwner = userOf(ownerName);
+    const madeOp = userOf(opName);
+    const madeOp2 = userOf(op2Name);
+    const held = make(ownerName, alice, {
+      purpose: 'ops ' + stamp,
+      operators: [ownerName, opName]
+    });
+    const heldId = held.agent && held.agent.id;
+    const ownerActor = { name: ownerName, kind: 'person' };
+    const byOwner = move(heldId, 'update', {
+      sponsor: bob, operators: [ownerName, opName, op2Name]
+    }, ownerActor);
+    const opActor = { name: opName, kind: 'person' };
+    const opSponsor = move(heldId, 'update', { sponsor: alice }, opActor);
+    const opOwner = move(heldId, 'update', { owner: bob }, opActor);
+    const opOps = move(heldId, 'update', {
+      operators: [opName]
+    }, opActor);
+    const adminOp = move(heldId, 'update', { sponsor: alice }, {
+      name: opName, kind: 'person', administrator: true
+    });
+    expect(t, opSponsor, 'STS-AGENT-0064', OPERATOR,
+      '13e. an operator cannot change the sponsor');
+    expect(t, opOwner, 'STS-AGENT-0064', OPERATOR,
+      '13e. an operator cannot change the owner');
+    expect(t, opOps, 'STS-AGENT-0064', OPERATOR,
+      '13e. an operator cannot change the operators');
+    t.check(madeOwner && madeOwner.ok !== false &&
+      madeOp && madeOp.ok !== false &&
+      madeOp2 && madeOp2.ok !== false &&
+      held.ok === true && byOwner.ok === true &&
+      String(byOwner.agent.sponsor).indexOf(bob) >= 0 &&
+      byOwner.agent.operators.indexOf(personDn(op2Name)) >= 0 &&
+      adminOp.ok === true &&
+      String(adminOp.agent.sponsor).indexOf(alice) >= 0,
+      '13e. the owner, and an administrator who is an operator, ' +
+        'change the sponsor',
+      JSON.stringify({ byOwner: byOwner, adminOp: adminOp }));
+
+    const lockName = 'agt-lock-' + stamp;
+    const madeLock = userOf(lockName);
+    const locked = make(lockName, lockName, {
+      purpose: 'lock ' + stamp });
+    const lockedId = locked.agent.id;
+    move(lockedId, 'activate');
+    const otherLocked = make(lockName, lockName, {
+      purpose: 'lock-revoke ' + stamp });
+    const accounts = require('../common/account_state');
+    const off = accounts.setDisabled(lockName, true, {
+      actor: 'the-admin' });
+    const expireLocked = move(lockedId, 'expire');
+    const restrictLocked = move(lockedId, 'restrict');
+    const suspendLocked = move(lockedId, 'suspend');
+    const replaceLocked = move(lockedId, 'update', { owner: alice });
+    const replaced = reassignEvent(lockedId);
+    const revokeLocked = move(otherLocked.agent.id, 'revoke');
+    expect(t, expireLocked, 'STS-AGENT-0063', NOT_ACTIVE_OWNER,
+      '13f. a disabled owner still blocks expire');
+    expect(t, restrictLocked, 'STS-AGENT-0063', NOT_ACTIVE_OWNER,
+      '13f. a disabled owner still blocks restrict');
+    t.check(madeLock && madeLock.ok !== false && off && off.ok === true &&
+      suspendLocked.ok === true &&
+      suspendLocked.agent.lifecycle === 'suspended' &&
+      replaceLocked.ok === true &&
+      String(replaceLocked.agent.owner) === aliceDn &&
+      replaced && replaced.from === personDn(lockName) &&
+      replaced.to === aliceDn &&
+      revokeLocked.ok === true &&
+      revokeLocked.agent.lifecycle === 'revoked',
+      '13f. a disabled owner does not block suspend, revoke, or ' +
+        'reassignment',
+      JSON.stringify({ suspend: suspendLocked.agent &&
+        suspendLocked.agent.lifecycle,
+        replace: replaceLocked.agent && replaceLocked.agent.owner,
+        revoke: revokeLocked.agent && revokeLocked.agent.lifecycle }));
+
+    const goneName = 'agt-gone-' + stamp;
+    const madeGone = userOf(goneName);
+    const goneDn = personDn(goneName);
+    const goneOne = make(goneName, goneName, {
+      purpose: 'gone-end ' + stamp });
+    const goneTwo = make(goneName, goneName, {
+      purpose: 'gone-own ' + stamp });
+    const removed = ldap.deletePerson(goneDn, { door: 'the test' });
+    const goneEnded = move(goneOne.agent.id, 'terminate');
+    const goneMoved = move(goneTwo.agent.id, 'update', { owner: alice });
+    const goneEvent = reassignEvent(goneTwo.agent.id);
+    t.check(madeGone && madeGone.ok !== false &&
+      removed && removed.ok === true &&
+      goneEnded.ok === true &&
+      goneEnded.agent.lifecycle === 'terminated' &&
+      goneMoved.ok === true &&
+      String(goneMoved.agent.owner) === aliceDn &&
+      goneEvent && goneEvent.from === goneDn && goneEvent.to === aliceDn,
+      '13g. a deleted owner does not block terminate or reassignment',
+      JSON.stringify({ removed: removed, ended: goneEnded.agent &&
+        goneEnded.agent.lifecycle, moved: goneMoved.agent &&
+        goneMoved.agent.owner }));
+
+    const parent = make(alice, alice, { purpose: 'del-a ' + stamp });
+    const child = make(alice, alice, { purpose: 'del-b ' + stamp });
+    const parentId = parent.agent.id;
+    const childId = child.agent.id;
+    move(parentId, 'activate');
+    move(childId, 'activate');
+    const root = agents.delegate(grantBody(aliceDn, urnOf(parentId),
+      aliceDn, { depth: 2, delegates: [urnOf(childId)] }));
+    const rootId = root.relationship && root.relationship.id;
+    const hop = agents.delegate(grantBody(urnOf(parentId), urnOf(childId),
+      aliceDn, { parent: rootId, delegates: [] }));
+    const hopId = hop.relationship && hop.relationship.id;
+    const suspendedAgent = move(parentId, 'suspend');
+    const rootSuspended = relationshipOf(rootId);
+    const hopSuspended = relationshipOf(hopId);
+    const resumedAgent = move(parentId, 'resume');
+    const rootStayed = relationshipOf(rootId);
+    const hopStayed = relationshipOf(hopId);
+    const delegations = require('../common/agent_delegations');
+    const explicit = delegations.resume(rootId);
+    const rootBack = relationshipOf(rootId);
+    t.check(parent.ok === true && child.ok === true &&
+      root.ok === true && hop.ok === true &&
+      suspendedAgent.ok === true && resumedAgent.ok === true &&
+      rootSuspended && rootSuspended.status === 'suspended' &&
+      hopSuspended && hopSuspended.status === 'suspended' &&
+      rootStayed && rootStayed.status === 'suspended' &&
+      hopStayed && hopStayed.status === 'suspended' &&
+      explicit.ok === true && rootBack && rootBack.status === 'active' &&
+      relationshipOf(hopId).status === 'suspended',
+      '13h. suspending the agent stores the delegations suspended, ' +
+        'and resuming the agent does not resume them',
+      JSON.stringify({ root: root, hop: hop,
+        after: rootStayed && rootStayed.status,
+        child: hopStayed && hopStayed.status,
+        explicit: explicit.ok }));
+
+    const doomed = make(alice, alice, { purpose: 'del-c ' + stamp });
+    const doomedId = doomed.agent.id;
+    move(doomedId, 'activate');
+    const doomedGrant = agents.delegate(grantBody(aliceDn, urnOf(doomedId),
+      aliceDn, { depth: 1 }));
+    const doomedRel = doomedGrant.relationship && doomedGrant.relationship.id;
+    move(doomedId, 'suspend');
+    const beforeRevoke = relationshipOf(doomedRel);
+    const revokedAgent = move(doomedId, 'revoke');
+    const afterRevoke = relationshipOf(doomedRel);
+    t.check(doomedGrant.ok === true &&
+      beforeRevoke && beforeRevoke.status === 'suspended' &&
+      revokedAgent.ok === true &&
+      afterRevoke && afterRevoke.status === 'revoked',
+      '13i. revoke stores a suspended delegation as revoked',
+      JSON.stringify({ before: beforeRevoke && beforeRevoke.status,
+        after: afterRevoke && afterRevoke.status }));
+
+    const limited = make(alice, alice, { purpose: 'limit ' + stamp });
+    const other = make(alice, alice, { purpose: 'other-s ' + stamp });
+    const limitedId = limited.agent.id;
+    const otherId = other.agent.id;
+    move(limitedId, 'activate');
+    move(otherId, 'activate');
+    const sessions = require('../common/agent_sessions');
+    const liveGrant = agents.delegate(grantBody(aliceDn, urnOf(limitedId),
+      aliceDn, { depth: 1 }));
+    const liveRel = liveGrant.relationship && liveGrant.relationship.id;
+    const mine = sessions.open({
+      agentId: limitedId, delegationId: liveRel || 'del-' + stamp,
+      audience: 'https://payroll.example'
+    });
+    const theirs = sessions.open({
+      agentId: otherId, delegationId: 'other-' + stamp,
+      audience: 'https://payroll.example'
+    });
+    const beforeCount = relationships().length;
+    const restricted = move(limitedId, 'restrict');
+    const refused = agents.delegate(grantBody(urnOf(limitedId),
+      urnOf(otherId), aliceDn, {}));
+    const afterCount = relationships().length;
+    const mineAfter = sessionOf(mine.session && mine.session.id);
+    const theirsAfter = sessionOf(theirs.session && theirs.session.id);
+    const stillActive = relationshipOf(liveRel);
+    const forwarded = agents.delegate(grantBody(aliceDn, urnOf(otherId),
+      aliceDn, { depth: 1 }));
+    expect(t, refused, 'STS-AGENT-0160', CANNOT_DELEGATE,
+      '13j. a restricted agent cannot delegate further');
+    t.check(limited.ok === true && liveGrant.ok === true &&
+      mine.ok === true && theirs.ok === true &&
+      restricted.ok === true &&
+      restricted.agent.lifecycle === 'restricted' &&
+      mineAfter && mineAfter.live === false &&
+      theirsAfter && theirsAfter.live === true &&
+      stillActive && stillActive.status === 'active' &&
+      afterCount === beforeCount &&
+      forwarded.ok === true && forwarded.relationship &&
+      forwarded.relationship.status === 'active',
+      '13j. restrict ends that agent\'s sessions and leaves the ' +
+        'delegation active',
+      JSON.stringify({ mine: mineAfter, theirs: theirsAfter,
+        grant: stillActive && stillActive.status,
+        forwarded: forwarded.ok, refused: refused }));
+
+    const sleepy = make(alice, alice, { purpose: 'sleep ' + stamp });
+    const sleepyId = sleepy.agent.id;
+    move(sleepyId, 'activate');
+    const nap = sessions.open({
+      agentId: sleepyId, delegationId: 'nap-' + stamp,
+      audience: 'https://payroll.example'
+    });
+    move(sleepyId, 'suspend');
+    const napAfter = sessionOf(nap.session && nap.session.id);
+    t.check(nap.ok === true && napAfter && napAfter.live === false,
+      '13k. suspend ends that agent\'s live session',
+      JSON.stringify(napAfter));
+
+    const sponsorName = 'agt-spon-' + stamp;
+    const madeSponsor = userOf(sponsorName);
+    const sponsorDn = personDn(sponsorName);
+    const sponsored = make(alice, alice, {
+      purpose: 'spon-a ' + stamp });
+    const byDelegator = make(alice, alice, {
+      purpose: 'spon-b ' + stamp });
+    move(sponsored.agent.id, 'activate');
+    move(byDelegator.agent.id, 'activate');
+    const named = agents.delegate(grantBody(aliceDn, urnOf(sponsored.agent.id),
+      sponsorDn, { depth: 1 }));
+    const onlyDelegator = agents.delegate(grantBody(sponsorDn,
+      urnOf(byDelegator.agent.id), aliceDn, { depth: 1 }));
+    const namedId = named.relationship && named.relationship.id;
+    const delegatorId = onlyDelegator.relationship &&
+      onlyDelegator.relationship.id;
+    const disabled = accounts.setDisabled(sponsorName, true, {
+      actor: 'the-admin' });
+    const namedOff = relationshipOf(namedId);
+    const delegatorStayed = relationshipOf(delegatorId);
+    const enabled = accounts.setDisabled(sponsorName, false, {
+      actor: 'the-admin' });
+    const namedStill = relationshipOf(namedId);
+    t.check(madeSponsor && madeSponsor.ok !== false &&
+      named.ok === true && onlyDelegator.ok === true &&
+      disabled && disabled.ok === true &&
+      namedOff && namedOff.status === 'suspended' &&
+      delegatorStayed && delegatorStayed.status === 'active' &&
+      enabled && enabled.ok === true &&
+      namedStill && namedStill.status === 'suspended',
+      '13l. disabling the sponsor suspends delegations that name ' +
+        'them, and enabling resumes nothing',
+      JSON.stringify({ named: namedOff && namedOff.status,
+        delegator: delegatorStayed && delegatorStayed.status,
+        after: namedStill && namedStill.status }));
+
+    const deletedName = 'agt-sdone-' + stamp;
+    const madeDeleted = userOf(deletedName);
+    const deletedDn = personDn(deletedName);
+    const dropped = make(alice, alice, { purpose: 'sdrop ' + stamp });
+    move(dropped.agent.id, 'activate');
+    const droppedGrant = agents.delegate(grantBody(aliceDn,
+      urnOf(dropped.agent.id), deletedDn, { depth: 1 }));
+    const droppedId = droppedGrant.relationship &&
+      droppedGrant.relationship.id;
+    const deleted = ldap.deletePerson(deletedDn, { door: 'the test' });
+    const droppedAfter = relationshipOf(droppedId);
+    t.check(madeDeleted && madeDeleted.ok !== false &&
+      droppedGrant.ok === true && deleted && deleted.ok === true &&
+      droppedAfter && droppedAfter.status === 'suspended',
+      '13m. deleting the sponsor suspends the delegation',
+      JSON.stringify({ deleted: deleted,
+        status: droppedAfter && droppedAfter.status }));
+
+    const quietName = 'agt-uid-' + stamp;
+    const madeQuiet = userOf(quietName);
+    const quietDn = personDn(quietName);
+    const quiet = make(alice, alice, { purpose: 'uid ' + stamp });
+    move(quiet.agent.id, 'activate');
+    const quietGrant = agents.delegate(grantBody(aliceDn,
+      urnOf(quiet.agent.id), quietDn, { depth: 1 }));
+    const quietId = quietGrant.relationship && quietGrant.relationship.id;
+    const observer = require('../common/entry_observer');
+    observer.entryChanged({
+      kind: 'updated', dn: quietDn, username: quietName,
+      before: { uid: [quietName], pwdAccountLockedTime: [] },
+      after: { uid: [quietName + 'x'], pwdAccountLockedTime: [] }
+    });
+    const quietAfter = relationshipOf(quietId);
+    t.check(madeQuiet && madeQuiet.ok !== false &&
+      quietGrant.ok === true &&
+      quietAfter && quietAfter.status === 'active',
+      '13n. a uid change that does not lock the sponsor suspends nothing',
+      JSON.stringify(quietAfter && quietAfter.status));
+
+    const roleAgent = make(alice, alice, { purpose: 'role ' + stamp });
+    move(roleAgent.agent.id, 'activate');
+    const roleGrant = agents.delegate(grantBody(aliceDn,
+      urnOf(roleAgent.agent.id), aliceDn, { depth: 1 }));
+    const roleId = roleGrant.relationship && roleGrant.relationship.id;
+    const beforeRole = relationshipOf(roleId);
+    const group = 'agt-role-' + stamp;
+    const madeGroup = ldap.createGroup(group, { members: [] });
+    const added = ldap.addGroupMember(group, alice);
+    const afterRole = relationshipOf(roleId);
+    t.check(roleGrant.ok === true && madeGroup && madeGroup.ok === true &&
+      added && added.ok === true && beforeRole && afterRole &&
+      afterRole.status === 'active' &&
+      JSON.stringify(afterRole.scopes) ===
+        JSON.stringify(beforeRole.scopes) &&
+      JSON.stringify(afterRole.audiences) ===
+        JSON.stringify(beforeRole.audiences) &&
+      JSON.stringify(afterRole.resources) ===
+        JSON.stringify(beforeRole.resources),
+      '13o. adding the owner to a group leaves the delegation',
+      JSON.stringify({ before: beforeRole, after: afterRole,
+        added: added }));
+
+    const uuidClient = 'agt-uuid-' + stamp;
+    const uuidNext = 'agt-uuid2-' + stamp;
+    const madeUuid = applications.createApplication({
+      identifier: uuidClient });
+    const madeUuidNext = applications.createApplication({
+      identifier: uuidNext });
+    const uuidAgent = make(alice, alice, { purpose: 'uuid ' + stamp });
+    const uuidId = uuidAgent.agent.id;
+    const uuidBefore = entryUuid(uuidId);
+    move(uuidId, 'activate');
+    const issued = move(uuidId, 'issueCredential', {
+      kind: 'oauth-client', ref: uuidClient
+    });
+    const issuedCred = credByRef(issued.agent, uuidClient);
+    const rotated = move(uuidId, 'rotateCredential', {
+      credential: issuedCred && issuedCred.id, ref: uuidNext
+    });
+    const rotatedCred = credByRef(rotated.agent, uuidNext);
+    const heldOff = move(uuidId, 'suspendCredential', {
+      credential: rotatedCred && rotatedCred.id
+    });
+    const heldGone = move(uuidId, 'revokeCredential', {
+      credential: rotatedCred && rotatedCred.id
+    });
+    const uuidAfter = entryUuid(uuidId);
+    t.check(madeUuid.ok === true && madeUuidNext.ok === true &&
+      uuidBefore && uuidAfter === uuidBefore &&
+      issued.ok === true && rotated.ok === true &&
+      heldOff.ok === true && heldGone.ok === true &&
+      entryUuid(uuidId) === uuidBefore,
+      '13p. issue, rotate, suspend and revoke keep the entryUUID',
+      JSON.stringify({ before: uuidBefore, after: uuidAfter }));
+
+    const idle = 'agt-idle-' + stamp;
+    const live = 'agt-live-' + stamp;
+    const madeIdle = applications.createApplication({ identifier: idle });
+    const madeLive = applications.createApplication({ identifier: live });
+    const clientAgent = make(alice, alice, {
+      purpose: 'client ' + stamp });
+    const clientId = clientAgent.agent.id;
+    const idleIssued = move(clientId, 'issueCredential', {
+      kind: 'oauth-client', ref: idle
+    });
+    const idleOpen = agents.oauthClientBlock(idle);
+    move(clientId, 'activate');
+    const liveIssued = move(clientId, 'issueCredential', {
+      kind: 'oauth-client', ref: live
+    });
+    const liveCred = credByRef(liveIssued.agent, live);
+    const liveOpen = agents.oauthClientBlock(live);
+    const liveHeld = move(clientId, 'suspendCredential', {
+      credential: liveCred && liveCred.id
+    });
+    const liveBlocked = agents.oauthClientBlock(live);
+    const liveRevoked = move(clientId, 'revokeCredential', {
+      credential: liveCred && liveCred.id
+    });
+    const revokedBlocked = agents.oauthClientBlock(live);
+    const liveAgain = move(clientId, 'issueCredential', {
+      kind: 'oauth-client', ref: live
+    });
+    const liveRows = (liveAgain.agent && liveAgain.agent.credentials || [])
+      .filter(function (row) {
+        return row.ref === live;
+      });
+    const reopened = agents.oauthClientBlock(live);
+    const unknown = agents.oauthClientBlock('missing-' + stamp);
+    expect(t, liveBlocked, 'STS-AGENT-0161', CLIENT_BLOCKED,
+      '13q. a suspended OAuth client credential is refused');
+    expect(t, revokedBlocked, 'STS-AGENT-0161', CLIENT_BLOCKED,
+      '13q. a credential that is only revoked is refused');
+    t.check(madeIdle.ok === true && madeLive.ok === true &&
+      idleIssued.ok === true &&
+      credByRef(idleIssued.agent, idle).status === 'inactive' &&
+      idleOpen === null && liveIssued.ok === true && liveOpen === null &&
+      liveHeld.ok === true && liveRevoked.ok === true &&
+      liveAgain.ok === true && reopened === null && unknown === null &&
+      liveRows.length === 2,
+      '13q. an inactive or active row is not refused, and the ' +
+        'revoked row stays',
+      JSON.stringify({ idle: idleOpen, live: liveOpen,
+        again: reopened, rows: liveRows }));
+
+    const digestAgent = make(alice, alice, {
+      purpose: 'digest ' + stamp });
+    const digestId = digestAgent.agent.id;
+    move(digestId, 'activate');
+    const workload = move(digestId, 'issueCredential', {
+      kind: 'spiffe', ref: 'spiffe://example.test/digest/' + stamp
+    });
+    const workloadCred = credByRef(workload.agent,
+      'spiffe://example.test/digest/' + stamp);
+    const planted = nodeCrypto.createHash('sha256')
+      .update('planted-' + stamp).digest('hex');
+    const claims = require('../cluster/cluster_claims');
+    const realm = require('../common/realms').currentId();
+    const spent = await claims.claim({
+      scope: 'agent-attestation', value: planted, ttlMs: 60000,
+      realm: realm
+    });
+    const replayed = await agents.recordDigest({
+      agent: digestId, credential: workloadCred && workloadCred.id,
+      digest: planted, expiresAt: FUTURE
+    });
+    const empty = agents.list({ agent: digestId });
+    const missingExpiry = await agents.recordDigest({
+      agent: digestId, credential: workloadCred && workloadCred.id,
+      digest: nodeCrypto.createHash('sha256')
+        .update('missing-' + stamp).digest('hex')
+    });
+    const garbageExpiry = await agents.recordDigest({
+      agent: digestId, credential: workloadCred && workloadCred.id,
+      digest: nodeCrypto.createHash('sha256')
+        .update('garbage-' + stamp).digest('hex'),
+      expiresAt: 'tomorrow'
+    });
+    const badDigest = await agents.recordDigest({
+      agent: digestId, credential: workloadCred && workloadCred.id,
+      digest: 'zzzz', expiresAt: FUTURE
+    });
+    const revokedWorkload = move(digestId, 'revokeCredential', {
+      credential: workloadCred && workloadCred.id
+    });
+    const afterRevokeDigest = await agents.recordDigest({
+      agent: digestId, credential: workloadCred && workloadCred.id,
+      digest: nodeCrypto.createHash('sha256')
+        .update('revoked-' + stamp).digest('hex'),
+      expiresAt: FUTURE
+    });
+    const stillEmpty = agents.list({ agent: digestId });
+    expect(t, replayed, 'STS-AGENT-0012', REPLAY,
+      '13r. a digest already spent is refused and not stored');
+    expect(t, missingExpiry, 'STS-AGENT-0014', BAD_ATT_EXP,
+      '13r. a missing attestation expiry is refused');
+    expect(t, garbageExpiry, 'STS-AGENT-0014', BAD_ATT_EXP,
+      '13r. a garbage attestation expiry is refused');
+    expect(t, badDigest, 'STS-AGENT-0009', BAD_ATT,
+      '13r. a digest that is not hex is rejected');
+    expect(t, afterRevokeDigest, 'STS-AGENT-0015', CRED_ACT,
+      '13r. a revoked SPIFFE credential cannot attest');
+    t.check(digestAgent.ok === true && workload.ok === true &&
+      spent && spent.ok === true &&
+      empty.agent.attestations.length === 0 &&
+      revokedWorkload.ok === true &&
+      stillEmpty.agent.attestations.length === 0,
+      '13r. none of those refusals stored a digest',
+      JSON.stringify({ spent: spent, empty: empty.agent &&
+        empty.agent.attestations, still: stillEmpty.agent &&
+        stillEmpty.agent.attestations }));
+
+    const routes = agentsApi.ROUTES;
+    const post = routes.filter(function (row) {
+      return row.method === 'POST';
+    })[0];
+    const ownerRes = response();
+    ownerRes.locals.apiCaller = {
+      name: ownerName, kind: 'person', scopes: ['admin:read']
+    };
+    await posted(post, 'update', {
+      id: heldId, sponsor: bob
+    }, ownerRes);
+    const ownerJson = JSON.parse(ownerRes.body);
+    const opRes = response();
+    opRes.locals.apiCaller = {
+      name: opName, kind: 'person', scopes: ['admin:read']
+    };
+    await posted(post, 'update', {
+      id: heldId, sponsor: alice
+    }, opRes);
+    const opJson = JSON.parse(opRes.body);
+    const stranger = response();
+    stranger.locals.apiCaller = {
+      name: 'reader', kind: 'person', scopes: ['admin:read']
+    };
+    await posted(post, 'update', {
+      id: heldId, sponsor: bob
+    }, stranger);
+    const createRes = response();
+    createRes.locals.apiCaller = {
+      name: ownerName, kind: 'person', scopes: ['admin:read']
+    };
+    await posted(post, 'create', {
+      owner: ownerName, sponsor: alice, purpose: 'door ' + stamp
+    }, createRes);
+    const writeRes = response();
+    writeRes.locals.apiCaller = {
+      name: opName, kind: 'person', scopes: ['admin:write']
+    };
+    await posted(post, 'update', {
+      id: heldId, sponsor: bob
+    }, writeRes);
+    const writeJson = JSON.parse(writeRes.body);
+    t.check(ownerRes.statusCode === 200 && ownerJson.ok === true &&
+      String(ownerJson.agent.sponsor).indexOf(bob) >= 0 &&
+      ownerRes.body.indexOf('STS-') < 0 &&
+      opRes.statusCode === 400 && codeOf(opRes) === 'STS-AGENT-0064' &&
+      opJson.errors[0] === OPERATOR && opRes.body.indexOf('STS-') < 0 &&
+      stranger.statusCode === 403 &&
+      codeOf(stranger) === 'STS-AGENT-0071' &&
+      createRes.statusCode === 403 &&
+      codeOf(createRes) === 'STS-AGENT-0071' &&
+      writeRes.statusCode === 200 && writeJson.ok === true &&
+      String(writeJson.agent.sponsor).indexOf(bob) >= 0,
+      '13s. the owner door admits the owner and refuses the operator',
+      JSON.stringify({ owner: ownerRes.statusCode, op: opRes.body,
+        stranger: stranger.statusCode, create: createRes.statusCode,
+        write: writeRes.statusCode }));
+  } catch (e) {
+    log.debug('Caught in sections(): ' + ((e && e.message) || e));
+    log.debug('Leaving sections().');
+    throw e;
+  }
+  log.debug('Leaving sections().');
 }
 
 function principals(t, alice, bob, stamp) {

@@ -19,8 +19,9 @@
 // SPIFFE ID do not administer the register.
 //
 // Credentials and a workload attestation are sts_agent_credentials.js
-// and sts_agent_workload.js. Delegation, a session, and any token this
-// service issues are later slices. Nothing in this job asks for one.
+// and sts_agent_workload.js. Delegation and a session have no HTTP
+// door here. A password grant covers an owner and an administrator
+// who is also listed as an operator.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -28,6 +29,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const ownPassword = require('./own_password');
 
 let appconfig;
 let appconfigProblem = null;
@@ -73,6 +75,7 @@ const NOT_ALLOWED = 'That lifecycle act is not allowed from the agent\'s ' +
   'current state.';
 const TERMINAL = 'The agent is in a terminal state, so it cannot be ' +
   'changed that way.';
+const NOT_ACTIVE_OWNER = 'The agent\'s owner is not an active person.';
 const BAD_PURPOSE = 'The purpose was rejected.';
 const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
   'as 2026-12-19T00:00:00Z.';
@@ -465,6 +468,415 @@ async function otherRealm(agentId, displayName) {
   log.debug('Leaving otherRealm().');
 }
 
+async function directoryEntry(id) {
+  log.debug('Entering directoryEntry().');
+  const answer = await call('GET', '/admin-api/ldap/directory?q=' +
+    encodeURIComponent(id) + '&per=20');
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  const rows = (answer.body && answer.body.entries) || [];
+  const want = 'cn=' + String(id).toLowerCase() + ',';
+  let found = null;
+  rows.forEach(function (row) {
+    const dn = String((row && row.dn) || '').toLowerCase();
+    if (dn.indexOf(want) === 0) {
+      found = row;
+    }
+  });
+  assert.ok(found, 'no directory row for ' + id);
+  log.debug('Leaving directoryEntry().');
+  return found;
+}
+
+function attr(entry, name) {
+  log.debug('Entering attr().');
+  const attributes = (entry && entry.attributes) || {};
+  const held = {};
+  Object.keys(attributes).forEach(function (key) {
+    held[String(key).toLowerCase()] = [].concat(attributes[key]);
+  });
+  const values = held[String(name).toLowerCase()] || [];
+  log.debug('Leaving attr().');
+  return String(values[0] || '');
+}
+
+function storedHistory(entry) {
+  log.debug('Entering storedHistory().');
+  const raw = attr(entry, 'stsagentlifecyclechange');
+  const parsed = JSON.parse(raw);
+  const history = (parsed && parsed.history) || [];
+  log.debug('Leaving storedHistory().');
+  return { change: parsed, history: history };
+}
+
+async function lifecycleAudit(id) {
+  log.debug('Entering lifecycleAudit().');
+  const answer = await call('GET', '/admin-api/audit?per=50&action=' +
+    encodeURIComponent('agent.lifecycle') + '&q=' +
+    encodeURIComponent(id));
+  log.debug('Leaving lifecycleAudit().');
+  return answer;
+}
+
+async function setPassword(username, value) {
+  log.debug('Entering setPassword().');
+  const answer = await call('POST', '/admin-api/users/set-password', {
+    user: username, password: value
+  });
+  log.debug('Leaving setPassword().');
+  return answer;
+}
+
+async function withPassword(username, password) {
+  log.debug('Entering withPassword(). ' + username);
+  const made = await call('POST', '/admin-api/users/create', {
+    username: username, invent: false,
+    credential: 'password',
+    password: ownPassword.temporaryFor(password),
+    attributes: {
+      cn: username, givenName: 'Agent', sn: username,
+      mail: username + '@' + REALM + '.example.net'
+    }
+  });
+  assert.strictEqual(made.status, HttpStatus.OK,
+    made.text.slice(0, 400));
+  assert.ok(made.body && made.body.ok !== false,
+    made.text.slice(0, 400));
+  await ownPassword.ownPassword(site(), username, password,
+    setPassword);
+  log.debug('Leaving withPassword().');
+}
+
+async function passwordClient() {
+  log.debug('Entering passwordClient().');
+  const id = ('agt-pw-' + STAMP).slice(0, 48);
+  const secret = crypto.randomBytes(24).toString('hex');
+  const made = await call('POST', '/admin-api/applications/create', {
+    identifier: id, kind: 'oauth2-client', name: id,
+    protocols: ['oauth2'],
+    fields: {
+      oauthClientId: [id],
+      oauthClientSecret: secret,
+      oauthTokenEndpointAuthMethod: 'client_secret_post',
+      oauthGrantType: ['password'],
+      oauthAllowedScope: ['openid', 'admin:read', 'admin:write'],
+      oauthRedirectUri: ['https://' + id + '.example.net/cb'],
+      oauthDelegatedPermission: [
+        'urn:sts:admin-api:admin:read',
+        'urn:sts:admin-api:admin:write'
+      ]
+    }
+  });
+  assert.strictEqual(made.status, HttpStatus.OK,
+    made.text.slice(0, 400));
+  log.debug('Leaving passwordClient().');
+  return { id: id, secret: secret };
+}
+
+async function personToken(username, password, client) {
+  log.debug('Entering personToken(). ' + username);
+  const form = new URLSearchParams({
+    grant_type: 'password',
+    username: username,
+    password: password,
+    client_id: client.id,
+    client_secret: client.secret,
+    scope: 'openid admin:read admin:write',
+    resource: site() + '/admin-api'
+  });
+  const response = await fetch(site() + '/oauth2/token', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded'
+    },
+    body: form.toString()
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in personToken(): ' + ((e && e.message) || e));
+    body = null;
+  }
+  assert.strictEqual(response.status, HttpStatus.OK,
+    text.slice(0, 400));
+  assert.ok(body && body.access_token, text.slice(0, 300));
+  log.debug('Leaving personToken().');
+  return body.access_token;
+}
+
+async function grantWrite(username) {
+  log.debug('Entering grantWrite(). ' + username);
+  const answer = await call('POST', '/admin-api/rbac/grant', {
+    username: username, role: 'write'
+  });
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  assert.ok(answer.body && answer.body.ok !== false,
+    answer.text.slice(0, 400));
+  log.debug('Leaving grantWrite().');
+}
+
+async function fresh(purpose) {
+  log.debug('Entering fresh().');
+  const made = await act('create', Object.assign(people(), {
+    purpose: purpose
+  }));
+  assert.strictEqual(made.status, HttpStatus.OK,
+    made.text.slice(0, 300));
+  log.debug('Leaving fresh().');
+  return made.body.agent.id;
+}
+
+async function toState(id, state) {
+  log.debug('Entering toState(). ' + state);
+  if (state === 'pending') {
+    log.debug('Leaving toState().');
+    return;
+  }
+  const activated = await act('activate', { id: id });
+  assert.strictEqual(activated.status, HttpStatus.OK,
+    activated.text.slice(0, 300));
+  if (state === 'active') {
+    log.debug('Leaving toState().');
+    return;
+  }
+  const action = {
+    suspended: 'suspend',
+    restricted: 'restrict',
+    expired: 'expire',
+    revoked: 'revoke',
+    terminated: 'terminate'
+  }[state];
+  const moved = await act(action, { id: id });
+  assert.strictEqual(moved.status, HttpStatus.OK,
+    moved.text.slice(0, 300));
+  assert.strictEqual(moved.body.agent.lifecycle, state);
+  log.debug('Leaving toState().');
+}
+
+async function storesLife(label, id, action, want) {
+  log.debug('Entering storesLife().');
+  const moved = await act(action, { id: id });
+  check(label + ' stores ' + want, function () {
+    assert.strictEqual(moved.status, HttpStatus.OK,
+      moved.text.slice(0, 300));
+    assert.strictEqual(moved.body.agent.lifecycle, want);
+    assert.strictEqual(moved.body.agent.lifecycleChange.history,
+      undefined);
+  });
+  log.debug('Leaving storesLife().');
+}
+
+async function terminalEdges() {
+  log.debug('Entering terminalEdges().');
+  const edges = [
+    ['suspended', 'expire', 'expired'],
+    ['suspended', 'revoke', 'revoked'],
+    ['suspended', 'terminate', 'terminated'],
+    ['restricted', 'expire', 'expired'],
+    ['restricted', 'revoke', 'revoked'],
+    ['restricted', 'terminate', 'terminated'],
+    ['active', 'terminate', 'terminated'],
+    ['revoked', 'expire', 'expired'],
+    ['terminated', 'revoke', 'revoked'],
+    ['expired', 'revoke', 'revoked'],
+    ['expired', 'terminate', 'terminated'],
+    ['pending', 'revoke', 'revoked'],
+    ['pending', 'terminate', 'terminated']
+  ];
+  for (let i = 0; i < edges.length; i += 1) {
+    const from = edges[i][0];
+    const action = edges[i][1];
+    const want = edges[i][2];
+    const id = await fresh(from + '-' + action + ' ' + STAMP);
+    await toState(id, from);
+    await storesLife(from + ' ' + action, id, action, want);
+  }
+  log.debug('Leaving terminalEdges().');
+}
+
+async function disabledOwner() {
+  log.debug('Entering disabledOwner().');
+  const name = ('agtlock' + STAMP).slice(0, 32);
+  await person(name);
+  const made = await act('create', {
+    owner: name, sponsor: name, purpose: 'lock ' + STAMP
+  });
+  const id = made.body.agent.id;
+  await act('activate', { id: id });
+  const other = await act('create', {
+    owner: name, sponsor: name, purpose: 'lock-other ' + STAMP
+  });
+  const disabled = await call('POST', '/admin-api/users/disable',
+    { user: name });
+  assert.strictEqual(disabled.status, HttpStatus.OK,
+    disabled.text.slice(0, 400));
+  assert.ok(disabled.body && disabled.body.ok !== false,
+    disabled.text.slice(0, 400));
+  const expired = await act('expire', { id: id });
+  check('a disabled owner blocks expire', function () {
+    assert.strictEqual(expired.status, HttpStatus.BAD_REQUEST,
+      expired.text.slice(0, 300));
+    says(expired, NOT_ACTIVE_OWNER);
+  });
+  const restricted = await act('restrict', { id: id });
+  check('a disabled owner blocks restrict', function () {
+    assert.strictEqual(restricted.status, HttpStatus.BAD_REQUEST,
+      restricted.text.slice(0, 300));
+    says(restricted, NOT_ACTIVE_OWNER);
+  });
+  const suspended = await act('suspend', { id: id });
+  check('a disabled owner does not block suspend', function () {
+    assert.strictEqual(suspended.status, HttpStatus.OK,
+      suspended.text.slice(0, 300));
+    assert.strictEqual(suspended.body.agent.lifecycle, 'suspended');
+    assert.strictEqual(suspended.body.agent.lifecycleChange.from,
+      'active');
+    assert.strictEqual(suspended.body.agent.lifecycleChange.to,
+      'suspended');
+    assert.strictEqual(suspended.body.agent.lifecycleChange.history,
+      undefined);
+  });
+  const moved = await act('update', { id: id, owner: ALICE });
+  check('a disabled owner does not block reassignment', function () {
+    assert.strictEqual(moved.status, HttpStatus.OK,
+      moved.text.slice(0, 300));
+    assert.ok(String(moved.body.agent.owner).indexOf(ALICE) >= 0,
+      moved.body.agent.owner);
+    assert.strictEqual(moved.body.agent.lifecycleChange.from, 'active');
+    assert.strictEqual(moved.body.agent.lifecycleChange.to,
+      'suspended');
+    assert.strictEqual(moved.body.agent.lifecycleChange.history,
+      undefined);
+  });
+  const stored = storedHistory(await directoryEntry(id));
+  const event = stored.history.filter(function (row) {
+    return row.kind === 'reassign';
+  })[0];
+  check('reassignment records the previous and the next DN',
+    function () {
+      assert.ok(event, JSON.stringify(stored.history).slice(0, 400));
+      assert.ok(String(event.from).indexOf(name) >= 0, event.from);
+      assert.ok(String(event.to).indexOf(ALICE) >= 0, event.to);
+    });
+  const revoked = await act('revoke', { id: other.body.agent.id });
+  check('a disabled owner does not block revoke', function () {
+    assert.strictEqual(revoked.status, HttpStatus.OK,
+      revoked.text.slice(0, 300));
+    assert.strictEqual(revoked.body.agent.lifecycle, 'revoked');
+  });
+  log.debug('Leaving disabledOwner().');
+}
+
+async function deletedOwner() {
+  log.debug('Entering deletedOwner().');
+  const name = ('agtgone' + STAMP).slice(0, 32);
+  await person(name);
+  const ended = await act('create', {
+    owner: name, sponsor: name, purpose: 'gone-end ' + STAMP
+  });
+  const movedAgent = await act('create', {
+    owner: name, sponsor: name, purpose: 'gone-own ' + STAMP
+  });
+  const removed = await call('POST', '/admin-api/users/delete',
+    { user: name });
+  assert.strictEqual(removed.status, HttpStatus.OK,
+    removed.text.slice(0, 400));
+  assert.ok(removed.body && removed.body.ok !== false,
+    removed.text.slice(0, 400));
+  const terminated = await act('terminate',
+    { id: ended.body.agent.id });
+  check('a deleted owner does not block terminate', function () {
+    assert.strictEqual(terminated.status, HttpStatus.OK,
+      terminated.text.slice(0, 300));
+    assert.strictEqual(terminated.body.agent.lifecycle, 'terminated');
+  });
+  const moved = await act('update', {
+    id: movedAgent.body.agent.id, owner: ALICE
+  });
+  check('a deleted owner does not block reassignment', function () {
+    assert.strictEqual(moved.status, HttpStatus.OK,
+      moved.text.slice(0, 300));
+    assert.ok(String(moved.body.agent.owner).indexOf(ALICE) >= 0,
+      moved.body.agent.owner);
+    assert.strictEqual(moved.body.agent.lifecycleChange.history,
+      undefined);
+  });
+  const stored = storedHistory(
+    await directoryEntry(movedAgent.body.agent.id));
+  const event = stored.history.filter(function (row) {
+    return row.kind === 'reassign';
+  })[0];
+  check('that reassignment records both distinguished names',
+    function () {
+      assert.ok(event, JSON.stringify(stored.history).slice(0, 400));
+      assert.ok(String(event.from).indexOf(name) >= 0, event.from);
+      assert.ok(String(event.to).indexOf(ALICE) >= 0, event.to);
+    });
+  log.debug('Leaving deletedOwner().');
+}
+
+async function passwordActors() {
+  log.debug('Entering passwordActors().');
+  const ownerName = ('agtown' + STAMP).slice(0, 32);
+  const opName = ('agtop' + STAMP).slice(0, 32);
+  const password = 'Agt-' +
+    crypto.randomBytes(18).toString('base64url');
+  const opPassword = 'Agt-' +
+    crypto.randomBytes(18).toString('base64url');
+  await withPassword(ownerName, password);
+  await withPassword(opName, opPassword);
+  await grantWrite(ownerName);
+  await grantWrite(opName);
+  const client = await passwordClient();
+  const ownerToken = await personToken(ownerName, password, client);
+  const opToken = await personToken(opName, opPassword, client);
+  const owned = await act('create', {
+    owner: ownerName, sponsor: ALICE,
+    purpose: 'owner-token ' + STAMP
+  });
+  const updated = await act('update', {
+    id: owned.body.agent.id, sponsor: BOB, operators: [BOB]
+  }, bearer(ownerToken));
+  check('an owner token that also has admin:write can change the ' +
+    'sponsor and add an operator', function () {
+    assert.strictEqual(updated.status, HttpStatus.OK,
+      updated.text.slice(0, 300));
+    assert.ok(String(updated.body.agent.sponsor).indexOf(BOB) >= 0,
+      updated.body.agent.sponsor);
+    assert.ok(updated.body.agent.operators.join('\n').indexOf(BOB) >= 0,
+      updated.text.slice(0, 300));
+  });
+  const operated = await act('create', {
+    owner: ALICE, sponsor: ALICE, operators: [opName],
+    purpose: 'admin-op ' + STAMP
+  });
+  const changed = await act('update', {
+    id: operated.body.agent.id, sponsor: BOB
+  }, bearer(opToken));
+  check('a realm administrator who is also an operator can change ' +
+    'the sponsor', function () {
+    assert.strictEqual(changed.status, HttpStatus.OK,
+      changed.text.slice(0, 300));
+    assert.ok(String(changed.body.agent.sponsor).indexOf(BOB) >= 0,
+      changed.body.agent.sponsor);
+    assert.ok(String(changed.body.agent.owner).indexOf(ALICE) >= 0,
+      changed.body.agent.owner);
+  });
+  log.debug('Leaving passwordActors().');
+}
+
+async function laterLife() {
+  log.debug('Entering laterLife().');
+  await terminalEdges();
+  await disabledOwner();
+  await deletedOwner();
+  await passwordActors();
+  log.debug('Leaving laterLife().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await adminTokens();
@@ -609,6 +1021,46 @@ async function main() {
         'The agent ' + first.id + ' is ' + want + '.');
     });
   }
+  const readFirst = await one(first.id);
+  check('the public lifecycle change has no history', function () {
+    assert.strictEqual(readFirst.status, HttpStatus.OK,
+      readFirst.text.slice(0, 300));
+    assert.strictEqual(readFirst.body.agent.lifecycle, 'expired');
+    assert.strictEqual(readFirst.body.agent.lifecycleChange.history,
+      undefined);
+  });
+  const firstStored = storedHistory(await directoryEntry(first.id));
+  check('the directory keeps each lifecycle transition', function () {
+    assert.ok(firstStored.history.length >= 7,
+      String(firstStored.history.length));
+    assert.strictEqual(firstStored.history[0].from, '');
+    assert.strictEqual(firstStored.history[0].to, 'pending');
+    const last = firstStored.history[firstStored.history.length - 1];
+    assert.strictEqual(last.from, 'active');
+    assert.strictEqual(last.to, 'expired');
+  });
+  const audited = await lifecycleAudit(first.id);
+  check('each lifecycle transition has its own audit row', function () {
+    assert.strictEqual(audited.status, HttpStatus.OK,
+      audited.text.slice(0, 300));
+    const rows = ((audited.body && audited.body.events) || [])
+      .filter(function (row) {
+        return row.target === first.id &&
+          row.action === 'agent.lifecycle';
+      });
+    assert.ok(rows.length >= 7, String(rows.length));
+    const summaries = rows.map(function (row) {
+      return row.summary;
+    });
+    assert.ok(summaries.indexOf('none to pending') >= 0,
+      summaries.join(', '));
+    assert.ok(summaries.indexOf('active to expired') >= 0,
+      summaries.join(', '));
+    rows.forEach(function (row) {
+      assert.strictEqual(row.outcome, 'success', row.summary);
+      assert.ok(!row.errorCode, row.summary);
+    });
+  });
   const resumeExpired = await act('resume', { id: first.id });
   check('a stored expired agent cannot be resumed', function () {
     assert.strictEqual(resumeExpired.status, HttpStatus.BAD_REQUEST,
@@ -620,6 +1072,12 @@ async function main() {
     assert.strictEqual(suspendExpired.status, HttpStatus.BAD_REQUEST,
       suspendExpired.text.slice(0, 300));
     says(suspendExpired, NOT_ALLOWED);
+  });
+  const expireAgain = await act('expire', { id: first.id });
+  check('expire of an expired agent stores expired', function () {
+    assert.strictEqual(expireAgain.status, HttpStatus.OK,
+      expireAgain.text.slice(0, 300));
+    assert.strictEqual(expireAgain.body.agent.lifecycle, 'expired');
   });
 
   const pendingPast = await act('create', Object.assign(people(), {
@@ -633,12 +1091,43 @@ async function main() {
       'expired');
   });
   const pastId = pendingPast.body.agent.id;
-  const expirePending = await act('expire', { id: pastId });
-  check('expire is not an act on a pending agent', function () {
-    assert.strictEqual(expirePending.status, HttpStatus.BAD_REQUEST,
-      expirePending.text.slice(0, 300));
-    says(expirePending, NOT_ALLOWED);
+  const pendingExpire = await act('create', Object.assign(people(), {
+    purpose: 'pending-expire ' + STAMP
+  }));
+  const pendingExpireId = pendingExpire.body.agent.id;
+  const expiredPending = await act('expire', { id: pendingExpireId });
+  check('expire of a pending agent stores expired', function () {
+    assert.strictEqual(expiredPending.status, HttpStatus.OK,
+      expiredPending.text.slice(0, 300));
+    assert.strictEqual(expiredPending.body.agent.lifecycle, 'expired');
+    assert.strictEqual(
+      expiredPending.body.agent.lifecycleChange.history, undefined);
   });
+  const resumePending = await act('resume', { id: pendingExpireId });
+  check('an expired pending agent cannot be resumed', function () {
+    assert.strictEqual(resumePending.status, HttpStatus.BAD_REQUEST,
+      resumePending.text.slice(0, 300));
+    says(resumePending, TERMINAL);
+  });
+  const activatePending = await act('activate', { id: pendingExpireId });
+  check('an expired pending agent cannot be activated', function () {
+    assert.strictEqual(activatePending.status, HttpStatus.BAD_REQUEST,
+      activatePending.text.slice(0, 300));
+    says(activatePending, NOT_ALLOWED);
+  });
+  const pendingStored = storedHistory(
+    await directoryEntry(pendingExpireId));
+  check('a pending expiry is kept in the directory history',
+    function () {
+      assert.ok(pendingStored.history.length >= 2,
+        String(pendingStored.history.length));
+      assert.strictEqual(pendingStored.history[0].from, '');
+      assert.strictEqual(pendingStored.history[0].to, 'pending');
+      const last = pendingStored.history[
+        pendingStored.history.length - 1];
+      assert.strictEqual(last.from, 'pending');
+      assert.strictEqual(last.to, 'expired');
+    });
   const activatedPast = await act('activate', { id: pastId });
   check('activating a past agent stores active and reads expired',
     function () {
@@ -719,6 +1208,12 @@ async function main() {
     assert.strictEqual(revoked.body.agent.lifecycleChange.reason, 'left');
     assert.strictEqual(revoked.body.agent.lifecycleChange.to, 'revoked');
   });
+  const revokeAgain = await act('revoke', { id: leftId });
+  check('revoke of a revoked agent stores revoked', function () {
+    assert.strictEqual(revokeAgain.status, HttpStatus.OK,
+      revokeAgain.text.slice(0, 300));
+    assert.strictEqual(revokeAgain.body.agent.lifecycle, 'revoked');
+  });
   const resumeRevoked = await act('resume', { id: leftId });
   check('a revoked agent cannot be resumed', function () {
     assert.strictEqual(resumeRevoked.status, HttpStatus.BAD_REQUEST,
@@ -750,6 +1245,33 @@ async function main() {
     assert.strictEqual(resumeTerminated.status, HttpStatus.BAD_REQUEST,
       resumeTerminated.text.slice(0, 300));
     says(resumeTerminated, TERMINAL);
+  });
+  const terminateAgain = await act('terminate', { id: leftId });
+  check('terminate of a terminated agent stores terminated',
+    function () {
+      assert.strictEqual(terminateAgain.status, HttpStatus.OK,
+        terminateAgain.text.slice(0, 300));
+      assert.strictEqual(terminateAgain.body.agent.lifecycle,
+        'terminated');
+    });
+  const expireTerminated = await act('expire', { id: leftId });
+  check('expire of a terminated agent stores expired', function () {
+    assert.strictEqual(expireTerminated.status, HttpStatus.OK,
+      expireTerminated.text.slice(0, 300));
+    assert.strictEqual(expireTerminated.body.agent.lifecycle,
+      'expired');
+  });
+  const resumeAfter = await act('resume', { id: leftId });
+  check('that expired agent cannot be resumed', function () {
+    assert.strictEqual(resumeAfter.status, HttpStatus.BAD_REQUEST,
+      resumeAfter.text.slice(0, 300));
+    says(resumeAfter, TERMINAL);
+  });
+  const activateAfter = await act('activate', { id: leftId });
+  check('that expired agent cannot be activated', function () {
+    assert.strictEqual(activateAfter.status, HttpStatus.BAD_REQUEST,
+      activateAfter.text.slice(0, 300));
+    says(activateAfter, NOT_ALLOWED);
   });
 
   const kept = await act('create', Object.assign(people(), {
@@ -903,6 +1425,7 @@ async function main() {
   await spiffeCaller(hostId);
   await otherPrincipals();
   await otherRealm(hostId, 'Shared ' + STAMP);
+  await laterLife();
 
   assert.ok(checks >= 38, 'only ' + checks + ' checks ran');
   log.info('sts_agent_identity: ' + checks + ' check(s) passed.');

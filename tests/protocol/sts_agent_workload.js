@@ -12,6 +12,8 @@
 // the SPIRE registry. The attestation bytes are hashed and not stored.
 // The same digest is refused on every agent. A trust domain alone, and
 // the reserved path, are refused. The digest confers no authority.
+// A missing or garbage expiry is refused. A revoked SPIFFE credential
+// cannot record a digest. Every call sends an access token.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -62,10 +64,13 @@ const BAD_ATT_EXP = 'The attestation expiry must be an ISO-8601 ' +
   'instant in UTC, in the future.';
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
+const CRED_ACT = 'That credential act is not allowed from the ' +
+  'credential\'s current state.';
 
 let checks = 0;
 let realmMade = false;
 let prefix = '';
+let writer = '';
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -91,6 +96,9 @@ function site() {
 async function call(method, path, payload) {
   log.debug('Entering call(). ' + method + ' ' + path);
   const options = { method: method, redirect: 'manual', headers: {} };
+  if (writer) {
+    options.headers.authorization = 'Bearer ' + writer;
+  }
   if (payload !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(payload);
@@ -149,8 +157,52 @@ async function act(action, payload) {
   return answer;
 }
 
+async function adminTokens() {
+  log.debug('Entering adminTokens().');
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || '';
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET or ' +
+    'ADMIN_API_CLIENT_SECRET is set');
+  const form = new URLSearchParams({
+    grant_type: 'client_credentials',
+    scope: 'admin:read admin:write',
+    resource: base + '/admin-api'
+  });
+  const response = await fetch(base + '/oauth2/token', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: 'Basic ' +
+        Buffer.from('sts-api-client:' + secret).toString('base64')
+    },
+    body: form.toString()
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in adminTokens(): ' + ((e && e.message) || e));
+    body = null;
+  }
+  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
+  assert.ok(body && body.access_token, text.slice(0, 300));
+  writer = body.access_token;
+  log.debug('Leaving adminTokens().');
+}
+
+async function agentOf(id) {
+  log.debug('Entering agentOf().');
+  const answer = await call('GET', '/admin-api/agents?agent=' +
+    encodeURIComponent(id));
+  noCode(answer.text);
+  log.debug('Leaving agentOf().');
+  return answer;
+}
+
 async function main() {
   log.debug('Entering main().');
+  await adminTokens();
   const made = await call('POST', '/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net',
     name: 'agent workload (#3028)',
@@ -260,6 +312,48 @@ async function main() {
       stale.text.slice(0, 300));
     says(stale, BAD_ATT_EXP);
   });
+
+  const missingExpiry = await act('attestWorkload', {
+    id: id, credential: cred.id, attestation: 'missing-' + STAMP
+  });
+  const afterMissing = await agentOf(id);
+  check('a missing attestation expiry is refused', function () {
+    assert.strictEqual(missingExpiry.status, HttpStatus.BAD_REQUEST,
+      missingExpiry.text.slice(0, 300));
+    says(missingExpiry, BAD_ATT_EXP);
+    assert.strictEqual(afterMissing.body.agent.attestations.length, 1,
+      afterMissing.text.slice(0, 300));
+  });
+  const garbage = await act('attestWorkload', {
+    id: id, credential: cred.id, attestation: 'garbage-' + STAMP,
+    expiresAt: 'not-a-date'
+  });
+  const afterGarbage = await agentOf(id);
+  check('a garbage attestation expiry is refused', function () {
+    assert.strictEqual(garbage.status, HttpStatus.BAD_REQUEST,
+      garbage.text.slice(0, 300));
+    says(garbage, BAD_ATT_EXP);
+    assert.strictEqual(afterGarbage.body.agent.attestations.length, 1,
+      afterGarbage.text.slice(0, 300));
+  });
+  const revoked = await act('revokeCredential', {
+    id: id, credential: cred.id
+  });
+  const afterRevoke = await act('attestWorkload', {
+    id: id, credential: cred.id, attestation: 'revoked-' + STAMP,
+    expiresAt: FUTURE
+  });
+  const stillOne = await agentOf(id);
+  check('a revoked SPIFFE credential cannot record a digest',
+    function () {
+      assert.strictEqual(revoked.status, HttpStatus.OK,
+        revoked.text.slice(0, 300));
+      assert.strictEqual(afterRevoke.status, HttpStatus.BAD_REQUEST,
+        afterRevoke.text.slice(0, 300));
+      says(afterRevoke, CRED_ACT);
+      assert.strictEqual(stillOne.body.agent.attestations.length, 1,
+        stillOne.text.slice(0, 300));
+    });
 
   const second = await act('create', {
     owner: ALICE, sponsor: ALICE, purpose: 'replay ' + STAMP

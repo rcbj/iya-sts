@@ -1,0 +1,1150 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_holds.ts
+//
+// ---------------------------------------------------------------------------
+// RESTRICTION HOLDS (#3028, section 14).
+//
+// A hold stops every agent acting for one user on one agent host. It
+// is not the per-agent lifecycle `restricted`. Nothing else is held:
+// another user, or another host, is outside it.
+//
+// THE HOST IS AN AGENT-HOST ID. `hosts` is a list of `{ id }` the
+// caller passes from the server's host register. The id is matched
+// without case, and the hold stores the list's spelling. Free text,
+// a missing id, a missing list, and an id that is not in the list are
+// refusals. None of those is treated as "no hold, so pass".
+//
+// THE ACTOR IS THE AUTHENTICATED CALLER. `place` and `restore` take
+// that caller as their own argument. A name on the body, including
+// `actor`, is not recorded.
+//
+// RESTORE READS THE ROW. A status on the body does not. A cleared
+// hold stays cleared. Place may hold it again afterwards; that is a
+// new place, not a restore.
+//
+// STANDING-APPROVAL IDS LIVE ON THE HOLD. Place unions ids it is
+// given and never drops one already stored. Restore returns that
+// same list. Neither call is a delete.
+//
+// `check` is what token exchange, redeem, and continuous evaluation
+// call. A held agent is refused. An unknown hold id is a refusal,
+// not a pass. A caller's `at` is not read: a past instant does not
+// open a held agent.
+//
+// THE STORE IS THE INSTANCE. Active rows are capped. A new place
+// evicts a cleared row first and, when every row is still held, the
+// oldest held row, which is kept cleared until the archive drops it.
+// A full store does not refuse the next place forever. A later place
+// for the same user and host revives that row, standing-approval ids
+// included.
+//
+// A library. It registers no route and it sends no mail. The codes
+// are marked and are not in the error-code table yet.
+// ---------------------------------------------------------------------------
+
+import bunyan = require('bunyan');
+import nodeCrypto = require('crypto');
+import errorCodes = require('./error_codes');
+import realms = require('./realms');
+
+const log = bunyan.createLogger({
+  name: 'sts-agent-holds',
+  level: process.env.LOG_LEVEL || process.env.STS_LOG_LEVEL || 'info'
+});
+
+const NAME_HOST = 'Name the agent host.';
+
+const NAME_HOSTS = 'Name the agent hosts.';
+
+const NOT_HOST = 'That host is not an agent host.';
+
+const NAME_TEXT = 'A hold names an agent-host id, not free text.';
+
+const NAME_CALLER = 'Name the caller.';
+
+const NAME_USER = 'Name the user.';
+
+const NAME_AGENT = 'Name the agent.';
+
+const NAME_HOLD = 'Name the hold.';
+
+const NO_HOLD = 'No such hold.';
+
+const HELD = 'That agent is held on this host.';
+
+interface HoldLog {
+  debug(message: string): void;
+  warn(message: string): void;
+}
+
+interface HoldCodes {
+  mark(target: object, code: string): object;
+  tag(code: string): string;
+}
+
+interface HoldDeps {
+  log: HoldLog;
+  errorCodes: HoldCodes;
+  realms: {
+    currentId(): string;
+  };
+  now(): number;
+  id(): string;
+}
+
+interface HoldEvent {
+  action: 'place' | 'restore';
+  actor: string;
+  at: number;
+  status: 'held' | 'cleared';
+}
+
+interface HoldRow {
+  id: string;
+  realm: string;
+  userId: string;
+  hostId: string;
+  hostKey: string;
+  status: 'held' | 'cleared';
+  actor: string;
+  agentIds: string[];
+  allAgents: boolean;
+  standingApprovalIds: string[];
+  events: HoldEvent[];
+  born: number;
+}
+
+interface HoldView {
+  id: string;
+  realm: string;
+  userId: string;
+  hostId: string;
+  status: 'held' | 'cleared';
+  actor: string;
+  agentIds: string[];
+  standingApprovalIds: string[];
+  events: HoldEvent[];
+}
+
+interface Refusal {
+  ok: false;
+  errors: string[];
+}
+
+interface PlaceOk {
+  ok: true;
+  hold: HoldView;
+}
+
+interface CheckOk {
+  ok: true;
+  held: false;
+  status: 'cleared' | 'none';
+  holdId: string | null;
+  standingApprovalIds: string[];
+  at: number;
+}
+
+interface GetOk {
+  ok: true;
+  hold: HoldView;
+}
+
+interface HostName {
+  kind: 'name';
+}
+
+interface HostList {
+  kind: 'list';
+}
+
+interface HostText {
+  kind: 'text';
+}
+
+interface HostMiss {
+  kind: 'miss';
+}
+
+interface HostHit {
+  kind: 'id';
+  id: string;
+  key: string;
+}
+
+type HostRead = HostName | HostList | HostText | HostMiss | HostHit;
+
+interface PlaceReady {
+  ok: true;
+  userId: string;
+  hostId: string;
+  hostKey: string;
+  actor: string;
+  agentIds: unknown;
+  oneAgent: string;
+  approvals: unknown;
+  namedAgents: boolean;
+}
+
+/**
+ * Restriction holds for one user on one agent host (#3028).
+ *
+ * The rows are fields of this instance. Placing a hold does not send
+ * mail, and it does not write the service audit log: the actor is on
+ * the row the route will record.
+ */
+class AgentHolds {
+  /** Active rows. The next place still fits. */
+  static readonly HOLD_CAP = 10000;
+
+  /** Evicted rows kept so a hold id stays a refusal, not a pass. */
+  static readonly ARCHIVE_CAP = 1000;
+
+  /** Standing-approval ids on one hold. Further ids are not added. */
+  static readonly APPROVAL_CAP = 1000;
+
+  /** Agent ids remembered so a check without a user can still match. */
+  static readonly AGENT_CAP = 10000;
+
+  /** Events kept on one hold. Older ones are dropped. */
+  static readonly EVENT_CAP = 100;
+
+  /** A stored string longer than this is not a name. */
+  static readonly TEXT_CAP = 1024;
+
+  static readonly CODE_HOST = 'STS-AGENT-0215';
+
+  static readonly CODE_HOSTS = 'STS-AGENT-0216';
+
+  static readonly CODE_NOT_HOST = 'STS-AGENT-0217';
+
+  static readonly CODE_TEXT = 'STS-AGENT-0224';
+
+  static readonly CODE_CALLER = 'STS-AGENT-0218';
+
+  static readonly CODE_USER = 'STS-AGENT-0219';
+
+  static readonly CODE_AGENT = 'STS-AGENT-0220';
+
+  static readonly CODE_HOLD = 'STS-AGENT-0221';
+
+  static readonly CODE_NO_HOLD = 'STS-AGENT-0222';
+
+  static readonly CODE_HELD = 'STS-AGENT-0223';
+
+  private readonly rows = new Map<string, HoldRow>();
+
+  private readonly slots = new Map<string, HoldRow>();
+
+  private archive: HoldRow[] = [];
+
+  private readonly archivedById = new Map<string, HoldRow>();
+
+  private born = 0;
+
+  private readonly deps: HoldDeps;
+
+  /**
+   * Builds a store. Each instance has its own rows.
+   *
+   * @param deps - the logger, the clock, the realm and the id source;
+   *   omitted uses this module's own
+   */
+  constructor(deps?: Partial<HoldDeps>) {
+    const resolved = AgentHolds.resolveDeps(deps);
+    this.deps = resolved;
+    resolved.log.debug("Entering AgentHolds.constructor().");
+    resolved.log.debug("Leaving AgentHolds.constructor().");
+  }
+
+  /**
+   * The logger, the clock, the realm and a random id.
+   *
+   * @returns the default dependencies
+   */
+  static defaultDeps(): HoldDeps {
+    log.debug("Entering AgentHolds.defaultDeps().");
+    const deps: HoldDeps = {
+      log: log,
+      errorCodes: errorCodes,
+      realms: realms,
+      now: function () {
+        return Date.now();
+      },
+      id: function () {
+        return nodeCrypto.randomUUID();
+      }
+    };
+    log.debug("Leaving AgentHolds.defaultDeps().");
+    return deps;
+  }
+
+  /**
+   * Fills any dependency the caller did not pass.
+   *
+   * @param deps - a partial set, or omitted
+   * @returns a complete set
+   */
+  private static resolveDeps(deps?: Partial<HoldDeps>): HoldDeps {
+    log.debug("Entering AgentHolds.resolveDeps().");
+    const base = AgentHolds.defaultDeps();
+    const given = deps || {};
+    const out: HoldDeps = {
+      log: given.log || base.log,
+      errorCodes: given.errorCodes || base.errorCodes,
+      realms: given.realms || base.realms,
+      now: given.now || base.now,
+      id: given.id || base.id
+    };
+    log.debug("Leaving AgentHolds.resolveDeps().");
+    return out;
+  }
+
+  /**
+   * Holds every agent acting for the user on the host. The actor is
+   * the caller argument. Standing-approval ids already on the hold
+   * stay there.
+   *
+   * @param body - the user, the host id, and the server's host list
+   * @param caller - the authenticated administrator or operator
+   * @returns the hold, or one sentence
+   */
+  place(body: unknown, caller: unknown): PlaceOk | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.place().");
+    const ready = this.readPlace(body, caller);
+    if (ready.ok === false) {
+      logger.debug("Leaving AgentHolds.place().");
+      return ready;
+    }
+    const realm = this.realmNow();
+    const slot = this.slotKey(realm, ready.userId, ready.hostKey);
+    let row = this.slots.get(slot) || null;
+    let revived = false;
+    if (!row) {
+      row = this.takeArchived(realm, ready.userId, ready.hostKey);
+      revived = row !== null;
+    }
+    if (!row) {
+      this.makeRoom();
+      this.born += 1;
+      row = {
+        id: this.deps.id(),
+        realm: realm,
+        userId: ready.userId,
+        hostId: ready.hostId,
+        hostKey: ready.hostKey,
+        status: 'held',
+        actor: ready.actor,
+        agentIds: [],
+        allAgents: !ready.namedAgents,
+        standingApprovalIds: [],
+        events: [],
+        born: this.born
+      };
+    }
+    row.hostId = ready.hostId;
+    row.status = 'held';
+    row.actor = ready.actor;
+    // A later place that names no agent must not narrow a hold that
+    // already covers every agent, and must not widen one that listed
+    // agents. Omitting the ids leaves that choice as it was stored.
+    if (!row.allAgents && ready.namedAgents) {
+      this.unionIds(row.agentIds, ready.agentIds,
+        AgentHolds.AGENT_CAP);
+      if (ready.oneAgent) {
+        this.unionIds(row.agentIds, [ready.oneAgent],
+          AgentHolds.AGENT_CAP);
+      }
+    }
+    this.unionIds(row.standingApprovalIds, ready.approvals,
+      AgentHolds.APPROVAL_CAP);
+    this.touch(row, 'place', ready.actor);
+    if (revived) {
+      this.makeRoom();
+    }
+    this.rows.set(this.idKey(realm, row.id), row);
+    this.slots.set(slot, row);
+    const out: PlaceOk = { ok: true, hold: this.copy(row) };
+    logger.debug("Leaving AgentHolds.place().");
+    return out;
+  }
+
+  /**
+   * Clears a hold after review. The status read is the row's, not the
+   * body's. A cleared hold stays cleared. Standing-approval ids are
+   * returned as stored.
+   *
+   * @param body - the hold id and the server's host list
+   * @param caller - the authenticated administrator or operator
+   * @returns the hold, or one sentence
+   */
+  restore(body: unknown, caller: unknown): PlaceOk | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.restore().");
+    const record = this.recordOf(body);
+    const holdId = record ? this.text(record.holdId) : '';
+    if (!holdId) {
+      const refusal = this.refuse(AgentHolds.CODE_HOLD, NAME_HOLD);
+      logger.debug("Leaving AgentHolds.restore(). No id.");
+      return refusal;
+    }
+    const listed = this.listProblem(record ? record.hosts : undefined);
+    if (listed) {
+      logger.debug("Leaving AgentHolds.restore(). No list.");
+      return listed;
+    }
+    const row = this.find(this.realmNow(), holdId);
+    if (!row) {
+      const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
+      logger.debug("Leaving AgentHolds.restore(). Unknown.");
+      return refusal;
+    }
+    const host = this.hostOf(row.hostId, record ? record.hosts :
+      undefined);
+    if (host.kind !== 'id') {
+      const refusal = this.hostRefusal(host);
+      logger.debug("Leaving AgentHolds.restore(). Host.");
+      return refusal || this.refuse(AgentHolds.CODE_NOT_HOST, NOT_HOST);
+    }
+    const actor = this.actorOf(caller);
+    if (!actor) {
+      const refusal = this.refuse(AgentHolds.CODE_CALLER, NAME_CALLER);
+      logger.debug("Leaving AgentHolds.restore(). No caller.");
+      return refusal;
+    }
+    if (row.status === 'held') {
+      row.status = 'cleared';
+    }
+    row.actor = actor;
+    this.touch(row, 'restore', actor);
+    const out: PlaceOk = { ok: true, hold: this.copy(row) };
+    logger.debug("Leaving AgentHolds.restore().");
+    return out;
+  }
+
+  /**
+   * Whether this agent may proceed on this host. A missing host, a
+   * host that is not in `hosts`, a held agent, and an unknown hold id
+   * are refusals. A cleared hold is not a hold.
+   *
+   * @param query - `agentId`, `hostId`, `hosts`, and `at`
+   * @returns not held, or one sentence
+   */
+  check(query: unknown): CheckOk | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.check().");
+    const record = this.recordOf(query);
+    const host = this.hostOf(record ? record.hostId : undefined,
+      record ? record.hosts : undefined);
+    if (host.kind !== 'id') {
+      const refusal = this.hostRefusal(host);
+      logger.debug("Leaving AgentHolds.check(). Host.");
+      return refusal || this.refuse(AgentHolds.CODE_HOST, NAME_HOST);
+    }
+    const agentId = record ? this.text(record.agentId) : '';
+    if (!agentId) {
+      const refusal = this.refuse(AgentHolds.CODE_AGENT, NAME_AGENT);
+      logger.debug("Leaving AgentHolds.check(). No agent.");
+      return refusal;
+    }
+    const userId = record ? this.text(record.userId) : '';
+    const holdId = record ? this.text(record.holdId) : '';
+    const realm = this.realmNow();
+    let named: HoldRow | null = null;
+    if (holdId) {
+      named = this.find(realm, holdId);
+      if (!named) {
+        const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
+        logger.debug("Leaving AgentHolds.check(). Unknown hold.");
+        return refusal;
+      }
+    }
+    const covering = this.covering(realm, host.key, agentId, userId);
+    if (covering) {
+      const refusal = this.refuse(AgentHolds.CODE_HELD, HELD);
+      logger.debug("Leaving AgentHolds.check(). Held.");
+      return refusal;
+    }
+    let status: 'cleared' | 'none' = 'none';
+    let ids: string[] = [];
+    let answered: string | null = null;
+    if (named && named.hostKey === host.key) {
+      answered = named.id;
+      if (named.status === 'cleared') {
+        status = 'cleared';
+        ids = this.copyIds(named.standingApprovalIds);
+      }
+    }
+    const out: CheckOk = {
+      ok: true,
+      held: false,
+      status: status,
+      holdId: answered,
+      standingApprovalIds: ids,
+      at: this.deps.now()
+    };
+    logger.debug("Leaving AgentHolds.check().");
+    return out;
+  }
+
+  /**
+   * One hold in this realm, including a row the cap has archived.
+   * An unknown id is a refusal, not an empty hold.
+   *
+   * @param id - the hold id
+   * @returns the hold, or one sentence
+   */
+  get(id: unknown): GetOk | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.get().");
+    const holdId = this.text(id);
+    if (!holdId) {
+      const refusal = this.refuse(AgentHolds.CODE_HOLD, NAME_HOLD);
+      logger.debug("Leaving AgentHolds.get(). No id.");
+      return refusal;
+    }
+    const row = this.find(this.realmNow(), holdId);
+    if (!row) {
+      const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
+      logger.debug("Leaving AgentHolds.get(). Unknown.");
+      return refusal;
+    }
+    const out: GetOk = { ok: true, hold: this.copy(row) };
+    logger.debug("Leaving AgentHolds.get().");
+    return out;
+  }
+
+  /**
+   * A refusal. The code is marked on the result and is not one of
+   * its enumerable fields.
+   *
+   * @param code - the operator's code
+   * @param sentence - what the caller is told
+   * @returns `{ ok: false, errors }`
+   */
+  private refuse(code: string, sentence: string): Refusal {
+    const { log: logger, errorCodes: codes } = this.deps;
+    logger.debug("Entering AgentHolds.refuse().");
+    const out: Refusal = { ok: false, errors: [sentence] };
+    codes.mark(out, code);
+    logger.warn(codes.tag(code) + 'agent holds: ' + sentence);
+    logger.debug("Leaving AgentHolds.refuse().");
+    return out;
+  }
+
+  /**
+   * The place, or the first thing wrong with it. The actor is not
+   * read off the body.
+   *
+   * @param body - the place body
+   * @param caller - the authenticated caller
+   * @returns the fields, or a refusal
+   */
+  private readPlace(body: unknown, caller: unknown): PlaceReady | Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.readPlace().");
+    const record = this.recordOf(body);
+    const host = this.hostOf(record ? record.hostId : undefined,
+      record ? record.hosts : undefined);
+    if (host.kind !== 'id') {
+      const refusal = this.hostRefusal(host);
+      logger.debug("Leaving AgentHolds.readPlace(). Host.");
+      return refusal || this.refuse(AgentHolds.CODE_HOST, NAME_HOST);
+    }
+    const userId = record ? this.text(record.userId) : '';
+    if (!userId) {
+      const refusal = this.refuse(AgentHolds.CODE_USER, NAME_USER);
+      logger.debug("Leaving AgentHolds.readPlace(). No user.");
+      return refusal;
+    }
+    const actor = this.actorOf(caller);
+    if (!actor) {
+      const refusal = this.refuse(AgentHolds.CODE_CALLER, NAME_CALLER);
+      logger.debug("Leaving AgentHolds.readPlace(). No caller.");
+      return refusal;
+    }
+    const namedAgents = this.namedAgents(record);
+    const ready: PlaceReady = {
+      ok: true,
+      userId: userId,
+      hostId: host.id,
+      hostKey: host.key,
+      actor: actor,
+      agentIds: record ? record.agentIds : undefined,
+      oneAgent: record ? this.text(record.agentId) : '',
+      approvals: record ? record.standingApprovalIds : undefined,
+      namedAgents: namedAgents
+    };
+    logger.debug("Leaving AgentHolds.readPlace().");
+    return ready;
+  }
+
+  /**
+   * The host the list actually names, or why it cannot be used.
+   * A missing list is not "no restriction".
+   *
+   * @param hostId - the id the caller claims
+   * @param hosts - `{ id }` objects from the server
+   * @returns the list's id, or a kind of refusal
+   */
+  private hostOf(hostId: unknown, hosts: unknown): HostRead {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.hostOf().");
+    let read: HostRead = { kind: 'name' };
+    if (typeof hostId !== 'string') {
+      if (hostId !== undefined && hostId !== null) {
+        read = { kind: 'text' };
+      }
+    } else {
+      const raw = hostId.trim();
+      if (!raw || raw.length > AgentHolds.TEXT_CAP) {
+        read = raw ? { kind: 'text' } : { kind: 'name' };
+      } else if (!Array.isArray(hosts)) {
+        read = { kind: 'list' };
+      } else {
+        read = this.matchHost(raw, hosts);
+      }
+    }
+    logger.debug("Leaving AgentHolds.hostOf().");
+    return read;
+  }
+
+  /**
+   * The first `{ id }` whose id matches without case. A list that
+   * has no host object is free text. A list of objects that does
+   * not contain the id is not that host.
+   *
+   * @param raw - the trimmed host id
+   * @param hosts - the caller's list
+   * @returns the hit, free text, or a miss
+   */
+  private matchHost(raw: string, hosts: unknown[]): HostRead {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.matchHost().");
+    const key = raw.toLowerCase();
+    let sawObject = false;
+    let found = '';
+    for (let i = 0; i < hosts.length; i += 1) {
+      const entry = hosts[i];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        continue;
+      }
+      sawObject = true;
+      const id = this.text((entry as Record<string, unknown>).id);
+      if (id && id.toLowerCase() === key) {
+        found = id;
+        break;
+      }
+    }
+    let read: HostRead = { kind: 'miss' };
+    if (found) {
+      read = { kind: 'id', id: found, key: found.toLowerCase() };
+    } else if (!sawObject && hosts.length > 0) {
+      read = { kind: 'text' };
+    }
+    logger.debug("Leaving AgentHolds.matchHost().");
+    return read;
+  }
+
+  /**
+   * The refusal for a host that is not an id in the list. A hit has
+   * no refusal.
+   *
+   * @param read - what `hostOf` decided
+   * @returns the refusal, or null when the host is usable
+   */
+  private hostRefusal(read: HostRead): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.hostRefusal().");
+    let out: Refusal | null = null;
+    if (read.kind === 'name') {
+      out = this.refuse(AgentHolds.CODE_HOST, NAME_HOST);
+    } else if (read.kind === 'list') {
+      out = this.refuse(AgentHolds.CODE_HOSTS, NAME_HOSTS);
+    } else if (read.kind === 'text') {
+      out = this.refuse(AgentHolds.CODE_TEXT, NAME_TEXT);
+    } else if (read.kind === 'miss') {
+      out = this.refuse(AgentHolds.CODE_NOT_HOST, NOT_HOST);
+    }
+    logger.debug("Leaving AgentHolds.hostRefusal().");
+    return out;
+  }
+
+  /**
+   * Whether `hosts` is a list this module can match against. A
+   * missing list and a list of free text are refusals. An empty
+   * list is still a list: the id match then fails closed.
+   *
+   * @param hosts - the caller's host list
+   * @returns a refusal, or null when the list is usable
+   */
+  private listProblem(hosts: unknown): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.listProblem().");
+    let out: Refusal | null = null;
+    if (!Array.isArray(hosts)) {
+      out = this.refuse(AgentHolds.CODE_HOSTS, NAME_HOSTS);
+    } else if (hosts.length > 0 && !this.hasHostObject(hosts)) {
+      out = this.refuse(AgentHolds.CODE_TEXT, NAME_TEXT);
+    }
+    logger.debug("Leaving AgentHolds.listProblem().");
+    return out;
+  }
+
+  /**
+   * Whether the list contains at least one `{ id }` object. Strings
+   * in the list are free text and do not count.
+   *
+   * @param hosts - a list
+   * @returns true when one entry is a host object
+   */
+  private hasHostObject(hosts: unknown[]): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.hasHostObject().");
+    let saw = false;
+    for (let i = 0; i < hosts.length; i += 1) {
+      const entry = hosts[i];
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        saw = true;
+        break;
+      }
+    }
+    logger.debug("Leaving AgentHolds.hasHostObject().");
+    return saw;
+  }
+
+  /**
+   * True when the body named at least one agent id. An empty list
+   * did not: that hold covers every agent for the user.
+   *
+   * @param record - the place body, or null
+   * @returns true when an agent id was named
+   */
+  private namedAgents(record: Record<string, unknown> | null): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.namedAgents().");
+    let named = false;
+    if (record && this.text(record.agentId)) {
+      named = true;
+    }
+    const list = record ? record.agentIds : undefined;
+    if (!named && Array.isArray(list)) {
+      for (let i = 0; i < list.length; i += 1) {
+        if (this.text(list[i])) {
+          named = true;
+          break;
+        }
+      }
+    }
+    logger.debug("Leaving AgentHolds.namedAgents().");
+    return named;
+  }
+
+  /**
+   * The authenticated caller's name. A string is that name. An
+   * object uses `name`, then `sub`. The body is not consulted.
+   *
+   * @param caller - the argument beside the body
+   * @returns the actor, or ''
+   */
+  private actorOf(caller: unknown): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.actorOf().");
+    let actor = '';
+    if (typeof caller === 'string') {
+      actor = this.text(caller);
+    } else if (caller && typeof caller === 'object' &&
+        !Array.isArray(caller)) {
+      const record = caller as Record<string, unknown>;
+      actor = this.text(record.name);
+      if (!actor) {
+        actor = this.text(record.sub);
+      }
+    }
+    logger.debug("Leaving AgentHolds.actorOf().");
+    return actor;
+  }
+
+  /**
+   * A trimmed string, or '' when the value is not one, or is longer
+   * than the text cap.
+   *
+   * @param value - the candidate
+   * @returns the trimmed text, or ''
+   */
+  private text(value: unknown): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.text().");
+    let out = '';
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed.length > 0 && trimmed.length <= AgentHolds.TEXT_CAP) {
+        out = trimmed;
+      }
+    }
+    logger.debug("Leaving AgentHolds.text().");
+    return out;
+  }
+
+  /**
+   * The argument, when it is a plain object.
+   *
+   * @param value - the caller's argument
+   * @returns the record, or null
+   */
+  private recordOf(value: unknown): Record<string, unknown> | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.recordOf().");
+    let out: Record<string, unknown> | null = null;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      out = value as Record<string, unknown>;
+    }
+    logger.debug("Leaving AgentHolds.recordOf().");
+    return out;
+  }
+
+  /**
+   * The ambient realm. A body cannot name a different one.
+   *
+   * @returns the realm id, or ''
+   */
+  private realmNow(): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.realmNow().");
+    const id = this.deps.realms.currentId();
+    let out = '';
+    if (typeof id === 'string') {
+      out = id;
+    } else if (id !== undefined && id !== null) {
+      out = String(id);
+    }
+    logger.debug("Leaving AgentHolds.realmNow().");
+    return out;
+  }
+
+  /**
+   * The id key. The realm is part of it, so one realm's hold is not
+   * another's.
+   *
+   * @param realm - the realm id
+   * @param holdId - the hold id
+   * @returns the key
+   */
+  private idKey(realm: string, holdId: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.idKey().");
+    const out = JSON.stringify([realm, holdId]);
+    logger.debug("Leaving AgentHolds.idKey().");
+    return out;
+  }
+
+  /**
+   * The user-and-host key. The host part is already lower case.
+   *
+   * @param realm - the realm id
+   * @param userId - the user
+   * @param hostKey - the host id, lower case
+   * @returns the key
+   */
+  private slotKey(realm: string, userId: string, hostKey: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.slotKey().");
+    const out = JSON.stringify([realm, userId, hostKey]);
+    logger.debug("Leaving AgentHolds.slotKey().");
+    return out;
+  }
+
+  /**
+   * Adds ids that are not already stored. Nothing already stored is
+   * removed, including when `incoming` is empty or shorter.
+   *
+   * @param existing - the row's list, mutated in place
+   * @param incoming - the caller's ids, or not a list
+   * @param cap - how many ids the list may hold
+   */
+  private unionIds(existing: string[], incoming: unknown,
+      cap: number): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.unionIds().");
+    if (Array.isArray(incoming)) {
+      const seen: Record<string, boolean> = {};
+      for (let i = 0; i < existing.length; i += 1) {
+        seen[existing[i]] = true;
+      }
+      for (let j = 0; j < incoming.length; j += 1) {
+        if (existing.length >= cap) {
+          break;
+        }
+        const id = this.text(incoming[j]);
+        if (id && !seen[id]) {
+          seen[id] = true;
+          existing.push(id);
+        }
+      }
+    }
+    logger.debug("Leaving AgentHolds.unionIds().");
+  }
+
+  /**
+   * The active or archived row, or null.
+   *
+   * @param realm - the realm id
+   * @param holdId - the hold id
+   * @returns the row, or null
+   */
+  private find(realm: string, holdId: string): HoldRow | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.find().");
+    const key = this.idKey(realm, holdId);
+    const live = this.rows.get(key);
+    const row = live || this.archivedById.get(key) || null;
+    logger.debug("Leaving AgentHolds.find().");
+    return row;
+  }
+
+  /**
+   * An active held row that covers this agent on this host.
+   *
+   * @param realm - the realm id
+   * @param hostKey - the host id, lower case
+   * @param agentId - the agent being checked
+   * @param userId - the user, or '' when the check did not name one
+   * @returns the hold, or null
+   */
+  private covering(realm: string, hostKey: string, agentId: string,
+      userId: string): HoldRow | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.covering().");
+    let found: HoldRow | null = null;
+    for (const row of this.rows.values()) {
+      if (found) {
+        break;
+      }
+      if (row.realm === realm && row.hostKey === hostKey &&
+          this.covers(row, agentId, userId)) {
+        found = row;
+      }
+    }
+    logger.debug("Leaving AgentHolds.covering().");
+    return found;
+  }
+
+  /**
+   * Whether this held row stops the agent. Another user's check does
+   * not match. A check that names no user matches a listed agent, and
+   * matches every agent when the hold listed none.
+   *
+   * @param row - the stored hold
+   * @param agentId - the agent being checked
+   * @param userId - the user, or ''
+   * @returns true when the agent is held
+   */
+  private covers(row: HoldRow, agentId: string, userId: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.covers().");
+    let covered = false;
+    if (row.status === 'held') {
+      if (userId && userId !== row.userId) {
+        covered = false;
+      } else if (userId && userId === row.userId) {
+        covered = true;
+      } else if (row.agentIds.indexOf(agentId) >= 0) {
+        covered = true;
+      } else if (row.allAgents) {
+        covered = true;
+      }
+    }
+    logger.debug("Leaving AgentHolds.covers().");
+    return covered;
+  }
+
+  /**
+   * Pulls a row for this user and host out of the archive, so a new
+   * place keeps the standing-approval ids the cap had set aside.
+   *
+   * @param realm - the realm id
+   * @param userId - the user
+   * @param hostKey - the host id, lower case
+   * @returns the row, or null
+   */
+  private takeArchived(realm: string, userId: string,
+      hostKey: string): HoldRow | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.takeArchived().");
+    let found: HoldRow | null = null;
+    const kept: HoldRow[] = [];
+    for (let i = 0; i < this.archive.length; i += 1) {
+      const row = this.archive[i];
+      if (!found && row.realm === realm && row.userId === userId &&
+          row.hostKey === hostKey) {
+        found = row;
+        this.archivedById.delete(this.idKey(realm, row.id));
+      } else {
+        kept.push(row);
+      }
+    }
+    if (found) {
+      this.archive = kept;
+    }
+    logger.debug("Leaving AgentHolds.takeArchived().");
+    return found;
+  }
+
+  /**
+   * Frees one active slot. A cleared row is dropped. When every row
+   * is held, the oldest is cleared and archived: the store must not
+   * refuse a new place forever, and the restriction is not silently
+   * forgotten while the archive still has the row.
+   */
+  private makeRoom(): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.makeRoom().");
+    if (this.rows.size >= AgentHolds.HOLD_CAP) {
+      const cleared = this.oldest(false);
+      if (cleared) {
+        this.dropActive(cleared, false);
+      } else {
+        const held = this.oldest(true);
+        if (held) {
+          this.dropActive(held, true);
+        }
+      }
+    }
+    logger.debug("Leaving AgentHolds.makeRoom().");
+  }
+
+  /**
+   * Removes a row from the active maps. `keep` archives it.
+   *
+   * @param row - the row to drop
+   * @param keep - whether the archive should remember it
+   */
+  private dropActive(row: HoldRow, keep: boolean): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.dropActive().");
+    this.rows.delete(this.idKey(row.realm, row.id));
+    this.slots.delete(this.slotKey(row.realm, row.userId, row.hostKey));
+    if (keep) {
+      if (row.status === 'held') {
+        row.status = 'cleared';
+      }
+      this.archive.push(row);
+      this.archivedById.set(this.idKey(row.realm, row.id), row);
+      while (this.archive.length > AgentHolds.ARCHIVE_CAP) {
+        const dropped = this.archive.shift();
+        if (dropped) {
+          this.archivedById.delete(this.idKey(dropped.realm, dropped.id));
+        }
+      }
+    }
+    logger.debug("Leaving AgentHolds.dropActive().");
+  }
+
+  /**
+   * The oldest active row whose held-ness is `wantHeld`.
+   *
+   * @param wantHeld - true for the oldest held row
+   * @returns the row, or null
+   */
+  private oldest(wantHeld: boolean): HoldRow | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.oldest().");
+    let found: HoldRow | null = null;
+    for (const row of this.rows.values()) {
+      const held = row.status === 'held';
+      if (held === wantHeld) {
+        if (!found || row.born < found.born) {
+          found = row;
+        }
+      }
+    }
+    logger.debug("Leaving AgentHolds.oldest().");
+    return found;
+  }
+
+  /**
+   * Records who acted and the status after the change. The actor is
+   * the one just resolved, never a field of the body.
+   *
+   * @param row - the hold
+   * @param action - place or restore
+   * @param actor - the authenticated caller
+   */
+  private touch(row: HoldRow, action: 'place' | 'restore',
+      actor: string): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.touch().");
+    row.actor = actor;
+    row.events.push({
+      action: action,
+      actor: actor,
+      at: this.deps.now(),
+      status: row.status
+    });
+    while (row.events.length > AgentHolds.EVENT_CAP) {
+      row.events.shift();
+    }
+    logger.debug("Leaving AgentHolds.touch().");
+  }
+
+  /**
+   * A copy. Mutating it does not change the row, and does not delete
+   * standing-approval ids.
+   *
+   * @param row - the stored row
+   * @returns the same fields
+   */
+  private copy(row: HoldRow): HoldView {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.copy().");
+    const events: HoldEvent[] = [];
+    for (let i = 0; i < row.events.length; i += 1) {
+      const event = row.events[i];
+      events.push({
+        action: event.action,
+        actor: event.actor,
+        at: event.at,
+        status: event.status
+      });
+    }
+    const out: HoldView = {
+      id: row.id,
+      realm: row.realm,
+      userId: row.userId,
+      hostId: row.hostId,
+      status: row.status,
+      actor: row.actor,
+      agentIds: this.copyIds(row.agentIds),
+      standingApprovalIds: this.copyIds(row.standingApprovalIds),
+      events: events
+    };
+    logger.debug("Leaving AgentHolds.copy().");
+    return out;
+  }
+
+  /**
+   * A copy of a list of ids.
+   *
+   * @param ids - the stored ids
+   * @returns the same ids, in the same order
+   */
+  private copyIds(ids: string[]): string[] {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.copyIds().");
+    const out: string[] = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      out.push(ids[i]);
+    }
+    logger.debug("Leaving AgentHolds.copyIds().");
+    return out;
+  }
+}
+
+const agentHolds = new AgentHolds(AgentHolds.defaultDeps());
+
+export = agentHolds;

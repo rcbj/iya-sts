@@ -5399,6 +5399,96 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0152` | A risk evaluation was refused because the delegation relationship was not named (#3028). | — |
 | `STS-AGENT-0153` | A risk evaluation was refused because the execution session was not named (#3028). | — |
 | `STS-AGENT-0154` | A compromise mark was refused because it could not be stored (#3028). | — |
+| `STS-AGENT-0160` | A restricted agent cannot delegate further (#3028). | — |
+| `STS-AGENT-0161` | That OAuth client credential is suspended or revoked (#3028). | — |
+| `STS-AGENT-0180` | An unknown delegation action was named (#3028). | — |
+| `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
+| `STS-AGENT-0182` | Name the relationship (#3028). | — |
+| `STS-AGENT-0200` | The approval requires a WebAuthn authentication (#3028). | — |
+| `STS-AGENT-0201` | Standing approval is off (#3028). | — |
+| `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
+| `STS-AGENT-0203` | Name the caller (#3028). | — |
+| `STS-AGENT-0204` | The schedule is longer than 90 days (#3028). | — |
+| `STS-AGENT-0205` | The end must be an ISO-8601 instant in UTC, (#3028). | — |
+| `STS-AGENT-0206` | That standing approval already exists (#3028). | — |
+| `STS-AGENT-0207` | That run is outside the standing approval (#3028). | — |
+| `STS-AGENT-0208` | That run is past the run limit (#3028). | — |
+| `STS-AGENT-0209` | That run is past the end of the standing approval (#3028). | — |
+| `STS-AGENT-0210` | The error class record is full (#3028). | — |
+| `STS-AGENT-0211` | The risk level could not be read (#3028). | — |
+| `STS-AGENT-0212` | The standing approval was revoked (#3028). | — |
+| `STS-AGENT-0213` | The run could not be counted (#3028). | — |
+| `STS-AGENT-0214` | A stored limit cannot be turned off or raised (#3028). | — |
+| `STS-AGENT-0215` | Name the agent host (#3028). | — |
+| `STS-AGENT-0216` | Name the agent hosts (#3028). | — |
+| `STS-AGENT-0217` | That host is not an agent host (#3028). | — |
+| `STS-AGENT-0218` | Name the caller (#3028). | — |
+| `STS-AGENT-0219` | Name the user (#3028). | — |
+| `STS-AGENT-0220` | Name the agent (#3028). | — |
+| `STS-AGENT-0221` | Name the hold (#3028). | — |
+| `STS-AGENT-0222` | No such hold (#3028). | — |
+| `STS-AGENT-0223` | That agent is held on this host (#3028). | — |
+| `STS-AGENT-0224` | A hold names an agent-host id, not free text (#3028). | — |
+| `STS-AGENT-0230` | That event type is not one this emitter sends (#3028). | — |
+| `STS-AGENT-0231` | Name the subject (#3028). | — |
+| `STS-AGENT-0232` | Name the realm (#3028). | — |
+| `STS-AGENT-0233` | Name the sender (#3028). | — |
+| `STS-AGENT-0234` | The sender did not take the event. It stays (#3028). | — |
+| `STS-AGENT-0235` | The event could not be stored. Nothing already (#3028). | — |
+| `STS-AGENT-0236` | Name the subject (#3028). | — |
+| `STS-AGENT-0237` | Name the realm (#3028). | — |
+| `STS-AGENT-0238` | Name when the permit was cached and what time it (#3028). | — |
+| `STS-AGENT-0239` | Name the subject (#3028). | — |
+| `STS-AGENT-0240` | Name the realm (#3028). | — |
+| `STS-AGENT-0241` | The next token use is refused until the (#3028). | — |
+| `STS-AGENT-0242` | Name the subject (#3028). | — |
+| `STS-AGENT-0243` | Name the realm (#3028). | — |
+| `STS-AGENT-0244` | The next authorization is refused until the (#3028). | — |
+| `STS-AGENT-0245` | Name the host (#3028). | — |
+| `STS-AGENT-0246` | Only an administrator can create a host (#3028). | — |
+| `STS-AGENT-0247` | Only an administrator can delete a host (#3028). | — |
+| `STS-AGENT-0248` | No such host (#3028). | — |
+| `STS-AGENT-0249` | Name an owner (#3028). | — |
+| `STS-AGENT-0250` | An operator cannot change the owners (#3028). | — |
+| `STS-AGENT-0251` | An operator cannot change the operators (#3028). | — |
+| `STS-AGENT-0252` | The owners cannot be only the caller (#3028). | — |
+| `STS-AGENT-0253` | The last owner cannot be removed (#3028). | — |
+| `STS-AGENT-0254` | You cannot configure this host (#3028). | — |
+| `STS-AGENT-0255` | Authenticate the host before opening a session (#3028). | — |
+| `STS-AGENT-0256` | A session id from the body is refused when the (#3028). | — |
+| `STS-AGENT-0257` | A session is not opened from a string (#3028). | — |
+| `STS-AGENT-0258` | A client id is not a session (#3028). | — |
+| `STS-AGENT-0259` | This host already has (#3028). | — |
+| `STS-AGENT-0260` | Name the agent (#3028). | — |
+| `STS-AGENT-0261` | Name the workload-evidence digest (#3028). | — |
+| `STS-AGENT-0262` | Name the person the link is for (#3028). | — |
+| `STS-AGENT-0263` | The link goes to the owner, an operator, or (#3028). | — |
+| `STS-AGENT-0264` | The address is not taken from the request (#3028). | — |
+| `STS-AGENT-0265` | The list of workload-evidence links is full (#3028). | — |
+| `STS-AGENT-0266` | That workload-evidence link has no token to reveal (#3028). | — |
+| `STS-AGENT-0267` | Name the link (#3028). | — |
+| `STS-AGENT-0268` | No such workload-evidence link (#3028). | — |
+| `STS-AGENT-0269` | That workload-evidence link has expired (#3028). | — |
+| `STS-AGENT-0270` | Only the person the link was sent to can submit it (#3028). | — |
+| `STS-AGENT-0271` | Submit the evidence text (#3028). | — |
+| `STS-AGENT-0272` | That workload-evidence link was already used (#3028). | — |
+| `STS-AGENT-0273` | The workload-evidence link could not be (#3028). | — |
+| `STS-AGENT-0274` | Name the realm (#3028). | — |
+| `STS-AGENT-0275` | Name the relationship (#3028). | — |
+| `STS-AGENT-0276` | The relationship is not live (#3028). | — |
+| `STS-AGENT-0277` | The requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0278` | The requested audience is outside the relationship (#3028). | — |
+| `STS-AGENT-0279` | Name the holder confirmation (#3028). | — |
+| `STS-AGENT-0280` | The clock cannot be read (#3028). | — |
+| `STS-AGENT-0281` | The issued-at time cannot be read (#3028). | — |
+| `STS-AGENT-0282` | Name the agent the grant is for (#3028). | — |
+| `STS-AGENT-0283` | Name the client credential (#3028). | — |
+| `STS-AGENT-0284` | Name the agent (#3028). | — |
+| `STS-AGENT-0285` | Name the relationship (#3028). | — |
+| `STS-AGENT-0286` | The named agent is not the delegate (#3028). | — |
+| `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
+| `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
+| `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
 
 ## STS-HWTOKEN
 

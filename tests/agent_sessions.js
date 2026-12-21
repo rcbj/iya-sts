@@ -12,7 +12,9 @@
 // termination leaves the other session on that delegation. Ended
 // sessions stay readable and do not fill the cap. A missing id is
 // refused, and an unknown id is not treated as a live session.
-// Opening past a store full of ended sessions still succeeds.
+// Opening past a store full of ended sessions still succeeds. A
+// session opened in one realm is not listed or ended from another,
+// and an empty realm id is not the default realm.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -348,6 +350,94 @@ function evictLive(t) {
   log.debug('Leaving evictLive().');
 }
 
+function realmSplit(t) {
+  log.debug('Entering realmSplit().');
+  const realms = require('../common/realms');
+  const store = fresh();
+  let opened = null;
+  realms.run('sess-a', function () {
+    opened = store.open({
+      agentId: 'agent-1',
+      delegationId: 'delegation-9',
+      audience: 'https://tools.example/one'
+    });
+  });
+  t.check(opened && opened.ok === true && opened.session &&
+    opened.session.live === true,
+    '7 precondition: realm A opened a session',
+    JSON.stringify(opened));
+  if (!opened || !opened.session) {
+    log.debug('Leaving realmSplit(). No session.');
+    return;
+  }
+  let listed = null;
+  let fetched = null;
+  let stopped = null;
+  realms.run('sess-b', function () {
+    listed = store.list();
+    fetched = store.get(opened.session.id);
+    stopped = store.terminate(opened.session.id);
+  });
+  t.check(listed && listed.ok === true && listed.sessions.length === 0,
+    '7a. another realm lists none of these sessions',
+    JSON.stringify(listed));
+  expect(t, fetched, 'STS-AGENT-0091', NO_SESSION,
+    '7b. another realm does not read this session');
+  expect(t, stopped, 'STS-AGENT-0091', NO_SESSION,
+    '7c. another realm does not terminate this session');
+  let siblingRow = null;
+  realms.run('sess-a', function () {
+    siblingRow = store.open({
+      agentId: 'agent-1',
+      delegationId: 'delegation-9',
+      audience: 'https://tools.example/two'
+    });
+    stopped = store.terminate(opened.session.id);
+  });
+  let still = null;
+  let ended = null;
+  if (siblingRow && siblingRow.session) {
+    realms.run('sess-a', function () {
+      still = store.get(siblingRow.session.id);
+      ended = store.get(opened.session.id);
+    });
+  }
+  t.check(stopped && stopped.ok === true && stopped.session.live === false &&
+    still && still.ok === true && still.session.live === true &&
+    still.session.delegationId === 'delegation-9' &&
+    still.session.audience === 'https://tools.example/two' &&
+    ended && ended.ok === true && ended.session.live === false,
+    '7d. ending one session in its realm leaves the sibling live',
+    JSON.stringify([stopped, still, ended]));
+  const home = store.list();
+  t.check(home.ok === true && home.sessions.length === 0 &&
+    liveCount(store) === 0,
+    '7e. the default realm does not list another realm\'s session',
+    JSON.stringify(home));
+  let blank = null;
+  realms.run({ id: '', overrides: {} }, function () {
+    blank = store.open({
+      agentId: 'agent-1',
+      delegationId: 'delegation-9',
+      audience: 'https://tools.example/blank'
+    });
+  });
+  const blankId = blank && blank.session && blank.session.id;
+  const homeAfter = store.get(blankId);
+  let blankStill = null;
+  if (blankId) {
+    realms.run({ id: '', overrides: {} }, function () {
+      blankStill = store.get(blankId);
+    });
+  }
+  t.check(blank && blank.ok === true && blank.session.live === true &&
+    homeAfter && homeAfter.ok === false &&
+    blankStill && blankStill.ok === true && blankStill.session.live === true,
+    '7f. an empty realm id is not the default realm',
+    JSON.stringify([homeAfter, blankStill]));
+  log.debug('Leaving realmSplit().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. one termination leaves the sibling ===');
@@ -362,6 +452,8 @@ function run(t) {
   evictEnded(t);
   t.log.info('=== 6. a full live set retains then drops expired rows ===');
   evictLive(t);
+  t.log.info('=== 7. a session stays in its realm ===');
+  realmSplit(t);
   log.debug('Leaving run().');
 }
 

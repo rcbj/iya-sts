@@ -8,22 +8,41 @@
 // ---------------------------------------------------------------------------
 // ONE TRANSACTION, SPENT ONCE (#3028, section 12).
 //
-// ask() stores a pending approval. redeem() hashes the fields the
-// caller presents and, when they are the approval that was asked,
-// spends it by calling cluster_claims.claim(). The scope is
-// `agent-approval` and the value is the approval id. The claim is
-// the spend: two redeems at once produce one success, and a claim
-// that answers `store` is refused. Nothing here takes its own lock.
+// ask() stores a pending approval. The caller passes the
+// relationship `{ delegator, delegate, status, expiresAt }`. This
+// module does not read the directory and does not import the
+// delegation store. The caller is the ask's delegator, and that
+// person has to be the relationship's delegator. The relationship
+// has to name the agent. It is live only when its status is
+// `active` and its expiry is an instant still in the future. A
+// missing relationship, a missing status, a status that is not
+// `active`, or an expiry that is missing, unreadable, or past, is
+// refused. Nothing here treats a missing relationship as live.
+//
+// redeem() hashes the fields the caller presents and, when they
+// are the approval that was asked, spends it by calling
+// cluster_claims.claim(). The scope is `agent-approval` and the
+// value is the approval id. The claim is the spend: two redeems at
+// once produce one success, and a claim that answers `store` is
+// refused. Nothing here takes its own lock.
 //
 // The hash covers the approval id, the payment id, the amount, the
 // payee, the agent, the relationship and the delegator, in that
 // order. A field omitted on redeem is hashed as absent. It is not
 // copied off the stored row, and a row with no hash is not given
-// one. The row keeps the hash, the agent id, the expiry and the
-// state. It does not keep the amount or the payee, so a later
-// redeem cannot fill them in. The approver is not in the hash. An
-// approver who is the agent, or the urn:uuid of that agent, is
-// refused, and that attempt does not spend the approval.
+// one. The row keeps the hash, the agent id, the expiry, the state
+// and, when the ask required it, `webauthn`. It does not keep the
+// amount or the payee, so a later redeem cannot fill them in. The
+// approver is not in the hash. An approver who is the agent, or
+// the urn:uuid of that agent, is refused, and that attempt does
+// not spend the approval.
+//
+// A policy that required WebAuthn is remembered on the row. A
+// redeem whose presented `amr` does not include `webauthn` is
+// refused, including a password (`pwd`), and the approval stays
+// unspent. Omitting `requiredAmr` on the redeem does not clear the
+// row. The portal page that would complete that ceremony is not
+// this module.
 //
 // The pending list holds at most CAP rows. An ask that finds the
 // list full drops expired unspent rows first. A new ask is not
@@ -64,6 +83,13 @@ const REJECTED = 'That approval was rejected.';
 const AGENT = 'An agent cannot approve its own action.';
 const UNCONFIRMED = 'The approval could not be confirmed unused.';
 const NO_APPROVAL = 'No such approval.';
+const NAME_REL = 'The relationship was not passed.';
+const NOT_DELEGATOR =
+  'The caller is not the relationship\'s delegator.';
+const NOT_AGENT = 'The relationship does not name the agent.';
+const NOT_LIVE = 'The relationship is not live.';
+const NEEDS_WEBAUTHN =
+  'The approval requires a WebAuthn authentication.';
 
 interface Refusal {
   ok: false;
@@ -83,6 +109,7 @@ interface ApprovalRow {
   expiresAt: number;
   status: 'pending' | 'rejected' | 'spent';
   realm: string;
+  requiredAmr: string;
 }
 
 interface AskReady {
@@ -96,6 +123,7 @@ interface AskReady {
   amount: string;
   payee: string;
   expiresAt: number;
+  requiredAmr: string;
 }
 
 interface RedeemReady {
@@ -103,6 +131,8 @@ interface RedeemReady {
   row: ApprovalRow;
   hash: string;
   approver: string;
+  amr: unknown;
+  requireWebAuthn: boolean;
 }
 
 interface ExpiryMissing {
@@ -169,6 +199,7 @@ class AgentApprovals {
   static readonly CODE_EXPIRED = 'STS-AGENT-0138';
   static readonly CODE_REJECTED = 'STS-AGENT-0139';
   static readonly CODE_AGENT = 'STS-AGENT-0140';
+  static readonly CODE_AMR = 'STS-AGENT-0200';
 
   private readonly rows = new Map<string, ApprovalRow>();
 
@@ -207,7 +238,8 @@ class AgentApprovals {
    * is invented for it.
    *
    * @param input - the approval id, the delegator, the agent, the
-   *   relationship, the payment, the amount, the payee and the expiry
+   *   relationship id, the payment, the amount, the payee, the
+   *   expiry, and `relationship` as the caller read it
    * @returns the acceptance, or one sentence
    */
   ask(input: unknown): Decision {
@@ -237,7 +269,8 @@ class AgentApprovals {
       hash: this.hashOf(parts),
       expiresAt: read.expiresAt,
       status: 'pending',
-      realm: read.realm
+      realm: read.realm,
+      requiredAmr: read.requiredAmr
     });
     logger.debug("Leaving AgentApprovals.ask().");
     return { ok: true };
@@ -273,6 +306,13 @@ class AgentApprovals {
     if (closed) {
       logger.debug("Leaving AgentApprovals.redeem().");
       return Promise.resolve(closed);
+    }
+    if (ready.requireWebAuthn &&
+        !this.includesAmr(ready.amr, 'webauthn')) {
+      const refusal = this.refuse(AgentApprovals.CODE_AMR,
+        NEEDS_WEBAUTHN);
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(refusal);
     }
     const ttlMs = this.ttl(ready.row);
     const row = ready.row;
@@ -421,6 +461,12 @@ class AgentApprovals {
       logger.debug("Leaving AgentApprovals.readAsk().");
       return refusal;
     }
+    const held = this.relationshipRefused(record, delegator, agentId);
+    if (held) {
+      logger.debug("Leaving AgentApprovals.readAsk().");
+      return held;
+    }
+    const requiredAmr = this.requiredAmrOf(record);
     const ready: AskReady = {
       ok: true,
       realm: this.realmNow(),
@@ -431,7 +477,8 @@ class AgentApprovals {
       paymentId: paymentId,
       amount: amount,
       payee: payee,
-      expiresAt: expiry.at
+      expiresAt: expiry.at,
+      requiredAmr: requiredAmr
     };
     logger.debug("Leaving AgentApprovals.readAsk().");
     return ready;
@@ -470,11 +517,14 @@ class AgentApprovals {
       return refusal;
     }
     const parts = this.presentedParts(record);
+    const fromBody = this.requiredAmrOf(record) === 'webauthn';
     const ready: RedeemReady = {
       ok: true,
       row: row,
       hash: this.hashOf(parts),
-      approver: approver
+      approver: approver,
+      amr: record ? record.amr : null,
+      requireWebAuthn: row.requiredAmr === 'webauthn' || fromBody
     };
     logger.debug("Leaving AgentApprovals.readRedeem().");
     return ready;
@@ -811,6 +861,144 @@ class AgentApprovals {
     const out = JSON.stringify([realm, approvalId]);
     logger.debug("Leaving AgentApprovals.keyOf().");
     return out;
+  }
+
+  /**
+   * The caller is the relationship's delegator, the relationship
+   * names the agent, and the relationship is live. The object is
+   * the one the caller passed. A missing object is not live.
+   *
+   * @param record - the ask body, or null
+   * @param delegator - the caller
+   * @param agentId - the agent the approval is for
+   * @returns a refusal, or null when the ask may be stored
+   */
+  relationshipRefused(record: Record<string, unknown> | null,
+      delegator: string, agentId: string): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.relationshipRefused().");
+    const raw = record ? record.relationship : null;
+    const rel = this.recordOf(raw);
+    if (!rel) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_REL);
+      logger.debug("Leaving AgentApprovals.relationshipRefused().");
+      return refusal;
+    }
+    const who = this.textOf(rel.delegator);
+    if (!this.sameParty(delegator, who)) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK,
+        NOT_DELEGATOR);
+      logger.debug("Leaving AgentApprovals.relationshipRefused().");
+      return refusal;
+    }
+    const named = this.textOf(rel.delegate);
+    if (!this.sameParty(agentId, named)) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NOT_AGENT);
+      logger.debug("Leaving AgentApprovals.relationshipRefused().");
+      return refusal;
+    }
+    if (!this.liveRelationship(rel)) {
+      const refusal = this.refuse(AgentApprovals.CODE_ASK, NOT_LIVE);
+      logger.debug("Leaving AgentApprovals.relationshipRefused().");
+      return refusal;
+    }
+    logger.debug("Leaving AgentApprovals.relationshipRefused().");
+    return null;
+  }
+
+  /**
+   * The same party, compared without case or surrounding space. An
+   * empty name is not a party.
+   *
+   * @param left - the ask's text
+   * @param right - the relationship's text, or null
+   * @returns true when both name the same party
+   */
+  sameParty(left: string, right: string | null): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.sameParty().");
+    let same = false;
+    if (right) {
+      const ask = left.trim().toLowerCase();
+      const held = right.trim().toLowerCase();
+      if (ask.length > 0 && ask === held) {
+        same = true;
+      }
+    }
+    logger.debug("Leaving AgentApprovals.sameParty().");
+    return same;
+  }
+
+  /**
+   * Active, and the expiry is an instant still ahead of the clock.
+   * A missing or unreadable expiry is not live. Suspended, revoked
+   * and any other status are not live.
+   *
+   * @param rel - the relationship the caller passed
+   * @returns true when an approval may be asked against it
+   */
+  liveRelationship(rel: Record<string, unknown>): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.liveRelationship().");
+    const status = this.textOf(rel.status);
+    let live = false;
+    if (status === 'active') {
+      const expiry = this.expiryOf(rel.expiresAt);
+      if (expiry.kind === 'at' && expiry.at > this.deps.now()) {
+        live = true;
+      }
+    }
+    logger.debug("Leaving AgentApprovals.liveRelationship().");
+    return live;
+  }
+
+  /**
+   * `webauthn` when the ask required that authentication, and ''
+   * otherwise. Any other text is not that requirement.
+   *
+   * @param record - the ask or redeem body, or null
+   * @returns `webauthn`, or ''
+   */
+  requiredAmrOf(record: Record<string, unknown> | null): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.requiredAmrOf().");
+    const raw = record ? this.textOf(record.requiredAmr) : null;
+    let out = '';
+    if (raw && raw.trim() === 'webauthn') {
+      out = 'webauthn';
+    }
+    logger.debug("Leaving AgentApprovals.requiredAmrOf().");
+    return out;
+  }
+
+  /**
+   * Whether the presented `amr` includes the token. An array is the
+   * authentication that happened. A string is that list written out.
+   * A substring is not a method.
+   *
+   * @param amr - the presented authentication methods
+   * @param token - the method that has to be there
+   * @returns true when one method is the token
+   */
+  includesAmr(amr: unknown, token: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.includesAmr().");
+    let found = false;
+    if (Array.isArray(amr)) {
+      amr.forEach(function (one) {
+        if (typeof one === 'string' && one.trim() === token) {
+          found = true;
+        }
+      });
+    } else if (typeof amr === 'string') {
+      amr.split(/[\s,]+/).forEach(function (one) {
+        if (one === token) {
+          found = true;
+        }
+      });
+    }
+    logger.debug("Leaving AgentApprovals.includesAmr().");
+    return found;
   }
 }
 

@@ -8,14 +8,19 @@
 // ===========================================================================
 // ONE TRANSACTION, SPENT ONCE (#3028, section 12), in process.
 //
-// ask stores the approval. redeem hashes only the fields it was
-// handed: an omitted field is a mismatch, and so is a different
-// amount or payment. The spend is cluster_claims.claim, so two
-// redeems at once have one success and the claim store then reports
-// the id used. An expired approval, a rejected one, and an approver
-// who is the agent are refused without spending it. A second redeem
-// of a spent approval is refused. The pending list drops expired
-// unspent rows before it refuses a new ask for being full.
+// ask stores the approval only when the caller passes a live
+// relationship and is that relationship's delegator, and the
+// relationship names the agent. redeem hashes only the fields it
+// was handed: an omitted field is a mismatch, including the agent
+// id the row does store, and so is a different amount or payment.
+// The spend is cluster_claims.claim, so two redeems at once have
+// one success and the claim store then reports the id used. An
+// expired approval, a rejected one, and an approver who is the
+// agent are refused without spending it. A second redeem of a
+// spent approval is refused. When the ask required webauthn, a
+// password amr is refused and does not spend it. The pending list
+// drops expired unspent rows before it refuses a new ask for
+// being full.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -34,12 +39,20 @@ const SPENT = 'STS-AGENT-0137';
 const EXPIRED_CODE = 'STS-AGENT-0138';
 const REJECTED_CODE = 'STS-AGENT-0139';
 const AGENT_CODE = 'STS-AGENT-0140';
+const AMR_CODE = 'STS-AGENT-0200';
 const MISMATCH_TEXT = 'The approval does not match the transaction.';
 const SPENT_TEXT = 'That approval was already spent.';
 const EXPIRED_TEXT = 'That approval has expired.';
 const REJECTED_TEXT = 'That approval was rejected.';
 const AGENT_TEXT = 'An agent cannot approve its own action.';
 const FULL = 'The list of approvals is full.';
+const NAME_REL = 'The relationship was not passed.';
+const NOT_DELEGATOR =
+  'The caller is not the relationship\'s delegator.';
+const NOT_AGENT = 'The relationship does not name the agent.';
+const NOT_LIVE = 'The relationship is not live.';
+const AMR_TEXT =
+  'The approval requires a WebAuthn authentication.';
 const PAST = '2000-01-01T00:00:00Z';
 const FUTURE = '2099-01-01T00:00:00Z';
 
@@ -84,6 +97,18 @@ function nid() {
   return out;
 }
 
+function liveRelationship(body) {
+  log.debug('Entering liveRelationship().');
+  const out = {
+    delegator: body.delegator,
+    delegate: body.agentId,
+    status: 'active',
+    expiresAt: FUTURE
+  };
+  log.debug('Leaving liveRelationship().');
+  return out;
+}
+
 function fields(over) {
   log.debug('Entering fields().');
   const body = {
@@ -97,7 +122,11 @@ function fields(over) {
     expiresAt: FUTURE,
     approver: 'urn:uuid:person-delegator'
   };
-  const out = Object.assign(body, over || {});
+  const extra = over || {};
+  const out = Object.assign(body, extra);
+  if (!Object.prototype.hasOwnProperty.call(extra, 'relationship')) {
+    out.relationship = liveRelationship(out);
+  }
   log.debug('Leaving fields().');
   return out;
 }
@@ -180,7 +209,26 @@ function mismatches(t) {
     t.check(again.ok === true && clean(again),
       '4. the other payment id did not spend the approval',
       JSON.stringify(again));
-    log.debug('Leaving mismatches().');
+    return omit('agentId');
+  }).then(function (held) {
+    opened(t, held.made, '4b. the agent-id ask is stored');
+    expect(t, held.result, MISMATCH, MISMATCH_TEXT,
+      '4b. a redeem that omits the agent id does not match');
+    return approvals.redeem(held.made.body);
+  }).then(function (again) {
+    t.check(again.ok === true && clean(again),
+      '4b. the omitted agent id was not filled from the row',
+      JSON.stringify(again));
+    const made = fresh();
+    opened(t, made, '4c. the relationship is not a redeem field');
+    const presented = Object.assign({}, made.body);
+    delete presented.relationship;
+    return approvals.redeem(presented).then(function (result) {
+      t.check(result.ok === true && clean(result),
+        '4c. redeem does not fill fields from the relationship',
+        JSON.stringify(result));
+      log.debug('Leaving mismatches().');
+    });
   });
   log.debug('Leaving mismatches(). Pending.');
   return work;
@@ -337,12 +385,217 @@ function cap(t) {
   log.debug('Leaving cap().');
 }
 
+function askOf(body) {
+  log.debug('Entering askOf().');
+  const result = approvals.ask(body);
+  log.debug('Leaving askOf().');
+  return result;
+}
+
+function withRelationship(body, relationship) {
+  log.debug('Entering withRelationship().');
+  const out = Object.assign({}, body, { relationship: relationship });
+  log.debug('Leaving withRelationship().');
+  return out;
+}
+
+function parties(t) {
+  log.debug('Entering parties().');
+  const missing = fields({ relationship: null });
+  expect(t, askOf(missing), ASK, NAME_REL,
+    '12. a missing relationship is refused');
+  const listed = fields({ relationship: [] });
+  expect(t, askOf(listed), ASK, NAME_REL,
+    '12. a relationship that is a list is not passed');
+  const other = fields();
+  const notCaller = withRelationship(other, {
+    delegator: 'urn:uuid:someone-else',
+    delegate: other.agentId,
+    status: 'active',
+    expiresAt: FUTURE
+  });
+  expect(t, askOf(notCaller), ASK, NOT_DELEGATOR,
+    '13. a caller who is not the delegator is refused');
+  const suspendedCaller = withRelationship(other, {
+    delegator: 'urn:uuid:someone-else',
+    delegate: other.agentId,
+    status: 'suspended',
+    expiresAt: FUTURE
+  });
+  expect(t, askOf(suspendedCaller), ASK, NOT_DELEGATOR,
+    '13. the caller is checked before the relationship is live');
+  const stored = askOf(other);
+  t.check(stored.ok === true && clean(stored),
+    '13. the refusal did not store the approval',
+    JSON.stringify(stored));
+  const named = fields();
+  const otherAgent = withRelationship(named, {
+    delegator: named.delegator,
+    delegate: 'other-agent',
+    status: 'active',
+    expiresAt: FUTURE
+  });
+  expect(t, askOf(otherAgent), ASK, NOT_AGENT,
+    '14. a relationship that names another agent is refused');
+  const blankAgent = withRelationship(named, {
+    delegator: named.delegator,
+    delegate: '   ',
+    status: 'active',
+    expiresAt: FUTURE
+  });
+  expect(t, askOf(blankAgent), ASK, NOT_AGENT,
+    '14. a relationship with no agent does not name one');
+  const cases = [
+    { status: 'suspended', expiresAt: FUTURE, what: 'suspended' },
+    { status: 'revoked', expiresAt: FUTURE, what: 'revoked' },
+    { status: 'expired', expiresAt: FUTURE, what: 'a status of expired' },
+    { status: 'active', expiresAt: PAST, what: 'past its expiry' },
+    { status: 'ACTIVE', expiresAt: FUTURE, what: 'not exactly active' },
+    { expiresAt: FUTURE, what: 'missing a status' },
+    { status: 'active', what: 'missing an expiry' },
+    { status: 'active', expiresAt: 'tomorrow', what: 'an unreadable expiry' },
+    { status: 'active', expiresAt: '', what: 'an empty expiry' }
+  ];
+  cases.forEach(function (one) {
+    const body = fields();
+    const relationship = {
+      delegator: body.delegator,
+      delegate: body.agentId
+    };
+    if (Object.prototype.hasOwnProperty.call(one, 'status')) {
+      relationship.status = one.status;
+    }
+    if (Object.prototype.hasOwnProperty.call(one, 'expiresAt')) {
+      relationship.expiresAt = one.expiresAt;
+    }
+    expect(t, askOf(withRelationship(body, relationship)), ASK,
+      NOT_LIVE, '15. a relationship ' + one.what + ' is not live');
+  });
+  const folded = fields();
+  const upper = withRelationship(folded, {
+    delegator: folded.delegator.toUpperCase(),
+    delegate: folded.agentId.toUpperCase(),
+    status: 'active',
+    expiresAt: FUTURE
+  });
+  const asked = askOf(upper);
+  t.check(asked.ok === true && clean(asked),
+    '16. the delegator and the agent match regardless of case',
+    JSON.stringify(asked));
+  const Type = approvals.constructor;
+  const deps = Type.defaultDeps();
+  const instant = Date.parse(FUTURE);
+  deps.now = function () {
+    return instant;
+  };
+  const list = new Type(deps);
+  const bounded = fields();
+  bounded.relationship = {
+    delegator: bounded.delegator,
+    delegate: bounded.agentId,
+    status: 'active',
+    expiresAt: FUTURE
+  };
+  expect(t, list.ask(bounded), ASK, NOT_LIVE,
+    '17. a relationship that expires now is not live');
+  deps.now = function () {
+    return instant - 1;
+  };
+  const open = list.ask(bounded);
+  t.check(open.ok === true && clean(open),
+    '17. a relationship that expires next millisecond is live',
+    JSON.stringify(open));
+  log.debug('Leaving parties().');
+}
+
+function presented(body, amr, keepRequirement) {
+  log.debug('Entering presented().');
+  const out = Object.assign({}, body, { amr: amr });
+  if (!keepRequirement) {
+    delete out.requiredAmr;
+  }
+  log.debug('Leaving presented().');
+  return out;
+}
+
+function webauthn(t) {
+  log.debug('Entering webauthn().');
+  const made = fresh({ requiredAmr: 'webauthn' });
+  opened(t, made, '18. the WebAuthn approval is stored');
+  const work = approvals.redeem(presented(made.body, ['pwd'], false))
+    .then(function (result) {
+      expect(t, result, AMR_CODE, AMR_TEXT,
+        '18. dropping requiredAmr on the redeem does not clear it');
+      return approvals.redeem(presented(made.body, 'pwd', true));
+    }).then(function (result) {
+      expect(t, result, AMR_CODE, AMR_TEXT,
+        '18. a password string does not satisfy webauthn');
+      return approvals.redeem(presented(made.body, ['password'], false));
+    }).then(function (result) {
+      expect(t, result, AMR_CODE, AMR_TEXT,
+        '18. the word password is not webauthn');
+      return approvals.redeem(presented(made.body, ['webauthn-extra'],
+        false));
+    }).then(function (result) {
+      expect(t, result, AMR_CODE, AMR_TEXT,
+        '18. a name that only contains webauthn is not the method');
+      return approvals.redeem(presented(made.body, undefined, false));
+    }).then(function (result) {
+      expect(t, result, AMR_CODE, AMR_TEXT,
+        '18. a missing amr does not satisfy webauthn');
+      const asAgent = presented(made.body, ['webauthn'], false);
+      asAgent.approver = made.body.agentId;
+      return approvals.redeem(asAgent);
+    }).then(function (result) {
+      expect(t, result, AGENT_CODE, AGENT_TEXT,
+        '18. the agent credential is still refused with webauthn');
+      return approvals.redeem(presented(made.body, ['pwd', 'webauthn'],
+        false));
+    }).then(function (result) {
+      t.check(result.ok === true && clean(result),
+        '18. an amr that includes webauthn spends the approval',
+        JSON.stringify(result));
+      return approvals.redeem(presented(made.body, ['webauthn'], false));
+    }).then(function (again) {
+      expect(t, again, SPENT, SPENT_TEXT,
+        '18. the password attempts did not spend it');
+      const plain = fresh();
+      opened(t, plain, '19. a password approval is stored');
+      return approvals.redeem(presented(plain.body, ['pwd'], false));
+    }).then(function (result) {
+      t.check(result.ok === true && clean(result),
+        '19. a password amr is accepted when webauthn was not required',
+        JSON.stringify(result));
+      const imposed = fresh();
+      opened(t, imposed,
+        '20. an approval with no stored requirement is stored');
+      const body = presented(imposed.body, ['pwd'], false);
+      body.requiredAmr = 'webauthn';
+      return approvals.redeem(body).then(function (refused) {
+        expect(t, refused, AMR_CODE, AMR_TEXT,
+          '20. requiredAmr webauthn on the redeem refuses a password');
+        return approvals.redeem(presented(imposed.body, ['webauthn'],
+          false));
+      });
+    }).then(function (result) {
+      t.check(result.ok === true && clean(result),
+        '20. the imposed password redeem did not spend it',
+        JSON.stringify(result));
+      log.debug('Leaving webauthn().');
+    });
+  log.debug('Leaving webauthn(). Pending.');
+  return work;
+}
+
 function run(t) {
   log.debug('Entering run().');
   const done = mismatches(t).then(function () {
     return parallel(t);
   }).then(function () {
     return lifecycle(t);
+  }).then(function () {
+    parties(t);
+    return webauthn(t);
   }).then(function () {
     cap(t);
     log.debug('Leaving run().');
@@ -354,6 +607,6 @@ function run(t) {
 module.exports = {
   name: 'agent-approval',
   describe: 'One-transaction agent approval (#3028): the hash, the ' +
-    'single spend, and the pending list',
+    'delegator, the single spend, WebAuthn, and the pending list',
   run: run
 };

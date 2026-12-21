@@ -44,8 +44,8 @@
 // names that owner is refused, and so is a later change that keeps
 // the same owner and the same sponsor. The owner can still be
 // replaced with an active person, a group, or an application, and
-// the sponsor can still be changed. Revoking or terminating the
-// agent still proceeds.
+// the sponsor can still be changed. Suspending, revoking or
+// terminating the agent still proceeds.
 // Enabling the owner allows the other acts again. Recording an
 // attestation is evidence, and resolving a credential is a read.
 //
@@ -135,6 +135,10 @@ interface Actor {
   // The token's client_id. Read only to match a stored OAuth
   // credential. It is never the agent's id and never createdBy.
   clientId: string;
+  // A realm administrator, including one who is also an operator.
+  // The management API sets it from admin:write. A string actor has
+  // none, so the operator gate does not treat that actor as one.
+  administrator?: boolean;
 }
 
 interface CredEvent {
@@ -204,18 +208,27 @@ const STATES = ['pending', 'active', 'suspended', 'restricted',
 const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
 
 // Stored lifecycle, then the act, then the lifecycle the act stores.
-// Resume from restricted returns to active. What is not in a row is
-// refused. Effective expiry is a second check, applied at the read
-// and on resume, and it does not add a row.
+// Any stored state may go to expired, revoked or terminated,
+// including the same state again. Revoked and terminated never
+// return to active: resume and activate are not in those rows.
+// Resume from restricted still returns to active. What is not in a
+// row is refused. Effective expiry is a second check, applied at
+// the read and on resume, and it does not add a row.
 const NEXT: Record<string, Record<string, string>> = {
-  pending: { activate: 'active', revoke: 'revoked' },
+  pending: { activate: 'active', expire: 'expired', revoke: 'revoked',
+    terminate: 'terminated' },
   active: { suspend: 'suspended', restrict: 'restricted',
-    revoke: 'revoked', expire: 'expired' },
-  suspended: { resume: 'active', revoke: 'revoked', expire: 'expired' },
-  restricted: { resume: 'active', revoke: 'revoked', expire: 'expired' },
-  revoked: { terminate: 'terminated' },
-  terminated: {},
-  expired: {}
+    revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
+  suspended: { resume: 'active', revoke: 'revoked', expire: 'expired',
+    terminate: 'terminated' },
+  restricted: { resume: 'active', revoke: 'revoked', expire: 'expired',
+    terminate: 'terminated' },
+  revoked: { expire: 'expired', revoke: 'revoked',
+    terminate: 'terminated' },
+  terminated: { expire: 'expired', revoke: 'revoked',
+    terminate: 'terminated' },
+  expired: { expire: 'expired', revoke: 'revoked',
+    terminate: 'terminated' }
 };
 
 // The name a stored lifecycle would carry. This cut records nothing.
@@ -267,6 +280,14 @@ const NOT_ACTIVE = 'That credential cannot be activated while the ' +
 
 const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
+
+const CANNOT_DELEGATE =
+  'A restricted agent cannot delegate further.';
+
+const CLIENT_BLOCKED =
+  'That OAuth client credential is suspended or revoked.';
+
+const DIGEST = /^[0-9a-f]{64}$/;
 
 /**
  * The agent register: one directory entry under `ou=agents` per agent.
@@ -363,19 +384,109 @@ class Agents {
   }
 
   /**
+   * One stored history event. `kind` is set on a reassignment. A
+   * lifecycle event has none. The public view does not read this.
+   *
+   * @param raw - the event, or empty
+   * @returns a copy with the fields this module stores
+   */
+  static copyEvent(raw: Json): Json {
+    helpers.log.debug("Entering Agents.copyEvent().");
+    const event: Json = {
+      at: String((raw && raw.at) || ''),
+      actor: String((raw && raw.actor) || ''),
+      from: String((raw && raw.from) || ''),
+      to: String((raw && raw.to) || '')
+    };
+    if (raw && raw.reason) {
+      event.reason = String(raw.reason);
+    }
+    if (raw && raw.kind) {
+      event.kind = String(raw.kind);
+    }
+    helpers.log.debug("Leaving Agents.copyEvent().");
+    return event;
+  }
+
+  /**
+   * The history already stored, or one event synthesized from an
+   * older record that has none. An existing array is copied as it
+   * is: the top-level fields are the latest lifecycle act and are
+   * already the last event, so they are not added again.
+   *
+   * @param previous - the stored JSON, or empty
+   * @returns the events, oldest first
+   */
+  static historyOf(previous: string | undefined): Json[] {
+    helpers.log.debug("Entering Agents.historyOf().");
+    if (!previous) {
+      helpers.log.debug("Leaving Agents.historyOf(). None.");
+      return [];
+    }
+    let parsed: Json = null;
+    try {
+      parsed = JSON.parse(previous);
+    } catch (e) {
+      // A value this module did not write starts a new history.
+      helpers.log.debug("Caught in Agents.historyOf(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving Agents.historyOf(). Not JSON.");
+      return [];
+    }
+    if (!parsed || typeof parsed !== 'object' ||
+        Array.isArray(parsed)) {
+      helpers.log.debug("Leaving Agents.historyOf(). Not a change.");
+      return [];
+    }
+    if (Array.isArray(parsed.history)) {
+      const copied: Json[] = [];
+      parsed.history.forEach(function (item: Json): void {
+        if (item && typeof item === 'object' &&
+            !Array.isArray(item)) {
+          copied.push(Agents.copyEvent(item));
+        }
+      });
+      helpers.log.debug("Leaving Agents.historyOf(). " +
+        copied.length);
+      return copied;
+    }
+    helpers.log.debug("Leaving Agents.historyOf(). Synthesized.");
+    return [Agents.copyEvent(parsed)];
+  }
+
+  /**
+   * The history the entry keeps. The oldest events past the cap are
+   * dropped. The newest stay, including the one just appended.
+   *
+   * @param events - oldest first
+   * @returns at most the cap
+   */
+  static capped(events: Json[]): Json[] {
+    helpers.log.debug("Entering Agents.capped().");
+    const max = CommonProperties.AGENT_HISTORY_MAX;
+    const out = events.length > max ?
+      events.slice(events.length - max) : events.slice();
+    helpers.log.debug("Leaving Agents.capped(). " + out.length);
+    return out;
+  }
+
+  /**
    * The lifecycle change, as the one JSON value the entry stores.
    *
-   * `reason` is left out when the act had none, so a reader sees null
-   * rather than an empty string.
+   * The top-level fields are this act. `history` appends it to the
+   * events already stored. `reason` is left out when the act had
+   * none, so a reader of the top-level change sees null rather than
+   * an empty string. The view strips `history`.
    *
    * @param actor - the token's subject
    * @param from - the stored lifecycle before the act
    * @param to - the lifecycle the act stores
    * @param reason - the reason, or empty
+   * @param previous - the JSON already stored, or empty on create
    * @returns the JSON text
    */
   static changeJson(actor: string, from: string, to: string,
-      reason: string): string {
+      reason: string, previous?: string): string {
     helpers.log.debug("Entering Agents.changeJson().");
     const change: Json = {
       at: new Date().toISOString(),
@@ -386,8 +497,46 @@ class Agents {
     if (reason) {
       change.reason = reason;
     }
+    const history = Agents.historyOf(previous);
+    history.push(Agents.copyEvent(change));
+    change.history = Agents.capped(history);
     const out = JSON.stringify(change);
     helpers.log.debug("Leaving Agents.changeJson().");
+    return out;
+  }
+
+  /**
+   * Appends one event without replacing the latest lifecycle act.
+   * A reassignment records the previous and the next distinguished
+   * name here. The top-level `from` and `to` stay the lifecycle.
+   *
+   * @param raw - the JSON already stored
+   * @param event - the event to append
+   * @returns the JSON text
+   */
+  static appendHistory(raw: string, event: Json): string {
+    helpers.log.debug("Entering Agents.appendHistory().");
+    let parsed: Json = {};
+    if (raw) {
+      try {
+        const read = JSON.parse(raw);
+        if (read && typeof read === 'object' &&
+            !Array.isArray(read)) {
+          parsed = read;
+        }
+      } catch (e) {
+        // The reassignment is still recorded. The previous text
+        // was not a change this module can keep.
+        helpers.log.debug("Caught in Agents.appendHistory(): " +
+          ((e && (e as Error).message) || e));
+        parsed = {};
+      }
+    }
+    const history = Agents.historyOf(raw);
+    history.push(Agents.copyEvent(event));
+    parsed.history = Agents.capped(history);
+    const out = JSON.stringify(parsed);
+    helpers.log.debug("Leaving Agents.appendHistory().");
     return out;
   }
 
@@ -850,16 +999,22 @@ class Agents {
 
   /**
    * Whether this actor is an operator of the agent and is not its
-   * owner. A subject that is not a person is not an operator.
+   * owner. A realm administrator is not held to the operator gate,
+   * including one who is also listed as an operator. A subject that
+   * is not a person is not an operator.
    *
    * @param actor - the token's subject
    * @param held - the agent
    * @returns true when the operator gate applies
    */
-  operatorOnly(actor: string, held: Held): boolean {
+  operatorOnly(actor: Actor, held: Held): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.operatorOnly().");
-    const found = this.person(actor);
+    if (actor.administrator === true) {
+      log.debug("Leaving Agents.operatorOnly(). Administrator.");
+      return false;
+    }
+    const found = this.person(actor.name);
     let yes = false;
     if (found.kind === 'person' && found.dn &&
         found.dn !== held.owner &&
@@ -1470,10 +1625,11 @@ class Agents {
 
   /**
    * One act. The actor is the token's subject: a string, or
-   * `{ name, kind, sub, clientId }`. A string is a person of that
-   * name. A field named `actor` on the body is ignored, and so is an
-   * id on a create. `clientId` is read only to match a stored OAuth
-   * credential. It is not the agent's id.
+   * `{ name, kind, sub, clientId, administrator }`. A string is a
+   * person of that name and is not an administrator. A field named
+   * `actor` on the body is ignored, and so is an id on a create.
+   * `clientId` is read only to match a stored OAuth credential. It
+   * is not the agent's id.
    *
    * @param action - the act
    * @param body - the body
@@ -1487,6 +1643,7 @@ class Agents {
     let rawKind = '';
     let rawSub = '';
     let rawClient = '';
+    let administrator = false;
     if (actorIn && typeof actorIn === 'object' &&
         !Array.isArray(actorIn)) {
       const row: Json = actorIn;
@@ -1494,6 +1651,7 @@ class Agents {
       rawKind = String(row.kind == null ? '' : row.kind).trim();
       rawSub = String(row.sub == null ? '' : row.sub);
       rawClient = String(row.clientId == null ? '' : row.clientId);
+      administrator = row.administrator === true;
     } else {
       rawName = String(actorIn == null ? '' : actorIn);
     }
@@ -1501,7 +1659,8 @@ class Agents {
       name: rawName.trim().slice(0, 256),
       kind: rawKind || 'person',
       sub: rawSub.trim().slice(0, 256),
-      clientId: rawClient.trim().slice(0, 256)
+      clientId: rawClient.trim().slice(0, 256),
+      administrator: administrator
     };
     const asked = String(action || '');
     const form = body && typeof body === 'object' ? body : {};
@@ -1655,6 +1814,7 @@ class Agents {
       log.debug("Leaving Agents.create(). Not stored.");
       return refused;
     }
+    this.recordLifecycle(id, '', 'pending', '');
     this.noted(id, form, 'registered');
     const stored = this.one(id) || held;
     const out = {
@@ -1782,7 +1942,7 @@ class Agents {
       log.debug("Leaving Agents.update(). Policy.");
       return refused;
     }
-    if (this.operatorOnly(actor.name, held)) {
+    if (this.operatorOnly(actor, held)) {
       const operatorsChanged = operators.value.join('\n') !==
         held.operators.join('\n');
       if (owner.dn !== held.owner || sponsor.dn !== held.sponsor ||
@@ -1812,6 +1972,16 @@ class Agents {
       operators: operators.value.slice(),
       approvalPolicy: held.approvalPolicy
     };
+    if (owner.dn !== held.owner) {
+      next.lifecycleChange = Agents.appendHistory(
+        held.lifecycleChange, {
+          kind: 'reassign',
+          at: new Date().toISOString(),
+          actor: actor.name,
+          from: held.owner,
+          to: owner.dn
+        });
+    }
     if (!this.write(next)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -1820,6 +1990,7 @@ class Agents {
     }
     const stored = this.one(held.identifier) || next;
     if (owner.dn !== held.owner) {
+      this.recordReassign(held.identifier, held.owner, owner.dn);
       this.told('agent-owner-changed', next.dn, '', next.identifier,
         held.owner, owner.dn);
     }
@@ -1839,12 +2010,14 @@ class Agents {
   /**
    * One lifecycle act other than create and update.
    *
-   * Resume of a revoked, terminated or stored-expired agent is a
-   * terminal refusal, and so is resume of an agent a reader already
-   * sees as expired. Any other act the stored lifecycle does not
-   * allow is an unknown transition, including an act on a terminal
-   * agent other than terminate of a revoked one. Revoke and
-   * terminate still proceed when the owner is not an active person.
+   * Any stored state may expire, be revoked, or be terminated,
+   * including the same state again. Revoked and terminated never
+   * return to active. Resume of a revoked, terminated or
+   * stored-expired agent is a terminal refusal, and so is resume of
+   * an agent a reader already sees as expired. Any other act the
+   * stored lifecycle does not allow is an unknown transition.
+   * Suspend, revoke and terminate still proceed when the owner is
+   * not an active person. Expire and restrict do not.
    *
    * @param held - the agent
    * @param action - the act
@@ -1882,6 +2055,7 @@ class Agents {
       return refused;
     }
     if (action !== 'revoke' && action !== 'terminate' &&
+        action !== 'suspend' &&
         !this.ownerActive(held.owner)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.move(). Owner.");
@@ -1910,7 +2084,7 @@ class Agents {
       sponsor: held.sponsor,
       lifecycle: target,
       lifecycleChange: Agents.changeJson(actor.name, stored, target,
-        reason),
+        reason, held.lifecycleChange),
       displayName: held.displayName,
       purpose: held.purpose,
       createdBy: held.createdBy,
@@ -1928,14 +2102,22 @@ class Agents {
       log.debug("Leaving Agents.move(). Not stored.");
       return refused;
     }
+    this.recordLifecycle(next.identifier, stored, target, reason);
+    if (action === 'suspend') {
+      this.suspendDelegations(next.identifier);
+    }
+    if (action === 'revoke' || action === 'terminate') {
+      this.revokeDelegations(next.identifier);
+    }
     if (target === 'revoked' || target === 'terminated') {
       this.noted(next.identifier, form, 'destroyed');
     } else if (target === 'expired') {
       this.noted(next.identifier, form, 'left');
     }
-    if (target === 'suspended' || target === 'expired' ||
-        target === 'revoked' || target === 'terminated') {
-      this.endSessions(next.dn, target);
+    if (target === 'suspended' || target === 'restricted' ||
+        target === 'expired' || target === 'revoked' ||
+        target === 'terminated') {
+      this.endSessions(next.dn || next.identifier, target);
     }
     this.told(SIGNAL_OF[target] || '', next.dn, reason,
       next.identifier);
@@ -2803,13 +2985,15 @@ class Agents {
    * Records a digest that was already hashed. The text is not an
    * argument, so a link can record the same digest the administrative
    * act records, and a replay is still refused. The digest confers
-   * no authority.
+   * no authority. A missing or garbage expiry is refused. The digest
+   * is spent through the claim store before it is written, so a
+   * second worker that already claimed it is refused.
    *
    * @param held - the agent
    * @param credentialId - the SPIFFE credential
    * @param digest - the SHA-256 hex digest
    * @param expiresAt - when it stops counting
-   * @returns the result
+   * @returns the result, or a promise of it once the claim is asked
    */
   storeDigest(held: Held, credentialId: string, digest: string,
       expiresAt: string): Json {
@@ -2822,38 +3006,133 @@ class Agents {
       log.debug("Leaving Agents.storeDigest(). Unreadable.");
       return refused;
     }
+    const expiry = String(expiresAt || '').trim();
+    const at = Date.parse(expiry);
+    if (!expiry || !ISO.test(expiry) || !isFinite(at) ||
+        Agents.past(expiry, Date.now())) {
+      const refused = this.refuse('STS-AGENT-0014',
+        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
+        'in the future.');
+      log.debug("Leaving Agents.storeDigest(). Expiry.");
+      return refused;
+    }
+    const hashed = String(digest || '').trim();
+    if (!DIGEST.test(hashed)) {
+      const refused = this.refuse('STS-AGENT-0009',
+        'The attestation was rejected.');
+      log.debug("Leaving Agents.storeDigest(). Digest.");
+      return refused;
+    }
     const current = Agents.findCredential(bundle, credentialId);
-    if (!current || current.kind !== 'spiffe' ||
-        current.status === 'revoked') {
+    if (!current || current.kind !== 'spiffe') {
       const refused = this.refuse('STS-AGENT-0009',
         'That credential is not a SPIFFE binding.');
       log.debug("Leaving Agents.storeDigest(). Credential.");
       return refused;
     }
-    if (this.seen(digest)) {
+    if (current.status === 'revoked') {
+      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
+      log.debug("Leaving Agents.storeDigest(). Revoked.");
+      return refused;
+    }
+    if (this.seen(hashed)) {
       const refused = this.refuse('STS-AGENT-0012',
         'That attestation was already presented.');
       log.debug("Leaving Agents.storeDigest(). Replay.");
       return refused;
     }
-    if (bundle.attestations.length >= properties.AGENT_ATTESTATION_MAX) {
+    if (bundle.attestations.length >=
+        properties.AGENT_ATTESTATION_MAX) {
       const refused = this.refuse('STS-AGENT-0011',
         'The agent already holds as many of those records as it can.');
       log.debug("Leaving Agents.storeDigest(). Full.");
       return refused;
     }
-    const id = nodeCrypto.randomUUID();
-    bundle.attestations.push({
-      id: id,
-      credentialId: current.id,
-      digest: digest,
-      presentedAt: new Date().toISOString(),
-      expiresAt: expiresAt
+    let claims: Json = null;
+    let realm = '';
+    try {
+      claims = require('../cluster/cluster_claims');
+      realm = String(require('./realms').currentId() || '');
+    } catch (e) {
+      // No claim store means the digest cannot be spent once.
+      // Storing it would let the next worker accept the replay.
+      log.debug("Caught in Agents.storeDigest(): " +
+        ((e && (e as Error).message) || e));
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.storeDigest(). No claims.");
+      return refused;
+    }
+    const self = this;
+    const ttlMs = at - Date.now();
+    return claims.claim({
+      scope: 'agent-attestation',
+      value: hashed,
+      ttlMs: ttlMs,
+      realm: realm
+    }).then(function (answer: Json): Json {
+      if (!answer || answer.ok !== true) {
+        if (answer && answer.reason === 'used') {
+          const refused = self.refuse('STS-AGENT-0012',
+            'That attestation was already presented.');
+          log.debug("Leaving Agents.storeDigest(). Used.");
+          return refused;
+        }
+        const refused = self.refuse('STS-AGENT-0006',
+          'The agent could not be stored.');
+        log.debug("Leaving Agents.storeDigest(). Claim.");
+        return refused;
+      }
+      const fresh = self.one(held.identifier) || held;
+      const again = Agents.bundle(fresh.records);
+      if (!again) {
+        const refused = self.refuse('STS-AGENT-0006',
+          'The agent could not be stored.');
+        log.debug("Leaving Agents.storeDigest(). Unreadable after.");
+        return refused;
+      }
+      if (self.seen(hashed)) {
+        const refused = self.refuse('STS-AGENT-0012',
+          'That attestation was already presented.');
+        log.debug("Leaving Agents.storeDigest(). Seen after.");
+        return refused;
+      }
+      if (again.attestations.length >=
+          properties.AGENT_ATTESTATION_MAX) {
+        const refused = self.refuse('STS-AGENT-0011',
+          'The agent already holds as many of those records as it ' +
+          'can.');
+        log.debug("Leaving Agents.storeDigest(). Full after.");
+        return refused;
+      }
+      const id = nodeCrypto.randomUUID();
+      again.attestations.push({
+        id: id,
+        credentialId: current.id,
+        digest: hashed,
+        presentedAt: new Date().toISOString(),
+        expiresAt: expiry
+      });
+      const done = self.commit(fresh, again,
+        'The attestation ' + id + ' was recorded.');
+      if (!done || done.ok !== true) {
+        const refused = self.refuse('STS-AGENT-0006',
+          'The agent could not be stored.');
+        log.debug("Leaving Agents.storeDigest(). Not stored.");
+        return refused;
+      }
+      log.debug("Leaving Agents.storeDigest(). " + id);
+      return done;
+    }).catch(function (e: Json): Json {
+      // The claim store said it never rejects. A throw is still a
+      // store failure, and the digest is not written.
+      log.debug("Caught in Agents.storeDigest(): " +
+        ((e && e.message) || e));
+      const refused = self.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.storeDigest(). Threw.");
+      return refused;
     });
-    const done = this.commit(held, bundle,
-      'The attestation ' + id + ' was recorded.');
-    log.debug("Leaving Agents.storeDigest(). " + id);
-    return done;
   }
 
   /**
@@ -3009,16 +3288,444 @@ class Agents {
   }
 
   /**
-   * The lifecycle write has already succeeded. This cut does not end
-   * an execution session.
+   * The agent id a session was opened with. A distinguished name
+   * contributes its cn. A value with no equals sign is already the
+   * id. Anything else ends nothing: it is not every session.
    *
-   * @param _agentDn - the agent's distinguished name
-   * @param _reason - the lifecycle just stored
+   * @param agentDn - the distinguished name, or the id
+   * @returns the id, or empty
    */
-  endSessions(_agentDn: string, _reason: string): void {
+  static agentIdOf(agentDn: string): string {
+    helpers.log.debug("Entering Agents.agentIdOf().");
+    const text = String(agentDn || '').trim();
+    if (!text) {
+      helpers.log.debug("Leaving Agents.agentIdOf(). Empty.");
+      return '';
+    }
+    if (text.indexOf('=') < 0) {
+      helpers.log.debug("Leaving Agents.agentIdOf(). Bare.");
+      return text;
+    }
+    const match = /^cn=([^,]+)/i.exec(text);
+    const id = match ? match[1] : '';
+    helpers.log.debug("Leaving Agents.agentIdOf(). " +
+      (id ? 'cn' : 'none'));
+    return id;
+  }
+
+  /**
+   * Whether that party text is this agent. A client id is not.
+   *
+   * @param value - a delegator, a delegate or a sponsor
+   * @param id - the agent's id
+   * @returns true when the party is that agent
+   */
+  static namesAgent(value: unknown, id: string): boolean {
+    helpers.log.debug("Entering Agents.namesAgent().");
+    let party: Json = null;
+    try {
+      const delegations = require('./agent_delegations');
+      party = delegations.AgentDelegations.party(value);
+    } catch (e) {
+      helpers.log.debug("Caught in Agents.namesAgent(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving Agents.namesAgent(). Unavailable.");
+      return false;
+    }
+    const want = 'agent:' + String(id || '').toLowerCase();
+    const yes = !!(party && party.identity === want);
+    helpers.log.debug("Leaving Agents.namesAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether two sponsor texts are the same principal. The stored
+   * sponsor is the caller's original text, so the match is the
+   * party's identity, not the raw distinguished name.
+   *
+   * @param stored - the relationship's sponsor
+   * @param dn - the person who was disabled or deleted
+   * @returns true when they are the same principal
+   */
+  static sameSponsor(stored: unknown, dn: string): boolean {
+    helpers.log.debug("Entering Agents.sameSponsor().");
+    let left: Json = null;
+    let right: Json = null;
+    try {
+      const delegations = require('./agent_delegations');
+      left = delegations.AgentDelegations.party(stored);
+      right = delegations.AgentDelegations.party(dn);
+    } catch (e) {
+      helpers.log.debug("Caught in Agents.sameSponsor(): " +
+        ((e && (e as Error).message) || e));
+      helpers.log.debug("Leaving Agents.sameSponsor(). Unavailable.");
+      return false;
+    }
+    const yes = !!(left && right && left.identity &&
+      left.identity === right.identity);
+    helpers.log.debug("Leaving Agents.sameSponsor(). " + yes);
+    return yes;
+  }
+
+  /**
+   * One successful lifecycle transition, including registration.
+   * The code is not on the row: the act succeeded.
+   *
+   * @param id - the agent
+   * @param from - the lifecycle before, or empty on create
+   * @param to - the lifecycle stored
+   * @param reason - the reason, or empty
+   */
+  recordLifecycle(id: string, from: string, to: string,
+      reason: string): void {
     const { log } = this.deps;
-    log.debug("Entering Agents.endSessions().");
+    log.debug("Entering Agents.recordLifecycle().");
+    try {
+      const audit = require('./audit');
+      const detail: Json = { from: from, to: to };
+      if (reason) {
+        detail.reason = reason;
+      }
+      audit.audit({
+        protocol: 'Management API',
+        channel: 'https',
+        outcome: 'success',
+        action: 'agent.lifecycle',
+        summary: (from || 'none') + ' to ' + to,
+        target: id,
+        detail: detail
+      });
+    } catch (e) {
+      // The entry is already stored. Losing the row is recorded
+      // here and does not undo the act.
+      log.debug("Caught in Agents.recordLifecycle(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.recordLifecycle().");
+  }
+
+  /**
+   * The owner was replaced. `previous` and `next` are distinguished
+   * names. The lifecycle row is a different act.
+   *
+   * @param id - the agent
+   * @param previous - the owner before
+   * @param next - the owner after
+   */
+  recordReassign(id: string, previous: string, next: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recordReassign().");
+    try {
+      const audit = require('./audit');
+      audit.audit({
+        protocol: 'Management API',
+        channel: 'https',
+        outcome: 'success',
+        action: 'agent.reassign',
+        summary: 'owner reassigned',
+        target: id,
+        detail: { previous: previous, next: next }
+      });
+    } catch (e) {
+      log.debug("Caught in Agents.recordReassign(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.recordReassign().");
+  }
+
+  /**
+   * Stores suspended on each live delegation that names this agent,
+   * as delegator or delegate. A past row is left: suspend would
+   * refuse it. Resume of the agent does not call resume here.
+   *
+   * @param agentId - the agent
+   */
+  suspendDelegations(agentId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.suspendDelegations().");
+    try {
+      const delegations = require('./agent_delegations');
+      const listed = delegations.list() || {};
+      const rows = listed.relationships || [];
+      const now = Date.now();
+      rows.forEach(function (row: Json): void {
+        if (!row || !row.id || row.status !== 'active') {
+          return;
+        }
+        if (Agents.past(String(row.expiresAt || ''), now)) {
+          return;
+        }
+        const named = Agents.namesAgent(row.delegator, agentId) ||
+          Agents.namesAgent(row.delegate, agentId);
+        if (!named) {
+          return;
+        }
+        delegations.suspend(row.id);
+      });
+    } catch (e) {
+      // The agent is already suspended. A delegation store that
+      // cannot be read does not put the agent back.
+      log.debug("Caught in Agents.suspendDelegations(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.suspendDelegations().");
+  }
+
+  /**
+   * Stores revoked on each delegation that names this agent and is
+   * not already revoked, including a suspended row and a past row.
+   * Revoke cascades to the children of that row.
+   *
+   * @param agentId - the agent
+   */
+  revokeDelegations(agentId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.revokeDelegations().");
+    try {
+      const delegations = require('./agent_delegations');
+      const listed = delegations.list() || {};
+      const rows = listed.relationships || [];
+      rows.forEach(function (row: Json): void {
+        if (!row || !row.id || row.status === 'revoked') {
+          return;
+        }
+        const named = Agents.namesAgent(row.delegator, agentId) ||
+          Agents.namesAgent(row.delegate, agentId);
+        if (!named) {
+          return;
+        }
+        delegations.revoke(row.id);
+      });
+    } catch (e) {
+      log.debug("Caught in Agents.revokeDelegations(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.revokeDelegations().");
+  }
+
+  /**
+   * The lifecycle write has already succeeded. Ends this agent's
+   * live sessions and no other agent's. A distinguished name that
+   * is not this entry ends nothing.
+   *
+   * @param agentDn - the agent's distinguished name, or its id
+   * @param reason - the lifecycle just stored
+   */
+  endSessions(agentDn: string, reason: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.endSessions(). " + reason);
+    const agentId = Agents.agentIdOf(agentDn);
+    if (!agentId) {
+      log.debug("Leaving Agents.endSessions(). No agent.");
+      return;
+    }
+    try {
+      const sessions = require('./agent_sessions');
+      const listed = sessions.list() || {};
+      const rows = listed.sessions || [];
+      rows.forEach(function (row: Json): void {
+        if (!row || row.agentId !== agentId || row.live !== true ||
+            !row.id) {
+          return;
+        }
+        sessions.terminate(row.id);
+      });
+    } catch (e) {
+      // The lifecycle is already stored. A session that cannot be
+      // ended stays listed; the next act tries again.
+      log.debug("Caught in Agents.endSessions(): " +
+        ((e && (e as Error).message) || e));
+    }
     log.debug("Leaving Agents.endSessions().");
+  }
+
+  /**
+   * Grants a delegation unless the delegator is a restricted agent.
+   * Grant has no hook, so the refusal is here, before grant is
+   * called. A missing agent is left to grant. A delegator that is
+   * not an agent is forwarded. Grant's own refusal is returned as
+   * grant returned it.
+   *
+   * @param body - the grant
+   * @returns the relationship, or a refusal
+   */
+  delegate(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.delegate().");
+    let delegations: Json = null;
+    try {
+      delegations = require('./agent_delegations');
+    } catch (e) {
+      log.debug("Caught in Agents.delegate(): " +
+        ((e && (e as Error).message) || e));
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.delegate(). Unavailable.");
+      return refused;
+    }
+    const form = body && typeof body === 'object' ? body : {};
+    const party = delegations.AgentDelegations.party(form.delegator);
+    if (party && party.kind === 'agent') {
+      const identity = String(party.identity || '');
+      const id = identity.indexOf('agent:') === 0 ?
+        identity.slice('agent:'.length) : '';
+      const held = id ? this.one(id) : null;
+      if (held && held.lifecycle === 'restricted') {
+        const refused = this.refuse('STS-AGENT-0160', CANNOT_DELEGATE);
+        log.debug("Leaving Agents.delegate(). Restricted.");
+        return refused;
+      }
+    }
+    const granted = delegations.grant(form);
+    log.debug("Leaving Agents.delegate().");
+    return granted;
+  }
+
+  /**
+   * The token endpoint's question: is this client id a stored OAuth
+   * credential of an agent that can no longer authenticate? No row
+   * means an ordinary client, and the answer is null. An active or
+   * inactive row, including one recorded again after a revoked row
+   * of the same reference, is null. Only suspended, or every
+   * matching row revoked, is a refusal. Removing the reference is
+   * not this check: the row is still read.
+   *
+   * @param clientId - the client the token request named
+   * @returns a refusal, or null when the client may continue
+   */
+  oauthClientBlock(clientId: string): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.oauthClientBlock().");
+    const ref = String(clientId || '').trim();
+    if (!ref) {
+      log.debug("Leaving Agents.oauthClientBlock(). No client.");
+      return null;
+    }
+    let matched = false;
+    let open = false;
+    this.entries().forEach(function (held: Held): void {
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        return;
+      }
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.kind !== 'oauth-client' || cred.ref !== ref) {
+          return;
+        }
+        matched = true;
+        if (cred.status === 'active' || cred.status === 'inactive') {
+          open = true;
+        }
+      });
+    });
+    if (!matched || open) {
+      log.debug("Leaving Agents.oauthClientBlock(). Open.");
+      return null;
+    }
+    const refused = this.refuse('STS-AGENT-0161', CLIENT_BLOCKED);
+    log.debug("Leaving Agents.oauthClientBlock(). Blocked.");
+    return refused;
+  }
+
+  /**
+   * A person entry was written. Disabling or deleting a sponsor
+   * suspends every live delegation that names them as sponsor.
+   * Re-enabling suspends nothing and resumes nothing. A uid change
+   * that does not lock or delete the entry does nothing.
+   *
+   * @param change - the watcher payload
+   */
+  sponsorChanged(change: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sponsorChanged().");
+    const dn = String((change && change.dn) || '');
+    if (!dn) {
+      log.debug("Leaving Agents.sponsorChanged(). No dn.");
+      return;
+    }
+    if (change && change.deleted) {
+      this.sponsorWent(dn);
+      log.debug("Leaving Agents.sponsorChanged(). Deleted.");
+      return;
+    }
+    let before: string[] = [];
+    let after: string[] = [];
+    try {
+      const observer = require('./entry_observer');
+      before = observer.valuesIn(
+        (change && change.before) || {}, 'pwdAccountLockedTime');
+      after = observer.valuesIn(
+        (change && change.after) || {}, 'pwdAccountLockedTime');
+    } catch (e) {
+      log.debug("Caught in Agents.sponsorChanged(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving Agents.sponsorChanged(). Unreadable.");
+      return;
+    }
+    if (before.length === 0 && after.length > 0) {
+      this.sponsorWent(dn);
+      log.debug("Leaving Agents.sponsorChanged(). Locked.");
+      return;
+    }
+    log.debug("Leaving Agents.sponsorChanged(). Not a departure.");
+  }
+
+  /**
+   * Suspends each live delegation whose sponsor is this principal.
+   * A delegation that only names them as delegator is not one.
+   * Nothing is resumed.
+   *
+   * @param dn - the sponsor's distinguished name
+   */
+  sponsorWent(dn: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sponsorWent().");
+    try {
+      const delegations = require('./agent_delegations');
+      const listed = delegations.list() || {};
+      const rows = listed.relationships || [];
+      const now = Date.now();
+      rows.forEach(function (row: Json): void {
+        if (!row || !row.id || row.status !== 'active') {
+          return;
+        }
+        if (Agents.past(String(row.expiresAt || ''), now)) {
+          return;
+        }
+        if (!Agents.sameSponsor(row.sponsor, dn)) {
+          return;
+        }
+        delegations.suspend(row.id);
+      });
+    } catch (e) {
+      log.debug("Caught in Agents.sponsorWent(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.sponsorWent().");
+  }
+
+  /**
+   * Registers the person-entry watcher. A second call under the
+   * same id replaces the first. The callback requires this module
+   * when a write happens, not while it is still loading.
+   */
+  static watchSponsor(): void {
+    helpers.log.debug("Entering Agents.watchSponsor().");
+    try {
+      const observer = require('./entry_observer');
+      observer.watch('common/agents',
+        ['pwdAccountLockedTime', 'uid'], {
+          changed: function (change: Json): void {
+            require('./agents').sponsorChanged(change);
+          }
+        });
+    } catch (e) {
+      // The register still answers. A sponsor's departure is not
+      // seen until the watcher can be registered.
+      helpers.log.debug("Caught in Agents.watchSponsor(): " +
+        ((e && (e as Error).message) || e));
+    }
+    helpers.log.debug("Leaving Agents.watchSponsor().");
   }
 
   /**
@@ -3103,6 +3810,10 @@ const slot = new InstanceSlot<Agents>(
 
 slot.buildNowUnlessDeferred();
 
+// Registered while this module is still loading. The callback
+// requires it when a person entry is written, after the export.
+Agents.watchSponsor();
+
 /**
  * The agent register (#3028). It registers no route.
  *
@@ -3129,5 +3840,8 @@ export = {
   act: slot.forward('act'),
   person: slot.forward('person'),
   recordDigest: slot.forward('recordDigest'),
+  delegate: slot.forward('delegate'),
+  oauthClientBlock: slot.forward('oauthClientBlock'),
+  sponsorChanged: slot.forward('sponsorChanged'),
   SCHEMA: Agents.SCHEMA
 };

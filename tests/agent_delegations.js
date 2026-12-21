@@ -21,7 +21,10 @@
 //   7. expiry is required, and an expired row is refused at use;
 //   8. intersection returns the overlap or refuses;
 //   9. a scope the delegator no longer holds is refused at use;
-//  10. the internal map evicts dead rows and keeps a live one.
+//  10. the internal map evicts dead rows and keeps a live one;
+//  11. an issuance decision requires that one direction, then the
+//      overlap. A party that is not an agent leaves the decision as
+//      the policy built it.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -718,6 +721,369 @@ function cap(t) {
   log.debug('Leaving cap().');
 }
 
+function policyHook(t) {
+  log.debug('Entering policyHook().');
+  // Required here, after agent_delegations has finished loading, so the
+  // two modules do not load each other at the top.
+  const policyMod = require('../common/delegation_policy');
+  const HOOK = 'dc=hook,dc=example';
+  const personDn = 'uid=alice,ou=users,' + HOOK;
+  const nested = 'uid=carol,ou=users,ou=agents,' + HOOK;
+  const secret = 'cn=carol,ou=secret-agents,' + HOOK;
+  const smith = 'cn=carol,ou=agentsmith,' + HOOK;
+  const idA = '00000000-0000-4000-8000-0000000000a1';
+  const idB = '00000000-0000-4000-8000-0000000000a2';
+  const urnA = 'urn:uuid:' + idA;
+  const urnB = 'urn:uuid:' + idB;
+  const dnA = 'cn=' + idA + ',ou=agents,' + HOOK;
+  const audience = 'https://payroll.example/api';
+  const known = {};
+  known[idA] = true;
+  known[idB] = true;
+  let verdict = 'allow';
+  const policy = new policyMod.DelegationPolicy({
+    log: log,
+    config: {
+      value: function () {
+        return '';
+      }
+    },
+    mode: {
+      current: function () {
+        return 'development';
+      },
+      authorizesDelegation: function () {
+        return false;
+      },
+      issuesToUnregisteredApplications: function () {
+        return true;
+      }
+    },
+    applications: {
+      get: function () {
+        return null;
+      },
+      forClientId: function () {
+        return null;
+      },
+      forAudience: function () {
+        return null;
+      },
+      forAppliesTo: function () {
+        return null;
+      },
+      isResourceServer: function () {
+        return false;
+      },
+      requiredRolesOf: function () {
+        return [];
+      }
+    },
+    credentials: {
+      delegationFactsFor: function (name) {
+        if (name === 'alice') {
+          return { found: true, person: true, dn: personDn };
+        }
+        return { found: false };
+      },
+      agentStore: function (op, args) {
+        if (op !== 'readAgentEntry') {
+          return null;
+        }
+        const id = String((args && args[0]) || '').toLowerCase();
+        if (!known[id]) {
+          return null;
+        }
+        return {
+          dn: 'cn=' + id + ',ou=agents,' + HOOK,
+          attributes: { cn: [id] }
+        };
+      }
+    },
+    roles: {
+      rolesOf: function () {
+        return [];
+      }
+    },
+    gate: {
+      checkExchange: function () {
+        return {
+          verdict: verdict,
+          semantics: 'delegation',
+          audience: 'aud',
+          enforced: false,
+          decidedBy: 'test',
+          refusal: ''
+        };
+      }
+    }
+  });
+
+  function ask(extra) {
+    log.debug('Entering ask().');
+    const decision = policy.decide(Object.assign({
+      protocol: 'OAuth 2.0',
+      actor: 'payroll-client',
+      subject: 'alice',
+      targets: ['aud'],
+      targetKind: 'audience'
+    }, extra || {}));
+    log.debug('Leaving ask().');
+    return decision;
+  }
+
+  function plain(decision, what) {
+    log.debug('Entering plain().');
+    t.check(decision.allowed === true && decision.enforced === false &&
+      !Object.prototype.hasOwnProperty.call(decision, 'scopes') &&
+      !Object.prototype.hasOwnProperty.call(decision, 'delegation') &&
+      !Object.prototype.hasOwnProperty.call(decision, 'approval') &&
+      codeOf(decision) === '',
+      what, JSON.stringify(decision));
+    log.debug('Leaving plain().');
+  }
+
+  function refused(decision, code, sentence, what) {
+    log.debug('Entering refused().');
+    t.check(decision.allowed === false && decision.enforced === true &&
+      !Object.prototype.hasOwnProperty.call(decision, 'scopes') &&
+      codeOf(decision) === code && decision.why === sentence &&
+      clean(decision),
+      what, JSON.stringify(decision));
+    log.debug('Leaving refused().');
+  }
+
+  const asked = {
+    scopes: ['payroll.read'],
+    heldScopes: ['payroll.read']
+  };
+  plain(ask(asked),
+    '11. a client id is not an agent, so the decision is unchanged');
+  plain(ask(Object.assign({ actor: idA }, asked)),
+    '11. a bare UUID equal to an agent id is not an agent');
+  plain(ask(Object.assign({ actor: secret }, asked)),
+    '11. ou=secret-agents is not an agent');
+  plain(ask(Object.assign({ actor: smith }, asked)),
+    '11. ou=agentsmith is not an agent');
+  plain(ask(Object.assign({ actor: nested }, asked)),
+    '11. a person under ou=agents is not an agent');
+  plain(ask(Object.assign({
+    actor: 'urn:uuid:00000000-0000-4000-8000-0000000000aa'
+  }, asked)),
+    '11. a urn the register does not hold is not an agent');
+  refused(ask({ actor: urnA, scopes: ['payroll.read'] }),
+    DIRECTION_CODE, DIRECTION,
+    '11. a registered agent with no hop is refused');
+  refused(ask({ actor: dnA, scopes: ['payroll.read'] }),
+    DIRECTION_CODE, DIRECTION,
+    '11. a DN directly under ou=agents is an agent before any grant');
+
+  let parentId = '';
+  try {
+    const parent = delegations.grant({
+      delegator: personDn,
+      delegate: urnA,
+      sponsor: 'uid=bob,ou=users,' + HOOK,
+      scopes: ['payroll.read'],
+      heldScopes: ['payroll.read', 'payroll.pay'],
+      audiences: [audience],
+      depth: 2,
+      delegates: [urnB],
+      expiresAt: FUTURE,
+      approval: 'none'
+    });
+    t.check(parent.ok === true && parent.authority === false,
+      '11. the person-to-agent hop is granted on the engine',
+      JSON.stringify(parent));
+    if (parent.ok === true) {
+      parentId = parent.relationship.id;
+    }
+    const allowed = ask({
+      subject: 'alice',
+      actor: urnA,
+      scopes: ['payroll.read']
+    });
+    t.check(parent.ok === true && allowed.allowed === true &&
+      allowed.enforced === false && allowed.authority === undefined &&
+      allowed.scopes.join(',') === 'payroll.read' &&
+      allowed.audiences === undefined &&
+      allowed.delegation === parentId && allowed.approval === 'none' &&
+      clean(allowed),
+      '11. the allowed scope is the overlap, and the target is not ' +
+        'an audience',
+      JSON.stringify(allowed));
+    const byDn = ask({ actor: dnA, scopes: ['payroll.read'] });
+    t.check(byDn.allowed === true && byDn.delegation === parentId &&
+      byDn.scopes.join(',') === 'payroll.read',
+      '11. the agent DN is the same hop as the urn',
+      JSON.stringify(byDn));
+    const folded = ask({
+      actor: urnA.toUpperCase(),
+      scopes: ['payroll.read']
+    });
+    t.check(folded.allowed === true && folded.delegation === parentId,
+      '11. the urn is the same hop in either case',
+      JSON.stringify(folded));
+    const implied = policy.decide({
+      protocol: 'OAuth 2.0',
+      subject: 'alice',
+      actor: urnA,
+      targets: ['https://not-the-audience.example'],
+      targetKind: 'audience'
+    });
+    t.check(implied.allowed === true &&
+      implied.scopes.join(',') === 'payroll.read' &&
+      implied.audiences === undefined,
+      '11. an omitted scope is the relationship\'s scope',
+      JSON.stringify(implied));
+    refused(ask({ actor: urnA, scopes: ['payroll.pay'] }),
+      EMPTY_CODE, EMPTY,
+      '11. payroll.pay does not overlap payroll.read');
+    refused(ask({
+      actor: urnA,
+      scopes: ['payroll.read'],
+      heldScopes: []
+    }), EMPTY_CODE, EMPTY,
+      '11. a scope dropped from heldScopes is an empty overlap');
+    refused(ask({
+      actor: urnA,
+      scopes: ['payroll.read'],
+      audiences: ['https://other.example/api']
+    }), EMPTY_CODE, EMPTY,
+      '11. an audience the relationship does not name is refused');
+    const namedAudience = ask({
+      actor: urnA,
+      scopes: ['payroll.read'],
+      audiences: [audience]
+    });
+    t.check(namedAudience.allowed === true &&
+      namedAudience.audiences.join(',') === audience &&
+      namedAudience.scopes.join(',') === 'payroll.read',
+      '11. a named audience is the overlap',
+      JSON.stringify(namedAudience));
+    refused(ask({
+      subject: urnA,
+      actor: 'alice',
+      scopes: ['payroll.read'],
+      act: { sub: personDn, actor: urnA }
+    }), DIRECTION_CODE, DIRECTION,
+      '11. the reverse is refused, and an act chain is not the grant');
+    refused(ask({ actor: urnB, scopes: ['payroll.read'] }),
+      DIRECTION_CODE, DIRECTION,
+      '11. the parent hop does not cover a skipped delegate');
+    refused(ask({
+      subject: urnA,
+      actor: 'payroll-client',
+      scopes: ['payroll.read']
+    }), MISSING_CODE, PARTY,
+      '11. a client id is not the agent on the other side of the hop');
+
+    verdict = 'deny';
+    const soft = ask({ actor: urnA, scopes: ['payroll.read'] });
+    t.check(soft.allowed === false && soft.enforced === false &&
+      soft.refusal === 'policy' && codeOf(soft) === '' &&
+      !Object.prototype.hasOwnProperty.call(soft, 'scopes'),
+      '11. a live hop does not overturn a policy refusal',
+      JSON.stringify(soft));
+    refused(ask({ actor: urnA, scopes: ['payroll.pay'] }),
+      EMPTY_CODE, EMPTY,
+      '11. an empty overlap is enforced even when the policy refused');
+    verdict = 'allow';
+
+    const child = delegations.grant({
+      delegator: dnA,
+      delegate: urnB,
+      sponsor: 'uid=bob,ou=users,' + HOOK,
+      parent: parentId,
+      scopes: ['payroll.read'],
+      heldScopes: ['payroll.read'],
+      depth: 1,
+      expiresAt: SOONER
+    });
+    t.check(child.ok === true && child.authority === false,
+      '11. the child hop is granted', JSON.stringify(child));
+    const childId = child.ok === true ? child.relationship.id : '';
+    const forward = ask({
+      subject: urnA,
+      actor: urnB,
+      scopes: ['payroll.read']
+    });
+    t.check(child.ok === true && forward.allowed === true &&
+      forward.delegation === childId &&
+      forward.scopes.join(',') === 'payroll.read',
+      '11. the child hop is allowed in that direction',
+      JSON.stringify(forward));
+    refused(ask({
+      subject: urnB,
+      actor: urnA,
+      scopes: ['payroll.read']
+    }), DIRECTION_CODE, DIRECTION,
+      '11. the child hop does not cover the parent');
+
+    const suspended = delegations.suspend(childId);
+    t.check(suspended.ok === true &&
+      suspended.relationship.status === 'suspended',
+      '11. the child relationship is suspended',
+      JSON.stringify(suspended));
+    refused(ask({
+      subject: urnA,
+      actor: urnB,
+      scopes: ['payroll.read']
+    }), DIRECTION_CODE, NOT_LIVE,
+      '11. a suspended hop is not live');
+    const byAgent = delegations.resume(urnA);
+    expect(t, byAgent, DIRECTION_CODE, DIRECTION,
+      '11. resuming an agent id does not resume the relationship');
+    refused(ask({
+      subject: urnA,
+      actor: urnB,
+      scopes: ['payroll.read']
+    }), DIRECTION_CODE, NOT_LIVE,
+      '11. the hop stays suspended after the agent id is resumed');
+    const resumed = delegations.resume(childId);
+    t.check(resumed.ok === true &&
+      resumed.relationship.status === 'active',
+      '11. resume takes the relationship id', JSON.stringify(resumed));
+    const again = ask({
+      subject: urnA,
+      actor: urnB,
+      scopes: ['payroll.read']
+    });
+    t.check(again.allowed === true && again.delegation === childId,
+      '11. the resumed relationship is live again',
+      JSON.stringify(again));
+
+    const revoked = delegations.revoke(parentId);
+    t.check(revoked.ok === true &&
+      revoked.relationship.status === 'revoked',
+      '11. revoking the parent stores it revoked',
+      JSON.stringify(revoked));
+    const childNow = delegations.read(childId);
+    t.check(childNow.ok === true &&
+      childNow.relationship.status === 'revoked',
+      '11. the child is stored revoked with the parent',
+      JSON.stringify(childNow));
+    const revive = delegations.resume(urnB);
+    expect(t, revive, DIRECTION_CODE, DIRECTION,
+      '11. resuming the delegate\'s agent id revives nothing');
+    const reviveChild = delegations.resume(childId);
+    expect(t, reviveChild, EXPIRED_CODE, EXPIRED,
+      '11. a revoked child is not resumed by its relationship id');
+    refused(ask({
+      subject: urnA,
+      actor: urnB,
+      scopes: ['payroll.read']
+    }), EXPIRED_CODE, EXPIRED,
+      '11. the revoked child is refused at use');
+    parentId = '';
+  } finally {
+    if (parentId) {
+      delegations.revoke(parentId);
+    }
+  }
+  log.debug('Leaving policyHook().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   t.equal(delegations.instanceOrigin(), 'default',
@@ -735,6 +1101,7 @@ function run(t) {
   expiry(t);
   intersection(t);
   held(t);
+  policyHook(t);
   cap(t);
   log.debug('Leaving run().');
 }
@@ -742,6 +1109,7 @@ function run(t) {
 module.exports = {
   name: 'agent_delegations',
   describe: 'Delegation relationships (#3028): one direction, no ' +
-    'widening, depth, cycles, cascade revoke, and intersection',
+    'widening, depth, cycles, cascade revoke, intersection, and the ' +
+    'issuance hook',
   run: run
 };

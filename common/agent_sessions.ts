@@ -16,18 +16,26 @@
 // live: the caller passes `delegationId` and the id is what is stored.
 // A missing live delegation is that other check. It is not raised here.
 //
-// THE STORE IS THE INSTANCE. `rows` and `expired` are fields. A second
-// instance does not see the first's sessions, and nothing at module
-// scope is a map. The record is not a directory entry and it is not
-// written through the persistence store by this slice.
+// THE STORE IS THE INSTANCE, AND EACH REALM HAS ITS OWN ROWS. `byRealm`
+// is the field. A bucket is created on the first successful open in
+// that realm and nowhere else, so a list or a refusal does not grow
+// the map. An empty realm id is its own bucket. It is not rewritten to
+// `default`, because that would let two realms share a session. A
+// second instance does not see the first's sessions, and nothing at
+// module scope is a map.
 //
-// THE LIVE CAP IS 10000 ROWS IN `rows`, LIVE AND ENDED TOGETHER. An
-// ended row stays readable, and it does not block a new session: when
-// `rows` is full, opening another deletes the oldest ended row. When
-// every row is still live, the oldest live row is marked ended and
-// only then removed, and that record is kept on `expired`. `expired`
-// holds 1000 rows; the oldest is dropped. A full store never refuses
-// the next open. Ending every live session leaves room for another.
+// THE RECORD IS THIS PROCESS'S. It is not a directory entry and it is
+// not written through the persistence store by this slice, so a request
+// worker does not see another process's sessions.
+//
+// THE LIVE CAP IS 10000 ROWS IN THAT REALM'S `rows`, LIVE AND ENDED
+// TOGETHER. An ended row stays readable, and it does not block a new
+// session: when `rows` is full, opening another deletes the oldest
+// ended row. When every row is still live, the oldest live row is
+// marked ended and only then removed, and that record is kept on
+// `expired`. `expired` holds 1000 rows; the oldest is dropped. A full
+// store never refuses the next open. Ending every live session leaves
+// room for another. Another realm's rows do not count toward this cap.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
@@ -59,6 +67,7 @@ interface SessionCodes {
 interface SessionDeps {
   log: SessionLog;
   errorCodes: SessionCodes;
+  realmId(): string;
 }
 
 interface SessionRow {
@@ -67,6 +76,12 @@ interface SessionRow {
   delegationId: string;
   audience: string;
   live: boolean;
+}
+
+interface Hold {
+  rows: Map<string, SessionRow>;
+  expired: SessionRow[];
+  expiredById: Map<string, SessionRow>;
 }
 
 interface OpenBody {
@@ -93,29 +108,25 @@ interface Refused {
 /**
  * The execution sessions of one process (#3028).
  *
- * The rows are fields of this instance. Opening a session does not
- * issue a token and does not read the delegation register.
+ * Each realm's rows are a field of this instance. Opening a session
+ * does not issue a token and does not read the delegation register.
  */
 class AgentSessions {
-  /** How many rows `rows` holds, live and ended together. */
+  /** How many rows one realm's `rows` holds, live and ended together. */
   static readonly LIVE_CAP = 10000;
 
-  /** How many forcibly ended live rows `expired` keeps. */
+  /** How many forcibly ended live rows one realm's `expired` keeps. */
   static readonly EXPIRED_CAP = 1000;
 
-  private readonly rows = new Map<string, SessionRow>();
-
-  private readonly expired: SessionRow[] = [];
-
-  private readonly expiredById = new Map<string, SessionRow>();
+  private readonly byRealm = new Map<string, Hold>();
 
   private readonly deps: SessionDeps;
 
   /**
    * Builds a store. Each instance has its own rows.
    *
-   * @param deps - the logger and the error-code table; omitted uses
-   *   this module's own
+   * @param deps - the logger, the error-code table and the realm id;
+   *   omitted uses this module's own
    */
   constructor(deps?: SessionDeps) {
     const resolved = deps || AgentSessions.defaultDeps();
@@ -125,7 +136,12 @@ class AgentSessions {
   }
 
   /**
-   * The logger and the error-code table this module was written with.
+   * The logger, the error-code table and the ambient realm.
+   *
+   * The realm module is required when a session is touched, not while
+   * this module is loading: the singleton is built at load, and a
+   * require of realms from here at load would run that module before
+   * this one had finished.
    *
    * @returns the default dependencies
    */
@@ -134,8 +150,65 @@ class AgentSessions {
     helpers.log.debug("Leaving AgentSessions.defaultDeps().");
     return {
       log: helpers.log,
-      errorCodes: errorCodes
+      errorCodes: errorCodes,
+      realmId: function (): string {
+        helpers.log.debug("Entering AgentSessions.realmId().");
+        const realms = require('./realms');
+        const id = String(realms.currentId());
+        helpers.log.debug("Leaving AgentSessions.realmId().");
+        return id;
+      }
     };
+  }
+
+  /**
+   * The ambient realm's id, including an empty one. An empty id is not
+   * replaced with `default`.
+   *
+   * @returns the realm id
+   */
+  private realmKey(): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.realmKey().");
+    const id = String(this.deps.realmId());
+    log.debug("Leaving AgentSessions.realmKey().");
+    return id;
+  }
+
+  /**
+   * The realm's bucket, or null when this realm has never opened a
+   * session. A miss does not create one.
+   *
+   * @returns the bucket, or null
+   */
+  private held(): Hold | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.held().");
+    const hold = this.byRealm.get(this.realmKey()) || null;
+    log.debug("Leaving AgentSessions.held().");
+    return hold;
+  }
+
+  /**
+   * The realm's bucket, creating it on the first successful open.
+   *
+   * @returns the bucket
+   */
+  private ensure(): Hold {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.ensure().");
+    const key = this.realmKey();
+    let hold = this.byRealm.get(key);
+    if (!hold) {
+      hold = {
+        rows: new Map<string, SessionRow>(),
+        expired: [],
+        expiredById: new Map<string, SessionRow>()
+      };
+      this.byRealm.set(key, hold);
+    }
+    log.debug("Leaving AgentSessions.ensure().");
+    return hold;
   }
 
   /**
@@ -198,14 +271,15 @@ class AgentSessions {
    * The id of the oldest row whose liveness is `wantLive`, or empty.
    * Map order is insertion order, which is age.
    *
+   * @param hold - the realm's bucket
    * @param wantLive - true for the oldest live row
    * @returns the id, or ''
    */
-  private oldest(wantLive: boolean): string {
+  private oldest(hold: Hold, wantLive: boolean): string {
     const { log } = this.deps;
     log.debug("Entering AgentSessions.oldest().");
     let found = '';
-    for (const row of this.rows.values()) {
+    for (const row of hold.rows.values()) {
       if (row.live === wantLive) {
         found = row.id;
         break;
@@ -219,75 +293,82 @@ class AgentSessions {
    * Keeps a live row that had to be ended to free a slot. The list
    * drops its oldest row past the cap.
    *
+   * @param hold - the realm's bucket
    * @param row - the row, already marked ended
    */
-  private retainExpired(row: SessionRow): void {
+  private retainExpired(hold: Hold, row: SessionRow): void {
     const { log } = this.deps;
     log.debug("Entering AgentSessions.retainExpired().");
-    this.expired.push(row);
-    this.expiredById.set(row.id, row);
-    while (this.expired.length > AgentSessions.EXPIRED_CAP) {
-      const dropped = this.expired.shift();
+    hold.expired.push(row);
+    hold.expiredById.set(row.id, row);
+    while (hold.expired.length > AgentSessions.EXPIRED_CAP) {
+      const dropped = hold.expired.shift();
       if (dropped) {
-        this.expiredById.delete(dropped.id);
+        hold.expiredById.delete(dropped.id);
       }
     }
     log.debug("Leaving AgentSessions.retainExpired().");
   }
 
   /**
-   * Frees one slot when `rows` is at the live cap.
+   * Frees one slot when this realm's `rows` is at the live cap.
    *
    * An ended row is deleted. It is not kept on `expired`: that list is
    * only for a row that was still live. When none are ended, the
    * oldest live row is marked ended and only then removed.
+   *
+   * @param hold - the realm's bucket
    */
-  private makeRoom(): void {
+  private makeRoom(hold: Hold): void {
     const { log } = this.deps;
     log.debug("Entering AgentSessions.makeRoom().");
-    if (this.rows.size < AgentSessions.LIVE_CAP) {
+    if (hold.rows.size < AgentSessions.LIVE_CAP) {
       log.debug("Leaving AgentSessions.makeRoom(). Below the cap.");
       return;
     }
-    const ended = this.oldest(false);
+    const ended = this.oldest(hold, false);
     if (ended) {
-      this.rows.delete(ended);
+      hold.rows.delete(ended);
       log.debug("Leaving AgentSessions.makeRoom(). Evicted ended.");
       return;
     }
-    const live = this.oldest(true);
+    const live = this.oldest(hold, true);
     if (!live) {
       log.debug("Leaving AgentSessions.makeRoom(). Empty.");
       return;
     }
-    const row = this.rows.get(live);
+    const row = hold.rows.get(live);
     if (!row) {
       log.debug("Leaving AgentSessions.makeRoom(). Missing.");
       return;
     }
     row.live = false;
-    this.rows.delete(live);
-    this.retainExpired(row);
+    hold.rows.delete(live);
+    this.retainExpired(hold, row);
     log.debug("Leaving AgentSessions.makeRoom(). Retained.");
   }
 
   /**
-   * The row for an id, in `rows` or on the expired list.
+   * The row for an id, in this realm's `rows` or on its expired list.
    *
+   * @param hold - the realm's bucket, or null when it has none
    * @param id - the session id
    * @returns the row, or null
    */
-  private find(id: string): SessionRow | null {
+  private find(hold: Hold | null, id: string): SessionRow | null {
     const { log } = this.deps;
     log.debug("Entering AgentSessions.find().");
-    const row = this.rows.get(id) || this.expiredById.get(id) || null;
+    let row: SessionRow | null = null;
+    if (hold) {
+      row = hold.rows.get(id) || hold.expiredById.get(id) || null;
+    }
     log.debug("Leaving AgentSessions.find().");
     return row;
   }
 
   /**
-   * Opens one live session. A missing agent, delegation or audience
-   * stores nothing.
+   * Opens one live session in the ambient realm. A missing agent,
+   * delegation or audience stores nothing and creates no bucket.
    *
    * @param input - `agentId`, `delegationId` and `audience`
    * @returns the session, or a refusal
@@ -317,7 +398,8 @@ class AgentSessions {
       log.debug("Leaving AgentSessions.open(). No audience.");
       return refused;
     }
-    this.makeRoom();
+    const hold = this.ensure();
+    this.makeRoom(hold);
     const row: SessionRow = {
       id: String(stsCrypto.randomUuid()),
       agentId: agentId,
@@ -325,15 +407,16 @@ class AgentSessions {
       audience: audience,
       live: true
     };
-    this.rows.set(row.id, row);
+    hold.rows.set(row.id, row);
     const out = { ok: true as const, session: this.copy(row) };
     log.debug("Leaving AgentSessions.open().");
     return out;
   }
 
   /**
-   * Ends that session and no other. An ended session stays in `rows`
-   * until a later open needs the slot.
+   * Ends that session and no other, in the ambient realm only. An
+   * ended session stays in `rows` until a later open needs the slot.
+   * A session another realm holds is not this one.
    *
    * @param id - the session id
    * @returns the ended session, or a refusal
@@ -347,7 +430,8 @@ class AgentSessions {
       log.debug("Leaving AgentSessions.terminate(). No id.");
       return refused;
     }
-    const row = this.find(key);
+    const hold = this.held();
+    const row = this.find(hold, key);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0091', NO_SESSION);
       log.debug("Leaving AgentSessions.terminate(). Missing.");
@@ -365,8 +449,9 @@ class AgentSessions {
   }
 
   /**
-   * Every retained session, oldest first. Ended rows are included.
-   * A row dropped from `expired` is not.
+   * Every retained session in the ambient realm, oldest first. Ended
+   * rows are included. A row dropped from `expired` is not. Another
+   * realm's sessions are not.
    *
    * @returns `{ ok: true, sessions }`
    */
@@ -374,20 +459,24 @@ class AgentSessions {
     const { log } = this.deps;
     log.debug("Entering AgentSessions.list().");
     const sessions: SessionRow[] = [];
-    const self = this;
-    this.expired.forEach(function (row: SessionRow): void {
-      sessions.push(self.copy(row));
-    });
-    this.rows.forEach(function (row: SessionRow): void {
-      sessions.push(self.copy(row));
-    });
+    const hold = this.held();
+    if (hold) {
+      const self = this;
+      hold.expired.forEach(function (row: SessionRow): void {
+        sessions.push(self.copy(row));
+      });
+      hold.rows.forEach(function (row: SessionRow): void {
+        sessions.push(self.copy(row));
+      });
+    }
     const out = { ok: true as const, sessions: sessions };
     log.debug("Leaving AgentSessions.list(). " + sessions.length);
     return out;
   }
 
   /**
-   * One retained session. An unknown id is a refusal, not a live row.
+   * One retained session in the ambient realm. An unknown id, including
+   * one that belongs to another realm, is a refusal, not a live row.
    *
    * @param id - the session id
    * @returns the session, or a refusal
@@ -401,7 +490,7 @@ class AgentSessions {
       log.debug("Leaving AgentSessions.get(). No id.");
       return refused;
     }
-    const row = this.find(key);
+    const row = this.find(this.held(), key);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0091', NO_SESSION);
       log.debug("Leaving AgentSessions.get(). Missing.");

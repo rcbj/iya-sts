@@ -13,8 +13,10 @@
 // The credential starts active only when the agent a reader sees is
 // active or restricted. Suspending the agent suspends an active
 // credential and leaves an inactive one. Resume does not turn it back
-// on. Rotating keeps the agent's id. A credential confers no authority,
-// and this job does not ask for a token.
+// on. Rotating keeps the agent's id. A credential confers no authority.
+// A suspended or revoked OAuth client of an agent is refused at the
+// token endpoint. A client no agent stores is not. The agent's
+// entryUUID stays across issue, rotate, suspend, revoke and history.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -64,10 +66,18 @@ const NOT_USABLE = 'The credential is not usable. It confers no ' +
   'authority.';
 const TERMINAL = 'The agent is in a terminal state, so it cannot be ' +
   'changed that way.';
+const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
+  'revoked.';
+const PLAIN = ('agt-plain-' + STAMP).slice(0, 64);
+const IDLE = ('agt-idle-' + STAMP).slice(0, 64);
+const LIVE = ('agt-live-' + STAMP).slice(0, 64);
+const NEXT = ('agt-next-' + STAMP).slice(0, 64);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let checks = 0;
 let realmMade = false;
 let prefix = '';
+let writer = '';
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -93,6 +103,9 @@ function site() {
 async function call(method, path, payload) {
   log.debug('Entering call(). ' + method + ' ' + path);
   const options = { method: method, redirect: 'manual', headers: {} };
+  if (writer) {
+    options.headers.authorization = 'Bearer ' + writer;
+  }
   if (payload !== undefined) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(payload);
@@ -174,8 +187,323 @@ async function act(action, payload) {
   return answer;
 }
 
+async function adminTokens() {
+  log.debug('Entering adminTokens().');
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || '';
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET or ' +
+    'ADMIN_API_CLIENT_SECRET is set');
+  const form = new URLSearchParams({
+    grant_type: 'client_credentials',
+    scope: 'admin:read admin:write',
+    resource: base + '/admin-api'
+  });
+  const response = await fetch(base + '/oauth2/token', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      authorization: 'Basic ' +
+        Buffer.from('sts-api-client:' + secret).toString('base64')
+    },
+    body: form.toString()
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in adminTokens(): ' + ((e && e.message) || e));
+    body = null;
+  }
+  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
+  assert.ok(body && body.access_token, text.slice(0, 300));
+  writer = body.access_token;
+  log.debug('Leaving adminTokens().');
+}
+
+async function tokenPost(id, secret) {
+  log.debug('Entering tokenPost().');
+  const form = new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_id: id,
+    client_secret: secret
+  });
+  const response = await fetch(site() + '/oauth2/token', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded'
+    },
+    body: form.toString()
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in tokenPost(): ' + ((e && e.message) || e));
+    body = null;
+  }
+  log.debug('Leaving tokenPost(). status=' + response.status);
+  return { status: response.status, body: body, text: text };
+}
+
+async function tokenClient(identifier) {
+  log.debug('Entering tokenClient(). ' + identifier);
+  const secret = crypto.randomBytes(24).toString('hex');
+  const answer = await call('POST', '/admin-api/applications/create', {
+    identifier: identifier, kind: 'oauth2-client',
+    name: identifier.slice(0, 64), protocols: ['oauth2'],
+    fields: {
+      oauthClientId: [identifier],
+      oauthClientSecret: secret,
+      oauthTokenEndpointAuthMethod: 'client_secret_post',
+      oauthGrantType: ['client_credentials']
+    }
+  });
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  assert.ok(answer.body && answer.body.ok !== false,
+    answer.text.slice(0, 400));
+  log.debug('Leaving tokenClient().');
+  return secret;
+}
+
+function byId(agent, id) {
+  log.debug('Entering byId().');
+  const rows = (agent && agent.credentials) || [];
+  let found = null;
+  rows.forEach(function (row) {
+    if (row.id === id) {
+      found = row;
+    }
+  });
+  log.debug('Leaving byId().');
+  return found;
+}
+
+function refsOf(agent, ref) {
+  log.debug('Entering refsOf().');
+  const rows = ((agent && agent.credentials) || []).filter(
+    function (row) {
+      return row.ref === ref;
+    });
+  log.debug('Leaving refsOf().');
+  return rows;
+}
+
+async function entryUuid(id) {
+  log.debug('Entering entryUuid().');
+  const answer = await call('GET', '/admin-api/ldap/directory?q=' +
+    encodeURIComponent(id) + '&per=20');
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  const rows = (answer.body && answer.body.entries) || [];
+  const want = 'cn=' + String(id).toLowerCase() + ',';
+  let found = null;
+  rows.forEach(function (row) {
+    const dn = String((row && row.dn) || '').toLowerCase();
+    if (dn.indexOf(want) === 0) {
+      found = row;
+    }
+  });
+  assert.ok(found, 'no directory row for ' + id);
+  const attributes = found.attributes || {};
+  const held = {};
+  Object.keys(attributes).forEach(function (key) {
+    held[String(key).toLowerCase()] = [].concat(attributes[key]);
+  });
+  const value = String((held.entryuuid || [])[0] || '');
+  log.debug('Leaving entryUuid().');
+  return value;
+}
+
+function refusedClient(answer) {
+  log.debug('Entering refusedClient().');
+  assert.strictEqual(answer.status, HttpStatus.UNAUTHORIZED,
+    answer.text.slice(0, 300));
+  assert.strictEqual(answer.body && answer.body.error, 'invalid_client');
+  assert.strictEqual(answer.body && answer.body.error_description,
+    CLIENT_BLOCKED);
+  noCode(answer.text);
+  log.debug('Leaving refusedClient().');
+}
+
+async function tokenRows() {
+  log.debug('Entering tokenRows().');
+  const plainSecret = await tokenClient(PLAIN);
+  const idleSecret = await tokenClient(IDLE);
+  const liveSecret = await tokenClient(LIVE);
+  const nextSecret = await tokenClient(NEXT);
+  const plain = await tokenPost(PLAIN, plainSecret);
+  check('a client no agent stores still authenticates', function () {
+    assert.strictEqual(plain.status, HttpStatus.OK,
+      plain.text.slice(0, 300));
+    assert.ok(plain.body && plain.body.access_token,
+      plain.text.slice(0, 300));
+  });
+
+  const created = await act('create', {
+    owner: ALICE, sponsor: ALICE, purpose: 'token ' + STAMP
+  });
+  const id = created.body.agent.id;
+  const firstUuid = await entryUuid(id);
+  check('the agent entry has an entryUUID', function () {
+    assert.ok(UUID.test(firstUuid.toLowerCase()), firstUuid);
+  });
+
+  const idle = await act('issueCredential', {
+    id: id, kind: 'oauth-client', ref: IDLE
+  });
+  const idleCred = withRef(idle.body.agent, IDLE);
+  const afterIssue = await entryUuid(id);
+  const idleToken = await tokenPost(IDLE, idleSecret);
+  check('an inactive client credential still authenticates',
+    function () {
+      assert.strictEqual(idle.status, HttpStatus.OK,
+        idle.text.slice(0, 300));
+      assert.strictEqual(idleCred.status, 'inactive');
+      assert.ok(idleCred.history.length >= 1,
+        JSON.stringify(idleCred.history));
+      assert.strictEqual(afterIssue, firstUuid, afterIssue);
+      assert.strictEqual(idleToken.status, HttpStatus.OK,
+        idleToken.text.slice(0, 300));
+      assert.ok(idleToken.body && idleToken.body.access_token,
+        idleToken.text.slice(0, 300));
+    });
+
+  await act('activate', { id: id });
+  const stillIdle = await tokenPost(IDLE, idleSecret);
+  check('activating the agent leaves that inactive client able to ' +
+    'authenticate', function () {
+    assert.strictEqual(stillIdle.status, HttpStatus.OK,
+      stillIdle.text.slice(0, 300));
+    assert.ok(stillIdle.body && stillIdle.body.access_token,
+      stillIdle.text.slice(0, 300));
+  });
+
+  const live = await act('issueCredential', {
+    id: id, kind: 'oauth-client', ref: LIVE
+  });
+  const liveCred = withRef(live.body.agent, LIVE);
+  const liveToken = await tokenPost(LIVE, liveSecret);
+  check('an active client credential authenticates', function () {
+    assert.strictEqual(live.status, HttpStatus.OK,
+      live.text.slice(0, 300));
+    assert.strictEqual(liveCred.status, 'active');
+    assert.ok(liveCred.history.length >= 1,
+      JSON.stringify(liveCred.history));
+    assert.strictEqual(liveToken.status, HttpStatus.OK,
+      liveToken.text.slice(0, 300));
+    assert.ok(liveToken.body && liveToken.body.access_token,
+      liveToken.text.slice(0, 300));
+  });
+
+  const rotated = await act('rotateCredential', {
+    id: id, credential: liveCred.id, ref: NEXT
+  });
+  const old = byId(rotated.body.agent, liveCred.id);
+  const next = withRef(rotated.body.agent, NEXT);
+  const afterRotate = await entryUuid(id);
+  check('rotating keeps the entryUUID and the old reference',
+    function () {
+      assert.strictEqual(rotated.status, HttpStatus.OK,
+        rotated.text.slice(0, 300));
+      assert.strictEqual(rotated.body.agent.id, id);
+      assert.strictEqual(old.status, 'revoked');
+      assert.strictEqual(old.ref, LIVE);
+      assert.ok(old.history.length >= 1,
+        JSON.stringify(old.history));
+      assert.strictEqual(next.status, 'active');
+      assert.strictEqual(next.rotatedFrom, liveCred.id);
+      assert.ok(next.history.length >= 1,
+        JSON.stringify(next.history));
+      assert.strictEqual(afterRotate, firstUuid, afterRotate);
+    });
+  const oldToken = await tokenPost(LIVE, liveSecret);
+  check('the rotated client is refused at the token endpoint',
+    function () {
+      refusedClient(oldToken);
+    });
+  const nextToken = await tokenPost(NEXT, nextSecret);
+  check('the replacement client authenticates', function () {
+    assert.strictEqual(nextToken.status, HttpStatus.OK,
+      nextToken.text.slice(0, 300));
+    assert.ok(nextToken.body && nextToken.body.access_token,
+      nextToken.text.slice(0, 300));
+  });
+
+  const suspended = await act('suspendCredential', {
+    id: id, credential: next.id
+  });
+  const suspendedCred = byId(suspended.body.agent, next.id);
+  const afterSuspend = await entryUuid(id);
+  check('suspending keeps the credential id, its history and the ' +
+    'entryUUID', function () {
+    assert.strictEqual(suspended.status, HttpStatus.OK,
+      suspended.text.slice(0, 300));
+    assert.strictEqual(suspendedCred.id, next.id);
+    assert.strictEqual(suspendedCred.status, 'suspended');
+    assert.ok(suspendedCred.history.length > next.history.length,
+      JSON.stringify(suspendedCred.history));
+    assert.strictEqual(afterSuspend, firstUuid, afterSuspend);
+  });
+  const suspendedToken = await tokenPost(NEXT, nextSecret);
+  check('a suspended client credential is refused at the token ' +
+    'endpoint', function () {
+    refusedClient(suspendedToken);
+  });
+
+  const revoked = await act('revokeCredential', {
+    id: id, credential: next.id
+  });
+  const revokedCred = byId(revoked.body.agent, next.id);
+  const afterRevoke = await entryUuid(id);
+  check('revoking keeps the credential id, its history and the ' +
+    'entryUUID', function () {
+    assert.strictEqual(revoked.status, HttpStatus.OK,
+      revoked.text.slice(0, 300));
+    assert.strictEqual(revokedCred.id, next.id);
+    assert.strictEqual(revokedCred.status, 'revoked');
+    assert.strictEqual(revokedCred.ref, NEXT);
+    assert.ok(revokedCred.history.length > suspendedCred.history.length,
+      JSON.stringify(revokedCred.history));
+    assert.strictEqual(afterRevoke, firstUuid, afterRevoke);
+  });
+  const revokedToken = await tokenPost(NEXT, nextSecret);
+  check('a revoked client credential is refused while the reference ' +
+    'remains', function () {
+    refusedClient(revokedToken);
+  });
+
+  const again = await act('issueCredential', {
+    id: id, kind: 'oauth-client', ref: NEXT
+  });
+  const both = refsOf(again.body.agent, NEXT);
+  const againToken = await tokenPost(NEXT, nextSecret);
+  const afterAgain = await entryUuid(id);
+  check('recording the revoked reference again authenticates, and ' +
+    'both rows remain', function () {
+    assert.strictEqual(again.status, HttpStatus.OK,
+      again.text.slice(0, 300));
+    assert.strictEqual(both.length, 2, JSON.stringify(both));
+    assert.ok(both.some(function (row) {
+      return row.id === next.id && row.status === 'revoked';
+    }), JSON.stringify(both));
+    assert.ok(both.some(function (row) {
+      return row.id !== next.id && row.status === 'active';
+    }), JSON.stringify(both));
+    assert.strictEqual(againToken.status, HttpStatus.OK,
+      againToken.text.slice(0, 300));
+    assert.ok(againToken.body && againToken.body.access_token,
+      againToken.text.slice(0, 300));
+    assert.strictEqual(afterAgain, firstUuid, afterAgain);
+  });
+  log.debug('Leaving tokenRows().');
+}
+
 async function main() {
   log.debug('Entering main().');
+  await adminTokens();
   const made = await call('POST', '/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net',
     name: 'agent credentials (#3028)',
@@ -388,6 +716,8 @@ async function main() {
     says(gone, NO_CRED);
     assert.notStrictEqual(gone.body.message, NOT_USABLE);
   });
+
+  await tokenRows();
 
   assert.ok(checks >= 16, 'only ' + checks + ' checks ran');
   log.info('sts_agent_credentials: ' + checks + ' check(s) passed.');
