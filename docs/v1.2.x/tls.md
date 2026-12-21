@@ -267,10 +267,11 @@ it resumes, in every mode:
   node that made it, whose record was written before the session's first
   request, so nothing waits.
 
-A certificate refused on a listener stays refused for sessions resumed on
-that listener until its record expires, even if the client later makes a
-full handshake with the same certificate through a chain that passes. That
-full handshake is judged on its own; a new session resumed from it is not.
+A refusal ends early only one way: a later full handshake on the same
+listener in which the same certificate passes every check, for example
+through a re-issued Intermediate. The certificate has then just proved
+itself through a compliant chain, so its sessions, including any resumed
+from the refused handshake, are verified from then on.
 
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.

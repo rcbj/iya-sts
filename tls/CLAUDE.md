@@ -2059,10 +2059,9 @@ things in this module's policy, all fixed here.
   lost may have been a refusal. Elsewhere the session was made here, its
   record written before its first request and never evicted, so OpenSSL's
   verdict stands — which is what ends #3082's single-node stall.
-  **The consequence**: a leaf refused on a listener stays refused for that
-  listener's resumptions until its refusal expires, even after a full handshake
-  through a good chain (an Intermediate re-issued); that handshake itself is
-  judged afresh. Node gives no per-ticket identity to key by instead.
+  **The consequence of the key**: node gives no per-ticket identity, so a
+  verdict is the leaf's on that listener, and a refusal ends early only by a
+  later full handshake that verifies the same leaf there (above).
   **The wait runs above every reader of `socket.authorized` in
   `common/app.js`**: the RFC 9440 adopter, the edge's empty view, the cell
   placement (whose relay forwards `authorized` through

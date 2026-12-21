@@ -44,9 +44,9 @@ replicates to every node and merges so that a refusal always wins:
   trusted as a TLS-terminating proxy forwarding a client certificate.
 * A session made while paranoid PKI mode was on, and resumed after it was
   turned off, is held to its own handshake's path-rule verdict.
-* A certificate refused on a listener stays refused for that listener's
-  resumed sessions until its record expires, even after a full handshake
-  through a chain that passes. That handshake itself is judged on its own.
+* A refusal ends early only when a later full handshake on the same
+  listener verifies the same certificate through a chain that passes
+  every check.
 
 **Upgrading.** Nothing to run. A session resumed on a shared-key listener
 just after the upgrade, from a full handshake made before it, has no record:
