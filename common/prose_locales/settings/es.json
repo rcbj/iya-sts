@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Mostrar Aprobaciones de agentes"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Mostrar Notificaciones de agentes"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Mostrar Anfitriones de agente"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Mostrar Iniciar sesión en un dispositivo"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Exigir un resumen attestWorkload vigente"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "Activado, resolver una credencial SPIFFE se rechaza salvo que esa credencial tenga un resumen attestWorkload no caducado (STS-AGENT-0015). Desactivado, el valor predeterminado, no cambia esa resolución. Una lectura que falla no se trata como desactivado."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

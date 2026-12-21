@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Afficher Approbations d’agent"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Afficher Notifications d’agent"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Afficher Hôtes d’agent"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Afficher Connecter un appareil"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Exiger un condensé attestWorkload non expiré"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "Activé, résoudre un justificatif SPIFFE est refusé si ce justificatif ne porte pas un condensé attestWorkload non expiré (STS-AGENT-0015). Désactivé, la valeur par défaut, cette résolution ne change pas. Une lecture qui échoue n’est pas traitée comme désactivé."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

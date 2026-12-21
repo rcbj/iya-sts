@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Visa Agentgodkännanden"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Visa Agentaviseringar"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Visa Agentvärdar"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Visa Logga in en enhet"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Kräv ett aktuellt attestWorkload-sammandrag"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "På, en SPIFFE-legitimation löses inte upp om den saknar ett attestWorkload-sammandrag som inte har gått ut (STS-AGENT-0015). Av, standardvärdet, lämnar upplösningen oförändrad. En läsning som misslyckas behandlas inte som av."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

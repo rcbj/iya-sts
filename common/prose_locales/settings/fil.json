@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Ipakita ang Mga pag-apruba ng ahente"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Ipakita ang Mga abiso ng ahente"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Ipakita ang Mga host ng ahente"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Ipakita ang Mag-sign in ng device"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Humiling ng kasalukuyang attestWorkload digest"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "Naka-on, tinatanggihan ang paglutas ng isang kredensyal na SPIFFE maliban kung mayroon itong attestWorkload digest na hindi pa nag-e-expire (STS-AGENT-0015). Naka-off, ang default, hindi nagbabago ang paglutas. Ang nabigong pagbasa ay hindi itinuturing na naka-off."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

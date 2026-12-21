@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "顯示代理程式核准"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "顯示代理程式通知"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "顯示代理程式主機"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "顯示讓裝置登入"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "要求目前有效的 attestWorkload 摘要"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "開啟時，除非該 SPIFFE 憑證持有未過期的 attestWorkload 摘要（STS-AGENT-0015），否則解析會被拒絕。關閉為預設，解析保持不變。讀取失敗不會被當作關閉。"
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

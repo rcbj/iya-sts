@@ -26128,6 +26128,31 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agentApprovals', group: 'Portal pages',
+    label: 'Show Agent approvals', env: 'STS_PORTAL_PAGES_AGENT_APPROVALS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentNotifications', group: 'Portal pages',
+    label: 'Show Agent notifications',
+    env: 'STS_PORTAL_PAGES_AGENT_NOTIFICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.agentHosts', group: 'Portal pages',
+    label: 'Show Agent hosts', env: 'STS_PORTAL_PAGES_AGENT_HOSTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.device', group: 'Portal pages',
     label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
     type: 'bool', dflt: true, runtime: true,
@@ -26534,7 +26559,16 @@ const SETTINGS = [
     maxLength: 2048, runtime: true,
     description: 'Where the privacy notice is published. Public on the ' +
                  'discovery document when privacy consent is required. At ' +
-                 'most 2048 characters.' }
+                 'most 2048 characters.' },
+  { key: 'agents.requireAttestation', group: 'Agents',
+    label: 'Require a current attestWorkload digest',
+    env: 'STS_AGENTS_REQUIRE_ATTESTATION', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, resolving a SPIFFE credential is refused unless ' +
+                 'that credential holds an unexpired attestWorkload ' +
+                 'digest (STS-AGENT-0015). Off, the default, resolving ' +
+                 'that credential is unchanged. A read that fails is ' +
+                 'not treated as off.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

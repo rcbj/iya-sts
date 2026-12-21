@@ -49,8 +49,10 @@
 //      Realm B does not return realm A's agent.
 //  13. history and audit, reassignment, operators, a disabled or
 //      deleted owner, delegations and sessions, a sponsor's
-//      departure, a role, the entry's uuid, an OAuth client the token
-//      endpoint would refuse, and a digest spent before it is stored.
+//      departure (a locked person, a deleted group, a deleted
+//      application), a role, the entry's uuid, an OAuth client the
+//      token endpoint would refuse, and a digest spent before it
+//      is stored.
 //  14. a stored credential or delegation act queues a signal, and the
 //      module's sender is handed that event. A throw does not undo
 //      the act. A result that asks to suspend the agent does not
@@ -122,6 +124,8 @@ const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
 const NOT_USABLE = 'The credential is not usable. It confers no ' +
   'authority.';
+const NO_DIGEST = 'The credential has no current attestation.';
+const OPTION_UNREAD = 'The require-attestation option could not be read.';
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -1630,6 +1634,70 @@ async function sections(t, alice, bob, stamp) {
         delegator: delegatorStayed && delegatorStayed.status,
         after: namedStill && namedStill.status }));
 
+    // A group has no disable attribute and no re-enable. Deleting the
+    // entry is the write that takes a group sponsor away. Creating
+    // the same name again brings the entry back and must not resume.
+    const sponsorGroup = 'agt-gspon-' + stamp;
+    const madeSponsorGroup = ldap.createGroup(sponsorGroup,
+      { members: [] });
+    const sponsorGroupDn = madeSponsorGroup && madeSponsorGroup.dn;
+    const groupSponsored = make(alice, alice, {
+      purpose: 'gspon ' + stamp });
+    const groupDelegated = make(alice, alice, {
+      purpose: 'gdel ' + stamp });
+    move(groupSponsored.agent.id, 'activate');
+    move(groupDelegated.agent.id, 'activate');
+    const groupNamed = agents.delegate(grantBody(aliceDn,
+      urnOf(groupSponsored.agent.id), sponsorGroupDn, { depth: 1 }));
+    const groupOnly = agents.delegate(grantBody(sponsorGroupDn,
+      urnOf(groupDelegated.agent.id), aliceDn, { depth: 1 }));
+    const groupNamedId = groupNamed.relationship &&
+      groupNamed.relationship.id;
+    const groupOnlyId = groupOnly.relationship &&
+      groupOnly.relationship.id;
+    const groupDeleted = ldap.deleteGroupEntry(sponsorGroupDn);
+    const groupNamedOff = relationshipOf(groupNamedId);
+    const groupOnlyStayed = relationshipOf(groupOnlyId);
+    const groupBack = ldap.createGroup(sponsorGroup, { members: [] });
+    const groupNamedStill = relationshipOf(groupNamedId);
+    t.check(madeSponsorGroup && madeSponsorGroup.ok === true &&
+      groupNamed.ok === true && groupOnly.ok === true &&
+      groupDeleted && groupDeleted.ok === true &&
+      groupNamedOff && groupNamedOff.status === 'suspended' &&
+      groupOnlyStayed && groupOnlyStayed.status === 'active' &&
+      groupBack && groupBack.ok === true &&
+      groupNamedStill && groupNamedStill.status === 'suspended',
+      '13l2. deleting a group sponsor suspends that delegation, ' +
+        'a delegator-only group stays active, and creating the ' +
+        'group again resumes nothing',
+      JSON.stringify({ named: groupNamedOff && groupNamedOff.status,
+        delegator: groupOnlyStayed && groupOnlyStayed.status,
+        after: groupNamedStill && groupNamedStill.status,
+        deleted: groupDeleted && groupDeleted.ok,
+        back: groupBack && groupBack.ok }));
+
+    const sponsorApp = 'agt-aspon-' + stamp;
+    const madeSponsorApp = applications.createApplication({
+      identifier: sponsorApp });
+    const sponsorAppDn = madeSponsorApp.application &&
+      madeSponsorApp.application.dn;
+    const appSponsored = make(alice, alice, {
+      purpose: 'aspon ' + stamp });
+    move(appSponsored.agent.id, 'activate');
+    const appNamed = agents.delegate(grantBody(aliceDn,
+      urnOf(appSponsored.agent.id), sponsorAppDn, { depth: 1 }));
+    const appNamedId = appNamed.relationship &&
+      appNamed.relationship.id;
+    const appDeleted = applications.deleteApplication(sponsorApp, {
+      actor: 'the-admin' });
+    const appNamedOff = relationshipOf(appNamedId);
+    t.check(madeSponsorApp.ok === true && sponsorAppDn &&
+      appNamed.ok === true && appDeleted && appDeleted.ok === true &&
+      appNamedOff && appNamedOff.status === 'suspended',
+      '13l3. deleting an application sponsor suspends the delegation',
+      JSON.stringify({ deleted: appDeleted && appDeleted.ok,
+        status: appNamedOff && appNamedOff.status }));
+
     const deletedName = 'agt-sdone-' + stamp;
     const madeDeleted = userOf(deletedName);
     const deletedDn = personDn(deletedName);
@@ -1899,12 +1967,110 @@ async function sections(t, alice, bob, stamp) {
       JSON.stringify({ owner: ownerRes.statusCode, op: opRes.body,
         stranger: stranger.statusCode, create: createRes.statusCode,
         write: writeRes.statusCode }));
+
+    await attestationOption(t, alice, stamp);
   } catch (e) {
     log.debug('Caught in sections(): ' + ((e && e.message) || e));
     log.debug('Leaving sections().');
     throw e;
   }
   log.debug('Leaving sections().');
+}
+
+async function attestationOption(t, alice, stamp) {
+  log.debug('Entering attestationOption().');
+  const config = require('../common/config');
+  const spiffe = 'spiffe://example.test/option/' + stamp;
+  const made = make(alice, alice, { purpose: 'option ' + stamp });
+  const id = made.agent && made.agent.id;
+  move(id, 'activate');
+  const issued = move(id, 'issueCredential', {
+    kind: 'spiffe', ref: spiffe
+  });
+  const cred = credByRef(issued.agent, spiffe);
+  const open = move('', 'resolveCredential', {
+    kind: 'spiffe', ref: spiffe
+  });
+  t.check(made.ok === true && issued.ok === true && cred &&
+    open.ok === true && open.message === USABLE && clean(open),
+    '9aw. with the option off, a SPIFFE credential still resolves',
+    JSON.stringify(open));
+  try {
+    const turned = config.setOverride('agents.requireAttestation',
+      true);
+    const blocked = move('', 'resolveCredential', {
+      kind: 'spiffe', ref: spiffe
+    });
+    expect(t, blocked, 'STS-AGENT-0015', NO_DIGEST,
+      '9ax. with the option on and no digest, resolve is refused');
+    const attested = await move(id, 'attestWorkload', {
+      credential: cred && cred.id,
+      attestation: 'option-' + stamp,
+      expiresAt: FUTURE
+    });
+    const after = move('', 'resolveCredential', {
+      kind: 'spiffe', ref: spiffe
+    });
+    t.check(turned && turned.ok === true &&
+      attested && attested.ok === true &&
+      after.ok === true && after.message === USABLE &&
+      JSON.stringify(after).indexOf(NO_DIGEST) < 0 &&
+      clean(after),
+      '9ay. a current attestWorkload digest is not that refusal',
+      JSON.stringify({ attested: attested && attested.ok,
+        after: after }));
+  } finally {
+    config.clearOverride('agents.requireAttestation');
+  }
+  let index = -1;
+  config.SETTINGS.forEach(function (row, at) {
+    if (row && row.key === 'agents.requireAttestation') {
+      index = at;
+    }
+  });
+  const saved = index >= 0 ? config.SETTINGS[index] : null;
+  let missing = null;
+  try {
+    if (saved) {
+      config.SETTINGS.splice(index, 1);
+    }
+    missing = move('', 'resolveCredential', {
+      kind: 'spiffe', ref: spiffe
+    });
+  } finally {
+    if (saved) {
+      config.SETTINGS.splice(index, 0, saved);
+    }
+  }
+  expect(t, missing, 'STS-CORE-0004', OPTION_UNREAD,
+    '9az. a settings table with no such row refuses');
+  const original = config.value;
+  let thrown = null;
+  let answered = null;
+  config.value = function () {
+    throw new Error('config unread');
+  };
+  try {
+    answered = move('', 'resolveCredential', {
+      kind: 'spiffe', ref: spiffe
+    });
+  } catch (e) {
+    log.debug('Caught in attestationOption(): ' +
+      ((e && e.message) || e));
+    thrown = e;
+  } finally {
+    config.value = original;
+  }
+  const usable = !!(answered && answered.ok === true &&
+    answered.message === USABLE);
+  const flagged = !!(answered && answered.usable === true);
+  t.check((thrown !== null ||
+      (answered && answered.ok === false)) &&
+    usable === false && flagged === false,
+    '9ba. a thrown read is not a usable credential',
+    JSON.stringify({ thrown: thrown && thrown.message,
+      answered: answered }));
+  log.debug('Leaving attestationOption().');
 }
 
 function saw(seen, type, subject, realm) {

@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "显示代理审批"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "显示代理通知"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "显示代理主机"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "显示为设备登录"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "要求当前有效的 attestWorkload 摘要"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "开启时，除非该 SPIFFE 凭证持有未过期的 attestWorkload 摘要（STS-AGENT-0015），否则解析会被拒绝。关闭为默认，解析保持不变。读取失败不会被当作关闭。"
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

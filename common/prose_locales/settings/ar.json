@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "إظهار موافقات الوكيل"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "إظهار إشعارات الوكيل"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "إظهار مضيفو الوكيل"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "إظهار تسجيل دخول جهاز"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "طلب ملخص attestWorkload ساري"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "عند التشغيل، يُرفض حل بيانات اعتماد SPIFFE ما لم تحمل ملخص attestWorkload غير منتهٍ (STS-AGENT-0015). عند الإيقاف، وهو الافتراضي، يبقى الحل بلا تغيير. لا تُعامل القراءة الفاشلة كإيقاف."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

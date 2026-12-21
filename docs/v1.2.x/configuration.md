@@ -2680,9 +2680,18 @@ definition already lets them edit stays editable either way. See
 | `portalPages.ciba` | `STS_PORTAL_PAGES_CIBA` | `true` | yes | Whether the user portal shows Sign-in requests. |
 | `portalPages.accessRequests` | `STS_PORTAL_PAGES_ACCESS_REQUESTS` | `true` | yes | Whether the user portal shows Access requests. |
 | `portalPages.accessRequest` | `STS_PORTAL_PAGES_ACCESS_REQUEST` | `true` | yes | Whether the user portal shows Your access requests. |
+| `portalPages.agentApprovals` | `STS_PORTAL_PAGES_AGENT_APPROVALS` | `true` | yes | Whether the user portal shows Agent approvals. |
+| `portalPages.agentNotifications` | `STS_PORTAL_PAGES_AGENT_NOTIFICATIONS` | `true` | yes | Whether the user portal shows Agent notifications. |
+| `portalPages.agentHosts` | `STS_PORTAL_PAGES_AGENT_HOSTS` | `true` | yes | Whether the user portal shows Agent hosts. |
 | `portalPages.device` | `STS_PORTAL_PAGES_DEVICE` | `true` | yes | Whether the user portal shows Sign in a device. |
 | `portalPages.claimSources` | `STS_PORTAL_PAGES_CLAIM_SOURCES` | `true` | yes | Whether the user portal shows Claim sources. |
 | `portalPages.connectedAccounts` | `STS_PORTAL_PAGES_CONNECTED_ACCOUNTS` | `true` | yes | Whether the user portal shows Connected accounts. |
+
+### Agents
+
+| Appconfig key | Environment variable | Default | Change while running? | What it does |
+|---|---|---|---|---|
+| `agents.requireAttestation` | `STS_AGENTS_REQUIRE_ATTESTATION` | `false` | yes | On, resolving a SPIFFE credential is refused unless that credential holds an unexpired attestWorkload digest. Off, the default, resolving that credential is unchanged. A read that fails is not treated as off. |
 
 ### OID4VCI
 

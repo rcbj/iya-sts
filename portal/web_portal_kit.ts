@@ -667,6 +667,20 @@ const NAV = [
       // `portal_access_request.ts`.
       { path: BASE + '/access-request', label: 'Your access requests',
         heading: 'Your access requests' },
+      // AGENT APPROVALS AND NOTIFICATIONS (#3028), beside Access
+      // requests and for its reason: a list of work waiting for this
+      // person, and what they have been told, twenty rows each. Not
+      // CIBA and not AuthZEN. Drawn by `web_agent_approvals.ts`.
+      { path: BASE + '/agent-approvals', label: 'Agent approvals',
+        heading: 'Approval tasks waiting for you' },
+      { path: BASE + '/agent-notifications',
+        label: 'Agent notifications',
+        heading: 'Notifications for you' },
+      // AGENT HOSTS (#3028), beside those lists: a host this person
+      // owns or operates. The one-host page is not in the column.
+      // Drawn by `web_agent_hosts.ts`.
+      { path: BASE + '/agent-hosts', label: 'Agent hosts',
+        heading: 'Agent hosts you own or operate' },
       // SIGN IN A DEVICE (#150, 2026-09-26), for CIBA's reason: the code a
       // television or a command line shows is typed here, and an approval
       // signs this person in on it (RFC 8628). Drawn by `portal_device.ts`.

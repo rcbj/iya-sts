@@ -14423,6 +14423,30 @@
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
   },
+  "portalPages.agentApprovals|label": {
+    "en": "d45918efcd78f76d",
+    "text": "Agentengenehmigungen anzeigen"
+  },
+  "portalPages.agentApprovals|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
+  "portalPages.agentNotifications|label": {
+    "en": "da621959b12a2e2e",
+    "text": "Agentenbenachrichtigungen anzeigen"
+  },
+  "portalPages.agentNotifications|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
+  "portalPages.agentHosts|label": {
+    "en": "703d1eef169754e2",
+    "text": "Agentenhosts anzeigen"
+  },
+  "portalPages.agentHosts|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
   "portalPages.device|label": {
     "en": "45d906b970720a6c",
     "text": "Ein Gerät anmelden anzeigen"
@@ -14782,6 +14806,14 @@
   "selfService.privacyUrl|description": {
     "en": "29cb9495be524403",
     "text": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters."
+  },
+  "agents.requireAttestation|label": {
+    "en": "f9d9591b81c895e4",
+    "text": "Einen aktuellen attestWorkload-Digest verlangen"
+  },
+  "agents.requireAttestation|description": {
+    "en": "e4dc733bbc60ce34",
+    "text": "Ein, das Auflösen eines SPIFFE-Ausweises wird abgelehnt, sofern dieser Ausweis keinen noch gültigen attestWorkload-Digest trägt (STS-AGENT-0015). Aus, der Vorgabewert, lässt dieses Auflösen unverändert. Eine fehlgeschlagene Lesung gilt nicht als aus."
   },
   "listenerMain.minVersion|label": {
     "en": "6470c151e28a9ab3",

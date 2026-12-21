@@ -446,6 +446,11 @@ const PORTAL: Record<string, string> = {
   '/portal/devices': 'devices.html',
   '/portal/tokens-and-keys': 'hardware-tokens.html#seeing-them',
   '/portal/ciba': 'configure-oidc-flows.html',
+  '/portal/agent-approvals': 'user-facing-pages.html#agent-approvals',
+  '/portal/agent-notifications':
+    'user-facing-pages.html#agent-notifications',
+  '/portal/agent-hosts': 'user-facing-pages.html#agent-hosts',
+  '/portal/agent-hosts/host': 'user-facing-pages.html#one-agent-host',
   '/portal/device': 'configure-oidc-flows.html',
   '/portal/claim-sources': 'oauth-oidc.html',
   '/portal/connected-accounts': 'federation-consumer-providers.html',

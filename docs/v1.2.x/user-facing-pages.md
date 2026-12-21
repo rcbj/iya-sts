@@ -266,6 +266,9 @@ not drawn.
 | Connected claim sources | `/portal/claim-sources` |
 | Sign-in requests (CIBA) | `/portal/ciba` |
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
+| Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
+| Agent notifications (#3028) | `/portal/agent-notifications` |
+| Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
 | Add a credential to your wallet, and the ones issued to you | `/portal/wallet` |
@@ -278,6 +281,36 @@ not drawn.
 | Sign in a device | `/portal/device` |
 | Resources I own: roles, groups, service accounts, applications | `/portal/owned/roles`, `/portal/owned/groups`, `/portal/owned/service-accounts`, `/portal/owned/applications` |
 | Sharing: what you share through User-Managed Access, and what others share with you ([User-Managed Access](uma.md#sharing-on-the-portal)) | `/portal/shared`, `/portal/shared-with-me` |
+
+### Agent approvals, notifications and hosts
+
+Three pages in **How I sign in**, beside sign-in requests and access
+requests. An approval here is not a CIBA sign-in request, and it is
+not an AuthZEN access request.
+
+#### Agent approvals
+
+`/portal/agent-approvals` lists approval tasks waiting for the
+signed-in person, twenty at a time.
+
+#### Agent notifications
+
+`/portal/agent-notifications` lists what that person has been told,
+twenty at a time.
+
+#### Agent hosts
+
+`/portal/agent-hosts` lists the agent hosts you own or operate,
+twenty at a time.
+
+#### One agent host
+
+A name on that list opens `/portal/agent-hosts/host`, with the host's
+id in the query. An owner can change the operators, the other roles
+and the owners, except the last owner. An operator can change roles
+and cannot assign operators. Creating, deleting and renaming a host
+are not done here. A security-administrator policy is not changed
+here.
 
 **Resources I own** is a section of the portal's column with four pages. Each
 lists the roles, groups, service accounts or applications whose owners name

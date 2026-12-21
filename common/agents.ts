@@ -3178,9 +3178,56 @@ class Agents {
   }
 
   /**
+   * Whether resolving a SPIFFE credential requires a current
+   * attestWorkload digest. Only a value read as true turns that on.
+   * A settings table with no such row is a refusal: a missing key
+   * read as false would turn the option off by accident. A throw
+   * from the read is not caught here, so it is not false either.
+   *
+   * @returns true when the option is on, false when it was read as
+   *   off, or a refusal when the row is not in the table
+   */
+  attestationRequired(): boolean | Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.attestationRequired().");
+    const config = require('./config');
+    const rows = config && config.SETTINGS;
+    let declared = false;
+    if (Array.isArray(rows)) {
+      rows.forEach(function (row: Json): void {
+        if (row && row.key === 'agents.requireAttestation') {
+          declared = true;
+        }
+      });
+    }
+    if (!declared || typeof config.value !== 'function') {
+      const refused = this.refuse('STS-CORE-0004',
+        'The require-attestation option could not be read.');
+      log.debug("Leaving Agents.attestationRequired(). No row.");
+      return refused;
+    }
+    const read = config.value('agents.requireAttestation');
+    if (typeof read !== 'boolean') {
+      const refused = this.refuse('STS-CORE-0006',
+        'The require-attestation option could not be read.');
+      log.debug("Leaving Agents.attestationRequired(). Not a boolean.");
+      return refused;
+    }
+    log.debug("Leaving Agents.attestationRequired(). " + read);
+    return read;
+  }
+
+  /**
    * Says which agent a live reference names, and that it confers no
    * authority. A reference bound to a different agent than the one
    * named in the body is refused.
+   *
+   * A SPIFFE credential is asked whether a current attestWorkload
+   * digest is required. The question is not asked of any other kind,
+   * so those answers stay as they are when the option is unread.
+   * Read as false, this credential is answered as it is today. Read
+   * as true, no current digest is a refusal. A throw is rethrown:
+   * it is not an answer that the credential is usable.
    *
    * @param form - the body
    * @returns the result
@@ -3221,13 +3268,39 @@ class Agents {
     }
     const bundle = Agents.bundle(held.records);
     let status = '';
+    let credentialId = '';
     if (bundle) {
       bundle.credentials.forEach(function (cred: Cred): void {
         if (!status && cred.kind === kind && cred.ref === named.ref &&
             cred.status !== 'revoked') {
           status = cred.status;
+          credentialId = cred.id;
         }
       });
+    }
+    if (kind === 'spiffe') {
+      let required: boolean | Json = false;
+      try {
+        required = this.attestationRequired();
+      } catch (e) {
+        // A failed read is not the option being off. Rethrowing
+        // leaves no usable answer.
+        log.debug("Caught in Agents.resolve(): " +
+          ((e && (e as Error).message) || e));
+        log.debug("Leaving Agents.resolve(). Option unread.");
+        throw e;
+      }
+      if (required && typeof required === 'object') {
+        log.debug("Leaving Agents.resolve(). Option.");
+        return required;
+      }
+      if (required === true && status &&
+          !Agents.currentDigest(bundle, credentialId, Date.now())) {
+        const refused = this.refuse('STS-AGENT-0015',
+          'The credential has no current attestation.');
+        log.debug("Leaving Agents.resolve(). No digest.");
+        return refused;
+      }
     }
     const effective = this.effective(held.lifecycle, held.expiresAt,
       Date.now());
@@ -3381,6 +3454,37 @@ class Agents {
       left.identity === right.identity);
     helpers.log.debug("Leaving Agents.sameSponsor(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether this credential holds an attestWorkload digest that has
+   * not expired. A digest stored against another credential does not
+   * count. An unreadable bundle has none.
+   *
+   * @param bundle - the agent's records, or null
+   * @param credentialId - the SPIFFE credential
+   * @param now - the clock, in milliseconds
+   * @returns true when one digest is still current
+   */
+  static currentDigest(bundle: Bundle | null, credentialId: string,
+      now: number): boolean {
+    helpers.log.debug("Entering Agents.currentDigest().");
+    if (!bundle || !credentialId) {
+      helpers.log.debug("Leaving Agents.currentDigest(). None.");
+      return false;
+    }
+    let fresh = false;
+    bundle.attestations.forEach(function (att: Attestation): void {
+      if (fresh) {
+        return;
+      }
+      if (att.credentialId === credentialId &&
+          !Agents.past(att.expiresAt, now)) {
+        fresh = true;
+      }
+    });
+    helpers.log.debug("Leaving Agents.currentDigest(). " + fresh);
+    return fresh;
   }
 
   /**
@@ -3957,6 +4061,7 @@ export = {
   delegate: slot.forward('delegate'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   sponsorChanged: slot.forward('sponsorChanged'),
+  sponsorWent: slot.forward('sponsorWent'),
   signal: slot.forward('signal'),
   SCHEMA: Agents.SCHEMA
 };

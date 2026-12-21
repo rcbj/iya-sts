@@ -431,6 +431,11 @@ class PortalOffers {
       accessRequests: PortalOffers.pageOn('accessRequests', authzen),
       accessRequest: PortalOffers.pageOn('accessRequest', authzen &&
         PortalOffers.isTrue('authzen.accessRequestForm')),
+      // AGENT APPROVALS, NOTIFICATIONS AND HOSTS (#3028): shown
+      // unless an administrator hides the page. Not CIBA, not AuthZEN.
+      agentApprovals: PortalOffers.pageOn('agentApprovals', true),
+      agentNotifications: PortalOffers.pageOn('agentNotifications', true),
+      agentHosts: PortalOffers.pageOn('agentHosts', true),
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
       claimSources: PortalOffers.pageOn('claimSources',

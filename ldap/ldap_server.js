@@ -24169,6 +24169,9 @@ server.del('', function (req, res, next) {
     roles.forgetMember('groups', String((deletedAttributes.cn || [])[0] || ''));
     // And off every owner list, as deleteGroupEntry() does (2026-11-13).
     forgetOwnerReferences(stored.dn, 'an LDAP delete');
+    // A group is not a person, so the person watcher never sees this
+    // delete. The sponsor path is the same one a locked person takes.
+    noteSponsorGone(stored.dn);
   } else if (!deletedPerson && isRoleEntry(stored)) {
     noteRoleChange(stored.dn, deletedAttributes, {});
   } else if (!deletedPerson && isPolicyEntryDn(stored.dn)) {
@@ -31875,6 +31878,24 @@ function noteApplicationRoleChange(names, role) {
   log.debug('Leaving noteApplicationRoleChange().');
 }
 
+// A group or an application is not a person, so the person-entry watcher
+// never sees pwdAccountLockedTime move on it. Those entries have no
+// disable attribute. Deleting one is the write that takes the sponsor
+// away, and it names the same path a locked person takes, with this
+// entry's DN. A relationship that only names them as delegator is left.
+// Nothing here resumes one. The delete has already succeeded: a throw
+// from the register must not put the entry back.
+function noteSponsorGone(dn) {
+  log.debug('Entering noteSponsorGone().');
+  try {
+    require('../common/agents').sponsorWent(String(dn || ''));
+  } catch (e) {
+    log.debug('Caught in noteSponsorGone(): ' +
+              ((e && e.message) || e));
+  }
+  log.debug('Leaving noteSponsorGone().');
+}
+
 // ---------------------------------------------------------------------------
 // AN APPLICATION ENTRY DELETED IS RISC account-purged ABOUT IT (#221 P5).
 // Both doors that delete one reach here — `deleteApplicationEntry()`, which
@@ -31884,6 +31905,7 @@ function noteApplicationRoleChange(names, role) {
 // ---------------------------------------------------------------------------
 function noteApplicationRemoved(stored, via) {
   log.debug('Entering noteApplicationRemoved(). ' + via);
+  noteSponsorGone(stored && stored.dn);
   const a = (stored && stored.attributes) || {};
   const identifier = String((a.appidentifier || [])[0] || '');
   if (!identifier) {
@@ -33552,6 +33574,9 @@ function deleteGroupEntry(dn) {
   // AND OFF EVERY OWNER LIST (2026-11-13): an owner group administers what
   // it owns (#607), and a group made again under this cn would.
   forgetOwnerReferences(stored.dn, 'a group delete');
+  // The LDAP delete handler does not call this function. Both doors
+  // tell the sponsor path, after the entry is gone.
+  noteSponsorGone(stored.dn);
   log.debug('Leaving deleteGroupEntry(). ' + entries.size + ' entry/entries ' +
       'left.');
   return { ok: true, dn: stored.dn };

@@ -8793,6 +8793,11 @@ const SETTING_HOMES = [
   // installation, so the caps are process settings. There is no console
   // page of their own in this slice; /admin/config draws them.
   { group: 'Transactions', pages: ['/admin/config'] },
+  // AGENTS (#3028). Whether resolving a SPIFFE credential needs a
+  // current attestWorkload digest is a process policy. The register
+  // page is a static application and draws no settings form, so the
+  // option is drawn here with the other process facts.
+  { group: 'Agents', pages: ['/admin/config'] },
   // SELF-SERVICE (#1395). The switches live on the registration page.
   // Turning the master on does not turn a child on.
   { group: 'Self-service', pages: ['/admin/registration'] },
