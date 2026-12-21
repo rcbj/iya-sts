@@ -23,10 +23,13 @@
 //   latest=true|false   may this release move `latest`
 //   line=true|false     may it move `M.N`, its own line's floating tag
 //
-//   node tests/tools/release-floats.js --line M.N --main-version X.Y.Z
+//   node tests/tools/release-floats.js --line M.N --main-version X.Y.Z \
+//       --develop-version A.B.C
 //
-// prints `below=true` and exits 0 when line M.N is below main's line X.Y,
-// and prints `below=false` and exits 1 otherwise.
+// prints `allowed=true` and exits 0 when maintenance line M.N may release
+// beside main's VERSION X.Y.Z and develop's A.B.C (rule 6), and prints
+// `allowed=false` and exits 1 otherwise, a missing or malformed version
+// included.
 //
 //   node tests/tools/release-floats.js --point M.N.O.<build> \
 //       [--current-latest M.N.O[.<build>]]
@@ -73,15 +76,21 @@
 //      a published release).
 //   5. EQUAL COUNTS AS HIGHEST, so publishing again, or re-running, moves
 //      the tags to the release's image again.
-//   6. A MAINTENANCE LINE M.N MUST BE BELOW MAIN'S LINE (the M.N of main's
-//      VERSION). 1.1.x beside a main at 1.2.0 may release; 1.2.x beside a
-//      main still at 1.2.0, or 3.0.x beside a main at 2.0.0, may not: one
-//      would race main for the same patches and the other would claim a
-//      line main has not reached.
+//   6. A MAINTENANCE LINE M.N MAY RELEASE WHEN IT IS BELOW MAIN'S LINE
+//      (the M.N of main's VERSION), OR WHEN IT IS MAIN'S LINE AND DEVELOP'S
+//      VERSION IS ON A HIGHER ONE (rcbj, 2026-12-21, #3119). 1.1.x beside a
+//      main at 1.2.0 may release. 1.2.x beside a main at 1.2.0 may release
+//      once develop reads 1.3.0 (or 2.0.0): main's next release is then
+//      that higher line, so main can no longer race the branch for 1.2's
+//      patches, and 1.2.1 need not wait for 1.3.0. While develop still
+//      reads 1.2.x it may not, because main's next release would be a 1.2
+//      patch too. 3.0.x beside a main at 2.0.0 may never: it would claim a
+//      line main has not reached. Until #3119 only BELOW was allowed, which
+//      held 1.2.1 back until 1.3.0 was out.
 //
 // Versions are compared component by component as NUMBERS (1.10.0 is above
 // 1.9.9). Anything malformed is refused, exit 1, printing nothing on stdout
-// (the first form) or `below=false` (the second).
+// (the first form) or `allowed=false` (the second).
 //
 // A LEAF that requires only node's own modules, because the workflows run
 // it on the runner before any install, as release-number.js; its log goes
@@ -229,7 +238,8 @@ function releaseFloats(input) {
 }
 
 /**
- * Rule 6: is maintenance line M.N below the line of main's VERSION?
+ * Rule 6's first half: is maintenance line M.N below the line of main's
+ * VERSION? lineMayRelease() is the whole rule, and what the workflow asks.
  * @param {string} line - the branch's M.N
  * @param {string} mainVersion - main's VERSION, M.N.O
  * @returns {{ ok: true, below: boolean } | { ok: false, problem: string }}
@@ -247,6 +257,50 @@ function lineBelowMain(line, mainVersion) {
                         [Number(m[1]), Number(m[2]), 0]) < 0;
   log.debug('Leaving lineBelowMain().');
   return { ok: true, below: below };
+}
+
+/**
+ * Rule 6 whole (#3119): may maintenance line M.N release beside main's and
+ * develop's VERSIONs? Below main's line it may, as lineBelowMain() says. At
+ * main's line it may only when develop's line is above it, because then
+ * main's next release is a higher line and cannot take M.N's next patch.
+ * Above main's line it may not. Both versions are REQUIRED: an unread
+ * develop is refused rather than read as "not above", so the workflow
+ * fails closed whichever answer a missing value would have given.
+ * @param {string} line - the branch's M.N
+ * @param {string} mainVersion - main's VERSION, M.N.O
+ * @param {string} developVersion - develop's VERSION, M.N.O
+ * @returns {{ ok: true, allowed: boolean, why: string } |
+ *   { ok: false, problem: string }}
+ */
+function lineMayRelease(line, mainVersion, developVersion) {
+  log.debug('Entering lineMayRelease().');
+  const l = String(line || '').trim().match(LINE);
+  const m = String(mainVersion || '').trim().match(RELEASE);
+  const d = String(developVersion || '').trim().match(RELEASE);
+  if (!l || !m || !d) {
+    log.debug('Leaving lineMayRelease(). Malformed.');
+    return { ok: false, problem: 'the line is "' + (line || '') + '" ' +
+      '(M.N), main\'s VERSION "' + (mainVersion || '') + '" and ' +
+      'develop\'s "' + (developVersion || '') + '" (M.N.O)' };
+  }
+  const mine = [Number(l[1]), Number(l[2]), 0];
+  const mains = [Number(m[1]), Number(m[2]), 0];
+  const develops = [Number(d[1]), Number(d[2]), 0];
+  const vsMain = compare(mine, mains);
+  const developAbove = compare(develops, mine) > 0;
+  const allowed = vsMain < 0 || (vsMain === 0 && developAbove);
+  // The lines as `M.N`, for the log.
+  const lineOf = mine.slice(0, 2).join('.');
+  const mainOf = mains.slice(0, 2).join('.');
+  const developOf = develops.slice(0, 2).join('.');
+  const why = 'line ' + lineOf + (vsMain < 0 ?
+    ' is below main\'s ' + mainOf :
+    vsMain > 0 ? ' is above main\'s ' + mainOf :
+      ' is main\'s line, and develop\'s ' + developOf +
+      (developAbove ? ' is above it' : ' is not above it'));
+  log.debug('Leaving lineMayRelease().');
+  return { ok: true, allowed: allowed, why: why };
 }
 
 /**
@@ -315,18 +369,19 @@ function main(args, stdin) {
     return pointed.latest ? 0 : 1;
   }
   if (opt.line !== undefined) {
-    const checked = lineBelowMain(opt.line, opt['main-version']);
+    const checked = lineMayRelease(opt.line, opt['main-version'],
+      opt['develop-version']);
     if (!checked.ok) {
       log.info(checked.problem);
-      process.stdout.write('below=false\n');
+      process.stdout.write('allowed=false\n');
       log.debug('Leaving main(). Malformed line.');
       return 1;
     }
-    log.info('line ' + opt.line + (checked.below ? ' is' : ' is NOT') +
-             ' below main\'s ' + opt['main-version']);
-    process.stdout.write('below=' + checked.below + '\n');
+    log.info(checked.why + ': it ' + (checked.allowed ? 'may' : 'may NOT') +
+             ' release');
+    process.stdout.write('allowed=' + checked.allowed + '\n');
     log.debug('Leaving main(). Line checked.');
-    return checked.below ? 0 : 1;
+    return checked.allowed ? 0 : 1;
   }
   const release = opt.release || '';
   const decided = releaseFloats({ release: release,
@@ -345,8 +400,8 @@ function main(args, stdin) {
   return 0;
 }
 
-module.exports = { compare, releaseFloats, lineBelowMain, pointLatest,
-  main };
+module.exports = { compare, releaseFloats, lineBelowMain, lineMayRelease,
+  pointLatest, main };
 
 if (require.main === module) {
   let stdin = '';

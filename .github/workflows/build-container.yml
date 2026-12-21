@@ -82,8 +82,9 @@
 # AS WRITTEN (no patch is worked out from the tags since #2806: the tag must
 # be absent and VERSION above every tag of its line), and is refused before
 # anything is built when VERSION is not M.N.O, when a maintenance branch's
-# VERSION is not of its line or the line is not below main's (1.2.x beside a
-# main at 1.2, 3.0.x beside a main at 2.0), or when the `## M.N.O` section
+# VERSION is not of its line, or the line is above main's or is main's while
+# develop is on it too (1.2.x beside a main and a develop at 1.2, 3.0.x
+# beside a main at 2.0; rule 6, #3119), or when the `## M.N.O` section
 # of the release's page (docs/release-notes/vM.N.O.md) is missing, empty
 # or still a Liquid loop.
 #
@@ -347,19 +348,30 @@ jobs:
                      "publishes ${REF_NAME%.x}.* only."
                 exit 1
               }
-              # The line must be below main's (release-floats.js, rule 6):
-              # 1.2.x beside a main still at 1.2 would race main for the
-              # same patches, and 3.0.x beside a main at 2.0 would claim a
-              # line main has not reached. main's VERSION, fetched alone.
+              # The line must be below main's, or main's own once develop
+              # is on a higher line (release-floats.js, rule 6, #3119):
+              # 1.2.x beside a main at 1.2 and a develop still at 1.2 would
+              # race main for the same patches, and 3.0.x beside a main at
+              # 2.0 would claim a line main has not reached. main's and
+              # develop's VERSION, each fetched alone; either unread fails.
               git fetch -q --depth=1 origin refs/heads/main ||
                 { echo "::error::main could not be fetched."; exit 1; }
               main_version="$(git show FETCH_HEAD:VERSION | tr -d '[:space:]')" ||
                 { echo "::error::main has no VERSION."; exit 1; }
+              git fetch -q --depth=1 origin refs/heads/develop ||
+                { echo "::error::develop could not be fetched."; exit 1; }
+              develop_version="$(git show FETCH_HEAD:VERSION |
+                tr -d '[:space:]')" ||
+                { echo "::error::develop has no VERSION."; exit 1; }
               node tests/tools/release-floats.js --line "${line}" \
-                --main-version "${main_version}" >/dev/null || {
-                echo "::error::Line ${line} is not below main's line" \
-                     "(main's VERSION is ${main_version}): a maintenance" \
-                     "branch releases an OLDER line only."
+                --main-version "${main_version}" \
+                --develop-version "${develop_version}" </dev/null \
+                >/dev/null || {
+                echo "::error::Line ${line} may not be released beside" \
+                     "main's VERSION ${main_version} and develop's" \
+                     "${develop_version}: a maintenance branch releases a" \
+                     "line below main's, or main's own once develop is on" \
+                     "a higher one."
                 exit 1
               }
             fi
