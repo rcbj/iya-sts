@@ -39,11 +39,11 @@
 // that need one SKIP, saying so, rather than fail. A mount that is set but not
 // seen by the service is a misconfiguration and does fail, on STS-CORE-0104.
 //
-// The certificates are built by `common/vendored/x509.js` and the keys by
-// `common/vendored/key_material.js` — the PKI encoder this repository vendors
-// from the debugger, which `sts_application_credentials.js` builds its
-// external hierarchy with too — so there is one certificate encoder and no
-// test-local one. Nothing from the service itself.
+// The certificates are built by `common/crypto_impl/x509.js` and the keys by
+// `common/crypto_impl/key_material.js` — this service's own encoder since
+// #1280, not a copy vendored from the debugger — which
+// `sts_application_credentials.js` builds its external hierarchy with too,
+// so there is one certificate encoder and no test-local one.
 // ===========================================================================
 
 const fs = require("fs");
@@ -93,15 +93,17 @@ function subjectAltNameOf(hostname) {
   return { present: true, critical: false, names: names };
 }
 
-// A fresh CA: `{ certPem, privatePem }`.
+// A fresh CA: `{ certPem, privatePem }`. 3072 bits: product holds a new
+// certificate to that floor (#2461) and development accepts it. A 2048-bit
+// CA or leaf is refused before the test's own assertion runs.
 async function makeCa() {
   log.debug("Entering makeCa().");
-  const pair = await keys.generateKeyPair("rsa-2048");
+  const pair = await keys.generateKeyPair("rsa-3072");
   const root = await x509.issueCertificate({
     subject: [{ name: "CN", value: "outbound test CA " + Date.now() }],
     subjectPublicKey: pair.publicPem, signatureAlg: "sha256-rsa",
     profile: "root-ca",
-    issuer: { privateKeyPem: pair.privatePem, keyAlg: "rsa-2048" },
+    issuer: { privateKeyPem: pair.privatePem, keyAlg: "rsa-3072" },
     extensions: {
       basicConstraints: { present: true, critical: true, ca: true,
                           pathLen: null },
@@ -117,11 +119,11 @@ async function makeCa() {
 // self-signed when `ca` is null). `{ key, cert }`, for https.createServer().
 async function listenerCertificate(ca, hostname) {
   log.debug("Entering listenerCertificate(). " + hostname);
-  const pair = await keys.generateKeyPair("rsa-2048");
+  const pair = await keys.generateKeyPair("rsa-3072");
   const issuer = ca
     ? { certificatePem: ca.certPem, privateKeyPem: ca.privatePem,
-        keyAlg: "rsa-2048" }
-    : { privateKeyPem: pair.privatePem, keyAlg: "rsa-2048" };
+        keyAlg: "rsa-3072" }
+    : { privateKeyPem: pair.privatePem, keyAlg: "rsa-3072" };
   const leaf = await x509.issueCertificate({
     subject: [{ name: "CN", value: String(hostname) }],
     subjectPublicKey: pair.publicPem, signatureAlg: "sha256-rsa",

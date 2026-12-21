@@ -180,6 +180,7 @@ const errorCodes = require('../common/error_codes');
 // Where a family's revocation is SAID, so the next refresh of any of its
 // members waits for it (the review of #879). A leaf over `helpers.js`.
 const RevokingWrites = require('../common/revoking_writes');
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THE TABLE.
@@ -2099,9 +2100,10 @@ function checkPostLogoutRedirectUri(opts) {
 // a credential accepted twice, because the code itself is single use
 // independently of this store. That is the difference from the assertion
 // replay caches, which refuse rather than forget.
-const TRANSACTION_TTL_MS = 10 * 60 *
-                           1000;   // the DEFAULT: twice a five-minute code
-const MAX_TRANSACTIONS = 500;                // the DEFAULT of the cap
+const OauthOidcProperties = require('./properties');
+const TRANSACTION_TTL_MS = OauthOidcProperties.TRANSACTION_TTL_MS;   // the DEFAULT: twice a five-minute code
+const MAX_TRANSACTIONS =
+  OauthOidcProperties.MAX_TRANSACTIONS;                // the DEFAULT of the cap
 
 function transactionTtlMs() {
   log.debug("Entering transactionTtlMs().");
@@ -2125,6 +2127,11 @@ function maxTransactions() {
 // 'pkce:x' / 'nonce:x' -> record
 const transactions = realms.map({ persist: 'oauth2_bcp.transactions',
                                   retain: 'age',
+                                  // #1590 P2: a challenge or a nonce is
+                                  // used by the transaction that carried
+                                  // it, whatever became of that one.
+                                  independent: 'a PKCE challenge or a ' +
+                                    'nonce is used once it has been sent',
                                   // #333: the sweep's `forget`, ms.
                                   expiresAt: realms.expiryField('forget', 1) });
 
@@ -2830,7 +2837,7 @@ function credentialOnFile(registered, asked) {
 }
 
 // ASYNCHRONOUS BECAUSE clientAuth.verify() IS, which is because a
-// `private_key_jwt` assertion may be signed with one of the eleven
+// `private_key_jwt` assertion may be signed with one of the twelve
 // post-quantum algorithms this service advertises for client authentication —
 // seconds of computation on the thread that owns every listener here. See
 // common/pq_native.js. What this function DECIDES is unchanged: the policy is
@@ -3106,7 +3113,7 @@ async function checkClientAuthentication(opts) {
              // `invalid_client` unless the verifier named another error
              // (#229's `use_attestation_challenge`, with its own status).
              error: checked.error || 'invalid_client',
-             status: checked.status || 401,
+             status: checked.status || HttpStatus.UNAUTHORIZED,
              requirement: 'client-authentication',
              description: 'RFC 9700 section 2.5: this client\'s entry in the ' +
                           'application registry declares ' +
@@ -3242,7 +3249,7 @@ function refreshFamilyWindowMs() {
 //
 // `MAX_REFRESH_TOKENS` is the default, kept under its old name.
 // ---------------------------------------------------------------------------
-const MAX_REFRESH_TOKENS = 2000;
+const MAX_REFRESH_TOKENS = OauthOidcProperties.MAX_REFRESH_TOKENS;
 
 function maxRefreshTokens() {
   log.debug("Entering maxRefreshTokens().");
@@ -3997,7 +4004,8 @@ function storeRefusal() {
   log.debug("Entering storeRefusal().");
   log.debug("Leaving storeRefusal().");
   return { ok: false, errorCode: 'STS-OAUTH-0518', error: 'server_error',
-           status: 500, requirement: 'refresh-once', revoke: [],
+           status: HttpStatus.INTERNAL_SERVER_ERROR, requirement:
+             'refresh-once', revoke: [],
            description: 'This authorization server could not record that ' +
                         'the refresh token is being redeemed, so it has not ' +
                         'redeemed it. The token has not been spent; retry.' };
@@ -4025,18 +4033,22 @@ function noteRefreshRotated(jti) {
     refreshBookkeepingCount.miss();
   }
   if (known) {
-    known.rotated = true;
     // THROUGH THE STORE, for noteRedeemed()'s reason: this is the mark that
     // makes a re-presented refresh token a detected REPLAY, and a mark that
     // does not leave this process is a rotated token another one still accepts.
-    refreshTokens.set(String(jti), known);
+    //
+    // A NEW RECORD RATHER THAN THE HELD ONE EDITED (#1590): a rollback puts
+    // back the object the store held, and an edited one came back marked, so
+    // the retry of a refresh that was rolled back was a replay.
+    refreshTokens.set(String(jti), Object.assign({}, known,
+                                                 { rotated: true }));
     // The chain has just been used, which is what the idle timeout measures
     // from. Recorded HERE — at the successful redemption — rather than when the
     // request arrived, so a run of refused attempts cannot keep a chain alive.
     const family = refreshFamilies.get(known.family);
     if (family) {
-      family.lastUsedAt = Date.now();
-      refreshFamilies.set(known.family, family);
+      refreshFamilies.set(known.family, Object.assign({}, family,
+        { lastUsedAt: Date.now() }));
     }
   }
   log.debug("Leaving noteRefreshRotated(). " + (known ? "Marked." : "It was " +

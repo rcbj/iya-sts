@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "نقطة النهاية الخاصة بالبروتوكول نفسه:",
   "idpInitiated.missing": "لا يمكن أن يعمل بعد: ليس لدى التطبيق <code>{attributes}</code> مسجّل، لذا لا وجهة لتسجيل دخول يُبدأ هنا.",
   "idpInitiated.opensTitle": "يفتح في علامة تبويب جديدة ويبدأ تسجيل الدخول",
-  "idpInitiated.unnamed": "بلا اسم"
+  "idpInitiated.unnamed": "بلا اسم",
+  "saml2.grandfatheredIntro": "مفاتيح RSA هذه أقل من 2048 بت وسُجِّلت قبل الإصدار 1.2.0 (سُجِّل ذلك في {at}). تظل تتحقق من توقيعات XML خلال 1.2.x وتُرفض بدءًا من 1.3.0. اطلب من الشريك مفتاحًا بطول 2048 بت أو أكثر، أو احتفظ بأحدها بإضافة القيمة المعروضة إلى <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: مفتاح RSA بطول {bits} بت. أضف <code>{value}</code> إلى <code>saml.xmlSignatureRsaExemptKeys</code> للاحتفاظ به بعد 1.2.x.",
+  "saml2.grandfatheredOff": "الإعداد <code>saml.xmlSignatureRsaHonourGrandfathered</code> متوقف، لذا تُرفض هذه المفاتيح الآن."
 }

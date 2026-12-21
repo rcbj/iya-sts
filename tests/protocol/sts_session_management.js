@@ -34,6 +34,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -94,7 +95,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -131,25 +132,25 @@ async function test() {
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "client_secret_basic" }) });
-  assert.strictEqual(reg.status, 201, reg.raw.slice(0, 300));
+  assert.strictEqual(reg.status, HttpStatus.CREATED, reg.raw.slice(0, 300));
   const clientId = reg.body.client_id;
 
   log.info("=== a. off, by default ===");
   let r = await send(base + R + "/oauth2/check_session");
   check("the OP iframe is a 404 naming the setting, not Express's",
         function () {
-    assert.strictEqual(r.status, 404, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.raw.slice(0, 200));
     assert.ok(/oauth2\.sessionManagement/.test(r.raw), r.raw.slice(0, 200));
     assert.ok(!/Cannot GET/.test(r.raw), r.raw.slice(0, 200));
   });
   // #1297: the script is inline; its old sibling path is routed by nobody.
   r = await send(base + R + "/oauth2/check_session.js");
   check("and the old script path is not routed at all (#1297)", function () {
-    assert.strictEqual(r.status, 404, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.NOT_FOUND, r.raw.slice(0, 200));
   });
   r = await send(base + R + "/.well-known/openid-configuration");
   check("and discovery names no check_session_iframe", function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.strictEqual(r.body.check_session_iframe, undefined);
   });
 
@@ -169,7 +170,7 @@ async function test() {
     .split(" ");
   check("the OP iframe is framable by the registered relying party and " +
         "nobody else", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
     assert.ok(urls.holds(ancestors, RP), csp);
     assert.ok(ancestors.indexOf("*") < 0 &&
               ancestors.indexOf("'none'") < 0, csp);
@@ -221,7 +222,7 @@ async function test() {
                                                     1));
   check("login_required, carrying a session_state over the empty browser " +
         "state (section 3, computed here)", function () {
-    assert.strictEqual(r.status, 302, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.FOUND, r.raw.slice(0, 300));
     assert.ok(urls.isAt(location, REDIRECT), location);
     assert.strictEqual(params.get("error"), "login_required", location);
     assert.ok(holds(clientId, params.get("session_state"), ""), location);

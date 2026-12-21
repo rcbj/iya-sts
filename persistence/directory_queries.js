@@ -385,7 +385,8 @@ function rdnPage(realm, parentKey, afterRdn, limit, options) {
 // few children read every child to find that out — until #1310, below,
 // which keeps the cap and asks such a needle of the trigram index.
 // ---------------------------------------------------------------------------
-const RDN_COUNT_CAP = 100000;
+const PersistenceProperties = require('./properties');
+const RDN_COUNT_CAP = PersistenceProperties.RDN_COUNT_CAP;
 
 /**
  * The cap a count is asked with: a whole number from 1 to `RDN_COUNT_CAP`,
@@ -715,7 +716,7 @@ function subtreePage(columns, baseKey, self) {
 }
 
 // A bound on a page, so no caller can ask for the table in one statement.
-const MAX_PAGE = 1000;
+const MAX_PAGE = PersistenceProperties.MAX_PAGE;
 
 function pageSize(limit) {
   log.debug("Entering pageSize().");
@@ -1010,6 +1011,8 @@ function page(realm, baseKey, afterKey, limit, options) {
 // `stsassertionkeypair` and `stssamlassertionkeypair` replaced
 // `stsassertionjwks` and `stssamlassertioncertificate` in version 31 (#1290),
 // when a person's signing key pairs became several records per profile.
+// `stslocalizedclaims` joined them in version 34 (#1328): the holder scan
+// of a language document is that name.
 const ASKED_ATTRIBUTES = Object.freeze([
   'federationlink', 'hobapublickey', 'memberof', 'oauthconsent',
   'pwdaccountlockedtime',
@@ -1018,7 +1021,8 @@ const ASKED_ATTRIBUTES = Object.freeze([
   'stsclaimsourcetokens',
   'stsdefaultdelegationsemantics', 'stsdelegationsemantics',
   'stsdeviceandroidkey', 'stsdevicekey', 'stsenrolledcertificate',
-  'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys', 'stsmailfactor',
+  'stsenrolledprivatekey', 'stskrb5keyinfo', 'stskrb5keys',
+  'stslocalizedclaims', 'stsmailfactor',
   'stsmayact', 'stsnotdelegated', 'stssamlassertionissuer',
   'stssamlassertionkeypair', 'stsscepchallenge', 'stsselfissuedsubject',
   'stsserviceaccount', 'ststotpcredential', 'stswebauthncredential',

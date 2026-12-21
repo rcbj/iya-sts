@@ -204,8 +204,8 @@
     "text": "TLS — huvudporten, LDAPS och felsökarens lyssnare"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "Hybridgrupperna (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) kommer först i `tls.groups` (#212), och node i tjänstens image — OpenSSL 3.5 — förhandlar fram dem med varje klient som erbjuder någon."
+    "en": "536f18db989b0560",
+    "text": "De hybrida grupperna {{groups}} finns i `tls.groups` (#212), och node i tjänstens avbild — OpenSSL 3.5 — förhandlar dem med varje klient som erbjuder en."
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -216,8 +216,20 @@
     "text": "XML Encryption — SAML-intyg, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP-nyckeltransport eller ECDH-ES-nyckelöverenskommelse. XML Encryption 1.1 definierar ingen KEM och ingen postkvantnyckeltransport, och inget W3C- eller IETF-dokument har lagt till någon — CMS-svaret, KEMRecipientInfo i RFC 9629, har ingen XML-motsvarighet. Detta är en lucka i specifikationsstacken, inte en inställning som lämnats av."
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP-nyckeltransport eller ECDH-ES-nyckelöverenskommelse, och ML-KEM-nyckelinkapsling med en innehållsnyckel härledd med HKDF för en mottagare vars certifikat innehåller en ML-KEM-nyckel (#2601) — en SAML-tjänsteleverantörs krypteringscertifikat, en WS-Trust-svarsmottagare, en applikations WS-Trust-dekrypteringsnyckel. XML Encryption 1.1 definierar ingen KEM: ML-KEM-metoderna kommer från draft-eastlake-rfc9231bis-xmlsec-uris, ett INDIVIDUELLT utkast."
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "XML Encryption med en sammansatt ML-KEM — WS-Trust, SAML 2.0, SAML 1.1, WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "Aktiverat på {{surfaces}}: {{kems}} (`<surface>.xmlComposites`), för en mottagare vars certifikat innehåller den sammansatta nyckeln, under tjänstens egna provisoriska identifierare."
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "Av: ingen XML-yta listar en sammansatt ML-KEM i `<surface>.xmlComposites`. Identifierarna är tjänstens egna och provisoriska, så varje yta väljer för sig."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,12 +244,12 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (HPKE-8 till HPKE-16), ett INDIVIDUELLT utkast som löpte ut 2026-08-20 och det enda dokument som anger en hybrid-JWE-alg"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "DET HÄR ÄR DEN HALVA SOM SPELAR ROLL SNABBAST: en signatur kontrolleras när den visas upp, så en signaturalgoritm som faller 2035 är ett problem 2035, medan chiffertext som fångas upp i dag kan sparas och öppnas när maskinen kommer. JWE här har postkvant- och PQ/T-hybrid nyckeletablering — ML-KEM, och HPKE över ML-KEM eller en hybrid (X-Wing är HPKE-10) — och TLS sätter hybridgrupperna först. Det som förblir klassiskt listas nedan med sitt skäl, och var och en av dessa JWE-algoritmer kommer från ett Internet-Draft."
+    "en": "ad437393cc34dc8d",
+    "text": "DET HÄR ÄR DEN HALVA SOM SPELAR ROLL FÖRST: en signatur kontrolleras när den visas upp, så en signaturalgoritm som faller 2035 är ett problem 2035, medan chiffertext som fångas i dag kan sparas och öppnas när maskinen kommer. JWE har här postkvant- och hybrid PQ/T-nyckelutbyte — ML-KEM, och HPKE över ML-KEM eller en hybrid (X-Wing är HPKE-10) —, XML Encryption har ML-KEM för en mottagare som har en sådan nyckel, och TLS har de hybrida ML-KEM-grupperna. Varje rad nedan säger om det är i kraft i den här sfären, och var och en av dessa JWE- och XML-algoritmer kommer från ett Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption behöver en specifikation innan den kan få en implementation. JWE-algoritmerna blir standard när deras utkast blir det; tills dess väljer en administratör att låta en sfär publicera en nyckel för dem, och en klient väljer det genom att registrera en."
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption- och JWE-algoritmerna blir standard när deras utkast blir det; till dess väljer en part dem genom att inneha ett ML-KEM-certifikat (XML), och en administratör låter en realm publicera en JWE-nyckel och en klient väljer det genom att registrera en."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -272,8 +284,8 @@
     "text": "Anspråksuppsättningen inuti JWS. `oauth2.clockSkewS` tillämpas överallt där den här tjänsten läser tillbaka en token den signerat, på ETT ställe sedan 2026-08-27 — fyra av de tio anropsställen som tidigare gjorde det hade i tysthet slutat."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full för RSA, EC, OKP och oct, vilket är varje nyckeltyp som RFC:n definierar medlemmar för. DET FINNS INGET TUMAVTRYCK FÖR `AKP`, postkvantnyckeltypen, och det är därför PQ-algoritmerna är undantagna från DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full för RSA, EC, OKP och oct, vilket är varje nyckeltyp som RFC:n definierar medlemmar för, och för `AKP`, postkvantnyckeltypen, vars medlemmar RFC 9964 definierar (`alg`, `kty`, `pub`). DPoP binder varje postkvantalgoritm genom det."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -356,8 +368,8 @@
     "text": "partial: en rot-CA för tjänsten, en mellanliggande CA per förtroendesfär (och en för processen) och en utfärdande CA per användningsfall, så en lövsökväg är fyra certifikat lång och ett SVID under en nedströms SPIFFE-CA fem. RFC 5280-CRL:er och RFC 6960-OCSP publiceras per CA, och ett uppvisat certifikat kontrolleras mot dem enligt pki.revocationCheck. Behålls bara i PRODUKTläge, där nyckellagret består; i UTVECKLINGSläge byggs hierarkin om vid varje start. Utan hierarki (pki.autoBuild av) behåller en nyckel det självsignerade certifikat den föddes med, och en sfärs SPIFFE-utfärdare faller tillbaka på ett självsignerat."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA-nyckeln är hierarkins, vald på /admin/pki (`pki.keyAlgorithm`, RSA 2048 som standard; SPIFFE:s utfärdande CA föredrar EC P-256); signeringsnyckeln är RSA 2048, och TLS-certifikatet är vad `tls.certificateAlgorithms` begär. `spiffe.x509KeyType` avgör nyckeln i varje SVID. SUBJECTALTNAME ÄR DET ENDA STÄLLE DÄR NAMNEN FINNS på TLS-certifikatet — RFC 6125 har sagt att CN ignoreras sedan 2011."
+    "en": "387a05799e086b17",
+    "text": "CA-nyckeln är hierarkins, vald på /admin/pki (`pki.keyAlgorithm`, EC P-384 som standard; SPIFFE:s utfärdande CA föredrar EC P-256); RSA-signeringsnycklarna är 2048 bitar i utvecklingsläge och 3072 i produktläge, och TLS-certifikatet är vad `tls.certificateAlgorithms` begär. `spiffe.x509KeyType` avgör nyckeln i varje SVID. SUBJECTALTNAME ÄR DET ENDA STÄLLE DÄR NAMNEN FINNS på TLS-certifikatet — RFC 6125 har sagt att CN ignoreras sedan 2011."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -484,8 +496,8 @@
     "text": "SHA-256 som standard för certifikatsignaturen, och SHA-384 eller SHA-512 där hierarkin byggdes med dem. SHA-256 igen för certifikatens tumavtryck och för det RFC 7638-JWK-tumavtryck som den utfärdade `kid` härleds från — ett kid härleds från nyckelmaterialet överallt i den här tjänsten, så två instanser kan inte publicera ett namn över två nycklar. **SHA-1 ERBJUDS OCH ÄR MARKERAD SOM SVAG**: \"avvisar min stack ett SHA-1-certifikat?\" är en fråga som en debugger ska kunna ställa, och ingenting har den som standard."
   },
   "crypto.families.pki.keys": {
-    "en": "8e818de04abfd952",
-    "text": "ETT ROTNYCKELPAR FÖR TJÄNSTEN, en Intermediate för varje förtroendesfär och en för processen, en Issuing CA per användningsfall under var och en, plus ett per utfärdat nyckelpar. CA:ernas privata nycklar lämnar aldrig den här processen. En applikations GÖR DET: den lämnas ut en gång, vid utfärdandet, och skrivs in i applikationens katalogpost under `oauthAssertionPrivateKey` — **FÖRSEGLAD med AES-256-GCM under samma nyckelkrypteringsnyckel som hierarkin ovanför den, överallt där den nyckeln överlever processen**, så att en katalogdump, en ldif-fil, en databasrad eller en säkerhetskopia innehåller chiffertext. Konsolen och hanterings-API:t öppnar den för en anropare som har en autentiseringsuppgift, eftersom ett utfärdat nyckelpar som en operatör inte kan hämta är ett utfärdat nyckelpar som ingen kan använda. I UTVECKLINGSLÄGE skrivs den i klartext, där nyckelkrypteringsnyckeln är tillfällig och inte skulle överleva den omstart som posten överlever. Den här tjänsten behåller INGEN andra kopia i något av fallen. OCH SEDAN 2026-09-11 KAN ÄVEN EN PERSON HA ETT, under `stsAssertionPrivateKey` i sin egen `ou=users`-post, förseglat under samma nyckel och med samma mekanism. Skillnaden är vägen UT: en applikations nyckel öppnas för en läsare med autentiseringsuppgift av `applications.js`, och en persons lämnas ut en gång vid utfärdandet och aldrig igen, eftersom inget här ritar en persons post genom en modul som skulle öppna den."
+    "en": "9d0ff0943e01e545",
+    "text": "ETT ROTNYCKELPAR FÖR TJÄNSTEN, en Intermediate för varje förtroendesfär och en för processen, en Issuing CA per användningsfall under var och en, plus ett per utfärdat nyckelpar. CA:ernas privata nycklar lämnar aldrig den här processen. En applikations GÖR DET: den lämnas ut en gång, vid utfärdandet, och skrivs in i applikationens katalogpost under `oauthAssertionPrivateKey` — **FÖRSEGLAD med AES-256-GCM under samma nyckelkrypteringsnyckel som hierarkin ovanför den, överallt där den nyckeln överlever processen**, så att en katalogdump, en ldif-fil, en databasrad eller en säkerhetskopia innehåller chiffertext. Konsolen och hanterings-API:t öppnar den för en anropare som har en autentiseringsuppgift, eftersom ett utfärdat nyckelpar som en operatör inte kan hämta är ett utfärdat nyckelpar som ingen kan använda. I UTVECKLINGSLÄGE skrivs den i klartext, där nyckelkrypteringsnyckeln är tillfällig och inte skulle överleva den omstart som posten överlever. Den här tjänsten behåller INGEN andra kopia i något av fallen. OCH SEDAN 2026-09-11 KAN ÄVEN EN PERSON HA ETT, och deras lämnas ut en gång vid utfärdandet och SPARAS INTE (#3036): deras post under `ou=users` innehåller bara certifikatet och den publika nyckeln, så personen är dess enda innehavare. En privat halva som en tidigare version förseglade under `stsAssertionPrivateKey` finns kvar tills dess nyckelpar återkallas, ersätts eller går ut."
   },
   "crypto.families.pki.algorithms.0.what": {
     "en": "3f46b56fa1d40dc3",
@@ -1056,8 +1068,8 @@
     "text": "Vad partnerns `DigestMethod` än namnger, ur den vendorerade tabellen nedan."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Ett krypteringsnyckelpar per SAML 2.0-, WS-Federation- eller OpenID Connect-relation, skapat när relationen skapas: RSA 3072 eller EC P-256 under sfärens Intermediate, eller för OpenID Connect X-Wing eller ML-KEM-768, som inte bär något certifikat. Dess privata halva förseglas under nyckelkrypteringsnyckeln överallt där nycklar är beständiga; en rotation behåller den nyckel den ersatte under `federation.encryptionKeyGraceS`, och bara den aktuella nyckeln publiceras. Det den signerar, signerar den med sfärens signeringsnyckel."
+    "en": "0bc95804de1d04eb",
+    "text": "Ett krypteringsnyckelpar per SAML 2.0-, WS-Federation- eller OpenID Connect-relation, skapat när relationen skapas: RSA 3072 eller EC P-256/P-384 under sfärens Intermediate, eller för OpenID Connect X-Wing eller ML-KEM-768, som inte bär något certifikat. Dess privata halva förseglas under nyckelkrypteringsnyckeln överallt där nycklar är beständiga; en rotation behåller den nyckel den ersatte under `federation.encryptionKeyGraceS`, och bara den aktuella nyckeln publiceras. Det den signerar, signerar den med sfärens signeringsnyckel."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1348,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "VARJE SECURITY EVENT TOKEN, och det är det dokument i den här tjänsten där algoritmen är mest värd att tänka på. En SET registrerar att något HÄNDE och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs — vilket är just det fall som ett argument om att samla in nu och dekryptera senare egentligen handlar om. Signaturen går genom SAMMA signerare som varje annan JWT här går igenom, så `ssf.signingAlgorithm` når hela tabellen: RS256 som standard, PS- och ES-familjerna, EdDSA och de postkvanta — ML-DSA i tre storlekar, SLH-DSA i två, och de sex sammansatta algoritmerna ML-DSA + traditionell. En SLH-DSA-signatur tar upp till en sekund och körs på libuvs trådpool, så den här tjänsten svarar hela tiden och mottagaren väntar."
+    "en": "8a2879343ab681f9",
+    "text": "VARJE SECURITY EVENT TOKEN, och det är det dokument i den här tjänsten där algoritmen är mest värd att tänka på. En SET registrerar att något HÄNDE och RFC 8417 avsnitt 4.1.4 förbjuder den att gå ut, så den läses långt efter att den skrevs — vilket är just det fall som ett argument om att samla in nu och dekryptera senare egentligen handlar om. Signaturen går genom SAMMA signerare som varje annan JWT här går igenom, så `ssf.signingAlgorithm` når hela tabellen: RS256 som standard, PS- och ES-familjerna, EdDSA och de postkvanta — ML-DSA i tre storlekar, SLH-DSA i två, och de sju sammansatta algoritmerna ML-DSA + traditionell. En SLH-DSA-signatur tar upp till en sekund och körs på libuvs trådpool, så den här tjänsten svarar hela tiden och mottagaren väntar."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",
@@ -1759,6 +1771,10 @@
     "en": "e81949dda7a6dd17",
     "text": "Certifikatbehållare"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Verifierade PIV-attesteringssignaturer"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "Varje certifikat den utfärdar, med den här sfärens nyckel för SCEP Issuing CA genom common/pki.js issueEnrolled(); och varje CertRep, med RA-nyckeln — CMS SignedData över DER-sorterade signerade attribut, sha256WithRSAEncryption (SHA-384/512 när begäran använde dem)."
@@ -1924,84 +1940,128 @@
     "text": "Signaturer på X.509-certifikat"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA är FIPS 204 och SLH-DSA är FIPS 205 — en gitterbaserad signatur och en hashbaserad, som är olika satsningar och finns här båda av just det skälet. De sex KOMPOSITERNA är draft-ietf-jose-pq-composite-sigs: en ML-DSA-signatur och en traditionell signatur över samma meddelande, som båda måste verifieras, så paret är inte svagare än sin starkare halva. Var och en bär en DOMÄNSEPARATOR in i både det sammansatta meddelandet och ML-DSA-kontextsträngen, vilket är det som hindrar att en signatur gjord för en komposit spelas upp igen som en annan."
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA är FIPS 204 och SLH-DSA är FIPS 205 — en gitterbaserad signatur och en hashbaserad, två olika satsningar, och därför finns båda här. De {{count}} SAMMANSATTA kommer från draft-ietf-jose-pq-composite-sigs: en ML-DSA-signatur och en traditionell signatur över samma meddelande, som båda måste verifieras, så paret är inte svagare än sin starkare halva. Var och en bär en DOMÄNSEPARATOR in i både det sammansatta meddelandet och ML-DSA:s kontextsträng, vilket hindrar att en signatur gjord för en sammansatt algoritm återanvänds som en annan."
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "Gitter-PRIMITIVEN är nodes OpenSSL 3.5 (#363), där debuggern använder @noble/post-quantum, så själva ML-DSA korskontrolleras mellan två implementationer. ALLT RUNT OMKRING skrivs här utifrån specifikationerna, och den traditionella halvan av varje komposit körs på nodes OpenSSL snarare än på det kurvbibliotek som andra sidan använder. Det är där korskontrollen har något värde: en gemensam missuppfattning om inramningen skulle stämma perfekt med sig själv och inte fungera ihop med någonting."
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
     "text": "ID-token"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "En klient registrerar `id_token_signed_response_alg`, och den annonserade listan ÄR den delade JWS-tabellen — så varje ML-DSA-, SLH-DSA- och kompositalgoritm går att välja."
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "Klienten väljer, genom att registrera `id_token_signed_response_alg`; en som inte anger något får en RS256-signatur, som OpenID Connect Discovery kräver. Varje postkvant- och sammansatt algoritm som sfären får signera med annonseras och kan registreras."
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "Signerat UserInfo-svar"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "Signerade UserInfo-svar"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "Postkvantposterna hämtas från den delade tabellen med ett filter i stället för att listas, så den här listan kan inte hamna efter den."
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "Klienten väljer, genom att registrera `userinfo_signed_response_alg`, ur listan som sfären annonserar."
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
-    "text": "Publicering av JWKS"
+    "text": "JWKS-publicering"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "Varje postkvantnyckel publiceras som en `AKP`-JWK med en egen `kid`, så att en klient faktiskt kan VERIFIERA en snarare än bara få den erbjuden. De skapas vid FÖRSTA ANVÄNDNING, vilket är det som gör den första JWKS-hämtningen i en sfär långsam."
+  "crypto.pq.signatures.jwks.how": {
+    "en": "b3e8815c6674125d",
+    "text": "Varje postkvant- och sammansatt nyckel publiceras som en `AKP`-JWK (RFC 9964) med ett eget `kid`, så att en klient kan verifiera det den erbjuds. De skapas vid FÖRSTA ANVÄNDNINGEN, vilket gör den första JWKS-hämtningen i en ny sfär långsam. `keys.postQuantumSigning` av drar tillbaka alla, och en lista i `keys.signingAlgorithms` drar tillbaka dem den utelämnar."
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "Åtkomsttoken och uppdateringstoken"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "RS256, alltid. `signJwt()` är den enda väg som registrerar en token i konsolens räknare, och den signerar med sfärens RSA-nyckel."
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "Sfären väljer: `oauth2.accessTokenSigningAlg`, och `oauth2.refreshTokenSigningAlg` för JWS:en i ett uppdateringstoken. Ett val som signaturpolicyn avvisar, eller som FAPI 1.0 Advanced inte tillåter, signerar med standardvärdet i stället."
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "DPoP-bevis"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "AVSIKTLIGT, och det är det mest intressanta undantaget här. Ett DPoP-bevis binds genom `cnf.jkt`, JWK-tumavtrycket enligt RFC 7638 — och RFC 7638 definierar de obligatoriska medlemmarna endast för RSA, EC, OKP och oct. En ML-DSA-nyckel är `kty: \"AKP\"`, för vilken inget tumavtryck är registrerat, så ett bevis signerat med en sådan skulle verifieras perfekt och binda till INGENTING. Luckan finns i bindningen, inte i signaturen."
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "Klienten signerar och sfären verifierar. En `AKP`-nyckel binds genom `cnf.jkt` som en EC-nyckel: RFC 9964 definierar dess tumavtrycksmedlemmar, och nyckelns eget `alg` måste vara bevisets. SLH-DSA och de sammansatta signeras under draftnamn som en senare revision kan ändra."
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "Varje XML-signatur — SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, federation"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "HTTP-meddelandesignaturer (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256. XMLDSIG har ingen registrerad postkvant-SignatureMethod, så det finns inget att välja: detta är en lucka i specifikationsstacken snarare än i den här tjänsten."
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "Sfären signerar ett svar med `oauth2.httpSignatureResponseAlg`, och accepterar en begäranssignatur i `oauth2.httpSignatureAcceptedAlgorithms`."
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509-certifikat och SPIFFE SVID:er"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "Andra JWS som sfären signerar — Shared Signals-SET, OpenID Federation-entitetsutsagor, WS-Trust-JWT, OpenID4VP-begäransobjekt, signerade metadata"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 eller en elliptisk kurva. SPIFFE-utfärdarens nyckeltyper är EC P-256/384/521, RSA 2048/4096 och Ed25519 — alla knäckta av Shor."
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "de225ff3b6b3af17",
+    "text": "Var och en väljs med en egen inställning, bland de algoritmer den inställningen erbjuder. Ett val som signaturpolicyn avvisar signerar med sfärens standardvärde i stället, utom för ett OpenID4VP-begäransobjekt: `oid4vc.walletCompatibility` och policyn avvisar dess algoritm, och inget signeras i dess ställe."
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "Verifierbara intyg"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "XML-signaturer — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "RS256 för en SD-JWT VC, och `bbs-2023` för en `ldp_vc` — en parningsbaserad signatur, som om något är MER utsatt än vanlig ECDSA."
+  "crypto.pq.signatures.xml.how": {
+    "en": "7057e66ab9bd38f3",
+    "text": "Väljs per yta: `<surface>.signatureAlgorithm`, eller `saml.signatureAlgorithm` där den är tom. ML-DSA och SLH-DSA signerar bara under `keys.signerModel` = hybrid-groups, med dess certifierade XML-nyckel och xmldsig-more-draftens identifierare; en sammansatt bara där `<surface>.xmlComposites` listar den, under tjänstens provisoriska identifierare. Utan nyckeln signerar sfären rsa-sha256 och säger det en gång. Det ytan accepterar kräver ingen egen nyckel: `saml.acceptedSignatureAlgorithms` avgör det."
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "WebAuthn-intyganden"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "X.509-certifikat — sfärens certifikatutfärdare"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256, RS256 eller EdDSA, och det är inte den här tjänstens val: det är AUTENTISERAREN som signerar, och COSE registrerar ingen postkvantalgoritm som en plattformsautentiserare producerar."
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "Det som är i kraft läses från hierarkin, inte från inställningarna: `pki.keyAlgorithm` och `pki.alternativeKeyAlgorithm` är standardvärden för NÄSTA bygge på /admin/pki. ML-DSA eller SLH-DSA kan vara själva nyckeln, eller en alternativ nyckel enligt ITU-T X.509 avsnitt 9.8 bredvid en klassisk — ett hybridcertifikat. Ett sammansatt id används inte för en CA: OpenSSL kan inte läsa ett i en TLS-lyssnares kedja."
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SPIFFE-SVID:er"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "f89cb952290f4138",
+    "text": "Ett X509-SVID signeras av sfärens SPIFFE Issuing CA, med nyckeln den byggdes med och, i en hybrid hierarki, även med dess alternativa nyckel. `spiffe.x509KeyType` väljer SVID:ets egen nyckel, och utfärdarens bara i en sfär utan certifikathierarki. Ett JWT-SVID signeras med JWT-utfärdarens nyckel, som `spiffe.jwtKeyType` väljer när den skapas."
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "Verifierbara intyg — SD-JWT VC och JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "Väljs med `oid4vci.credentialSigningAlgorithm`. Så länge `oid4vc.walletCompatibility` är på, eller `keys.postQuantumSigning` är av, erbjuds ingen postkvant- eller sammansatt algoritm, och en konfigurerad signerar ingenting."
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "mdoc-intyg (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "Väljs med `oid4vci.mdocSigningAlgorithm`. En postkvantalgoritm listas först, med -7 och -9 efter, så att en vanlig ISO/IEC 18013-5-plånbok fortfarande kan få ett mdoc den verifierar; samma två brytare stänger av den."
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Data Integrity-bevis — `ldp_vc`-intyg och GNAP-ZCAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "En ZCAP signeras med `gnap.zcapCryptosuite`, inom `vc.cryptosuites`. Ett `ldp_vc`-intyg signeras med `bbs-2023`, en parningsbaserad signatur som Shors algoritm bryter."
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "WebAuthn-nycklar (passkeys)"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "AUTENTISERAREN signerar, och tar den första algoritmen i `webauthn.algorithms` som den stöder — så en lista med ML-DSA först skapar en ML-DSA-autentiseringsuppgift varhelst autentiseraren kan. De sammansatta har provisoriska COSE-identifierare och begärs bara där en administratör kryssar i dem."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Ytan är inställd på att signera med {{wanted}}, och sfären har ingen certifierad nyckel för det, så den signerar med {{signed}} tills den har det. Certifikatet begärs när ytan signerar, inte när sidan läses. `<surface>.signatureAlgorithm` väljer, eller `saml.signatureAlgorithm` där den är tom; en sammansatt algoritm måste också finnas i `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",
@@ -2030,9 +2090,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32, utan utfyllnad, som otpauth Key Uri Format förväntar sig."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "Verifierade PIV-attesteringssignaturer"
   }
 }

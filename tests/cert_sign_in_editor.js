@@ -48,6 +48,7 @@ const kit = require('./webauthn_attestation_kit');
 
 const log = require('bunyan').createLogger({ name: 'cert_sign_in_editor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = '0123456789abcdef'.repeat(4);
@@ -357,7 +358,7 @@ async function run(t) {
     .consolePage(path.join(__dirname, '..'));
   const piv = await consolePage.draw('/admin/piv', {});
   const html = piv.html || '';
-  t.check(piv.status === 200 &&
+  t.check(piv.status === HttpStatus.OK &&
           html.indexOf('data-structured="profiles"') >= 0 &&
           html.indexOf('name="certSignIn.profiles"') >= 0 &&
           html.indexOf('data-structured="pems"') >= 0 &&
@@ -370,7 +371,7 @@ async function run(t) {
     .every(function (href) { return html.indexOf(href) >= 0; }),
           'G2. and links to everything a smart-card sign-in needs');
   const lp = await consolePage.draw('/admin/listeners', {});
-  t.check(lp.status === 200 &&
+  t.check(lp.status === HttpStatus.OK &&
           (lp.html || '').indexOf('id="tab-cert-sign-in"') >= 0 &&
           (lp.html || '').indexOf('name="certSignIn.handoff"') >= 0 &&
           (lp.html || '').indexOf('data-structured-for=' +

@@ -10,7 +10,7 @@
 // FULL IT IS, HOW MUCH OF IT IS STILL GOOD, AND HOW OFTEN IT WAS WORTH HAVING.
 //
 // `GET /admin/caches` lists every store `common/cache_registry.js` knows, in
-// the two tables `docs/v1.2.0/caches.md` has — the caches, then the replay
+// the two tables `docs/v1.2.x/caches.md` has — the caches, then the replay
 // caches and nonces — and for each one
 // gives its name, what it is for, the file that owns it, whether it is one per
 // process or one per trust realm, its size against its bound, how many of its
@@ -23,7 +23,7 @@
 // caches exist is said by the modules that own them, beside their
 // declarations; nothing here names one, so a cache added tomorrow appears
 // here the day it registers and a cache removed goes with it. What is NOT
-// registered — the three things `docs/v1.2.0/caches.md` or this page could be
+// registered — the three things `docs/v1.2.x/caches.md` or this page could be
 // read as naming that this process does not hold between requests — is the one
 // list this file keeps (`NOT_LISTED`), for `encryption_admin.ts`'s reason:
 // the interesting question about a page like this is often *is X on it*, and
@@ -87,20 +87,16 @@ import cluster = require('../cluster/cluster');
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
-const PAGE = '/admin/caches';
-
-// What is NOT registered: three things this page or `docs/v1.2.0/caches.md`
+// What is NOT registered: three things this page or `docs/v1.2.x/caches.md`
 // could be read as naming that this process does not hold between requests.
 // Named here so their absence is a decision a reader can see. (The four
 // single-value memos that were on this list until 2026-09-18 are registered
 // caches now.)
 /**
  * What is deliberately not registered: things this page or
- * `docs/v1.2.0/caches.md` could be read as naming that the process does not
+ * `docs/v1.2.x/caches.md` could be read as naming that the process does not
  * hold between requests, each with the reason.
  */
 const NOT_LISTED = [
@@ -180,6 +176,7 @@ const BASIS_SENTENCES: Record<string, [string, string]> = {
 // 'the assessment <id>'. Each normally carries a deadline and is said as a
 // span; this is the row whose deadline was missing.
 const TIME_BASES = ['time', 'ttl', 'failure', 'breached', 'not found',
+                    'unanswered',
                     'sign-in', 'finished'];
 const TIME_BASIS_SHAPES = [/^\d+ suffix\(es\)$/, /^the assessment /];
 
@@ -575,11 +572,10 @@ class CachesAdmin {
   /**
    * Registers `GET /admin/caches`, the page and its `?format=json`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering CachesAdmin.registerRoutes().");
     log.debug("Leaving CachesAdmin.registerRoutes().");
   }
@@ -595,9 +591,10 @@ class CachesAdmin {
 // EJECTING WHAT HAS EXPIRED IS A SCHEDULER JOB (#49 P5): `caches.eject-expired`,
 // a QUIET PER-PROCESS job every minute — every process holds its own copy of
 // every store — calling `cacheRegistry.ejectExpired()`, which calls each
-// store's own `eject()`. HERE, beside the page that reports the stores,
-// because `cache_registry.js` is a leaf the parent project loads and may not
-// reach the scheduler. Switched off, like any job, by `scheduler.disabledJobs`.
+// store's own `eject()`. HERE, beside the page that reports the stores. It
+// sat here because `cache_registry.js` was in the parent project's COPY
+// closure and could not reach the scheduler; nothing is owed there since
+// #1280. Switched off, like any job, by `scheduler.disabledJobs`.
 // ---------------------------------------------------------------------------
 const EJECT_JOB = 'caches.eject-expired';
 

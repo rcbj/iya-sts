@@ -64,6 +64,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'rfc9470',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -354,7 +355,7 @@ function childMain() {
       const id = String(req.params.application || '');
       const entry = applications.get(id) || applications.forClientId(id);
       if (!entry) {
-        res.status(404).json({ error: 'invalid_request',
+        res.status(HttpStatus.NOT_FOUND).json({ error: 'invalid_request',
                                error_description: 'no application ' + id });
         return;
       }
@@ -374,7 +375,7 @@ function childMain() {
         return;
       }
       const claims = presented.claims || {};
-      res.status(200).json({ resource: entry.identifier,
+      res.status(HttpStatus.OK).json({ resource: entry.identifier,
         requirement: { acr_values: requirement.acrValues.join(' ') || null,
                        max_age: requirement.maxAge },
         met: true,
@@ -436,12 +437,12 @@ function childMain() {
         extra || {})).toString();
     };
     const toSignIn = function (r) {
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
              /\/authn\/login/.test(String(r.headers.location || ''));
     };
     const codeOf = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return r && r.status === 302 && urls.isAt(loc, REDIRECT)
+      return r && r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams : null;
     };
     // The sign-in screen as a person uses it — a static page over
@@ -506,7 +507,7 @@ function childMain() {
     r = await redeem(alice, params);
     const oneFactorToken = r.json.access_token;
     let at = claimsOf(oneFactorToken);
-    note(r.status === 200 && at.acr === '1' &&
+    note(r.status === HttpStatus.OK && at.acr === '1' &&
          typeof at.auth_time === 'number' &&
          at.aud === API,
          '3b3. section 6.1: the access token carries acr "1" and auth_time, ' +
@@ -514,7 +515,8 @@ function childMain() {
     r = await anon.go('POST', '/oauth2/introspect', {
       headers: { authorization: basic }, noCookies: true,
       form: { token: oneFactorToken } });
-    note(r.status === 200 && r.json.active === true && r.json.acr === '1' &&
+    note(r.status === HttpStatus.OK && r.json.active === true && r.json
+      .acr === '1' &&
          r.json.auth_time === at.auth_time,
          '3b4. section 6.2: introspection carries acr and auth_time',
          r.status + ' ' + r.text.slice(0, 300));
@@ -522,7 +524,7 @@ function childMain() {
     // --- c. the stub resource server ------------------------------------------
     r = await resource(anon, oneFactorToken);
     const challenge = String(r.headers['www-authenticate'] || '');
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /^Bearer error="insufficient_user_authentication"/.test(challenge) &&
          /acr_values="mfa"/.test(challenge) &&
          /max_age="600"/.test(challenge) &&
@@ -531,18 +533,21 @@ function childMain() {
          'acr_values and max_age', r.status + ' ' + challenge + ' ' +
          r.text.slice(0, 200));
     r = await resource(anon, null);
-    note(r.status === 401 && r.json.error === 'invalid_token',
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token',
          '3c2. no token is 401 invalid_token, not a step-up challenge',
          r.status + ' ' + r.text.slice(0, 120));
     r = await resource(anon, oneFactorToken, 'su-nobody');
-    note(r.status === 404, '3c3. an application the realm has no entry for ' +
+    note(r.status === HttpStatus.NOT_FOUND,
+         '3c3. an application the realm has no entry for ' +
          'is 404', r.status);
     const forged = Buffer.from(JSON.stringify({ alg: 'none', typ: 'at+jwt' }))
       .toString('base64url') + '.' + Buffer.from(JSON.stringify(
         { aud: API, acr: 'mfa', auth_time: Math.floor(Date.now() / 1000) }))
       .toString('base64url') + '.';
     r = await resource(anon, forged);
-    note(r.status === 401 && r.json.error === 'invalid_token' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token' &&
          /verify/.test(r.json.error_description || ''),
          '3c4. a token this service did not sign is refused before its acr ' +
          'is believed', r.status + ' ' + r.text.slice(0, 200));
@@ -555,7 +560,8 @@ function childMain() {
     r = await redeem(alice, params);
     const ownToken = r.json.access_token;
     r = await resource(anon, ownToken);
-    note(r.status === 401 && r.json.error === 'invalid_token' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json
+      .error === 'invalid_token' &&
          /answers for the application "su-api"/.test(
            r.json.error_description || ''),
          '3c6. a token addressed to another audience is invalid_token, not ' +
@@ -596,7 +602,7 @@ function childMain() {
          '3d6. the access token and the ID Token carry acr "mfa"',
          JSON.stringify([at.acr, idt.acr]));
     r = await resource(anon, mfaToken);
-    note(r.status === 200 && r.json.met === true &&
+    note(r.status === HttpStatus.OK && r.json.met === true &&
          r.json.token.acr === 'mfa' && r.json.requirement.acr_values === 'mfa',
          '3d7. the resource that challenged answers the stepped-up token 200',
          r.status + ' ' + r.text.slice(0, 300));
@@ -604,7 +610,7 @@ function childMain() {
       headers: { authorization: basic }, noCookies: true,
       form: { grant_type: 'refresh_token', refresh_token: mfaRefresh } });
     at = claimsOf(r.json.access_token);
-    note(r.status === 200 && at.acr === 'mfa',
+    note(r.status === HttpStatus.OK && at.acr === 'mfa',
          '3d8. a refreshed access token keeps acr "mfa"',
          r.status + ' ' + JSON.stringify(at).slice(0, 200));
 
@@ -709,7 +715,7 @@ function childMain() {
               code_challenge: CHALLENGE, code_challenge_method: 'S256',
               acr_values: 'mfa', step_up_honoured: '1' } });
     // Kept under the request_uri's digest since #614.
-    const pushed = r.status === 201 ?
+    const pushed = r.status === HttpStatus.CREATED ?
       par.get(par.keyOf(r.json.request_uri)) : null;
     note(pushed && pushed.parameters.acr_values === 'mfa' &&
          pushed.parameters.step_up_honoured === undefined,
@@ -719,12 +725,13 @@ function childMain() {
     // --- j. this service's own resource server -------------------------------
     r = await anon.go('GET', '/oauth2/userinfo', { noCookies: true,
       headers: { authorization: 'Bearer ' + bobToken } });
-    note(r.status === 200, '3j0. (UserInfo answers with nothing required)',
+    note(r.status === HttpStatus.OK,
+         '3j0. (UserInfo answers with nothing required)',
          r.status);
     config.setOverride('oauth2.stepUpAcrValues', 'mfa');
     r = await anon.go('GET', '/oauth2/userinfo', { noCookies: true,
       headers: { authorization: 'Bearer ' + bobToken } });
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /insufficient_user_authentication/.test(
            r.headers['www-authenticate'] || '') &&
          /acr_values="mfa"/.test(r.headers['www-authenticate'] || ''),
@@ -736,21 +743,22 @@ function childMain() {
     const aliceOwn = r.json.access_token;
     r = await anon.go('GET', '/oauth2/userinfo', { noCookies: true,
       headers: { authorization: 'Bearer ' + aliceOwn } });
-    note(r.status === 200, '3j2. and answers an mfa token',
+    note(r.status === HttpStatus.OK, '3j2. and answers an mfa token',
          r.status + ' ' + r.text.slice(0, 160));
     config.clearOverride('oauth2.stepUpAcrValues');
     config.setOverride('oauth2.stepUpMaxAgeS', 0);
     await new Promise(function (resolve) { setTimeout(resolve, 1100); });
     r = await anon.go('GET', '/oauth2/userinfo', { noCookies: true,
       headers: { authorization: 'Bearer ' + aliceOwn } });
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /max_age="0"/.test(r.headers['www-authenticate'] || ''),
          '3j3. oauth2.stepUpMaxAgeS=0 is a real requirement, not "off"',
          r.status + ' ' + r.headers['www-authenticate']);
     config.clearOverride('oauth2.stepUpMaxAgeS');
     r = await anon.go('GET', '/oauth2/userinfo', { noCookies: true,
       headers: { authorization: 'Bearer ' + aliceOwn } });
-    note(r.status === 200, '3j4. and -1, the default, requires nothing',
+    note(r.status === HttpStatus.OK,
+         '3j4. and -1, the default, requires nothing',
          r.status);
 
     // --- k. the counters and the view ----------------------------------------
@@ -805,7 +813,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SU_ROOT: ROOT, SU_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

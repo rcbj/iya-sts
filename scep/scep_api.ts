@@ -46,6 +46,7 @@
 // Types a row of actions by its own actions' operations (#1579).
 import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, parseBody } = helpers;
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
@@ -140,7 +141,7 @@ class ScepApi {
     log.debug("Entering ScepApi.send(). status=" + status);
     const rows = res.locals && res.locals.protocolEndpoints;
     let reply = body;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       reply = Object.assign({}, body, { protocolEndpoints: rows });
     }
@@ -292,14 +293,6 @@ const slot = new InstanceSlot<ScepApi>(
   () => new ScepApi(ScepApi.defaultDeps()),
   ScepApi.wire,
   helpers.log);
-
-const ENTRY_PROPERTIES = {
-  kind: { type: 'string', enum: ['person', 'application'],
-          description: 'Whether the entry is a person or an application.' },
-  identifier: { type: 'string', maxLength: 256,
-                description: 'The username or the application identifier, ' +
-                             'in this realm.' }
-};
 
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();

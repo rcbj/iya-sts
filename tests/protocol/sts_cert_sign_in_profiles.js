@@ -42,7 +42,7 @@
 //   G. EVERY BINDING METHOD (#2081): issuer-serial, certificate-sha256,
 //      issuer-ski, spki-sha256, and with lowAffinity email, issuer-subject
 //      and subject, one per profile, each value worked out by openssl as
-//      docs/v1.2.0/configure-tls.md says: bound to nobody it signs nobody
+//      docs/v1.2.x/configure-tls.md says: bound to nobody it signs nobody
 //      in, bound to alice it signs her in, and with her account disabled it
 //      signs nobody in.
 //   H. RENEWAL (#2081): the Issuing CA certifying alice's key again, then a
@@ -78,6 +78,7 @@ const { execFileSync } = require("child_process");
 const anchors = require("../tools/pep-credential.js");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_cert_sign_in_profiles");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 48;
@@ -261,7 +262,8 @@ async function test() {
     user: bob, attribute: "stsCertificateBinding", value: binding } });
   check("B2. the same binding given to bob is refused, and no code is sent",
         function () {
-    assert.ok(twice.status >= 400, twice.status + " " + twice.text);
+    assert.ok(twice.status >= HttpStatus.BAD_REQUEST, twice.status + " " + twice
+      .text);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(twice.text), twice.text);
   });
   const keyBinding = "spki-sha256:" + spkiSha256(card.leaf.pem);
@@ -301,7 +303,8 @@ async function test() {
       Object.assign({}, profile, { bindings: ["upn"] })]) } });
   check("D1. a name binding without lowAffinity is refused when written",
         function () {
-    assert.ok(low.status >= 400, low.status + " " + low.text);
+    assert.ok(low.status >= HttpStatus.BAD_REQUEST, low.status + " " + low
+      .text);
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(low.text), low.text);
   });
   await K.set(realm, "certSignIn.profiles", JSON.stringify([profile]));
@@ -402,7 +405,7 @@ async function test() {
 
 // ---------------------------------------------------------------------------
 // THE VALUES AN ADMINISTRATOR RECORDS, WORKED OUT THE WAY THE DOCUMENTATION
-// SAYS (#2081): `docs/v1.2.0/configure-tls.md`, *Working out the values*, by
+// SAYS (#2081): `docs/v1.2.x/configure-tls.md`, *Working out the values*, by
 // openssl, never by this service's own parser. A value the service then
 // fails to match is a gap between the page and the code.
 // ---------------------------------------------------------------------------
@@ -432,21 +435,29 @@ function valueFor(method, leafPem, issuingPem) {
   log.debug("Entering valueFor(). " + method);
   const issuer = opensslSpki(issuingPem);
   let value = "";
-  if (method === "certificate-sha256") {
-    value = method + ":" + sha256Hex(openssl(["x509", "-outform", "der"],
-                                             leafPem, true));
-  } else if (method === "spki-sha256") {
-    value = method + ":" + opensslSpki(leafPem);
-  } else if (method === "issuer-ski") {
-    // "X509v3 Subject Key Identifier: \n    AB:CD:..."
-    const printed = openssl(["x509", "-noout", "-ext",
-                             "subjectKeyIdentifier"], leafPem);
-    value = method + ":" + issuer + ":" + printed.split("\n").pop().trim();
-  } else if (method === "issuer-subject" || method === "subject") {
-    const dn = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253"],
-                       leafPem).replace(/^subject=\s*/, "");
-    value = method === "subject" ? "subject:" + dn
-      : method + ":" + issuer + ":" + dn;
+  switch (method) {
+    case "certificate-sha256":
+      value = method + ":" + sha256Hex(openssl(["x509", "-outform", "der"],
+                                               leafPem, true));
+      break;
+    case "spki-sha256":
+      value = method + ":" + opensslSpki(leafPem);
+      break;
+    case "issuer-ski": {
+      // "X509v3 Subject Key Identifier: \n    AB:CD:..."
+      const printed = openssl(["x509", "-noout", "-ext",
+                               "subjectKeyIdentifier"], leafPem);
+      value = method + ":" + issuer + ":" + printed.split("\n").pop().trim();
+      break;
+    }
+    case "issuer-subject":
+    case "subject": {
+      const dn = openssl(["x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+                         leafPem).replace(/^subject=\s*/, "");
+      value = method === "subject" ? "subject:" + dn
+        : method + ":" + issuer + ":" + dn;
+      break;
+    }
   }
   log.debug("Leaving valueFor().");
   return value;

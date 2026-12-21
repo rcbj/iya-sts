@@ -37,6 +37,10 @@
 //
 // OFF WHEN THIS PROCESS IS NOT AN ECS TASK (`ECS_CONTAINER_METADATA_URI_V4`
 // unset): a checkout, the tests and every other deployment call nothing.
+// OFF THE SAME WAY WHEN THE TWO AWS CLIENTS ARE NOT INSTALLED (#1334). An
+// ECS task whose image was built without them cannot succeed, and retrying
+// every 15 seconds only repeats STS-SCHED-0001. The job stays off, the
+// scheduler page shows the reason, and the log records it once per process.
 // The cluster name is the last segment of the task's Cluster ARN, which is
 // the environment's `local.prefix`, and the groups are `<prefix>-sp-<port>`
 // or, for a cell, `<prefix>-s<port>` (an ELB name is 32 characters and a
@@ -48,10 +52,11 @@
 // the scheduler's row says failed; start and stop catch, and the listeners
 // stay up. The code is logged once while it keeps failing, and again after
 // a success has cleared it. The two AWS clients are optional peers, installed
-// into an image only when its build names them (`deploy/aws/CLAUDE.md`). A
-// task whose role was granted this before an administrator re-applied
-// `foundation/` records the same failure: the workload boundary is the
-// ceiling, and a role policy cannot rise above it.
+// into an image only when its build names them (`deploy/aws/CLAUDE.md`).
+// Missing clients are the off reason above, not this failure. A task whose
+// role was granted this before an administrator re-applied `foundation/`
+// records the failure: the workload boundary is the ceiling, and a role
+// policy cannot rise above it.
 //
 // THIS FILE IS JAVASCRIPT ON PURPOSE. A checkout does not compile TypeScript
 // (#50), and the test loads this module through `tests/harness.js` on the
@@ -66,6 +71,8 @@
 const http = require('http');
 const bunyan = require('bunyan');
 const errorCodes = require('../common/error_codes');
+const CloudMetadata = require('../common/cloud_metadata');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-spiffe-targets' });
 
@@ -166,6 +173,22 @@ class SpiffeTargets {
    * @type {boolean}
    */
   static stopping = false;
+
+  /**
+   * Whether both AWS client packages resolve. `null` until the first probe.
+   * A test sets it so the answer does not depend on this machine's
+   * `node_modules`. The probe is once per process: the packages are in the
+   * image or they are not.
+   * @type {boolean | null}
+   */
+  static clientsInstalled = null;
+
+  /**
+   * True after the missing-clients reason has been logged. The scheduler
+   * asks `off()` on every tick; the standing condition is one line (#1334).
+   * @type {boolean}
+   */
+  static clientsAnnounced = false;
 
   /**
    * Whether `name` is one of `prefix`'s SPIFFE target groups: `<prefix>-sp-`
@@ -520,7 +543,7 @@ class SpiffeTargets {
               chunks.push(String(chunk));
             });
             res.on('end', function () {
-              if (res.statusCode !== 200) {
+              if (res.statusCode !== HttpStatus.OK) {
                 finish(new Error('the task metadata answered ' +
                                  res.statusCode));
                 return;
@@ -572,6 +595,14 @@ class SpiffeTargets {
       log.debug("Leaving SpiffeTargets.readTask(). Bad address.");
       return Promise.reject(new Error(
         'the task metadata address is not a URL'));
+    }
+    // The agent's own address and nothing else link-local (#2481,
+    // `CloudMetadata.ecsTaskEndpoint()`).
+    const endpoint = CloudMetadata.ecsTaskEndpoint(href);
+    if (!endpoint.ok) {
+      log.debug("Leaving SpiffeTargets.readTask(). Refused.");
+      return Promise.reject(new Error(errorCodes.tag('STS-CORE-0189') +
+        endpoint.why));
     }
     log.debug("Leaving SpiffeTargets.readTask().");
     return SpiffeTargets.readUrl(href).then(function (text) {
@@ -796,8 +827,13 @@ class SpiffeTargets {
    */
   static clientsFromSdk(elbSdk, ecsSdk) {
     log.debug("Entering SpiffeTargets.clientsFromSdk().");
-    const elb = new elbSdk.ElasticLoadBalancingV2Client({});
-    const ecs = new ecsSdk.ECSClient({});
+    // Through the outbound list's agent (#2481, `common/cloud_agent.ts`):
+    // `.amazonaws.com` without an entry, an endpoint override only listed.
+    const agents = require('../common/cloud_agent').forProvider('aws');
+    const handler = { requestHandler: { httpAgent: agents.http,
+                                        httpsAgent: agents.https } };
+    const elb = new elbSdk.ElasticLoadBalancingV2Client(handler);
+    const ecs = new ecsSdk.ECSClient(handler);
     const api = {
       elb: {
         listGroups: function () {
@@ -909,8 +945,56 @@ class SpiffeTargets {
   }
 
   /**
+   * Whether both AWS client packages can be resolved. Does not construct a
+   * client: `off()` is asked on every tick, and building one each time
+   * would open a new SDK client for a question that does not change.
+   *
+   * @returns {boolean}
+   */
+  static sdkInstalled() {
+    log.debug("Entering SpiffeTargets.sdkInstalled().");
+    if (SpiffeTargets.clientsInstalled !== null) {
+      log.debug("Leaving SpiffeTargets.sdkInstalled(). Cached.");
+      return SpiffeTargets.clientsInstalled;
+    }
+    const names = [
+      '@aws-sdk/client-elastic-load-balancing-v2',
+      '@aws-sdk/client-ecs'
+    ];
+    let present = true;
+    for (let i = 0; i < names.length; i++) {
+      try {
+        require.resolve(names[i]);
+      } catch (e) {
+        // A package the image was not built with. The job stays off.
+        log.debug("Caught in SpiffeTargets.sdkInstalled(): " +
+                  ((e && e.message) || e));
+        present = false;
+        break;
+      }
+    }
+    SpiffeTargets.clientsInstalled = present;
+    log.debug("Leaving SpiffeTargets.sdkInstalled().");
+    return present;
+  }
+
+  /**
+   * The sentence the scheduler page shows when the clients are absent.
+   * One string, so the page, the log and a manual run's refusal agree.
+   *
+   * @returns {string}
+   */
+  static clientsOffReason() {
+    log.debug("Entering SpiffeTargets.clientsOffReason().");
+    log.debug("Leaving SpiffeTargets.clientsOffReason().");
+    return 'the elastic load balancing and ecs clients are not installed';
+  }
+
+  /**
    * Why the job is off, or `''` when it should run. The metadata address is
    * set by ECS on a Fargate task and inherited by every process of it.
+   * Missing clients are the same kind of answer (#1334): the job cannot
+   * succeed, so it does not run.
    *
    * @returns {string}
    */
@@ -921,6 +1005,13 @@ class SpiffeTargets {
       reason = 'this process is stopping';
     } else if (!process.env.ECS_CONTAINER_METADATA_URI_V4) {
       reason = 'not an ECS task';
+    } else if (!SpiffeTargets.sdkInstalled()) {
+      reason = SpiffeTargets.clientsOffReason();
+      if (!SpiffeTargets.clientsAnnounced) {
+        SpiffeTargets.clientsAnnounced = true;
+        log.info('spiffe targets: ' + reason + '. ' +
+                 'spiffe.target-reconcile stays off.');
+      }
     }
     log.debug("Leaving SpiffeTargets.whyOff().");
     return reason;

@@ -350,10 +350,6 @@ function checkObligations(holders, scope, problems) {
 function checkPolicy(policy, problems) {
   log.debug('Entering checkPolicy(). id=' + policy.id);
   const scope = { variables: policy.variables || {}, inProgress: {} };
-  if (!functions.lookup && false) {
-    log.debug("Leaving checkPolicy().");
-    return;
-  }
   Object.keys(scope.variables).forEach(function (id) {
     ownMembers.put(scope.inProgress, id, true);
     staticTypeOf(scope.variables[id], scope, problems);

@@ -133,6 +133,7 @@ import PageLocale = require('../common/page_locale');
 
 // The static surfaces' one shell writer (#570, #576).
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 // Which listener this request arrived on, and whether it answers `/authn`
 // (#472), for the language chooser's address. A LEAF.
 import listenerMap = require('../common/listener_map');
@@ -140,6 +141,7 @@ import listenerMap = require('../common/listener_map');
 import AccessLimits = require('../common/access_limits');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: a pending record, a row, an answer.
 type Json = any;
@@ -183,7 +185,8 @@ const CONSENT_SCRIPT_PATH = '/oauth2/consent.js';
 // day for exactly the sentence above: two settings that must agree are a
 // setting and a comment claiming a match. The constant is the fallback for a
 // process whose table predates the row.
-const CONSENT_TTL_MS = 10 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const CONSENT_TTL_MS = OauthOidcProperties.CONSENT_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // PER REALM, BECAUSE EVERYTHING THIS RECORD POINTS AT IS.
@@ -581,7 +584,10 @@ class ConsentScreen {
                     require('../common/config'))) / 3600),
       scopes: record.scopes.map(function (one: Json): Json {
         const p = one.permission;
-        return { scope: String(one.scope),
+        // #1329: the translations outstanding() attached. Copied here
+        // because this view is what the browser picks from, and an empty
+        // list is left off so a scope with none stays the row it was.
+        const row: Json = { scope: String(one.scope),
                  permission: p ? { description: p.description || '',
                                    name: p.name || '',
                                    identifier: p.identifier || '',
@@ -590,10 +596,14 @@ class ConsentScreen {
                  releasesDid: one.releasesDid === true,
                  // Single sign-on's sentence (ASVS 5.0.0 7.6.2).
                  signsIn: one.signsIn === true };
+        if (Array.isArray(one.descriptions) && one.descriptions.length) {
+          row.descriptions = one.descriptions;
+        }
+        return row;
       }),
       authorizationDetails: record.authorizationDetails.map(
         function (one: Json): Json {
-          return { type: String(one.type || ''),
+          const row: Json = { type: String(one.type || ''),
                    description: one.description || '',
                    resource: one.resourceName || one.resource || '',
                    audience: one.audience || '',
@@ -601,6 +611,10 @@ class ConsentScreen {
                      return { name: String(m.name), value: m.value == null
                        ? '' : String(m.value) };
                    }) };
+          if (Array.isArray(one.descriptions) && one.descriptions.length) {
+            row.descriptions = one.descriptions;
+          }
+          return row;
         }),
       already: record.already.map(function (one: Json): Json {
         return { scope: String(one.scope), global: !!one.global,
@@ -816,7 +830,7 @@ class ConsentScreen {
     const asked = this.askedOf(req, id, true);
     if (!asked.ok) {
       errorCodes.mark(res, asked.code);
-      this.refused(res, 400, asked.why);
+      this.refused(res, HttpStatus.BAD_REQUEST, asked.why);
       log.debug("Leaving ConsentScreen.consentAct(). " + asked.code);
       return;
     }
@@ -830,7 +844,7 @@ class ConsentScreen {
         errorCodes.mark(res, read.code === 'STS-OAUTH-0919'
           ? 'STS-OAUTH-0919' : 'STS-OAUTH-0918');
         // error-code: none — marked on the line above
-        this.refused(res, 400, read.why);
+        this.refused(res, HttpStatus.BAD_REQUEST, read.why);
         log.debug("Leaving ConsentScreen.consentAct(). The limits.");
         return;
       }
@@ -876,23 +890,16 @@ class ConsentScreen {
       authorizationDetails.noteConsented(record.username, record.clientId,
                                          record.scopeAnswerDigest, null);
     }
-    const written = consent.record(record.username, record.clientId,
+    // `consent.record()` writes the `consent.grant` row (#2744), so every
+    // caller gets one; this passes what only the screen knows. The protocol
+    // that sent the person here: single sign-on to a SAML or WS-Federation
+    // application asks on this screen too (ASVS 7.6.2).
+    consent.record(record.username, record.clientId,
       record.scopes.map(function (one) {
         return one.scope;
-      }));
-    audit.record({
-      action: 'consent.grant', actor: record.username,
-      target: record.clientId,
-      // The protocol that sent the person here: single sign-on to a SAML or
-      // WS-Federation application asks on this screen too (ASVS 7.6.2).
-      protocol: String(record.protocol || 'OAuth 2.0 / OIDC'),
-      channel: 'http',
-      outcome: written.stored ? 'success' : 'warning',
-      detail: 'consented ' + names.join(', ') +
-              (written.stored ? '' :
-               ' (not written down: ' + (written.reason || 'no entry') +
-               ', so they will be asked again)')
-    });
+      }), record.username,
+      { protocol: String(record.protocol || 'OAuth 2.0 / OIDC'),
+        channel: 'http', names: names });
     this.backToCaller(res, record, null, null);
     log.debug("Leaving ConsentScreen.consentAct(). Allowed.");
   }
@@ -908,7 +915,8 @@ class ConsentScreen {
   //
   // SCRIPT IS REQUIRED (rcbj on #569): no form is drawn here for a browser
   // without it — the `<noscript>` says so — and no submit button stands in
-  // for the script. The policy is the shell's: `script-src 'self'`,
+  // for the script. The policy is the shell's: `script-src` its scripts by
+  // hash and nonce (`common/script_integrity.ts`),
   // `connect-src 'self'` (and the sign-in service's origin where it is on
   // another listener, for the language chooser), `style-src 'self'`,
   // `frame-ancestors` re-added by `app.contentSecurityPolicy()` whatever is
@@ -933,7 +941,9 @@ class ConsentScreen {
       application: String(record.clientId || ''),
       username: String(record.username || ''),
       uiLocales: String(record.uiLocales || '') });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Allow access? — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-authn', authnAt],
@@ -957,14 +967,17 @@ class ConsentScreen {
       translator: t,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    // THE CLIENT'S LOGO (#1300): the browser loads it from the client's own
-    // address, so this page's `img-src` names exactly that origin — the
-    // shell is per pending consent, and so per client.
+    // THE CLIENT'S LOGO (#1300, #1329): the browser loads it from the
+    // client's own address. This page's `img-src` names every https origin
+    // of the untagged logo and of every language-tagged one. The shell is
+    // per pending consent, and the document is not reloaded when the
+    // page's language changes, so every origin is named here.
     const shown = this.deps.authn.clientDisplay(record.clientId);
-    ShellDocument.serve(app, req, res, html, {
+    ShellDocument.serve(app, req, res, html, shellScripts, {
       connect: ShellDocument.originsOf([authnAt]),
       csp: { 'style-src': "'self'" },
-      images: shown && shown.logoOrigin ? [shown.logoOrigin] : [] });
+      images: require('../common/applications')
+        .clientDisplayImageOrigins(shown) });
     log.debug("Leaving ConsentScreen.shell().");
   }
 
@@ -1015,6 +1028,11 @@ class ConsentScreen {
 
     // THE PAGE'S SCRIPT: the sign-in surface's bundle, brotli, gzip or
     // neither by the request's Accept-Encoding, read once by `authn.ts`.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(CONSENT_SCRIPT_PATH, function () {
+      return authn.signInBundle().raw;
+    });
     app.get(CONSENT_SCRIPT_PATH, function (req, res) {
       log.debug("Entering the consent screen's script.");
       ShellDocument.sendFile(req, res, authn.signInBundle(),

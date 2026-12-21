@@ -68,6 +68,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -139,7 +140,7 @@ function act(action, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await post(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -151,7 +152,7 @@ async function detail(identifier) {
   log.debug("Entering detail(). " + identifier);
   const r = await send(API + "/applications?application=" +
                        encodeURIComponent(identifier));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving detail().");
   return r.body && r.body.found !== false ? r.body : null;
 }
@@ -177,7 +178,7 @@ function refusedWith(r, pattern) {
   log.debug("Entering refusedWith().");
   const text = ((r.body && r.body.errors) || []).join(" ");
   log.debug("Leaving refusedWith().");
-  return r.status === 400 && r.body && r.body.ok === false &&
+  return r.status === HttpStatus.BAD_REQUEST && r.body && r.body.ok === false &&
          pattern.test(text);
 }
 
@@ -335,7 +336,7 @@ async function cors(newForm) {
                             "https://app.corsfield.example");
   check("5a. a request naming this client_id is answered for an origin " +
         "typed on it, and not for another application's", function () {
-    assert.strictEqual(listed.status, 200, listed.raw.slice(0, 300));
+    assert.strictEqual(listed.status, HttpStatus.OK, listed.raw.slice(0, 300));
     assert.strictEqual(listed.headers.get("access-control-allow-origin"),
                        "https://admin.corsfield.example:8443");
     assert.strictEqual(other.headers.get("access-control-allow-origin"),
@@ -389,7 +390,7 @@ async function description(newForm) {
   const set = await save({ "field.description": "Payroll, renamed" });
   const afterSet = await detail(ID);
   check("4a. Save sets it, replacing the old value", function () {
-    assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
     assert.strictEqual(afterSet.description, "Payroll, renamed");
   });
   const two = await save({ "field.description.0": "one",
@@ -397,13 +398,15 @@ async function description(newForm) {
   const afterTwo = await detail(ID);
   check("4b. two values are refused, and the one held is kept",
         function () {
-    assert.strictEqual(two.status, 400, two.raw.slice(0, 300));
+    assert.strictEqual(two.status, HttpStatus.BAD_REQUEST, two.raw.slice(0,
+      300));
     assert.strictEqual(afterTwo.description, "Payroll, renamed");
   });
   const cleared = await save({ "field.description": "" });
   const afterClear = await detail(ID);
   check("4c. an emptied box clears it", function () {
-    assert.strictEqual(cleared.status, 200, cleared.raw.slice(0, 300));
+    assert.strictEqual(cleared.status, HttpStatus.OK, cleared.raw.slice(0,
+      300));
     assert.ok(!afterClear.description, JSON.stringify(afterClear
       .description));
     assert.strictEqual(afterClear.fields.description, undefined);
@@ -413,7 +416,8 @@ async function description(newForm) {
   const afterAdd = await detail(ID);
   check("5. the add action — the old list's + — is refused for it",
         function () {
-    assert.strictEqual(added.status, 400, added.raw.slice(0, 300));
+    assert.strictEqual(added.status, HttpStatus.BAD_REQUEST, added.raw.slice(0,
+      300));
     assert.ok(!afterAdd.description);
   });
   log.debug("Leaving description().");
@@ -448,8 +452,9 @@ async function semantics(newForm) {
     attribute: "appDelegationSemantics", value: "impersonation" });
   check("3. a value outside the two is refused at the write, and one of " +
         "them is taken", function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 300));
-    assert.strictEqual(good.status, 200, good.raw.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      300));
+    assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 300));
   });
   log.debug("Leaving semantics().");
 }
@@ -500,7 +505,8 @@ async function primaryName(newForm) {
   const afterDeclare = (await detail(ID)).fields;
   check("4a. ticking WS-Federation on a save fills wsfedRealm with the " +
         "identifier", function () {
-    assert.strictEqual(declared.status, 200, declared.raw.slice(0, 300));
+    assert.strictEqual(declared.status, HttpStatus.OK, declared.raw.slice(0,
+      300));
     assert.deepStrictEqual(values(afterDeclare.wsfedRealm), [ID]);
   });
   const clearedId = await act("update-fields", { application: ID,
@@ -509,8 +515,9 @@ async function primaryName(newForm) {
   const afterAgain = (await detail(ID)).fields;
   check("4b. a re-save of the same families leaves a cleared client_id " +
         "cleared", function () {
-    assert.strictEqual(clearedId.status, 200, clearedId.raw.slice(0, 300));
-    assert.strictEqual(again.status, 200, again.raw.slice(0, 300));
+    assert.strictEqual(clearedId.status, HttpStatus.OK, clearedId.raw.slice(0,
+      300));
+    assert.strictEqual(again.status, HttpStatus.OK, again.raw.slice(0, 300));
     assert.strictEqual(values(afterAgain.oauthClientId).length, 0);
   });
   const named = await resave(["oauth2", "saml2", "wsfed", "krb5"],
@@ -519,7 +526,7 @@ async function primaryName(newForm) {
   const afterNamed = (await detail(ID)).fields;
   check("5. an SPN named on the save that declares Kerberos is the one " +
         "kept", function () {
-    assert.strictEqual(named.status, 200, named.raw.slice(0, 300));
+    assert.strictEqual(named.status, HttpStatus.OK, named.raw.slice(0, 300));
     assert.deepStrictEqual(values(afterNamed.krb5ServicePrincipalName),
                            ["HTTP/primary.example.com"]);
   });
@@ -534,7 +541,8 @@ async function secrets() {
   const helper = await act("generate-secret", {});
   check("the console's generate-secret is not an operation of this API, " +
         "and the refusal says where it is", function () {
-    assert.strictEqual(helper.status, 404, helper.raw.slice(0, 300));
+    assert.strictEqual(helper.status, HttpStatus.NOT_FOUND, helper.raw.slice(0,
+      300));
     assert.ok(/\/admin-api\/console\/applications\/generate-secret/
       .test(helper.raw), helper.raw.slice(0, 300));
   });
@@ -554,7 +562,7 @@ async function secrets() {
   const got = await token(REALM, ID, SECRET);
   check("3. and the secret it carries gets a token as a form parameter",
         function () {
-    assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+    assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   });
   const one = await ok(API + "/applications/regenerate-secret",
                        { application: ID }, "regenerated");
@@ -569,7 +577,7 @@ async function secrets() {
   const fresh = await token(REALM, ID, two.clientSecret);
   check("and the minted one is the secret the token endpoint takes",
         function () {
-    assert.strictEqual(fresh.status, 200, fresh.raw.slice(0, 300));
+    assert.strictEqual(fresh.status, HttpStatus.OK, fresh.raw.slice(0, 300));
   });
 
   await ok(API + "/config/set", { key: "oauth2.clientSecretLifetimeDays",
@@ -617,7 +625,7 @@ async function secrets() {
     const left = await detail(ID + "-bad");
     check("5d. lifetimeDays " + JSON.stringify(badValue) + " is refused " +
           "STS-REG-0359 and nothing is created", function () {
-      assert.strictEqual(refused.out.status, 400,
+      assert.strictEqual(refused.out.status, HttpStatus.BAD_REQUEST,
                          refused.out.raw.slice(0, 300));
       assert.ok(refused.recorded, "no STS-REG-0359 row");
       assert.strictEqual(left, null);
@@ -641,7 +649,8 @@ async function secrets() {
   });
   check("5f. a lifetime beside a whole secret record is refused " +
         "STS-REG-0360", function () {
-    assert.strictEqual(whole.out.status, 400, whole.out.raw.slice(0, 300));
+    assert.strictEqual(whole.out.status, HttpStatus.BAD_REQUEST, whole.out.raw
+      .slice(0, 300));
     assert.ok(whole.recorded && leftWhole === null);
   });
   await ok(API + "/config/reset", { key: "oauth2.clientSecretLifetimeDays" },
@@ -682,7 +691,8 @@ async function reveal() {
       return act("reveal-secret", one[1]);
     });
     check(one[0] + ", STS-ADMIN-0842", function () {
-      assert.strictEqual(r.out.status, 400, r.out.raw.slice(0, 300));
+      assert.strictEqual(r.out.status, HttpStatus.BAD_REQUEST, r.out.raw
+        .slice(0, 300));
       assert.ok(r.recorded, "no STS-ADMIN-0842 row");
       assert.ok(!carries(r.out.body, SECRET));
     });
@@ -709,7 +719,7 @@ async function reveal() {
     const r = await send(API + "/ldap/" + page + "?q=" +
                          encodeURIComponent(ID));
     check("4c. nor does /admin-api/ldap/" + page + "'s", function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       assert.ok(r.raw.indexOf(SECRET) < 0);
     });
   }
@@ -942,7 +952,7 @@ async function flows() {
   check("A1/B1. oauthGrantType is a list from a closed set, and that set " +
         "is grant_types_supported with every switch on", function () {
     assert.ok(grants && grants.type === "array");
-    assert.strictEqual(meta.status, 200);
+    assert.strictEqual(meta.status, HttpStatus.OK);
     assert.deepStrictEqual(sorted(grants.choices),
                            sorted(meta.body.grant_types_supported));
   });
@@ -992,7 +1002,7 @@ async function flows() {
   }, FAPI);
   check("C2. a create naming a grant this service does not implement is " +
         "refused, STS-REG-0203", function () {
-    assert.strictEqual(badCreate.out.status, 400,
+    assert.strictEqual(badCreate.out.status, HttpStatus.BAD_REQUEST,
                        badCreate.out.raw.slice(0, 300));
     assert.ok(badCreate.recorded);
   });
@@ -1006,9 +1016,9 @@ async function flows() {
   }, FAPI);
   check("C3. an add outside either set is refused, STS-REG-0203",
         function () {
-    assert.ok(badAdd.out.status === 400 && badAdd.recorded,
+    assert.ok(badAdd.out.status === HttpStatus.BAD_REQUEST && badAdd.recorded,
               badAdd.out.raw.slice(0, 300));
-    assert.ok(badType.out.status === 400 && badType.recorded,
+    assert.ok(badType.out.status === HttpStatus.BAD_REQUEST && badType.recorded,
               badType.out.raw.slice(0, 300));
   });
   const add = await flowAct("add", { application: WEB,
@@ -1016,7 +1026,7 @@ async function flows() {
   const afterAdd = await held();
   check("C4. an add stores its response type with its words sorted",
         function () {
-    assert.strictEqual(add.status, 200, add.raw.slice(0, 300));
+    assert.strictEqual(add.status, HttpStatus.OK, add.raw.slice(0, 300));
     assert.ok(afterAdd.indexOf("code id_token token") >= 0,
               JSON.stringify(afterAdd));
   });
@@ -1024,7 +1034,7 @@ async function flows() {
     attribute: "oauthResponseType", value: "token code id_token" });
   const afterRemove = await held();
   check("C5. a remove in another word order still removes it", function () {
-    assert.strictEqual(remove.status, 200, remove.raw.slice(0, 300));
+    assert.strictEqual(remove.status, HttpStatus.OK, remove.raw.slice(0, 300));
     assert.ok(afterRemove.indexOf("code id_token token") < 0,
               JSON.stringify(afterRemove));
   });
@@ -1046,7 +1056,7 @@ async function flows() {
     assert.ok(refusedWith(scopeAdd.out, /cannot be added by hand/),
               scopeAdd.out.raw.slice(0, 300));
     assert.ok(scopeAdd.recorded, "no STS-REG-0361 row");
-    assert.strictEqual(scopeRemove.status, 200,
+    assert.strictEqual(scopeRemove.status, HttpStatus.OK,
                        scopeRemove.raw.slice(0, 300));
   });
   const got = await token(FLOWS, WEB, WEB_SECRET);
@@ -1054,7 +1064,7 @@ async function flows() {
     encodeURIComponent(WEB))).body.page.config.observed || {};
   check("D1. a grant the client used is recorded as seen, on the page's " +
         "observed member, marked as on its declared list", function () {
-    assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+    assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
     const rows = seen.oauthGrantTypeObserved || [];
     const hit = rows.filter(function (one) {
       return one.value === "client_credentials";
@@ -1071,7 +1081,8 @@ async function test() {
     domain: REALM + ".example.net", name: "Application fields " + STAMP },
     "created the realm " + REALM);
   const formReply = await send(API + "/applications/new");
-  assert.strictEqual(formReply.status, 200, formReply.raw.slice(0, 300));
+  assert.strictEqual(formReply.status, HttpStatus.OK, formReply.raw.slice(0,
+    300));
   const newForm = formReply.body;
   await cors(newForm);
   await description(newForm);

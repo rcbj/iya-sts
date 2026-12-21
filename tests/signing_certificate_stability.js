@@ -92,8 +92,7 @@ async function run(t) {
 
   t.log.info('=== A. a new generation keeps the certificates of keys that ' +
              'did not change ===');
-  // A `next` key for ONE unit, which is what the hourly `signing.rotate`
-  // does for a unit that lacks one; `replaceGeneration()` then certifies
+  // A new `next` key for ONE unit; `replaceGenerationAgreed()` then certifies
   // the set (`certifyLater()`, not awaited), and the call below is that
   // same certification, awaited so the comparison is not a race.
   const curveUnit = helpers.signingUnitsOf(keys).filter(function (u) {
@@ -101,12 +100,15 @@ async function run(t) {
            String(u.slot).indexOf(':') > 0;
   })[0];
   t.check(!!curveUnit, 'the set has a curve unit to mint a next key for');
-  const minted = await helpers.ensureNextGenerations(REALM,
+  // A set is made with a next key for every unit since #1392, so the new
+  // generation is a REPLACEMENT of that unit's next key: dropped and minted
+  // again, one generation, as a revoked next certificate does.
+  const minted = await helpers.replaceNextGenerations(REALM,
     { units: [curveUnit.unit] });
   t.check(minted.ok && minted.minted.indexOf(curveUnit.unit) >= 0,
           'a next key is minted for ' + curveUnit.unit + ', moving the set ' +
           'to a new generation', JSON.stringify(minted));
-  // The certification replaceGeneration() started, settled first.
+  // The certification replaceGenerationAgreed() started, settled first.
   await helpers.prepareKeySet(REALM);
   keys = helpers.stsKeysFor.of(REALM);
   const again = await pki.certifyKeySet(REALM, keys);

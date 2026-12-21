@@ -21,14 +21,14 @@
 // an env/ directory mounted over the image's, say — cannot stop a newer image
 // over a setting it does not carry. The start says so instead (STS-CORE-0177
 // for a setting this file lacks, STS-CORE-0178 for one whose value here is
-// not the image's default), and docs/v1.2.0/configuration.md says what to do.
+// not the image's default), and docs/v1.2.x/configuration.md says what to do.
 //
 // THE VALUES HERE ARE THE `dflt` COLUMN OF config.js's TABLE, and this file is
 // GENERATED from it — do not hand-edit a value. Changing a default means
 // changing the table, which is the one place that also carries the reasoning
 // for what the default is; a value edited only here would disagree with what
 // /admin/config reports as the default, with the OpenAPI document's `default`
-// property, and with docs/v1.2.0/configuration.md's table, all three of which
+// property, and with docs/v1.2.x/configuration.md's table, all three of which
 // read the table.
 //
 // FOUR SETTINGS ARE DELIBERATELY ABSENT: global.https, oid4vp.walletUrl,
@@ -39,7 +39,7 @@
 // this file was written, so they resolve through their neighbour instead and
 // are exempt from the startup refusal for that reason.
 //
-// See common/CLAUDE.md, and docs/v1.2.0/configuration.md's *Every setting*,
+// See common/CLAUDE.md, and docs/v1.2.x/configuration.md's *Every setting*,
 // which lists every setting, its environment variable and its default in one
 // table.
 // ---------------------------------------------------------------------------
@@ -60,6 +60,7 @@ var config = {
     proxyProtocol: "off",          // PROXY protocol on the TCP listeners; restart to apply
     proxyProtocolTimeoutMs: 30000, // PROXY protocol header timeout (ms)
     publicBaseUrl: "",             // Public base URL
+    mtlsBaseUrl: "",               // Mutual TLS base URL
     corsOrigins: ""                // Origins treated as this service's own
   },
 
@@ -85,8 +86,12 @@ var config = {
   security: {
     fileRoots: "/etc/ssl,/etc/pki,/usr/share/ca-certificates,/usr/local/share/ca-certificates,/run/secrets,/var/run/secrets,/etc/sts", // Directories a named file may be read from; restart to apply
     allowUnscopedPeople: false,                                                                                                        // Let a person reach SCIM and Shared Signals with no role
+    freeFormCredentials: "block",                                                                                                      // A credential in a relayed value
     passwordContextWords: "",                                                                                                          // Words a password may not contain
-    outboundAllowedHosts: "",                                                                                                          // Hosts this service may dial
+    outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
+    leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    leavingNoticeRemember: true,                                                                                                       // Let a person skip the leaving notice for a site they chose
+    maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
     rateLimitWindowS: 60,                                                                                                              // Rate-limit window (seconds)
@@ -123,12 +128,13 @@ var config = {
     oauth21: false,                                // OAuth 2.1 mode; restart to apply
     fapi: "off",                                   // FAPI profile; restart to apply
     fapiRequireMtls: false,                        // FAPI Advanced: require mutual TLS
-    accessTokenSigningAlg: "default",              // Access token signing algorithm
+    accessTokenSigningAlg: "ES384",                // Access token signing algorithm
     accessTokenFormat: "jwt",                      // Access token format
     jarmResponseLifetimeS: 600,                    // JARM response lifetime (s)
     consentRequired: true,                         // Ask for consent
     refreshRequiresConsent: true,                  // Refresh requires recorded consent
     delegatedPermissionsEnforced: false,           // Enforce delegated permissions
+    revokeOnAuthorizationChange: "auto",           // Revoke tokens when an authorization is taken away
     tokenExchangeAudience: "authorization-server", // Audience of an assertion exchanged
     tokenExchangeKerberosInput: true,              // Accept a Kerberos token in a token exchange
     tokenExchangeKerberosOutput: false,            // Issue a Kerberos token from a token exchange
@@ -175,6 +181,7 @@ var config = {
     softwareStatementOpensRegistration: true,      // A trusted software statement opens a closed registration endpoint
     softwareStatementRequired: false,              // Require a software statement on every registration
     softwareStatementLifetimeS: 31536000,          // Issued software statement lifetime (s)
+    softwareStatementSigningAlg: "RS256",          // Issued software statement signing algorithm
     clientSecretOverlapS: 604800,                  // Keep a rotated client secret working for (seconds)
     clientSecretsMax: 5,                           // Client secrets an application may hold
     clientSecretAutoRotate: "",                    // Rotate these clients' secrets automatically
@@ -184,14 +191,14 @@ var config = {
     registeredClientIdPrefix: "sts-client-",       // Dynamically registered client_id prefix
     registeredClientIdBytes: 8,                    // Dynamically registered client_id random bytes
     registeredSecretBytes: 48,                     // Dynamically registered secret random bytes
-    authorizationCodeTtlS: 300,                    // Authorization code lifetime (s)
     redeemedCodeCacheSize: 10000,                  // Redeemed authorization codes remembered (per realm)
     codeReplayIdempotent: false,                   // Answer a repeated code redemption with the same tokens
     maxPendingTransactions: 500,                   // RFC 9700: remembered transactions (per realm)
     maxRefreshTokenFamilies: 2000,                 // RFC 9700: remembered refresh tokens (per realm)
     maxOpaqueAccessTokens: 100000,                 // Opaque access tokens remembered (per realm)
     allowUndeclaredGrants: false,                  // Let a client with no grant list use any grant
-    signedMetadataAlgorithm: "RS256",              // Algorithm signed_metadata is signed with
+    emptyResponseModesMeanAny: false,              // Let a client with no response mode list use any mode
+    signedMetadataAlgorithm: "ES384",              // Algorithm signed_metadata is signed with
     accessTokenCertificateHeader: "x5u",           // Access token certificate header
     idTokenCertificateHeader: "x5u",               // ID Token certificate header
     refreshTokenCertificateHeader: "x5u",          // Refresh token certificate header
@@ -238,6 +245,7 @@ var config = {
     maxRequestedClaims: 64,                        // Claims one claims request may name
     idaTrustFrameworks: "urn:sts:local",           // Identity Assurance trust frameworks
     idaAutomaticVerifications: true,               // Sign-ins record an identity verification
+    idaEvidenceRetentionDays: 730,                 // Keep identity-verification evidence for (days)
     accessTokenTtlS: 3600,                         // Access token lifetime (s)
     idTokenTtlS: 3600,                             // ID Token lifetime (s)
     refreshTokenTtlS: 86400,                       // Refresh token lifetime (s)
@@ -245,13 +253,16 @@ var config = {
     expiredTokenRetentionS: 86400,                 // Keep an expired token on /admin/tokens for (seconds)
     accessTokenStatusListTtlS: 60,                 // Access-token status list time to live (s)
     accessTokenStatusListLifetimeS: 3600,          // Access-token status list lifetime (s)
+    accessTokenStatusListSigningAlg: "RS256",      // Access-token status list signing algorithm
     maxRevokedJtis: 100000,                        // Most revoked token ids kept per realm
     clockSkewS: 30,                                // Token clock skew (s)
     redirectUris: "",                              // Registered redirect URIs
     loopbackPortWildcard: true,                    // Loopback port wildcard
+    refreshTokenSigningAlg: "access-token",        // Refresh token signing: algorithm (alg)
     refreshTokenEncryptionAlg: "A256KW",           // Refresh token encryption: key management (alg)
     refreshTokenEncryptionEnc: "A256GCM",          // Refresh token encryption: content (enc)
-    refreshTokenEncryptionCurve: "P-256",          // Refresh token encryption: EC curve
+    refreshTokenEncryptionKeyBits: 3072,           // Refresh token encryption: RSA key size (bits)
+    refreshTokenEncryptionCurve: "P-384",          // Refresh token encryption: EC curve
     requireSignedRequestObject: false,             // Require a signed request object (RFC 9101)
     authorizationDetailsMaxEntries: 20,            // Most authorization_details entries in one request (RFC 9396)
     requestUriTimeoutMs: 5000,                     // request_uri fetch timeout (ms)
@@ -279,7 +290,9 @@ var config = {
     keyBinding: true,                              // OpenID Connect Key Binding
     undeclaredClientScopes: "openid",              // Scopes for a client that declares none
     enterpriseClaimsAlways: false,                 // Enterprise Extensions claims in every ID Token
+    claimsAggregation: true,                       // Claims aggregation
     didClaim: false,                               // The did claim
+    claimsLocales: "en-US",                        // Claims languages
     sessionManagement: false,                      // OpenID Connect Session Management
     frontchannelLogout: true,                      // OpenID Connect Front-Channel Logout
     frontchannelLogoutWaitS: 3,                    // Front-channel logout: seconds before returning
@@ -299,41 +312,46 @@ var config = {
 
   // --- Federation ------------------------------------------------------
   federation: {
-    allowUntypedLogoutToken: false,                                          // Accept a partner's Logout Token with no explicit type
-    maxPartnerAuthAgeS: 0,                                                   // Oldest partner authentication accepted (s)
-    allowAssertionWithoutAudience: false,                                    // Accept an assertion that names no audience
-    enabled: true,                                                           // Federation endpoints answer
-    max: 50,                                                                 // Relationships remembered
-    usernamePrefix: "",                                                      // Prefix for federated usernames
-    loginButtons: true,                                                      // Offer partners at the sign-in screen
-    consumerProviders: false,                                                // Consumer and social identity providers
-    connectRecentAuthMinutes: 10,                                            // Connecting a provider: how recent the sign-in must be (min)
-    consumerProvisionCap: 10000,                                             // Consumer providers: accounts each may create
-    outbound: true,                                                          // Make back-channel requests to partners
-    outboundTimeoutMs: 15000,                                                // Back-channel timeout (ms)
-    outboundMaxSockets: 64,                                                  // Outbound connections per destination
-    outboundMaxTotalSockets: 1024,                                           // Outbound connections in all
-    outboundDeadlineMs: 120000,                                              // Outbound overall deadline (ms)
-    outboundConnectTimeoutMs: 10000,                                         // Outbound connect timeout (ms)
-    outboundAllowHttp: false,                                                // Allow http:// to a partner (development only)
-    outboundSkipTlsVerification: false,                                      // Skip TLS verification to a partner (development only)
-    outboundCaFile: "",                                                      // CA certificates for outbound requests
-    requestTtlMin: 10,                                                       // Outbound request lifetime (minutes)
-    maxContexts: 500,                                                        // Sign-ins in flight per realm
-    maxApplicationLength: 256,                                               // Longest application a sign-in may name
-    maxApplicationUse: 64,                                                   // Per-application counters kept per relationship
-    releaseIndexTtlMs: 5000,                                                 // Release-policy index lifetime (ms)
-    maxResponseBytes: 262144,                                                // Largest back-channel response (bytes)
-    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512",  // Algorithms accepted on a partner's JWT
-    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified", // NameIDFormat in this service's SP metadata
-    atprotoPlcDirectory: "https://plc.directory",                            // PLC directory for Bluesky sign-ins
-    encryptionKeyGraceS: 86400,                                              // Previous encryption key kept for (seconds)
-    clientCertificateRenewDays: 30                                           // Renew a FAPI client certificate this many days before it expires
+    allowUntypedLogoutToken: false,                                                                                                                                                                                                                                // Accept a partner's Logout Token with no explicit type
+    maxPartnerAuthAgeS: 0,                                                                                                                                                                                                                                         // Oldest partner authentication accepted (s)
+    allowAssertionWithoutAudience: false,                                                                                                                                                                                                                          // Accept an assertion that names no audience
+    enabled: true,                                                                                                                                                                                                                                                 // Federation endpoints answer
+    max: 50,                                                                                                                                                                                                                                                       // Relationships remembered
+    usernamePrefix: "",                                                                                                                                                                                                                                            // Prefix for federated usernames
+    loginButtons: true,                                                                                                                                                                                                                                            // Offer partners at the sign-in screen
+    consumerProviders: false,                                                                                                                                                                                                                                      // Consumer and social identity providers
+    connectRecentAuthMinutes: 10,                                                                                                                                                                                                                                  // Connecting a provider: how recent the sign-in must be (min)
+    consumerProvisionCap: 10000,                                                                                                                                                                                                                                   // Consumer providers: accounts each may create
+    outbound: true,                                                                                                                                                                                                                                                // Make back-channel requests to partners
+    outboundTimeoutMs: 15000,                                                                                                                                                                                                                                      // Back-channel timeout (ms)
+    outboundMaxSockets: 64,                                                                                                                                                                                                                                        // Outbound connections per destination
+    outboundMaxTotalSockets: 1024,                                                                                                                                                                                                                                 // Outbound connections in all
+    outboundDeadlineMs: 120000,                                                                                                                                                                                                                                    // Outbound overall deadline (ms)
+    outboundConnectTimeoutMs: 10000,                                                                                                                                                                                                                               // Outbound connect timeout (ms)
+    outboundAllowHttp: false,                                                                                                                                                                                                                                      // Allow http:// to a partner (development only)
+    outboundSkipTlsVerification: false,                                                                                                                                                                                                                            // Skip TLS verification to a partner (development only)
+    outboundCaFile: "",                                                                                                                                                                                                                                            // CA certificates for outbound requests
+    requestTtlMin: 10,                                                                                                                                                                                                                                             // Outbound request lifetime (minutes)
+    maxContexts: 500,                                                                                                                                                                                                                                              // Sign-ins in flight per realm
+    maxApplicationLength: 256,                                                                                                                                                                                                                                     // Longest application a sign-in may name
+    maxApplicationUse: 64,                                                                                                                                                                                                                                         // Per-application counters kept per relationship
+    releaseIndexTtlMs: 5000,                                                                                                                                                                                                                                       // Release-policy index lifetime (ms)
+    maxResponseBytes: 262144,                                                                                                                                                                                                                                      // Largest back-channel response (bytes)
+    jwtAlgorithms: "RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,ML-DSA-44,ML-DSA-65,ML-DSA-87,SLH-DSA-SHA2-128s,SLH-DSA-SHAKE-128s,ML-DSA-44-ES256,ML-DSA-65-ES256,ML-DSA-65-ES384,ML-DSA-87-ES384,ML-DSA-44-Ed25519,ML-DSA-65-Ed25519,ML-DSA-87-Ed448", // Algorithms accepted on a partner's JWT
+    spNameIdFormat: "urn:oasis:names:tc:SAML:2.0:nameid-format:unspecified",                                                                                                                                                                                       // NameIDFormat in this service's SP metadata
+    atprotoPlcDirectory: "https://plc.directory",                                                                                                                                                                                                                  // PLC directory for Bluesky sign-ins
+    encryptionKeyGraceS: 86400,                                                                                                                                                                                                                                    // Previous encryption key kept for (seconds)
+    clientCertificateRenewDays: 30                                                                                                                                                                                                                                 // Renew a FAPI client certificate this many days before it expires
   },
 
   // --- Web security ----------------------------------------------------
   account: {
-    writeWindowS: 600  // Account write window (seconds)
+    writeWindowS: 600,           // Account write window (seconds)
+    burstWindowS: 10,            // Account burst window (seconds)
+    dormantAfterDays: 365,       // An account is dormant after (days without activity)
+    disabledReviewAfterDays: 90, // A disabled account is reviewed after (days)
+    deleteDormantAfterDays: 0,   // Delete a listed account after a further (days)
+    deleteIncludes: ""           // The delete job may also delete
   },
 
   // --- Persistence -----------------------------------------------------
@@ -342,6 +360,9 @@ var config = {
     mode: "memory",                                        // Persistence mode; restart to apply
     sqlDialect: "native",                                  // Cluster SQL dialect; restart to apply
     metricsTimeoutMs: 5000,                                // Database metrics statement timeout (ms)
+    blockReportMs: 5000,                                   // Blocked event loop report threshold (ms)
+    atomicUnits: true,                                     // Roll back a failed operation as a whole
+    unitDependencyWaitMs: 5000,                            // Wait for an operation this one changed after (ms)
     poolSize: 0,                                           // Database connections per process; restart to apply
     poolWaitMs: 5000,                                      // Wait for a database connection (ms); restart to apply
     connectTimeoutMs: 5000,                                // Database connect timeout (ms); restart to apply
@@ -355,6 +376,7 @@ var config = {
     databasePasswordVault: "",                             // Vault or Key Vault URL for the database password; restart to apply
     databasePasswordRegion: "",                            // AWS region for the database password; restart to apply
     databasePasswordToken: "",                             // Vault token for the database password; restart to apply
+    databasePasswordWriteCredential: "",                   // Write credential for rotating the database password; restart to apply
     databasePasswordRefreshS: 3600,                        // Read the database password again every (seconds)
     databaseTlsRejectUnauthorized: true,                   // Verify the database certificate; restart to apply
     databaseTlsCaFile: "",                                 // Database CA certificate file; restart to apply
@@ -378,28 +400,29 @@ var config = {
 
   // --- Web security ----------------------------------------------------
   authn: {
-    sessionsEndedBefore: 0,           // Sessions started before this instant have ended (ms)
-    allowOptionalSecondFactor: false, // Let a person sign in without a second factor
-    sessionSweepS: 30,                // How often expired sessions are ended (seconds)
-    cookieDomain: "",                 // Sign-on session cookie domain
-    sessionLifetimeS: 3600,           // Session lifetime (seconds)
-    deviceBoundSessions: false,       // Bind sessions to the browser's key (DBSC)
-    deviceBoundCookieLifetimeS: 600,  // Bound cookie lifetime (seconds)
-    deviceBoundIncludeSite: false,    // Scope a bound session to the registrable domain
-    deviceBoundIssuanceWaitS: 60,     // How long issuance waits for a device binding (seconds)
-    maxSessions: 100000,              // Most sign-on sessions per realm
-    maxSessionsPerSubject: 32,        // Most countable sessions per subject
-    sessionShedPerSweep: 100,         // Own surplus sessions ended per sweep
-    sessionWindow: "auto",            // Bounded session window; restart to apply
-    sessionCacheEntries: 10000,       // Sessions one process holds
-    sessionReadTimeoutMs: 2000,       // Session read timeout (milliseconds)
-    pendingTtlS: 600,                 // How long a sign-in waits at the screen (seconds)
-    mfaStepTtlS: 300,                 // How long a second-factor step waits (seconds)
-    multipleAccounts: true,           // Several signed-in accounts in one browser
-    maxBrowserAccounts: 10,           // Most accounts one browser remembers
-    rememberedAccountDays: 30,        // How long a signed-out account is remembered (days)
-    passwordAloneDoors: "",           // Password-only doors that accept a password alone
-    unauthenticatedSessions: false    // Offer "Continue without signing in"
+    sessionsEndedBefore: 0,              // Sessions started before this instant have ended (ms)
+    allowOptionalSecondFactor: false,    // Let a person sign in without a second factor
+    allowOptionalAttestedHardware: true, // Let a person sign in without a phishing-resistant hardware factor
+    sessionSweepS: 30,                   // How often expired sessions are ended (seconds)
+    cookieDomain: "",                    // Sign-on session cookie domain
+    sessionLifetimeS: 3600,              // Session lifetime (seconds)
+    deviceBoundSessions: false,          // Bind sessions to the browser's key (DBSC)
+    deviceBoundCookieLifetimeS: 600,     // Bound cookie lifetime (seconds)
+    deviceBoundIncludeSite: false,       // Scope a bound session to the registrable domain
+    deviceBoundIssuanceWaitS: 60,        // How long issuance waits for a device binding (seconds)
+    maxSessions: 100000,                 // Most sign-on sessions per realm
+    maxSessionsPerSubject: 32,           // Most countable sessions per subject
+    sessionShedPerSweep: 100,            // Own surplus sessions ended per sweep
+    sessionWindow: "auto",               // Bounded session window; restart to apply
+    sessionCacheEntries: 10000,          // Sessions one process holds
+    sessionReadTimeoutMs: 2000,          // Session read timeout (milliseconds)
+    pendingTtlS: 600,                    // How long a sign-in waits at the screen (seconds)
+    mfaStepTtlS: 300,                    // How long a second-factor step waits (seconds)
+    multipleAccounts: true,              // Several signed-in accounts in one browser
+    maxBrowserAccounts: 10,              // Most accounts one browser remembers
+    rememberedAccountDays: 30,           // How long a signed-out account is remembered (days)
+    passwordAloneDoors: "",              // Password-only doors that accept a password alone
+    unauthenticatedSessions: false       // Offer "Continue without signing in"
   },
 
   // --- Audit log -------------------------------------------------------
@@ -436,6 +459,7 @@ var config = {
   gnap: {
     enabled: true,                                                         // Run the GNAP authorization server
     accessTokenFormat: "jwt-signed",                                       // Default access token format
+    accessTokenSigningAlg: "default",                                      // JWT access token signing algorithm
     tokenFormats: "jwt-signed,jwt-encrypted,macaroon,biscuit,zcap",        // Token formats offered
     zcapCryptosuite: "eddsa-jcs-2022",                                     // ZCAP proof suite
     accessTokenLifetimeS: 3600,                                            // Access token lifetime (seconds)
@@ -513,15 +537,20 @@ var config = {
 
   // --- Sign-in appearance ----------------------------------------------
   branding: {
-    layout: "centered",     // Sign-in layout
-    accentColor: "#12107c", // Accent colour
-    pageColor: "#f4f4f7",   // Page background colour
-    cardColor: "#ffffff",   // Card colour
-    textColor: "#222222",   // Text colour
-    displayName: "",        // Display name
-    logoAlt: "",            // Logo alternative text
-    logoLinkUrl: "",        // Logo link
-    logoMaxBytes: 262144    // Largest logo (bytes)
+    layout: "centered",         // Sign-in layout
+    accentColor: "#12107c",     // Accent colour
+    pageColor: "#f4f4f7",       // Page background colour
+    cardColor: "#ffffff",       // Card colour
+    textColor: "#222222",       // Text colour
+    darkAccentColor: "#8b93e6", // Dark accent colour
+    darkPageColor: "#121218",   // Dark page background colour
+    darkCardColor: "#1e1e2a",   // Dark card colour
+    darkTextColor: "#e8e8f2",   // Dark text colour
+    displayName: "",            // Display name
+    logoAlt: "",                // Logo alternative text
+    logoLinkUrl: "",            // Logo link
+    hideProduct: false,         // Hide the product
+    logoMaxBytes: 262144        // Largest logo (bytes)
   },
 
   // --- Profile photos --------------------------------------------------
@@ -587,39 +616,39 @@ var config = {
 
   // --- WebAuthn --------------------------------------------------------
   webauthn: {
-    enabled: true,                                                 // Offer security keys (WebAuthn)
-    rpName: "IYA STS",                                             // Relying party name
-    rpId: "",                                                      // RP ID override
-    allowedOrigins: "",                                            // Allowed origins
-    u2fAppIds: "",                                                 // Legacy U2F AppIDs
-    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,EdDSA,ES256,RS256", // Algorithms offered
-    insecureAlgorithms: false,                                     // Use insecure algorithms (development only)
-    pqcOnly: false,                                                // Request post-quantum algorithms only
-    pqcAlongsideClassical: false,                                  // Post-quantum passkey alongside a classical one
-    postQuantumAllowCredentials: "narrow",                         // Passkeys a sign-in names where a post-quantum one is required
-    clientLearning: false,                                         // Learn which clients cannot make an ML-DSA passkey
-    clientLearningFailures: 3,                                     // Failures before a client is no longer offered ML-DSA
-    clientLearningWindowHours: 168,                                // Window the failures are counted in
-    userVerification: "required",                                  // User verification
-    attestation: "direct",                                         // Attestation conveyance
-    attestationEnterpriseRpIds: "",                                // Enterprise attestation RP IDs
-    attestationPolicy: "by-mode",                                  // Attestation policy
-    attestationTrustAnchors: "",                                   // Attestation trust anchors (PEM)
-    attestationEvidenceTsaUrl: "",                                 // Passkey evidence timestamp authority URL
-    attestationEvidenceTsaTrustAnchors: "",                        // Passkey evidence TSA trust anchors (PEM)
-    attestationEvidenceHashAlgorithm: "sha256",                    // Passkey evidence hash-tree algorithm
-    passkeyHistoryDays: 400,                                       // Passkey history kept (days)
-    attestationAllowedAaguids: "",                                 // Allowed authenticator models (AAGUIDs)
-    attestationMinCertificationLevel: "none",                      // Least FIDO certification level
-    attestationRequireFips: false,                                 // Require a FIPS 140 certified model
-    attestationAllowSafetynet: false,                              // Trust android-safetynet attestation
-    attestationAndroidSoftwareKeys: false,                         // Accept Android keys not enforced in the TEE
-    timeoutMs: 60000,                                              // Ceremony timeout (ms)
-    authenticatorAttachment: "any",                                // Authenticator attachment (CTAP)
-    credProps: true,                                               // Ask for the credProps extension
-    primaryAllowed: true,                                          // Allow a passkey as a FIRST factor (passwordless)
-    mfaAllowed: true,                                              // Allow a passkey as a SECOND factor
-    maxKeysPerPerson: 10                                           // Keys per person
+    enabled: true,                                                       // Offer security keys (WebAuthn)
+    rpName: "IYA STS",                                                   // Relying party name
+    rpId: "",                                                            // RP ID override
+    allowedOrigins: "",                                                  // Allowed origins
+    u2fAppIds: "",                                                       // Legacy U2F AppIDs
+    algorithms: "ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256", // Algorithms offered
+    insecureAlgorithms: false,                                           // Use insecure algorithms (development only)
+    pqcOnly: false,                                                      // Request post-quantum algorithms only
+    pqcAlongsideClassical: false,                                        // Post-quantum passkey alongside a classical one
+    postQuantumAllowCredentials: "narrow",                               // Passkeys a sign-in names where a post-quantum one is required
+    clientLearning: false,                                               // Learn which clients cannot make an ML-DSA passkey
+    clientLearningFailures: 3,                                           // Failures before a client is no longer offered ML-DSA
+    clientLearningWindowHours: 168,                                      // Window the failures are counted in
+    userVerification: "required",                                        // User verification
+    attestation: "direct",                                               // Attestation conveyance
+    attestationEnterpriseRpIds: "",                                      // Enterprise attestation RP IDs
+    attestationPolicy: "by-mode",                                        // Attestation policy
+    attestationTrustAnchors: "",                                         // Attestation trust anchors (PEM)
+    attestationEvidenceTsaUrl: "",                                       // Passkey evidence timestamp authority URL
+    attestationEvidenceTsaTrustAnchors: "",                              // Passkey evidence TSA trust anchors (PEM)
+    attestationEvidenceHashAlgorithm: "sha256",                          // Passkey evidence hash-tree algorithm
+    passkeyHistoryDays: 400,                                             // Passkey history kept (days)
+    attestationAllowedAaguids: "",                                       // Allowed authenticator models (AAGUIDs)
+    attestationMinCertificationLevel: "none",                            // Least FIDO certification level
+    attestationRequireFips: false,                                       // Require a FIPS 140 certified model
+    attestationAllowSafetynet: false,                                    // Trust android-safetynet attestation
+    attestationAndroidSoftwareKeys: false,                               // Accept Android keys not enforced in the TEE
+    timeoutMs: 60000,                                                    // Ceremony timeout (ms)
+    authenticatorAttachment: "any",                                      // Authenticator attachment (CTAP)
+    credProps: true,                                                     // Ask for the credProps extension
+    primaryAllowed: true,                                                // Allow a passkey as a FIRST factor (passwordless)
+    mfaAllowed: true,                                                    // Allow a passkey as a SECOND factor
+    maxKeysPerPerson: 10                                                 // Keys per person
   },
 
   // --- Key material ----------------------------------------------------
@@ -627,6 +656,9 @@ var config = {
     source: "auto",                            // Where signing keys come from; restart to apply
     plaintextRetention: "timed",               // How long a decrypted private key is kept
     plaintextTtlS: 300,                        // Decrypted key idle timeout (seconds)
+    dataKeyIdleS: 300,                         // Unused data encryption key dropped from memory after (seconds)
+    caKeyIdleS: 60,                            // Unsealed certificate authority key kept for (seconds)
+    secureHeapBytes: 67108864,                 // OpenSSL secure heap (bytes); restart to apply
     signerModel: "per-algorithm",              // Signer model
     credentialSigner: "dedicated",             // Credential signing key
     credentialSignerRotationIntervalDays: 365, // Rotate the credential signing key every (days)
@@ -635,6 +667,7 @@ var config = {
     encryptionKeyOverlapDays: 30,              // A replaced request decryption key still decrypts for (days)
     offerKemEncryption: false,                 // Offer post-quantum / hybrid encryption to clients
     postQuantumSigning: true,                  // Post-quantum signing
+    storedCertificateRsaFloor: true,           // Hold a stored certificate to the RSA floors
     eddsaSigning: false,                       // EdDSA signing
     signingAlgorithms: "",                     // Signing algorithms this realm uses
     pqcOnly: false,                            // Sign post-quantum only
@@ -642,6 +675,7 @@ var config = {
     jwksCertificateUrl: false,                 // Name a published key's certificates by URL
     kidFormat: "internal",                     // Signed token kid format
     kekProvider: "file",                       // Key-encryption key provider; restart to apply
+    kekMaxAgeDays: 365,                        // Rotate a key-management key-encryption key after (days)
     kekTransitMount: "transit",                // Transit engine mount; restart to apply
     kekFile: "/run/secrets/sts-kek",           // Key-encryption key file; restart to apply
     kekRef: "",                                // Key-encryption key reference; restart to apply
@@ -669,6 +703,7 @@ var config = {
     signingKeyStore: "software",               // Where a realm's signing keys are made
     signingKeyToken: "",                       // The HSM token signing keys are made on; restart to apply
     pkcs11SynchronousSign: false,              // Allow blocking PKCS#11 calls
+    pkcs11CompositeKeys: false,                // Make composite keys in the HSM
     cellKekProvider: "none",                   // Where the cell key-encryption key is read from; restart to apply
     cellKekRef: "",                            // The cell key-encryption key's location; restart to apply
     cellKekField: "",                          // The field the cell key is in; restart to apply
@@ -677,6 +712,8 @@ var config = {
     dataKeyRotationDays: 365,                  // Rotate every data encryption key after (days)
     directoryCipher: "aes-256-gcm",            // Cipher for data stored in the directory
     dataKeyActivationLeadSeconds: 300,         // A new data encryption key is used after (seconds)
+    dataKeyMaxEncryptions: 2147483648,         // Most encryptions under one AES-GCM data encryption key
+    dataKeyEncryptionBlock: 16384,             // Encryptions a process reserves at a time
     dataKeyRetireAfterDays: 7,                 // Keep a replaced data encryption key at least (days)
     previousKekProvider: "none",               // Where the previous key-encryption key is read from; restart to apply
     previousKekRef: "",                        // The previous key-encryption key's location; restart to apply
@@ -705,6 +742,8 @@ var config = {
     signatureAlgorithm: "rsa-sha256",                  // XML signature algorithm
     canonicalizationAlgorithm: "exclusive",            // XML canonicalization
     allowSha1Signatures: false,                        // Accept SHA-1 XML signatures
+    xmlSignatureRsaExemptKeys: "",                     // RSA keys accepted under the XML signature floor
+    xmlSignatureRsaHonourGrandfathered: true,          // Keep accepting RSA keys registered before the floor
     organizationName: "sts",                           // Metadata OrganizationName
     organizationDisplayName: "Security token service", // Metadata OrganizationDisplayName
     organizationUrl: ""                                // Metadata OrganizationURL
@@ -727,8 +766,10 @@ var config = {
     distributionLdapPort: 0,                                                                                                               // Port published in ldap:// CRL addresses
     publishCrlToDirectory: true,                                                                                                           // Publish every CRL into the embedded directory
     autoBuild: true,                                                                                                                       // Build the certificate authority at startup; restart to apply
+    keyAlgorithm: "ec-p384",                                                                                                               // Default CA key algorithm
     signatureAlgorithm: "",                                                                                                                // Default CA signature algorithm
     alternativeKeyAlgorithm: "none",                                                                                                       // CA alternative (post-quantum) key algorithm
+    sshUserCaOffered: true,                                                                                                                // Offer SSH user certificates
     sshUserCaAlgorithms: "ssh-mldsa-65,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-256,rsa-sha2-512", // SSH user CA algorithms
     sshUserCaPqcOnly: false,                                                                                                               // SSH user certificates are post-quantum only
     sshUserCaPqcAlongsideClassical: false,                                                                                                 // SSH user certificates carry a post-quantum certificate too
@@ -745,10 +786,13 @@ var config = {
     caRenewal: true,                                                                                                                       // Renew CA certificates before they expire
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
+    caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
+    hsmKeyDestroyGraceDays: 30,                                                                                                            // Destroy a superseded CA key in the HSM after this many days
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
     personTlsClientCertificateMax: 5,                                                                                                      // TLS client certificates one person may hold
+    personSshCertificateMax: 20,                                                                                                           // SSH user certificates one person may hold
     personSigningKeyMax: 5,                                                                                                                // Signing key pairs one person may hold per profile
     applicationTlsClientCertificateMax: 5,                                                                                                 // TLS client certificates one application may hold
     messageSigningCertificateMax: 5,                                                                                                       // Message-signing certificates one holder may hold
@@ -768,6 +812,7 @@ var config = {
     revocationClockSkewS: 300,                                                                                                             // Clock skew allowed on CRL and OCSP freshness (seconds)
     revocationCrlIssuersFile: "",                                                                                                          // Certificates that may sign an indirect CRL
     revocationLdap: "ldaps",                                                                                                               // LDAP revocation addresses
+    revocationInternalHosts: "",                                                                                                           // Internal hosts revocation may be fetched from
     revocationLdapCaFile: "",                                                                                                              // CA certificates for ldaps revocation directories
     revocationHttpsCaFile: "",                                                                                                             // CA certificates for https CRL and OCSP servers
     revocationLdapDirectory: "",                                                                                                           // Directory for CRL names relative to their issuer
@@ -799,7 +844,7 @@ var config = {
     paranoidRevocationSigner: true,                                                                                                        // Paranoid: an OCSP responder or CRL signer
     paranoidFidoMds: true,                                                                                                                 // Paranoid: the FIDO Metadata Service BLOB signer
     paranoidPolicySigner: true,                                                                                                            // Paranoid: the signer of a policy export
-    policyExportAlgorithm: "RS256",                                                                                                        // Policy export signing algorithm
+    policyExportAlgorithm: "ES384",                                                                                                        // Policy export signing algorithm
     signerTrustAnchorsFile: "",                                                                                                            // Signer truststore: a PEM file of anchors and intermediates; restart to apply
     pinnedCertificateWarningDays: 30                                                                                                       // Pinned certificate expiry warning (days)
   },
@@ -863,6 +908,7 @@ var config = {
     expectRegistered: false,                                               // Expect every person to sign in from a registered device
     requireCompliantDevice: false,                                         // Require a compliant registered device
     requireCompliantDeviceForAdmin: "auto",                                // Administrators need a compliant registered device
+    adminRequirementArmAfterDays: 0,                                       // Arm the administrators' device requirement after (days)
     compliantDeviceAttested: false,                                        // A compliant device must also be attested
     refuseCompromised: true,                                               // Refuse a compromised device
     browserDevices: true,                                                  // Remembered browsers
@@ -873,6 +919,7 @@ var config = {
 
   // --- Hardware tokens -------------------------------------------------
   hardwareTokens: {
+    offered: true,               // Offer hardware tokens
     hardwareClaims: "inference"  // What earns a hardware-key claim
   },
 
@@ -883,6 +930,7 @@ var config = {
 
   // --- PIV -------------------------------------------------------------
   piv: {
+    offered: true,                                                             // Offer PIV certificates
     attestationAnchors: "",                                                    // PIV attestation roots (PEM)
     requireAttestation: false,                                                 // Require a PIV attestation for the PIV profiles
     pinPolicy: "any",                                                          // Weakest PIN policy an attested PIV key may have
@@ -895,6 +943,7 @@ var config = {
 
   // --- OpenPGP ---------------------------------------------------------
   openpgp: {
+    offered: true,                                                                                                                                                                                                                                                                                                                                  // Offer OpenPGP keys
     wkd: false,                                                                                                                                                                                                                                                                                                                                     // Publish keys in the Web Key Directory
     wkdDomains: "",                                                                                                                                                                                                                                                                                                                                 // Mail domains the Web Key Directory serves
     challengeLifetimeS: 600,                                                                                                                                                                                                                                                                                                                        // Registration challenge lifetime (seconds)
@@ -952,7 +1001,8 @@ var config = {
     authRequired: true,         // Require an access token on /admin-api
     clientSecret: "",           // The management API client's secret; restart to apply
     programWritesPerSubject: 0, // Management API writes per program per window
-    writeWindowS: 600           // Management API write window (seconds)
+    writeWindowS: 600,          // Management API write window (seconds)
+    burstWindowS: 10            // Management API burst window (seconds)
   },
 
   // --- Protocol debugger -----------------------------------------------
@@ -984,6 +1034,8 @@ var config = {
 
   // --- SAML 2.0 assertions ---------------------------------------------
   saml2: {
+    signatureAlgorithm: "",                                                // XML signature algorithm
+    xmlComposites: "",                                                     // Composite XML algorithms (provisional)
     assertionLifetimeMin: 60,                                              // Assertion lifetime (minutes)
     publishAlgorithmSupport: true,                                         // Publish algorithm support in metadata
     signAssertion: true,                                                   // Sign the assertion
@@ -1012,6 +1064,8 @@ var config = {
 
   // --- SAML 1.1 assertions ---------------------------------------------
   saml11: {
+    signatureAlgorithm: "",                                                // XML signature algorithm
+    xmlComposites: "",                                                     // Composite XML algorithms (provisional)
     assertionLifetimeMin: 60,                                              // Assertion lifetime (minutes)
     signAssertion: true,                                                   // Sign the assertion
     signResponse: true,                                                    // Sign the response
@@ -1030,9 +1084,11 @@ var config = {
 
   // --- WS-Trust --------------------------------------------------------
   wstrust: {
+    signatureAlgorithm: "",                       // XML signature algorithm
+    xmlComposites: "",                            // Composite XML algorithms (provisional)
     tokenLifetimeMin: 60,                         // Token lifetime (minutes)
     maxTokenLifetimeMin: 1440,                    // Longest lifetime a request may ask for (minutes)
-    jwtAlgorithm: "RS256",                        // JWT signature algorithm
+    jwtAlgorithm: "ES384",                        // JWT signature algorithm
     jwtCertificateHeader: "x5u",                  // JWT certificate header
     acceptClientCertificate: true,                // Accept the TLS client certificate as the requester's credential
     acceptKerberos: true,                         // Accept a Kerberos token
@@ -1052,6 +1108,8 @@ var config = {
 
   // --- WS-Federation ---------------------------------------------------
   wsfed: {
+    signatureAlgorithm: "",   // XML signature algorithm
+    xmlComposites: "",        // Composite XML algorithms (provisional)
     idpInitiatedSso: false,   // Identity-provider-initiated sign-in
     spInitiatedSso: true,     // Relying-party-initiated sign-in
     assertionLifetimeMin: 60  // Assertion lifetime (minutes)
@@ -1084,6 +1142,7 @@ var config = {
     sessionTimeoutS: 300,                                                                                                                                                                                                                                                                                      // TLS session lifetime (s)
     sessionCacheSize: 2048,                                                                                                                                                                                                                                                                                    // TLS session cache size (sessions)
     resumedChainWaitMs: 2000,                                                                                                                                                                                                                                                                                  // Wait for a resumed session's certificate chain (ms)
+    acceptSha224ClientCertificates: false,                                                                                                                                                                                                                                                                     // Accept client certificates signed over SHA-224
     trustAnchorsFile: "",                                                                                                                                                                                                                                                                                      // Client certificate trust anchors file; restart to apply
     selfSignedValidityYears: 2,                                                                                                                                                                                                                                                                                // Self-signed certificate validity (years); restart to apply
     selfSignedOrganization: "iya-sts"                                                                                                                                                                                                                                                                          // Self-signed certificate organization; restart to apply
@@ -1104,6 +1163,7 @@ var config = {
     tlsPort: 636,                                                                                                                  // LDAPS port; restart to apply
     autocreateUsers: true,                                                                                                         // Auto-create users
     maxEntries: 2000,                                                                                                              // Maximum entries
+    maxCertificatesPerEntry: 8,                                                                                                    // Certificates stored on one entry
     workerDirectory: "auto",                                                                                                       // Directory held in memory, or as a window; restart to apply
     workerCacheEntries: 10000,                                                                                                     // Directory window size (entries)
     workerDirectoryTimeoutMs: 2000,                                                                                                // Worker directory read timeout (ms)
@@ -1117,8 +1177,16 @@ var config = {
     groupMembersReadable: false                                                                                                    // Members may read their group's member list
   },
 
+  // --- Outbound TLS ----------------------------------------------------
+  outboundTls: {
+    defaultProfile: "auto", // Default outbound TLS profile
+    profiles: "",           // Outbound TLS profiles
+    rules: ""               // Outbound TLS profile rules
+  },
+
   // --- OID4VCI ---------------------------------------------------------
   oid4vci: {
+    enabled: true,                                                     // Offer verifiable credential issuance
     walletUrl: "",                                                     // Web wallet URL
     walletInvocation: "openid-credential-offer",                       // How a wallet app is handed an offer
     authorizationServer: "",                                           // Authorization server
@@ -1135,13 +1203,14 @@ var config = {
     responseEncryptionEncValues: "A128GCM,A256GCM",                    // Response encryption: enc values
     responseEncryptionRequired: false,                                 // Require encrypted credential responses
     credentialLifetimeS: 2592000,                                      // Issued credential lifetime (s)
-    credentialSigningAlgorithm: "RS256",                               // Algorithm credentials are signed with
+    credentialSigningAlgorithm: "ES384",                               // Algorithm credentials are signed with
     mdocDoctype: "urn:iya:sts:mdoc:identity",                          // mdoc document type
     mdocNamespace: "urn:iya:sts:mdoc",                                 // mdoc data namespace
     mdocValidityDays: 365,                                             // mdoc validity (days)
     mdocAgeThresholds: "18,21",                                        // mdoc age-over thresholds
     mdocIssuingCountry: "US",                                          // mdoc issuing country
     mdocIssuingAuthority: "Iya STS",                                   // mdoc issuing authority
+    mdocSigningAlgorithm: "ES256",                                     // mdoc signature algorithm
     credentialCertificateHeader: "x5c",                                // Credential certificate header
     trustedListCertificateHeader: "x5c",                               // Trusted list certificate header
     trustedListTerritory: "",                                          // Trusted list scheme territory
@@ -1174,7 +1243,7 @@ var config = {
     clientIdPrefix: "pre-registered",                       // Client Identifier prefix of a signed request
     x509DnsName: "",                                        // DNS name of the x509_san_dns Client Identifier
     x509SigningAlgorithm: "ES256",                          // Signing algorithm of an x509 Client Identifier request
-    requestObjectSigningAlgorithm: "RS256",                 // Signing algorithm of a signed request
+    requestObjectSigningAlgorithm: "ES384",                 // Signing algorithm of a signed request
     verifierAttestation: "",                                // Verifier Attestation JWT
     claims: "given_name,family_name",                       // Requested claims
     presentationRequestTtlS: 600,                           // Presentation request lifetime (s)
@@ -1210,7 +1279,7 @@ var config = {
 
   // --- OpenID Federation -----------------------------------------------
   oidfed: {
-    signingAlg: "ES256",                           // Federation Entity Key algorithm
+    signingAlg: "ES384",                           // Federation Entity Key algorithm
     keyRotationDays: 180,                          // Federation Entity Key lifetime (days)
     keyOverlapDays: 14,                            // Federation Entity Key overlap (days)
     statementLifetimeS: 86400,                     // Entity Statement lifetime (s)
@@ -1245,7 +1314,7 @@ var config = {
     personPublishing: false,     // Publish a did:web for a person
     personCustody: "wallet",     // Who holds the private key of a person's DID
     personMaxPerPerson: 3,       // Published DIDs one person may hold
-    personKeyAlgorithm: "ES256"  // Key algorithm of a realm-generated DID key
+    personKeyAlgorithm: "ES384"  // Key algorithm of a realm-generated DID key
   },
 
   // --- W3C VC API ------------------------------------------------------
@@ -1297,10 +1366,11 @@ var config = {
     pkinitRequireFreshness: true,                          // PKINIT requires a freshness token
     pkinitRequirePaChecksum2: false,                       // PKINIT requires paChecksum2
     pkinitLegacyKdf: false,                                // PKINIT accepts RFC 4556's own key derivation
-    pkinitKdcKeyAlgorithm: "ec-p256",                      // PKINIT KDC key algorithm
+    pkinitKdcKeyAlgorithm: "ec-p384",                      // PKINIT KDC key algorithm
     anonymousPkinit: true,                                 // Anonymous PKINIT (FAST armor)
     spnegoLoginButton: true,                               // Offer Kerberos at the sign-in screen
-    s2kparams: "omit"                                      // Send s2kparams
+    s2kparams: "omit",                                     // Send s2kparams
+    s2kIterationsGraceDays: 90                             // Days before an old-count Kerberos key is refused
   },
 
   // --- SCIM ------------------------------------------------------------
@@ -1311,6 +1381,7 @@ var config = {
     bulkMaxPayloadSize: 1048576, // Bulk payload limit
     authDiscovery: false,        // Authenticate discovery too
     inventOnCreate: true,        // Fill a provisioned person in (development mode)
+    protectAdministrators: true, // Refuse SCIM writes of administrators
     authRealm: "SCIM",           // Authentication realm
     scopeRead: "scim:read",      // OAuth scope to read
     scopeWrite: "scim:write",    // OAuth scope to write
@@ -1349,6 +1420,13 @@ var config = {
     caFile: ""                  // CA certificates file
   },
 
+  // --- XACML -----------------------------------------------------------
+  conditionalAccess: {
+    enabled: false,         // Conditional access
+    maxPolicies: 200,       // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440  // How long a shared signal counts
+  },
+
   // --- AuthZEN ---------------------------------------------------------
   authzen: {
     enabled: true,                     // AuthZEN enabled
@@ -1375,9 +1453,16 @@ var config = {
     accessRequestDisplay: false,       // Display hints on access requests
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
+    accessRequestCatalogItemFields: false, // Catalog item details on access requests
+    accessRequestCatalogScopes: false, // Dependent catalog on access requests
     accessRequestActor: false,         // Acting parties on access requests
+    accessRequestActorRouting: false,  // Route access requests by actor
+    accessRequestActorAssertions: false, // Actor assertions on access requests
     accessRequestBulk: false,          // Bulk access requests
+    accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
+    accessRequestStandingCallbacks: false, // Standing access request subscriptions
+    accessRequestSignals: false,       // Access request events over Shared Signals
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)
     externalPdp: false,                // Ask an external PDP before a token exchange.
@@ -1497,23 +1582,31 @@ var config = {
     expansionMaxRatio: 100,                                // Largest expansion ratio
     importStallMinutes: 15,                                // An import with no progress is abandoned after (minutes)
     uploadSweepS: 60,                                      // Upload clean-up interval (seconds)
+    uploadsInProgressPerPerson: 2,                         // Dataset uploads in progress per person
+    uploadBytesInProgressPerPerson: 4294967296,            // Dataset upload bytes in progress per person
+    uploadsInProgressPerRealm: 4,                          // Dataset uploads in progress per realm
+    uploadBytesInProgressPerRealm: 8589934592,             // Dataset upload bytes in progress per realm
     datasetShrinkLimitPercent: 50,                         // Largest shrink accepted (percent)
     supersededRetentionDays: 30,                           // Keep a superseded version (days)
+    maxVersionsKept: 8,                                    // Dataset versions kept
     geoStaleAfterDays: 45,                                 // Geolocation and ASN data is stale after (days)
     ipListStaleAfterHours: 24,                             // Tor and reputation lists are stale after (hours)
     recordFailures: true,                                  // Record attributable failures
     failureRetentionDays: 30,                              // Keep failures (days)
     assessSignIns: true,                                   // Assess every sign-in
     enforceInDevelopment: false,                           // Enforce risk decisions in development mode
+    refuseProtectedHighWithoutStepUp: false,               // Refuse a HIGH-risk administrator who holds no second factor
     standingValidMinutes: 720,                             // A person's standing answers for (minutes)
     fingerprinting: false,                                 // Fingerprint the browser at sign-in
     breachCheck: "on",                                     // Refuse passwords known from data breaches
+    breachCheckFailClosed: false,                          // Refuse a password the breach service could not check
     breachCheckAtSignIn: true,                             // Ask a breached password to be changed at sign-in
     breachApiUrl: "https://api.pwnedpasswords.com/range/", // Pwned Passwords range API
     breachCacheMinutes: 60,                                // Keep a range answer (minutes)
     breachCacheSize: 5000,                                 // Range answers each process keeps
     breachTimeoutMs: 3000,                                 // Wait for the range API (milliseconds)
     mdsTrustAnchors: "",                                   // FIDO metadata trust anchors (PEM)
+    mdsAcceptRsa2048: true,                                // Accept FIDO metadata signed with RSA-2048
     mdsUrl: "",                                            // FIDO metadata BLOB address
     mdsRefreshS: 86400,                                    // Download the FIDO metadata every (seconds)
     mdsMaxBytes: 33554432,                                 // Largest FIDO metadata BLOB (bytes)
@@ -1557,11 +1650,11 @@ var config = {
 
   // --- Group claim -----------------------------------------------------
   groups: {
-    claim: true,             // Carry a groups claim
-    claimName: "groups",     // Claim name
-    claimValue: "cn",        // What names a group
-    claimFromMemberOf: true, // Believe an entry's own memberOf
-    claimMaxBytes: 4096      // Largest groups claim in a token (bytes)
+    claim: true,              // Carry a groups claim
+    claimName: "groups",      // Claim name
+    claimValue: "cn",         // What names a group
+    claimFromMemberOf: false, // Believe an entry's own memberOf (retired, ignored)
+    claimMaxBytes: 4096       // Largest groups claim in a token (bytes)
   },
 
   // --- Roles -----------------------------------------------------------
@@ -1580,6 +1673,8 @@ var config = {
   // --- Audit export ----------------------------------------------------
   auditExport: {
     enabled: true,                                                                                                 // Audit export
+    localDatabase: true,                                                                                           // Count the local database as an audit export target; restart to apply
+    allowNone: false,                                                                                              // Allow no audit export destination; restart to apply
     intervalS: 5,                                                                                                  // Delivery interval (seconds)
     batch: 50,                                                                                                     // Events per destination per run
     timeoutMs: 5000,                                                                                               // Delivery timeout (milliseconds)
@@ -1597,6 +1692,7 @@ var config = {
 
   // --- Delegation ------------------------------------------------------
   delegation: {
+    enabled: true,                  // Let a person name who may act for them
     maxRecords: 2000,               // Maximum delegation acts held
     defaultSemantics: "delegation", // Default semantics of an act
     protectedGroups: "",            // Groups never acted for
@@ -1776,7 +1872,8 @@ var config = {
   signing: {
     rotationIntervalDays: 90,            // Rotate each signing key every (days)
     credentialRotationIntervalDays: 365, // Rotate the credential signing key every (days)
-    retiredKeyGraceDays: 0               // Keep a retired key verifying for (days)
+    retiredKeyGraceDays: 0,              // Keep a retired key verifying for (days)
+    revokedKeyGraceLimitHours: 24        // Stop trusting a revoked signing key after (hours)
   },
 
   // --- Scheduler -------------------------------------------------------
@@ -1862,6 +1959,7 @@ var config = {
     signInAlerts: true,                                                         // Sign-in alerts
     signInAlertLevel: "MEDIUM",                                                 // Sign-in alert level
     signInAlertWindowS: 86400,                                                  // Sign-in alert window (seconds)
+    secondFactorAlertWindowS: 3600,                                             // Refused second factor alert window (seconds)
     expiryReminders: true,                                                      // Credential expiry reminders
     expiryReminderDays: "30,7,1",                                               // Credential expiry reminder days
     expiryReminderKinds: "certificate,piv,smime,tls-client,signin-certificate"  // Credentials an expiry reminder names
@@ -1869,19 +1967,114 @@ var config = {
 
   // --- Reporting -------------------------------------------------------
   report: {
-    syncMaxRows: 500,           // Synchronous report row cap
-    syncMaxBytes: 1000000,      // Synchronous report byte cap
-    syncMaxMs: 10000,           // Synchronous report time cap (milliseconds)
-    asyncMaxMs: 120000,         // Report job time cap (milliseconds)
-    asyncMaxRows: 100000,       // Report job row cap
-    asyncMaxBytes: 32000000,    // Report job byte cap
-    pdfMaxRows: 2000,           // PDF report row cap
-    pdfMaxPages: 100,           // PDF report page cap
-    maxConcurrentPerRealm: 2,   // Report jobs running per realm
-    maxConcurrentPerSubject: 1, // Report jobs running per person
-    actWindowS: 600,            // Report act window (seconds)
-    artifactRetentionS: 86400,  // How long a report result is kept (seconds)
-    jobRetentionS: 604800       // How long a report job row is kept (seconds)
+    syncMaxRows: 500,                  // Synchronous report row cap
+    syncMaxBytes: 1000000,             // Synchronous report byte cap
+    syncMaxMs: 10000,                  // Synchronous report time cap (milliseconds)
+    asyncMaxMs: 120000,                // Report job time cap (milliseconds)
+    asyncMaxRows: 100000,              // Report job row cap
+    asyncMaxBytes: 32000000,           // Report job byte cap
+    pdfMaxRows: 2000,                  // PDF report row cap
+    pdfMaxPages: 100,                  // PDF report page cap
+    maxConcurrentPerRealm: 2,          // Report jobs running per realm
+    maxConcurrentPerSubject: 1,        // Report jobs running per person
+    actWindowS: 600,                   // Report act window (seconds)
+    burstWindowS: 10,                  // Report burst window (seconds)
+    artifactsPerPerson: 20,            // Report results kept per person
+    artifactBytesPerPerson: 256000000, // Report result bytes kept per person
+    artifactRetentionS: 86400,         // How long a report result is kept (seconds)
+    jobRetentionS: 604800              // How long a report job row is kept (seconds)
+  },
+
+  // --- Portal pages ----------------------------------------------------
+  portalPages: {
+    "section.owned": true,            // Show Resources I own
+    "section.sharing": true,          // Show Sharing
+    "section.signIn": true,           // Show How I sign in
+    overview: true,                   // Show Overview
+    "overview.updateCore": false,     // Update core LDAP attributes
+    "overview.updateExtended": false, // Update extended LDAP attributes
+    applications: true,               // Show Applications
+    signals: true,                    // Show Security activity
+    signIns: true,                    // Show Recent sign-ins
+    consents: true,                   // Show Consents
+    gnap: true,                       // Show GNAP grants
+    email: true,                      // Show Email
+    pseudonyms: true,                 // Show Sign-in names
+    claimLanguages: true,             // Show Claim languages
+    selfService: true,                // Show Self-service
+    ownedRoles: true,                 // Show Roles you own
+    ownedGroups: true,                // Show Groups you own
+    ownedServiceAccounts: true,       // Show Service accounts you own
+    ownedApplications: true,          // Show Applications you own
+    shared: true,                     // Show What I share
+    sharedWithMe: true,               // Show Shared with me
+    password: true,                   // Show Password
+    keys: true,                       // Show Passkeys
+    tokensAndKeys: true,              // Show Tokens and keys
+    mfa: true,                        // Show Authenticator app
+    signingKey: true,                 // Show Signing keys
+    certificates: true,               // Show Certificates
+    appPasswords: true,               // Show App passwords
+    kerberos: true,                   // Show Kerberos
+    delegate: true,                   // Show Who may act for you
+    selfIssued: true,                 // Show Self-issued IDs
+    wallet: true,                     // Show Add to your wallet
+    devices: true,                    // Show Devices
+    ciba: true,                       // Show Sign-in requests
+    accessRequests: true,             // Show Access requests
+    accessRequest: true,              // Show Your access requests
+    device: true,                     // Show Sign in a device
+    claimSources: true,               // Show Claim sources
+    connectedAccounts: true           // Show Connected accounts
+  },
+
+  // --- Transactions ----------------------------------------------------
+  transactions: {
+    defaultTtlS: 600,              // Default transaction lifetime (seconds)
+    maxTtlS: 3600,                 // Longest transaction lifetime (seconds)
+    bodyRetentionS: 86400,         // How long a finished transaction keeps its body (seconds)
+    tombstoneRetentionS: 31622400, // How long a transaction tombstone is kept (seconds)
+    maxLive: 100000,               // Live transactions kept
+    maxTombstones: 5000000,        // Transaction tombstones kept
+    pendingRetireS: 900,           // When an unsettled redemption becomes unknown (seconds)
+    createsPerSubject: 60,         // Transaction identifiers created per person per window
+    createWindowS: 60              // Transaction create window (seconds)
+  },
+
+  // --- Self-service ----------------------------------------------------
+  selfService: {
+    enabled: false,                       // Self-service
+    nativeRegistration: false,            // Native self-registration
+    socialRegistration: false,            // Social self-registration
+    identityLinking: false,               // Identity linking
+    profileManagement: false,             // Profile management
+    authenticationManagement: false,      // Authentication management
+    emailVerificationRequired: false,     // Email verification required
+    administratorApprovalRequired: false, // Administrator approval required
+    termsAcceptanceRequired: false,       // Terms acceptance required
+    privacyConsentRequired: false,        // Privacy consent required
+    marketingConsent: false,              // Offer marketing consent
+    reacceptance: false,                  // Ask again when terms change
+    botProtection: false,                 // Bot protection
+    accountDeletion: false,               // Account deletion
+    sessionManagement: false,             // Session management
+    risk: false,                          // Registration risk
+    defaultAccountStatus: "inactive",     // Default account status
+    defaultRoles: "",                     // Default roles
+    defaultGroups: "",                    // Default groups
+    registrationExpiration: 1440,         // Incomplete registration lifetime (minutes)
+    maxPendingRegistrations: 200,         // Unactivated registrations at most
+    maxSignupsPerHour: 500,               // Native sign-ups per hour at most
+    maxSignupsPerHourPerClient: 10,       // Native sign-ups per hour per client at most
+    allowedEmailDomains: "",              // Allowed email domains
+    requiredAttributes: "",               // Required attributes
+    identitiesPerProvider: 1,             // Identities per provider
+    deletionRetentionDays: 30,            // Deletion retention (days)
+    attemptsPerAddress: 10,               // Registration attempts per address
+    termsVersion: "",                     // Terms version
+    termsUrl: "",                         // Terms URL
+    privacyVersion: "",                   // Privacy notice version
+    privacyUrl: ""                        // Privacy notice URL
   },
 
   // --- Listener: Main port ---------------------------------------------

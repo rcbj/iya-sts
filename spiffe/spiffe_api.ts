@@ -1129,7 +1129,7 @@ class SpiffeApi {
    *   `{ ok: false, errorCode, status, message }`
    */
   issueJoinToken(request) {
-    const { log, crypto, config, nowSec, spiffeId, registry, audit,
+    const { log, crypto, config, nowSec, registry, audit,
             status } = this.deps;
     const self = this;
     const asked = request || {};
@@ -1245,8 +1245,8 @@ class SpiffeApi {
    * @returns the handlers by method name
    */
   buildAgentHandlers() {
-    const { log, rpc, registry, spiffeId, errorCodes, ca, auth, nowSec,
-            crypto, stats, status, audit, config } = this.deps;
+    const { log, rpc, registry, spiffeId, errorCodes, ca, auth,
+            crypto, stats, status, audit } = this.deps;
     const self = this;
     log.debug("Entering SpiffeApi.buildAgentHandlers().");
     const attestation = this.nodeAttestation();
@@ -1420,86 +1420,91 @@ class SpiffeApi {
           throw e;
         }
         const agentId = verified.agentId;
-        const existing = registry.agentById(agentId);
+        // THE WRITING HALF IS ONE UNIT OF WORK (#1590), opened once the
+        // attestor and its conversation are done: no remote call and no wait
+        // for the client inside it.
         try {
-          if (existing && existing.banned) {
-            // One of the few refusals in this service, and it earns its
-            // place: a ban that did not refuse would make the button on
-            // /admin/spiffe/agents a lie. PERMISSION_DENIED with the reason
-            // SPIRE uses.
-            errorCodes.mark(call, 'STS-SPIFFE-0052');
-            throw rpc.permissionDenied('The agent ' + agentId + ' is banned ' +
-                                       'on this server. Unban it from ' +
-                                       '/admin/spiffe/agents or with the ' +
-                                       'management API.');
-          }
-          if (existing && !verified.canReattest) {
-            // SPIRE's rule for evidence that is not re-attestable (a join
-            // token, and the trust-on-first-use cloud documents): it attests
-            // an agent ONCE, and presenting it again is somebody else holding
-            // a copy. Deleting the agent is how an operator lets it back.
-            errorCodes.mark(call, 'STS-SPIFFE-0083');
-            throw rpc.permissionDenied('The agent ' + agentId + ' has ' +
-              'already attested, and ' + attestationType + ' evidence is not ' +
-              're-attestable. Delete the agent from /admin/spiffe/agents to ' +
-              'let it attest again.');
-          }
-          // `spiffe.agentSvidTtl`, where 0 — its default, and the literal
-          // this was — means spiffe.svidTtl. See agentSvidTtl().
-          const svid = await ca.signCsr(Buffer.from(csr), agentId,
-                                        { ttl: self.agentSvidTtl() });
-          const recorded = registry.recordAttestation(agentId, {
-            attestationType: attestationType,
-            selectors: verified.selectors,
-            canReattest: verified.canReattest,
-            svidHash: crypto.digest('sha256', svid.certificateDer, 'hex')
-              .slice(0, 32),
-            expiresAt: svid.expiresAt
-          });
-          if (recorded && recorded.banned) {
-            errorCodes.mark(call, 'STS-SPIFFE-0052');
-            throw rpc.permissionDenied('The agent ' + agentId + ' is banned.');
-          }
-          // The evidence is spent HERE, at the successful attestation, and
-          // not when it was verified — the same reasoning that puts
-          // oauth2_bcp.js's transaction check at the point the values are
-          // spent rather than at the top of the endpoint.
-          verified.commit();
-          stats.recordSvid('X.509', {
-            subject: agentId, entryId: '', serial: svid.serialHex,
-            expiresAt: svid.expiresAt,
-            // See buildX509Response() in spiffe_workload.ts: the directory
-            // files this agent's identity by the certificate it was just
-            // given.
-            certificate: svid.certificate
-          });
-          // THE ATTESTED AGENT IS AN IDENTITY, AND IT REACHES THE FUNNEL
-          // HERE, below every refusal — a row must mean "a credential was
-          // ACCEPTED", the rule `recordAuthentication()` itself follows.
-          auth.recordIdentity({
-            presented: agentId,
-            protocol: 'SPIFFE',
-            method: verified.method,
-            note: verified.note
-          });
-          return {
-            result: {
-              svid: {
-                // **THE WHOLE CHAIN, LEAF FIRST, ANCHOR EXCLUDED.**
-                // `cert_chain` is a `repeated bytes` in `svid.proto`; since
-                // 2026-09-11 this realm's SPIFFE Issuing CA and its
-                // Intermediate sit between every SVID and the anchor, and an
-                // agent handed only the leaf cannot build a path to the
-                // bundle it was given. `spiffe_ca.ts`'s `chainDerOf()` is the
-                // one place the order is decided.
-                cert_chain: svid.chainCertificatesDer,
-                id: spiffeId.toProto(agentId),
-                expires_at: String(svid.expiresAt),
-                hint: ''
-              },
-              reattestable: verified.canReattest
+          return await rpc.asUnit('Agent.AttestAgent', call, async () => {
+            const existing = registry.agentById(agentId);
+            if (existing && existing.banned) {
+              // One of the few refusals in this service, and it earns its
+              // place: a ban that did not refuse would make the button on
+              // /admin/spiffe/agents a lie. PERMISSION_DENIED with the reason
+              // SPIRE uses.
+              errorCodes.mark(call, 'STS-SPIFFE-0052');
+              throw rpc.permissionDenied('The agent ' + agentId + ' is ' +
+                'banned on this server. Unban it from /admin/spiffe/agents or ' +
+                'with the management API.');
             }
-          };
+            if (existing && !verified.canReattest) {
+              // SPIRE's rule for evidence that is not re-attestable (a join
+              // token, and the trust-on-first-use cloud documents): it attests
+              // an agent ONCE, and presenting it again is somebody else holding
+              // a copy. Deleting the agent is how an operator lets it back.
+              errorCodes.mark(call, 'STS-SPIFFE-0083');
+              throw rpc.permissionDenied('The agent ' + agentId + ' has ' +
+                'already attested, and ' + attestationType + ' evidence is ' +
+                'not re-attestable. Delete the agent from ' +
+                '/admin/spiffe/agents to let it attest again.');
+            }
+            // `spiffe.agentSvidTtl`, where 0 — its default, and the literal
+            // this was — means spiffe.svidTtl. See agentSvidTtl().
+            const svid = await ca.signCsr(Buffer.from(csr), agentId,
+                                          { ttl: self.agentSvidTtl() });
+            const recorded = registry.recordAttestation(agentId, {
+              attestationType: attestationType,
+              selectors: verified.selectors,
+              canReattest: verified.canReattest,
+              svidHash: crypto.digest('sha256', svid.certificateDer, 'hex')
+                .slice(0, 32),
+              expiresAt: svid.expiresAt
+            });
+            if (recorded && recorded.banned) {
+              errorCodes.mark(call, 'STS-SPIFFE-0052');
+              throw rpc.permissionDenied('The agent ' + agentId +
+                                         ' is banned.');
+            }
+            // The evidence is spent HERE, at the successful attestation, and
+            // not when it was verified — the same reasoning that puts
+            // oauth2_bcp.js's transaction check at the point the values are
+            // spent rather than at the top of the endpoint.
+            verified.commit();
+            stats.recordSvid('X.509', {
+              subject: agentId, entryId: '', serial: svid.serialHex,
+              expiresAt: svid.expiresAt,
+              // See buildX509Response() in spiffe_workload.ts: the directory
+              // files this agent's identity by the certificate it was just
+              // given.
+              certificate: svid.certificate
+            });
+            // THE ATTESTED AGENT IS AN IDENTITY, AND IT REACHES THE FUNNEL
+            // HERE, below every refusal — a row must mean "a credential was
+            // ACCEPTED", the rule `recordAuthentication()` itself follows.
+            auth.recordIdentity({
+              presented: agentId,
+              protocol: 'SPIFFE',
+              method: verified.method,
+              note: verified.note
+            });
+            return {
+              result: {
+                svid: {
+                  // **THE WHOLE CHAIN, LEAF FIRST, ANCHOR EXCLUDED.**
+                  // `cert_chain` is a `repeated bytes` in `svid.proto`; since
+                  // 2026-09-11 this realm's SPIFFE Issuing CA and its
+                  // Intermediate sit between every SVID and the anchor, and an
+                  // agent handed only the leaf cannot build a path to the
+                  // bundle it was given. `spiffe_ca.ts`'s `chainDerOf()` is the
+                  // one place the order is decided.
+                  cert_chain: svid.chainCertificatesDer,
+                  id: spiffeId.toProto(agentId),
+                  expires_at: String(svid.expiresAt),
+                  hint: ''
+                },
+                reattestable: verified.canReattest
+              }
+            };
+          });
         } catch (e) {
           // THE EVIDENCE IS GIVEN BACK: nothing was attested, so nothing is
           // spent. The error is the call's answer, unchanged.
@@ -1804,8 +1809,7 @@ class SpiffeApi {
     log.debug('Entering SpiffeApi.derFromJwk().');
     try {
       log.debug('Leaving SpiffeApi.derFromJwk().');
-      return crypto.publicKeyFromJwk(jwk)
-        .export({ type: 'spki', format: 'der' });
+      return crypto.exportSpkiDer(crypto.publicKeyFromJwk(jwk));
     } catch (e) {
       // A key this node cannot import. Empty rather than fatal: the rest of the
       // bundle is still usable, and a caller sees a key with no material rather
@@ -1816,7 +1820,6 @@ class SpiffeApi {
       log.debug('Leaving SpiffeApi.derFromJwk().');
       return Buffer.alloc(0);
     }
-    log.debug('Leaving SpiffeApi.derFromJwk().');
   }
 
   /**
@@ -1889,7 +1892,7 @@ class SpiffeApi {
       let jwk: any = {};
       try {
         const cert = crypto.parseCertificate(der);
-        jwk = cert.publicKey.export({ format: 'jwk' });
+        jwk = crypto.exportJwk(cert.publicKey);
         delete jwk.key_ops;
         delete jwk.ext;
       } catch (e) {
@@ -1909,9 +1912,9 @@ class SpiffeApi {
       const der = Buffer.from(authority.public_key || []);
       if (!der.length) return;
       try {
-        const jwk = crypto.publicKeyOf({ key: der, format: 'der',
-                                         type: 'spki' })
-          .export({ format: 'jwk' });
+        const jwk = crypto.exportJwk(crypto.publicKeyOf({ key: der,
+                                                          format: 'der',
+                                                          type: 'spki' }));
         delete jwk.key_ops;
         delete jwk.ext;
         jwk.use = 'jwt-svid';
@@ -2461,7 +2464,6 @@ class SpiffeApi {
       log.debug('Leaving SpiffeApi.spiffeIdFromCsr().');
       return '';
     }
-    log.debug('Leaving SpiffeApi.spiffeIdFromCsr().');
   }
 
   /**

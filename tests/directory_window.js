@@ -55,6 +55,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'directory_window',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_TEST_DIRECTORY_WINDOW_CHILD';
 const BASE = 'dc=example,dc=com';
@@ -920,7 +921,11 @@ function fakeDatabase() {
       return rows([one]);
     }
     if (/^INSERT INTO sts_changes/.test(text)) {
-      for (let i = 0; i + 3 < p.length; i += 4) {
+      // A row is five parameters since `txn` (#1590 P5): counted from
+      // the statement's column list, so either shape reads.
+      const width = /sts_changes \(([^)]*)\)/.exec(text)[1].split(',')
+        .length;
+      for (let i = 0; i + width - 1 < p.length; i += width) {
         db.log.push({ seq: db.log.length + 1, origin: p[i], kind: p[i + 1],
                       realm: p[i + 2], key: p[i + 3] });
       }
@@ -1390,35 +1395,44 @@ async function childMain() {
   };
   let threw = '';
   try {
-    if (process.env.DW_PART === 'mode-memory' ||
-        process.env.DW_PART === 'mode-lru') {
-      const answers = twoModes();
-      fs.writeFileSync(process.env.PROBE_OUT,
-                       JSON.stringify({ answers: answers, seen: [],
-                                        threw: '' }));
-      process.exit(0);
-    } else if (process.env.DW_PART === 'first-whole' ||
-               process.env.DW_PART === 'first-lru') {
-      const answers = await firstStart();
-      fs.writeFileSync(process.env.PROBE_OUT,
-                       JSON.stringify({ answers: answers, seen: [],
-                                        threw: '' }));
-      process.exit(0);
-    } else if (process.env.DW_PART === 'ldap') {
-      throughTheDirectory(t);
-    } else if (process.env.DW_PART === 'refusal') {
-      process.env.STS_PERSISTENCE_MODE = 'memory';
-      process.env.LDAP_WORKER_DIRECTORY = 'postgres-lru';
-      const persistence = require('../persistence/persistence');
-      let message = '';
-      await persistence.start().catch(function (e) {
-        message = e.message;
-      });
-      t.check(/STS-LDAP-0133/.test(message) && /persistence\.mode/.test(
-        message), 'G1. postgres-lru with a memory store does not start ' +
-        '(STS-LDAP-0133), and the message says which setting', message);
-    } else {
-      await throughPersistence(t);
+    switch (process.env.DW_PART) {
+      case 'mode-memory':
+      case 'mode-lru': {
+        const answers = twoModes();
+        fs.writeFileSync(process.env.PROBE_OUT,
+                         JSON.stringify({ answers: answers, seen: [],
+                                          threw: '' }));
+        process.exit(0);
+        break;
+      }
+      case 'first-whole':
+      case 'first-lru': {
+        const answers = await firstStart();
+        fs.writeFileSync(process.env.PROBE_OUT,
+                         JSON.stringify({ answers: answers, seen: [],
+                                          threw: '' }));
+        process.exit(0);
+        break;
+      }
+      case 'ldap':
+        throughTheDirectory(t);
+        break;
+      case 'refusal': {
+        process.env.STS_PERSISTENCE_MODE = 'memory';
+        process.env.LDAP_WORKER_DIRECTORY = 'postgres-lru';
+        const persistence = require('../persistence/persistence');
+        let message = '';
+        await persistence.start().catch(function (e) {
+          message = e.message;
+        });
+        t.check(/STS-LDAP-0133/.test(message) && /persistence\.mode/.test(
+          message), 'G1. postgres-lru with a memory store does not start ' +
+          '(STS-LDAP-0133), and the message says which setting', message);
+        break;
+      }
+      default:
+        await throughPersistence(t);
+        break;
     }
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
@@ -1609,7 +1623,8 @@ function refusedRequest(t) {
   t.log.info('=== I. a request the store could not answer for ===');
   const errorCodes = require('../common/error_codes');
   const RequestWorker = require('../common/request_worker').RequestWorker;
-  const answer = { headers: {}, statusCode: 200, body: '', headersSent: false,
+  const answer = { headers: {}, statusCode: HttpStatus.OK, body: '',
+    headersSent: false,
                    setHeader: function (k, v) { answer.headers[k] = v; },
                    end: function (b) { answer.body = String(b || ''); } };
   let passed = null;
@@ -1618,7 +1633,8 @@ function refusedRequest(t) {
   RequestWorker.directoryUnavailable(err, { method: 'GET',
                                             url: '/oauth2/userinfo' },
                                      answer, function (e) { passed = e; });
-  t.check(answer.statusCode === 503 && answer.headers['Retry-After'] &&
+  t.check(answer.statusCode === HttpStatus.SERVICE_UNAVAILABLE && answer
+    .headers['Retry-After'] &&
           passed === null && errorCodes.codeOf(answer) === 'STS-LDAP-0130' &&
           !/store/.test(answer.body),
           'I1. STS-LDAP-0130 is a 503 with Retry-After, the code marked for ' +
@@ -1629,7 +1645,7 @@ function refusedRequest(t) {
                                      { headersSent: false },
                                      function (e) { passed = e; });
   t.check(passed === other, 'I2. any other error is passed on unchanged');
-  const budgetAnswer = { headers: {}, statusCode: 200, body: '',
+  const budgetAnswer = { headers: {}, statusCode: HttpStatus.OK, body: '',
                          headersSent: false,
                          setHeader: function (k, v) {
                            budgetAnswer.headers[k] = v;
@@ -1643,7 +1659,7 @@ function refusedRequest(t) {
   RequestWorker.directoryUnavailable(budgetErr,
     { method: 'GET', url: '/admin/ldap/devices' }, budgetAnswer,
     function (e) { passed = e; });
-  t.check(budgetAnswer.statusCode === 503 &&
+  t.check(budgetAnswer.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
           budgetAnswer.headers['Retry-After'] && passed === null &&
           errorCodes.codeOf(budgetAnswer) === 'STS-LDAP-0175' &&
           !/store/.test(budgetAnswer.body),

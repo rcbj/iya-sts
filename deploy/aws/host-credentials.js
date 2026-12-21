@@ -42,6 +42,11 @@ const http = require('http');
 const fs = require('fs');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FORBIDDEN: 403, INTERNAL_SERVER_ERROR: 500 };
 
 // A console-backed logger of bunyan's shape: this runs on the HOST, beside a
 // checkout whose node_modules is not built there (the service runs from an
@@ -122,12 +127,12 @@ function main() {
   const server = http.createServer(function (req, res) {
     if (!sameToken(req.headers.authorization, token)) {
       // error-code: none — answers terraform-local.sh's container, not a client
-      res.writeHead(403);
+      res.writeHead(HttpStatus.FORBIDDEN);
       res.end();
       return;
     }
     current().then(function (c) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         AccessKeyId: c.AccessKeyId,
         SecretAccessKey: c.SecretAccessKey,
@@ -139,7 +144,7 @@ function main() {
       log.error('could not resolve the host session: ' +
                 ((e && e.message) || e));
       // error-code: none — answers terraform-local.sh's container, not a client
-      res.writeHead(500);
+      res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
       res.end();
     });
   });

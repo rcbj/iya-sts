@@ -58,7 +58,8 @@ const algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 // than coping. Maps come back as a Map because COSE keys are integers, several
 // of them negative.
 
-const MAX_DEPTH = 24;
+const AuthnProperties = require('./properties');
+const MAX_DEPTH = AuthnProperties.MAX_DEPTH;
 
 function cborRead(buf, offset, depth) {
   log.debug('Entering cborRead().');
@@ -215,14 +216,14 @@ const INSECURE_COSE_ALGS = algorithmRegistry.insecureCoseIds();
 /**
  * The COSE key type AKP (RFC 9964), which an ML-DSA key has.
  */
-const COSE_KTY_AKP = 7;
+const COSE_KTY_AKP = AuthnProperties.COSE_KTY_AKP;
 // WebAuthn Level 3 section 7.1: a credential id longer than this SHOULD fail
 // the registration, and here it does.
 /**
  * The longest credential id a registration accepts (WebAuthn Level 3,
  * section 7.1).
  */
-const MAX_CREDENTIAL_ID_BYTES = 1023;
+const MAX_CREDENTIAL_ID_BYTES = AuthnProperties.MAX_CREDENTIAL_ID_BYTES;
 
 // base64url, from common/crypto.js — see the note beside helpers.js's. This
 // was the third copy of the same three lines in this service.
@@ -264,12 +265,18 @@ function coseKeyToJwk(coseKey) {
     jwk = { kty: 'OKP', crv: crv, x: b64u(coseKey.get(-2)) };
   } else if (kty === COSE_KTY_AKP) {
     // RFC 9964: the algorithm is part of an AKP key, not beside it, so a key
-    // whose `alg` is not an ML-DSA identifier is not one this reads.
+    // whose `alg` is not an ML-DSA identifier is not one this reads. A
+    // hybrid composite (#2630; all five of draft -07 since #2686) is an AKP
+    // key too, by draft-ietf-jose-pq-composite-sigs-07 section 4.1: its
+    // `pub` is the ML-DSA key followed by the classical one (the
+    // uncompressed P-384 or P-256 point, or the raw Ed25519 key), and
+    // `crypto.js`'s `verifyCoseSignature()` hands it to `pq_jose.js`, which
+    // needs BOTH halves of the signature to verify.
     if (!/^ML-DSA-/.test(String(COSE_ALGS[String(alg)] || '')) ||
         !Buffer.isBuffer(coseKey.get(-1))) {
       log.debug('Leaving coseKeyToJwk(). Threw.');
-      throw new Error('an AKP COSE key needs an ML-DSA alg and a pub; this ' +
-                      'one has alg ' + alg);
+      throw new Error('an AKP COSE key needs an ML-DSA or composite ' +
+                      'ML-DSA alg and a pub; this one has alg ' + alg);
     }
     jwk = { kty: 'AKP', pub: b64u(coseKey.get(-1)) };
   } else {

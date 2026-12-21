@@ -197,10 +197,14 @@ async function run(t) {
     // from the state that follows: build, purge, and then read the public half
     // as the JWKS endpoint does.
     void helpers.STS.kid;
-    t.equal(keystore.purgeAll(), 1,
+    // SINCE ASVS 11.7.2 (2026-11-30) THE DECRYPTED BLOB IS NOT KEPT AT ALL:
+    // `storedFor()` zeroes the buffer and hands the blob to its caller, so
+    // building the set leaves nothing to purge — where it left the whole
+    // blob, PEM strings and all, for the retention window.
+    t.equal(keystore.purgeAll(), 0,
             'building the key set decrypted the record once — for the ' +
             'certificate and the public JWKs, which live in the same blob — ' +
-            'and that one decrypt is purgeable like any other');
+            'and kept NOTHING of it, so there is nothing to purge');
     const publicKid = helpers.STS.kid;
     const cert = helpers.STS.certPem;
     const jwks = (helpers.STS.extraKeys || []).map(function (one) {
@@ -229,7 +233,8 @@ async function run(t) {
     const publicPem = nodeCrypto.createPublicKey(
       nodeCrypto.createPrivateKey(helpers.STS.privateKeyPem)).export(
         { type: 'spki', format: 'pem' });
-    t.check(crypto.verifyJws(signed, publicPem).ok !== false,
+    t.check(crypto.verifyJws(signed, publicPem,
+                             { algorithms: ['RS256'] }).ok !== false,
             'AND IT VERIFIES — the point at which this stops being a claim ' +
             'about bookkeeping and becomes one about a working signer');
     t.equal(keystore.report().plaintextHeld.length, 1,
@@ -274,6 +279,9 @@ async function run(t) {
     t.log.info('=== timed ===');
     config.setOverride('keys.plaintextRetention', 'timed');
     config.setOverride('keys.plaintextTtlS', '1');
+    // A next-key mint replaces the generation and drops held plaintext.
+    // Finish it before the idle clock starts (#1392).
+    await helpers.ensureNextGenerations('');
     keystore.purgeAll();
     void helpers.STS.privateKey;
     t.equal(keystore.report().plaintextHeld.length, 1, 'decrypted on use');

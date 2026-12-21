@@ -18,6 +18,7 @@
   "yes": "是",
   "no": "否",
   "notCurrentTitle": "条目上的密码并非派生这些密钥所用的密码，因此 KDC 会拒绝它们。下一次经验证的登录会派生新的密钥。",
+  "outdatedCountTitle": "这些密钥与密码匹配，但派生时使用的 PBKDF2 迭代次数少于 krb5.s2kIterations；领域的宽限期结束后，产品模式的 KDC 会拒绝它们。此人下一次在网页上经验证的登录会派生新的密钥。",
   "clearKeys": "清除密钥",
   "clearPersonTitle": "删除此人的 Kerberos 密钥，包括先前版本。其下一个 AS-REQ 将以“sign in once”被拒绝；其下一次经验证的登录会以下一个 kvno 派生新密钥。",
   "dropPersonTitle": "立即停止接受 kvno {list} 下密封的票据——即此人上次更改密码之前的密钥。其当前密钥及登录不受影响。",
@@ -88,5 +89,7 @@
   "database": "此 KDC 持有的每个主体，仅列出其公开字段：客户端从 KDC 自身应答中即可得知的盐值和加密类型、kvno 以及各项标志。开发模式的测试账户和首次出现时创建的名称都在其中；不含任何密钥或密码。",
   "nounDatabase": "个主体",
   "thSalt": "盐值",
-  "thFlags": "标志"
+  "thFlags": "标志",
+  "onApplication": "在应用 {application} 上",
+  "create3": "在 <code>krb5ServicePrincipalName</code> 中列出该 SPN 的应用就是该服务：密钥存放在它的条目上，不会为该 SPN 单独创建条目。两个条目声明同一个 SPN 时会被拒绝。"
 }

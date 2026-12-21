@@ -35,10 +35,24 @@ HEIMDAL_SHA256=bc4064dcc07fad5c1da676e6c13bac11c4f7fbc4eb5f71187ed076f8625d00d1
 CURL_VERSION=8.16.0
 CURL_SHA256=40c8cddbcb6cc6251c03dea423a472a6cea4037be654ba5cf5dec6eb2d22ff1d
 WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
 cd "$WORK"
-curl -fsSL --retry 5 --retry-all-errors -o heimdal.tgz \
-  "https://github.com/heimdal/heimdal/archive/${HEIMDAL_COMMIT}.tar.gz"
-echo "${HEIMDAL_SHA256}  heimdal.tgz" | sha256sum -c -
+# Every download is retried here, four attempts a minute apart from a clean
+# file, and nothing else is (#2854): the build below runs once, so a compile
+# error fails in minutes rather than after four builds. The trap removes
+# WORK however the script ends, so a failed run leaves nothing in a layer.
+for try in 1 2 3 4; do
+  rm -f heimdal.tgz curl.txz
+  curl -fsSL --retry 5 --retry-all-errors -o heimdal.tgz \
+    "https://github.com/heimdal/heimdal/archive/${HEIMDAL_COMMIT}.tar.gz" &&
+    echo "${HEIMDAL_SHA256}  heimdal.tgz" | sha256sum -c - &&
+    curl -fsSL --retry 5 --retry-all-errors -o curl.txz \
+      "https://curl.se/download/curl-${CURL_VERSION}.tar.xz" &&
+    echo "${CURL_SHA256}  curl.txz" | sha256sum -c - &&
+    break
+  [ "${try}" -lt 4 ] || exit 1
+  sleep 60
+done
 tar xzf heimdal.tgz
 cd "heimdal-${HEIMDAL_COMMIT}"
 ./autogen.sh >/dev/null
@@ -57,9 +71,6 @@ mkdir -p "$OUT/licenses"
 cp LICENSE "$OUT/licenses/heimdal.LICENSE"
 echo "$HEIMDAL_COMMIT" > "$OUT/HEIMDAL_COMMIT"
 cd "$WORK"
-curl -fsSL --retry 5 --retry-all-errors -o curl.txz \
-  "https://curl.se/download/curl-${CURL_VERSION}.tar.xz"
-echo "${CURL_SHA256}  curl.txz" | sha256sum -c -
 tar xJf curl.txz
 cd "curl-${CURL_VERSION}"
 ./configure --prefix="$OUT" --with-gssapi="$OUT" --with-openssl \

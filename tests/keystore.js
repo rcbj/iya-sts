@@ -392,6 +392,11 @@ async function run(t) {
     t.equal(madeBbs.publicKey.length, 96,
             'a fresh BLS12-381 G2 public key is 96 bytes');
 
+    // A RESTART WAITS FOR WHAT IS QUEUED, as `persistence.stop()` does: the
+    // key set's write waits for the data-key rows, and since ASVS 11.3.4 a
+    // first seal under a data key this process adopted queues a reservation
+    // in its row, so the write can still be on its way here.
+    await keystore.settleAll();
     keystore.reset();
     keystore.setStore(store);
     await keystore.start();

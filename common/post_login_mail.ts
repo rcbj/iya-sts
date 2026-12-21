@@ -53,8 +53,8 @@
 // rule and the allow list for a key; the address rule for a certificate.
 // What the activity adds is that the key or certificate must be
 // post-quantum (STS-OPENPGP-0033, STS-AUTHN-0600), and that mail is then
-// encrypted with it. Nothing registered here is hardware-bound (design X8;
-// an OpenPGP card cannot hold an RFC 9980 key, U2).
+// encrypted with it. Nothing registered here is hardware-bound (design X8):
+// recording that an OpenPGP signature was made on a card has no draft.
 //
 // A LIBRARY (rule 3): no route. It requires `openpgp_keys` and `crypto` —
 // both loaded long before this, and neither requires it — and the

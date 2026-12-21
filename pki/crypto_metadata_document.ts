@@ -54,6 +54,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -238,8 +239,8 @@ class CryptoMetadataDocument {
       let currentPem = '';
       if (row.unit === 'jose:RS256') {
         currentPem = keys.selfSignedCertPem || keys.certPem;
-        current.jwk = Object.assign(stsCrypto.publicKeyOf(currentPem)
-          .export({ format: 'jwk' }), { kid: row.kid, use: 'sig' });
+        current.jwk = Object.assign(stsCrypto.exportJwk(
+          stsCrypto.publicKeyOf(currentPem)), { kid: row.kid, use: 'sig' });
       } else if (row.unit === 'xml:RS256') {
         currentPem = xml.selfSignedCertPem;
       } else if (row.kind === 'bbs') {
@@ -359,8 +360,9 @@ class CryptoMetadataDocument {
         signing: helpers.listedSigningAlgs(
           helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS)),
         default: 'RS256',
-        signedMetadata: String(config.value('oauth2.signedMetadataAlgorithm') ||
-                               'RS256'),
+        // What it is SIGNED with, which keys.pqcOnly may change (#2531).
+        signedMetadata: helpers.usableSigningAlg(String(
+          config.value('oauth2.signedMetadataAlgorithm') || 'RS256')),
         encryption: {
           alg: stsCrypto.JWE_ALGS.slice(),
           enc: Object.keys(stsCrypto.JWE_ENCS)
@@ -813,7 +815,7 @@ class CryptoMetadataDocument {
     log.debug("Entering CryptoMetadataDocument.answer(). " + suffix);
     res.set('Cache-Control', 'no-store');
     if (suffix === 'xsd') {
-      res.status(200).type('application/xml')
+      res.status(HttpStatus.OK).type('application/xml')
          .send(CryptoMetadataDocument.schema());
       log.debug("Leaving CryptoMetadataDocument.answer(). The schema.");
       return;
@@ -825,7 +827,7 @@ class CryptoMetadataDocument {
       log.error(errorCodes.tag('STS-PKI-0187') + 'crypto metadata: the ' +
                 'document could not be built: ' + ((e && e.message) || e));
       errorCodes.mark(res, 'STS-PKI-0187');
-      res.status(500).type('application/json')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
          .send(JSON.stringify({ error: 'server_error' }));
       log.debug("Leaving CryptoMetadataDocument.answer(). Failed.");
       return;
@@ -840,15 +842,15 @@ class CryptoMetadataDocument {
       log.debug("Leaving CryptoMetadataDocument.answer(). " + form +
                 ", being signed.");
       return signing.then(function (signed: string): void {
-        res.status(200)
+        res.status(HttpStatus.OK)
            .type(form === 'jwt' ? 'application/jwt' : 'application/xml')
            .send(signed);
       });
     }
     if (form === 'xml') {
-      res.status(200).type('application/xml').send(this.toXml(m));
+      res.status(HttpStatus.OK).type('application/xml').send(this.toXml(m));
     } else {
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .send(JSON.stringify(m, null, 2));
     }
     log.debug("Leaving CryptoMetadataDocument.answer(). " + form);

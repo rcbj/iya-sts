@@ -82,21 +82,23 @@ class TlsConnectionPage {
         t.html('consoleTlsConnection.linkListeners') + '</a>') + '</div>';
   }
 
-  // A two-column table of label and value; a missing value is a dash.
-  private static rows(pairs: Array<[string, string]>): string {
+  // A two-column table of label and value; a missing value is a dash. This
+  // and the two below are not private: the tables reach them through `self`,
+  // an alias of the class, which the linter does not follow.
+  static rows(pairs: Array<[string, string]>): string {
     return '<table>' + pairs.map(function (pair) {
       return '<tr><td>' + pair[0] + '</td><td>' + pair[1] + '</td></tr>';
     }).join('') + '</table>';
   }
 
   // A value from the view, escaped, in code type; a dash when there is none.
-  private static code(value: Json): string {
+  static code(value: Json): string {
     return value === null || value === undefined || value === ''
       ? '—' : '<code>' + kit.esc(String(value)) + '</code>';
   }
 
   // Yes or no, in the reader's language.
-  private static yesNo(on: boolean, t: Json): string {
+  static yesNo(on: boolean, t: Json): string {
     return on ? t.html('consoleTlsConnection.yes')
               : t.html('consoleTlsConnection.no');
   }

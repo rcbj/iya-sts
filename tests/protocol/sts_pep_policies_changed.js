@@ -34,6 +34,7 @@ const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_pep_policies_changed");
 const credentials = require("../tools/pep-credential.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -96,7 +97,7 @@ async function drain(owner) {
   for (let i = 0; i < 3; i += 1) {
     const r = await K.send(K.rb(realm) + "/ssf/poll", { headers: auth,
       json: { stream_id: one.id, returnImmediately: true, maxEvents: 100 } });
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     const sets = (r.json && r.json.sets) || {};
     const jtis = Object.keys(sets);
     if (!jtis.length) {
@@ -145,25 +146,27 @@ async function setUp() {
     "/realm/" + realm, PEP, key.csrPem);
   const got = await credentials.pepAccessToken(K.rb(realm), PEP,
     key.privateKeyPem, "xacml:pep", "/xacml/pep");
-  assert.ok(got.status === 200 && got.token, String(got.text).slice(0, 300));
+  assert.ok(got.status === HttpStatus.OK && got.token, String(got.text).slice(0,
+    300));
   pepToken = got.token;
   await K.ok(api("/xacml/set-pep-application"),
              { name: PEP, application: APP }, "bound " + PEP);
   const registered = await asPep("POST", "/xacml/pep/register",
     { name: PEP, kind: "embedded", application: APP, mode: "local",
       protocolVersion: 1, version: "iya-pep-rust/0.1.0" });
-  assert.ok(registered.status === 201 || registered.status === 200,
+  assert.ok(registered.status === HttpStatus.CREATED || registered
+    .status === HttpStatus.OK,
             K.shown(registered));
   const pulled = await asPep("GET", "/xacml/pep/policies?scope=" +
                              "bound-application&pep=" + PEP);
-  assert.strictEqual(pulled.status, 200, K.shown(pulled));
+  assert.strictEqual(pulled.status, HttpStatus.OK, K.shown(pulled));
   // THE TWO RECEIVERS' STREAMS.
   for (const owner of [APP, OTHER]) {
     const token = await receiverToken(owner);
     const made = await K.send(K.rb(realm) + "/ssf/stream", {
       headers: { Authorization: "Bearer " + token },
       json: { delivery: { method: POLL }, events_requested: [URI] } });
-    assert.strictEqual(made.status, 201, K.shown(made));
+    assert.strictEqual(made.status, HttpStatus.CREATED, K.shown(made));
     assert.ok(made.json.events_delivered.indexOf(URI) >= 0, K.shown(made));
     streams[owner] = { id: made.json.stream_id, token: token };
     await drain(owner);
@@ -239,7 +242,7 @@ async function excluded() {
   });
   check("X2. the application's page lists the PEP that will not hear of a " +
         "change", function () {
-    assert.strictEqual(page.status, 200, K.shown(page));
+    assert.strictEqual(page.status, HttpStatus.OK, K.shown(page));
     assert.deepStrictEqual((page.json.page || {}).pepEventsExcluded, [PEP],
                            K.shown(page));
   });

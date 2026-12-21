@@ -64,6 +64,7 @@
 const urls = require("./url_match.js");
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_scope_rules_policy");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "srp-secret-" + K.rand(10);
@@ -117,7 +118,8 @@ async function asked(id, code, fn) {
 
 function refusedScope(out, code) {
   log.debug("Entering refusedScope().");
-  assert.strictEqual(out.answer.status, 400, K.shown(out.answer));
+  assert.strictEqual(out.answer.status, HttpStatus.BAD_REQUEST, K.shown(out
+    .answer));
   assert.strictEqual(out.answer.json.error, "invalid_scope",
                      K.shown(out.answer));
   assert.ok(out.rose >= 1, code + " was not recorded");
@@ -127,7 +129,7 @@ function refusedScope(out, code) {
 
 function issued(r, scope) {
   log.debug("Entering issued().");
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   assert.ok(r.json && r.json.access_token, K.shown(r));
   if (scope) {
     assert.strictEqual(K.decode(r.json.access_token).payload.scope, scope,
@@ -152,13 +154,14 @@ async function authorize(id, b, params, username) {
   if (K.toSignIn(r)) {
     r = await K.signIn(id, b, r, username, PASSWORD);
   }
-  for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        (/^\//.test(r.location) || urls.isUnder(r.location, K.base));
        hops++) {
     last = r.location;
     r = await b.go(r.location);
   }
-  if (r.status === 302 || r.status === 303) {
+  if (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) {
     last = r.location;
   }
   log.debug("Leaving authorize(). " + r.status + " " + last);
@@ -330,7 +333,7 @@ async function refreshNarrows(dev) {
     username: user, password: PASSWORD,
     scope: "openid api:read scim:write offline_access" } });
   K.check("C. (a control: the grant carries scim:write)", function () {
-    assert.strictEqual(first.status, 200, K.shown(first));
+    assert.strictEqual(first.status, HttpStatus.OK, K.shown(first));
     assert.ok(/scim:write/.test(first.json.scope), K.shown(first));
     assert.ok(first.json.refresh_token, K.shown(first));
   });
@@ -338,7 +341,7 @@ async function refreshNarrows(dev) {
     { json: { application: "sp-declared", attribute: "oauthAllowedScope",
               value: "scim:write" } });
   K.check("C. (a control: the allowance is taken off)", function () {
-    assert.strictEqual(removed.status, 200, K.shown(removed));
+    assert.strictEqual(removed.status, HttpStatus.OK, K.shown(removed));
   });
   const out = await asked(dev, "STS-OAUTH-0579", function () {
     return K.send(K.rb(dev) + "/oauth2/token", { form: {
@@ -348,7 +351,7 @@ async function refreshNarrows(dev) {
   const r = out.answer;
   K.check("C. the refresh is issued without scim:write, and `scope` says " +
           "so", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     const words = String(r.json.scope).split(" ");
     assert.ok(words.indexOf("scim:write") < 0 &&
               words.indexOf("api:read") >= 0, r.json.scope);
@@ -381,7 +384,7 @@ async function permissions(dev, prod, permission) {
   const honoured = await pw();
   K.check("D. development, setting off: an ungranted permission is " +
           "honoured", function () {
-    assert.strictEqual(honoured.status, 200, K.shown(honoured));
+    assert.strictEqual(honoured.status, HttpStatus.OK, K.shown(honoured));
     // The permission is issued in its short form, the token audienced to
     // the API that defines it.
     assert.ok(String(honoured.json.scope).split(" ").indexOf("write") >= 0,
@@ -419,7 +422,7 @@ async function permissions(dev, prod, permission) {
     { json: { name: "role-issuance", template: "role-issuance" } });
   K.check("E. (a control: an operator's role-issuance document is written " +
           "from the built-in template)", function () {
-    assert.strictEqual(made.status, 200, K.shown(made));
+    assert.strictEqual(made.status, HttpStatus.OK, K.shown(made));
   });
   await removeRule(prod, "permission-not-granted");
   const let_ = await authorize(prod, b, { client_id: "sp-bare",
@@ -434,7 +437,7 @@ async function permissions(dev, prod, permission) {
     scope: "openid " + permission }, prodUser);
   K.check("E. the document deleted, the built-in decides again and refuses " +
           "it", function () {
-    assert.strictEqual(deleted.status, 200, K.shown(deleted));
+    assert.strictEqual(deleted.status, HttpStatus.OK, K.shown(deleted));
     assert.ok(back.answer, K.shown(back.r));
     assert.strictEqual(back.answer.get("error"), "invalid_scope");
   });
@@ -453,7 +456,8 @@ async function removeRule(id, suffix) {
   const r = await K.send(K.rb(id) + "/admin-api/xacml/remove",
                          { json: { policy: "role-issuance",
                                    path: row.path } });
-  assert.strictEqual(r.status, 200, "remove " + suffix + ": " + K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, "remove " + suffix + ": " + K
+    .shown(r));
   log.debug("Leaving removeRule().");
 }
 
@@ -474,7 +478,7 @@ async function consentRule(dev) {
   const made = await K.send(K.rb(dev) +
     "/admin-api/xacml/create-from-template",
     { json: { name: "role-issuance", template: "role-issuance" } });
-  assert.strictEqual(made.status, 200, K.shown(made));
+  assert.strictEqual(made.status, HttpStatus.OK, K.shown(made));
   await removeRule(dev, "consent-outstanding");
   const none = await authorize(dev, b, { client_id: "sp-declared",
     scope: "openid email" }, user);
@@ -516,7 +520,7 @@ async function exchanges(dev, prod) {
   log.info("=== G. a token exchange's ordinary scope ===");
   for (const id of [dev, prod]) {
     const subject = await cc(id, "sp-declared", "api:read");
-    assert.strictEqual(subject.status, 200, K.shown(subject));
+    assert.strictEqual(subject.status, HttpStatus.OK, K.shown(subject));
     const out = await asked(id, "STS-OAUTH-0621", function () {
       return K.send(K.rb(id) + "/oauth2/token", { form: {
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -537,7 +541,8 @@ async function exchanges(dev, prod) {
       K.check("G. development: the same exchange is not refused — issued " +
               "with the subject_token's own scope, email not added",
               function () {
-        assert.strictEqual(out.answer.status, 200, K.shown(out.answer));
+        assert.strictEqual(out.answer.status, HttpStatus.OK, K.shown(out
+          .answer));
         assert.strictEqual(out.answer.json.scope, "api:read",
                            K.shown(out.answer));
         assert.strictEqual(out.rose, 0);

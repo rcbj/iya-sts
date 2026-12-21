@@ -17,7 +17,7 @@ namespace IyaSts.Directory;
   container: "ou=truststores",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md Trust anchors",
+  section: "docs/v1.2.x/ldap-schema.md Trust anchors",
   note: "One entry per named truststore; its certificates are stsSignerTrustAnchor entries beneath it.",
   objectClasses: #[
     #{
@@ -40,7 +40,7 @@ model Truststore {
   stsTruststoreKind?: string;
   @attr(#{
     kind: "single",
-    what: "A jwks truststore's party, the one whose JSON Web Tokens its keys may verify: client:<client_id>, federation:<relationship id>, claims-provider:<provider id> or oidfed-anchor:<entity id> (#2149, #2150)."
+    what: "A jwks truststore's party, the one whose JSON Web Tokens its keys may verify: client:<client_id>, federation:<relationship id>, claims-provider:<provider id>, oidfed-anchor:<entity id> or actor-issuer:<iss> (#2149, #2150, #2022)."
   })
   stsTruststoreParty?: string;
   @attr(#{
@@ -76,7 +76,7 @@ model Truststore {
   container: "ou=truststores",
   ownContainer: false,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md Trust anchors",
+  section: "docs/v1.2.x/ldap-schema.md Trust anchors",
   note: "One entry, cn=assignments: the truststores each use case of this realm trusts.",
   objectClasses: #[
     #{

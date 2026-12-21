@@ -70,6 +70,7 @@ import umaGate = require('../common/uma_gate');
 import umaStore = require('./uma_store');
 import umaPep = require('./uma_pep');
 import umaPat = require('./uma_pat');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -365,7 +366,8 @@ class UmaGrant {
     const ticketValue = String(body.ticket || '');
     if (!ticketValue) {
       log.debug("Leaving UmaGrant.grant(). No ticket.");
-      return UmaGrant.refusal(400, 'STS-UMA-0201', 'invalid_request',
+      return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0201',
+                              'invalid_request',
         'The UMA grant takes the permission ticket the resource server ' +
         'handed the client, as ticket.');
     }
@@ -377,7 +379,8 @@ class UmaGrant {
                        'A UMA ticket that is unknown, expired or ended ' +
                        'was presented.');
       log.debug("Leaving UmaGrant.grant(). No such live ticket.");
-      return UmaGrant.refusal(400, 'STS-UMA-0201', 'invalid_grant',
+      return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0201',
+                              'invalid_grant',
         'That permission ticket is unknown, expired or already used.');
     }
     if (ticket.client && ticket.client !== clientId) {
@@ -385,7 +388,8 @@ class UmaGrant {
                        'A UMA ticket was presented by a client other than ' +
                        'the one that presented it first.');
       log.debug("Leaving UmaGrant.grant(). Another client.");
-      return UmaGrant.refusal(400, 'STS-UMA-0203', 'invalid_grant',
+      return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0203',
+                              'invalid_grant',
         'That permission ticket was presented by another client.');
     }
     const ageS = Math.max(0, nowSec() - (Number(ticket.issuedAt) || 0));
@@ -397,7 +401,8 @@ class UmaGrant {
                        'A UMA ticket already spent was presented again.');
       log.debug("Leaving UmaGrant.grant(). Spent.");
       // error-code: none — spend()'s code, STS-UMA-0202 or STS-UMA-0001.
-      return UmaGrant.refusal(400, spent.errorCode, 'invalid_grant',
+      return UmaGrant.refusal(HttpStatus.BAD_REQUEST, spent.errorCode,
+                              'invalid_grant',
         'That permission ticket has already been used.');
     }
     ticket.client = clientId;
@@ -412,7 +417,8 @@ class UmaGrant {
     if (asked.stray.length) {
       store.saveTicket(Object.assign(presented, { state: 'denied' }));
       log.debug("Leaving UmaGrant.grant(). A stray scope.");
-      return UmaGrant.refusal(400, 'STS-UMA-0205', 'invalid_scope',
+      return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0205',
+                              'invalid_scope',
         'At least one scope names no scope of a resource in the ticket.');
     }
 
@@ -424,7 +430,8 @@ class UmaGrant {
       if (!pctRow || pctRow.client !== clientId) {
         store.saveTicket(Object.assign(presented, { state: 'denied' }));
         log.debug("Leaving UmaGrant.grant(). A PCT not this client's.");
-        return UmaGrant.refusal(400, 'STS-UMA-0206', 'invalid_grant',
+        return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0206',
+                                'invalid_grant',
           'That persisted claims token is unknown, expired or another ' +
           'client\'s.');
       }
@@ -463,7 +470,8 @@ class UmaGrant {
                          'client\'s, this requesting party\'s, or this ' +
                          'resource server\'s.');
         log.debug("Leaving UmaGrant.grant(). Not an RPT to upgrade.");
-        return UmaGrant.refusal(400, 'STS-UMA-0204', 'invalid_grant',
+        return UmaGrant.refusal(HttpStatus.BAD_REQUEST, 'STS-UMA-0204',
+                                'invalid_grant',
           'That RPT cannot be upgraded with this ticket.');
       }
     }
@@ -513,7 +521,8 @@ class UmaGrant {
                        faults[0].v.why + '.');
       log.debug("Leaving UmaGrant.grant(). A fault.");
       // error-code: none — the PEP's fault code, STS-UMA-0208/0211/0213.
-      return UmaGrant.refusal(500, faults[0].v.code, 'server_error',
+      return UmaGrant.refusal(HttpStatus.INTERNAL_SERVER_ERROR, faults[0].v
+        .code, 'server_error',
         'A permission could not be decided.');
     }
     const needs = verdicts.filter(function (x: Json) {
@@ -545,7 +554,7 @@ class UmaGrant {
                        'A UMA request needs claims about the requesting ' +
                        'party (' + missing.join(', ') + ').');
       log.debug("Leaving UmaGrant.grant(). need_info.");
-      return UmaGrant.refusal(403, 'STS-UMA-0209', 'need_info',
+      return UmaGrant.refusal(HttpStatus.FORBIDDEN, 'STS-UMA-0209', 'need_info',
         'The authorization server needs claims about the requesting party.',
         extra);
     }
@@ -580,7 +589,8 @@ class UmaGrant {
                        ' permission(s) asked, ' + granted.length +
                        ' granted.');
       log.debug("Leaving UmaGrant.grant(). request_denied.");
-      return UmaGrant.refusal(403, 'STS-UMA-0210', 'request_denied',
+      return UmaGrant.refusal(HttpStatus.FORBIDDEN, 'STS-UMA-0210',
+                              'request_denied',
         'The request is denied.');
     }
 
@@ -622,7 +632,8 @@ class UmaGrant {
                          'The issuance policy refused the RPT: ' +
                          String(e.message || '') + '.');
         log.debug("Leaving UmaGrant.grant(). The issuance gate refused.");
-        return UmaGrant.refusal(403, 'STS-UMA-0217', 'request_denied',
+        return UmaGrant.refusal(HttpStatus.FORBIDDEN, 'STS-UMA-0217',
+                                'request_denied',
           'The request is denied.');
       }
       log.debug("Leaving UmaGrant.grant(). The funnel threw.");

@@ -823,6 +823,36 @@ function checkTheRemainingShapes(t) {
           'and publishes the naming contexts a client discovers realms from',
           'namingContexts came back as ' + JSON.stringify(contexts));
 
+  // ASVS 5.0.0 13.4.6: the vendor name carries no component where the build
+  // is not published (product's default), and keeps it where it is.
+  const config = require('../common/config');
+  const vendorWith = function (publish) {
+    log.debug("Entering vendorWith().");
+    config.setOverride('security.publishBuildInfo', publish);
+    let found = null;
+    try {
+      const one = dispatched('search', { dn: '', scope: 0,
+                                         filter: '(objectClass=*)' });
+      const attr = one.ok && one.entries.length
+        ? one.entries[0].attributes.filter(function (a) {
+            return a.type.toLowerCase() === 'vendorname';
+          })[0]
+        : null;
+      found = attr ? attr.values : null;
+    } finally {
+      config.clearOverride('security.publishBuildInfo');
+    }
+    log.debug("Leaving vendorWith().");
+    return found;
+  };
+  const hidden = vendorWith('off');
+  t.check(JSON.stringify(hidden) === JSON.stringify(['IYA STS']),
+          'the root DSE names no library where the build is not published',
+          JSON.stringify(hidden));
+  const shown = vendorWith('on');
+  t.check(!!shown && /ldapjs/.test(shown[0]),
+          'and names ldapjs where it is', JSON.stringify(shown));
+
   const src = 'uid=rename-probe,' + USERS;
   const dst = 'uid=renamed-probe,' + USERS;
   const made = dispatched('add', {
@@ -833,10 +863,24 @@ function checkTheRemainingShapes(t) {
   });
   t.check(made.ok === true, 'an entry to rename was created', made.error || '');
 
+  // A RENAME CHANGES A PROTECTED FIELD (#2971): the entry's uid, which an
+  // LDAP connection changes only when it is bound as somebody holding Admin
+  // Write, in development too. So the two renames below are an operator's.
+  ldapServer.createUser('rename-operator', { invent: false, origin: 'test',
+    attributes: { cn: 'Rename Operator', givenName: 'Rename',
+                  sn: 'Operator', mail: 'rename-operator@example.test' } });
+  const granted = require('../admin-ui/admin_rbac').grant('rename-operator',
+    'write', { via: 'test', actor: 'test' });
+  t.check(!!granted && granted.ok !== false,
+          'the operator who renames holds Admin Write',
+          JSON.stringify(granted));
+  const OPERATOR = 'uid=rename-operator,' + USERS;
+
   // AN EMPTY newSuperior MEANS "KEEP THE PARENT", which is what a plain
   // `ldapmodrdn` sends.
   const moved = dispatched('modifyDN', { dn: src, newRdn: 'uid=renamed-probe',
-                                         newSuperior: '' });
+                                         newSuperior: '',
+                                         boundDn: OPERATOR });
   t.check(moved.ok === true, 'modifyDN succeeds through the codec',
           moved.error || '');
 
@@ -870,7 +914,8 @@ function checkTheRemainingShapes(t) {
   const GROUPS = 'ou=groups,' + BASE;
   const moveTo = 'uid=renamed-probe,' + GROUPS;
   const moved2 = dispatched('modifyDN', { dn: dst, newRdn: 'uid=renamed-probe',
-                                          newSuperior: GROUPS });
+                                          newSuperior: GROUPS,
+                                          boundDn: OPERATOR });
   t.check(moved2.ok === true,
           'a modifyDN naming a new parent succeeds',
           moved2.error || '');

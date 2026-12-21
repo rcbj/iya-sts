@@ -23,8 +23,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface AuthzenApiDeps {
@@ -36,38 +34,6 @@ interface AuthzenApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// The members a catalogue row takes, as `set-attribute` takes them.
-const ROW_PROPERTIES = {
-  object: { type: 'string', enum: ['subject', 'resource', 'action',
-                                   'context'],
-            description: 'The AuthZEN object the property is on.' },
-  property: { type: 'string', minLength: 1, maxLength: 400,
-              description: 'The property\'s name, or a dotted path into a ' +
-                           'nested object (owner.country). For context, the ' +
-                           'member\'s name; context.application is ' +
-                           'reserved.' },
-  attributeId: { type: 'string', minLength: 1, maxLength: 512,
-                 description: 'The XACML attribute it is sent as. Never ' +
-                              'urn:sts:xacml:*, subject-id, resource-id or ' +
-                              'action-id, nor a bare directory name in a ' +
-                              'subject category.' },
-  category: { type: 'string', maxLength: 128,
-              description: 'access-subject, resource, action, environment ' +
-                           '(or another XACML category, or its URI); the ' +
-                           'object\'s own when empty.' },
-  dataType: { type: 'string', maxLength: 128,
-              description: 'string, boolean, integer, double, date, ' +
-                           'dateTime, time, anyURI, dayTimeDuration, ' +
-                           'yearMonthDuration, hexBinary, base64Binary, ' +
-                           'rfc822Name, x500Name, dnsName, ipAddress, or the ' +
-                           'type\'s URI; string when empty.' },
-  multiplicity: { type: 'string', enum: ['single', 'bag'],
-                  description: 'single (one value) or bag (a JSON array); ' +
-                               'single when left out.' },
-  description: { type: 'string', maxLength: 500,
-                 description: 'Free text for administrators.' }
-};
 
 /**
  * The `/admin-api/xacml/authzen` operations: the AuthZEN tab and its three
@@ -165,7 +131,7 @@ class AuthzenApi {
       ApiRows.actions({ method: 'POST',
         route: BASE + '/xacml/authzen/:action', tag: 'XACML',
         mirrors: 'POST /admin/xacml#xacml-tab-authzen',
-        handler: function (req, res): void {
+        handler: async function (req, res): Promise<void> {
           log.debug("Entering the management API AuthZEN action.");
           const body = Object.assign({}, parseBody(req),
                                      { action: String(req.params.action ||
@@ -173,10 +139,12 @@ class AuthzenApi {
           let result: Json;
           // WHO ACTED is the caller the gate verified (#1180): an access
           // request is decided as that person, with the roles the gate
-          // found, so the access-control policy is asked about them.
+          // found, so the access-control policy is asked about them. An
+          // access request's decision is awaited: it takes the task's one
+          // claim first (#1590).
           const verified = req.adminApiCaller || {};
           try {
-            result = loadAdmin().act(body, {
+            result = await loadAdmin().act(body, {
               via: 'api',
               actor: String(verified.name || ''),
               roles: Array.isArray(verified.roles) ? verified.roles : [] });
@@ -190,12 +158,14 @@ class AuthzenApi {
             log.debug("Leaving the management API AuthZEN action. Threw.");
             return;
           }
+          const code = errorCodes.codeOf(result);
           if (!result.ok) {
             // error-code: none — the act's own code, read off the result
-            errorCodes.mark(res, errorCodes.codeOf(result) ||
-                                 'STS-AUTHZEN-0034');
+            errorCodes.mark(res, code || 'STS-AUTHZEN-0034');
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          // A claim store that could not be asked decided nothing: 503.
+          self.sendJson(res, result.ok ? 200
+            : code === 'STS-AUTHZEN-0161' ? 503 : 400, result);
           log.debug("Leaving the management API AuthZEN action. ok=" +
                     result.ok);
         },

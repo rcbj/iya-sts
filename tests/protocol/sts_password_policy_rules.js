@@ -80,6 +80,7 @@ const authnSignin = require("./authn_signin");
 const ownPassword = require("./own_password");
 const passkeys = require("./passkey_wire_kit.js");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -173,7 +174,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -245,7 +246,7 @@ function setPassword(realm, who, password) {
 async function passwordView(realm) {
   log.debug("Entering passwordView().");
   const r = await send(realm.api + "/policies");
-  assert.ok(r.status === 200 && r.body && r.body.password,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.password,
             "GET /admin-api/policies: " + r.status + " " +
             r.raw.slice(0, 300));
   log.debug("Leaving passwordView().");
@@ -380,7 +381,8 @@ async function defaults() {
   check("A. a one-character password is refused for the one rule it " +
         "breaks, with a sentence naming /admin/policies and the profile",
         function () {
-    assert.strictEqual(short.status, 400, short.raw.slice(0, 300));
+    assert.strictEqual(short.status, HttpStatus.BAD_REQUEST, short.raw.slice(0,
+      300));
     assert.strictEqual(short.body.reason, "password-policy");
     assert.strictEqual(short.body.problems.length, 1,
                        JSON.stringify(short.body.problems));
@@ -389,7 +391,8 @@ async function defaults() {
   });
   const eleven = await setPassword(PROD, who, "Abcdefghij1");
   check("A. eleven characters are refused", function () {
-    assert.strictEqual(eleven.status, 400, eleven.raw.slice(0, 300));
+    assert.strictEqual(eleven.status, HttpStatus.BAD_REQUEST, eleven.raw
+      .slice(0, 300));
   });
   const accepted = ["Kq" + LETTERS, "zz" + LETTERS + "zzzzzzz",
                     "a plain " + LETTERS + " passphrase",
@@ -406,18 +409,21 @@ async function defaults() {
         "spaces, Greek capitals and ten emoji (counted as code points) are " +
         "each accepted (ASVS 5.0.0 6.2.5)", function () {
     answers.forEach(function (r, i) {
-      assert.strictEqual(r.status, 200, "#" + i + ": " + r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, "#" + i + ": " + r.raw
+        .slice(0, 300));
     });
   });
   check("A. five emoji and two characters are seven code points, and " +
         "refused", function () {
-    assert.strictEqual(fewEmoji.status, 400, fewEmoji.raw.slice(0, 300));
+    assert.strictEqual(fewEmoji.status, HttpStatus.BAD_REQUEST, fewEmoji.raw
+      .slice(0, 300));
     assert.strictEqual(fewEmoji.body.reason, "password-policy");
   });
   const breached = await setPassword(PROD, who, "Abcdefghijk1");
   check("A. a password long enough but on the breach list is refused as " +
         "breached, not as a policy failure", function () {
-    assert.strictEqual(breached.status, 400, breached.raw.slice(0, 300));
+    assert.strictEqual(breached.status, HttpStatus.BAD_REQUEST, breached.raw
+      .slice(0, 300));
     assert.strictEqual(breached.body.reason, "breached");
   });
 
@@ -429,13 +435,15 @@ async function defaults() {
   await person(PROD, hist, H[0]);
   const current = await setPassword(PROD, hist, H[0]);
   check("B. the CURRENT password is refused as a new one", function () {
-    assert.strictEqual(current.status, 400, current.raw.slice(0, 300));
+    assert.strictEqual(current.status, HttpStatus.BAD_REQUEST, current.raw
+      .slice(0, 300));
     assert.strictEqual(current.body.reason, "password-history");
     assert.ok(/the 5 before it/.test(errorsOf(current)), errorsOf(current));
   });
   for (let i = 1; i <= 5; i += 1) {
     const r = await setPassword(PROD, hist, H[i]);
-    assert.strictEqual(r.status, 200, "H" + i + ": " + r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, "H" + i + ": " + r.raw.slice(0,
+      300));
   }
   const oldest = await setPassword(PROD, hist, H[0]);
   const middle = await setPassword(PROD, hist, H[3]);
@@ -451,7 +459,7 @@ async function defaults() {
   const back = await setPassword(PROD, hist, H[0]);
   check("B. six back, the first has left the history and is accepted",
         function () {
-    assert.strictEqual(back.status, 200, back.raw.slice(0, 300));
+    assert.strictEqual(back.status, HttpStatus.OK, back.raw.slice(0, 300));
   });
   const generated = await ok(PROD.api + "/users/set-password",
                              { user: hist, generate: true },
@@ -494,7 +502,8 @@ async function asEntry() {
                                     "STS-AUTHN-0108");
   check("C. a save that leaves fields out is refused BY NAME for each " +
         "(STS-AUTHN-0108)", function () {
-    assert.strictEqual(partial.r.status, 400, partial.r.raw.slice(0, 300));
+    assert.strictEqual(partial.r.status, HttpStatus.BAD_REQUEST, partial.r.raw
+      .slice(0, 300));
     ["history", "minSymbols", "requireUppercase", "requireDigit",
      "generatedLength"].forEach(function (name) {
       assert.ok(errorsOf(partial.r).indexOf("`" + name + "`") >= 0,
@@ -506,7 +515,8 @@ async function asEntry() {
     profileOf(view, { profile: "Strict!" }));
   check("C. a profile name outside the pattern is refused by the request " +
         "schema", function () {
-    assert.strictEqual(badName.status, 400, badName.raw.slice(0, 300));
+    assert.strictEqual(badName.status, HttpStatus.BAD_REQUEST, badName.raw
+      .slice(0, 300));
     assert.ok(/must match pattern/.test(errorsOf(badName)),
               errorsOf(badName));
   });
@@ -518,7 +528,8 @@ async function asEntry() {
       Object.assign({ profile: "default" }, ask)), "STS-AUTHN-0108");
     check("C. a profile asking " + JSON.stringify(ask) + " is refused " +
           "(STS-AUTHN-0108)", function () {
-      assert.strictEqual(r.r.status, 400, r.r.raw.slice(0, 300));
+      assert.strictEqual(r.r.status, HttpStatus.BAD_REQUEST, r.r.raw.slice(0,
+        300));
       assert.ok(r.got >= 1, "STS-AUTHN-0108 rows: " + r.got);
     });
   }
@@ -550,10 +561,10 @@ async function asEntry() {
   const free = await setPassword(PROD, who, e[0]);
   check("C. the stored profile is what is ENFORCED: eight characters, and " +
         "a history of two", function () {
-    assert.strictEqual(first.status, 200, first.raw.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.raw.slice(0, 300));
     assert.strictEqual(reused.body.reason, "password-history",
                        reused.raw.slice(0, 300));
-    assert.strictEqual(free.status, 200, free.raw.slice(0, 300));
+    assert.strictEqual(free.status, HttpStatus.OK, free.raw.slice(0, 300));
   });
   const reset = await ok(PROD.api + "/policies/reset-password-policy",
                          { profile: "default" }, "reset the profile");
@@ -581,8 +592,8 @@ async function developmentAndLdap() {
   const same = await setPassword(DEV, dev, "x");
   check("D. DEVELOPMENT sets a one-character password, and the same again " +
         "(nothing is enforced there)", function () {
-    assert.strictEqual(one.status, 200, one.raw.slice(0, 300));
-    assert.strictEqual(same.status, 200, same.raw.slice(0, 300));
+    assert.strictEqual(one.status, HttpStatus.OK, one.raw.slice(0, 300));
+    assert.strictEqual(same.status, HttpStatus.OK, same.raw.slice(0, 300));
   });
 
   log.info("=== E. the LDAP door, in product ===");
@@ -716,7 +727,8 @@ async function named() {
   check("F. a precedence outside 1..1000 is refused (STS-AUTHN-0108)",
         function () {
     [rank, rank2].forEach(function (one) {
-      assert.strictEqual(one.r.status, 400, one.r.raw.slice(0, 300));
+      assert.strictEqual(one.r.status, HttpStatus.BAD_REQUEST, one.r.raw
+        .slice(0, 300));
       assert.ok(/precedence/.test(errorsOf(one.r)), errorsOf(one.r));
       assert.ok(one.got >= 1, "STS-AUTHN-0108 rows: " + one.got);
     });
@@ -740,9 +752,11 @@ async function named() {
     { application: APP, attribute: "appPasswordPolicy", value: "nope" });
   check("F. a name the realm does not hold is refused at both doors",
         function () {
-    assert.strictEqual(wrongGroup.status, 400, wrongGroup.raw.slice(0, 300));
+    assert.strictEqual(wrongGroup.status, HttpStatus.BAD_REQUEST, wrongGroup.raw
+      .slice(0, 300));
     assert.ok(/neither/.test(errorsOf(wrongGroup)), errorsOf(wrongGroup));
-    assert.strictEqual(wrongApp.status, 400, wrongApp.raw.slice(0, 300));
+    assert.strictEqual(wrongApp.status, HttpStatus.BAD_REQUEST, wrongApp.raw
+      .slice(0, 300));
   });
   const listed = await passwordView(NAMED);
   check("F. the view lists the named profiles and says what names each",
@@ -765,12 +779,14 @@ async function named() {
   check("F. in product a group member's password is refused by the " +
         "group's profile, naming it, and the same password is set for a " +
         "person nothing names", function () {
-    assert.strictEqual(memberShort.status, 400,
+    assert.strictEqual(memberShort.status, HttpStatus.BAD_REQUEST,
                        memberShort.raw.slice(0, 300));
     assert.ok(errorsOf(memberShort).indexOf('"' + STRICT + '"') >= 0,
               errorsOf(memberShort));
-    assert.strictEqual(loneSame.status, 200, loneSame.raw.slice(0, 300));
-    assert.strictEqual(memberLong.status, 200, memberLong.raw.slice(0, 300));
+    assert.strictEqual(loneSame.status, HttpStatus.OK, loneSame.raw.slice(0,
+      300));
+    assert.strictEqual(memberLong.status, HttpStatus.OK, memberLong.raw.slice(0,
+      300));
   });
   const generated = await ok(NAMED.api + "/users/set-password",
                              { user: MEMBER, generate: true }, "generated");
@@ -818,7 +834,7 @@ async function named() {
     { cookie: cookie });
   check("F. and a password that meets it is taken", function () {
     assert.ok(changed.next === "redirect" || changed.next === "mfa" ||
-              changed.next === "consent" || changed.status === 200,
+              changed.next === "consent" || changed.status === HttpStatus.OK,
               changed.next + " " + JSON.stringify(changed.json)
                 .slice(0, 300));
     assert.ok(!changed.json || changed.json.ok !== false,
@@ -861,9 +877,11 @@ async function named() {
   check("F. a named profile something names is not removed " +
         "(STS-AUTHN-0540), for a group and for an application",
         function () {
-    assert.strictEqual(held.status, 400, held.raw.slice(0, 300));
+    assert.strictEqual(held.status, HttpStatus.BAD_REQUEST, held.raw.slice(0,
+      300));
     assert.ok(errorsOf(held).indexOf(GROUP) >= 0, errorsOf(held));
-    assert.strictEqual(heldApp.status, 400, heldApp.raw.slice(0, 300));
+    assert.strictEqual(heldApp.status, HttpStatus.BAD_REQUEST, heldApp.raw
+      .slice(0, 300));
     assert.ok(got40 >= 2, "STS-AUTHN-0540 rows: " + got40);
   });
   await ok(NAMED.api + "/groups/set-policy", { group: GROUP,

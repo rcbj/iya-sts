@@ -16,7 +16,7 @@ namespace IyaSts.Directory;
 @entry(#{
   id: "federationRelationship",
   lists: #{
-    classicalKeyTypes: #["rsa-3072", "ec-p256"],
+    classicalKeyTypes: #["rsa-3072", "ec-p256", "ec-p384"],
     joseOnlyKeyTypes: #["x-wing", "ml-kem-768"],
     xmlKeyManagement: #["rsa-oaep", "ecdh-es"],
     joseKeyManagement: #["RSA-OAEP-256", "RSA-OAEP", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW", "HPKE-10-KE", "ML-KEM-768"],
@@ -73,6 +73,9 @@ namespace IyaSts.Directory;
       values: #{
         `rsa-3072`: #["rsa-oaep", "RSA-OAEP-256", "RSA-OAEP"],
         `ec-p256`: #["ecdh-es", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"],
+        // P-384 (#2660), for a partner held to CNSA 1.0: the same agreements,
+        // on the curve the key names.
+        `ec-p384`: #["ecdh-es", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"],
         `x-wing`: #["HPKE-10-KE"],
         `ml-kem-768`: #["ML-KEM-768"]
       }
@@ -136,6 +139,7 @@ model FederationRelationship {
     what: "THE KEY: a short name an operator chose, unique across both roles. It is the RDN as well, unlike an application's, because this register is CONFIGURED rather than observed — nobody has to accept whatever a protocol presented, so the id can simply be required to be RDN-safe and short."
   })
   fedId?: string;
+  @protectedField(#{why: "It names the entry: the relationship's id."})
   @attr(#{
     kind: "single",
     role: "both",
@@ -257,6 +261,17 @@ model FederationRelationship {
     what: "The partner's public keys as a JWKS document, verbatim. Read BEFORE fedJwksUri and never refreshed, so a relationship carrying this makes no outbound request for keys at all."
   })
   fedJwks?: string;
+  // RFC 9068 SECTION 4 STEP 4 (#2980): the audience a plain OAuth 2.0
+  // relationship's JWT access token must carry. See federation/CLAUDE.md,
+  // *A PARTNER'S JWT ACCESS TOKEN IS HELD TO RFC 9068*.
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    what: "PLAIN OAUTH 2.0 ONLY, AND REQUIRED WHERE fedJwks OR fedJwksUri IS SET (#2980). The identifier this relationship expects for itself in a JWT access token's aud claim: RFC 9068 section 4 makes the relying party the token's resource server, and a resource server MUST refuse a token whose aud does not contain its own identifier (STS-FED-0273), and one whose header typ is not at+jwt (STS-FED-0272). Without it a token the partner minted for any of its other APIs would sign a person in here, so a relationship that reads JWT access tokens is not ready until it is set. An absolute URI is also sent as RFC 8707's resource parameter in the authorization and token requests, the standard way to ask the partner for that audience; any other value (a partner that addresses tokens to an API's name, or to a scope) is checked and not sent, because RFC 8707 takes only an absolute URI. Opaque access tokens read through fedUserinfoUrl are not affected."
+  })
+  fedAccessTokenAudience?: string;
   // OPENID FEDERATION (#134, 2026-09-23): an `oidc` relationship whose OP
   // is DISCOVERED through its Trust Chain rather than configured by hand.
   // See oidfed/oidfed_rp.ts, and federation/CLAUDE.md for why this is
@@ -453,7 +468,7 @@ model FederationRelationship {
     kind: "single",
     role: "service-provider",
     from: "this register",
-    what: "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (no internal address in product mode, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses."
+    what: "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses."
   })
   fedWebFinger?: string;
   @attr(#{
@@ -473,6 +488,24 @@ model FederationRelationship {
     what: "OPENID CONNECT ONLY. The FAPI client profile used when this service signs a person in at the partner (#931). Empty, the default, is today's OpenID Connect relying party. 1-advanced (FAPI 1.0 Advanced) forces response type code id_token, PKCE S256 and a PS256 request object by value, presents the relationship's TLS client certificate (fedClientCertificate) to the token and UserInfo endpoints so the partner can bind its access tokens to it (RFC 8705), authenticates with private_key_jwt or, where fedTokenAuth is tls_client_auth, with that certificate, and does not use DPoP. 2-security (FAPI 2.0 Security Profile) forces discovery, a pushed authorization request, response type code, PKCE S256, private_key_jwt and DPoP. 2-message-signing adds a PS256 request object inside that push and a signed authorization response (JARM). A 2.x profile forces private_key_jwt whatever fedTokenAuth says. This service does not act as a CIBA client, and only 1-advanced presents a client certificate."
   })
   fedFapi?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    allowed: #["PS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519", "ML-DSA-87-Ed448"],
+    what: "OPENID CONNECT, fedFapi ONLY (#2694). The algorithm this service signs its private_key_jwt and its request object with, under this realm's key: PS256 (empty, the default) or ES256, the two FAPI 1.0 Advanced and FAPI 2.0 name; or ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) or one of the seven composite ML-DSA algorithms, which no FAPI profile names and which are for a partner that has said it takes them. The key registered at the partner (fedRegister) and token_endpoint_auth_signing_alg and request_object_signing_alg follow it. A post-quantum choice while keys.postQuantumSigning is off signs PS256, said once (STS-KEYS-0178)."
+  })
+  fedFapiSigningAlg?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    allowed: #["ES256", "ES384", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ML-DSA-44-ES256", "ML-DSA-65-ES256", "ML-DSA-65-ES384", "ML-DSA-87-ES384", "ML-DSA-44-Ed25519", "ML-DSA-65-Ed25519", "ML-DSA-87-Ed448"],
+    what: "fedFapi 2-security AND 2-message-signing, AND A BLUESKY (atproto-oauth) RELATIONSHIP (#2694). The algorithm of the key made for each sign-in that its DPoP proofs (RFC 9449) are signed with: ES256 (empty, the default), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven composite ML-DSA algorithms. A Bluesky server whose metadata lists dpop_signing_alg_values_supported without it refuses the sign-in by name (STS-FED-0270); the AT Protocol's servers list ES256 alone. A post-quantum choice while keys.postQuantumSigning is off makes an ES256 key, said once (STS-KEYS-0178)."
+  })
+  fedDpopAlg?: string;
   @attr(#{
     editable: "set",
     kind: "single",
@@ -530,6 +563,14 @@ model FederationRelationship {
     what: "DYNAMIC PROVISIONING: create a directory entry the first time this partner signs somebody in. Written TRUE when a relationship is created in development and FALSE in product (mode.defaultsFederatedAutocreate()); a relationship that stores neither reads the same way. OFF means the person must ALREADY have an entry here — provisioned ahead of time, by SCIM or by hand — and a sign-in for somebody who does not is refused, because a session needs an entry to be the subject of. (Until 2026-09-14 OFF gave a session and no entry; a stable subject made that state impossible.)"
   })
   fedAutocreateUsers?: string;
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    what: "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  })
+  fedSelfRegistration?: string;
   @attr(#{
     editable: "set",
     kind: "single",
@@ -762,7 +803,7 @@ model FederationRelationship {
     role: "service-provider",
     from: "this register",
     allowedFrom: #["classicalKeyTypes", "joseOnlyKeyTypes"],
-    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation) or ec-p256 (the default for OpenID Connect) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
+    what: "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p256 (the default for OpenID Connect) or ec-p384 (#2660, ECDH on P-384 for a partner held to CNSA) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does."
   })
   fedEncryptionKeyType?: string;
   @attr(#{

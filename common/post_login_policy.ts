@@ -308,8 +308,10 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   pivTriggerBoth: 'a certificate is due when a classical CA signed it and ' +
     'this realm\'s EST Issuing CA is post-quantum, or {{days}} day(s) ' +
     'before it expires',
-  pivTargetRekey: 'a post-quantum key on the card is asked for, which no ' +
-    'PIV card can make today, so nobody is asked',
+  pivTargetRekey: 'a post-quantum subject key is asked for in each ' +
+    'signature slot whose key is still classical; slot 9d is not asked, ' +
+    'because a key-management key is a KEM and a KEM cannot sign this ' +
+    'enrolment\'s certificate request',
   pivSuperseded: 'the old certificate is revoked when the new one is first ' +
     'used to sign in',
   appliesTo: 'applies where an application or a group names it ' +

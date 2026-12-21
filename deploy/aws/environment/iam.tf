@@ -112,6 +112,45 @@ data "aws_iam_policy_document" "task" {
     }
   }
 
+  # AND ITS ROTATION (`kek_rotation_grant`, kek.tf). The service's
+  # `keys.kek-age` job and the console's *Rotate the key-encryption key*
+  # call keystore.rotateKek(), which for `aws-kms` is ONE call,
+  # RotateKeyOnDemand on the key ID (common/secrets.js). KMS keeps every
+  # earlier backing key behind the same ID, so nothing is re-wrapped and no
+  # other action is needed. On the PRIMARY's ARN only: a multi-region key is
+  # rotated through its primary and the replicas follow, so the service, on a
+  # node in a REPLICA's region, describes its replica, reads the primary's ARN
+  # and region from it, and rotates the primary with a client for that region
+  # (common/secrets.js, `aws-kms`'s primaryOf()). One statement serves every
+  # cell. Rotation is not deletion, a key-policy change or a disable: old
+  # material still decrypts, so the worst a compromised task does with it is
+  # spend the key's on-demand rotations (AWS caps them per key). The workload
+  # boundary carries the same action on the same key.
+  dynamic "statement" {
+    for_each = local.kek_in_kms && var.kek_rotation_grant ? [1] : []
+    content {
+      sid       = "RotateTheKeyEncryptionKey"
+      actions   = ["kms:RotateKeyOnDemand"]
+      resources = [local.kek_primary_arn]
+    }
+  }
+
+  # AND WHEN IT WAS LAST ROTATED, on the primary — whatever the grant above:
+  # before the `keys.kek-age` job rotates, it asks ListKeyRotations (through
+  # the primary, from a replica's region) for the newest rotation by anybody —
+  # another cell, KMS's own yearly rotation, an operator — and restarts its
+  # clock from that instead of rotating twice or logging STS-KEYS-0219. A
+  # read: it lists dates and key ids, never material. DescribeKey on the
+  # primary is already in WrapAndUnwrapWithTheKeyEncryptionKey.
+  dynamic "statement" {
+    for_each = local.kek_in_kms ? [1] : []
+    content {
+      sid       = "ReadTheKeyEncryptionKeyRotations"
+      actions   = ["kms:ListKeyRotations"]
+      resources = [local.kek_primary_arn]
+    }
+  }
+
   # cert-init, and only where there is a certificate to export. ACM encrypts
   # the key under a passphrase the caller supplies, so this action alone does
   # not hand anybody a usable key — but it is the whole of what it takes to

@@ -63,6 +63,11 @@ locals {
   # What CloudFront needs, whose requests carry us-east-1 (#1336,
   # iam_deployer.tf, `region_fence`).
   edge_services = ["acm:*", "cloudfront:*", "wafv2:*"]
+  # What ACM asks KMS for, in the CALLER's name, when CloudFront takes one of
+  # its certificates (#1343): the AWS-managed `aws/acm` key in us-east-1.
+  # The fence lets these through only by way of ACM in that region
+  # (iam_deployer.tf, `region_fence`, `AcmForwardedKmsOnlyThroughAcm`).
+  acm_forwarded_kms = ["kms:DescribeKey", "kms:CreateGrant"]
 
   state_bucket   = "${var.name}-terraform-state-${local.account_id}"
   reports_bucket = "${var.name}-test-reports-${local.account_id}"

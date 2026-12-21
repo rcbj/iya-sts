@@ -67,11 +67,89 @@ async function run(t) {
       process.env.STS_SCHEMATHESIS_REALMS = saved;
     }
   }
+  lanes(t);
   await budget(t);
   await gates(t);
   await heavyProxies(t);
   sources(t);
   log.debug("Leaving run().");
+}
+
+// STS_SCHEMATHESIS_LANES (#3022): one runner per realm in CI, the PEP lane
+// and the service cell on another, and every cell on exactly one of them.
+function plannedWith(lanes, surfaces) {
+  log.debug("Entering plannedWith().");
+  const saved = { lanes: process.env.STS_SCHEMATHESIS_LANES,
+    surfaces: process.env.STS_SCHEMATHESIS_SURFACES };
+  function restore(name, value) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  try {
+    process.env.STS_SCHEMATHESIS_LANES = lanes;
+    process.env.STS_SCHEMATHESIS_SURFACES = surfaces;
+    const planned = kit.plannedCells();
+    log.debug("Leaving plannedWith().");
+    return planned;
+  } finally {
+    restore('STS_SCHEMATHESIS_LANES', saved.lanes);
+    restore('STS_SCHEMATHESIS_SURFACES', saved.surfaces);
+  }
+}
+
+function lanes(t) {
+  log.debug("Entering lanes().");
+  const realms = kit.PROFILES.map(function (profile) {
+    return profile.realm;
+  });
+  t.equal(kit.laneNames().join(), realms.concat([kit.PEP_LANE,
+    kit.SERVICE_LANE]).join(), 'a lane per realm, then pep and service');
+  const every = plannedWith('', '');
+  t.check(every.length > 0 && every.indexOf(kit.SERVICE_LANE + '/' +
+    kit.SERVICE_CELL.key) >= 0, 'no lane named is every lane, the ' +
+    'service cell included (' + every.length + ' cells)');
+  // CI's split, read from the workflow, holds every cell exactly once.
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github',
+    'workflows', 'tests.yml'), 'utf8');
+  const asked = [];
+  const rowRe = /"mode":\s*"fuzz"[^}]*"lanes":\s*"([^"]*)"/g;
+  let m;
+  while ((m = rowRe.exec(workflow)) !== null) {
+    if (asked.indexOf(m[1]) < 0) {
+      asked.push(m[1]);
+    }
+  }
+  const split = [];
+  asked.forEach(function (one) {
+    plannedWith(one, '').forEach(function (cell) {
+      split.push(cell);
+    });
+  });
+  t.check(asked.length > 1 && split.slice().sort().join() ===
+    every.slice().sort().join(),
+    'tests.yml\'s fuzz rows (' + asked.join(' | ') + ') run every cell ' +
+    'exactly once between them', 'split ' + split.length + ', whole ' +
+    every.length);
+  t.equal(plannedWith(realms[0], '').every(function (cell) {
+    return cell.indexOf(realms[0] + '/') === 0;
+  }), true, 'a realm lane plans only its own realm');
+  t.equal(plannedWith(kit.PEP_LANE + ',' + kit.SERVICE_LANE, 'admin-api')
+    .length, 0, 'a surface filter can leave a runner nothing, which the ' +
+    'job declines rather than fails');
+  t.equal(plannedWith(realms.join(), 'admin-api').length, realms.length,
+    'and the realm runners still take that surface, one cell each');
+  let threw = '';
+  try {
+    plannedWith('fuzz-22', '');
+  } catch (e) {
+    threw = e.message;
+  }
+  t.check(/not a lane/.test(threw), 'a name that is no lane throws',
+    threw || 'it did not throw');
+  log.debug("Leaving lanes().");
 }
 
 // STS_SCHEMATHESIS_PROCESSES, and the cores less one by default (2026-11-18).

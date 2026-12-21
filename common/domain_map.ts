@@ -120,15 +120,22 @@ class DomainMap {
   static typed(type: string, value: string): unknown {
     log.debug("Entering DomainMap.typed().");
     let out: unknown = value;
-    if (type === 'boolean') {
-      const lower = value.toLowerCase();
-      out = lower === 'true' ? true : (lower === 'false' ? false : undefined);
-    } else if (type === 'integer') {
-      out = /^-?\d+$/.test(value) ? Number(value) : undefined;
-    } else if (type === 'dateTime') {
-      const parts = GENERALIZED_TIME.exec(value);
-      out = parts ? parts[1] + '-' + parts[2] + '-' + parts[3] + 'T' +
-        parts[4] + ':' + parts[5] + ':' + (parts[6] || '00') + 'Z' : undefined;
+    switch (type) {
+      case 'boolean': {
+        const lower = value.toLowerCase();
+        out = lower === 'true' ? true : (lower === 'false' ? false : undefined);
+        break;
+      }
+      case 'integer':
+        out = /^-?\d+$/.test(value) ? Number(value) : undefined;
+        break;
+      case 'dateTime': {
+        const parts = GENERALIZED_TIME.exec(value);
+        out = parts ? parts[1] + '-' + parts[2] + '-' + parts[3] + 'T' +
+          parts[4] + ':' + parts[5] + ':' + (parts[6] || '00') + 'Z' :
+            undefined;
+        break;
+      }
     }
     log.debug("Leaving DomainMap.typed().");
     return out;

@@ -124,7 +124,11 @@ class PasskeyCeremonyRows {
         actor: String(event.actor || ''),
         application: String(d.application || ''),
         role: String(d.role || ''),
-        lane: String(d.lane || ''),
+        // A ROW WRITTEN BEFORE #2444 NAMES THE PRIMARY LANE `classical`,
+        // the person's own user handle by its old name; it is counted, and
+        // filtered on, as `primary` with the rows written since.
+        lane: String(d.lane || '') === 'classical' ? 'primary'
+          : String(d.lane || ''),
         offered: offered,
         offerRule: offerRule,
         offeredFirst: names.length ? String(names[0]) : '',

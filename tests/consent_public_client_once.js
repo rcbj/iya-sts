@@ -37,6 +37,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'consent_public_client_once',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -108,11 +109,11 @@ function childMain() {
       return String((r.headers || {}).location || '');
     };
     const isConsent = function (r) {
-      return r.status === 302 && /\/oauth2\/consent\?/.test(where(r));
+      return r.status === HttpStatus.FOUND && /\/oauth2\/consent\?/.test(where(r));
     };
     const codeOf = function (r, state) {
       const at = where(r);
-      if (r.status !== 302 || !urls.isAt(at, REDIRECT)) {
+      if (r.status !== HttpStatus.FOUND || !urls.isAt(at, REDIRECT)) {
         return '';
       }
       const q = new URL(at).searchParams;
@@ -130,7 +131,7 @@ function childMain() {
 
     // --- 1. a public client, asked, answers once ------------------------
     let r = await authorize(PUBLIC, 'p1');
-    if (r.status === 302 && /\/authn\/login/.test(where(r))) {
+    if (r.status === HttpStatus.FOUND && /\/authn\/login/.test(where(r))) {
       const sent = await screen.submit({ port: port, jar: jar, at: where(r),
         fields: { action: 'login', username: 'cpo-alice',
                   password: 'anything' } });
@@ -213,7 +214,10 @@ async function run(t) {
   // answer's address carries no account ticket, so the pass it names is
   // the authorization request the consent screen was given.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, {
         LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
         CPO_ROOT: ROOT, CPO_OUT: out,

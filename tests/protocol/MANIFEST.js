@@ -18,10 +18,6 @@
 // do not define which repository owns or may edit them.
 // ===========================================================================
 
-const bunyan = require('bunyan');
-const log = bunyan.createLogger({ name: 'MANIFEST',
-  level: process.env.LOG_LEVEL || 'info' });
-
 // ---------------------------------------------------------------------------
 // THE JOBS. Each is spawned as its own process by `tools/run-report.js`, with
 // this directory as its cwd — which is what makes `CONFIG_FILE=./env/local.js`
@@ -245,6 +241,28 @@ const JOBS = [
   // (every product mode). `local: true`: the listener and its gate are ours.
   // Its client and person are deleted on a pass.
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
+  // REALM SELF-REGISTRATION (#1395). Discovery, a native create, a
+  // collision, a poisoned body and a social start that names no
+  // provider; the security review's wire cases (no JSON social finish,
+  // one answer for a held address, a reserved name, a claim source), and
+  // a pending person refused at the sign-in screen, a passwordless start,
+  // the password grant, a management API token and an LDAP bind, then
+  // approved as the control. `local: true`: the routes and the switches
+  // are ours. The people and the client it creates are deleted, and the
+  // settings are put back.
+  { file: 'registration.js',             browser: false, local: true },
+  // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
+  // alias, the handoff and the edge certificate view are ours.
+  // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
+  // it on the process, and while it does every realm's mtls_endpoint_aliases
+  // and AuthZEN evaluation endpoints name a host no other job dials.
+  { file: 'sts_mtls_direct_name.js',     browser: false, local: true,
+    exclusive: true },
+  // LANGUAGE-TAGGED CLAIMS (#1328): claims_locales on an authorization
+  // request and on UserInfo, in a realm of its own so the default realm's
+  // discovery snapshots stay en-US. `local: true`: the attribute, the
+  // portal page and the admin action are ours.
+  { file: 'sts_claims_locales.js',       browser: false, local: true },
   { file: 'sts_consent.js',              browser: false },
   // WITHDRAWN MEANS WITHDRAWN (#172, 2026-09-23): a consent withdrawn through
   // /admin-api, globally and on /portal/consents ends the grant it covered,
@@ -336,6 +354,12 @@ const JOBS = [
   // true`: the scenario is ours. Their entries are left standing.
   { file: 'sts_kerberos_chain_impersonation.js', browser: false },
   { file: 'sts_kerberos_chain_delegation.js', browser: false },
+  // THE SAME CHAIN WITH ORDINARY APPLICATIONS AS ITS TIERS (#2668): each
+  // tier an application listing its SPN on `krb5ServicePrincipalName`, the
+  // keys on that entry, every act and box named by the application.
+  // `local: true`: the rule is ours. Entries are left standing.
+  { file: 'sts_kerberos_chain_applications.js', browser: false,
+    local: true },
   // AND IN GNAP (#497): the same four tiers as GNAP parties. Impersonation
   // is a trusted client presenting the person's ID Token (issued to it) as
   // a user assertion, then two RFC 9767 derivations; delegation is the
@@ -413,6 +437,9 @@ const JOBS = [
   // approval by an absent owner on /portal/ciba while the client polls. A
   // throwaway realm left behind.
   { file: 'sts_gnap_interaction.js',     browser: false },
+  // A grant modified while its owner is being asked, on the approval page
+  // and on the portal: what is approved is what was shown.
+  { file: 'sts_gnap_modified_while_asked.js', browser: false },
   // CERTIFICATE ENROLLMENT (2026-09-13): ACME, EST and SCEP, each driven by an
   // independent client written from its RFC with no code from acme/, est/ or
   // scep/, each in a throwaway realm it leaves behind.
@@ -1403,6 +1430,16 @@ const JOBS = [
   // name that is not the Response URI's host. `local: true`: this
   // repository's Verifier.
   { file: 'sts_oid4vp_x509.js',          browser: false },
+  // A POST-QUANTUM mdoc OVER THE WIRE (#2716, after #2687): a throwaway
+  // development realm's oid4vci.mdocSigningAlgorithm set to ML-DSA-65 and
+  // then ML-DSA-87-ES384; an mso_mdoc issued through OpenID4VCI to a device
+  // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
+  // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
+  // that algorithm and accepted; refused under the wallet compatibility mode
+  // and with keys.postQuantumSigning off; the ES256 default before and
+  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // this repository's issuer and Verifier.
+  { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):
   // the device secret and its ou=devices entry, the section 4 exchange and
   // its refusals, RFC 8693's token types, a session ending, revocation.
@@ -1528,7 +1565,7 @@ const JOBS = [
   // tests/certificate_binding.js, in process. Since #2081 also every
   // stored binding method and email, each with the account disabled,
   // renewal under the same key and a new one, and an expired leaf; the
-  // values worked out by openssl as docs/v1.2.0/configure-tls.md says.
+  // values worked out by openssl as docs/v1.2.x/configure-tls.md says.
   // Since #2089 revocation end to end (a leaf its CA's CRL lists, one whose
   // CRL is never published) in development and in a product-mode realm.
   { file: 'sts_cert_sign_in_profiles.js', browser: false, local: true },
@@ -1914,6 +1951,22 @@ const JOBS = [
   // modes (a skip ignored in product, a CA file honoured), the RFC 9728
   // import under federation's policy, and XACML's in-force view.
   { file: 'sts_outbound_tls.js',         browser: false },
+  // #2474, #2481: security.outboundAllowedHosts written through a
+  // development realm's own config/set, observed at oidc_partner_kit.js's
+  // stand-in OpenID Provider (OUTBOUND_TEST_HOST): another host listed,
+  // check-partner refused before the dial; the partner's host listed, its
+  // key set read; another spelling of it still naming it. The realm is
+  // removed on a pass.
+  { file: 'sts_outbound_allowed_hosts.js', browser: false, local: true },
+  // #2715 (follow-up of #2694): fedFapiSigningAlg and fedDpopAlg as the
+  // partner sees them — oidc_partner_kit.js's stand-in as a FAPI 2.0
+  // authorization server and, on the same listener, a Bluesky server,
+  // directory and data server (OUTBOUND_TEST_HOST). Under the default,
+  // ML-DSA-65 and ML-DSA-65-ES256, the client assertion, request object and
+  // every DPoP proof verified by the job's own code (node crypto, noble);
+  // STS-FED-0270 for a Bluesky server not listing the choice. The realm is
+  // removed on a pass.
+  { file: 'sts_federation_signing_algs.js', browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
@@ -2045,6 +2098,16 @@ const JOBS = [
   // base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
+  // #1590: a Shared Signals stream paused, enabled, patched or deleted at
+  // one node while the other is polled for it: what was asked is what both
+  // answer afterwards. The nodes are STS_TEST_NODE_URLS, as above.
+  { file: 'sts_ssf_cluster_streams.js', browser: false, local: true },
+  // #1590 P6: a realm created at node A becomes whole at node B — a
+  // LIVENESS check: partial sightings are counted, not failed, until #2931
+  // applies a page in one turn — and a refused field-grid save writes
+  // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
+  // the nodes.
+  { file: 'sts_unit_atomicity.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),
@@ -2115,6 +2178,9 @@ const JOBS = [
   // (OUTBOUND_TEST_HOST), its acts and refusals; the client address on rows.
   { file: 'sts_audit_export.js', browser: false, local: true,
     optIn: '444' },
+  // One session's audit rows (#1332). Not a #444 job: it runs with the
+  // suite, without STS_TEST_444.
+  { file: 'sts_audit_session.js', browser: false, local: true },
   // D12 (#444): a person's attribute editor and field grid through
   // /admin-api, the codes behind a person's key-pair refusals, and who
   // wrote an address deciding whether it is verified (console, SCIM, LDAP).
@@ -2300,6 +2366,12 @@ const JOBS = [
   // change (tests/refresh_token_encryption.js).
   { file: 'sts_refresh_token_encryption.js', browser: false, local: true,
     optIn: '444' },
+  // #2712: a named authorization server's own refresh_token_signing_alg,
+  // refresh_token_encryption_alg and _enc (ML-DSA-65 in ML-KEM-768, the
+  // composite ML-DSA-65-ES384 in HPKE-10-KE) at its own token and
+  // introspection endpoints, their refusals by code, and the realm's
+  // CNSA 1.0 default beside them. Not a #444 job, so it runs by default.
+  { file: 'sts_named_server_refresh_tokens.js', browser: false, local: true },
   // D12 (#444): /admin-api/keys/history through a rotation and an emergency
   // rotation — retired, dropped with the certificate kept, no private
   // material (tests/signing_history.js).
@@ -2347,6 +2419,9 @@ const JOBS = [
   // Needs OUTBOUND_TEST_HOST.
   { file: 'sts_oidc_registration.js', browser: false, local: true,
     optIn: '444' },
+  // #1329: language-tagged client metadata and the consent catalog's scope
+  // sentences, on the sign-in and consent views. No listener of its own.
+  { file: 'sts_localized_metadata.js', browser: false, local: true },
   // D12 (#444): authorization_code_once.js — a code presented once whatever
   // the outcome (STS-OAUTH-0789), its 30-second floor waited out, the replay
   // revoking what the first redemption and its refresh bought, two at once,
@@ -2518,6 +2593,10 @@ const JOBS = [
   // issuance, ownership, revocation and RFC 8628 device-grant CLI use.
   { file: 'sts_account_api.js', browser: false, local: true,
     optIn: '444' },
+  // #2447: one-time transaction identifiers on /account-api, in a
+  // throwaway realm. Not a #444 job, so every suite schedules it.
+  // Removed only when STS_TEST_REMOVE_REALMS=1.
+  { file: 'transaction_protection.js', browser: false, local: true },
   // D12 (#444): an application's allowed sign-in mechanisms and second
   // factors as a named authentication policy, at the screen, OAuth and
   // WS-Federation (authn_mechanism_enforcement, mfa_mechanism_enforcement).
@@ -3159,7 +3238,8 @@ const JOBS = [
   { file: 'sts_jar_admin_client.js',     browser: false },
   // #293 WP3 (2026-10-13): OpenID Connect Back-Channel Logout delivered to
   // the test peer's `bcl` role (tests/peer/peer_bcl.js), which verifies each
-  // Logout Token as a relying party must; a product realm refusing the
+  // Logout Token as a relying party must; a product realm whose
+  // security.outboundAllowedHosts admits no internal address refusing the
   // peer's private address (STS-OAUTH-0534). Needs the peer (`testPeer`).
   { file: 'sts_backchannel_logout.js',   browser: false,
     testPeer: true },
@@ -3383,9 +3463,10 @@ const JOBS = [
 // THE HELPERS, and `env/local.js`. None of these is a job; every one of them is
 // reached by a `require` from at least one job above, which is the whole reason
 // it is here. The set was computed as the transitive local-require closure of
-// the copied jobs, not chosen — so a job that grows a new
-// `require('./x.js')` over there arrives here as a MISSING MODULE at load time,
-// which is a failed job with a name in it rather than a silent gap.
+// the jobs, not chosen. Nothing copies a new require in from the parent
+// (#430, 2026-10-23): a `require('./x.js')` that names nothing in this
+// directory fails at load as MODULE_NOT_FOUND, a failed job with a name in
+// it rather than a silent gap.
 // ---------------------------------------------------------------------------
 const HELPERS = [
   'browser_flags.js',
@@ -3403,18 +3484,15 @@ const HELPERS = [
 ];
 
 // ---------------------------------------------------------------------------
-// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`
-// and it needed a list of its own for the same reason: `HELPERS` above is
-// vendored FROM the parent, and a file of ours listed there is reported GONE
-// UPSTREAM by `--vendor-check` for ever — which is a permanent red line about
-// a file that is exactly where it should be.
+// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`.
+// `HELPERS` above began as the parent's require closure. `--vendor-check` is
+// gone with the sync (#430, 2026-10-23): a file in either list is maintained
+// here, and neither list says which repository may edit it. See the header.
 //
-// They are still listed rather than merely present, because the reason HELPERS
-// exists at all is the other half of that check: the set was computed as the
-// transitive local-require closure of the jobs, so a job that grows a
-// `require('./x.js')` arrives as a MISSING MODULE at load time rather than as
-// a silent gap. A local helper that nothing lists gets that guarantee from
-// nothing.
+// They stay listed rather than merely present so that closure is written
+// down. A helper that nothing lists is still loaded by the `require` that
+// names it; the list is the record, not a gate that reports it GONE
+// upstream.
 const LOCAL_HELPERS = [
   // D12 (#444, phase 5): the plumbing of the six OAuth wire jobs above —
   // throwaway realms, applications and a person through /admin-api, a
@@ -3452,10 +3530,18 @@ const LOCAL_HELPERS = [
   // every URL in it rather than searching for a substring (CodeQL
   // js/incomplete-url-substring-sanitization, 2026-11-20).
   'url_match.js',
+  // #2654: a recorded `<random>` accepting any random value in its place,
+  // for every `*_model_wire` test's firstDifference().
+  'wire_random.js',
   // The sign-in screen over `/authn-api` (#571): the shell, the view and
   // the act, with the CSRF binding — what every job that signs somebody in
   // at /authn/login goes through since the screen became a static surface.
   'authn_signin.js',
+  // #2716: an ISO/IEC 18013-5 mdoc holder — CBOR, enough DER for a
+  // certificate chain, ES256, ML-DSA and composite device keys through
+  // pqc.js, the OpenID4VP session transcript and the DeviceResponse — for
+  // sts_oid4vp_mdoc_pq.js. Requires nothing of the service.
+  'mdoc_wallet_kit.js',
   // The wallet's pages over `/authn-api/wallet` (#574): the start, the wait
   // page's view, the collection and the Digital Credentials API's answer,
   // with the same binding — what `sts_oid4vp_wallet.js` and `sts_siop.js`
@@ -3526,7 +3612,8 @@ const LOCAL_HELPERS = [
   'gnap_flow.js',
   // ACME's independent client (RFC 8555 flattened JWS, RFC 7638, the External
   // Account Binding MAC, RFC 9773's certificate identifier). Node's crypto, the
-  // vendored PKI encoder for CSRs and pkijs; nothing from acme/.
+  // common/crypto_impl for CSRs (its own since #1280) and pkijs; nothing
+  // from acme/.
   'acme_client.js',
   // EST's independent client (RFC 7030, RFC 8951): a DER reader, the
   // certs-only, csrattrs and multipart parsers, and a KEM template CSR.
@@ -3564,7 +3651,8 @@ const LOCAL_HELPERS = [
   // told to trust through a `…CaFile` setting, for the jobs that run a push
   // or notify listener of their own — product mode ignores every skip of
   // verification — and the directory shared with the service its certificate
-  // is written to. The vendored PKI encoder; no key material is committed.
+  // is written to. common/crypto_impl's encoder (its own since #1280); no
+  // key material is committed.
   'outbound_test_ca.js',
   // A CRL DISTRIBUTION POINT FOR A CA A TEST MADE (#174): an empty list
   // signed by that CA, served from the job's own process on the address the
@@ -3638,10 +3726,10 @@ const LOCAL_HELPERS = [
 // here as MODULE_NOT_FOUND at load, which is a failed job with a name in it.
 //
 // The modules the jobs reach in THIS repository — `bbs2023.js` in
-// common/vendored/, `client_auth.js` in oauth-oidc/ — are NOT vendored and
-// must not be: they are the code under test. `run-report.js` points
-// MOCK_STS_DIR at the repository root so `module_paths.js` finds them where
-// they actually live.
+// common/crypto_impl/ (this service's own since #663; the other engines
+// since #1280), `client_auth.js` in oauth-oidc/ — are the code under test,
+// not copies of the client's. `run-report.js` points MOCK_STS_DIR at the
+// repository root so `module_paths.js` finds them where they actually live.
 // ---------------------------------------------------------------------------
 const CLIENT_MODULES = [
   // named directly by a job

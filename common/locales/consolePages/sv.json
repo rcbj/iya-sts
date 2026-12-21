@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "Signaler från partner",
   "title.tls-connection": "TLS-anslutning",
   "title.csp-reports": "CSP-rapporter",
+  "title.account-review": "Kontogranskning",
   "title.pki-trust": "PKI-förtroende",
   "title.tls-trust": "Förtroendelager för klientcertifikat",
   "title.token-lifetimes": "Tokenlivslängder",
@@ -163,5 +164,7 @@
   "title.devices-new": "Registrera en enhet",
   "title.attribute-sources-new": "Lägg till en attributkälla",
   "title.secret-destinations-new": "Lägg till ett hemlighetsmål",
-  "title.policies-new": "Ny policy"
+  "title.policies-new": "Ny policy",
+  "title.ssf-overview": "Shared Signals – översikt",
+  "title.ssf-stream": "Shared Signals-ström"
 }

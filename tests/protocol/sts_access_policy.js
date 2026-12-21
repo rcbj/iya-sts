@@ -47,6 +47,7 @@ const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_access_policy");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -79,7 +80,8 @@ async function me(what, expected) {
   log.debug("Entering me(). " + what);
   const r = await person.api("GET", "/account-api/me");
   check(what, function () {
-    assert.ok(expected ? r.status === 200 : r.status === 403,
+    assert.ok(expected ? r.status === HttpStatus.OK : r
+      .status === HttpStatus.FORBIDDEN,
               r.status + " " + String(r.text || "").slice(0, 300));
   });
   log.debug("Leaving me().");
@@ -89,7 +91,7 @@ async function me(what, expected) {
 async function requirement(id) {
   log.debug("Entering requirement().");
   const r = await K.send(api(id, "/mode"));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving requirement().");
   return ((r.json && r.json.requirements) || []).filter(function (one) {
     return one.id === "access-decisions-fail-closed";
@@ -106,14 +108,15 @@ async function overridden() {
   });
   check("O1. the override denying the portal refuses the person's own " +
         "account (STS-XACML-0044)", function () {
-    assert.strictEqual(c.answer.status, 403, c.answer.status + " " +
+    assert.strictEqual(c.answer.status, HttpStatus.FORBIDDEN, c.answer.status +
+                       " " +
                        String(c.answer.text || "").slice(0, 300));
     assert.ok(c.rose >= 1, "STS-XACML-0044 rose " + c.rose);
   });
   const listed = await K.send(api(realm, "/xacml/policies"));
   check("O2. and nothing else in the realm: its /admin-api still answers",
         function () {
-    assert.strictEqual(listed.status, 200, K.shown(listed));
+    assert.strictEqual(listed.status, HttpStatus.OK, K.shown(listed));
   });
   await K.ok(api(realm, "/xacml/disable"), { name: "access-control" },
              "disabled the override");

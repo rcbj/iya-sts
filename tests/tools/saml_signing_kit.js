@@ -13,14 +13,14 @@
 // it (the directory rule `tests/CLAUDE.md` describes).
 //
 // WHY IT SIGNS WITH NODE DIRECTLY. The service verifies with node's OpenSSL
-// behind the vendored canonicalizer; these helpers produce the signature
-// VALUE with node too, but from a table written here — per algorithm, the
-// hash, the padding, the salt and the r||s encoding — so a mistake in the
-// service's table (a wrong hash for a URI, DER where XMLDSig 1.1 says r||s,
-// the wrong PSS salt) is a signature that does not verify rather than one
-// that agrees with itself. The XML around the value is the vendored general
-// engine's `signXml()`, whose digests the service registers, which is the
-// same engine the parent project's debugger signs with.
+// behind xmldsig.js (this service's own since #363); these helpers produce
+// the signature VALUE with node too, but from a table written here — per
+// algorithm, the hash, the padding, the salt and the r||s encoding — so a
+// mistake in the service's table (a wrong hash for a URI, DER where XMLDSig
+// 1.1 says r||s, the wrong PSS salt) is a signature that does not verify
+// rather than one that agrees with itself. The XML around the value is
+// xmldsig.js's `signXml()`, whose digests the service registers, which is
+// the same engine the parent project's debugger signs with.
 //
 // AND THE FAKE REQUEST AND RESPONSE the SAML route handlers are driven with,
 // straight off the express router, so no port is bound — the arrangement
@@ -38,6 +38,11 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'saml_signing_kit',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const MORE = 'http://www.w3.org/2001/04/xmldsig-more#';
@@ -261,7 +266,7 @@ function fakeReq(method, path, query, rawQuery, body, extra) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', location: '',
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', location: '',
                 headersSent: false };
   let settle = null;
   res.done = new Promise(function (resolve) {

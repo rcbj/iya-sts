@@ -904,6 +904,27 @@ class XacmlPolicy {
   }
 }
 
+/**
+ * A realm's XACML policy repository as a whole: the revision its policies last
+ * reached (#2352).
+ */
+class XacmlPolicyRepository {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.XacmlPolicyRepository {
+    log.debug("Entering XacmlPolicyRepository.fromEntry().");
+    const made = DomainMap.fromEntry('XacmlPolicyRepository', held, options);
+    log.debug("Leaving XacmlPolicyRepository.fromEntry().");
+    return made;
+  }
+}
+
 export = {
   Application: Application,
   AttributePolicy: AttributePolicy,
@@ -948,5 +969,6 @@ export = {
   WsTrustRelyingParty: WsTrustRelyingParty,
   XacmlPep: XacmlPep,
   XacmlPepCluster: XacmlPepCluster,
-  XacmlPolicy: XacmlPolicy
+  XacmlPolicy: XacmlPolicy,
+  XacmlPolicyRepository: XacmlPolicyRepository
 };

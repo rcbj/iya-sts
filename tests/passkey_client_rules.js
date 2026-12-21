@@ -122,7 +122,7 @@ function failed(userAgent, who, error, offered) {
   log.debug('Entering failed().');
   ceremonies.record({
     ceremony: 'registration', door: 'portal', username: who,
-    role: 'mfa', lane: 'classical', outcome: 'refused',
+    role: 'mfa', lane: 'primary', outcome: 'refused',
     errorCode: 'STS-AUTHN-0022', offered: offered || [-50, -49, -48, -7],
     posted: { error: error }, req: reqFor(userAgent) });
   log.debug('Leaving failed().');
@@ -310,7 +310,7 @@ function learned(t) {
     config.setOverride('webauthn.clientLearning', true);
     ceremonies.record({
       ceremony: 'registration', door: 'portal', username: second,
-      role: 'mfa', lane: 'classical', outcome: 'success',
+      role: 'mfa', lane: 'primary', outcome: 'success',
       offered: [-50, -49, -48, -7], algorithm: 'ES256', posted: {},
       req: reqFor(CHROME_ANDROID) });
     t.check(rowFor(client) === null,
@@ -400,7 +400,9 @@ function sweeping(t) {
     now += 2 * 60 * 60 * 1000;
     const swept = clock.sweep();
     t.check(learnt === 'learned' && counted === 'counted' &&
-            swept.removed === 1 && !!rowFor('Firefox 144 on Linux') &&
+            // At least the one aged out: the rows F3's clear left (a
+            // cleared row is not a delete, #2903) go with it.
+            swept.removed >= 1 && !!rowFor('Firefox 144 on Linux') &&
             rowFor('Safari 18 on iOS 18') === null,
             'G2. the sweep removes an entry whose failures aged out and ' +
             'keeps a learned one', JSON.stringify(swept));

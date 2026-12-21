@@ -23,8 +23,6 @@
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
 
-type Json = any;
-
 /**
  * Draws CAEP from the answer of `GET /admin-api/caep` and RISC from that of
  * `GET /admin-api/risc`, with the sessions and accounts each one's monitoring
@@ -33,6 +31,56 @@ type Json = any;
  * A static utility class; it holds no state and takes no dependencies.
  */
 class CaepRiscPage {
+  /**
+   * The CAEP vocabulary's four counters, drawn on Monitoring → Shared
+   * Signals → Overview. THEY LEFT THE PROTOCOLS TAB (rcbj, 2026-12-19): a
+   * count is something somebody reads, and Protocols is where somebody
+   * changes what is sent.
+   *
+   * @param json - the answer of `GET /admin-api/caep`
+   * @param t - the page's translator (#539)
+   * @returns the tiles as HTML
+   */
+  static caepTiles(json, t) {
+    return CaepRiscPage.vocabularyTiles(json,
+      t.text('consoleCaepRisc.tile.sessionsTracked'), t);
+  }
+
+  /**
+   * The RISC vocabulary's four counters, on the same page as CAEP's.
+   *
+   * @param json - the answer of `GET /admin-api/risc`
+   * @param t - the page's translator (#539)
+   * @returns the tiles as HTML
+   */
+  static riscTiles(json, t) {
+    return CaepRiscPage.vocabularyTiles(json,
+      t.text('consoleCaepRisc.tile.accountsTracked'), t);
+  }
+
+  /**
+   * The four counters both vocabularies' answers carry: what is tracked,
+   * the event types, the events sent and the acts that emit on their own.
+   *
+   * @param json - the answer of `GET /admin-api/caep` or `/risc`
+   * @param tracked - the first tile's label, which differs
+   * @param t - the page's translator (#539)
+   * @returns the tiles as HTML
+   */
+  static vocabularyTiles(json, tracked, t) {
+    json = json || {};
+    return '<div class="tiles">' +
+      kit.tile(json.tracked || 0, tracked) +
+      kit.tile((json.eventTypes || []).length,
+               t.text('consoleCaepRisc.tile.eventTypes')) +
+      kit.tile(Object.keys(json.totals || {}).reduce(function (n, uri) {
+        return n + json.totals[uri];
+      }, 0), t.text('consoleCaepRisc.tile.eventsSent')) +
+      kit.tile((json.autoEmitActs || []).length,
+               t.text('consoleCaepRisc.tile.actsEmit')) +
+      '</div>';
+  }
+
   /**
    * Draws the page's body from its view.
    *
@@ -116,17 +164,6 @@ class CaepRiscPage {
 
       kit.warn(t.html('consoleCaepRisc.caep.autoWarn')) +
 
-      '<div class="tiles">' +
-      kit.tile(json.tracked || 0,
-               t.text('consoleCaepRisc.tile.sessionsTracked')) +
-      kit.tile((json.eventTypes || []).length,
-               t.text('consoleCaepRisc.tile.eventTypes')) +
-      kit.tile(Object.keys(json.totals || {}).reduce(function (n, uri) {
-        return n + json.totals[uri];
-      }, 0), t.text('consoleCaepRisc.tile.eventsSent')) +
-      kit.tile((json.autoEmitActs || []).length,
-               t.text('consoleCaepRisc.tile.actsEmit')) +
-      '</div>' +
 
       // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the emit
       // section and the folded catalogue are each a frame.
@@ -405,17 +442,6 @@ class CaepRiscPage {
 
       kit.note(t.html('consoleCaepRisc.risc.activeNote')) +
 
-      '<div class="tiles">' +
-      kit.tile(json.tracked || 0,
-               t.text('consoleCaepRisc.tile.accountsTracked')) +
-      kit.tile((json.eventTypes || []).length,
-               t.text('consoleCaepRisc.tile.eventTypes')) +
-      kit.tile(Object.keys(json.totals || {}).reduce(function (n, uri) {
-        return n + json.totals[uri];
-      }, 0), t.text('consoleCaepRisc.tile.eventsSent')) +
-      kit.tile((json.autoEmitActs || []).length,
-               t.text('consoleCaepRisc.tile.actsEmit')) +
-      '</div>' +
 
       (json.installed && json.googleSubjectType
         ? kit.warn(t.html('consoleCaepRisc.risc.googleWarn'))

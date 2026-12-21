@@ -56,6 +56,8 @@ import crypto = require('./crypto');
 import nodeTls = require('tls');
 import OutboundTls = require('./outbound_tls');
 import truststores = require('./truststores');
+import CloudAgent = require('./cloud_agent');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -108,6 +110,9 @@ interface TransportDeps {
   // test's deps built before them still compose a cleartext message.
   openpgpEncrypt?: typeof crypto.openpgpEncrypt;
   smimeEnvelope?: typeof crypto.smimeEnvelope;
+  // `security.outboundAllowedHosts` (#2481): the relay's host vetted, and
+  // the address to dial. Optional, so a test's deps may leave it out.
+  vetHost?: (host: string, options: Json) => Promise<Json>;
 }
 
 // A failure with its code and whether it is worth another attempt.
@@ -141,7 +146,7 @@ function sendError(message: string, code: string, retry: boolean): Error {
 function addressProblem(address: string): string {
   helpers.log.debug("Entering addressProblem().");
   const a = String(address || '');
-  if (!a || a.length > 254 || /[\s<>,;:"()\[\]\\]/.test(a)) {
+  if (!a || a.length > 254 || /[\s<>,;:"()[\]\\]/.test(a)) {
     helpers.log.debug("Leaving addressProblem(). Malformed.");
     return 'is not one plain mailbox address';
   }
@@ -230,7 +235,12 @@ class MailTransports {
         return Date.now();
       },
       openpgpEncrypt: crypto.openpgpEncrypt,
-      smimeEnvelope: crypto.smimeEnvelope
+      smimeEnvelope: crypto.smimeEnvelope,
+      // Lazily: the federation module requires `helpers`.
+      vetHost: function (host: string, options: Json): Promise<Json> {
+        return require('../federation/federation_http')
+          .vetHost(host, options);
+      }
     };
   }
 
@@ -717,10 +727,30 @@ class MailTransports {
     const signing = cfg.dkimDomain
       ? await this.dkimSigning(cfg, dkimKey)
       : { selector: String(cfg.dkimSelector || ''), key: dkimKey };
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), with the product metadata refusal, and the
+    // relay dialled at the vetted address while the certificate is still
+    // checked against its name (`servername` above). A relay usually sits
+    // on a private network: a private address is diallable when the list
+    // admits it, as its product default `private,loopback` does (#2587).
+    // Vetted when the transport is built, which `common/mail.ts` repeats
+    // when the settings change and on its own interval.
+    let dialled = host;
+    if (this.deps.vetHost) {
+      const vetted = await this.deps.vetHost(host, {});
+      if (!vetted || !vetted.ok) {
+        log.debug("Leaving MailTransports.smtp(). Host refused.");
+        throw sendError('the relay ' + host + ' cannot be dialled: ' +
+                        String((vetted && vetted.why) ||
+                               'its host was refused'),
+                        'STS-MAIL-0250', false);
+      }
+      dialled = String(vetted.address || host);
+    }
     const nodemailer = load('nodemailer');
     const implicit = cfg.smtpTls === 'implicit';
     const transporter = nodemailer.createTransport({
-      host: host,
+      host: dialled,
       port: Number(cfg.smtpPort),
       secure: implicit,
       requireTLS: !implicit,
@@ -805,10 +835,10 @@ class MailTransports {
     } else if (code === 'ETLS' || /certificate|self.signed|unable to verify|CERT_|altnames/i.test(why)) {
       out = sendError('TLS with the relay failed, and nothing is sent in ' +
                       'the clear: ' + why, 'STS-MAIL-0014', false);
-    } else if (status >= 500) {
+    } else if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       out = sendError('the relay refused the message (' + status + '): ' +
                       why, 'STS-MAIL-0008', false);
-    } else if (status >= 400) {
+    } else if (status >= HttpStatus.BAD_REQUEST) {
       out = sendError('the relay deferred the message (' + status + '): ' +
                       why, 'STS-MAIL-0009', true);
     } else {
@@ -836,8 +866,14 @@ class MailTransports {
     const self = this;
     log.debug("Entering MailTransports.ses().");
     const sdk = this.sdk('@aws-sdk/client-sesv2', 'ses');
-    const client = new sdk.SESv2Client(cfg.sesRegion
-      ? { region: String(cfg.sesRegion) } : {});
+    // The connection asks the outbound list first (#2481,
+    // `common/cloud_agent.ts`): `.amazonaws.com` without an entry, an
+    // endpoint override only when it is listed.
+    const agents = CloudAgent.forProvider('aws');
+    const client = new sdk.SESv2Client(Object.assign(cfg.sesRegion
+      ? { region: String(cfg.sesRegion) } : {}, {
+      requestHandler: { httpAgent: agents.http, httpsAgent: agents.https }
+    }));
     log.debug("Leaving MailTransports.ses().");
     return {
       name: 'ses',
@@ -893,7 +929,8 @@ class MailTransports {
                                  e.statusCode || e.code)) || 0);
     const name = String((e && (e.name || e.code)) || '');
     const retry = !!(e && (e.$retryable || e.retryable)) ||
-      status === 429 || status >= 500 ||
+      status === HttpStatus.TOO_MANY_REQUESTS ||
+        status >= HttpStatus.INTERNAL_SERVER_ERROR ||
       /Throttl|TooManyRequests|ServiceUnavailable|RequestTimeout|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket/i
         .test(name + ' ' + String((e && e.message) || ''));
     const why = who + ' refused the message: ' + (name ? name + ': ' : '') +
@@ -919,6 +956,11 @@ class MailTransports {
     const self = this;
     log.debug("Entering MailTransports.acs().");
     const sdk = this.sdk('@azure/communication-email', 'acs');
+    // The pipeline's agent (#2481, `common/cloud_agent.ts`): a
+    // `.communication.azure.com` resource without an entry, any other
+    // endpoint only when listed. The managed identity's credential keeps
+    // its own, because it is answered at a metadata address.
+    const pipeline = { agent: CloudAgent.forProvider('azure').https };
     let client: any;
     if (cfg.acsAuth === 'connection-string') {
       const connection = await readSecret(secrets.MAIL_ACS_CONNECTION_STRING);
@@ -928,7 +970,7 @@ class MailTransports {
                         'mail.acsConnectionStringProvider is "none"',
                         'STS-MAIL-0004', false);
       }
-      client = new sdk.EmailClient(connection);
+      client = new sdk.EmailClient(connection, pipeline);
     } else {
       if (!/^https:\/\//.test(String(cfg.acsEndpoint || ''))) {
         log.debug("Leaving MailTransports.acs(). No endpoint.");
@@ -938,7 +980,8 @@ class MailTransports {
       }
       const identity = this.sdk('@azure/identity', 'acs');
       client = new sdk.EmailClient(String(cfg.acsEndpoint),
-                                   new identity.DefaultAzureCredential());
+                                   new identity.DefaultAzureCredential(),
+                                   pipeline);
     }
     log.debug("Leaving MailTransports.acs().");
     return {
@@ -1021,13 +1064,18 @@ class MailTransports {
                       'client_email and private_key', 'STS-MAIL-0004', false);
     }
     const subject = String(cfg.gmailSender || cfg.from || '');
+    // The token request and the send through the outbound list's agent
+    // (#2481, `common/cloud_agent.ts`): `.googleapis.com` without an entry.
+    // gaxios hands `agent` to node-fetch, which opens the connection with it.
+    const agent = CloudAgent.forProvider('gcp').https;
     const auth = new sdk.auth.JWT({
       email: key.client_email,
       key: key.private_key,
       scopes: ['https://www.googleapis.com/auth/gmail.send'],
-      subject: subject
+      subject: subject,
+      transporterOptions: { agent: agent }
     });
-    const api = sdk.gmail({ version: 'v1', auth: auth });
+    const api = sdk.gmail({ version: 'v1', auth: auth, agent: agent });
     log.debug("Leaving MailTransports.gmail(). As " + subject);
     return {
       name: 'gmail',

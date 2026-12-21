@@ -348,6 +348,11 @@ model Credential {
 
   @fromAttr(#{attr: "stsClaimSourceTokens", secret: true})
   `claimSourceTokens`?: string;
+
+  // #1328. The model has to name a reader. Issuance reads the attribute
+  // itself and does not release this field as a claim.
+  @fromAttr(#{attr: "stsLocalizedClaims"})
+  `localizedClaims`?: string;
 }
 
 @domain(#{
@@ -454,6 +459,9 @@ model ServiceAccount {
 
   @fromAttr(#{attr: "stsServiceAccountPolicy"})
   `serviceAccountPolicy`?: string;
+
+  @fromAttr(#{attr: "stsRotationTarget"})
+  `rotationTarget`?: string;
 }
 
 @domain(#{
@@ -661,6 +669,20 @@ model PersonRecord {
 
   @fromAttr(#{attr: "stsMailVerified"})
   `mailVerified`?: string;
+
+  // #1395: self-registration state. Absent status means the person may
+  // authenticate. Consent is every line, not the first.
+  @fromAttr(#{attr: "stsRegistrationStatus"})
+  `registrationStatus`?: string;
+
+  @fromAttr(#{attr: "stsRegistrationApprovedAt"})
+  `registrationApprovedAt`?: string;
+
+  @fromAttr(#{attr: "stsRegistrationConsent"})
+  `registrationConsent`?: string[];
+
+  @fromAttr(#{attr: "stsDeletionRequestedAt"})
+  `deletionRequestedAt`?: string;
 
   // #1955 P6: how mail to the person is encrypted.
   @fromAttr(#{attr: "stsMailEncryption"})

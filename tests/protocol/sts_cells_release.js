@@ -32,6 +32,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -69,8 +70,8 @@ function check(what, fn) {
 // 200 carrying `refused`.
 function refusal(got) {
   log.debug("Entering refusal().");
-  const refused = got.status === 403 ||
-    (got.status === 200 && got.body && !!got.body.refused);
+  const refused = got.status === HttpStatus.FORBIDDEN ||
+    (got.status === HttpStatus.OK && got.body && !!got.body.refused);
   log.debug("Leaving refusal(). " + refused);
   return refused;
 }
@@ -88,7 +89,7 @@ async function test() {
   const realm = await kit.throwawayRealm(cells, REALM);
   const made = await kit.createPerson(realm.b, PERSON, PASSWORD, "");
   check("a person is created at cell B", function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   });
   await kit.homed(realm.a, REALM, cells.ids.b, 1);
   const ask = "/cells/people?cell=" + encodeURIComponent(cells.ids.b);
@@ -108,7 +109,8 @@ async function test() {
   const listed = await kit.until("cell B releases its residents to cell A",
     60000, async function () {
       const got = await kit.api(realm.a, "GET", ask);
-      return got.status === 200 && got.body && Array.isArray(got.body.people)
+      return got.status === HttpStatus.OK && got.body && Array.isArray(got.body
+        .people)
         ? got : null;
     });
   const people = listed.body.people;
@@ -132,7 +134,7 @@ async function test() {
   const atA = await kit.api(realm.a, "GET", "/users?user=" +
                             encodeURIComponent(PERSON));
   check("cell A's own directory still does not hold the person", function () {
-    assert.strictEqual(atA.status, 200, atA.raw.slice(0, 300));
+    assert.strictEqual(atA.status, HttpStatus.OK, atA.raw.slice(0, 300));
     assert.ok(!(atA.body && atA.body.known === true &&
                 (atA.body.ldap || atA.body.entry || atA.body.directory)),
       "cell A holds " + PERSON + ": " + atA.raw.slice(0, 300));

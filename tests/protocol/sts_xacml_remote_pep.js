@@ -18,7 +18,7 @@
 //     the Dockerfile's COPY set against `engine.js`, and the two `enforce()`
 //     implementations over seven decisions. It never starts the PEP, never
 //     pulls anything and never makes an HTTP request.
-//   * `tests/vendored/sts_xacml_endpoints.js` drives `POST
+//   * `tests/protocol/sts_xacml_endpoints.js` drives `POST
 //     /xacml/pep/register`, `GET /xacml/pep/policies` and `POST
 //     /xacml/pep/heartbeat` over HTTP — but the caller there is the TEST
 //     impersonating a PEP. It asserts the bytes of the pull; nothing evaluates
@@ -241,6 +241,7 @@ const { spawnSync } = require("child_process");
 const { URL } = require("url");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -248,7 +249,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -266,7 +267,7 @@ var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = process.env.OID4VCI_ISSUER_URL || stsUrl.replace(/\/sts\/?$/, "");
 base = String(base).replace(/\/+$/, "");
 
-// THE REPOSITORY ROOT. `tests/vendored/` is two levels below it, and the image
+// THE REPOSITORY ROOT. `tests/protocol/` is two levels below it, and the image
 // is built from there because `xacml-pep/Dockerfile` copies the engine out of
 // `xacml/` — building from inside that directory fails on the first COPY,
 // which is the right way for it to fail.
@@ -577,7 +578,7 @@ function postJson(url, payload) {
 async function act(action, payload, what) {
   log.debug("Entering act().");
   const r = await postJson(api("/xacml/" + action), payload || {});
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api/xacml/" + action + " should have " + what + "; it " +
     "answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.why || r.body.error_description)) ||
@@ -589,7 +590,7 @@ async function act(action, payload, what) {
 async function setSetting(key, value) {
   log.debug("Entering setSetting().");
   const r = await postJson(api("/config/set"), { key: key, value: value });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "setting " + key + " in the realm should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving setSetting().");
@@ -874,7 +875,8 @@ async function attachToThePep() {
   await until("the PEP container the launcher started to answer",
               async function () {
     const r = await pepGet("/healthcheck");
-    return { ok: r.status === 200, note: "GET /healthcheck said " + r.status };
+    return { ok: r.status === HttpStatus.OK, note: "GET /healthcheck said " + r
+      .status };
   });
   log.debug("Leaving attachToThePep().");
 }
@@ -918,12 +920,7 @@ async function attachToThePep() {
 // same two directory writes a real second enforcement point costs, and
 // `ldap_server.js`'s seed comment describes them exactly ("a deployment using
 // a different common name adds its own member to this group").
-function containerSubject() {
-  log.debug("Entering containerSubject().");
-  log.debug("Leaving containerSubject().");
-  return "CN=" + PEP_NAME + ",OU=remote-peps,O=iya-sts tests";
-}
-
+//
 // The entry and the membership, in THIS RUN'S REALM — the directory is per
 // realm, so the seeded `remote-peps` group in the default realm is not the one
 // the PDP will read when it resolves this certificate.
@@ -943,12 +940,12 @@ async function provisionTheContainersIdentity() {
   // so it is used as it stands; product seeds none and the create runs.
   const existing = await get(api("/users/certificates?user=" +
                                  encodeURIComponent(PEP_NAME)));
-  if (existing.status === 200) {
+  if (existing.status === HttpStatus.OK) {
     log.info(PEP_NAME + " is already in " + REALM + "'s directory (" +
              ((existing.body || {}).dn || "?") + "), which is development's " +
              "seed; it is used as it stands.");
   }
-  const made = existing.status === 200 ? existing :
+  const made = existing.status === HttpStatus.OK ? existing :
     await postJson(api("/users/create"), {
     username: PEP_NAME, invent: false,
     attributes: { cn: PEP_NAME, givenName: "Remote", sn: "Remote PEP",
@@ -957,7 +954,7 @@ async function provisionTheContainersIdentity() {
                   description:
                     "the remote XACML PEP container this job drives" }
   });
-  assert.ok(made.status === 200,
+  assert.ok(made.status === HttpStatus.OK,
     "POST /admin-api/users/create should put " + PEP_NAME + " in " + REALM +
     "'s directory; it answered " + made.status + ". A client certificate " +
     "whose subject resolves to NO entry is an unauthenticated caller however " +
@@ -965,7 +962,7 @@ async function provisionTheContainersIdentity() {
     "naming REMOTE_PEPS and nothing would say the entry was the missing part.");
   const joined = await postJson(api("/groups/add-member"),
                                 { group: "remote-peps", member: PEP_NAME });
-  assert.ok(joined.status === 200,
+  assert.ok(joined.status === HttpStatus.OK,
     "POST /admin-api/groups/add-member should put " + PEP_NAME + " in " +
     "cn=remote-peps; it answered " + joined.status + ". That group is what " +
     "`roles.remotePepGroup` names and the built-in REMOTE_PEPS role is " +
@@ -1137,7 +1134,8 @@ async function startThePep() {
   // outcome — whatever it was — is already on `GET /`.
   await until("the PEP container's port to answer", async function () {
     const r = await pepGet("/healthcheck");
-    return { ok: r.status === 200, note: "GET /healthcheck said " + r.status };
+    return { ok: r.status === HttpStatus.OK, note: "GET /healthcheck said " + r
+      .status };
   });
   log.info("The PEP is up.");
   log.debug("Leaving startThePep().");
@@ -1202,7 +1200,7 @@ function pepGet(p) {
 async function pepOverview() {
   log.debug("Entering pepOverview().");
   const r = await pepGet("/");
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET / on the PEP answered " + r.status + ". " + pepLog());
   log.debug("Leaving pepOverview().");
   return r.body;
@@ -1310,7 +1308,8 @@ async function askThePdp(subject, action) {
   // Response ARRAY, and an empty one would take the next line into a TypeError
   // about `undefined` — which names this file rather than the answer that was
   // wrong.
-  assert.ok(r.status === 200 && r.body && Array.isArray(r.body.Response) &&
+  assert.ok(r.status === HttpStatus.OK && r.body && Array.isArray(r.body
+    .Response) &&
             r.body.Response.length,
     "POST /xacml/pdp answered " + r.status + " " +
     String(r.text).slice(0, 300));
@@ -1324,7 +1323,7 @@ async function askThePdp(subject, action) {
 async function pepRow() {
   log.debug("Entering pepRow().");
   const r = await get(api("/xacml/peps"));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/xacml/peps answered " + r.status);
   const found = (r.body.peps || []).filter(function (one) {
     return one.name === PEP_NAME;
@@ -1537,7 +1536,7 @@ async function itAuthenticatesOnItsKey() {
       csr: (await credentials.assertionRequest({})).csrPem });
   check("issue-pep-credential refuses a person outside remote-peps",
         function () {
-    assert.strictEqual(stranger.status, 400,
+    assert.strictEqual(stranger.status, HttpStatus.BAD_REQUEST,
       "issuing a PEP key to " + STAFF_PERSON + " answered " +
       stranger.status + " " + String(stranger.text).slice(0, 300));
   });
@@ -1550,14 +1549,15 @@ async function itAuthenticatesOnItsKey() {
     { name: PEP_NAME, csr: der.toString("base64") });
   check("a request whose signature does not prove possession is refused",
         function () {
-    assert.strictEqual(tampered.status, 400,
+    assert.strictEqual(tampered.status, HttpStatus.BAD_REQUEST,
       "a tampered request answered " + tampered.status + " " +
       String(tampered.text).slice(0, 300));
   });
   const unregistered = await credentials.pepAccessToken(realmUrl(""),
     PEP_NAME, fresh.privateKeyPem, "xacml:pep", "/xacml/pep");
   check("a key that is not registered is refused at the grant", function () {
-    assert.ok(unregistered.status === 400 || unregistered.status === 401,
+    assert.ok(unregistered.status === HttpStatus.BAD_REQUEST || unregistered
+      .status === HttpStatus.UNAUTHORIZED,
       "a self-assertion signed with an unregistered key answered " +
       unregistered.status + " " + String(unregistered.text).slice(0, 300));
   });
@@ -1570,7 +1570,7 @@ async function itAuthenticatesOnItsKey() {
     fresh.privateKeyPem, "xacml:pep", "/xacml/pep");
   check("a registered key is issued a DPoP-bound xacml:pep token",
         function () {
-    assert.ok(got.status === 200 && got.token &&
+    assert.ok(got.status === HttpStatus.OK && got.token &&
               got.body.token_type === "DPoP",
       "the grant answered " + got.status + " " +
       String(got.text).slice(0, 300));
@@ -1580,14 +1580,14 @@ async function itAuthenticatesOnItsKey() {
     credentials.dpopHeaders(fresh.privateKeyPem, "GET", where, got.token,
                             "Bearer") });
   check("the token sent as Bearer is refused", function () {
-    assert.strictEqual(asBearer.status, 401,
+    assert.strictEqual(asBearer.status, HttpStatus.UNAUTHORIZED,
       "GET /xacml/pep/policies with the token as Bearer answered " +
       asBearer.status + " " + String(asBearer.text).slice(0, 300));
   });
   const asDpop = await fetchJson(where, { headers:
     credentials.dpopHeaders(fresh.privateKeyPem, "GET", where, got.token) });
   check("the token sent as DPoP pulls the policies", function () {
-    assert.strictEqual(asDpop.status, 200,
+    assert.strictEqual(asDpop.status, HttpStatus.OK,
       "GET /xacml/pep/policies on the DPoP-bound token answered " +
       asDpop.status + " " + String(asDpop.text).slice(0, 300));
   });
@@ -1597,10 +1597,11 @@ async function itAuthenticatesOnItsKey() {
   const after = await credentials.pepAccessToken(realmUrl(""), PEP_NAME,
     fresh.privateKeyPem, "xacml:pep", "/xacml/pep");
   check("revoking that key refuses it at the grant", function () {
-    assert.strictEqual(revoked.status, 200,
+    assert.strictEqual(revoked.status, HttpStatus.OK,
       "POST /admin-api/pki/revoke answered " + revoked.status + " " +
       String(revoked.text).slice(0, 300));
-    assert.ok(after.status === 400 || after.status === 401,
+    assert.ok(after.status === HttpStatus.BAD_REQUEST || after
+      .status === HttpStatus.UNAUTHORIZED,
       "the revoked key's grant answered " + after.status);
   });
   log.debug("Leaving itAuthenticatesOnItsKey().");
@@ -1638,12 +1639,13 @@ async function twoPepsOnKeysAlone() {
     id: realm, domain: realm + ".example.net",
     name: "Remote PEPs on keys", description: "Created by " +
       "sts_xacml_remote_pep.js section 11; LEFT IN PLACE." });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
     "creating " + realm + " answered " + made.status + " " +
     String(made.text).slice(0, 300));
   const setting = await postJson(base + prefix + "/admin-api/config/set",
     { key: "xacml.pepAuthentication", value: "token" });
-  assert.ok(setting.status === 200,
+  assert.ok(setting.status === HttpStatus.OK,
     "setting xacml.pepAuthentication to token in " + realm + " answered " +
     setting.status + " " + String(setting.text).slice(0, 300));
   await postJson(base + prefix + "/admin-api/xacml/create-from-template", {
@@ -1659,12 +1661,14 @@ async function twoPepsOnKeysAlone() {
         attributes: { cn: name, givenName: "Remote", sn: "Remote PEP",
                       mail: name + "@xacml-remote-pep.test",
                       displayName: name } });
-      assert.strictEqual(user.status, 200, "creating " + name + " answered " +
+      assert.strictEqual(user.status, HttpStatus.OK, "creating " + name +
+                         " answered " +
                          user.status + " " + String(user.text).slice(0, 300));
       const joined = await postJson(base + prefix +
         "/admin-api/groups/add-member", { group: "remote-peps",
                                           member: name });
-      assert.strictEqual(joined.status, 200, "adding " + name + " to " +
+      assert.strictEqual(joined.status, HttpStatus.OK, "adding " + name +
+                         " to " +
         "remote-peps answered " + joined.status);
       const key = await credentials.assertionRequest({ keyAlg: n === 1
         ? "ec-p256" : "rsa-2048", name: name });
@@ -1869,7 +1873,7 @@ async function itRegistersAndPulls() {
     // same release, when the whole version must agree. This is the
     // assertion that catches a PEP left behind across a release, which is
     // the whole reason that column is on the console.
-    assert.strictEqual(pdpIndex.status, 200,
+    assert.strictEqual(pdpIndex.status, HttpStatus.OK,
       "GET /admin-api answered " + pdpIndex.status);
     const releaseOf = function (v) {
       return String(v).split(".").slice(0, 3).join(".");
@@ -2102,7 +2106,7 @@ async function theListenerServesARealmCertificate() {
                                   { name: "no-such-pep-" + PEP_NAME });
   check("a certificate for a PEP not registered in this realm is refused",
         function () {
-    assert.strictEqual(stranger.status, 400,
+    assert.strictEqual(stranger.status, HttpStatus.BAD_REQUEST,
       "issuing for an unregistered name should answer 400; it answered " +
       stranger.status + " " + String(stranger.text).slice(0, 300));
     assert.ok(!stranger.text || stranger.text.indexOf("PRIVATE KEY") < 0,
@@ -2122,7 +2126,7 @@ async function theListenerServesARealmCertificate() {
   pep.anchorPem = String(got.anchorPem || "");
   check("the realm issues the PEP a listener certificate and its key, once",
         function () {
-    assert.strictEqual(issued.status, 200,
+    assert.strictEqual(issued.status, HttpStatus.OK,
       "POST /admin-api/xacml/issue-pep-certificate answered " + issued.status +
       " " + String(issued.text).slice(0, 400));
     assert.ok(/BEGIN PRIVATE KEY/.test(String(got.privateKeyPem || "")),
@@ -2191,7 +2195,7 @@ async function theListenerServesARealmCertificate() {
   const overHttps = await pepHttpsGet("/", got.anchorPem);
   check("a client holding only the service Root reaches it over HTTPS",
         function () {
-    assert.ok(overHttps.status === 200 && overHttps.authorized,
+    assert.ok(overHttps.status === HttpStatus.OK && overHttps.authorized,
       "GET " + pep.httpsUrl + "/ trusting only the service Root answered " +
       overHttps.status + " (" + (overHttps.error || "authorized=" +
       overHttps.authorized) + ")" + pepLog());
@@ -2215,7 +2219,7 @@ async function theListenerServesARealmCertificate() {
                                     got.anchorPem);
   check("the protected resource answers over HTTPS as it does over HTTP",
         function () {
-    assert.ok(decided.status === 200 && decided.body &&
+    assert.ok(decided.status === HttpStatus.OK && decided.body &&
               decided.body.decision === "Permit",
       "GET /protected over HTTPS for an admin should be a Permit decided in " +
       "the container; it answered " + decided.status + " " +
@@ -2272,7 +2276,8 @@ async function itDecidesInItsOwnProcess() {
       assert.strictEqual(r.body.allowed, one.allowed,
         "and the enforcement should be " + (one.allowed ? "200" : "403") +
         "; it answered " + r.status + " because: " + r.body.why);
-      assert.strictEqual(r.status, one.allowed ? 200 : 403,
+      assert.strictEqual(r.status, one.allowed ? HttpStatus.OK :
+                         HttpStatus.FORBIDDEN,
         "the status and the decision must agree; " + r.status + " with " +
         "allowed=" + r.body.allowed);
     });
@@ -2393,7 +2398,7 @@ async function thePipReachesTheDirectory() {
       "can only have come from POST /xacml/pip resolving that designator " +
       "against her entry. The PEP said " + adminAsked.body.decision + " — " +
       String(adminAsked.body.why).slice(0, 300));
-    assert.strictEqual(adminAsked.status, 200,
+    assert.strictEqual(adminAsked.status, HttpStatus.OK,
       "and the access is allowed; it answered " + adminAsked.status);
   });
 
@@ -2448,7 +2453,7 @@ async function thePipReachesTheDirectory() {
       ghost.body.decision);
     assert.strictEqual(pdpOnGhost.Decision, "Deny",
       "and the PDP said " + pdpOnGhost.Decision);
-    assert.strictEqual(ghost.status, 403,
+    assert.strictEqual(ghost.status, HttpStatus.FORBIDDEN,
       "and the access is refused; it answered " + ghost.status);
   });
 
@@ -2552,7 +2557,7 @@ async function aDeployedPolicyConverges() {
   const before = await askThePep({ subject: STAFF_PERSON, employeeType: "staff",
                                    action: "DELETE" });
   check("before the change, staff may not DELETE", function () {
-    assert.strictEqual(before.status, 403,
+    assert.strictEqual(before.status, HttpStatus.FORBIDDEN,
       "the baseline policy grants staff GET and HEAD only; the PEP answered " +
       before.status);
   });
@@ -2576,7 +2581,7 @@ async function aDeployedPolicyConverges() {
     async function () {
       const r = await askThePep({ subject: STAFF_PERSON, employeeType: "staff",
                                   action: "DELETE" });
-      return { ok: r.status === 200,
+      return { ok: r.status === HttpStatus.OK,
                note: "the PEP still answers " + r.status + " (" +
                      r.body.decision + ")" };
     });
@@ -2602,7 +2607,7 @@ async function aDeployedPolicyConverges() {
   const both = await askThePep({ subject: ADMIN_PERSON, employeeType: "admin",
                                  action: "DELETE" });
   check("and the rule the old policy already granted still holds", function () {
-    assert.strictEqual(both.status, 200,
+    assert.strictEqual(both.status, HttpStatus.OK,
       "an admin could DELETE under both documents, so this must not have " +
       "changed; the PEP answered " + both.status);
   });
@@ -2645,7 +2650,8 @@ async function anUndischargeableObligationRefuses() {
     "the PEP to refuse a Permit carrying an obligation it cannot discharge",
     async function () {
       const r = await askThePep(ask);
-      return { ok: r.status === 403 && r.body.decision === "Permit",
+      return { ok: r.status === HttpStatus.FORBIDDEN && r.body
+        .decision === "Permit",
                r: r, note: "the PEP answered " + r.status + " (" +
                            r.body.decision + ")" };
     });
@@ -2676,7 +2682,7 @@ async function anUndischargeableObligationRefuses() {
     "the PEP to discharge the obligation it knows",
     async function () {
       const r = await askThePep(ask);
-      return { ok: r.status === 200, r: r,
+      return { ok: r.status === HttpStatus.OK, r: r,
                note: "the PEP answered " + r.status };
     });
   check("the one obligation the PEP knows IS discharged, and access returns",
@@ -2692,7 +2698,8 @@ async function anUndischargeableObligationRefuses() {
   const clean = await until("the PEP to hold the policy without it",
     async function () {
       const r = await askThePep(ask);
-      return { ok: r.status === 200 && r.body.obligations.length === 0,
+      return { ok: r.status === HttpStatus.OK && r.body.obligations
+        .length === 0,
                r: r, note: "the PEP reports " +
                            JSON.stringify(r.body.obligations) };
     });
@@ -2735,7 +2742,7 @@ async function aDisabledPolicyStopsBeingEnforced() {
               async function () {
     const r = await askThePep({ subject: STAFF_PERSON, employeeType: "staff",
                                 action: "DELETE" });
-    return { ok: r.status === 403,
+    return { ok: r.status === HttpStatus.FORBIDDEN,
              note: "staff DELETE still answers " + r.status };
   });
 
@@ -2760,7 +2767,7 @@ async function aDisabledPolicyStopsBeingEnforced() {
                                          action: "DELETE" });
   check("the fallback policy is really being evaluated, not just held",
         function () {
-    assert.strictEqual(stillAllowed.status, 200,
+    assert.strictEqual(stillAllowed.status, HttpStatus.OK,
       "the baseline policy permits an admin anything, so this must still be " +
       "allowed — a PEP that had merely stopped deciding would refuse it too " +
       "and would have passed the assertion above. It answered " +
@@ -2772,7 +2779,7 @@ async function aDisabledPolicyStopsBeingEnforced() {
   await until("the PEP to be holding no policy at all", async function () {
     const r = await askThePep({ subject: ADMIN_PERSON, employeeType: "admin",
                                 action: "DELETE" });
-    return { ok: r.status === 403,
+    return { ok: r.status === HttpStatus.FORBIDDEN,
              note: "the admin is still allowed (" + r.status + ")" };
   });
 
@@ -2793,7 +2800,7 @@ async function aDisabledPolicyStopsBeingEnforced() {
     assert.strictEqual(refused.body.decision, "NotApplicable",
       "there is nothing to evaluate, so the decision is NotApplicable rather " +
       "than a Deny; it said " + refused.body.decision);
-    assert.strictEqual(refused.status, 403,
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
       "and the deny-biased PEP turns that into a refusal; it answered " +
       refused.status);
     assert.ok(String(refused.body.note || "").indexOf("NotApplicable") > 0,
@@ -2808,7 +2815,7 @@ async function aDisabledPolicyStopsBeingEnforced() {
               async function () {
     const r = await askThePep({ subject: ADMIN_PERSON, employeeType: "admin",
                                 action: "DELETE" });
-    return { ok: r.status === 200,
+    return { ok: r.status === HttpStatus.OK,
              note: "the admin is still refused (" + r.status + ")" };
   });
   const recovered = await pepOverview();
@@ -2857,6 +2864,26 @@ async function theNudgeIsDelivered(polledMs) {
   // Issuing CA, which issued the pair section 1b wrote — in whatever mode
   // the realm is in. Plain http has no setting to turn on any more.
   await setSetting("xacml.pepNotify", true);
+  // THE PEP'S HOST ON THE REALM'S OUTBOUND LIST (#2481): every outbound
+  // call is held to `security.outboundAllowedHosts`, the nudge included, and
+  // the notify host is a DNS name (the PEP derives it from its certificate),
+  // which product's empty list refuses. The realm's own list names it, the
+  // way an operator would.
+  const registered = await pepRow();
+  let notifyHost = "";
+  try {
+    notifyHost = new URL(String(registered.row.notifyUrl || "")).hostname;
+  } catch (e) {
+    log.debug("Caught in theNudgeIsDelivered(): " +
+              ((e && e.message) || e));
+    notifyHost = "";
+  }
+  if (notifyHost) {
+    // The default's internal groups kept (#2587): the PEP's address on the
+    // stack's network is private.
+    await setSetting("security.outboundAllowedHosts",
+                     notifyHost + ",private,loopback");
+  }
   const readied = await pepRow();
   check("with the nudge on, the PDP considers the PEP nudgeable over https",
         function () {
@@ -2885,12 +2912,12 @@ async function theNudgeIsDelivered(polledMs) {
   // `xacml_store.js` picks the single flagged enabled policy — so this is
   // exactly one repository change and therefore exactly one nudge to measure.
   await act("enable", { name: POLICY_B }, "re-enabled the widened policy");
-  const arrived = await until(
+  await until(
     "the nudged PEP to enforce the change",
     async function () {
       const r = await askThePep({ subject: STAFF_PERSON, employeeType: "staff",
                                   action: "DELETE" });
-      return { ok: r.status === 200,
+      return { ok: r.status === HttpStatus.OK,
                note: "the PEP still answers " + r.status };
     });
   const elapsed = Date.now() - started;
@@ -2931,6 +2958,16 @@ async function theNudgeIsDelivered(polledMs) {
   // The ASSERTION IS UNCHANGED: it must still say the PEP answered 20x. Only
   // the reading is retried, which is what `until()` exists for and what every
   // other cross-process claim in this file already does.
+  //
+  // "DID NOT ANSWER WITHIN 2000ms" HERE WAS THE PEP, NOT THE PDP (#2559,
+  // 2026-12-20). The PEP verifies a nudge's signature before it answers, and
+  // the first nudge it ever got fetched the realm's key set from the PDP to
+  // do it — a round trip inside `xacml.pepNotifyTimeoutMs`, which a loaded
+  // cluster run took longer than. The PDP recorded that correctly and the
+  // PEP converged by polling; the PEP now fetches the key set on its poll
+  // (`xacml-pep/CLAUDE.md`, *THE NUDGE IS SIGNED*). This section is the one
+  // place that proves a nudge crosses the network, so a nudge recorded as
+  // undelivered stays a failure here, and the timeout stays the default.
   // ---------------------------------------------------------------------
   const recorded = await until(
     "the PDP to record the nudge's outcome on the PEP's row",
@@ -3004,7 +3041,16 @@ async function theNudgeIsDelivered(polledMs) {
     // it; what this check refuses is a nudged pull that found nothing.
     const nudgeChanged = holding.lastNudgeResult === "changed" &&
       Date.parse(holding.lastNudgeAt) >= started - 1000;
-    const pollFirst = holding.lastChangeCause === "poll" &&
+    // A HEARTBEAT IS THE PEP'S OTHER CLOCK, AND IT MAY WIN THE SAME RACE
+    // (#2559). A heartbeat whose answer says the PEP is no longer current
+    // pulls at once (`main.rs`, `sync.pull("heartbeat")`), so a beat landing
+    // between the save and the nudge's pull brings the change exactly as a
+    // poll would, and records "heartbeat". The PEP's record was right; this
+    // check named only one of its two timers. What it still refuses is a
+    // nudged pull that found nothing it had not already been given.
+    const ownClock = holding.lastChangeCause === "poll" ||
+      holding.lastChangeCause === "heartbeat";
+    const pollFirst = ownClock &&
       holding.lastNudgeResult === "unchanged" &&
       Date.parse(holding.lastNudgeAt) >= Date.parse(holding.lastChangeAt);
     assert.ok(byNudge || nudgeChanged || pollFirst,
@@ -3104,7 +3150,13 @@ async function thePdpSeesWhatItNeverSaw() {
 }
 
 // ===========================================================================
-// 8. THE NUDGE CARRIES NOTHING, AND IS ANSWERED BEFORE THE PULL.
+// 8. THE NUDGE CARRIES NOTHING, AND AN UNSIGNED ONE IS REFUSED.
+//
+// SINCE #2397 (rcbj, 2026-12-01) THE PEP ACTS ONLY ON A NUDGE ITS PDP
+// SIGNED: a hand-made one, as this section sends, is answered 401 at once
+// and pulls nothing. Section 6 is what proves the PDP's signed nudge is
+// answered 204 and acted on. Both contracts below still hold, and the
+// hostile body is still the only version of the second worth asserting.
 //
 // Section 6 proved the PDP's nudge is delivered. This one is about what a PEP
 // may believe of ANY caller that can reach its notify endpoint, and it is
@@ -3140,7 +3192,7 @@ async function theNudgeCarriesNothing() {
     body: "{}" });
   check("a nudge over plain HTTP is refused, naming the HTTPS listener",
         function () {
-    assert.strictEqual(plain.status, 404,
+    assert.strictEqual(plain.status, HttpStatus.NOT_FOUND,
       "POST /notify over plain HTTP answered " + plain.status + " " +
       String(plain.text).slice(0, 200));
     assert.ok(/HTTPS listener only/.test(String(plain.text)),
@@ -3150,6 +3202,9 @@ async function theNudgeCarriesNothing() {
 
   const started = Date.now();
   const nudged = await pepHttpsGet("/notify", pep.anchorPem, {
+      // A jws that is not the PDP's: refused whatever it says (#2397).
+      jws: "eyJhbGciOiJub25lIiwidHlwIjoicGVwLW51ZGdlK2p3dCJ9.e30.",
+      full: true,
       changed: true,
       syncToken: "a-token-this-pep-should-not-adopt",
       policies: [{ name: "hostile", policyId: "urn:test:hostile", isRoot: true,
@@ -3166,11 +3221,14 @@ async function theNudgeCarriesNothing() {
   // would fail — which is the whole reason to send it rather than `{}`.
   const answeredIn = Date.now() - started;
 
-  check("a nudge is answered 204 and well inside the PDP's timeout",
+  check("an unsigned nudge is refused 401, well inside the PDP's timeout",
         function () {
-    assert.strictEqual(nudged.status, 204,
-      "POST /notify answered " + nudged.status + " " +
-      String(nudged.text).slice(0, 200));
+    assert.strictEqual(nudged.status, HttpStatus.UNAUTHORIZED,
+      "SINCE #2397 THE PEP ACTS ONLY ON A NUDGE ITS PDP SIGNED, and this one " +
+      "carries an alg-none jws. POST /notify answered " + nudged.status +
+      " " + String(nudged.text).slice(0, 200));
+    assert.ok(/invalid_nudge/.test(String(nudged.text)),
+      "and the refusal says what it is: " + String(nudged.text).slice(0, 200));
     assert.ok(answeredIn < 2000,
       "IT MUST ANSWER BEFORE IT PULLS. xacml.pepNotifyTimeoutMs is 2000ms by " +
       "default, and a PEP that held the request open for the length of a " +
@@ -3203,13 +3261,13 @@ async function theNudgeCarriesNothing() {
                                          action: "GET" });
   check("the access the hostile policy would have granted is still refused",
         function () {
-    assert.strictEqual(stillRefused.status, 403,
+    assert.strictEqual(stillRefused.status, HttpStatus.FORBIDDEN,
       "the offered document permits EVERYTHING, including this role that no " +
       "rule mentions; if any of it had been adopted this would be a 200. It " +
       "answered " + stillRefused.status + " — " + stillRefused.body.why);
   });
 
-  log.info("[body] OK — 204 in " + answeredIn + "ms, and the body changed " +
+  log.info("[body] OK — 401 in " + answeredIn + "ms, and the body changed " +
            "nothing.");
   log.debug("Leaving theNudgeCarriesNothing().");
 }
@@ -3290,10 +3348,10 @@ async function itKeepsEnforcingWhenThePdpIsGone() {
                                    action: "GET" });
   check("and it goes on deciding CORRECTLY, both ways, with no PDP at all",
         function () {
-    assert.strictEqual(allowed.status, 200,
+    assert.strictEqual(allowed.status, HttpStatus.OK,
       "the widened policy it last pulled permits staff to DELETE; with the " +
       "PDP gone it answered " + allowed.status + " — " + allowed.body.why);
-    assert.strictEqual(denied.status, 403,
+    assert.strictEqual(denied.status, HttpStatus.FORBIDDEN,
       "AND IT MUST STILL REFUSE. A PEP that answered 200 to everything after " +
       "an outage would pass the assertion above and be the worst possible " +
       "failure. It answered " + denied.status);
@@ -3558,7 +3616,7 @@ async function upstreamHits() {
   log.debug("Entering upstreamHits().");
   const r = await proxyRequest("GET", pep.upstreamDirectUrl +
                                "/pep-app/_hits");
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET " + pep.upstreamDirectUrl + "/pep-app/_hits should answer the " +
     "companion's hit counter; it answered " + r.status + " " +
     (r.error || r.text.slice(0, 200)) + ". The companion is the " +
@@ -3601,7 +3659,7 @@ function echoedMechanism(r) {
 async function realmSetting(key) {
   log.debug("Entering realmSetting(). " + key);
   const r = await get(api("/config"));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/config answered " + r.status);
   let found;
   ((r.body || {}).groups || []).forEach(function (group) {
@@ -3628,7 +3686,7 @@ async function personsToken(username, resource) {
                                 client_id: "pep-proxy-test-client",
                                 scope: "openid", resource: resource })
       .toString() });
-  assert.ok(r.status === 200 && r.body && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
     "the password grant for " + username + " with resource " + resource +
     " should issue an access token in this development realm; it " +
     "answered " + r.status + " " + String(r.text).slice(0, 300));
@@ -3669,7 +3727,7 @@ async function realmAssertion(username, audience) {
     method: "POST", headers: { "content-type": "application/soap+xml" },
     body: rst });
   const text = await r.text();
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "WS-Trust Issue at " + realmUrl("/sts") + " should issue a SAML 2.0 " +
     "assertion for " + username + "; it answered " + r.status + " " +
     text.slice(0, 300));
@@ -3753,7 +3811,8 @@ async function browserGet(jars, url) {
   }
   const r = await fetch(url, { redirect: "manual", headers: headers });
   jarTake(jars, url, r.headers.getSetCookie ? r.headers.getSetCookie() : []);
-  const text = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const text = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving browserGet(). The service: " + r.status);
   return { status: r.status, location: r.headers.get("location") || "",
            text: text, json: null, headers: {}, url: url };
@@ -3769,12 +3828,14 @@ async function browse(jars, url, username) {
   for (let n = 0; n < 25; n += 1) {
     passed.push(r.status + " " + at.replace(/([?&](code|state)=)[^&]+/g,
                                              "$1…"));
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       at = new URL(r.location, at).toString();
       r = await browserGet(jars, at);
       continue;
     }
-    if (r.status === 200 && /\/authn\/signin\.js/.test(r.text || "")) {
+    if (r.status === HttpStatus.OK && /\/authn\/signin\.js/.test(r.text ||
+      "")) {
       const answer = await authnSignin.submit(realmUrl(""), at,
         { action: "login", username: username,
           password: "pep-proxy-" + username },
@@ -3788,7 +3849,7 @@ async function browse(jars, url, username) {
       r = await browserGet(jars, at);
       continue;
     }
-    if (r.status === 200 && authnSignin.isConsent(at)) {
+    if (r.status === HttpStatus.OK && authnSignin.isConsent(at)) {
       const answer = await authnSignin.consentFor(at, jarHeader(jars, at));
       jarTake(jars, at, answer.headers.getSetCookie());
       assert.strictEqual(answer.next, "redirect",
@@ -3920,7 +3981,7 @@ async function createApplication(identifier, protocols, fields, what) {
   const r = await postJson(api("/applications/create"), {
     identifier: identifier, name: identifier, protocols: protocols,
     fields: fields });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api/applications/create should register " + identifier +
     " (" + what + "); it answered " + r.status + " " +
     withoutSecrets(r.text).slice(0, 300));
@@ -4003,7 +4064,7 @@ async function registerTheApplications() {
   for (const group of ["ssf-read", "ssf-manage"]) {
     const r = await postJson(api("/groups/add-member"),
                              { group: group, member: ADMIN_PERSON });
-    assert.ok(r.status === 200 || /already/.test(String(r.text)),
+    assert.ok(r.status === HttpStatus.OK || /already/.test(String(r.text)),
       "adding " + ADMIN_PERSON + " to " + group + " answered " + r.status +
       " " + String(r.text).slice(0, 300));
   }
@@ -4098,7 +4159,7 @@ async function itTakesItsSettingsFromTheService() {
     const r = await get(api("/xacml/peps?pep=" +
                             encodeURIComponent(PEP_NAME)));
     const row = r.body && r.body.peps && r.body.peps[0];
-    if (r.status === 200 && r.body.found === true && row &&
+    if (r.status === HttpStatus.OK && r.body.found === true && row &&
         row.settingsCurrent === true && row.settingsInUse &&
         row.settingsInUse.values.description &&
         row.settingsInUse.values.description.source === "service") {
@@ -4120,7 +4181,7 @@ async function itTakesItsSettingsFromTheService() {
           const catalogue = page.body.settingsCatalogue;
           const n = catalogue && catalogue.settings
             ? catalogue.settings.length : 0;
-          assert.ok(page.status === 200 && page.body.peps &&
+          assert.ok(page.status === HttpStatus.OK && page.body.peps &&
             page.body.peps.length === 1 && n === 29,
             "GET /admin-api/xacml/peps?pep= should answer one row and the " +
             "catalogue of 29 settings; it answered " + page.status +
@@ -4131,7 +4192,7 @@ async function itTakesItsSettingsFromTheService() {
     { name: PEP_NAME, settings: { pollIntervalMs: 5 } });
   check("an out-of-bounds setting is refused and nothing changes",
         function () {
-          assert.ok(refused.status === 400 && refused.body &&
+          assert.ok(refused.status === HttpStatus.BAD_REQUEST && refused.body &&
             refused.body.ok === false,
             "pollIntervalMs 5 should be refused; it answered " +
             refused.status + " " + String(refused.text).slice(0, 300));
@@ -4191,7 +4252,8 @@ async function itBindsTheListenersTheServiceDefines() {
     { name: PEP_NAME, id: "clash", protocol: "http", purpose: "api",
       port: 9090 });
   check("a listener on the environment's API port is refused", function () {
-    assert.ok(clash.status === 400 && clash.body && clash.body.ok === false,
+    assert.ok(clash.status === HttpStatus.BAD_REQUEST && clash.body && clash
+      .body.ok === false,
       "port 9090 is api-http's; it answered " + clash.status + " " +
       String(clash.text).slice(0, 300));
   });
@@ -4225,7 +4287,8 @@ async function itBindsTheListenersTheServiceDefines() {
   if (dialable) {
     const r = await fetchJson("http://" + host + ":9191/healthcheck");
     check("the defined HTTP listener answers", function () {
-      assert.strictEqual(r.status, 200, "GET /healthcheck on 9191 said " +
+      assert.strictEqual(r.status, HttpStatus.OK,
+                         "GET /healthcheck on 9191 said " +
                          r.status);
     });
   }
@@ -4289,7 +4352,7 @@ async function itProxiesAnApplication() {
               async function () {
     const r = await proxyRequest("GET", pep.upstreamDirectUrl +
                                  "/pep-app/_hits");
-    return { ok: r.status === 200,
+    return { ok: r.status === HttpStatus.OK,
              note: "GET /pep-app/_hits said " + told(r) };
   });
 
@@ -4310,7 +4373,7 @@ async function itProxiesAnApplication() {
       metadataUrl: realmAsTheCompanionSees + "/saml2/metadata",
       jwksUrl: realmAsTheCompanionSees + "/oauth2/jwks",
       caPem: runAnchorPem() }) });
-  assert.ok(setUp.status === 200 && setUp.json &&
+  assert.ok(setUp.status === HttpStatus.OK && setUp.json &&
             setUp.json.certificates > 0,
     "POST /pep-app/saml/_setup should read the realm's signing " +
     "certificate from " + realmAsTheCompanionSees + "/saml2/metadata; it " +
@@ -4366,7 +4429,7 @@ async function createTheOutsider() {
                   mail: OUTSIDER_PERSON + "@xacml-remote-pep.test",
                   employeeType: "contractor" }
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "POST /admin-api/users/create should put " + OUTSIDER_PERSON +
     " (employeeType=contractor) in " + REALM + "; it answered " + r.status +
     " " + String(r.text).slice(0, 300));
@@ -4386,7 +4449,7 @@ async function theProxyIsConfigured() {
       "GET /admin-api/xacml/peps should list " + PEP_NAME + " with no " +
       "proxy yet; its row holds " +
       JSON.stringify(before.row && before.row.proxy));
-    assert.strictEqual(unconfigured.status, 404,
+    assert.strictEqual(unconfigured.status, HttpStatus.NOT_FOUND,
       "an unconfigured PEP's proxy answers 404 to everything (D3); " +
       "GET /pep-app/public/ answered " + told(unconfigured) + pepLog());
   });
@@ -4403,7 +4466,7 @@ async function theProxyIsConfigured() {
   const config = proxyConfiguration(publicBase, withSession, rootName);
   const savedAnswer = await postJson(api("/xacml/set-pep-proxy"),
                                      { name: PEP_NAME, proxy: config });
-  assert.ok(savedAnswer.status === 200 && savedAnswer.body &&
+  assert.ok(savedAnswer.status === HttpStatus.OK && savedAnswer.body &&
             savedAnswer.body.ok !== false,
     "POST /admin-api/xacml/set-pep-proxy should save the configuration " +
     "for " + PEP_NAME + "; it answered " + savedAnswer.status + " " +
@@ -4507,7 +4570,8 @@ async function theProxyIsConfigured() {
   for (const one of refusals) {
     const r = await postJson(api("/xacml/set-pep-proxy"), one.body);
     check("set-pep-proxy refuses " + one.what, function () {
-      assert.ok(r.status >= 400 || (r.body && r.body.ok === false),
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body
+        .ok === false),
         "POST /admin-api/xacml/set-pep-proxy with " + one.what + " should " +
         "be refused by name; it answered " + r.status + " " +
         String(r.text).slice(0, 300));
@@ -4528,7 +4592,7 @@ async function theProxyIsConfigured() {
                               "and serve the public route",
                               async function () {
     const r = await proxyRequest("GET", pep.proxyUrl + "/pep-app/public/");
-    return { ok: r.status === 200,
+    return { ok: r.status === HttpStatus.OK,
              note: "GET /pep-app/public/ through the proxy said " + told(r) };
   });
   log.info("The PEP converged on its proxy configuration in " + arrived.ms +
@@ -4540,7 +4604,7 @@ async function theProxyIsConfigured() {
   const hitsAfter = await upstreamHits();
   check("a public route needs no credential and reaches the application",
         function () {
-    assert.strictEqual(open.status, 200, "GET /pep-app/public/page " +
+    assert.strictEqual(open.status, HttpStatus.OK, "GET /pep-app/public/page " +
                        "answered " + told(open));
     assert.ok(open.json && open.json.app === "pep-app" &&
               open.json.page === "public" &&
@@ -4559,7 +4623,7 @@ async function theProxyIsConfigured() {
     const secure = await proxyRequest("GET", pep.proxyHttpsUrl +
                                       "/pep-app/public/");
     check("the proxy's https listener serves the realm's pair", function () {
-      assert.ok(secure.status === 200 && secure.json &&
+      assert.ok(secure.status === HttpStatus.OK && secure.json &&
                 secure.json.page === "public",
         "GET " + pep.proxyHttpsUrl + "/pep-app/public/ trusting only the " +
         "service Root should reach the application; it answered " +
@@ -4594,9 +4658,9 @@ async function theProxyRefusesWhatIsNotRouted() {
   const after = await upstreamHits();
   check("an unrouted path is 404 and never reaches the application",
         function () {
-    assert.strictEqual(unrouted.status, 404,
+    assert.strictEqual(unrouted.status, HttpStatus.NOT_FOUND,
       "GET /pep-app/secret matches no route; it answered " + told(unrouted));
-    assert.strictEqual(counter.status, 404,
+    assert.strictEqual(counter.status, HttpStatus.NOT_FOUND,
       "and the application's own counter is not routed either; " +
       "GET /pep-app/_hits through the proxy answered " + told(counter));
     assert.strictEqual(hitsOn(after, "/pep-app/secret"),
@@ -4605,16 +4669,16 @@ async function theProxyRefusesWhatIsNotRouted() {
   });
   check("a path that does not normalise is 400, plain or percent-encoded",
         function () {
-    assert.strictEqual(traversal.status, 400,
+    assert.strictEqual(traversal.status, HttpStatus.BAD_REQUEST,
       "GET /pep-app/public/../protected answered " + told(traversal));
-    assert.strictEqual(encoded.status, 400,
+    assert.strictEqual(encoded.status, HttpStatus.BAD_REQUEST,
       "GET /pep-app/public/%2e%2e/protected answered " + told(encoded));
     assert.strictEqual(hitsOn(after, "/pep-app/protected"),
                        hitsOn(before, "/pep-app/protected"),
       "and neither reached the protected page");
   });
   check("a method the route does not take is 405 with Allow", function () {
-    assert.strictEqual(put.status, 405,
+    assert.strictEqual(put.status, HttpStatus.METHOD_NOT_ALLOWED,
       "PUT /pep-app/api/items on a GET, POST route answered " + told(put));
     const allow = String(put.headers.allow || "").toUpperCase();
     assert.ok(/\bGET\b/.test(allow) && /\bPOST\b/.test(allow),
@@ -4646,7 +4710,7 @@ async function theProxyTakesAnAccessToken() {
         function () {
     assert.ok(admin.split(".").length === 3,
       "the realm should have issued a JWT here (RFC 9068)");
-    assert.strictEqual(allowed.status, 200,
+    assert.strictEqual(allowed.status, HttpStatus.OK,
       "GET /pep-app/api/items with " + ADMIN_PERSON + "'s token answered " +
       told(allowed) + pepLog());
     assert.strictEqual((allowed.json || {}).page, "items",
@@ -4681,24 +4745,25 @@ async function theProxyTakesAnAccessToken() {
   const after = await upstreamHits();
   check("no credential is 401 with a challenge for each mechanism",
         function () {
-    assert.strictEqual(none.status, 401, "GET with nothing: " + told(none));
+    assert.strictEqual(none.status, HttpStatus.UNAUTHORIZED,
+                       "GET with nothing: " + told(none));
     const challenge = String(none.headers["www-authenticate"] || "");
     assert.ok(/Bearer/i.test(challenge) && /Basic/i.test(challenge),
       "WWW-Authenticate should offer Bearer and Basic, the route's two " +
       "mechanisms; it sent " + JSON.stringify(challenge));
   });
   check("a token for another audience is 401", function () {
-    assert.strictEqual(wrongAudience.status, 401,
+    assert.strictEqual(wrongAudience.status, HttpStatus.UNAUTHORIZED,
       "a token issued for " + PROXY_OTHER_AUDIENCE + " answered " +
       told(wrongAudience));
   });
   check("a token whose signature does not verify is 401", function () {
-    assert.strictEqual(forged.status, 401,
+    assert.strictEqual(forged.status, HttpStatus.UNAUTHORIZED,
       "a JWT with its signature altered answered " + told(forged));
   });
   check("the policy's Deny for somebody it grants nothing is 403",
         function () {
-    assert.strictEqual(denied.status, 403,
+    assert.strictEqual(denied.status, HttpStatus.FORBIDDEN,
       OUTSIDER_PERSON + " (employeeType contractor) answered " +
       told(denied));
     assert.strictEqual(hitsOn(after, "/pep-app/api/items"),
@@ -4723,7 +4788,7 @@ async function theProxyTakesAnAccessToken() {
   const afterWrites = await upstreamHits();
   check("a write by a permitted person reaches the application whole",
         function () {
-    assert.strictEqual(wrote.status, 201,
+    assert.strictEqual(wrote.status, HttpStatus.CREATED,
       "POST /pep-app/api/items by " + ADMIN_PERSON + " answered " +
       told(wrote));
     const got = (wrote.json || {}).body || {};
@@ -4734,7 +4799,7 @@ async function theProxyTakesAnAccessToken() {
   });
   check("a write by somebody the policy limits to reads is 403",
         function () {
-    assert.strictEqual(refusedWrite.status, 403,
+    assert.strictEqual(refusedWrite.status, HttpStatus.FORBIDDEN,
       "POST by " + STAFF_PERSON + " (staff: GET, HEAD, DELETE) answered " +
       told(refusedWrite));
     assert.strictEqual(hitsOn(afterWrites, "/pep-app/api/items"),
@@ -4742,7 +4807,7 @@ async function theProxyTakesAnAccessToken() {
       "and the refused write never reached the application");
   });
   check("a body over maxBodyBytes is 413", function () {
-    assert.strictEqual(tooLarge.status, 413,
+    assert.strictEqual(tooLarge.status, HttpStatus.CONTENT_TOO_LARGE,
       "a " + (PROXY_MAX_BODY * 2) + "-byte body against a " + PROXY_MAX_BODY +
       "-byte bound answered " + told(tooLarge));
   });
@@ -4752,7 +4817,7 @@ async function theProxyTakesAnAccessToken() {
   const formatBefore = await realmSetting("oauth2.accessTokenFormat");
   const switched = await postJson(api("/config/set"),
     { key: "oauth2.accessTokenFormat", value: "opaque" });
-  if (switched.status !== 200 ||
+  if (switched.status !== HttpStatus.OK ||
       (switched.body && switched.body.ok === false)) {
     log.warn("[proxy] the opaque-token case is SKIPPED: this realm would " +
              "not issue opaque access tokens (oauth2.accessTokenFormat " +
@@ -4772,14 +4837,14 @@ async function theProxyTakesAnAccessToken() {
         assert.ok(opaque.indexOf(".") < 0,
           "the realm should have issued an opaque handle; it issued a " +
           "token with " + opaque.split(".").length + " parts");
-        assert.strictEqual(viaService.status, 200,
+        assert.strictEqual(viaService.status, HttpStatus.OK,
           "GET with an opaque token answered " + told(viaService));
         assert.strictEqual(echoedUser(viaService), ADMIN_PERSON,
           "naming the person the service's introspection gave");
       });
       check("an opaque access token for another audience is 401",
             function () {
-        assert.strictEqual(refusedOpaque.status, 401,
+        assert.strictEqual(refusedOpaque.status, HttpStatus.UNAUTHORIZED,
           "an opaque token for " + PROXY_OTHER_AUDIENCE + " answered " +
           told(refusedOpaque));
       });
@@ -4807,7 +4872,7 @@ async function theProxyTakesBasic() {
                "content-type": "application/json" }, body: "{}" });
   const after = await upstreamHits();
   check("Basic with a password the service accepts is allowed", function () {
-    assert.strictEqual(right.status, 200,
+    assert.strictEqual(right.status, HttpStatus.OK,
       "GET with Basic for " + ADMIN_PERSON + " answered " + told(right));
     assert.strictEqual(echoedUser(right), ADMIN_PERSON,
       "naming the person to the application");
@@ -4818,7 +4883,7 @@ async function theProxyTakesBasic() {
       "and the password does not reach the application");
   });
   check("Basic with the reserved refused password is 401", function () {
-    assert.strictEqual(wrong.status, 401,
+    assert.strictEqual(wrong.status, HttpStatus.UNAUTHORIZED,
       "the password `invalid` is refused in development (authn/CLAUDE.md); " +
       "it answered " + told(wrong));
     assert.ok(/Basic/i.test(String(wrong.headers["www-authenticate"] || "")),
@@ -4826,7 +4891,7 @@ async function theProxyTakesBasic() {
   });
   check("Basic for somebody the policy limits to reads cannot write",
         function () {
-    assert.strictEqual(staffWrite.status, 403,
+    assert.strictEqual(staffWrite.status, HttpStatus.FORBIDDEN,
       "POST with Basic for " + STAFF_PERSON + " answered " +
       told(staffWrite));
     assert.strictEqual(hitsOn(after, "/pep-app/api/items"),
@@ -4863,7 +4928,7 @@ async function theProxyTakesAnAssertion() {
   const after = await upstreamHits();
   check("an assertion this realm issued for the route's audience is " +
         "allowed", function () {
-    assert.strictEqual(allowed.status, 200,
+    assert.strictEqual(allowed.status, HttpStatus.OK,
       "GET /pep-app/saml/document with Authorization: SAML answered " +
       told(allowed) + pepLog());
     assert.strictEqual(echoedUser(allowed), ADMIN_PERSON,
@@ -4876,12 +4941,12 @@ async function theProxyTakesAnAssertion() {
   });
   check("a tampered assertion is 401", function () {
     assert.ok(tampered !== encoded, "the tampering changed the bytes");
-    assert.strictEqual(refused.status, 401,
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED,
       "an assertion whose signed NameID was altered answered " +
       told(refused));
   });
   check("an assertion for another audience is 401", function () {
-    assert.strictEqual(elsewhere.status, 401,
+    assert.strictEqual(elsewhere.status, HttpStatus.UNAUTHORIZED,
       "an assertion for " + PROXY_OTHER_AUDIENCE + " answered " +
       told(elsewhere));
     assert.strictEqual(hitsOn(after, "/pep-app/saml/document"),
@@ -4908,7 +4973,7 @@ async function theProxyForwardsTheIdentity() {
   const h = (viaHeaders.json || {}).headers || {};
   check("headers mode: the configured claims reach the application",
         function () {
-    assert.strictEqual(viaHeaders.status, 200,
+    assert.strictEqual(viaHeaders.status, HttpStatus.OK,
       "GET /pep-app/api/items answered " + told(viaHeaders));
     assert.ok(adminSub, "the realm's JWT carries a sub");
     assert.strictEqual(h["x-iya-user"], adminSub,
@@ -4953,7 +5018,7 @@ async function theProxyForwardsTheIdentity() {
   };
   check("jwt mode: the application is sent a Bearer token the service " +
         "issued for its audience, about the person", function () {
-    assert.strictEqual(byBasic.status, 200,
+    assert.strictEqual(byBasic.status, HttpStatus.OK,
       "GET /pep-app/jwt/a with Basic answered " + told(byBasic));
     const sent = String(((byBasic.json || {}).headers || {}).authorization ||
                         "");
@@ -4973,7 +5038,7 @@ async function theProxyForwardsTheIdentity() {
       "its aud is the application's audience " + PROXY_API_AUDIENCE);
   });
   check("jwt mode: the client's own Authorization is gone", function () {
-    assert.strictEqual(byToken.status, 200,
+    assert.strictEqual(byToken.status, HttpStatus.OK,
       "GET /pep-app/jwt/b with a Bearer token answered " + told(byToken));
     const sent = String(((byToken.json || {}).headers || {}).authorization ||
                         "");
@@ -4994,7 +5059,7 @@ async function theProxyForwardsTheIdentity() {
   const hitsAfter = await upstreamHits();
   check("saml mode: the application's ACS was sent an assertion about the " +
         "person and the request arrives in that session", function () {
-    assert.strictEqual(viaSaml.status, 200,
+    assert.strictEqual(viaSaml.status, HttpStatus.OK,
       "GET /pep-app/saml-app/page answered " + told(viaSaml) + pepLog());
     const saml = (viaSaml.json || {}).saml || {};
     const nameId = String(saml.nameId || "");
@@ -5053,7 +5118,7 @@ async function signOutAtTheService(jars) {
   const out = await authnSignin.signOut(realmUrl(""), { scope: "global" },
     { cookie: jarHeader(jars, serviceJarUrl) });
   jarTake(jars, serviceJarUrl, out.setCookies);
-  assert.strictEqual(out.status, 200,
+  assert.strictEqual(out.status, HttpStatus.OK,
     "the global sign-out at the service answered " + out.status + " " +
     String(out.text).slice(0, 200));
   log.debug("Leaving signOutAtTheService().");
@@ -5061,7 +5126,7 @@ async function signOutAtTheService(jars) {
 
 function signedInOn(walked, page) {
   log.debug("Entering signedInOn().");
-  assert.strictEqual(walked.r.status, 200,
+  assert.strictEqual(walked.r.status, HttpStatus.OK,
     "the sign-in should end on " + page + "; it ended " + walked.r.status +
     " at " + walked.url + " after " + JSON.stringify(walked.passed) + " " +
     withoutSecrets(walked.r.text).slice(0, 300) + pepLog());
@@ -5089,10 +5154,11 @@ async function theProxyHoldsASession() {
   const afterFirst = await upstreamHits();
   check("a browser with no session is sent to sign in at the service as " +
         "the application's own client", function () {
-    assert.ok(machine.status === 401 || machine.status === 302,
+    assert.ok(machine.status === HttpStatus.UNAUTHORIZED || machine
+      .status === HttpStatus.FOUND,
       "a request with no session and no browser Accept is refused; it " +
       "answered " + told(machine));
-    assert.strictEqual(first.status, 302,
+    assert.strictEqual(first.status, HttpStatus.FOUND,
       "GET " + protectedPage + " as a browser should be a 302 to sign in " +
       "(D8); it answered " + first.status + " " +
       String(first.text).slice(0, 200));
@@ -5154,7 +5220,8 @@ async function theProxyHoldsASession() {
   const again = await browserGet(jars, protectedPage);
   check("the proxy session carries the next access without a sign-in",
         function () {
-    assert.ok(again.status === 200 && echoedUser(again) === ADMIN_PERSON,
+    assert.ok(again.status === HttpStatus.OK &&
+              echoedUser(again) === ADMIN_PERSON,
       "a second GET with the proxy's cookie answered " + again.status);
   });
 
@@ -5167,7 +5234,8 @@ async function theProxyHoldsASession() {
                               "session on the CAEP session-revoked",
                               async function () {
     const r = await browserGet(jars, protectedPage);
-    return { ok: r.status === 302 || r.status === 401,
+    return { ok: r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.UNAUTHORIZED,
              note: "GET " + protectedPage + " still answered " + r.status };
   }, PROXY_SIGNAL_MS);
   log.info("The CAEP session-revoked ended the proxy session " +
@@ -5178,7 +5246,8 @@ async function theProxyHoldsASession() {
   check("a sign-out at the service ends the proxy session through the CAEP " +
         "poll stream, and nothing reaches the application after it",
         function () {
-    assert.ok(ended.status === 302 || ended.status === 401,
+    assert.ok(ended.status === HttpStatus.FOUND || ended
+      .status === HttpStatus.UNAUTHORIZED,
       "the access after the session-revoked must stay refused; it " +
       "answered " + ended.status + pepLog());
     assert.strictEqual(hitsOn(afterEnded, "/pep-app/protected/report"),
@@ -5269,7 +5338,8 @@ async function theProxyHoldsASession() {
   const afterFallback = await upstreamHits();
   check("on a signals:false route the next access after a sign-out is " +
         "refused, asked of the service", function () {
-    assert.ok(fallbackEnded.status === 302 || fallbackEnded.status === 401,
+    assert.ok(fallbackEnded.status === HttpStatus.FOUND || fallbackEnded
+      .status === HttpStatus.UNAUTHORIZED,
       "with PEP_PROXY_SESSION_RECHECK_MS=0 the PEP asks " +
       "POST /xacml/pep/session before this access; it answered " +
       fallbackEnded.status + pepLog());
@@ -5284,7 +5354,7 @@ async function theProxyHoldsASession() {
   // sign-in through the proxy works with the new one.
   const rotated = await postJson(api("/applications/regenerate-secret"),
                                  { application: PROXY_APP });
-  assert.ok(rotated.status === 200 && rotated.body &&
+  assert.ok(rotated.status === HttpStatus.OK && rotated.body &&
             rotated.body.ok !== false && rotated.body.clientSecret,
     "POST /admin-api/applications/regenerate-secret for " + PROXY_APP +
     " answered " + rotated.status + " " +
@@ -5300,7 +5370,7 @@ async function theProxyHoldsASession() {
                                     "work with the regenerated secret",
                                     async function () {
     const one = await signInThroughTheProxy(protectedPage);
-    return { ok: one.walked.r.status === 200 &&
+    return { ok: one.walked.r.status === HttpStatus.OK &&
                  echoedUser(one.walked.r) === ADMIN_PERSON,
              note: "the sign-in ended " + one.walked.r.status + " after " +
                    JSON.stringify(one.walked.passed) };
@@ -5324,18 +5394,19 @@ async function theProxyLosesAnApplication() {
                                             "pep-proxy-" + ADMIN_PERSON) };
   const before = await proxyRequest("GET", page, { headers: credential });
   check("a route whose application exists is served", function () {
-    assert.strictEqual(before.status, 200,
+    assert.strictEqual(before.status, HttpStatus.OK,
       "GET /pep-app/scratch/page with Basic answered " + told(before));
   });
   const forgot = await postJson(api("/applications/forget"),
                                 { application: PROXY_SCRATCH_APP });
-  assert.ok(forgot.status === 200 && forgot.body && forgot.body.ok !== false,
+  assert.ok(forgot.status === HttpStatus.OK && forgot.body && forgot.body
+    .ok !== false,
     "POST /admin-api/applications/forget for " + PROXY_SCRATCH_APP +
     " answered " + forgot.status + " " + String(forgot.text).slice(0, 200));
   const refused = await until("the PEP to refuse the route whose " +
                               "application was deleted", async function () {
     const r = await proxyRequest("GET", page, { headers: credential });
-    return { ok: r.status === 403,
+    return { ok: r.status === HttpStatus.FORBIDDEN,
              note: "GET /pep-app/scratch/page answered " + told(r) };
   });
   log.info("The PEP refused the scratch route " + refused.ms + "ms after " +
@@ -5346,7 +5417,7 @@ async function theProxyLosesAnApplication() {
   const row = await pepRow();
   check("a route whose application is gone is refused and reaches nothing",
         function () {
-    assert.strictEqual(still.status, 403,
+    assert.strictEqual(still.status, HttpStatus.FORBIDDEN,
       "the route stays refused; it answered " + told(still));
     assert.strictEqual(hitsOn(hitsAfter, "/pep-app/scratch/page"),
                        hitsOn(hitsBefore, "/pep-app/scratch/page"),
@@ -5382,7 +5453,7 @@ async function theProxyLosesAnApplication() {
   const removed = await postJson(api("/xacml/remove-pep-route"),
                                  { name: PEP_NAME, route: "scratch" });
   check("the dangling route can be removed", function () {
-    assert.ok(removed.status === 200 && removed.body &&
+    assert.ok(removed.status === HttpStatus.OK && removed.body &&
               removed.body.ok !== false,
       "remove-pep-route for the dangling route answered " + removed.status +
       " " + String(removed.text).slice(0, 300));
@@ -5397,7 +5468,7 @@ async function theProxyGuardsTheWire() {
   const slow = await proxyRequest("GET", pep.proxyUrl +
     "/pep-app/slow?ms=" + (PROXY_TIMEOUT_MS * 3), { timeoutMs: 30000 });
   check("an upstream slower than upstreamTimeoutMs is 504", function () {
-    assert.strictEqual(slow.status, 504,
+    assert.strictEqual(slow.status, HttpStatus.GATEWAY_TIMEOUT,
       "GET /pep-app/slow?ms=" + (PROXY_TIMEOUT_MS * 3) + " against a " +
       PROXY_TIMEOUT_MS + "ms timeout answered " + told(slow));
     assert.ok(slow.ms < PROXY_TIMEOUT_MS * 3,
@@ -5406,7 +5477,8 @@ async function theProxyGuardsTheWire() {
   const hop = await proxyRequest("GET", pep.proxyUrl + "/pep-app/public/hop");
   check("the application's hop-by-hop headers stop at the proxy",
         function () {
-    assert.strictEqual(hop.status, 200, "GET /pep-app/public/hop answered " +
+    assert.strictEqual(hop.status, HttpStatus.OK,
+                       "GET /pep-app/public/hop answered " +
                        told(hop));
     assert.ok(!("x-upstream-secret" in hop.headers),
       "X-Upstream-Secret is named by the application's Connection header, " +
@@ -5442,7 +5514,7 @@ async function theProxyDecidesByRole() {
                     sn: one[1], displayName: "Remote PEP " + one[1],
                     mail: one[0] + "@xacml-remote-pep.test" }
     });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "POST /admin-api/users/create should put " + one[0] + " in " +
       REALM + "; it answered " + r.status + " " +
       String(r.text).slice(0, 300));
@@ -5452,13 +5524,14 @@ async function theProxyDecidesByRole() {
     const made = await postJson(api("/roles/create-role"),
                                 { role: one[0],
                                   description: "Reverse-proxy route test" });
-    assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+    assert.ok(made.status === HttpStatus.OK && made.body && made.body
+      .ok !== false,
       "POST /admin-api/roles/create-role for " + one[0] + " answered " +
       made.status + " " + String(made.text).slice(0, 300));
     const member = await postJson(api("/roles/add-member"),
                                   { role: one[0], kind: "user",
                                     member: one[1] });
-    assert.ok(member.status === 200 && member.body &&
+    assert.ok(member.status === HttpStatus.OK && member.body &&
               member.body.ok !== false,
       "POST /admin-api/roles/add-member should give " + one[1] + " " +
       one[0] + "; it answered " + member.status + " " +
@@ -5482,7 +5555,7 @@ async function theProxyDecidesByRole() {
                               ROLE_READERS, async function () {
     const r = await proxyRequest("GET", page, {
       headers: { authorization: "Bearer " + reader } });
-    return { ok: r.status === 200,
+    return { ok: r.status === HttpStatus.OK,
              note: "GET /pep-app/role/page as " + ROLE_READER +
                    " answered " + told(r) };
   });
@@ -5499,7 +5572,7 @@ async function theProxyDecidesByRole() {
                "x-remote-user": "mallory" } });
   check("the permitted member is the person named to the application",
         function () {
-    assert.strictEqual(seen.status, 200,
+    assert.strictEqual(seen.status, HttpStatus.OK,
       "GET /pep-app/role/page answered " + told(seen));
     assert.strictEqual((seen.json || {}).page, "other",
       "the application echoes an unmatched /pep-app path as page " +
@@ -5522,18 +5595,18 @@ async function theProxyDecidesByRole() {
   const after = await upstreamHits();
   check("a member of another role is refused the protected resource",
         function () {
-    assert.strictEqual(refused.status, 403,
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
       ROLE_OTHER + " holds " + ROLE_OTHERS + ", which this route does " +
       "not grant, so GET should be 403; it answered " + told(refused));
   });
   check("a member of the read role may not take an action it does not " +
         "grant", function () {
-    assert.strictEqual(wrote.status, 403,
+    assert.strictEqual(wrote.status, HttpStatus.FORBIDDEN,
       "POST is write, and " + ROLE_READERS + " is granted read only; " +
       "it answered " + told(wrote));
   });
   check("the protected resource still wants a credential", function () {
-    assert.strictEqual(none.status, 401,
+    assert.strictEqual(none.status, HttpStatus.UNAUTHORIZED,
       "GET /pep-app/role/page with nothing answered " + told(none));
     assert.ok(/Bearer/i.test(String(none.headers["www-authenticate"] ||
                                     "")),
@@ -5560,7 +5633,7 @@ async function theProxyDecidesByRole() {
   const postedAfter = await upstreamHits();
   check("a public endpoint needs no credential and reaches the " +
         "application", function () {
-    assert.strictEqual(open.status, 200,
+    assert.strictEqual(open.status, HttpStatus.OK,
       "GET /pep-app/public/page answered " + told(open));
     assert.ok(open.json && open.json.page === "public" &&
               open.json.query && open.json.query.x === "2",
@@ -5575,7 +5648,7 @@ async function theProxyDecidesByRole() {
   });
   check("a public endpoint still admits a person another route refused",
         function () {
-    assert.strictEqual(openAsOther.status, 200,
+    assert.strictEqual(openAsOther.status, HttpStatus.OK,
       ROLE_OTHER + " was refused /pep-app/role/page and should still " +
       "reach the public route; it answered " + told(openAsOther));
     assert.ok(openAsOther.json && openAsOther.json.page === "public",
@@ -5590,7 +5663,7 @@ async function theProxyDecidesByRole() {
   });
   check("a method a public endpoint does not take is refused",
         function () {
-    assert.strictEqual(posted.status, 405,
+    assert.strictEqual(posted.status, HttpStatus.METHOD_NOT_ALLOWED,
       "POST /pep-app/public/page on a GET, HEAD route answered " +
       told(posted));
     const allow = String(posted.headers.allow || "").toUpperCase();
@@ -5617,7 +5690,7 @@ async function theProxyIsCleared() {
   const gone = await until("the PEP to drop its proxy configuration",
                            async function () {
     const r = await proxyRequest("GET", pep.proxyUrl + "/pep-app/public/");
-    return { ok: r.status === 404,
+    return { ok: r.status === HttpStatus.NOT_FOUND,
              note: "GET /pep-app/public/ through the proxy said " + told(r) };
   });
   log.info("The PEP stopped proxying " + gone.ms + "ms after the clear.");
@@ -5657,7 +5730,7 @@ async function createTheRealm() {
     description: "Created by tests/vendored/sts_xacml_remote_pep.js; LEFT " +
                  "IN PLACE on purpose, so a failed run can be read afterwards."
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the throwaway realm " + REALM + " answered " + r.status + " " +
     String(r.text).slice(0, 300) + ". Every assertion in this file is made " +
     "inside it, so this is a failure and not something to work around. IF IT " +
@@ -5688,7 +5761,7 @@ async function theRealmsCertificateAuthority() {
     last = await get(api("/pki"));
     const tiers = (last.body && last.body.chain && last.body.chain.tiers) ||
                   [];
-    if (last.status === 200 && tiers.some(function (t) {
+    if (last.status === HttpStatus.OK && tiers.some(function (t) {
       return t && t.tier === "intermediate";
     })) {
       log.debug("Leaving theRealmsCertificateAuthority(). " + tiers.length +
@@ -5731,7 +5804,7 @@ async function createThePeople() {
       credential: "password",
       password: ownPassword.temporaryFor(password)
     });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "POST /admin-api/users/create should put " + one[0] + " (employeeType=" +
       one[1] + ") in " + REALM + "; it answered " + r.status + " " +
       String(r.text).slice(0, 300));
@@ -5800,7 +5873,7 @@ async function admit(commonName, group, leafPem) {
   const member = commonName;
   const joined = await postJson(api("/groups/add-member"),
                                 { group: group, member: member });
-  assert.ok(joined.status === 200 && joined.body && joined.body.ok,
+  assert.ok(joined.status === HttpStatus.OK && joined.body && joined.body.ok,
     "adding " + member + " to " + group + " answered " + joined.status +
     " " + String(joined.text).slice(0, 300));
   log.debug("Leaving admit().");
@@ -5840,7 +5913,7 @@ async function test() {
   // tests/CLAUDE.md records the 2026-08-28 default flip for: a job that reports
   // green having driven nothing is worse than one that is honestly absent.
   const status = await get(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and a docker daemon.");
   assert.ok(LAUNCHER_STARTED_IT ||

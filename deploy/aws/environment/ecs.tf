@@ -57,6 +57,9 @@ locals {
     STS_KEYS_SOURCE            = "persisted"
     STS_CLUSTER_MODE           = "active-active"
     STS_PUBLIC_BASE_URL        = local.public_base_url
+    # The direct name, only while CloudFront is the public door (#1342).
+    # certSignIn.handoff and authn.cookieDomain stay unset.
+    STS_MTLS_BASE_URL          = local.cloudfront ? "https://${local.direct_host}" : ""
     STS_TLS_HOSTNAMES          = join(",", distinct([local.public_host, local.direct_host, aws_lb.main.dns_name, "localhost"]))
     STS_PROXY_PROTOCOL         = "v2"
     # BEHIND CLOUDFRONT the PROXY header's peer is an edge and the client is in
@@ -126,6 +129,14 @@ locals {
     # environment's `extra_environment` can set it back, together with a
     # revocation check.
     STS_PKI_PARANOID = "off"
+
+    # WHERE A PRODUCT NODE MAY FETCH A CRL ON A PRIVATE ADDRESS (#2403). A
+    # product node refuses a revocation address that resolves inside its own
+    # network (STS-PKI-0326) unless the host is listed here. None by default;
+    # the test environments list the VPC's private DNS domain, where the
+    # suite's callback task serves the CRLs its jobs name (runner/
+    # run-in-task.sh, TEST_CRL_HOST). variables.tf and locals.tf.
+    STS_PKI_REVOCATION_INTERNAL_HOSTS = local.revocation_internal_hosts
 
     # The directory's ceiling, as the ENVIRONMENT's value rather than an
     # override, so resetting the override the bulk loads leave lands here
@@ -285,6 +296,13 @@ locals {
       { name = "KRB5_SERVICE_PASSWORD", valueFrom = local.shared_secret_arns["krb5-service-password"] },
     ] : [],
   ) : s if s.valueFrom != ""]
+}
+
+# The node container's ulimits: nofile alone (ASVS 11.7.2, the review of
+# #2350 — see the comment where they are used). A local so that
+# tests/render.tftest.hcl can hold it at plan.
+locals {
+  node_ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
 }
 
 resource "aws_ecs_task_definition" "node" {
@@ -453,7 +471,19 @@ resource "aws_ecs_task_definition" "node" {
           retries     = 4
           startPeriod = 300
         }
-        ulimits = [{ name = "nofile", softLimit = 65536, hardLimit = 65536 }]
+        # NOFILE ONLY, AND NOT core OR memlock (ASVS 5.0.0 11.7.2, the review
+        # of #2350): the ECS documentation says Fargate uses the operating
+        # system's defaults for every limit but nofile, and says nothing of
+        # core or memlock being accepted or applied, so naming them here
+        # risks RegisterTaskDefinition refusing the task (a deploy that
+        # stops) for a limit that may not be applied anyway. Core dumps are
+        # still off for the service process: it restarts itself through
+        # `ulimit -c 0` (common/memory_protection.ts), and lowering a limit
+        # needs no privilege. The secure heap runs `unlocked` here (the start
+        # logs STS-KEYS-0252): keys are still kept apart in it, guard-paged,
+        # out of a core dump and zeroed on free, but it may be swapped —
+        # deploy/aws/CLAUDE.md, *Key material in memory on Fargate*.
+        ulimits = local.node_ulimits
         # THE UPLOAD VOLUME, READ-WRITE: the node writes, hashes, reads back
         # and deletes each uploaded file here (#214). AND THE CERTIFICATE,
         # READ-ONLY, where there is one — the node reads it and must never be

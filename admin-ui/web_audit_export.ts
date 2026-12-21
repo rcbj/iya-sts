@@ -30,7 +30,7 @@
 // THE THREE WEBHOOK TEXTAREAS NAME THEMSELVES BESIDE THE BOX. A textarea
 // inside its label takes the hover, so the name's tooltip never appears.
 // The description is the label's `title`. The same sentences are the
-// management API's field descriptions and `docs/v1.2.0/audit-export.md`.
+// management API's field descriptions and `docs/v1.2.x/audit-export.md`.
 //
 // A `web_` MODULE: other `web_` modules only, no log, bundled for a
 // browser by `build-typescript.sh`.
@@ -346,7 +346,16 @@ class AuditExportPage {
         '<button type="submit">' +
         key('body.addButton') + '</button></form>')
       : '<h2 id="add" data-tab="add">' + key('body.add') + '</h2>';
-    return kit.note(key('body.lead')) +
+    // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
+    const nowhere = json.withoutDestination
+      ? kit.warn(key('body.noDestination')) : '';
+    // The local database as the target (#2572), and, where the store
+    // holds the log in memory, that it does not outlive the process.
+    const local = json.localDatabase
+      ? (json.localDatabaseKept
+        ? kit.note(key('body.localDatabase'))
+        : kit.note(key('body.localDatabaseMemory'))) : '';
+    return nowhere + local + kit.note(key('body.lead')) +
       kit.note(key('body.thisProcess')) +
       '<h2 id="destinations" data-tab="destinations">' +
       key('body.destinations') + '</h2>' +

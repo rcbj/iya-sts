@@ -607,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "直到目錄以索引無法併入的方式被寫入；下次查詢時會重建。每個領域一個索引。"
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf 宣告，依群組"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "對每個群組，列出自身 memberOf 指名該群組的項目，使群組與名冊頁面不必為每個群組走訪一次領域（#352）。"
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "結構性：每個領域一個索引，每個 memberOf 值一列。"
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "直到目錄下一次在任何位置被寫入。"
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "人員，作為已排序的鍵"
@@ -1255,6 +1239,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 分鐘"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "強制執行：每個領域 selfService.maxSignupsPerHour，每個用戶端 selfService.maxSignupsPerHourPerClient，按任意一小時計，即連結存活的每一小時的每小時上限；超過後在插入時拒絕；每個位址三個。"
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "已擷取的簽發者憑證"
@@ -1563,6 +1563,22 @@
     "en": "33e19c1540ed3a70",
     "text": "不會過期：每次失效信件清掃時重新計數，每個串流一個項目。"
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "已簽發的 SSH 使用者憑證"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "此領域的 SSH 使用者 CA 簽發的每張 OpenSSH 使用者憑證一列，依序號：屬於誰（urn:uuid）、金鑰指紋、主體、有效期以及是否已撤銷。從不包含金鑰。"
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "強制執行：處理程序持有的列是每個領域 5,000 列的隨需視窗；當某列的憑證到期時，該列離開儲存區。"
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "直到憑證到期。"
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "用戶端憑證身分"
@@ -1786,21 +1802,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "已失效：該認證資料已被否認"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "已簽發的 SSH 使用者憑證"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "此領域的 SSH 使用者 CA 簽發的每張 OpenSSH 使用者憑證一列，依序號：屬於誰（urn:uuid）、金鑰指紋、主體、有效期以及是否已撤銷。從不包含金鑰。"
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "強制執行：處理程序持有的列是每個領域 5,000 列的隨需視窗；當某列的憑證到期時，該列離開儲存區。"
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "直到憑證到期。"
   }
 }

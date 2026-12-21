@@ -104,7 +104,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -113,9 +112,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalWalletDeps {
   log: { debug(message: string): void };
@@ -143,15 +139,12 @@ const MODES = ['cross-device', 'deferred'];
 // THE HISTORY IS PAGED (#662, 2026-10-16), as `/portal/sign-ins` and
 // `/portal/claim-sources` are: `page` moves it, `paging` says where it is,
 // and `web_portal_kit.ts`'s `pageNav()` draws the control.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 const PAGE_QUERY = ModelZod.query('account', 'getOfferableCredentials');
 
 const REMOVE_FORM = ModelZod.body('account', 'removeIssuedCredential');
-
-// The states a credential in the history can be in (`vc_issued.ts`).
-const STATES = ['valid', 'suspended', 'revoked', 'removed', 'signed-out',
-                'expired'];
 
 // The states a copy may still be removed in.
 const REMOVABLE = ['valid', 'suspended'];
@@ -176,11 +169,11 @@ const ALG_NOTES: Json = {
   ES256K: ['ECDSA secp256k1', 'RFC 8812'],
   EdDSA: ['EdDSA', 'RFC 8037'],
   'ML-DSA-44': ['post-quantum',
-                'draft-ietf-cose-dilithium'],
+                'RFC 9964'],
   'ML-DSA-65': ['post-quantum',
-                'draft-ietf-cose-dilithium'],
+                'RFC 9964'],
   'ML-DSA-87': ['post-quantum',
-                'draft-ietf-cose-dilithium'],
+                'RFC 9964'],
   'SLH-DSA-SHA2-128s': ['post-quantum',
                         'draft-ietf-cose-sphincs-plus'],
   'SLH-DSA-SHAKE-128s': ['post-quantum',
@@ -188,6 +181,8 @@ const ALG_NOTES: Json = {
   'ML-DSA-44-ES256': ['composite post-quantum',
                       'draft-ietf-jose-pq-composite-sigs'],
   'ML-DSA-65-ES256': ['composite post-quantum',
+                      'draft-ietf-jose-pq-composite-sigs'],
+  'ML-DSA-65-ES384': ['composite post-quantum',
                       'draft-ietf-jose-pq-composite-sigs'],
   'ML-DSA-87-ES384': ['composite post-quantum',
                       'draft-ietf-jose-pq-composite-sigs'],
@@ -424,6 +419,7 @@ class PortalWallet {
                             statusIndex: c.statusIndex };
                  }) };
       });
+    const enabled = require('./portal_offers').walletOn();
     log.debug("Leaving PortalWallet.view(). " + rows.length + ", page " +
               page + " of " + pages + " of " + all.length + " issued.");
     return { configurations: rows, modes: MODES.slice(0),
@@ -432,7 +428,8 @@ class PortalWallet {
              batchSize: Math.max(1, Number(configs.vciBatchSize()) || 1),
              issued: issued,
              paging: { page: page, pages: pages, per: PER_PAGE,
-                       total: all.length } };
+                       total: all.length },
+             enabled: enabled };
   }
 
   /**
@@ -452,6 +449,11 @@ class PortalWallet {
          body: Json): unknown {
     const { log, loadIssued } = this.deps;
     log.debug("Entering PortalWallet.remove().");
+    if (!require('./portal_offers').walletOn()) {
+      log.debug("Leaving PortalWallet.remove(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Add to your wallet is turned off (oid4vci.enabled).');
+    }
     const refused = this.refuseDisagreement(ctx, res, caller,
                                             'portal.vc.remove');
     if (refused) {
@@ -515,6 +517,11 @@ class PortalWallet {
         body: Json): unknown {
     const { log, userFor, loadOffers, loadConfigs } = this.deps;
     log.debug("Entering PortalWallet.offer().");
+    if (!require('./portal_offers').walletOn()) {
+      log.debug("Leaving PortalWallet.offer(). Turned off.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Add to your wallet is turned off (oid4vci.enabled).');
+    }
     const refused = this.refuseDisagreement(ctx, res, caller,
                                             'portal.vc.offer');
     if (refused) {
@@ -621,9 +628,6 @@ class PortalWallet {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering PortalWallet.accountOperations().");
-    const example = 'openid-credential-offer://?credential_offer_uri=' +
-      encodeURIComponent('https://sts.example/oid4vci/credential-offer/' +
-                         '3q2-7w...');
     const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/credentials/offerable',
         operationId: 'getOfferableCredentials', access: 'person', query: PAGE_QUERY,

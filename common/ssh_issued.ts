@@ -150,13 +150,14 @@ type Json = any;
 
 // The rows one console or account page lists at most.
 const MAX_LIST = 500;
-const HELD = 5000;
+import CommonProperties = require('./properties');
+const HELD = CommonProperties.HELD;
 
 // How long past its expiry a row still on its holder's entry is kept, so the
 // job sees it expire (header). A day: a job that has not run for a day has a
 // problem the console's scheduler page says, and an expired certificate on
 // an entry signs nobody in meanwhile.
-const ENTRY_GRACE_MS = 24 * 60 * 60 * 1000;
+const ENTRY_GRACE_MS = CommonProperties.ENTRY_GRACE_MS;
 // The entries job (header) and how often it runs.
 const ENTRIES_JOB = 'ssh-user-ca.entries';
 const ENTRIES_EVERY_MS = 5 * 60 * 1000;

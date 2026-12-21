@@ -51,6 +51,10 @@ model XacmlPep {
   @fromAttr(#{attr: "xacmlPepPolicyCount"})
   `policyCount`?: integer;
 
+  // #2352: the repository revision the PEP reports holding.
+  @fromAttr(#{attr: "xacmlPepPolicyRevision"})
+  `policyRevision`?: integer;
+
   @fromAttr(#{attr: "xacmlPepDecisions"})
   `decisions`?: integer;
 
@@ -342,6 +346,12 @@ model DirectoryEntry {
 
   @fromAttr(#{attr: "memberOf"})
   `memberOf`?: string[];
+
+  @fromAttr(#{attr: "stsMemberOfRole"})
+  `memberOfRole`?: string[];
+
+  @fromAttr(#{attr: "stsBackLinkVersion"})
+  `backLinkVersion`?: string;
 }
 
 @domain(#{
@@ -370,6 +380,9 @@ model AttributePolicy {
 
   @fromAttr(#{attr: "stsAttributePortalEditable"})
   `portalEditable`?: boolean;
+
+  @fromAttr(#{attr: "stsAttributeMasked"})
+  `masked`?: boolean;
 
   @fromAttr(#{attr: "stsAttributePolicyPrecedence"})
   `policyPrecedence`?: integer;

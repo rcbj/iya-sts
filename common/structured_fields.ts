@@ -247,17 +247,22 @@ class StructuredFields {
     const cur = this.cursor(input);
     this.discardSP(cur);
     let output;
-    if (fieldType === 'list') {
-      output = this.parseListAt(cur);
-    } else if (fieldType === 'dictionary') {
-      output = this.parseDictionaryAt(cur, options || {});
-    } else if (fieldType === 'item') {
-      output = this.parseItemAt(cur);
-    } else {
-      log.debug("Leaving StructuredFields.parseTop(). Unknown field type.");
-      this.fail('"' + fieldType +
-                '" is not a Structured Field type; it must be list, ' +
-                'dictionary or item.');
+    switch (fieldType) {
+      case 'list':
+        output = this.parseListAt(cur);
+        break;
+      case 'dictionary':
+        output = this.parseDictionaryAt(cur, options || {});
+        break;
+      case 'item':
+        output = this.parseItemAt(cur);
+        break;
+      default:
+        log.debug("Leaving StructuredFields.parseTop(). Unknown field type.");
+        this.fail('"' + fieldType +
+                  '" is not a Structured Field type; it must be list, ' +
+                  'dictionary or item.');
+        break;
     }
     this.discardSP(cur);
     if (!this.empty(cur)) {

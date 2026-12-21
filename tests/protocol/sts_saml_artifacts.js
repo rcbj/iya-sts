@@ -80,6 +80,7 @@ const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_artifacts");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const xmldom = require("@xmldom/xmldom");
+const HttpStatus = require('../../common/http_status');
 if (!global.DOMParser) {
   global.DOMParser = xmldom.DOMParser;
 }
@@ -339,7 +340,7 @@ async function resolution(c) {
   let m = await mint2(D, b, mine, c.a);
   K.check("B1a. a service provider asking for HTTP-Artifact is sent a 303 " +
           "carrying a 44-byte type 0x0004 SAMLart", function () {
-    assert.strictEqual(m.final.status, 303, K.shown(m.final));
+    assert.strictEqual(m.final.status, HttpStatus.SEE_OTHER, K.shown(m.final));
     const bytes = Buffer.from(m.artifact, "base64");
     assert.strictEqual(bytes.length, 44, m.artifact);
     assert.strictEqual(bytes.readUInt16BE(0), 4);
@@ -475,7 +476,7 @@ async function resolution(c) {
       '"><md:AssertionConsumerService Binding="' + B_ARTIFACT +
       '" Location="https://' + old + '.example/acs" index="0"/>' +
       "</md:SPSSODescriptor></md:EntityDescriptor>" } });
-  assert.strictEqual(up.status, 200, up.text.slice(0, 300));
+  assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 300));
   m = await mint2(D, b, old, c.a);
   assert.ok(m.artifact, "no artifact for the expiring provider: " +
             K.shown(m.final));
@@ -561,7 +562,7 @@ async function responder(c) {
   let m = await mint11(D, b, rp);
   K.check("B2a. a Browser/Artifact sign-in is a 303 to the shire with a " +
           "42-byte type 0x0001 SAMLart", function () {
-    assert.strictEqual(m.final.status, 303, K.shown(m.final));
+    assert.strictEqual(m.final.status, HttpStatus.SEE_OTHER, K.shown(m.final));
     const bytes = Buffer.from(m.artifact, "base64");
     assert.strictEqual(bytes.length, 42, m.artifact);
     assert.strictEqual(bytes.readUInt16BE(0), 1);
@@ -665,7 +666,8 @@ function simpleForm(field, xml, relayState, cred, o) {
 async function postFollow(url, form) {
   log.debug("Entering postFollow().");
   const r = await K.send(url, { form: form });
-  if ((r.status === 302 || r.status === 303) && /\?rid=/.test(r.location)) {
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
+       /\?rid=/.test(r.location)) {
     log.debug("Leaving postFollow(). Through the held request.");
     return K.send(/^https?:/.test(r.location) ? r.location
                                               : K.base + r.location);
@@ -767,7 +769,8 @@ async function simpleSign(c) {
       return postFollow(ssoUrl, form);
     });
     K.check(label + " is REFUSED, 403, STS-SAML-0061", function () {
-      assert.strictEqual(x.answer.status, 403, K.shown(x.answer));
+      assert.strictEqual(x.answer.status, HttpStatus.FORBIDDEN, K.shown(x
+        .answer));
       assert.ok(x.rose >= 1);
     });
   }
@@ -780,7 +783,8 @@ async function simpleSign(c) {
   const sloOk = await K.send(sloUrl, { form: simpleForm("SAMLRequest",
     logout, "lo", c.a) });
   K.check("C5. a SimpleSign LogoutRequest is accepted", function () {
-    assert.ok(sloOk.status !== 403 && sloOk.status < 500, K.shown(sloOk));
+    assert.ok(sloOk.status !== HttpStatus.FORBIDDEN && sloOk
+      .status < HttpStatus.INTERNAL_SERVER_ERROR, K.shown(sloOk));
   });
   let x = await coded([D], "STS-SAML-0061", function () {
     return K.send(sloUrl, { form: simpleForm("SAMLRequest", logout, "lo",
@@ -788,7 +792,8 @@ async function simpleSign(c) {
   });
   K.check("C6. a tampered SimpleSign LogoutRequest is refused, 403, " +
           "STS-SAML-0061", function () {
-    assert.strictEqual(x.answer.status, 403, K.shown(x.answer));
+    assert.strictEqual(x.answer.status, HttpStatus.FORBIDDEN, K.shown(x
+      .answer));
     assert.ok(x.rose >= 1);
   });
   const answer = '<samlp:LogoutResponse xmlns:samlp="' + S.NS_SAMLP + '" ' +
@@ -800,7 +805,7 @@ async function simpleSign(c) {
   const lrOk = await K.send(sloUrl, { form: simpleForm("SAMLResponse",
     answer, undefined, c.a) });
   K.check("C7. a SimpleSign LogoutResponse is verified", function () {
-    assert.strictEqual(lrOk.status, 200, K.shown(lrOk));
+    assert.strictEqual(lrOk.status, HttpStatus.OK, K.shown(lrOk));
     assert.ok(/verified/.test(lrOk.text), K.shown(lrOk));
   });
   x = await coded([D], "STS-SAML-0061", function () {
@@ -809,7 +814,8 @@ async function simpleSign(c) {
   });
   K.check("C8. and one signed by another key is refused, STS-SAML-0061",
           function () {
-            assert.ok(x.answer.status >= 400, K.shown(x.answer));
+            assert.ok(x.answer.status >= HttpStatus.BAD_REQUEST, K.shown(x
+              .answer));
             assert.ok(x.rose >= 1);
           });
 
@@ -827,7 +833,7 @@ async function simpleSign(c) {
       "</md:EntityDescriptor>" } });
   K.check("C9. metadata whose only consumer is SimpleSign is consumed",
           function () {
-            assert.strictEqual(up.status, 200, up.text.slice(0, 300));
+            assert.strictEqual(up.status, HttpStatus.OK, up.text.slice(0, 300));
           });
   const b = K.browser();
   // No AssertionConsumerServiceURL: the consumed metadata's one endpoint
@@ -920,7 +926,8 @@ async function bounds(c) {
           "503 page, no redirect to the service provider, STS-SAML-0110",
           function () {
             assert.ok(first.artifact, K.shown(first.final));
-            assert.strictEqual(x.answer.final.status, 503,
+            assert.strictEqual(x.answer.final.status,
+                               HttpStatus.SERVICE_UNAVAILABLE,
                                K.shown(x.answer.final));
             assert.ok(!x.answer.final.location && !x.answer.artifact);
             assert.ok(x.rose >= 1);
@@ -961,7 +968,8 @@ async function bounds(c) {
   K.check("M5. saml11.maxArtifacts 1: the next Browser/Artifact delivery " +
           "is a 503 page with no redirect, STS-SAML-0110", function () {
     assert.ok(one11.artifact, K.shown(one11.final));
-    assert.strictEqual(y.answer.final.status, 503, K.shown(y.answer.final));
+    assert.strictEqual(y.answer.final.status, HttpStatus.SERVICE_UNAVAILABLE, K
+      .shown(y.answer.final));
     assert.ok(!y.answer.final.location);
     assert.ok(y.rose >= 1);
   });
@@ -1007,7 +1015,8 @@ async function bounds(c) {
     { json: { id: M, key: "saml11.assertionLifetimeMin", value: "0" } });
   K.check("M8b. realms/set refuses saml11.assertionLifetimeMin 0 (#39)",
           function () {
-            assert.strictEqual(zero.status, 400, K.shown(zero));
+            assert.strictEqual(zero.status, HttpStatus.BAD_REQUEST, K
+              .shown(zero));
           });
   await K.set(M, "saml11.assertionLifetimeMin", 1);
   const brief = await mint11(M, b, rp);

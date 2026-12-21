@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "Protokollets egen slutpunkt:",
   "idpInitiated.missing": "Den kan inte fungera än: programmet har ingen registrerad <code>{attributes}</code>, så en inloggning som startas här har ingenstans att ta vägen.",
   "idpInitiated.opensTitle": "Öppnas i en ny flik och startar inloggningen",
-  "idpInitiated.unnamed": "inget namn"
+  "idpInitiated.unnamed": "inget namn",
+  "saml2.grandfatheredIntro": "Dessa RSA-nycklar är under 2048 bitar och registrerades före 1.2.0 (registrerat {at}). De fortsätter att verifiera XML-signaturer genom 1.2.x och nekas från 1.3.0. Be partnern om en nyckel på minst 2048 bitar, eller behåll en genom att lägga till det visade värdet i <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: en RSA-nyckel på {bits} bitar. Lägg till <code>{value}</code> i <code>saml.xmlSignatureRsaExemptKeys</code> för att behålla den efter 1.2.x.",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> är av, så dessa nycklar nekas redan nu."
 }

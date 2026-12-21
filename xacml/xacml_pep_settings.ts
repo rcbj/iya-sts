@@ -133,7 +133,8 @@ const SOURCES = ['service', 'environment', 'default'];
 const DERIVED_KEYS = ['notifyUrl'];
 // No C0 control character and no DEL.
 const CONTROL = /[\u0000-\u001f\u007f]/;
-const URL_MAX = 2048;
+import XacmlProperties = require('./properties');
+const URL_MAX = XacmlProperties.URL_MAX;
 
 // THE TABLE, in the order the console draws it. The defaults are the
 // container's (`options.rs`); the bounds are what this service accepts,
@@ -720,16 +721,21 @@ class PepSettings {
       }
       const v = one.value;
       let kept: unknown;
-      if (row.type === 'integer') {
-        kept = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
-          ? v : undefined;
-      } else if (row.type === 'boolean') {
-        kept = typeof v === 'boolean' ? v : undefined;
-      } else if (row.type === 'enum') {
-        kept = (row.values as string[]).indexOf(v) >= 0 ? v : undefined;
-      } else {
-        kept = typeof v === 'string' && v.length <= URL_MAX &&
-          !CONTROL.test(v) ? v : undefined;
+      switch (row.type) {
+        case 'integer':
+          kept = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+            ? v : undefined;
+          break;
+        case 'boolean':
+          kept = typeof v === 'boolean' ? v : undefined;
+          break;
+        case 'enum':
+          kept = (row.values as string[]).indexOf(v) >= 0 ? v : undefined;
+          break;
+        default:
+          kept = typeof v === 'string' && v.length <= URL_MAX &&
+            !CONTROL.test(v) ? v : undefined;
+          break;
       }
       if (kept !== undefined) {
         values[row.key] = { value: kept, source: one.source };

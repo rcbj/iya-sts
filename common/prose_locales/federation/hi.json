@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "भागीदार की सार्वजनिक कुंजियाँ, एक JWKS दस्तावेज़ के रूप में, ज्यों की त्यों। fedJwksUri से पहले पढ़ी जाती हैं और कभी ताज़ा नहीं होतीं, इसलिए इसे रखने वाला संबंध कुंजियों के लिए कोई जावक अनुरोध नहीं करता।"
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "केवल सादा OAUTH 2.0, और जहाँ fedJwks या fedJwksUri सेट है वहाँ आवश्यक (#2980)। वह पहचानकर्ता जिसकी यह संबंध JWT एक्सेस टोकन के aud दावे में अपने लिए अपेक्षा करता है: RFC 9068 का खंड 4 भरोसा करने वाले पक्ष को टोकन का संसाधन सर्वर बनाता है, और संसाधन सर्वर को ऐसा टोकन अस्वीकार करना ही चाहिए जिसके aud में उसका अपना पहचानकर्ता न हो (STS-FED-0273), और ऐसा भी जिसके हेडर का typ at+jwt न हो (STS-FED-0272)। इसके बिना, साझेदार द्वारा अपने किसी अन्य API के लिए जारी किया गया टोकन यहाँ किसी व्यक्ति को साइन इन करा देगा, इसलिए JWT एक्सेस टोकन पढ़ने वाला संबंध तब तक तैयार नहीं है जब तक यह सेट न हो। एक निरपेक्ष URI को प्राधिकरण और टोकन अनुरोधों में RFC 8707 के resource पैरामीटर के रूप में भी भेजा जाता है, जो साझेदार से उस ऑडियंस को माँगने का मानक तरीका है; कोई भी अन्य मान (ऐसा साझेदार जो टोकन को किसी API के नाम या किसी scope को संबोधित करता है) जाँचा जाता है और भेजा नहीं जाता, क्योंकि RFC 8707 केवल निरपेक्ष URI लेता है। fedUserinfoUrl के माध्यम से पढ़े गए अपारदर्शी एक्सेस टोकन प्रभावित नहीं होते।"
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "केवल OpenID Connect। इस विश्वास क्षेत्र के Trust Anchors में से एक का Entity Identifier (/admin/oidfed)। सेट होने पर, fedPeer द्वारा नामित OP अपनी Trust Chain के माध्यम से उस एंकर तक हल होता है, उसके अंत्य बिंदु और कुंजियाँ वह openid_provider मेटाडेटा हैं जिसकी श्रृंखला गारंटी देती है, और यह सेवा अपने Entity Identifier के अंतर्गत उसके साथ स्वतः पंजीकरण करती है, अपने अनुरोधों और token-अंत्य बिंदु प्रमाणीकरण पर अपने ES256 कुंजी से हस्ताक्षर करते हुए — इसलिए fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId और fedClientSecret नहीं पढ़े जाते। खाली होने पर, संबंध हमेशा की तरह हाथ से कॉन्फ़िगर होता है।"
@@ -324,8 +328,8 @@
     "text": "वह एल्गोरिथ्म जिससे Request Object पर हस्ताक्षर होता है: इस विश्वास क्षेत्र की कुंजी के अंतर्गत RS256 (डिफ़ॉल्ट), PS256 या ES256, या none — एक अहस्ताक्षरित, जिसे Core 6.2 केवल https पर संदर्भ द्वारा अनुमति देता है; चेतावनी: भागीदार के पास तब यह कहने के लिए केवल प्राप्ति का TLS होता है कि यह सेवा ने इसे लिखा।"
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "केवल OpenID Connect, fedDiscovery के साथ। TRUE /federation/webfinger/{id} का उत्तर देता है, जहाँ कोई व्यक्ति एक पहचानकर्ता टाइप करता है (acct:user@host या एक URL) और यह सेवा उस होस्ट से पूछती है कि व्यक्ति का OpenID Provider कौन है (OpenID Connect Discovery 1.0 अनुभाग 2, RFC 7033)। चेतावनी: जो होस्ट डायल होता है वह एक कॉलर द्वारा चुना गया है — फ़ेडरेशन अनुरोधों में इस सेवा का उस प्रकार का एक तर्कयुक्त अपवाद, जावक नीति के अंतर्गत (उत्पाद मोड में कोई आंतरिक पता नहीं, कोई पुनर्निर्देशन नहीं, सीमा)। मिला issuer fedPeer से शुरू होना चाहिए, जो उसे उस भागीदार तक बाँधता है जिसे व्यवस्थापक ने कॉन्फ़िगर किया; व्यक्ति को issuer दिखाया जाता है और वह केवल बटन दबाकर आगे बढ़ता है। FALSE, डिफ़ॉल्ट, अस्वीकार करता है।"
+    "en": "216a338e617c8ac5",
+    "text": "केवल OpenID Connect, fedDiscovery के साथ। TRUE /federation/webfinger/{id} का उत्तर देता है, जहाँ कोई व्यक्ति एक पहचानकर्ता टाइप करता है (acct:user@host या एक URL) और यह सेवा उस होस्ट से पूछती है कि व्यक्ति का OpenID Provider कौन है (OpenID Connect Discovery 1.0 अनुभाग 2, RFC 7033)। चेतावनी: जो होस्ट डायल होता है वह एक कॉलर द्वारा चुना गया है — फ़ेडरेशन अनुरोधों में इस सेवा का उस प्रकार का एक तर्कयुक्त अपवाद, जावक नीति के अंतर्गत (product मोड में निजी पता डायल और पिन, जब security.outboundAllowedHosts उसे अनुमति दे, और शाब्दिक सार्वजनिक IP या क्लाउड मेटाडेटा पता अस्वीकृत, कोई पुनर्निर्देशन नहीं, सीमा)। मिला issuer fedPeer से शुरू होना चाहिए, जो उसे उस भागीदार तक बाँधता है जिसे व्यवस्थापक ने कॉन्फ़िगर किया; व्यक्ति को issuer दिखाया जाता है और वह केवल बटन दबाकर आगे बढ़ता है। FALSE, डिफ़ॉल्ट, अस्वीकार करता है।"
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",
@@ -334,6 +338,14 @@
   "fed.schema.attributes.fedFapi.what": {
     "en": "f2b7f8d0b97ba58f",
     "text": "केवल OpenID Connect। वह FAPI क्लाइंट प्रोफ़ाइल जिसका उपयोग यह सेवा भागीदार पर किसी व्यक्ति को साइन इन कराते समय करती है (#931)। खाली, डिफ़ॉल्ट, आज का OpenID Connect relying party है। 1-advanced (FAPI 1.0 Advanced) response type code id_token, PKCE S256 और मान द्वारा एक PS256 request object बाध्य करता है, संबंध का TLS क्लाइंट प्रमाणपत्र (fedClientCertificate) token और UserInfo अंत्य बिंदुओं पर प्रस्तुत करता है ताकि भागीदार अपने access token को उससे बाँध सके (RFC 8705), private_key_jwt से प्रमाणित करता है या, जहाँ fedTokenAuth tls_client_auth हो, उस प्रमाणपत्र से, और DPoP का उपयोग नहीं करता। 2-security (FAPI 2.0 Security Profile) डिस्कवरी, एक pushed authorization request, response type code, PKCE S256, private_key_jwt और DPoP बाध्य करता है। 2-message-signing उस पुश के भीतर एक PS256 request object और एक हस्ताक्षरित प्राधिकरण उत्तर (JARM) जोड़ता है। कोई 2.x प्रोफ़ाइल private_key_jwt बाध्य करती है, fedTokenAuth कुछ भी कहे। यह सेवा CIBA क्लाइंट के रूप में कार्य नहीं करती, और केवल 1-advanced क्लाइंट प्रमाणपत्र प्रस्तुत करता है।"
+  },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "केवल OpenID Connect, केवल fedFapi (#2694)। वह एल्गोरिद्म जिससे यह सेवा अपना private_key_jwt और अपना रिक्वेस्ट ऑब्जेक्ट साइन करती है, इस रीयल्म की कुंजी से: PS256 (खाली, डिफ़ॉल्ट) या ES256, वे दो जिन्हें FAPI 1.0 Advanced और FAPI 2.0 नामित करते हैं; या ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) या सात कम्पोज़िट ML-DSA एल्गोरिद्म में से एक, जिन्हें कोई FAPI प्रोफ़ाइल नामित नहीं करती और जो उस भागीदार के लिए हैं जिसने कहा है कि वह इन्हें स्वीकार करता है। भागीदार पर पंजीकृत कुंजी (fedRegister) तथा token_endpoint_auth_signing_alg और request_object_signing_alg इसका अनुसरण करते हैं। keys.postQuantumSigning बंद रहते हुए पोस्ट-क्वांटम विकल्प PS256 से साइन करता है, जिसकी सूचना एक बार दी जाती है (STS-KEYS-0178)।"
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security और 2-message-signing, और एक BLUESKY (atproto-oauth) संबंध (#2694)। हर साइन-इन के लिए बनाई गई उस कुंजी का एल्गोरिद्म जिससे उसके DPoP प्रमाण (RFC 9449) साइन होते हैं: ES256 (खाली, डिफ़ॉल्ट), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 या सात कम्पोज़िट ML-DSA एल्गोरिद्म में से एक। जिस Bluesky सर्वर का मेटाडेटा dpop_signing_alg_values_supported में इसे शामिल किए बिना सूचीबद्ध करता है, वह इसका नाम लेकर साइन-इन अस्वीकार करता है (STS-FED-0270); AT Protocol के सर्वर केवल ES256 सूचीबद्ध करते हैं। keys.postQuantumSigning बंद रहते हुए पोस्ट-क्वांटम विकल्प ES256 कुंजी बनाता है, जिसकी सूचना एक बार दी जाती है (STS-KEYS-0178)।"
   },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
@@ -362,6 +374,10 @@
   "fed.schema.attributes.fedAutocreateUsers.what": {
     "en": "bfd1076470982a0d",
     "text": "गतिशील प्रावधान: पहली बार जब यह भागीदार किसी को साइन इन कराए, एक निर्देशिका प्रविष्टि बनाएँ। किसी संबंध को विकास में बनाते समय TRUE लिखा जाता है और उत्पाद में FALSE (mode.defaultsFederatedAutocreate()); जो संबंध इनमें से कोई संग्रहीत न करे वह उसी तरह पढ़ता है। बंद का अर्थ है कि व्यक्ति के पास यहाँ पहले से एक प्रविष्टि होनी चाहिए — समय से पहले प्रावधानित, SCIM द्वारा या हाथ से — और जिसके पास न हो उसके साइन-इन को अस्वीकार किया जाता है, क्योंकि किसी सत्र को विषय बनने के लिए एक प्रविष्टि चाहिए। (2026-09-14 तक बंद एक सत्र देता था और कोई प्रविष्टि नहीं; एक स्थिर विषय ने उस स्थिति को असंभव बना दिया।)"
+  },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
   },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
@@ -464,8 +480,8 @@
     "text": "भागीदार के SAML LogoutRequest और LogoutResponse का हस्ताक्षरित होना आवश्यक करें, जैसा saml-profiles-2.0-os अनुभाग 4.4.4.1 कहता है कि उन्हें होना ही चाहिए। डिफ़ॉल्ट रूप से चालू और उत्पाद मोड में हमेशा चालू, जहाँ इसे बंद करना अस्वीकार है (STS-FED-0132)। बंद — केवल विकास — एक अहस्ताक्षरित लॉगआउट संदेश स्वीकार करता है, जिससे कोई भी जो किसी व्यक्ति के भागीदार सत्र का नाम ले सके उसे समाप्त कर सकता है: परीक्षण के अधीन ऐसा भागीदार जो अभी हस्ताक्षर न कर सके, यही एकमात्र कारण है। जो हस्ताक्षर मौजूद है वह दोनों तरह सत्यापित होता है।"
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "वह प्रकार की कुंजी जिस पर कोई भागीदार एन्क्रिप्ट करता है: rsa-3072 (SAML 2.0 और WS-Federation के लिए डिफ़ॉल्ट) या ec-p256 (OpenID Connect के लिए डिफ़ॉल्ट) — या, केवल OpenID Connect के लिए, एक पोस्ट-क्वांटम (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) या ml-kem-768 (ML-KEM-768), संबंध के JWKS में बिना प्रमाणपत्र प्रकाशित एक AKP कुंजी, उन Internet-Drafts से जिन्हें अभी कुछ भागीदार लागू करते हैं। इसे बदलने पर तुरंत उस प्रकार की नई कुंजी जारी होती है और पुरानी federation.encryptionKeyGraceS तक रखी जाती है, जैसा एक घुमाव करता है।"
+    "en": "3c1a87044ac471e4",
+    "text": "वह प्रकार की कुंजी जिस पर कोई भागीदार एन्क्रिप्ट करता है: rsa-3072 (SAML 2.0 और WS-Federation के लिए डिफ़ॉल्ट) या ec-p256 (OpenID Connect के लिए डिफ़ॉल्ट), ec-p384 (#2660, CNSA: ECDH P-384) — या, केवल OpenID Connect के लिए, एक पोस्ट-क्वांटम (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) या ml-kem-768 (ML-KEM-768), संबंध के JWKS में बिना प्रमाणपत्र प्रकाशित एक AKP कुंजी, उन Internet-Drafts से जिन्हें अभी कुछ भागीदार लागू करते हैं। इसे बदलने पर तुरंत उस प्रकार की नई कुंजी जारी होती है और पुरानी federation.encryptionKeyGraceS तक रखी जाती है, जैसा एक घुमाव करता है।"
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

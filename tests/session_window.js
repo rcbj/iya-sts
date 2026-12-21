@@ -34,6 +34,7 @@ const sessionQueries = require('../persistence/session_queries');
 
 const log = require('bunyan').createLogger({ name: 'session_window',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const REALM = 'session-window';
 const TOMBSTONE = '$tombstone$1';
@@ -49,12 +50,16 @@ let queryFn = function () {
 function emptyAnswer(name) {
   log.debug("Entering emptyAnswer().");
   let out = [];
-  if (name === 'session.exists') {
-    out = { hit: false };
-  } else if (name === 'session.count') {
-    out = { n: 0 };
-  } else if (name === 'session.read') {
-    out = null;
+  switch (name) {
+    case 'session.exists':
+      out = { hit: false };
+      break;
+    case 'session.count':
+      out = { n: 0 };
+      break;
+    case 'session.read':
+      out = null;
+      break;
   }
   log.debug("Leaving emptyAnswer().");
   return out;
@@ -606,7 +611,8 @@ function middlewareCase(t) {
     log.debug("Leaving runFrom().");
   };
   runFrom(0);
-  t.equal(statusCode, 503, 'the middleware answers 503');
+  t.equal(statusCode, HttpStatus.SERVICE_UNAVAILABLE,
+          'the middleware answers 503');
   t.equal(headers['Retry-After'], '5', 'Retry-After is set');
   t.equal(headers['Cache-Control'], 'no-store', 'the answer is not stored');
   t.equal(body && body.error, 'unavailable', 'the body names unavailable');
@@ -1594,7 +1600,8 @@ function accountSetCase(t) {
                              handle }, query: {}, url: '/', res: res };
     t.equal(authn.refuseAccountsUnread(req, res), true,
             'the picker of a set with an unread member refuses to draw');
-    t.check(status === 503 && headers['retry-after'] === '5' &&
+    t.check(status === HttpStatus.SERVICE_UNAVAILABLE &&
+            headers['retry-after'] === '5' &&
             /unavailable/.test(sent) && !/STS-/.test(sent) &&
             errorCodes.codeOf(res) === 'STS-AUTHN-0338',
             'with 503 and Retry-After, STS-AUTHN-0338 recorded and not sent',

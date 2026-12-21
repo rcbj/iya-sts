@@ -49,6 +49,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -134,7 +135,7 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -252,7 +253,7 @@ async function statements() {
   let r = await register({ redirect_uris: ["https://control.crs.example/cb"] });
   check("S1a. development: a registration with no statement registers — " +
         "the control", function () {
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
         });
   const trusted = statementFrom({
     redirect_uris: ["https://app.crs.example/cb"],
@@ -264,7 +265,7 @@ async function statements() {
   check("S1b. a trusted statement's redirect_uris and grant_types beat the " +
         "JSON (section 3.1.1), a member only the JSON carries is kept, the " +
         "statement's software_id is registered", function () {
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
           assert.deepStrictEqual(fromStatement.redirect_uris,
                                  ["https://app.crs.example/cb"]);
           assert.deepStrictEqual(fromStatement.grant_types,
@@ -282,7 +283,7 @@ async function statements() {
     encodeURIComponent(fromStatement.client_id), { headers: {
       Authorization: "Bearer " + fromStatement.registration_access_token } });
   check("S1d. an RFC 7592 read hands the statement back too", function () {
-    assert.strictEqual(read.status, 200, read.raw.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.OK, read.raw.slice(0, 300));
     assert.strictEqual(read.body.software_statement, trusted);
   });
   const view = await send(R + "/admin-api/applications?application=" +
@@ -302,7 +303,8 @@ async function statements() {
     log.debug("Entering refusedAs().");
     const answer = await register({ software_statement: statement,
       redirect_uris: ["https://refused.crs.example/cb"] });
-    if (answer.status !== 400 || answer.body.error !== error) {
+    if (answer.status !== HttpStatus.BAD_REQUEST || answer.body
+      .error !== error) {
       refusals.push(label + ": " + answer.status + " " +
                     answer.raw.slice(0, 200));
     }
@@ -356,7 +358,7 @@ async function statements() {
         "registers", function () {
           assert.ok(/software-statement\+jwt/.test(
             confused.body.error_description), confused.raw.slice(0, 300));
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
         });
 
   await setting(SS, "oauth2.softwareStatementRequireTrustedIssuer", false);
@@ -376,12 +378,12 @@ async function statements() {
         "accepted UNVERIFIED — the JSON wins and the entry says untrusted — " +
         "and a bad signature from a declared issuer is still invalid",
         function () {
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
           assert.deepStrictEqual(r.body.redirect_uris,
                                  ["https://json.crs.example/cb"]);
           assert.strictEqual(untrusted.trusted, false,
                              untrustedView.raw.slice(0, 400));
-          assert.strictEqual(stillBad.status, 400);
+          assert.strictEqual(stillBad.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(stillBad.body.error,
                              "invalid_software_statement");
         });
@@ -399,7 +401,8 @@ async function statements() {
   const realmStatement = String(issued.body.softwareStatement || "");
   check("S4a. the issue action signs a typed statement naming this realm's " +
         "issuer, the publisher and an exp", function () {
-          assert.strictEqual(issued.status, 200, issued.raw.slice(0, 300));
+          assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0,
+            300));
           assert.strictEqual(partOf(realmStatement, 0).typ,
                              "software-statement+jwt");
           const p = partOf(realmStatement, 1);
@@ -413,13 +416,14 @@ async function statements() {
   const realmClient = r.body;
   check("S4b. a client presenting it registers with the members it fixes",
         function () {
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
           assert.deepStrictEqual(realmClient.redirect_uris,
                                  ["https://realm.crs.example/cb"]);
         });
   const noExpiry = await issue({ metadata: {}, lifetimeSeconds: 0 });
   check("S4c. a lifetime of 0 issues a statement with no exp", function () {
-    assert.strictEqual(noExpiry.status, 200, noExpiry.raw.slice(0, 300));
+    assert.strictEqual(noExpiry.status, HttpStatus.OK, noExpiry.raw.slice(0,
+      300));
     assert.ok(!("exp" in partOf(noExpiry.body.softwareStatement, 1)));
   });
   const before0915 = await codeCount(SS, "STS-ADMIN-0915");
@@ -432,7 +436,8 @@ async function statements() {
         "recorded STS-ADMIN-0915 (where the request schema lets it reach " +
         "the action)", function () {
           tooLong.forEach(function (one) {
-            assert.ok(one.status >= 400 && one.body.ok !== true,
+            assert.ok(one.status >= HttpStatus.BAD_REQUEST && one.body
+              .ok !== true,
                       one.raw.slice(0, 200));
           });
           assert.ok(rows0915 >= 1, "STS-ADMIN-0915 rows: " + rows0915);
@@ -447,7 +452,8 @@ async function statements() {
         "application that does not exist and an address a registration " +
         "would refuse", function () {
           [reserved, notJson, nobody, badUri].forEach(function (one) {
-            assert.ok(one.status >= 400 && one.body.ok !== true,
+            assert.ok(one.status >= HttpStatus.BAD_REQUEST && one.body
+              .ok !== true,
                       one.raw.slice(0, 200));
           });
         });
@@ -460,7 +466,8 @@ async function statements() {
   check("S5a. PRODUCT: a registration with no statement is refused " +
         "access_denied 403, and registration_endpoint is still advertised " +
         "because a trusted statement opens it", function () {
-          assert.strictEqual(r.status, 403, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0,
+            300));
           assert.strictEqual(r.body.error, "access_denied");
           assert.ok(meta.body.registration_endpoint, meta.raw.slice(0, 300));
         });
@@ -472,9 +479,9 @@ async function statements() {
   check("S5b. PRODUCT: a trusted statement opens the closed endpoint, and an " +
         "invalid one is refused with its own error rather than " +
         "access_denied", function () {
-          assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
           assert.ok(admitted.client_id);
-          assert.strictEqual(invalid.status, 400);
+          assert.strictEqual(invalid.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(invalid.body.error,
                              "invalid_software_statement");
         });
@@ -484,7 +491,8 @@ async function statements() {
   redirect_uris: ["https://unverified.crs.example/cb"] });
   check("S5c. PRODUCT: an UNVERIFIED statement does not open it",
         function () {
-          assert.strictEqual(r.status, 403, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0,
+            300));
         });
   await resetting(SS, "oauth2.softwareStatementRequireTrustedIssuer");
   const clientUri = REG + "/" + encodeURIComponent(admitted.client_id);
@@ -507,13 +515,15 @@ async function statements() {
         "metadata away without one, nor with a trusted statement from " +
         "ANOTHER issuer; an update carrying the same issuer's statement is " +
         "accepted and keeps the statement's members", function () {
-          assert.strictEqual(away.status, 400, away.raw.slice(0, 300));
+          assert.strictEqual(away.status, HttpStatus.BAD_REQUEST, away.raw
+            .slice(0, 300));
           assert.strictEqual(away.body.error, "unapproved_software_statement");
-          assert.strictEqual(otherIssuer.status, 400,
+          assert.strictEqual(otherIssuer.status, HttpStatus.BAD_REQUEST,
                              otherIssuer.raw.slice(0, 300));
           assert.strictEqual(otherIssuer.body.error,
                              "unapproved_software_statement");
-          assert.strictEqual(same.status, 200, same.raw.slice(0, 300));
+          assert.strictEqual(same.status, HttpStatus.OK, same.raw.slice(0,
+            300));
           assert.strictEqual(same.body.client_name, "Renamed");
           assert.deepStrictEqual(same.body.redirect_uris,
                                  ["https://app.crs.example/cb"]);
@@ -525,7 +535,8 @@ async function statements() {
   check("S5e. PRODUCT with softwareStatementOpensRegistration off: even a " +
         "trusted statement is refused and the endpoint is not advertised",
         function () {
-          assert.strictEqual(r.status, 403, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.raw.slice(0,
+            300));
           assert.ok(!("registration_endpoint" in meta.body),
                     String(meta.body.registration_endpoint));
         });
@@ -537,9 +548,11 @@ async function statements() {
   const carried = await register({ software_statement: trusted });
   check("S6a. softwareStatementRequired refuses a registration with none " +
         "and accepts one that carries a statement", function () {
-          assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0,
+            300));
           assert.strictEqual(r.body.error, "invalid_software_statement");
-          assert.strictEqual(carried.status, 201, carried.raw.slice(0, 300));
+          assert.strictEqual(carried.status, HttpStatus.CREATED, carried.raw
+            .slice(0, 300));
         });
   await resetting(SS, "oauth2.softwareStatementRequired");
   const gone = await send(REG + "/" +
@@ -553,7 +566,8 @@ async function statements() {
     .registeredWith;
   check("S6b. an RFC 7592 delete takes the statement facts with the " +
         "registration", function () {
-          assert.strictEqual(gone.status, 204, gone.raw.slice(0, 200));
+          assert.strictEqual(gone.status, HttpStatus.NO_CONTENT, gone.raw
+            .slice(0, 200));
           assert.ok(!afterFacts || !afterFacts.issuer,
                     JSON.stringify(afterFacts));
         });
@@ -596,7 +610,7 @@ async function confidential() {
     const entry = r.body.application || r.body;
     const fields = entry && entry.fields ? entry.fields : null;
     log.debug("Leaving held().");
-    if (r.status !== 200 || !fields) {
+    if (r.status !== HttpStatus.OK || !fields) {
       return { present: false };
     }
     const flag = fields.oauthConfidential;
@@ -631,7 +645,7 @@ async function confidential() {
       gone = !(await held(absent)).present;
     }
     log.debug("Leaving refusal().");
-    return r.status >= 400 && r.body.ok !== true && rose &&
+    return r.status >= HttpStatus.BAD_REQUEST && r.body.ok !== true && rose &&
            (!says || says.test(text)) && gone ? "" : label + ": " +
            r.status + " " + text.slice(0, 200) + " rose=" + rose +
            " gone=" + gone;
@@ -726,7 +740,8 @@ async function confidential() {
         "be set, cleared, added or removed (the request schema refuses " +
         "the attribute, STS-API-0009) and stays what the method makes",
         function () {
-          assert.strictEqual(moved.status, 200, moved.raw.slice(0, 300));
+          assert.strictEqual(moved.status, HttpStatus.OK, moved.raw.slice(0,
+            300));
           assert.deepStrictEqual([plainMoved.methods, plainMoved.flag],
                                  [["client_secret_basic"], "TRUE"]);
           assert.deepStrictEqual(problems.filter(Boolean), []);
@@ -757,7 +772,7 @@ async function confidential() {
           assert.strictEqual(plainKept.description, descBefore);
           assert.notStrictEqual(plainKept.description, "must-not-land");
           assert.strictEqual(plainKept.flag, "TRUE");
-          assert.strictEqual(together.status, 200,
+          assert.strictEqual(together.status, HttpStatus.OK,
                              together.raw.slice(0, 300));
           assert.deepStrictEqual([pubTogether.methods, pubTogether.flag],
                                  [["client_secret_basic"], "TRUE"]);
@@ -771,7 +786,8 @@ async function confidential() {
   const sp = await held(P + "secret-public");
   check("C5. adding a secret to a public client replaces none with " +
         "client_secret_basic, records TRUE and says so", function () {
-          assert.strictEqual(minted.status, 200, minted.raw.slice(0, 300));
+          assert.strictEqual(minted.status, HttpStatus.OK, minted.raw.slice(0,
+            300));
           assert.deepStrictEqual([sp.methods, sp.flag],
                                  [["client_secret_basic"], "TRUE"]);
           assert.ok(/was none and is now client_secret_basic/.test(
@@ -868,7 +884,8 @@ async function declaredMethods() {
   const rose = (await codeCount(PROD, "STS-OAUTH-0019")) - before;
   check("M1. PRODUCT: a single-method client that sent no secret is told " +
         "that method alone, recorded STS-OAUTH-0019", function () {
-          assert.strictEqual(one.status, 401, one.raw.slice(0, 300));
+          assert.strictEqual(one.status, HttpStatus.UNAUTHORIZED, one.raw
+            .slice(0, 300));
           assert.ok(/client_secret_basic \(an Authorization: Basic header\)/
             .test(one.body.error_description) &&
             !/client_secret_post/.test(one.body.error_description),
@@ -890,7 +907,8 @@ async function declaredMethods() {
   const bcp = await bare(BCP, "crs-two");
   check("M3. in a development realm in RFC 9700 mode the refusal names both " +
         "declared methods too", function () {
-          assert.strictEqual(bcp.status, 401, bcp.raw.slice(0, 300));
+          assert.strictEqual(bcp.status, HttpStatus.UNAUTHORIZED, bcp.raw
+            .slice(0, 300));
           const d = String(bcp.body.error_description);
           assert.ok(/declares token_endpoint_auth_methods client_secret_basic, client_secret_post/
             .test(d) &&

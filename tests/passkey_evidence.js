@@ -14,6 +14,7 @@ const path = require('path');
 const child = require('child_process');
 const asn1js = require('asn1js');
 const pkijs = require('pkijs');
+const HttpStatus = require('../common/http_status');
 require('../common/crypto');
 const config = require('../common/config');
 const Evidence = require('../common/passkey_evidence').PasskeyEvidence;
@@ -106,7 +107,7 @@ module.exports = {
         command('openssl', ['ts', '-reply', '-queryfile', request,
           '-config', configFile, '-out', response]);
         const body = fs.readFileSync(response);
-        return { ok: true, status: 200,
+        return { ok: true, status: HttpStatus.OK,
           arrayBuffer: async function () { return asBuffer(body); } };
       };
       const evidence = new Evidence(tsaFetch);

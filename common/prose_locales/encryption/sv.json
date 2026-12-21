@@ -128,12 +128,12 @@
     "text": "Den som har dem kan skapa, ändra och ta bort konton hos den fjärranslutna identitetsleverantören. Förseglade i vila när nycklar är beständiga och UNDANHÅLLNA från varje läsare, liksom en hemlighetsdestinations autentiseringsuppgift: öppnade bara för den begäran som använder dem."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "De nyckelpar för signering av intyganden som `/admin/pki` utfärdar till en PERSON — `stsAssertionPrivateKey` (2026-09-11) och, för RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "Den privata halvan av ett nyckelpar för signering av intyg som en TIDIGARE version utfärdade till en PERSON — `stsAssertionPrivateKey` och, för RFC 7522, `stsSamlAssertionPrivateKey`. Sedan #3036 lämnas en persons nyckelpar ut en gång och dess privata halva lagras inte"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Samma mekanism som applikationens ovan och avsiktligt inte en ny, med en skillnad som är ett faktum om de två innehavarna: en applikations privata nyckel ÖPPNAS för en läsare som kom genom `applications.js`, och ingenting ritar en persons post genom en modul som skulle öppna deras — så den här lämnas över EN GÅNG, av den handling som skapar den, och är chiffertext överallt därefter. Alternativet var en konsolsida som skrev ut en persons privata nyckel vid varje besök."
+    "en": "872f5df65ed47dd8",
+    "text": "Samma mekanism som applikationens ovan. Inget öppnar den för användning: bara dörrarna för utfärdande och återkallelse, för att ta reda på vilket nyckelpar ett värde hör till så att det kan behållas eller tas bort. En kopia lämnas kvar i stället för att raderas vid uppgradering, enligt ägarens beslut i #3036, och försvinner med sitt nyckelpar."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",
@@ -192,8 +192,8 @@
     "text": "I klartext bara där processen inte har någon beständig nyckelkrypteringsnyckel — utvecklingsläge, eller en sfär i produktläge på en utvecklingscontainer — eftersom försegling under en tillfällig nyckel skulle lämna en autentiseringsuppgift som inte går att öppna efter en omstart. Med en beständig nyckel förseglas alla tre: se deras rader ovan."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "De elva postkvantnycklarna per sfär, TLS-servercertifikatet och SPIFFE-utfärdarmyndigheterna"
+    "en": "a361dd5841f3a5f5",
+    "text": "Postkvantnycklarna per sfär, TLS-servercertifikatet och SPIFFE-utfärdarmyndigheterna"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",
@@ -236,12 +236,16 @@
     "text": "DET FINNS EN NYCKELKRYPTERINGSNYCKEL FÖR DEN HÄR TJÄNSTEN, INTE EN PER FÖRTROENDESFÄR, OCH EN DATAKRYPTERINGSNYCKEL PER SFÄR PER DATAKLASS (#391). Ingen datakrypteringsnyckel delas mellan sfärer, så ett värde i en sfär förseglas aldrig under en nyckel som en annan sfärs värden förseglas under. Men varje datakrypteringsnyckel omsluts under den enda nyckelkrypteringsnyckeln, så en sfär är INTE en oberoende gräns i vila: den som kan läsa den nyckeln kan avomsluta varje sfärs datanycklar, och att rotera den omsluter varje sfärs på en gång."
   },
   "encryption.notes.storage": {
-    "en": "d32a3c6122f1dbc4",
-    "text": "ALLT SOM INTE FINNS I TABELLEN OVAN ÄR KLARTEXT I LAGRET — katalogposterna, grupperna, applikationerna, sfärerna och inställningarna, och i utvecklingsläge nästan allt. Den här tjänsten förseglar autentiseringsuppgifter och privata nycklar och ingenting annat, avsiktligt: kryptering på kolumnnivå lämnar klartexten i write-ahead-loggen, i temporära filer när en sortering spiller över, i en pg_dump, på repliker och i frågeloggar, så det lager som täcker ett helt lager hör hemma UNDER databasen snarare än inuti den. Det lagret är operatörens — LUKS eller en krypterad ZFS-datamängd under PGDATA, en molndisk med en kundhanterad nyckel, eller någon av de PostgreSQL-förgreningar som har TDE, eftersom community-bygget inte har någon. docs/v1.2.0/encryption-at-rest.md är det här förrådets genomgång av alternativen."
+    "en": "dfdf2347542c87cf",
+    "text": "ALLT SOM INTE FINNS I TABELLEN OVAN ÄR KLARTEXT I LAGRET — katalogposterna, grupperna, applikationerna, sfärerna och inställningarna, och i utvecklingsläge nästan allt. Den här tjänsten förseglar autentiseringsuppgifter och privata nycklar och ingenting annat, avsiktligt: kryptering på kolumnnivå lämnar klartexten i write-ahead-loggen, i temporära filer när en sortering spiller över, i en pg_dump, på repliker och i frågeloggar, så det lager som täcker ett helt lager hör hemma UNDER databasen snarare än inuti den. Det lagret är operatörens — LUKS eller en krypterad ZFS-datamängd under PGDATA, en molndisk med en kundhanterad nyckel, eller någon av de PostgreSQL-förgreningar som har TDE, eftersom community-bygget inte har någon. docs/v1.2.x/encryption-at-rest.md är det här förrådets genomgång av alternativen."
   },
   "encryption.notes.keyResidency": {
     "en": "612d0883b63631fd",
     "text": "OCH NYCKELN FÅR INTE LIGGA PÅ DEN DISK DEN SKYDDAR. En nyckelfil på samma okrypterade volym som lagret ger båda halvorna till den som tar volymen; det duger för en utvecklingsstack och är varför `file`-leverantören är standard, och det är inte en driftsättning. keys.kekProvider väljer ett hemlighetslager i stället."
+  },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "VAD SOM FINNS I MINNET, I PROCESSEN SOM RITADE DEN HÄR SIDAN (ASVS 11.7.2). Privata nycklar som OpenSSL tolkar hålls i dess säkra heap där en är påslagen; nyckelkrypteringsnyckeln och varje datanyckel hålls som KeyObjects, aldrig som text; en datanyckel som varit oanvänd i keys.dataKeyIdleS släpps och packas upp igen vid nästa användning; och kärndumpar är avstängda. Nyckelkrypteringsnyckeln stannar i processen hela dess livstid om den inte finns i en nyckelhanteringstjänst eller en HSM, och en nyckel i minnet frigörs i stället för att skrivas över när den släpps: det minskar vad en ögonblicksbild av minnet innehåller, det tar inte ut nycklarna ur det."
   },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",

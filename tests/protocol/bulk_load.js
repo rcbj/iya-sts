@@ -70,6 +70,7 @@ const names = require("./random_username.js");
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'bulk_load',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THE SIZES. 5000 / 50 / 100 is what these jobs were asked for and what they do
@@ -562,13 +563,13 @@ async function preflight(options) {
   // CLAUDE.md records the 2026-08-28 default flip for: a job that reports green
   // having driven nothing is worse than one that is honestly absent.
   const status = await http.get(http.api("/status"));
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + http.base +
     ". This job needs the mock and nothing else.");
 
   const before = await http.get(http.api("/ldap/directory?per=1"));
   check("the directory answers before anything is written", function () {
-    assert.strictEqual(before.status, 200,
+    assert.strictEqual(before.status, HttpStatus.OK,
       "GET /admin-api/ldap/directory answered " + before.status + ". Every " +
       "assertion below is about what that endpoint holds, so this is a " +
       "failure rather than something to work around.");
@@ -592,7 +593,7 @@ async function preflight(options) {
   // two jobs after it failed on ECONNREFUSED. `limits.currentEntriesEverywhere`
   // is the count the cap is compared with, on the directory's own service view.
   const service = await http.get(http.api("/ldap/service"));
-  const everywhere = service.status === 200 && service.body &&
+  const everywhere = service.status === HttpStatus.OK && service.body &&
     service.body.limits &&
     typeof service.body.limits.currentEntriesEverywhere === "number"
     ? service.body.limits.currentEntriesEverywhere : null;
@@ -624,7 +625,8 @@ async function preflight(options) {
   const raised = await http.postJson(http.api("/config/set"),
                                      { key: "ldap.maxEntries", value: wanted });
   check("the entry ceiling was raised", function () {
-    assert.ok(raised.status === 200 && raised.body && raised.body.ok !== false,
+    assert.ok(raised.status === HttpStatus.OK && raised.body && raised.body
+      .ok !== false,
       "POST /admin-api/config/set should raise ldap.maxEntries to " + wanted +
       "; it answered " + raised.status + " " +
       String(raised.text).slice(0, 300) + ". The default is 2000 and it is " +
@@ -650,7 +652,7 @@ async function preflight(options) {
   // populations identical, so a difference in the timings is a difference in
   // the door.
   const form = await http.get(http.api("/users/new"));
-  assert.strictEqual(form.status, 200,
+  assert.strictEqual(form.status, HttpStatus.OK,
     "GET /admin-api/users/new answered " + form.status + ". It is the " +
     "attribute catalogue a create validates against and these jobs fill " +
     "every field it offers.");

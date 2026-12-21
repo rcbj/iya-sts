@@ -54,6 +54,12 @@ const serviceTrust = require("../tools/service_trust.js");
 
 const log = require("bunyan").createLogger({ name: "schemathesis_auth_proxy",
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { UNAUTHORIZED: 401, UNPROCESSABLE_CONTENT: 422,
+  BAD_GATEWAY: 502 };
 
 const PORT = parseInt(process.env.STS_SCHEMA_PROXY_PORT || "0", 10);
 const SERVICE_BASE = String(process.env.STS_SCHEMA_SERVICE_BASE || "")
@@ -403,54 +409,65 @@ async function signIn() {
   const say = function (message) {
     log.info(message);
   };
-  if (AUTH === "dpop-portal") {
-    const portal = require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    const wrapper = await portal;
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-console") {
-    const wrapper = await require("../protocol/console_signin")
-      .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-report") {
-    const wrapper = await require("../protocol/report_signin")
-      .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-pep") {
-    // THE CONTROL PLANE AS A PEP (rust/bins/xacml-pep/src/credential.rs, in
-    // node through pep-credential.js): an RFC 7523 self-assertion signed with
-    // the PEP's key, for a DPoP-bound `xacml:pep` token audienced to the
-    // realm's /xacml/pep. The proofs are signed per request by the same key.
-    const credentials = require("../tools/pep-credential.js");
-    session.pepKey = session.pepKey ||
-      require("fs").readFileSync(PEP_KEY_FILE, "utf8");
-    const got = await credentials.pepAccessToken(REALM_BASE, PEP_NAME,
-      session.pepKey, "xacml:pep", "/xacml/pep");
-    if (!got.token) {
-      throw new Error("the PEP's token request answered " + got.status +
-        " " + String(got.text || "").slice(0, 300));
+  switch (AUTH) {
+    case "dpop-portal": {
+      const portal = require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      const wrapper = await portal;
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
     }
-    session.token = got.token;
-    session.nonce = "";
-  } else if (AUTH === "authn") {
-    // The authn-api operations take no token; its POSTs are bound (an Origin,
-    // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
-    // yields that cookie; the CSRF value a bogus pending id cannot satisfy
-    // anyway, so this is best-effort and most authn POSTs exercise a refusal.
-    const wrapper = await require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    session.cookie = wrapper.cookie || "";
-    const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
-    session.csrf = match ? match[1] : "";
+    case "dpop-console": {
+      const wrapper = await require("../protocol/console_signin")
+        .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-report": {
+      const wrapper = await require("../protocol/report_signin")
+        .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-pep": {
+      // THE CONTROL PLANE AS A PEP (rust/bins/xacml-pep/src/credential.rs, in
+      // node through pep-credential.js): an RFC 7523 self-assertion signed with
+      // the PEP's key, for a DPoP-bound `xacml:pep` token audienced to the
+      // realm's /xacml/pep. The proofs are signed per request by the same key.
+      const credentials = require("../tools/pep-credential.js");
+      session.pepKey = session.pepKey ||
+        require("fs").readFileSync(PEP_KEY_FILE, "utf8");
+      const got = await credentials.pepAccessToken(REALM_BASE, PEP_NAME,
+        session.pepKey, "xacml:pep", "/xacml/pep");
+      if (!got.token) {
+        throw new Error("the PEP's token request answered " + got.status +
+          " " + String(got.text || "").slice(0, 300));
+      }
+      session.token = got.token;
+      session.nonce = "";
+      break;
+    }
+    case "authn": {
+      // The authn-api operations take no token; its POSTs are bound (an Origin,
+      // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
+      // yields that cookie; the CSRF value a bogus pending id cannot satisfy
+      // anyway, so this is best-effort and most authn POSTs exercise a refusal.
+      const wrapper = await require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      session.cookie = wrapper.cookie || "";
+      const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
+      session.csrf = match ? match[1] : "";
+      break;
+    }
   }
   log.debug("Leaving signIn().");
 }
@@ -477,26 +494,32 @@ function outboundHeaders(req, url) {
     headers[name] = req.headers[name];
   });
   headers.host = SERVICE.host;
-  if (AUTH === "dpop-portal" || AUTH === "dpop-console" ||
-      AUTH === "dpop-report") {
-    const token = currentToken();
-    headers.authorization = "DPoP " + token;
-    headers.dpop = session.key.proof(req.method, url, token);
-  } else if (AUTH === "dpop-pep") {
-    headers.authorization = "DPoP " + session.token;
-    headers.dpop = require("../tools/pep-credential.js").dpopProof(
-      session.pepKey, req.method, url, session.token, session.nonce);
-  } else if (AUTH === "authn") {
-    if (session.cookie) {
-      headers.cookie = session.cookie +
-        (req.headers.cookie ? "; " + req.headers.cookie : "");
+  switch (AUTH) {
+    case "dpop-portal":
+    case "dpop-console":
+    case "dpop-report": {
+      const token = currentToken();
+      headers.authorization = "DPoP " + token;
+      headers.dpop = session.key.proof(req.method, url, token);
+      break;
     }
-    headers.origin = session.origin;
-    // A POST's binding (#571). Added to a GET it is a header that operation
-    // does not declare, which `/authn-api` refuses (#1483).
-    if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
-      headers["x-csrf-token"] = session.csrf;
-    }
+    case "dpop-pep":
+      headers.authorization = "DPoP " + session.token;
+      headers.dpop = require("../tools/pep-credential.js").dpopProof(
+        session.pepKey, req.method, url, session.token, session.nonce);
+      break;
+    case "authn":
+      if (session.cookie) {
+        headers.cookie = session.cookie +
+          (req.headers.cookie ? "; " + req.headers.cookie : "");
+      }
+      headers.origin = session.origin;
+      // A POST's binding (#571). Added to a GET it is a header that operation
+      // does not declare, which `/authn-api` refuses (#1483).
+      if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
+        headers["x-csrf-token"] = session.csrf;
+      }
+      break;
   }
   log.debug("Leaving outboundHeaders().");
   return headers;
@@ -519,7 +542,8 @@ function forwardOnce(method, url, headers, body) {
         const buffer = Buffer.concat(chunks);
         const challenge = String(res.headers["www-authenticate"] || "");
         log.debug("Leaving forwardOnce(). " + res.statusCode);
-        resolve({ status: res.statusCode || 502, headers: res.headers,
+        resolve({ status: res.statusCode || HttpStatus.BAD_GATEWAY, headers: res
+          .headers,
           body: buffer, challenge: challenge,
           nonce: String(res.headers["dpop-nonce"] || "") });
       });
@@ -684,7 +708,8 @@ async function forward(req, url, body) {
     log.debug("Leaving forward(). " + answer.status);
     return answer;
   }
-  for (let attempt = 0; attempt < 3 && answer.status === 401; attempt++) {
+  for (let attempt = 0; attempt < 3 && answer
+    .status === HttpStatus.UNAUTHORIZED; attempt++) {
     if (/use_dpop_nonce/.test(answer.challenge)) {
       if (AUTH === "dpop-pep") {
         // The latest DPoP-Nonce the resource handed, kept for the next proof
@@ -820,7 +845,8 @@ async function handle(req, res) {
       // count from this phrase (schemathesis_kit.js runSurface finally block).
       log.info("[schemathesis] guard: not forwarding (names " + named + ") " +
         req.method + " " + req.url + " [" + protectedRefused + "]");
-      res.writeHead(422, { "content-type": "application/json",
+      res.writeHead(HttpStatus.UNPROCESSABLE_CONTENT, { "content-type":
+                    "application/json",
         "x-sts-schemathesis-proxy": "protected-name" });
       res.end(JSON.stringify({ refused: "protected-infrastructure-name",
         name: named, note: "the fuzz harness does not forward a request that " +
@@ -843,7 +869,7 @@ async function handle(req, res) {
     // not a service finding; 502 with a marker the kit can tell apart from a
     // genuine server error.
     log.debug("Caught in handle(): " + ((e && e.message) || e));
-    res.writeHead(502, { "content-type": "text/plain",
+    res.writeHead(HttpStatus.BAD_GATEWAY, { "content-type": "text/plain",
       "x-sts-schemathesis-proxy": "forward-failed" });
     res.end("proxy could not forward: " + ((e && e.message) || e));
   } finally {
@@ -869,7 +895,8 @@ async function main() {
     handle(req, res).catch(function (e) {
       log.error("Unhandled in handle(): " + ((e && e.message) || e));
       try {
-        res.writeHead(502, { "x-sts-schemathesis-proxy": "handler-failed" });
+        res.writeHead(HttpStatus.BAD_GATEWAY, { "x-sts-schemathesis-proxy":
+                      "handler-failed" });
         res.end("");
       } catch (inner) {
         log.debug("Caught writing 502 in main(): " +

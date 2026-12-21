@@ -22,10 +22,12 @@
 // their own.
 //
 // A `web_` MODULE, on `admin-ui/web_kit.ts`'s terms: it requires only
-// `web_locale.ts` (the language row's CSS, #1289) and logs nothing.
+// `web_locale.ts` (the language row's CSS, #1289) and `web_dark_palette.ts`
+// (the default dark palette, #1324) and logs nothing.
 // ---------------------------------------------------------------------------
 
 import WebLocale = require('./web_locale');
+import WebDarkPalette = require('./web_dark_palette');
 
 /**
  * The card's stylesheets. A static utility class of constants.
@@ -282,6 +284,51 @@ class WebCardCss {
     'html[data-sts-layout] .wide .ok{color:#1d5c1d}';
 
   /**
+   * The width at which a card surface takes its smartphone layout (#2466).
+   * A width, never a user agent; the portal asks the same question.
+   */
+  static readonly PHONE = '(max-width:40rem)';
+
+  /**
+   * THE SMARTPHONE LAYOUT (#2466, rcbj 2026-12-07): the sign-in screens and
+   * every other card surface on a screen no wider than `PHONE`. Every rule
+   * is inside the query, so a desktop draws the card exactly as it did.
+   *
+   * The card was 380 pixels plus 32 pixels of padding a side, wider than a
+   * phone, so the browser squeezed it against both edges with its rounded
+   * corners and border cut off. Here it is the screen's width, edge to edge,
+   * with the padding a phone can spare; the variants' own widths (wide,
+   * consent, GNAP, TLS) are named so the later rule wins over each. A
+   * realm's layout keeps its header and loses only the card's margins. The
+   * check boxes' long sentences read as sentences rather than as bold
+   * headings, and a button or a link drawn as one is a finger's height.
+   * Nothing is hidden and nothing moves out of the card.
+   */
+  static readonly PHONE_CSS =
+    '@media ' + WebCardCss.PHONE + '{' +
+    // The card at the top of the screen, not centred in it: the body's
+    // lines (the card, the footer) wrap, and wrapped lines share the
+    // spare height unless `align-content` says otherwise. `html` outranks
+    // the footer's own `body:has(>.sts-footer)`, which centres them.
+    'body,html body:has(>.sts-footer){align-items:flex-start;' +
+    'align-content:flex-start}' +
+    '.card,.card.wide,.card.consent,.card.gnap,.card.tls{width:100%;' +
+    'max-width:none;box-sizing:border-box;margin:0;padding:20px 16px;' +
+    'border-radius:0;border-left:0;border-right:0;box-shadow:none}' +
+    ':root[data-sts-layout] body>.card{margin:0}' +
+    // The wide card's tables (the SPNEGO pages) scroll sideways inside
+    // the card rather than widening the page.
+    '.card.wide table{display:block;overflow-x:auto}' +
+    // A check box's sentence hangs beside the box rather than under it.
+    'label.chk{font-weight:400;padding-left:1.6em;text-indent:-1.6em}' +
+    // The request's details at the foot wrap between words where they can.
+    '.meta{word-break:normal;overflow-wrap:anywhere}' +
+    // Border-box, so a link drawn as a button is no taller than it was.
+    'button,a.fedbtn{min-height:44px;box-sizing:border-box}' +
+    'input[type=text],input[type=password]{font-size:16px;padding:10px}' +
+    '}';
+
+  /**
    * The stylesheet of the sign-in screen and the federation chooser, shared
    * with the consent screen; the wide card's rules after the chooser's.
    * Every colour a realm may set is a custom property (`themed()`), and the
@@ -332,6 +379,26 @@ class WebCardCss {
     // "not available" reads as unavailable before it is read at all.
     'label.chk.off{color:#9a9aa3;cursor:not-allowed}label.chk.off code{colo' +
     'r:inherit}' +
+    // THE SIGN-IN SCREEN'S BOXES ON ONE ROW (rcbj, 2026-12-19): a few
+    // words each, their sentences in the labels' titles
+    // (authn/web_authn_login.ts), wrapping onto a second line only where
+    // the card is too narrow. More specific than the narrow screen's
+    // `label.chk`, whose hanging indent is for a sentence, not a word.
+    '.chkrow{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 0 0}' +
+    '.chkrow label.chk{display:inline-flex;align-items:center;gap:5px;' +
+    'margin:0;padding-left:0;text-indent:0;font-weight:400;' +
+    'white-space:nowrap;cursor:help}.chkrow label.chk input{margin:0}' +
+    '.chkrow label.chk.off{cursor:not-allowed}' +
+    // The sign-in screen's foot, folded (#3000): its sentences wrap between
+    // words, and only a URL with no break in it is cut, as the narrow
+    // screen's `.meta` already does — `break-all` cut "identity" in two.
+    '#authn-meta{word-break:normal;overflow-wrap:anywhere}' +
+    // THE KERBEROS AND WALLET BUTTONS ON ONE ROW (#3000): side by side,
+    // each taking an equal share, wrapping only where the card is too
+    // narrow for two; their blurbs are the buttons' titles.
+    '.doorrow{display:flex;flex-wrap:wrap;gap:8px}.doorrow a.fedbtn{flex:1' +
+    ' 1 140px;margin:0;display:flex;flex-direction:column;justify-content:' +
+    'center}' +
     WebCardCss.CHOOSER_CSS + WebCardCss.STEP_CSS + WebCardCss.FOLD_CSS +
     // The steps' rules BEFORE the wide card's, which win where both speak.
     WebCardCss.WIDE_CSS + WebCardCss.CONSENT_CSS +
@@ -347,7 +414,12 @@ class WebCardCss {
     // Who is asking (#1300), scoped to its own classes.
     WebCardCss.CLIENT_CSS +
     // A realm's layout and brand header (#717), under `data-sts-layout`.
-    WebCardCss.BRAND_CSS);
+    WebCardCss.BRAND_CSS +
+    // The smartphone layout (#2466), last, so it wins where it speaks.
+    WebCardCss.PHONE_CSS) +
+    // AFTER themed(): the dark hexes are the defaults, not light literals
+    // for themed() to rewrite (#1324).
+    WebDarkPalette.BLOCK;
 }
 
 export = WebCardCss;

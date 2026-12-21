@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Magpatuloy ng abiso sa pag-alis"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Kung ano ang XACML surface"
@@ -107,6 +111,10 @@
     "en": "2fc2571728b32fa3",
     "text": "Ang catalog ng mga entitlement ng isang kahilingan sa access"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Ang dependent na catalog ng isang kahilingan sa access"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "Status ng task ng isang access request"
@@ -170,6 +178,26 @@
   "endpoints.route./gnap-api/approve/:id.name": {
     "en": "6bde2975aeb9128a",
     "text": "Sumagot sa isang GNAP approval"
+  },
+  "endpoints.route./gnap-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Lumikha ng isang identifikador ng transaksyon"
+  },
+  "endpoints.route./gnap-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Basahin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./gnap-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Bawiin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./gnap-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "I-redeem ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./gnap-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "I-redeem ang isang identifikador ng transaksyon sa nabigasyon"
   },
   "endpoints.route./.well-known/gnap-as-rs.name": {
     "en": "0fd056c79efdd3a0",
@@ -479,6 +507,14 @@
     "en": "801f4e0b4934b5df",
     "text": "Certificate sign-in sa sarili nitong listener"
   },
+  "endpoints.route./authn/certificate/accept.name": {
+    "en": "130c6d22a0ec27af",
+    "text": "Tanggapin ang pagpapatuloy ng sertipiko"
+  },
+  "endpoints.route./authn/certificate/holder.name": {
+    "en": "15c6f90d7f378c82",
+    "text": "Ang may hawak ng pagpapatuloy ng sertipiko"
+  },
   "endpoints.route./tls/server-certificate.name": {
     "en": "9458f47a8a347911",
     "text": "Ang server certificate (PEM)"
@@ -731,6 +767,26 @@
     "en": "31b5367e2efd2049",
     "text": "Resulta ng isang report"
   },
+  "endpoints.route./report-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Lumikha ng isang identifikador ng transaksyon"
+  },
+  "endpoints.route./report-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Basahin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./report-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Bawiin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./report-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "I-redeem ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./report-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "I-redeem ang isang identifikador ng transaksyon sa nabigasyon"
+  },
   "endpoints.route./portal/signals/receive.name": {
     "en": "657c84b412c86001",
     "text": "Ang Shared Signals receive endpoint ng portal"
@@ -742,6 +798,14 @@
   "endpoints.route./admin-api.name": {
     "en": "eb75193bc8755faa",
     "text": "Index ng management API"
+  },
+  "endpoints.route./admin-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Lumikha ng isang identifikador ng transaksyon"
+  },
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "Basahin, bawiin, o gamitin ang isang transaction identifier"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",
@@ -850,6 +914,10 @@
   "endpoints.route./admin-api/console/certificates/:action.name": {
     "en": "134f5f716b5ca38d",
     "text": "Ang tagabasa ng sertipiko ng pag-sign in gamit ang sertipiko"
+  },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Isang naka-mask na halagang ipinakita"
   },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
@@ -1331,6 +1399,22 @@
     "en": "6bfc2bea96fee884",
     "text": "Simulan, i-pause, ituloy o tapusin ang isang aktibidad pagkatapos mag-sign in"
   },
+  "endpoints.route./admin-api/registration/pending.name": {
+    "en": "0bfec3f0ea768f2c",
+    "text": "Pending self-registrations"
+  },
+  "endpoints.route./admin-api/registration/:action.name": {
+    "en": "bb772e2d1aa470ce",
+    "text": "Approve or reject a self-registration"
+  },
+  "endpoints.route./admin-api/registration/links.name": {
+    "en": "63ea49fc85b0d4c8",
+    "text": "Linked provider subjects"
+  },
+  "endpoints.route./admin-api/registration/links/:action.name": {
+    "en": "d6340bc1b0bae50a",
+    "text": "Revoke a linked provider subject"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "Mga hardware token"
@@ -1419,6 +1503,14 @@
     "en": "d7fa23e10dac9b1d",
     "text": "Baguhin ang itsura ng pag-sign in"
   },
+  "endpoints.route./admin-api/conditional-access.name": {
+    "en": "d26e194aa9e2d5fd",
+    "text": "Mga patakaran sa conditional access"
+  },
+  "endpoints.route./admin-api/conditional-access/:action.name": {
+    "en": "97164a96345762e0",
+    "text": "Baguhin ang conditional access"
+  },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",
     "text": "Suriin ang integridad ng audit log"
@@ -1447,9 +1539,17 @@
     "en": "ff0444716f951c5e",
     "text": "Mga ulat ng paglabag sa CSP"
   },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "Pagsusuri ng account"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "Pag-scan ng malware"
+  },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "Mga pahina ng portal"
   },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
@@ -1530,6 +1630,10 @@
   "endpoints.route./admin-api/wsfed.name": {
     "en": "87ba4432c64fb34a",
     "text": "Mga setting ng WS-Federation"
+  },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "Mga aksyon ng WS-Federation relying party"
   },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
@@ -2015,6 +2119,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Hakbang ng dynamic na tungkulin"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Hakbang ng bagong mga tuntunin"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Hakbang ng one-time code bilang second factor"
@@ -2030,6 +2138,42 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "Ang dokumentong OpenAPI ng sign-in API"
+  },
+  "endpoints.route./authn/register.name": {
+    "en": "1ccd35b309a637de",
+    "text": "The self-registration shell"
+  },
+  "endpoints.route./authn-api/register/discovery.name": {
+    "en": "87a9ce95e474ca3c",
+    "text": "What self-registration offers"
+  },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
+  "endpoints.route./authn-api/register/native.name": {
+    "en": "8656f7f5685242c6",
+    "text": "Register with a password"
+  },
+  "endpoints.route./authn-api/register/social/start.name": {
+    "en": "e7f9698b3d46e12f",
+    "text": "Start registration at a provider"
+  },
+  "endpoints.route./authn/register/verify.name": {
+    "en": "d218864f7c8f2e6c",
+    "text": "Follow a registration verification link"
+  },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
+  "endpoints.route./authn-api/register/status.name": {
+    "en": "3b81ce2903023540",
+    "text": "The registration status of this ceremony"
+  },
+  "endpoints.route./authn-api/pending.name": {
+    "en": "f71b7fabd42e861d",
+    "text": "Ang shell ng pag-sign in na walang nakabinbing id"
   },
   "endpoints.route./authn-api/pending/:id.name": {
     "en": "25b5fd300153bbe4",
@@ -2183,6 +2327,10 @@
     "en": "77d2211c8b1e2d93",
     "text": "Piliin ang mga dynamic na tungkulin ng pag-sign in na ito"
   },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Tanggapin o tanggihan ang bagong mga tuntunin pagkatapos mag-sign in"
+  },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",
     "text": "I-email ang isang sign-in code o link"
@@ -2198,6 +2346,26 @@
   "endpoints.route./authn-api/mfa/:id/start-over.name": {
     "en": "34d6f89aeabf8c05",
     "text": "Simulan muli ang pag-sign in mula sa isang hakbang"
+  },
+  "endpoints.route./authn-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Lumikha ng isang identifikador ng transaksyon"
+  },
+  "endpoints.route./authn-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Basahin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./authn-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Bawiin ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./authn-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "I-redeem ang isang identifikador ng transaksyon"
+  },
+  "endpoints.route./authn-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "I-redeem ang isang identifikador ng transaksyon sa nabigasyon"
   },
   "endpoints.route./authn/fingerprint.js.name": {
     "en": "e79a24977ac0a595",

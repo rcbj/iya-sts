@@ -52,6 +52,7 @@ const facts = require("./service_facts.js");
 const nodeCrypto = require("crypto");
 const portal = require("./portal_signin.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -260,7 +261,7 @@ async function pageOf(b, path) {
   const answer = await b.portal.api("GET", row.operation);
   log.debug("Leaving pageOf().");
   return { status: answer.status, json: answer.json, headers: answer.headers,
-           text: answer.status === 200 && answer.json
+           text: answer.status === HttpStatus.OK && answer.json
              ? drawView(b, path, answer.json) : "" };
 }
 
@@ -296,7 +297,8 @@ async function portalSignIn(who, path) {
                                                      { password: PASSWORD }) };
   b.me = (await b.portal.api("GET", "/account-api/me")).json;
   const page = await pageOf(b, path);
-  assert.strictEqual(page.status, 200, "the signed-in page: " + page.status);
+  assert.strictEqual(page.status, HttpStatus.OK, "the signed-in page: " + page
+    .status);
   log.debug("Leaving portalSignIn().");
   return { b: b, page: page };
 }
@@ -381,7 +383,7 @@ async function wsTrust(who, password) {
     '</wst:RequestSecurityToken></soap:Body></soap:Envelope>';
   const r = await send(realmBase + "/sts", { method: "POST",
     headers: { "Content-Type": "application/soap+xml" }, body: rst });
-  const accepted = r.status === 200 && /Assertion/.test(r.raw);
+  const accepted = r.status === HttpStatus.OK && /Assertion/.test(r.raw);
   log.debug("Leaving wsTrust(). " + r.status);
   return { accepted: accepted,
            answer: r.status + " " + String(r.raw)
@@ -396,7 +398,8 @@ async function scim(who, password) {
     { headers: { Authorization: basic(who, password),
                  Accept: "application/scim+json" } });
   log.debug("Leaving scim(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 async function ssf(who, password) {
@@ -404,7 +407,8 @@ async function ssf(who, password) {
   const r = await send(realmBase + "/ssf/stream",
     { headers: { Authorization: basic(who, password) } });
   log.debug("Leaving ssf(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 // A body that is not a certificate request: an authenticated caller is
@@ -416,7 +420,8 @@ async function est(who, password) {
                                "Content-Type": "application/pkcs10" },
     body: "not-a-certificate-request" });
   log.debug("Leaving est(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 const DOOR = { ldap: ldapBind, wstrust: wsTrust, scim: scim, ssf: ssf,
@@ -452,7 +457,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = (r.body && r.body.sets) || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -562,7 +567,8 @@ async function test() {
                Authorization: "Bearer " + token },
     body: JSON.stringify({ delivery: { method: POLL },
       events_requested: [CAEP + "credential-change"] }) });
-  assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+  assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+    400));
   const streamId = created.body.stream_id;
   // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
   // product and every password-only door refuses it, so each person is made
@@ -604,7 +610,7 @@ async function test() {
     /<code class="app-password">([A-Z2-7-]+)<\/code>/) || [])[1] || "";
   check("making one answers 200 with the password ONCE, in the view it " +
         "answers rather than on a URL, no-store", function () {
-    assert.strictEqual(made.status, 200, made.text.slice(0, 400));
+    assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
     assert.ok(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){5}$/.test(shown),
               "no app password on the page: " + made.text.slice(0, 800));
     assert.ok(/no-store/.test(String(made.headers.get("cache-control"))));
@@ -643,7 +649,7 @@ async function test() {
                            encodeURIComponent(ALICE));
   check("GET /admin-api/users/app-passwords says which doors refuse the " +
         "password, and (in product) records the last use", function () {
-    assert.strictEqual(doors.status, 200, doors.raw.slice(0, 300));
+    assert.strictEqual(doors.status, HttpStatus.OK, doors.raw.slice(0, 300));
     assert.deepStrictEqual(doors.body.passwordOnlyDoors.refused,
                            product ? POLICY_DOORS : []);
     // Development checks no password, so it never gets as far as asking
@@ -764,7 +770,8 @@ async function test() {
                                       id: shown.slice(0, 4) });
   check("revoking on the portal answers what it did (it was a 303 with " +
         "done= until #568)", function () {
-    assert.ok(revoke.status === 200 && revoke.json && revoke.json.ok === true &&
+    assert.ok(revoke.status === HttpStatus.OK && revoke.json && revoke.json
+      .ok === true &&
               revoke.json.message, revoke.text.slice(0, 300));
   });
   ev = await waitForChange(token, streamId, madeName, "revoke");
@@ -778,7 +785,7 @@ async function test() {
   const notMine = await act(fresh.b, PAGE, { action: "revoke", id: "ABCD" });
   check("revoking an id the person does not hold is a 404, never an oracle",
         function () {
-    assert.strictEqual(notMine.status, 404);
+    assert.strictEqual(notMine.status, HttpStatus.NOT_FOUND);
   });
 
   log.info("Test completed successfully. " + checks + " check(s) passed.");

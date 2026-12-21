@@ -34,6 +34,7 @@ const realms = require('../common/realms');
 
 const log = require('bunyan').createLogger({ name: 'oauth21_mode',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // THE REALMS ARE CREATED, not merely handed to realms.run(): the realm layer
 // reads a realm's overrides out of the REGISTRY, so a record nobody created
@@ -113,7 +114,7 @@ function withEnv(name, value, fn) {
 function fakeRequest() {
   log.debug("Entering fakeRequest().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   log.debug("Leaving fakeRequest().");
   return { res: res };
 }

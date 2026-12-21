@@ -90,7 +90,7 @@ function product(fn) {
   log.debug("Entering product().");
   log.debug("Leaving product().");
   return withSettings({ 'global.mode': 'product',
-                        'authn.allowOptionalSecondFactor': 'true' }, fn);
+                        'authn.allowOptionalSecondFactor': 'true', 'authn.allowOptionalAttestedHardware': 'true' }, fn);
 }
 
 function bind(dn, password, channel, address) {

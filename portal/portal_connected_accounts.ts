@@ -51,9 +51,12 @@
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import config = require('../common/config');
 import ModelZod = require('../common/model_zod');
+// The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module.
+import RedirectNotice = require('../common/redirect_notice');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -61,9 +64,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 /**
  * The page's path.
@@ -361,7 +361,13 @@ class PortalConnectedAccounts {
         }
         res.append('Set-Cookie', started.cookie);
         log.debug("PortalConnectedAccounts.act(): to the provider.");
-        return ctx.json(res, 200, { ok: true, location: started.location });
+        // THE PROVIDER IS OUTSIDE THIS SERVICE (#2588, ASVS 5.0.0
+        // 3.7.3): where the realm asks before a protocol hop leaves, the
+        // answer says so and the portal shows the leaving notice.
+        const leaving = RedirectNotice.enabled() &&
+          RedirectNotice.leaves(req, started.location);
+        return ctx.json(res, 200, Object.assign({ ok: true,
+          location: started.location }, leaving ? { leaving: true } : {}));
       });
   }
 
@@ -422,5 +428,10 @@ export = {
   installInstance: (instance: PortalConnectedAccounts): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  accountOperations: slot.forward('accountOperations')
+  accountOperations: slot.forward('accountOperations'),
+  otherWayIn: slot.forward('otherWayIn'),
+  // The self-service operations (portal/portal_registration.ts, #1395)
+  // read a person's links and apply the same recent sign-in rule.
+  linksOf: slot.forward('linksOf'),
+  recentEnough: slot.forward('recentEnough')
 };

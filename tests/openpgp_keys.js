@@ -33,6 +33,9 @@
 //   5. THE LOST-KEY RETIRER: a token holding the key, reported lost, takes
 //      it off the entry.
 //   6. REALM ISOLATION: a challenge issued in one realm is none in another.
+//   7. THE AEAD MARKER (ASVS 5.0.0 11.3.5): a key with and without the
+//      SEIPD v2 feature reads aead true and false, mail to it is SEIPD v2
+//      and v1 as that says, and both API views carry the member.
 //
 // The over-HTTP half — the Web Key Directory, `/account-api/openpgp` and
 // `/admin-api/openpgp` — is `tests/protocol/sts_openpgp.js`.
@@ -55,12 +58,14 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'openpgp_keys',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = Date.now().toString(36);
 const DOMAIN = 'p6-' + RUN + '.example.org';
 const ALICE = 'pgp-alice-' + RUN;
 const BOB = 'pgp-bob-' + RUN;
 const CAROL = 'pgp-carol-' + RUN;
+const DAVE = 'pgp-dave-' + RUN;
 const OVERRIDDEN = ['openpgp.wkd', 'openpgp.wkdDomains',
                     'mail.encryptionRequired'];
 
@@ -81,14 +86,19 @@ async function keyFor(address, kind, date) {
   log.debug("Entering keyFor(). " + kind);
   const options = { userIDs: [{ name: 'P6 test', email: address }],
                     format: 'object', date: date || new Date() };
-  if (kind === 'v6') {
-    Object.assign(options, { type: 'curve25519', config: { v6Keys: true } });
-  } else if (kind === 'rsa') {
-    Object.assign(options, { type: 'rsa', rsaBits: 3072 });
-  } else if (kind === 'rsa2048') {
-    Object.assign(options, { type: 'rsa', rsaBits: 2048 });
-  } else {
-    Object.assign(options, { type: 'ecc', curve: 'curve25519Legacy' });
+  switch (kind) {
+    case 'v6':
+      Object.assign(options, { type: 'curve25519', config: { v6Keys: true } });
+      break;
+    case 'rsa':
+      Object.assign(options, { type: 'rsa', rsaBits: 3072 });
+      break;
+    case 'rsa2048':
+      Object.assign(options, { type: 'rsa', rsaBits: 2048 });
+      break;
+    default:
+      Object.assign(options, { type: 'ecc', curve: 'curve25519Legacy' });
+      break;
   }
   const made = await openpgp.generateKey(options);
   log.debug("Leaving keyFor().");
@@ -209,13 +219,13 @@ async function checkRegistration(t) {
     publicKey: strong.toPublic() })).answer), 'STS-OPENPGP-0004',
           '2i-iv. a weak encryption subkey the key would still use is ' +
           'refused (STS-OPENPGP-0004)');
-  t.check(!keys.view(ALICE).key, '2j. none of those left a key behind');
+  t.check(!(await keys.view(ALICE)).key, '2j. none of those left a key behind');
   const good = await proved(ALICE, alice);
   const fingerprint = alice.publicKey.getFingerprint();
   t.check(good.answer.ok && good.answer.fingerprint === fingerprint,
           '2k. a v4 Ed25519 key registers on its proof',
           JSON.stringify(good.answer));
-  const view = keys.view(ALICE);
+  const view = await keys.view(ALICE);
   t.check(view.key && view.key.fingerprint === fingerprint &&
           view.key.version === 4 && view.key.encryption &&
           !view.challenge && view.mailEncryption.openpgpUsable,
@@ -228,8 +238,8 @@ async function checkRegistration(t) {
           'again');
   const bob = await keyFor(mailOf(BOB), 'v6');
   const bobDone = (await proved(BOB, bob)).answer;
-  t.check(bobDone.ok && keys.view(BOB).key.version === 6 &&
-          keys.view(BOB).key.fingerprint.length === 64,
+  t.check(bobDone.ok && (await keys.view(BOB)).key.version === 6 &&
+          (await keys.view(BOB)).key.fingerprint.length === 64,
           '2n. a v6 key (RFC 9580) registers', JSON.stringify(bobDone));
   const carol = await keyFor(mailOf(CAROL), 'rsa');
   t.check((await proved(CAROL, carol)).answer.ok,
@@ -289,11 +299,12 @@ async function checkPublication(t, made) {
           !!routes['/.well-known/openpgpkey/policy'],
           '3a. the four paths are registered');
   let r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  t.equal(r.statusCode, 404, '3b. off by default: 404');
+  t.equal(r.statusCode, HttpStatus.NOT_FOUND, '3b. off by default: 404');
   config.setOverride('openpgp.wkd', true);
   config.setOverride('openpgp.wkdDomains', [DOMAIN]);
   r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  t.check(r.statusCode === 404 && r.headers['cache-control'] === 'no-store',
+  t.check(r.statusCode === HttpStatus.NOT_FOUND && r
+    .headers['cache-control'] === 'no-store',
           '3c. on, but nobody opted in: 404, no-store');
   t.equal((await ask(policy, { domain: DOMAIN })).statusCode, 200,
           '3d. the policy file answers for a served domain');
@@ -302,11 +313,11 @@ async function checkPublication(t, made) {
   t.check(!(await keys.setPublication('pgp-nobody-' + RUN, true, {})).ok,
           '3f. nobody cannot publish');
   t.check((await keys.setPublication(ALICE, true, { actor: ALICE })).ok &&
-          keys.view(ALICE).wkd.published, '3g. Alice opts in');
+          (await keys.view(ALICE)).wkd.published, '3g. Alice opts in');
   r = await ask(advanced, { domain: DOMAIN, hash: hash });
-  const back = r.statusCode === 200
+  const back = r.statusCode === HttpStatus.OK
     ? await openpgp.readKey({ binaryKey: new Uint8Array(r.body) }) : null;
-  t.check(r.statusCode === 200 &&
+  t.check(r.statusCode === HttpStatus.OK &&
           r.headers['content-type'] === 'application/octet-stream' &&
           r.headers['cache-control'] === 'no-store' && back &&
           back.getFingerprint() === made.alice.publicKey.getFingerprint() &&
@@ -314,7 +325,8 @@ async function checkPublication(t, made) {
           '3h. the advanced method answers her binary public key, ' +
           'octet-stream, no-store', String(r.statusCode));
   r = await ask(direct, { hash: hash }, {}, DOMAIN);
-  t.equal(r.statusCode, 200, '3i. and so does the direct method, the ' +
+  t.equal(r.statusCode, HttpStatus.OK,
+          '3i. and so does the direct method, the ' +
           'domain being the host');
   t.equal((await ask(advanced, { domain: DOMAIN, hash: 'NOT-A-HASH' }))
     .statusCode, 404, '3j. a malformed name is 404');
@@ -323,7 +335,7 @@ async function checkPublication(t, made) {
           404, '3k. Bob, who did not opt in, is not answered');
   keys.forgetForTests();
   r = await ask(advanced, { domain: DOMAIN, hash: hash }, { l: ALICE });
-  t.equal(r.statusCode, 200, '3l. with the register forgotten (a ' +
+  t.equal(r.statusCode, HttpStatus.OK, '3l. with the register forgotten (a ' +
           'development restart), the l parameter still finds her');
   t.equal((await ask(advanced, { domain: DOMAIN, hash: hash }, {
     l: BOB })).statusCode, 404, '3m. an l that does not hash to the name ' +
@@ -546,7 +558,7 @@ async function checkAddressChange(t) {
   } finally {
     config.clearOverride('mail.encryptionRequired');
   }
-  const before = keys.view(ALICE);
+  const before = await keys.view(ALICE);
   t.check(before.key && before.wkd.published,
           '4q. (she has a key, published)', JSON.stringify(before.wkd));
   const moved = 'pgp-alice-new-' + RUN + '@' + DOMAIN;
@@ -565,7 +577,7 @@ async function checkAddressChange(t) {
   t.equal(keys.encryptionFor(ALICE).kind, 'unbound',
           '4s. at once, her key is not used for the new address');
   await settle();
-  const after = keys.view(ALICE);
+  const after = await keys.view(ALICE);
   t.check(after.ok && after.mail === moved && !after.key &&
           after.mailEncryption.choice === 'none',
           '4t. the key whose user id names only the old address is retired, ' +
@@ -576,12 +588,13 @@ async function checkAddressChange(t) {
   const r = await ask(routes['/.well-known/openpgpkey/:domain/hu/:hash'],
                       { domain: DOMAIN, hash: stsCrypto.wkdHash(local) },
                       { l: local });
-  t.equal(r.statusCode, 404, '4u. the Web Key Directory answers nothing ' +
+  t.equal(r.statusCode, HttpStatus.NOT_FOUND,
+          '4u. the Web Key Directory answers nothing ' +
           'for the new address');
   const old = await ask(routes['/.well-known/openpgpkey/:domain/hu/:hash'],
                         { domain: DOMAIN, hash: stsCrypto.wkdHash(ALICE) },
                         { l: ALICE });
-  t.equal(old.statusCode, 404, '4v. nor for the old one');
+  t.equal(old.statusCode, HttpStatus.NOT_FOUND, '4v. nor for the old one');
   attrs.mail = [mailOf(ALICE)];
   t.check(!!(ldap.writePerson(view.dn, attrs) || {}).ok,
           '4w. (her address is put back for what follows)');
@@ -605,7 +618,7 @@ async function checkRetirer(t, made) {
     actor: 'admin-' + RUN, via: 'api', initiatingEntity: 'admin' });
   t.check(lost.ok && lost.retired.some(function (r) {
     return r.kind === 'openpgp' && r.ok;
-  }) && !keys.view(BOB).key,
+  }) && !(await keys.view(BOB)).key,
           '5c. reported lost, the key is removed from his entry',
           JSON.stringify([lost.retired, lost.notRetired]));
   log.debug("Leaving checkRetirer().");
@@ -641,10 +654,88 @@ async function checkIsolation(t) {
   log.debug("Leaving checkIsolation().");
 }
 
+// A key made with or without the SEIPD version 2 feature (openpgp.js writes
+// it into the self-signature's Features only with `aeadProtect`).
+async function aeadKeyFor(address, v6, aead) {
+  log.debug("Entering aeadKeyFor().");
+  const options = { userIDs: [{ name: 'AEAD test', email: address }],
+                    format: 'object',
+                    config: { aeadProtect: aead, v6Keys: v6 } };
+  if (v6) {
+    options.type = 'curve25519';
+  } else {
+    Object.assign(options, { type: 'ecc', curve: 'curve25519Legacy' });
+  }
+  const made = await openpgp.generateKey(options);
+  log.debug("Leaving aeadKeyFor().");
+  return made;
+}
+
+// The SEIPD version of a message `openpgpEncrypt()` wrote, read back.
+async function seipdVersion(armored) {
+  log.debug("Entering seipdVersion().");
+  const message = await openpgp.readMessage({ armoredMessage: armored });
+  const found = message.packets.filterByTag(
+    openpgp.enums.packet.symEncryptedIntegrityProtectedData)[0];
+  log.debug("Leaving seipdVersion().");
+  return found ? found.version : 0;
+}
+
+async function checkAead(t) {
+  log.debug("Entering checkAead().");
+  t.log.info('=== 7. the AEAD marker (ASVS 5.0.0 11.3.5) ===');
+  const cases = [['v4', false, false], ['v4', false, true],
+                 ['v6', true, false], ['v6', true, true]];
+  for (const one of cases) {
+    const made = await aeadKeyFor(mailOf(DAVE), one[1], one[2]);
+    const armored = made.publicKey.armor();
+    const aead = await stsCrypto.openpgpWritesAead(armored, new Date());
+    t.equal(aead, one[2], '7a. a ' + one[0] + ' key made ' +
+            (one[2] ? 'with' : 'without') + ' the SEIPD v2 feature reads ' +
+            'aead ' + one[2]);
+    const sent = await stsCrypto.openpgpEncrypt(Buffer.from('hello'),
+                                                armored, new Date());
+    t.equal(await seipdVersion(sent), one[2] ? 2 : 1,
+            '7b. and mail encrypted to that ' + one[0] + ' key is SEIPD v' +
+            (one[2] ? 2 : 1) + ', as the marker says');
+  }
+  t.equal(await stsCrypto.openpgpWritesAead('', new Date()), false,
+          '7c. no key reads false');
+  t.equal(await stsCrypto.openpgpWritesAead('not a key', new Date()), false,
+          '7d. a block that reads as no key reads false');
+  const without = await aeadKeyFor(mailOf(DAVE), false, false);
+  t.check((await proved(DAVE, without)).answer.ok,
+          '7e. (a key without the feature registers)');
+  const viewWithout = await keys.view(DAVE);
+  t.check(viewWithout.key && viewWithout.key.aead === false,
+          '7f. the view marks it: aead false', JSON.stringify(
+            viewWithout.key && viewWithout.key.aead));
+  const withFeature = await aeadKeyFor(mailOf(DAVE), false, true);
+  t.check((await proved(DAVE, withFeature)).answer.ok,
+          '7g. (a key with the feature replaces it)');
+  const viewWith = await keys.view(DAVE);
+  t.check(viewWith.key && viewWith.key.aead === true,
+          '7h. the view reads it: aead true', JSON.stringify(
+            viewWith.key && viewWith.key.aead));
+  const account = require('../portal/account_openpgp');
+  const portal = new account.AccountOpenPgp(
+    account.AccountOpenPgp.defaultDeps());
+  const portalView = await portal.view({ username: DAVE });
+  t.equal(portalView.key && portalView.key.aead, true,
+          '7i. /account-api/openpgp\'s view carries aead');
+  const api = require('../mgmt-api/openpgp_api');
+  const adminView = await new api.OpenPgpApi(api.OpenPgpApi.defaultDeps())
+    .view({ user: DAVE });
+  t.equal(adminView.person && adminView.person.key &&
+          adminView.person.key.aead, true,
+          '7j. /admin-api/openpgp\'s view carries aead');
+  log.debug("Leaving checkAead().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   try {
-    [ALICE, BOB, CAROL].forEach(function (name) {
+    [ALICE, BOB, CAROL, DAVE].forEach(function (name) {
       ldap.createUser(name, { invent: false,
                               attributes: { mail: mailOf(name) } });
     });
@@ -656,6 +747,7 @@ async function run(t) {
     await checkAddressChange(t);
     await checkRetirer(t, made);
     await checkIsolation(t);
+    await checkAead(t);
   } finally {
     OVERRIDDEN.forEach(function (k) {
       config.clearOverride(k);
@@ -669,6 +761,7 @@ module.exports = {
   name: 'openpgp_keys',
   describe: '#1955 P6: OpenPGP key registration on a proof of possession, ' +
             'the Web Key Directory, PGP/MIME and S/MIME mail, required ' +
-            'encryption, the lost-key retirer and realm isolation',
+            'encryption, the lost-key retirer, realm isolation and the ' +
+            'AEAD marker',
   run: run
 };

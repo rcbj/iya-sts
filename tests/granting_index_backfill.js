@@ -41,6 +41,14 @@
 //      read of the mark answers and then off with the reason, reading
 //      nothing more; in a service deployed as cells it is off only once
 //      both tiers' marks are written.
+//   F. THE SECOND WALK (#1395): `fold_index_backfill.js`, run as its job.
+//      People written before #1395 — without the `usernamefold` key, and a
+//      registration without `registrationpending` — are not found by the
+//      store questions self-registration asks before the job runs and are
+//      after, on PostgreSQL and MariaDB; the job is idempotent (a second run
+//      reads the mark and no page; a fresh walk of a keyed store writes
+//      nothing); its mark is its own, and the granting walk's is not
+//      written by it.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -49,6 +57,7 @@ const storeDouble = require('./tools/store_double');
 const postgres = require('../persistence/persistence_postgres');
 const codec = require('../persistence/directory_codec');
 const backfill = require('../persistence/granting_index_backfill');
+const foldBackfill = require('../persistence/fold_index_backfill');
 const directoryPortable = require('../persistence/directory_portable');
 const mariadbQueries = require('../persistence/directory_queries_mariadb');
 const sqlDialect = require('../persistence/sql_dialect');
@@ -474,64 +483,77 @@ function mariaAnswer(db, text, values) {
                 [])[1] || '';
   let rows = [];
   let count = 0;
-  if (name === 'granting.state') {
-    rows = mintedRows(db, values[0], [values[1], values[2]]);
-  } else if (name === 'granting.page') {
-    const wanted = JSON.parse(values[0]);
-    const cursor = values.length > 3
-      ? { realm: values[2], dnKey: values[4] } : null;
-    db.pages.push(cursor);
-    rows = sortedEntries(db).filter(function (one) {
-      return !cursor || after(one, cursor.realm, cursor.dnKey);
-    }).slice(0, values[values.length - 1]).map(function (one) {
-      const hit = overlaps(one.attr_names, wanted);
-      // MariaDB answers JSON as text.
-      return { realm: one.realm, dn_key: one.dn_key,
-               attrs: hit ? JSON.stringify(one.attrs) : null,
-               value_keys: hit ? JSON.stringify(one.value_keys) : null };
-    });
-  } else if (name === 'granting.lock') {
-    for (let i = 0; i < values.length; i += 2) {
-      const one = db.entries.get(rowId(values[i], values[i + 1]));
-      if (one) {
-        rows.push({ realm: one.realm, dn_key: one.dn_key,
-                    attrs: JSON.stringify(one.attrs) });
-      }
-    }
-  } else if (name === 'granting.write') {
-    const one = db.entries.get(rowId(values[1], values[2]));
-    one.value_keys = JSON.parse(values[0]);
-    db.writes += 1;
-    count = 1;
-  } else if (name === 'granting.keys.delete') {
-    Array.from(db.keys).forEach(function (id) {
-      const parts = id.split(SEP);
-      if (parts[0] === values[0] && parts[1] === 'value' &&
-          parts[3] === values[1]) {
-        db.keys.delete(id);
-      }
-    });
-  } else if (name === 'granting.keys.insert') {
-    for (let i = 0; i < values.length; i += 4) {
-      db.keys.add([values[i], values[i + 1], values[i + 2], values[i + 3]]
-        .join(SEP));
-    }
-  } else if (name === 'granting.mark') {
-    insertMinted(db, values[0], values[1], values[2]);
-  } else if (name === 'granting.unmark') {
-    deleteMinted(db, values[0], values[1], values[2]);
-  } else if (name === 'q.byAttribute') {
-    const realm = values[0];
-    const kind = values[1];
-    const ks = values.slice(2, values.length - 2);
-    rows = sortedEntries(db).filter(function (one) {
-      return one.realm === realm && ks.some(function (k) {
-        return db.keys.has([realm, kind, k, one.dn_key].join(SEP));
+  switch (name) {
+    case 'granting.state':
+      rows = mintedRows(db, values[0], [values[1], values[2]]);
+      break;
+    case 'granting.page': {
+      const wanted = JSON.parse(values[0]);
+      const cursor = values.length > 3
+        ? { realm: values[2], dnKey: values[4] } : null;
+      db.pages.push(cursor);
+      rows = sortedEntries(db).filter(function (one) {
+        return !cursor || after(one, cursor.realm, cursor.dnKey);
+      }).slice(0, values[values.length - 1]).map(function (one) {
+        const hit = overlaps(one.attr_names, wanted);
+        // MariaDB answers JSON as text.
+        return { realm: one.realm, dn_key: one.dn_key,
+                 attrs: hit ? JSON.stringify(one.attrs) : null,
+                 value_keys: hit ? JSON.stringify(one.value_keys) : null };
       });
-    }).slice(0, values[values.length - 1]).map(function (one) {
-      return Object.assign(entryRow(one),
-                           { attrs: JSON.stringify(one.attrs) });
-    });
+      break;
+    }
+    case 'granting.lock':
+      for (let i = 0; i < values.length; i += 2) {
+        const one = db.entries.get(rowId(values[i], values[i + 1]));
+        if (one) {
+          rows.push({ realm: one.realm, dn_key: one.dn_key,
+                      attrs: JSON.stringify(one.attrs) });
+        }
+      }
+      break;
+    case 'granting.write': {
+      const one = db.entries.get(rowId(values[1], values[2]));
+      one.value_keys = JSON.parse(values[0]);
+      db.writes += 1;
+      count = 1;
+      break;
+    }
+    case 'granting.keys.delete':
+      Array.from(db.keys).forEach(function (id) {
+        const parts = id.split(SEP);
+        if (parts[0] === values[0] && parts[1] === 'value' &&
+            parts[3] === values[1]) {
+          db.keys.delete(id);
+        }
+      });
+      break;
+    case 'granting.keys.insert':
+      for (let i = 0; i < values.length; i += 4) {
+        db.keys.add([values[i], values[i + 1], values[i + 2], values[i + 3]]
+          .join(SEP));
+      }
+      break;
+    case 'granting.mark':
+      insertMinted(db, values[0], values[1], values[2]);
+      break;
+    case 'granting.unmark':
+      deleteMinted(db, values[0], values[1], values[2]);
+      break;
+    case 'q.byAttribute': {
+      const realm = values[0];
+      const kind = values[1];
+      const ks = values.slice(2, values.length - 2);
+      rows = sortedEntries(db).filter(function (one) {
+        return one.realm === realm && ks.some(function (k) {
+          return db.keys.has([realm, kind, k, one.dn_key].join(SEP));
+        });
+      }).slice(0, values[values.length - 1]).map(function (one) {
+        return Object.assign(entryRow(one),
+                             { attrs: JSON.stringify(one.attrs) });
+      });
+      break;
+    }
   }
   log.debug("Leaving mariaAnswer().");
   return { rows: rows, rowCount: count || rows.length, affectedRows: count };
@@ -849,6 +871,234 @@ async function offEverywhere(t) {
   log.debug("Leaving offEverywhere().");
 }
 
+// ---------------------------------------------------------------------------
+// F. THE USERNAME FOLD WALK (#1395)
+// ---------------------------------------------------------------------------
+
+// A person as a writer before #1395 stored it: every `value_keys` key but
+// the two derived ones this build added.
+function seedFoldLegacy(db, uid, extra) {
+  log.debug("Entering seedFoldLegacy().");
+  const attrs = Object.assign({ objectClass: ['inetOrgPerson'],
+                                uid: [uid] }, extra || {});
+  const dn = 'uid=' + uid + ',ou=users,' + BASE;
+  const dnKey = seed(db, dn, attrs, false);
+  const row = db.entries.get(rowId(REALM, dnKey));
+  const derived = [
+    codec.lookupOf('attr:usernamefold', codec.usernameFoldOf(uid)),
+    codec.lookupOf('attr:registrationpending', '1')
+  ].filter(function (one) {
+    return row.value_keys.indexOf(one) >= 0;
+  });
+  row.value_keys = row.value_keys.filter(function (one) {
+    return derived.indexOf(one) < 0;
+  });
+  Array.from(db.keys).forEach(function (id) {
+    const parts = id.split(SEP);
+    if (parts[3] === dnKey && derived.map(function (k) {
+      return mariadbQueries.tableKey(k);
+    }).indexOf(parts[2]) >= 0) {
+      db.keys.delete(id);
+    }
+  });
+  log.debug("Leaving seedFoldLegacy().");
+  return { dnKey: dnKey, dropped: derived.length };
+}
+
+// The directory F starts from: three people and a registration written
+// before #1395, a person written by this build, and a role.
+function foldSeeded(db) {
+  log.debug("Entering foldSeeded().");
+  const out = {
+    alice: seedFoldLegacy(db, 'Al.ice'),
+    bob: seedFoldLegacy(db, 'bob'),
+    carol: seedFoldLegacy(db, 'carol',
+                          { stsRegistrationStatus: ['pending-verification'] }),
+    dave: seedFoldLegacy(db, 'dave'),
+    modern: seed(db, 'uid=erin,ou=users,' + BASE,
+                 { objectClass: ['inetOrgPerson'], uid: ['erin'] }, false)
+  };
+  seed(db, 'cn=auditors,ou=roles,' + BASE,
+       { objectClass: ['stsRole'], cn: ['auditors'] }, false);
+  log.debug("Leaving foldSeeded().");
+  return out;
+}
+
+// Self-registration's two store questions through the PostgreSQL driver:
+// who folds to `fold`, and who is a registration nobody has activated.
+function pgFoldAsks(driver) {
+  log.debug("Entering pgFoldAsks().");
+  const ask = function (attr, value) {
+    log.debug("Entering ask().");
+    log.debug("Leaving ask().");
+    return driver.directoryQuery('byAttribute', [REALM, attr, value, 5])
+      .then(function (rows) {
+        return (rows || []).map(function (row) {
+          return row.key || row.dn_key || (row.entry && row.entry.dn);
+        }).sort();
+      });
+  };
+  log.debug("Leaving pgFoldAsks().");
+  return Promise.all([ask('usernamefold', 'alice'),
+                      ask('usernamefold', 'bob'),
+                      ask('registrationpending', '1'),
+                      ask('usernamefold', 'erin')]);
+}
+
+// The fold job of one process over `driver`, as `processOver()` makes the
+// granting one: the module afresh, its own scheduler.
+const FOLD_PATH = require.resolve('../persistence/fold_index_backfill');
+
+function foldProcessOver(driver) {
+  log.debug("Entering foldProcessOver().");
+  const keptFold = require.cache[FOLD_PATH];
+  const keptGranting = require.cache[BACKFILL_PATH];
+  delete require.cache[FOLD_PATH];
+  delete require.cache[BACKFILL_PATH];
+  let mod;
+  try {
+    mod = require(FOLD_PATH);
+  } finally {
+    require.cache[FOLD_PATH] = keptFold;
+    require.cache[BACKFILL_PATH] = keptGranting;
+  }
+  const scheduler = schedulerOf();
+  require('../persistence/persistence').currentDriver = function () {
+    return driver;
+  };
+  mod.install(scheduler);
+  log.debug("Leaving foldProcessOver().");
+  return { mod: mod, spec: scheduler.registered[0] };
+}
+
+function runAsOwner(spec) {
+  log.debug("Entering runAsOwner().");
+  log.debug("Leaving runAsOwner().");
+  return spec.run({ stillOwner: function () {
+    return true;
+  } });
+}
+
+async function foldWalk(t) {
+  log.debug("Entering foldWalk().");
+  t.log.info('=== F. the username fold walk (#1395), run as its job ===');
+  const persistence = require('../persistence/persistence');
+  const realDriver = persistence.currentDriver;
+  try {
+    const db = table();
+    const keys = foldSeeded(db);
+    const driver = pgDriver(db, {});
+    const before = await pgFoldAsks(driver);
+    t.check(keys.alice.dropped === 1 && keys.carol.dropped === 2 &&
+            !before[0].length && !before[1].length && !before[2].length &&
+            before[3].length === 1,
+            'F1. before the job the store finds no person written before ' +
+            '#1395 by their fold, and no registration by its pending key; ' +
+            'a person this build wrote is found',
+            JSON.stringify({ before: before, keys: keys }));
+
+    const one = foldProcessOver(driver);
+    t.check(one.spec && one.spec.id === foldBackfill.JOB &&
+            one.spec.kind === 'cluster' && one.spec.scope === 'service' &&
+            one.spec.manual === true && one.spec.onFront === undefined,
+            'F2. the walk is a cluster job of its own',
+            JSON.stringify({ id: one.spec && one.spec.id }));
+    const ran = await runAsOwner(one.spec);
+    const afterwards = await pgFoldAsks(driver);
+    t.check(ran.complete && ran.written === 4 &&
+            afterwards[0][0] === keys.alice.dnKey &&
+            afterwards[1][0] === keys.bob.dnKey &&
+            afterwards[2].length === 1 &&
+            afterwards[2][0] === keys.carol.dnKey &&
+            afterwards[3].length === 1,
+            'F3. after the job the store finds each person by the fold of ' +
+            'their name (Al.ice by alice) and the registration by its ' +
+            'pending key; only the four legacy rows were written',
+            JSON.stringify({ ran: ran.summary, written: ran.written,
+                             after: afterwards }));
+    t.check(mintedRows(db, foldBackfill.HANDLE,
+                       [foldBackfill.MARK_KEY]).length === 1 &&
+            !mintedRows(db, foldBackfill.HANDLE,
+                        [foldBackfill.CURSOR_KEY]).length &&
+            !mintedRows(db, backfill.HANDLE,
+                        [backfill.MARK_KEY]).length &&
+            /usernamefold/.test(one.spec.off()),
+            'F4. its own mark is written and the cursor removed; the ' +
+            'granting walk\'s mark is not; the job is off with its reason',
+            JSON.stringify({ off: one.spec.off() }));
+
+    const pagesThen = db.pages.length;
+    const writesThen = db.writes;
+    const two = foldProcessOver(driver);
+    const again = await runAsOwner(two.spec);
+    t.check(again.already && db.pages.length === pagesThen &&
+            db.writes === writesThen,
+            'F5. idempotent: a second run, in another process, reads the ' +
+            'mark and no page, and writes nothing',
+            JSON.stringify({ again: again.summary }));
+    deleteMinted(db, foldBackfill.HANDLE, foldBackfill.MARK_KEY, null);
+    const three = foldProcessOver(driver);
+    const fresh = await runAsOwner(three.spec);
+    t.check(fresh.complete && !fresh.already && fresh.written === 0 &&
+            db.writes === writesThen &&
+            mintedRows(db, foldBackfill.HANDLE,
+                       [foldBackfill.MARK_KEY]).length === 1,
+            'F6. idempotent: a fresh walk of a keyed store, its mark gone, ' +
+            'examines every row, writes none, and marks the store again',
+            JSON.stringify({ fresh: fresh.summary }));
+
+    // MariaDB: the library's statements, through a driver whose two
+    // methods are what `persistence_postgres.js` hands them.
+    const mdb = table();
+    const mkeys = foldSeeded(mdb);
+    const store = mariaLibrary(mdb);
+    const maria = {
+      indexFoldKeys: function (options) {
+        log.debug("Entering indexFoldKeys().");
+        log.debug("Leaving indexFoldKeys().");
+        return backfill.walk(store.lib.foldOps,
+                             Object.assign({ page: 2 }, options || {}));
+      },
+      foldKeysComplete: function () {
+        log.debug("Entering foldKeysComplete().");
+        log.debug("Leaving foldKeysComplete().");
+        return store.lib.foldOps.readState().then(function (state) {
+          return !!(state && state.done);
+        });
+      }
+    };
+    const mask = function (attr, value) {
+      log.debug("Entering mask().");
+      log.debug("Leaving mask().");
+      return store.lib.query('byAttribute', codec.keyArgs('byAttribute',
+        [REALM, attr, value, 5])).then(function (rows) {
+        return (rows || []).map(function (row) {
+          return row.dn_key;
+        });
+      });
+    };
+    const mBefore = await Promise.all([mask('usernamefold', 'alice'),
+                                       mask('registrationpending', '1')]);
+    const mRan = await runAsOwner(foldProcessOver(maria).spec);
+    const mAfter = await Promise.all([mask('usernamefold', 'alice'),
+                                      mask('registrationpending', '1')]);
+    const mPages = mdb.pages.length;
+    const mAgain = await runAsOwner(foldProcessOver(maria).spec);
+    t.check(!mBefore[0].length && !mBefore[1].length && mRan.complete &&
+            mRan.written === 4 && mAfter[0][0] === mkeys.alice.dnKey &&
+            mAfter[1][0] === mkeys.carol.dnKey && mAgain.already &&
+            mdb.pages.length === mPages,
+            'F7. MariaDB: the value key rows of the legacy people are ' +
+            'replaced, the store finds them after the job and not before, ' +
+            'and a second run reads no page',
+            JSON.stringify({ before: mBefore, after: mAfter,
+                             ran: mRan.summary, again: mAgain.summary }));
+  } finally {
+    persistence.currentDriver = realDriver;
+  }
+  log.debug("Leaving foldWalk().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await postgresCases(t);
@@ -856,6 +1106,7 @@ async function run(t) {
   await mariadbCases(t);
   await theJob(t);
   await offEverywhere(t);
+  await foldWalk(t);
   log.debug("Leaving run().");
 }
 
@@ -867,6 +1118,7 @@ module.exports = {
             'interrupted or failed run resumes after its cursor; a store ' +
             'with no granting entry finishes at once; once the mark is ' +
             'written the job is off in every process, read from the store ' +
-            '(#1316)',
+            '(#1316); the username fold walk (#1395) the same, as its ' +
+            'own job',
   run: run
 };

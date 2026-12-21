@@ -68,6 +68,7 @@ const names = require("./random_username.js");
 const nodeCrypto = require("crypto");
 const signer = require("./saml_xmldsig.js");
 const signin = require("./console_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -158,7 +159,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -175,7 +176,7 @@ async function modeOf(realm) {
   log.debug("Entering modeOf().");
   const r = await call("GET", (realm ? realmBase(realm) : base) +
                        "/admin-api/mode");
-  assert.strictEqual(r.status, 200, "GET /admin-api/mode in " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/mode in " +
                      (realm || "the default realm") + ": " + r.status + " " +
                      r.text.slice(0, 300));
   log.debug("Leaving modeOf().");
@@ -195,7 +196,7 @@ function rowOf(report, key) {
 async function metadataSignatureMethod(realm) {
   log.debug("Entering metadataSignatureMethod().");
   const r = await call("GET", realmBase(realm) + "/saml2/metadata");
-  assert.strictEqual(r.status, 200, "metadata: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "metadata: " + r.status + " " +
                      r.text.slice(0, 200));
   const found = /SignatureMethod[^>]*Algorithm="([^"]+)"/.exec(r.text);
   assert.ok(found, "the metadata carries no SignatureMethod: " +
@@ -207,7 +208,8 @@ async function metadataSignatureMethod(realm) {
 async function headerRequired(realm) {
   log.debug("Entering headerRequired().");
   const r = await call("GET", realmBase(realm) + "/spiffe?format=json");
-  assert.strictEqual(r.status, 200, "GET /spiffe: " + r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /spiffe: " + r.text.slice(0,
+    200));
   const w = (r.json && r.json.workloadApi) || {};
   assert.ok(typeof w.securityHeaderRequired === "boolean",
             "GET /spiffe says nothing about the header: " +
@@ -219,7 +221,7 @@ async function headerRequired(realm) {
 async function riscSubjectType(realm) {
   log.debug("Entering riscSubjectType().");
   const r = await call("GET", realmBase(realm) + "/admin-api/risc");
-  assert.strictEqual(r.status, 200, "GET /admin-api/risc: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/risc: " +
                      r.text.slice(0, 200));
   log.debug("Leaving riscSubjectType().");
   return r.json.googleSubjectType;
@@ -285,7 +287,7 @@ async function theRoutes() {
   });
   const spec = await call("GET", base + "/admin-api/openapi.json");
   check("the OpenAPI document carries GET /mode as getMode", function () {
-    assert.strictEqual(spec.status, 200, spec.text.slice(0, 200));
+    assert.strictEqual(spec.status, HttpStatus.OK, spec.text.slice(0, 200));
     const paths = spec.json.paths || {};
     const op = Object.keys(paths).filter(function (p) {
       return /\/mode$/.test(p);
@@ -302,7 +304,7 @@ async function theRoutes() {
   const page = await consoleClient.get("/admin/mode");
   const own = await modeOf("");
   check("GET /admin/mode draws the report in the console", function () {
-    assert.strictEqual(page.status, 200, page.status + " " +
+    assert.strictEqual(page.status, HttpStatus.OK, page.status + " " +
                        page.text.slice(0, 200));
     assert.ok(page.text.indexOf("What the mode changes") >= 0,
               page.text.slice(0, 300));
@@ -314,7 +316,8 @@ async function theRoutes() {
   });
   const pageJson = await consoleClient.get("/admin/mode?format=json");
   check("and its ?format=json is the API's answer", function () {
-    assert.strictEqual(pageJson.status, 200, pageJson.text.slice(0, 200));
+    assert.strictEqual(pageJson.status, HttpStatus.OK, pageJson.text.slice(0,
+      200));
     assert.strictEqual(pageJson.json.mode, own.mode);
     assert.deepStrictEqual(pageJson.json.requirements.map(function (r) {
       return r.id;
@@ -335,7 +338,8 @@ async function writeDoors() {
                        { key: m.key, value: m.weak });
     check("product: config/set " + m.key + "=" + m.weak + " is refused, " +
           "naming it", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(/product mode/.test(r.text) && r.text.indexOf(m.key) >= 0,
                 r.text.slice(0, 300));
     });
@@ -343,7 +347,8 @@ async function writeDoors() {
                    { id: PROD, key: m.key, value: String(m.weak) });
     check("product: realms/set of it from the default realm is refused too",
           function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     if (m.strong) {
       await setting(PROD, m.key, m.strong);
@@ -367,7 +372,8 @@ async function writeDoors() {
                            value: o.weak });
     check("product: an application's " + o.attribute + "=" + o.weak +
           " is refused", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(/product mode/.test(r.text), r.text.slice(0, 300));
     });
     await ok(realmBase(DEV) + "/admin-api/applications/set",
@@ -518,7 +524,8 @@ async function sha1Codes(SHA, CA) {
   check("development, saml.allowSha1Signatures off: a SHA-1 signature is " +
         "refused before it is verified, saying why (STS-OAUTH-0067 on the " +
         "audit row)", function () {
-    assert.strictEqual(off.status, 400, off.text.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.BAD_REQUEST, off.text.slice(0,
+      300));
     assert.strictEqual(off.json.error, "invalid_grant");
     assert.ok(/uses SHA-1/.test(off.json.error_description) &&
               /saml\.allowSha1Signatures is off/
@@ -529,7 +536,7 @@ async function sha1Codes(SHA, CA) {
   const on = await sha1Grant(SHA, PERSON, issued);
   check("development, with it on: the same assertion is accepted",
         function () {
-    assert.strictEqual(on.status, 200, on.text.slice(0, 300));
+    assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
     assert.ok(on.json.access_token);
   });
   await setting(SHA, "global.mode", "product");
@@ -538,7 +545,8 @@ async function sha1Codes(SHA, CA) {
   const productCodes = await codesSince(SHA, since, "STS-OAUTH-0067");
   check("product, saml.allowSha1Signatures still on: refused again for " +
         "SHA-1 (STS-OAUTH-0067)", function () {
-    assert.strictEqual(product.status, 400, product.text.slice(0, 300));
+    assert.strictEqual(product.status, HttpStatus.BAD_REQUEST, product.text
+      .slice(0, 300));
     assert.ok(/uses SHA-1/.test(product.json.error_description),
               product.text.slice(0, 400));
     assert.ok(productCodes.indexOf("STS-OAUTH-0067") >= 0,
@@ -549,7 +557,8 @@ async function sha1Codes(SHA, CA) {
     { keyAlg: "rsa-2048", signatureAlg: "sha1-rsa" });
   check("development: a certificate authority may be built naming sha1-rsa",
         function () {
-    assert.strictEqual(devBuild.status, 200, devBuild.text.slice(0, 300));
+    assert.strictEqual(devBuild.status, HttpStatus.OK, devBuild.text.slice(0,
+      300));
   });
   await setting(CA, "global.mode", "product");
   since = await newestAt(CA);
@@ -558,7 +567,8 @@ async function sha1Codes(SHA, CA) {
   const buildCodes = await codesSince(CA, since, "STS-PKI-0191");
   check("product: a build naming sha1-rsa is refused (STS-PKI-0191 on the " +
         "audit row)", function () {
-    assert.strictEqual(prodBuild.status, 400, prodBuild.text.slice(0, 300));
+    assert.strictEqual(prodBuild.status, HttpStatus.BAD_REQUEST, prodBuild.text
+      .slice(0, 300));
     assert.ok(buildCodes.indexOf("STS-PKI-0191") >= 0, buildCodes.join(","));
     assert.ok(prodBuild.text.indexOf("STS-") < 0, "a code was sent");
   });
@@ -628,13 +638,15 @@ async function readSites() {
                            { keyAlg: "rsa-2048", signatureAlg: "sha1-rsa" });
   check("product: a certificate authority build naming sha1-rsa is refused",
         function () {
-    assert.strictEqual(build.status, 400, build.text.slice(0, 300));
+    assert.strictEqual(build.status, HttpStatus.BAD_REQUEST, build.text.slice(0,
+      300));
     assert.ok(/SHA-1/.test(build.text), build.text.slice(0, 300));
   });
   const again = await call("POST", realmBase(DEV) + "/admin-api/config/set",
                            { key: "saml2.signAssertion", value: false });
   check("product: and the switched realm refuses a new write", function () {
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
   });
   await setting(DEV, "global.mode", "development");
   for (const m of MARKED) {

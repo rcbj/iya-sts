@@ -35,8 +35,6 @@
   "done.deniedTitle": "Non autorisé",
   "done.approved": "Vous avez autorisé la demande",
   "done.denied": "La demande n’a pas été autorisée",
-  "done.told": "{name} a été averti.",
-  "done.notTold": "{name} n’a pas pu être averti directement ; l’application le saura lors de sa prochaine vérification.",
   "done.returnTo": "Retournez à {name} ; l’application récupérera la réponse.",
   "sent.title": "Envoyé pour approbation",
   "sent.heading": "Envoyé à la personne qu’elle désigne",

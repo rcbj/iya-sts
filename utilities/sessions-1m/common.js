@@ -11,6 +11,11 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { execFileSync } = require("child_process");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const HERE = __dirname;
 const PARENT = path.join(HERE, "..");
@@ -81,7 +86,7 @@ function writeSecret(file, value) {
 function readJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (e) {
+  } catch {
     return fallback;
   }
 }
@@ -145,14 +150,14 @@ async function api(method, p, body, timeoutMs) {
   });
   const text = await r.text();
   let json = null;
-  try { json = JSON.parse(text); } catch (e) { json = null; }
+  try { json = JSON.parse(text); } catch { json = null; }
   return { status: r.status, json, text };
 }
 
 // Every setting the service reports, flattened to key -> row.
 async function readSettings() {
   const r = await api("GET", "/config");
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     throw new Error("GET /admin-api/config answered " + r.status);
   }
   const rows = {};
@@ -168,7 +173,7 @@ async function readSettings() {
 
 async function setSetting(key, value) {
   const r = await api("POST", "/config/set", { key, value: String(value) });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("setting " + key + " answered " + r.status + " " +
                     r.text.slice(0, 300));
   }
@@ -176,7 +181,7 @@ async function setSetting(key, value) {
 
 async function resetSetting(key) {
   const r = await api("POST", "/config/reset", { key });
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("resetting " + key + " answered " + r.status + " " +
                     r.text.slice(0, 300));
   }
@@ -191,7 +196,7 @@ function containerIp() {
       "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"],
       { encoding: "utf8" }).trim().split(/\s+/)[0];
     if (ip) return ip;
-  } catch (e) {
+  } catch {
     log("docker inspect " + cfg.CONTAINER + " failed; using localhost");
   }
   return "localhost";
@@ -209,7 +214,7 @@ function containerMemory() {
                    TiB: 1024 ** 4, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9,
                    TB: 1e12 }[m[2]] || 1;
     return Math.round(Number(m[1]) * unit);
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -250,7 +255,7 @@ function jwtClaims(jwt) {
   try {
     return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
       .toString("utf8"));
-  } catch (e) {
+  } catch {
     return {};
   }
 }

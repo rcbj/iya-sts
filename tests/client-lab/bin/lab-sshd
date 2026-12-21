@@ -8,7 +8,7 @@
 # AN OpenSSH SERVER THAT TRUSTS A REALM'S SSH USER CA (#2060). The lab's
 # sshd is installed and not started (lab-start.sh); a job that needs one
 # configures it here, the way an operator configures a server that accepts
-# this service's certificates (docs/v1.2.0/pki.md, *OpenSSH user
+# this service's certificates (docs/v1.2.x/pki.md, *OpenSSH user
 # certificates*):
 #
 #   lab-sshd start <dir> <port> <user>...

@@ -39,6 +39,7 @@ const path = require("path");
 const serviceTrust = require("../tools/service_trust.js");
 const testCa = require("./outbound_test_ca.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -89,63 +90,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function payloadOf(jwt) {
-  log.debug("Entering payloadOf().");
-  log.debug("Leaving payloadOf().");
-  return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
-    .toString("utf8"));
-}
-
-// A cookie jar that keeps each cookie's Path, as a browser does: the two
-// realms are on one host, and their session cookies share names, so a jar
-// keyed by name alone lets the provider realm's sign-in overwrite the OP
-// realm's session.
-function jar() {
-  log.debug("Entering jar().");
-  const cookies = {};
-  log.debug("Leaving jar().");
-  return {
-    header: function header(url) {
-      log.debug("Entering header().");
-      const at = new URL(url).pathname;
-      const out = Object.keys(cookies).map(function (k) {
-        return cookies[k];
-      }).filter(function (c) {
-        return at === c.path || at.indexOf(c.path.replace(/\/?$/, "/")) ===
-          0 || c.path === "/";
-      }).sort(function (a, b) {
-        return b.path.length - a.path.length;
-      }).map(function (c) {
-        return c.name + "=" + c.value;
-      }).join("; ");
-      log.debug("Leaving header().");
-      return out;
-    },
-    take: function take(response, url) {
-      log.debug("Entering take().");
-      const set = typeof response.headers.getSetCookie === "function"
-        ? response.headers.getSetCookie() : [];
-      set.forEach(function (line) {
-        const pair = line.split(";")[0];
-        const eq = pair.indexOf("=");
-        const name = pair.slice(0, eq).trim();
-        const value = pair.slice(eq + 1).trim();
-        const p = (/;\s*path=([^;]*)/i.exec(line) || [])[1];
-        const cpath = p ? p.trim() :
-          new URL(url).pathname.replace(/\/[^/]*$/, "") || "/";
-        const key = name + " " + cpath;
-        if (/Max-Age=0/i.test(line) || value === "") {
-          delete cookies[key];
-        } else {
-          cookies[key] = { name: name, value: value, path: cpath };
-        }
-      });
-      log.debug("Leaving take().");
-      return set;
-    }
-  };
-}
-
 async function hop(who, method, url, opts) {
   log.debug("Entering hop(). " + method + " " + url);
   const o = opts || {};
@@ -184,31 +128,10 @@ async function hop(who, method, url, opts) {
            location: location ? new URL(location, url).toString() : "" };
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function csrfOf(html) {
-  log.debug("Entering csrfOf().");
-  log.debug("Leaving csrfOf().");
-  return (/name="csrf_token" value="([^"]+)"/.exec(html) || [])[1] || "";
-}
-
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -415,11 +338,11 @@ async function test() {
                          { json: { id: REL_ONLY } });
   check("B discovers A from the relationship's fedPeer and creates a poll " +
         "stream there", function () {
-    assert.strictEqual(stream.status, 200, stream.text.slice(0, 400));
+    assert.strictEqual(stream.status, HttpStatus.OK, stream.text.slice(0, 400));
     assert.strictEqual(stream.json.signals.config.issuer, ISSUER);
     assert.ok(stream.json.signals.streamId);
     assert.ok(stream.json.signals.pollEndpoint);
-    assert.strictEqual(only.status, 200, only.text.slice(0, 400));
+    assert.strictEqual(only.status, HttpStatus.OK, only.text.slice(0, 400));
     assert.strictEqual(only.json.signals.kind, "signals-only");
   });
 
@@ -490,7 +413,7 @@ async function test() {
   const pushStream = await hop(null, "POST",
     apiB + "/federation/signals-create-stream", { json: { id: REL_PUSH } });
   check("a push stream is created with B's endpoint", function () {
-    assert.strictEqual(pushStream.status, 200,
+    assert.strictEqual(pushStream.status, HttpStatus.OK,
                        pushStream.text.slice(0, 300));
     assert.ok(pushStream.json.signals.pushEndpointSet);
   });
@@ -510,7 +433,8 @@ async function test() {
                            "Content-Type": "application/secevent+jwt" } });
   check("the push endpoint refuses an Authorization header it did not give",
         function () {
-    assert.strictEqual(bad.status, 401, bad.text.slice(0, 200));
+    assert.strictEqual(bad.status, HttpStatus.UNAUTHORIZED, bad.text.slice(0,
+      200));
   });
 
   assert.ok(checks >= 8, "only " + checks + " checks ran");

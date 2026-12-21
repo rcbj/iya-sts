@@ -204,8 +204,8 @@
     "text": "TLS——主連接埠、LDAPS 與偵錯工具的接聽程式"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "混合群組（X25519MLKEM768、SecP256r1MLKEM768、SecP384r1MLKEM1024）在 `tls.groups` 中排在最前（#212），而服務映像中的 node——OpenSSL 3.5——會與任何提供這些群組的用戶端協商使用。"
+    "en": "536f18db989b0560",
+    "text": "混合群組 {{groups}} 位於 `tls.groups` 中（#212），服務映像中的 node——OpenSSL 3.5——會與任何提供這些群組的用戶端協商使用它們。"
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -216,8 +216,20 @@
     "text": "XML Encryption——SAML 斷言、WS-Federation、WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP 金鑰傳輸或 ECDH-ES 金鑰協議。XML Encryption 1.1 未定義任何 KEM，也沒有後量子金鑰傳輸，而且沒有任何 W3C 或 IETF 文件補上——CMS 的解答 RFC 9629 的 KEMRecipientInfo 在 XML 中沒有對應項。這是規格體系的缺口，而不是一個沒開啟的設定。"
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP 金鑰傳輸或 ECDH-ES 金鑰協商，以及針對憑證持有 ML-KEM 金鑰的接收方使用 ML-KEM 金鑰封裝並以 HKDF 衍生內容金鑰（#2601）—— SAML 服務提供者的加密憑證、WS-Trust 回應接收方、應用程式的 WS-Trust 解密金鑰。XML Encryption 1.1 未定義任何 KEM：ML-KEM 方法來自 draft-eastlake-rfc9231bis-xmlsec-uris，這是一份個人（INDIVIDUAL）草案。"
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "使用複合 ML-KEM 的 XML Encryption——WS-Trust、SAML 2.0、SAML 1.1、WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "已在 {{surfaces}} 上啟用：{{kems}}（`<surface>.xmlComposites`），用於憑證持有該複合金鑰的接收方，使用本服務自己的暫定識別碼。"
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "未啟用：沒有任何 XML 面在 `<surface>.xmlComposites` 中列出複合 ML-KEM。這些識別碼是本服務自己的、暫定的，因此每個面各自選擇是否啟用。"
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,12 +244,12 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11（HPKE-8 至 HPKE-16），一份已於 2026-08-20 過期的「個人」草案，也是唯一指名混合 JWE alg 的文件"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "這是最快變得重要的一半：簽章在出示時檢查，因此在 2035 年被攻破的簽章演算法是 2035 年的問題，但今天擷取的密文可以被保存起來，等那台機器出現時再打開。此處的 JWE 具備後量子與 PQ/T 混合金鑰建立——ML-KEM，以及建立在 ML-KEM 或混合方案之上的 HPKE（X-Wing 即 HPKE-10）——而 TLS 將混合群組排在最前。仍維持傳統演算法的部分列於下方並附上原因，而這些 JWE 演算法全都來自 Internet-Draft。"
+    "en": "ad437393cc34dc8d",
+    "text": "這是最快會產生影響的一半：簽章在出示時被檢查，因此一個在 2035 年被攻破的簽章演算法是 2035 年的問題，而今天截獲的密文可以被保存下來，等那台機器出現時再開啟。此處的 JWE 具備後量子與 PQ/T 混合金鑰建立——ML-KEM，以及基於 ML-KEM 或混合方案的 HPKE（X-Wing 即 HPKE-10）——XML Encryption 對持有此類金鑰的接收方提供 ML-KEM，TLS 則有 ML-KEM 混合群組。下面每一列都說明它在本領域是否已啟用，而這裡的每一個 JWE 與 XML 演算法都來自 Internet-Draft。"
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption 必須先有規格才能有實作。JWE 演算法會在其草案成為標準時成為標準；在那之前，由管理員選擇讓領域為其發布金鑰，用戶端則以註冊方式選擇加入。"
+    "en": "2e910ae86a243be3",
+    "text": "XML Encryption 與 JWE 演算法將在其草案成為標準時成為標準；在此之前，一方藉由持有 ML-KEM 憑證（XML）選擇使用，管理員允許某個領域發布 JWE 金鑰，用戶端藉由註冊一把金鑰選擇使用。"
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -272,8 +284,8 @@
     "text": "JWS 內的宣告集。凡是本服務讀回自己簽署的權杖之處，都會套用 `oauth2.clockSkewS`，自 2026-08-27 起集中在「一個」地方——原本這麼做的十個呼叫位置中，有四個早已悄悄停止。"
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full：適用於 RSA、EC、OKP 與 oct，這是 RFC 定義了成員的所有金鑰類型。後量子金鑰類型「`AKP` 沒有指紋」，這就是 PQ 演算法被排除在 DPoP 之外的原因。"
+    "en": "2aeec8b127bca5d7",
+    "text": "full：適用於 RSA、EC、OKP 與 oct，這是 RFC 定義了成員的所有金鑰類型；也適用於後量子金鑰類型 `AKP`，其成員由 RFC 9964 定義（`alg`、`kty`、`pub`）。DPoP 透過它綁定每一種後量子演算法。"
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -356,8 +368,8 @@
     "text": "partial：服務有一個 Root，每個信任領域一個 Intermediate（程序另有一個），每個使用情境一個 Issuing CA，因此葉憑證路徑長四張憑證，而 SPIFFE 下游 CA 之下的 SVID 為五張。每個 CA 都發布 RFC 5280 CRL 與 RFC 6960 OCSP，出示的憑證會依 pki.revocationCheck 對照它們檢查。僅在產品模式下保留，因為此時金鑰儲存區會持久保存；在開發模式下，階層於每次啟動時重建。沒有階層時（pki.autoBuild 關閉），金鑰保留其誕生時的自我簽署憑證，而領域的 SPIFFE 授權單位則退回使用自我簽署憑證。"
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "CA 金鑰屬於階層，於 /admin/pki 選擇（`pki.keyAlgorithm`，預設為 RSA 2048；SPIFFE Issuing CA 偏好 EC P-256）；簽章金鑰為 RSA 2048，而 TLS 憑證則依 `tls.certificateAlgorithms` 的要求而定。`spiffe.x509KeyType` 決定每個 SVID 中的金鑰。在 TLS 憑證上，SUBJECTALTNAME 是名稱出現的唯一位置——RFC 6125 自 2011 年起就規定 CN 會被忽略。"
+    "en": "387a05799e086b17",
+    "text": "CA 金鑰屬於階層，於 /admin/pki 選擇（`pki.keyAlgorithm`，預設為 EC P-384；SPIFFE Issuing CA 偏好 EC P-256）；RSA 簽章金鑰在開發模式下為 2048 位元，在產品模式下為 3072 位元，而 TLS 憑證則依 `tls.certificateAlgorithms` 的要求而定。`spiffe.x509KeyType` 決定每個 SVID 中的金鑰。在 TLS 憑證上，SUBJECTALTNAME 是名稱出現的唯一位置——RFC 6125 自 2011 年起就規定 CN 會被忽略。"
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -484,8 +496,8 @@
     "text": "憑證簽章預設使用 SHA-256，若階層以 SHA-384 或 SHA-512 建立則使用它們。憑證指紋以及衍生出所簽發 `kid` 的 RFC 7638 JWK 指紋，同樣使用 SHA-256——本服務各處的 kid 都由金鑰資料衍生，因此兩個執行個體無法以同一個名稱發布兩把金鑰。**有提供 SHA-1，並標示為弱**：「我的堆疊會拒絕 SHA-1 憑證嗎？」是偵錯工具應該能夠提出的問題，而沒有任何項目預設使用它。"
   },
   "crypto.families.pki.keys": {
-    "en": "8e818de04abfd952",
-    "text": "「整個服務只有一組 Root 金鑰組」，每個信任領域一個 Intermediate，程序也有一個，每個 Intermediate 之下依使用情境各一個 Issuing CA，再加上每簽發一組金鑰組就多一組。CA 私密金鑰絕不離開此程序。應用程式的私密金鑰「則會」離開：它在簽發時交出一次，並以 `oauthAssertionPrivateKey` 寫入該應用程式的目錄項目——**凡是該金鑰存續超過程序之處，都以與其上層階層相同的金鑰加密金鑰進行 AES-256-GCM 密封**，因此目錄傾印、ldif 檔案、資料庫列或備份中保存的都是密文。主控台與管理 API 會為持有認證資料的呼叫端開啟它，因為操作人員無法取回的已簽發金鑰組，就是沒有人能使用的已簽發金鑰組。在「開發」模式下則以明文寫入，因為那裡的金鑰加密金鑰是暫時性的，無法像項目一樣在重新啟動後存續。無論哪種情況，本服務都「不」保留第二份複本。「而且自 2026-09-11 起，人員也可以持有一組」，以 `stsAssertionPrivateKey` 存放在其自己的 `ou=users` 項目上，以相同金鑰、相同機制密封。差別在於「取出」的方式：應用程式的由 `applications.js` 為具備認證資料的讀取者開啟，而人員的由簽發動作交出一次、此後不再交出，因為此處沒有任何東西會透過能開啟它的模組來繪製人員的項目。"
+    "en": "9d0ff0943e01e545",
+    "text": "「整個服務只有一組 Root 金鑰組」，每個信任領域一個 Intermediate，程序也有一個，每個 Intermediate 之下依使用情境各一個 Issuing CA，再加上每簽發一組金鑰組就多一組。CA 私密金鑰絕不離開此程序。應用程式的私密金鑰「則會」離開：它在簽發時交出一次，並以 `oauthAssertionPrivateKey` 寫入該應用程式的目錄項目——**凡是該金鑰存續超過程序之處，都以與其上層階層相同的金鑰加密金鑰進行 AES-256-GCM 密封**，因此目錄傾印、ldif 檔案、資料庫列或備份中保存的都是密文。主控台與管理 API 會為持有認證資料的呼叫端開啟它，因為操作人員無法取回的已簽發金鑰組，就是沒有人能使用的已簽發金鑰組。在「開發」模式下則以明文寫入，因為那裡的金鑰加密金鑰是暫時性的，無法像項目一樣在重新啟動後存續。無論哪種情況，本服務都「不」保留第二份複本。「而且自 2026-09-11 起，人員也可以持有一組」，其私密金鑰在簽發時只交付一次，「不予保存」（#3036）：其 `ou=users` 項目只保存憑證和公開金鑰，因此該人員是唯一持有者。早期版本以 `stsAssertionPrivateKey` 密封的私密金鑰一半會保留，直到其金鑰組被撤銷、取代或到期。"
   },
   "crypto.families.pki.algorithms.0.what": {
     "en": "3f46b56fa1d40dc3",
@@ -1056,8 +1068,8 @@
     "text": "夥伴的 `DigestMethod` 所指名的任何演算法，取自下方的內嵌表格。"
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶憑證。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
+    "en": "0bc95804de1d04eb",
+    "text": "每個 SAML 2.0、WS-Federation 或 OpenID Connect 關係一組加密金鑰組，在建立關係時產生：在領域的 Intermediate 之下的 RSA 3072 或 EC P-256/P-384，或者對 OpenID Connect 而言為 X-Wing 或 ML-KEM-768，它們不帶憑證。凡是金鑰會持久保存之處，其私密部分都以金鑰加密金鑰密封；輪替會將被取代的金鑰保留 `federation.encryptionKeyGraceS`，且只發布目前的金鑰。它所簽署的內容，以領域的簽章金鑰簽署。"
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1348,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "每一個 Security Event Token，而它是本服務中最值得思考演算法的文件。SET 記錄某件事「已經發生」，而 RFC 8417 section 4.1.4 禁止它過期，因此它會在寫入很久之後才被讀取——這正是「先擷取、後解密」論點真正所指的情況。簽章經過此處所有其他 JWT 所經過的「同一個」簽署器，因此 `ssf.signingAlgorithm` 可使用整張表：預設為 RS256，以及 PS 與 ES 系列、EdDSA 與後量子演算法——三種大小的 ML-DSA、兩種的 SLH-DSA，以及六種 ML-DSA + 傳統演算法的複合演算法。SLH-DSA 簽章最多需時一秒，並在 libuv 的執行緒集區上執行，因此本服務在此期間持續回應，而接收端則等待。"
+    "en": "8a2879343ab681f9",
+    "text": "每一個 Security Event Token，而它是本服務中最值得思考演算法的文件。SET 記錄某件事「已經發生」，而 RFC 8417 section 4.1.4 禁止它過期，因此它會在寫入很久之後才被讀取——這正是「先擷取、後解密」論點真正所指的情況。簽章經過此處所有其他 JWT 所經過的「同一個」簽署器，因此 `ssf.signingAlgorithm` 可使用整張表：預設為 RS256，以及 PS 與 ES 系列、EdDSA 與後量子演算法——三種大小的 ML-DSA、兩種的 SLH-DSA，以及七種 ML-DSA + 傳統演算法的複合演算法。SLH-DSA 簽章最多需時一秒，並在 libuv 的執行緒集區上執行，因此本服務在此期間持續回應，而接收端則等待。"
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",
@@ -1759,6 +1771,10 @@
     "en": "e81949dda7a6dd17",
     "text": "憑證容器"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "已驗證的 PIV 證明簽章"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "它核發的每一張憑證，以此領域的 SCEP 簽發 CA 金鑰透過 common/pki.js 的 issueEnrolled() 簽署；以及每個 CertRep，以 RA 金鑰簽署——CMS SignedData，涵蓋依 DER 排序的已簽署屬性，sha256WithRSAEncryption（請求使用 SHA-384/512 時則採用之）。"
@@ -1924,84 +1940,128 @@
     "text": "X.509 憑證簽章"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA 是 FIPS 204，SLH-DSA 是 FIPS 205——一個是格基簽章，一個是雜湊式簽章，兩者押注不同，正因如此兩者都在這裡。六種「複合」演算法依據 draft-ietf-jose-pq-composite-sigs：對同一則訊息產生一個 ML-DSA 簽章與一個傳統簽章，兩者都必須驗證通過，因此這一對不會弱於其較強的一半。每一種都將一個「網域分隔符」帶入複合訊息與 ML-DSA 的 context 字串中，這可防止為某一種複合演算法所產生的簽章被重放為另一種。"
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA 是 FIPS 204，SLH-DSA 是 FIPS 205——一個格簽章，一個基於雜湊的簽章，兩者押注不同，正因如此才都在這裡。這 {{count}} 種複合演算法來自 draft-ietf-jose-pq-composite-sigs：對同一訊息做一個 ML-DSA 簽章與一個傳統簽章，兩者都必須驗證通過，因此這一對不弱於其中較強的一半。每個都在複合訊息與 ML-DSA 內容字串中攜帶一個網域分隔符，正是它阻止了為某一複合演算法做出的簽章被當作另一種重放。"
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "格基「原語」使用 node 的 OpenSSL 3.5（#363），而偵錯工具使用 @noble/post-quantum，因此 ML-DSA 本身在兩種實作之間交叉檢核。「其周邊的一切」都是在此依規格撰寫的，每個複合演算法的傳統一半都在 node 的 OpenSSL 上執行，而非對端所用的曲線程式庫。交叉檢核的價值正在於此：對框架結構的共同誤解會完美地自我吻合，卻無法與任何東西互通。"
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "ID 權杖"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "用戶端註冊 `id_token_signed_response_alg`，而公告的清單「就是」共用的 JWS 表——因此每一種 ML-DSA、SLH-DSA 與複合演算法都可選用。"
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "由用戶端選擇，透過註冊 `id_token_signed_response_alg`；未指定的用戶端會得到 RS256 簽章，這是 OpenID Connect Discovery 所要求的。本領域可用來簽署的每一種後量子與複合演算法都會被公布並可被註冊。"
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
     "text": "已簽署的 UserInfo 回應"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "後量子項目是以篩選器從共用表中取出，而非逐一列出，因此這份清單不會落後於它。"
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "由用戶端選擇，透過註冊 `userinfo_signed_response_alg`，從本領域公布的清單中選取。"
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "JWKS 發布"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "每把後量子金鑰都以 `AKP` JWK 發布，並有自己的 `kid`，讓用戶端能真正「驗證」它，而不只是被提供而已。它們在「首次使用」時產生，這也是領域上第一次擷取 JWKS 會很慢的原因。"
+  "crypto.pq.signatures.jwks.how": {
+    "en": "b3e8815c6674125d",
+    "text": "每個後量子金鑰與複合金鑰都以帶有自己 `kid` 的 `AKP` JWK（RFC 9964）發布，讓用戶端能夠驗證提供給它的內容。它們在首次使用時產生，因此新領域的首次 JWKS 擷取較慢。關閉 `keys.postQuantumSigning` 會將其全部撤下，`keys.signingAlgorithms` 清單會撤下其未列出的金鑰。"
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "存取權杖與重新整理權杖"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "一律使用 RS256。`signJwt()` 是唯一會在主控台計數器中記錄權杖的路徑，它以領域的 RSA 金鑰簽署。"
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "由本領域選擇：`oauth2.accessTokenSigningAlg`，以及用於重新整理權杖內 JWS 的 `oauth2.refreshTokenSigningAlg`。簽章原則拒絕的選擇，或 FAPI 1.0 Advanced 不允許的選擇，會改用預設演算法簽署。"
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "DPoP 證明"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "這是「刻意」的，也是此處最有意思的排除項目。DPoP 證明透過 `cnf.jkt`（RFC 7638 JWK Thumbprint）繫結——而 RFC 7638 只為 RSA、EC、OKP 與 oct 定義了必要成員。ML-DSA 金鑰是 `kty: \"AKP\"`，沒有為它註冊任何指紋，因此以它簽署的證明會完美通過驗證，卻繫結到「空無一物」。缺口在繫結，而不在簽章。"
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "由用戶端簽署，本領域驗證。`AKP` 金鑰與 EC 金鑰一樣透過 `cnf.jkt` 繫結：RFC 9964 定義了它的指紋成員，且金鑰自身的 `alg` 必須與證明的一致。SLH-DSA 與複合演算法使用草案名稱簽署，後續修訂可能變更這些名稱。"
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "每一個 XML 簽章——SAML 2.0、SAML 1.1、WS-Federation、WS-Trust、聯盟"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "HTTP 訊息簽章（RFC 9421）"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256。XMLDSIG 沒有已註冊的後量子 SignatureMethod，因此無從選擇：這是規格堆疊的缺口，而不是本服務的缺口。"
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "本領域使用 `oauth2.httpSignatureResponseAlg` 簽署回應，並接受 `oauth2.httpSignatureAcceptedAlgorithms` 中的要求簽章。"
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "X.509 憑證與 SPIFFE SVID"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "本領域簽署的其他 JWS——Shared Signals SET、OpenID Federation 實體陳述、WS-Trust JWT、OpenID4VP 要求物件、已簽署的中繼資料"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 或橢圓曲線。SPIFFE 授權單位的金鑰類型為 EC P-256/384/521、RSA 2048/4096 與 Ed25519——全都會被 Shor 演算法破解。"
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "de225ff3b6b3af17",
+    "text": "每一種都由各自的設定選擇，在該設定提供的演算法之中。簽章原則拒絕的選擇會改用本領域的預設演算法簽署，但 OpenID4VP 要求物件除外：`oid4vc.walletCompatibility` 與該原則會拒絕其演算法，且不會改用其他演算法簽署。"
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "可驗證憑證"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "XML 簽章——{{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "SD-JWT VC 使用 RS256，`ldp_vc` 使用 `bbs-2023`——一種基於配對的簽章，若要說的話，它比一般的 ECDSA「更加」暴露。"
+  "crypto.pq.signatures.xml.how": {
+    "en": "7057e66ab9bd38f3",
+    "text": "依面選擇：`<surface>.signatureAlgorithm`，為空時使用 `saml.signatureAlgorithm`。ML-DSA 與 SLH-DSA 僅在 `keys.signerModel` = hybrid-groups 下簽署，使用其經認證的 XML 金鑰與 xmldsig-more 草案識別碼；複合演算法僅在 `<surface>.xmlComposites` 列出時使用，採用本服務的暫定識別碼。沒有該金鑰時，本領域使用 rsa-sha256 簽署，並提示一次。該面所接受的內容不需要自己的金鑰：由 `saml.acceptedSignatureAlgorithms` 決定。"
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "WebAuthn 斷言"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "X.509 憑證——本領域的憑證授權單位"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256、RS256 或 EdDSA，而這不由本服務決定：簽署的是「驗證器」，而 COSE 沒有註冊任何平台驗證器會產生的後量子演算法。"
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "已啟用的內容讀取自階層結構，而非設定：`pki.keyAlgorithm` 與 `pki.alternativeKeyAlgorithm` 是 /admin/pki 上下一次建置的預設值。ML-DSA 或 SLH-DSA 可以是金鑰本身，也可以是與傳統金鑰並存的 ITU-T X.509 第 9.8 條替代金鑰——即混合憑證。複合 id 不用於 CA：OpenSSL 無法在 TLS 接聽程式的憑證鏈中讀取它。"
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SPIFFE SVID"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "f89cb952290f4138",
+    "text": "X509-SVID 由本領域的 SPIFFE Issuing CA 簽署，使用建置它時的金鑰；在混合階層結構中還使用其替代金鑰。`spiffe.x509KeyType` 選擇 SVID 自己的金鑰，僅在沒有憑證階層結構的領域中才選擇授權單位的金鑰。JWT-SVID 使用 JWT 授權單位的金鑰簽署，該金鑰在建立時由 `spiffe.jwtKeyType` 選擇。"
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "可驗證憑證——SD-JWT VC 與 JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "由 `oid4vci.credentialSigningAlgorithm` 選擇。當 `oid4vc.walletCompatibility` 開啟或 `keys.postQuantumSigning` 關閉時，不提供任何後量子或複合演算法，已設定的此類演算法也不會簽署任何內容。"
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "mdoc 憑證（COSE）"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "由 `oid4vci.mdocSigningAlgorithm` 選擇。後量子演算法排在首位，其後是 -7 與 -9，以便一般的 ISO/IEC 18013-5 錢包仍能取得它可驗證的 mdoc；同樣的兩個開關會將其關閉。"
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Data Integrity 證明——`ldp_vc` 憑證與 GNAP ZCAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "ZCAP 使用 `gnap.zcapCryptosuite` 簽署，範圍在 `vc.cryptosuites` 之內。`ldp_vc` 憑證使用 `bbs-2023` 簽署，這是一種基於配對的簽章，會被 Shor 演算法攻破。"
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "WebAuthn 通行金鑰"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "由驗證器簽署，它會採用 `webauthn.algorithms` 中自己支援的第一個演算法——因此 ML-DSA 排在首位的清單，會在驗證器能夠之處產生 ML-DSA 憑證。複合演算法使用暫定 COSE 識別碼，僅在管理員勾選時才會被要求。"
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "此面設定為使用 {{wanted}} 簽署，而本領域沒有與之對應的經認證金鑰，因此在此之前使用 {{signed}} 簽署。憑證在該面簽署時申請，而不是在讀取本頁時。由 `<surface>.signatureAlgorithm` 選擇，為空時由 `saml.signatureAlgorithm` 選擇；複合演算法還必須列在 `<surface>.xmlComposites` 中。"
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",
@@ -2030,9 +2090,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "RFC 4648 base32，不加填補，符合 otpauth Key Uri Format 的預期。"
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "已驗證的 PIV 證明簽章"
   }
 }

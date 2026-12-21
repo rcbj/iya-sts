@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "जो टोकन इस क्षेत्र की हस्ताक्षर कुंजी के विरुद्ध सत्यापित नहीं होता, या जिसे इस क्षेत्र ने निरस्त कर दिया है, उसे कुछ भी जारी होने से पहले invalid_token (HTTP 401) के रूप में अस्वीकार किया जाता है।"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "क्रेडेंशियल एंडपॉइंट केवल वही कॉन्फ़िगरेशन जारी करता है जिसे एक्सेस टोकन अधिकृत करता है"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "इस जारीकर्ता द्वारा प्रस्तुत credential_configuration_id किसी भी एक्सेस टोकन पर जारी किया जाता है, क्योंकि किसी अन्य ऑथराइज़ेशन सर्वर का टोकन बिना सत्यापन के पढ़ा जाता है और उसका scope उसी सर्वर के scopes का नाम लेता है।"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "टोकन के scope में कॉन्फ़िगरेशन का scope होना चाहिए, या उसके authorization_details में उस credential_configuration_id के लिए एक openid_credential प्रविष्टि; अन्यथा अनुरोध unknown_credential_configuration के साथ अस्वीकार किया जाता है (HTTP 400, STS-VC-0188) और कुछ भी जारी नहीं होता (#2583)।"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "प्राप्त Security Event Token जिसका हस्ताक्षर सत्यापित नहीं होता, अस्वीकार किया जाता है"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "यह अस्वीकार किया जाता है। पासकी /portal/keys पर किसी सत्र के पीछे, सक्रियण लिंक द्वारा, या किसी ऑपरेटर द्वारा जोड़ी जाती है।"
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "पासवर्ड रहित साइन-इन यह नहीं बताता कि टाइप किए गए नाम के पास पासकी है या नहीं"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "जिस नाम के पास कोई पासकी नहीं है उसे पंजीकरण समारोह दिया जाता है, इसलिए स्क्रीन दिखाती है कि किन नामों के पास पासकी है, और विफल पासकी को विफल जाँच का नाम लेकर अस्वीकार किया जाता है।"
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "हर नाम को एक assertion समारोह मिलता है: धारक की पासकी, या नाम से व्युत्पन्न credential id जो किसी authenticator के पास नहीं हैं। विफल उत्तर को दोनों स्थितियों में एक ही वाक्य में अस्वीकार किया जाता है, और विफल जाँच लॉग और ऑडिट लॉग में दर्ज की जाती है।"
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "did:web स्व-जारी विषय केवल उस कुंजी से साइन इन करता है जो नामांकन के समय पिन की गई थी"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "quarantined बंद वाला विश्वास अभिलेख किसी को रेफ़र नहीं करता और कुछ भी स्वीकार नहीं करता (STS-KRB-0229 कारण बताता है) जब krb5.requireSidFilteringInProduct चालू है, जो डिफ़ॉल्ट है। क्षेत्र पर उस सेटिंग को बंद करना ऑपरेटर द्वारा भागीदार के SID स्वीकार करना है।"
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "krb5.s2kIterations की माँग से कम पुनरावृत्तियों से व्युत्पन्न किसी व्यक्ति की Kerberos कुंजी एक छूट अवधि के बाद अस्वीकार की जाती है"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "हर संग्रहीत कुंजी का उपयोग होता है, चाहे वह किसी भी संख्या से बनाई गई हो।"
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "realm द्वारा पहली बार 1.2.0 चलाने के krb5.s2kIterationsGraceDays (डिफ़ॉल्ट 90) बाद से, ऐसी AES-SHA2 कुंजी से उत्तर दिया जाने वाला AS-REQ KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268 के साथ अस्वीकार होता है, और व्यक्ति से वेब पर एक बार साइन इन करने को कहा जाता है, जो कुंजी को फिर से व्युत्पन्न करता है। krb5.allowSha1Enctypes द्वारा रखी गई AES-SHA1 कुंजियाँ 4096 पर रहती हैं।"
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "जो व्यक्ति दूसरा कारक रखता है या जिसे रखना आवश्यक है, उसे अकेले पासवर्ड पर कोई Kerberos टिकट नहीं मिलता"
@@ -320,8 +356,8 @@
     "text": "URL से लाया गया दस्तावेज़ चेतावनी के साथ आयात किया जाता है जब उसका `resource` उस well-known URL से मेल नहीं खाता जिससे वह आया (अनुभाग 3.3) या https नहीं है, और URL लूपबैक या निजी पते पर हल हो सकता है।"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "दोनों अस्वीकार किए जाते हैं, और लूपबैक, निजी, लिंक-लोकल या आरक्षित पते पर हल होने वाला URL डायल नहीं किया जाता — नाम एक बार हल किया जाता है और कनेक्शन जाँचे गए पते पर पिन किया जाता है। विकृत दस्तावेज़ दोनों मोड में अस्वीकार किया जाता है।"
+    "en": "521e1874a6929cd3",
+    "text": "दोनों अस्वीकार किए जाते हैं। निजी, लूपबैक, लिंक-लोकल या आरक्षित पता डायल किया जाता है, और कनेक्शन जाँचे गए पते पर पिन किया जाता है, केवल तभी जब security.outboundAllowedHosts उसे अनुमति दे, जैसे वह डिफ़ॉल्ट रूप से निजी और लूपबैक को अनुमति देती है। शाब्दिक सार्वजनिक IP पता डायल नहीं किया जाता। क्लाउड मेटाडेटा पता डायल नहीं किया जाता। विकृत दस्तावेज़ दोनों मोड में अस्वीकार किया जाता है।"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "mail.transport `default` CAPTURE ट्रांसपोर्ट है: प्रत्येक संदेश उसके मुख्य भाग के साथ रखा जाता है और भेजे जाने के बजाय निगरानी → मेल पर दिखाया जाता है, जब तक कोई वास्तविक ट्रांसपोर्ट कॉन्फ़िगर न हो। मेल किया गया लिंक global.publicBaseUrl पर बनाया जाता है, या जब वह खाली हो तो श्रोता के कॉन्फ़िगर होस्ट और पोर्ट पर — कभी अनुरोध पर नहीं।"
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` `off` है, और `capture` लेखन पर और आरंभ पर अस्वीकार किया जाता है (STS-MAIL-0003), क्योंकि कैप्चर किया गया पासवर्ड रीसेट लिंक कंसोल पर एक क्रेडेंशियल है। जो कॉन्फ़िगर ट्रांसपोर्ट बनाया नहीं जा सकता वह सेवा को आरंभ होने से रोकता है (STS-MAIL-0002)। लिंक केवल तभी मेल किया जाता है जब global.publicBaseUrl सेट हो (STS-MAIL-0015)।"
+    "en": "921621279cbd2d79",
+    "text": "`default` वह ट्रांसपोर्ट है जिसकी सेटिंग्स कॉन्फ़िगर हैं, और `off` जब कोई न हो या एक से अधिक हों (STS-MAIL-0248)। और `capture` लेखन पर और आरंभ पर अस्वीकार किया जाता है (STS-MAIL-0003), क्योंकि कैप्चर किया गया पासवर्ड रीसेट लिंक कंसोल पर एक क्रेडेंशियल है। जो नामित ट्रांसपोर्ट बनाया नहीं जा सकता वह सेवा को आरंभ होने से रोकता है (STS-MAIL-0002); `default` द्वारा पाया गया कॉन्फ़िगर ट्रांसपोर्ट इसके बजाय लॉग होता है (STS-MAIL-0249)। लिंक केवल तभी मेल किया जाता है जब global.publicBaseUrl सेट हो (STS-MAIL-0015)।"
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "GNAP पुश समापन, SSF पुश डिलीवरी, फ़ेडरेशन के बैक चैनल और XACML PEP नज अपनी …SkipTlsVerification सेटिंग का सम्मान करते हैं (सत्यापन बंद, प्रत्येक अनुरोध पर चेतावनी) और अपनी …AllowHttp सेटिंग का (किसी भी होस्ट पर सादा http)। SPIRE की spiffe.k8sSkipKubeletVerification का भी सम्मान होता है।"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "प्रत्येक …SkipTlsVerification सेटिंग, और spiffe.k8sSkipKubeletVerification, अनदेखी की जाती है — अपने कोड के साथ एक बार लॉग होती है — और /admin तथा /admin-api के माध्यम से लेखन पर अस्वीकार की जाती है (STS-CORE-0103); निजी CA तक परिवार की …CaFile से सत्यापन चालू रखकर पहुँचा जाता है। सादा http SSF, फ़ेडरेशन और XACML के लिए अस्वीकार है, …AllowHttp कुछ भी कहे, और GNAP पुश समापन के लिए केवल लूपबैक पते पर अनुमत है (RFC 9635 अनुभाग 2.5.2.1) — जिसे आउटबाउंड पता नियम अस्वीकार करते हैं, इसलिए कोई सादा-http पुश वितरित नहीं होता (#1614)।"
+    "en": "628d4a412b5ae28d",
+    "text": "प्रत्येक …SkipTlsVerification सेटिंग, और spiffe.k8sSkipKubeletVerification, अनदेखी की जाती है — अपने कोड के साथ एक बार लॉग होती है — और /admin तथा /admin-api के माध्यम से लेखन पर अस्वीकार की जाती है (STS-CORE-0103); निजी CA तक परिवार की …CaFile से सत्यापन चालू रखकर पहुँचा जाता है। सादा http SSF, फ़ेडरेशन और XACML के लिए अस्वीकार है, …AllowHttp कुछ भी कहे, और GNAP पुश समापन के लिए केवल लूपबैक पते पर अनुमत है (RFC 9635 अनुभाग 2.5.2.1)। वह लूपबैक पुश तब वितरित होता है जब security.outboundAllowedHosts लूपबैक को अनुमति दे, जैसा वह डिफ़ॉल्ट रूप से देती है, और अन्यथा आउटबाउंड पता नियम उसे अस्वीकार करते हैं (#1614, #2587)।"
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "कोई टूटा एल्गोरिथ्म उपयोग नहीं होता: हस्ताक्षर में SHA-1, या RSA PKCS#1 v1.5 कुंजी परिवहन"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 हर XML हस्ताक्षर पर SHA-1 से हस्ताक्षर करता है, saml2.keyTransportAlgorithm rsa-1_5 (या अनुप्रयोग का saml2KeyTransportAlgorithm) एन्क्रिप्टेड अभिकथन की कुंजी को RSAES-PKCS1-v1_5 से लपेटता है, saml.allowSha1Signatures चालू इस सेवा द्वारा सत्यापित हस्ताक्षर में SHA-1 स्वीकार करता है, pki.signatureAlgorithm sha1-rsa या sha1-ecdsa (या दोनों में से किसी का नाम लेने वाला बिल्ड फ़ॉर्म) प्रमाणपत्र प्राधिकरण से SHA-1 से हस्ताक्षर करवाता है, और rsa-1_5 से इस सेवा के लिए एन्क्रिप्ट किया गया XML तत्व अनरैप किया जाता है, और scim.digestMd5 चालू SCIM के HTTP Digest में MD5 प्रदान करता है और स्वीकार करता है। प्रत्येक तब तक बंद है जब तक सेट न हो।"
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm rsa-sha1 हर XML हस्ताक्षर पर SHA-1 से हस्ताक्षर करता है, saml2.keyTransportAlgorithm rsa-1_5 (या अनुप्रयोग का saml2KeyTransportAlgorithm) एन्क्रिप्टेड अभिकथन की कुंजी को RSAES-PKCS1-v1_5 से लपेटता है, saml.allowSha1Signatures चालू इस सेवा द्वारा सत्यापित हस्ताक्षर में SHA-1 स्वीकार करता है, pki.signatureAlgorithm sha1-rsa या sha1-ecdsa (या दोनों में से किसी का नाम लेने वाला बिल्ड फ़ॉर्म) प्रमाणपत्र प्राधिकरण से SHA-1 से हस्ताक्षर करवाता है, और rsa-1_5 से इस सेवा के लिए एन्क्रिप्ट किया गया XML तत्व अनरैप किया जाता है, और scim.digestMd5 चालू SCIM के HTTP Digest में MD5 प्रदान करता है और स्वीकार करता है। प्रत्येक तब तक बंद है जब तक सेट न हो। RIPEMD-160, SHA-224 या SHA3-224 वाला XML हस्ताक्षर या DigestMethod स्वीकार किया जाता है और कमज़ोर के रूप में दर्ज होता है। SHA-224 या SHA3-224 हस्ताक्षर वाली TLS क्लाइंट प्रमाणपत्र शृंखला सत्यापित होती है।"
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "प्रत्येक कमज़ोर मान वहाँ अनदेखा किया जाता है जहाँ वह पढ़ा जाता है (एक बार लॉग, STS-CORE-0106) और लेखन पर अस्वीकार (STS-CORE-0103, और अनुप्रयोग पर STS-REG-0193): XML पर डिफ़ॉल्ट rsa-sha256 से हस्ताक्षर होता है, कुंजियाँ rsa-oaep से लपेटी जाती हैं (और rsa-oaep-mgf1p केवल crypto.allowLegacyHashes चालू होने पर), SHA-1 हस्ताक्षर अस्वीकार होता है, SHA-1 का नाम लेने वाला CA बिल्ड या कुंजी युग्म अस्वीकार होता है (STS-PKI-0191) और विकास में बनी शाखा से विरासत में मिला एक कुंजी के डिफ़ॉल्ट से बदल दिया जाता है, और rsa-1_5 EncryptedKey अनरैप होने से पहले अस्वीकार होता है (STS-KEYS-0070) — XML Encryption 1.1 अनुभाग 6.1.2। scim.digestMd5 निरर्थक है, उत्पाद कोई Digest ही नहीं देता (STS-SCIM-0056)। प्रत्येक सेटिंग के मज़बूत मान उपलब्ध रहते हैं। JOSE RSA1_5 दोनों मोड में अस्वीकार है।"
+    "en": "c0cfc4877a41d476",
+    "text": "प्रत्येक कमज़ोर मान वहाँ अनदेखा किया जाता है जहाँ वह पढ़ा जाता है (एक बार लॉग, STS-CORE-0106) और लेखन पर अस्वीकार (STS-CORE-0103, और अनुप्रयोग पर STS-REG-0193): XML पर डिफ़ॉल्ट rsa-sha256 से हस्ताक्षर होता है, कुंजियाँ rsa-oaep से लपेटी जाती हैं (और rsa-oaep-mgf1p केवल crypto.allowLegacyHashes चालू होने पर), SHA-1 हस्ताक्षर अस्वीकार होता है, SHA-1 का नाम लेने वाला CA बिल्ड या कुंजी युग्म अस्वीकार होता है (STS-PKI-0191) और विकास में बनी शाखा से विरासत में मिला एक कुंजी के डिफ़ॉल्ट से बदल दिया जाता है, और rsa-1_5 EncryptedKey अनरैप होने से पहले अस्वीकार होता है (STS-KEYS-0070) — XML Encryption 1.1 अनुभाग 6.1.2। scim.digestMd5 निरर्थक है, उत्पाद कोई Digest ही नहीं देता (STS-SCIM-0056)। प्रत्येक सेटिंग के मज़बूत मान उपलब्ध रहते हैं। JOSE RSA1_5 दोनों मोड में अस्वीकार है। RIPEMD-160, SHA-224 या SHA3-224 वाला XML हस्ताक्षर या DigestMethod अस्वीकार किया जाता है (STS-KEYS-0275), जब तक saml.acceptedSignatureAlgorithms या saml.acceptedDigestAlgorithms उसका नाम न ले; तब वह स्वीकार किया जाता है और एक चेतावनी एक बार लॉग होती है (STS-KEYS-0276)। SHA-224 या SHA3-224 हस्ताक्षर वाली TLS क्लाइंट प्रमाणपत्र शृंखला को असत्यापित माना जाता है (STS-TLS-0104), और ऐसा X509-SVID अस्वीकार किया जाता है (STS-SPIFFE-0160), जब तक tls.acceptSha224ClientCertificates चालू न हो; तब दोनों स्वीकार किए जाते हैं और एक बार कमज़ोर के रूप में लॉग किए जाते हैं (STS-TLS-0105)।"
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "2048 बिट से छोटी RSA कुंजी (RFC 7518 अनुभाग 3.3, COSE के लिए RFC 8230 अनुभाग 5) और अपने हैश आउटपुट से छोटी HMAC कुंजी (RFC 7518 अनुभाग 3.2) — client_secret_jwt के अंतर्गत छोटा client_secret — फिर भी सत्यापित होती हैं, ताकि एक रखने वाले क्लाइंट का अभ्यास हो सके। विनिर्देश से कमज़ोर: दोनों MUST हैं।"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "दोनों हस्ताक्षर जाँच पर अस्वीकार किए जाते हैं, साझा सत्यापक में, verifyJws() में और (RSA) WebAuthn कुंजी के लिए। निर्मित client_secret डिफ़ॉल्ट रूप से 48 यादृच्छिक बाइट है (oauth2.registeredSecretBytes), HS512 के लिए पर्याप्त लंबा। दोनों मोड में खाली HMAC कुंजी, 3 से कम या सम RSA घातांक (जालसाजी, कमज़ोर कुंजी नहीं), ROCA फ़िंगरप्रिंट वाला RSA मापांक (CVE-2017-15361), वह JWK जिसका use \"sig\" नहीं है या जिसके key_ops में \"verify\" नहीं है, और जो खंड कैननिकल base64url नहीं है, अस्वीकार किए जाते हैं।"
+    "en": "8f5a025a69b5ee60",
+    "text": "दोनों को हस्ताक्षर जाँच में अस्वीकार किया जाता है, साझा सत्यापक में, verifyJws() में और (RSA) किसी WebAuthn कुंजी के लिए। keys.peerRsaMinBits (डिफ़ॉल्ट 3072, NIST SP 800-57) से छोटी नई साझेदार RSA कुंजी भी अस्वीकार की जाती है; एक WebAuthn कुंजी और इस सेवा की अपनी कुंजियाँ 2048 पर रखी जाती हैं, और कम से कम 2048 बिट की पहले से पंजीकृत कुंजी keys.peerRsaHonourGrandfathered चालू रहने तक सत्यापित होती रहती है। जारी किया गया client_secret डिफ़ॉल्ट रूप से 48 यादृच्छिक बाइट का होता है (oauth2.registeredSecretBytes), जो HS512 के लिए पर्याप्त लंबा है। दोनों मोड में खाली HMAC कुंजी, 3 से कम या सम RSA घातांक (एक जालसाज़ी, कमज़ोर कुंजी नहीं), ROCA फ़िंगरप्रिंट वाला RSA मॉड्यूलस (CVE-2017-15361), ऐसा JWK जिसका use \"sig\" नहीं है या जिसके key_ops में \"verify\" नहीं है, और ऐसा खंड जो मानक base64url नहीं है, अस्वीकार किए जाते हैं।"
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "केवल P-256, P-384, P-521 और brainpoolP256r1 तथा उससे बड़े सत्यापित होते हैं, और secp256k1 जहाँ keys.acceptedSigningAlgorithms या keys.signingAlgorithms ES256K का नाम लेते हैं; कोई अन्य वक्र अस्वीकार होता है (STS-KEYS-0077) और उस पर प्रमाणपत्र पंजीकृत नहीं होता।"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "XML हस्ताक्षर केवल कम से कम saml.xmlSignatureMinRsaBits की RSA कुंजी से सत्यापित होता है"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "कोई न्यूनतम नहीं (saml.xmlSignatureMinRsaBits 0 है), इसलिए 1024-बिट कुंजी वाले भागीदार को परखा जा सकता है।"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "3072 बिट से कम की RSA कुंजी अस्वीकार होती है (STS-KEYS-0255) और ऐसी कुंजी वाला प्रमाणपत्र पंजीकृत नहीं होता (STS-KEYS-0256), जब तक उसका डाइजेस्ट saml.xmlSignatureRsaExemptKeys में न हो। 1.2.0 से पहले पंजीकृत कुंजी saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक 1.2.x के दौरान सत्यापित करती रहती है; प्रत्येक नीचे सूचीबद्ध है।"
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "जो क्लाइंट कोई ग्रांट प्रकार घोषित नहीं करता, वह केवल authorization_code और refresh_token उपयोग कर सकता है, जब तक oauth2.allowUndeclaredGrants चालू न हो (STS-OAUTH-0598)।"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "जो क्लाइंट कोई रिस्पॉन्स मोड सूचीबद्ध नहीं करता वह केवल वही उपयोग करता है जिनकी उसके रिस्पॉन्स प्रकारों को ज़रूरत है"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह सर्वर द्वारा दिया गया कोई भी रिस्पॉन्स मोड उपयोग कर सकता है।"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "जिस क्लाइंट का oauthResponseMode कुछ सूचीबद्ध नहीं करता वह ऑथराइज़ेशन एंडपॉइंट पर उन मोड तक सीमित रहता है जो उसके रिस्पॉन्स प्रकारों से व्युत्पन्न होते हैं (कोई घोषित न हो तो code), जैसे किसी नए क्लाइंट की सूची लिखी जाती है, जब तक oauth2.emptyResponseModesMeanAny चालू न हो (STS-OAUTH-1016)। संग्रहीत कुछ नहीं बदलता।"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "कोई खाता डिफ़ॉल्ट व्यवस्थापक नाम नहीं रखता"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "वे बंद हैं जब तक crypto.allowLegacyHashes चालू न हो। TOTP ऑथेंटिकेटर संगतता के लिए डिफ़ॉल्ट रूप से HMAC-SHA-1 रहता है, और PKINIT वह SHA-1 paChecksum रखता है जिसे RFC 4556 परिभाषित करता है।"
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "आउटबाउंड TLS कनेक्शन केवल फ़ॉरवर्ड-सीक्रेट सुइट्स देता है"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "जब outboundTls.defaultProfile auto हो, तो जिस कनेक्शन से कोई नियम मेल नहीं खाता वह Node.js की अपनी सूची देता है, जिसमें TLS 1.2 के लिए RSA कुंजी विनिमय और CBC सुइट्स शामिल हैं।"
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "जब outboundTls.defaultProfile auto हो, तो जिस कनेक्शन से कोई नियम मेल नहीं खाता वह अंतर्निहित forward-secret प्रोफ़ाइल का उपयोग करता है: TLS 1.2 या 1.3, TLS 1.3 सुइट्स और चार ECDHE AES-GCM TLS 1.2 सुइट्स, हाइब्रिड ML-KEM समूह पहले। जो साझेदार और कुछ नहीं बोलता, उस तक outboundTls.rules में उसे एक व्यापक प्रोफ़ाइल से मिलाकर पहुँचा जाता है।"
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "नीति कुछ भी कहे, सभी को दूसरा कारक चाहिए, जब तक authn.allowOptionalSecondFactor चालू न हो।"
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "सभी से फ़िशिंग-प्रतिरोधी हार्डवेयर कारक आवश्यक है"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "प्रमाणीकरण नीति निर्णय करती है, और डिफ़ॉल्ट रूप से हार्डवेयर कारक आवश्यक नहीं है।"
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "जब तक authn.allowOptionalAttestedHardware चालू है, जो डिफ़ॉल्ट है, प्रमाणीकरण नीति विकास मोड की तरह तय करती है। इसके बंद होने पर ब्राउज़र साइन-इन के लिए ऐसी पासकी, सुरक्षा कुंजी या स्मार्ट कार्ड चाहिए जिस पर व्यक्ति कार्य करे। फ़ेडरेशन, अंतर्निहित व्यवस्थापक और प्रोग्राम सत्र से नहीं पूछा जाता।"
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "दूसरा कारक साफ़ करने के लिए पहचान का बताया गया प्रमाण चाहिए"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "दोहराया गया टोकन पैरामीटर अस्वीकार होता है, भागीदार का Logout Token logout+jwt प्रकार का होना चाहिए जब तक federation.allowUntypedLogoutToken चालू न हो, अग्रेषित पतों को global.trustedProxies चाहिए, और आंतरिक त्रुटि का पाठ लॉग में रहता है।"
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "एक SAML, WS-Federation या फ़ेडरेशन अनुरोध प्रत्येक पैरामीटर एक बार देता है"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "क्वेरी स्ट्रिंग या बॉडी में दोहराया गया, या दोनों में दिया गया पैरामीटर मिला दिया जाता है: बॉडी क्वेरी पर हावी होती है, और दोहराए गए फ़ॉर्म फ़ील्ड का अंतिम मान गिना जाता है।"
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "इसे HTTP 400 (STS-CORE-0173) के साथ अस्वीकार किया जाता है: जिस एंडपॉइंट पर प्रोटोकॉल का त्रुटि पृष्ठ है वहाँ उस पृष्ठ पर, बैक-चैनल लॉगआउट एंडपॉइंट पर invalid_request के रूप में, और /saml2, /saml11 और /wsfed के अंतर्गत हर अन्य पथ पर सादे पाठ के रूप में।"
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "हर घटना sts_audit की एक सीलबंद पंक्ति है, जहाँ सेवा की डेटाबेस भूमिका पंक्तियाँ जोड़ और पढ़ सकती है, और कुछ नहीं; पुरानी पंक्तियाँ केवल तालिका स्वामी के रिटेंशन फ़ंक्शन से जाती हैं, जो हर क्षेत्र में कम से कम 1000 रखता है। जहाँ भूमिका तालिका बदल सकती है — वह उसकी स्वामी है, या उस पर UPDATE, DELETE या TRUNCATE रखती है — वहाँ इसे अपूर्ण बताया जाता है (STS-AUDIT-0019) और सेवा चलती रहती है।"
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "ऑडिट लॉग का एक लक्ष्य है: इस सेवा का अपना डेटाबेस या उसके बाहर का कोई गंतव्य"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "जब कोई ऑडिट निर्यात गंतव्य सक्षम नहीं होता तो कुछ नहीं कहा जाता।"
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "यह सेवा अपने स्टोर में जो ऑडिट लॉग रखती है वह तब तक लक्ष्य माना जाता है जब तक auditExport.localDatabase चालू है, जो डिफ़ॉल्ट है; केवल postgres या MariaDB स्टोर उसे पुनरारंभ के बाद भी रखता है। वह सेटिंग बंद होने पर, जिस क्षेत्र का ऑडिट निर्यात बंद है, या जिसका कोई गंतव्य सक्षम नहीं है, वह तब तक शुरू नहीं होता जब तक auditExport.allowNone चालू न हो। उस छूट के साथ कमी को यहाँ, ऑडिट निर्यात पृष्ठ पर और GET /admin-api/audit-export (withoutDestination) में पूरी न हुई बताया जाता है, और प्रति प्रक्रिया एक बार लॉग किया जाता है (STS-AUDIT-0017)।"
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "फ़ाइलें मैलवेयर स्कैनर तक एन्क्रिप्टेड पहुँचती हैं"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "केवल AES-GCM प्रदान या स्वीकार किया जाता है, और जहाँ क्लाइंट कोई enc नाम नहीं लेता वहाँ वही उपयोग होता है, जब तक crypto.allowCbcJwe चालू न हो।"
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "क्रिप्टोग्राफ़ी सत्यापित कार्यान्वयनों पर चलती है"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "HPKE KDF TurboSHAKE128 और TurboSHAKE256, जो JavaScript में चलते हैं क्योंकि OpenSSL में ये नहीं हैं, उपयोग किए जा सकते हैं। इस सेवा द्वारा दिया गया कोई भी JWE alg इनका नाम नहीं लेता।"
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "किसी भी रहस्य के उन तक पहुँचने से पहले इन्हें अस्वीकार कर दिया जाता है (STS-KEYS-0281)। यहाँ कोई JWE alg जिस भी HPKE KDF का नाम लेता है, वह OpenSSL पर HKDF या SHAKE256 है, इसलिए और कुछ नहीं बदलता।"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "चालू (devices.requireCompliantDeviceForAdmin=auto): जारी नीति का device-required-admin नियम टोकन एंडपॉइंट पर हर कंसोल टोकन और किसी व्यक्ति के हर admin:* टोकन को अस्वीकार करता है जो उसके अपने अनुपालक पंजीकृत डिवाइस से नहीं आया (STS-DEVICE-0054)। यह प्रति विश्वास क्षेत्र तब सक्रिय होता है जब पहली बार किसी कंसोल व्यवस्थापक को अनुपालक डिवाइस से ऐसा टोकन मिलता है, और तब तक हर व्यवस्थापक को प्रवेश मिलता है, इसलिए बिना अनुपालक डिवाइस वाला इंस्टॉल कभी लॉक आउट नहीं होता; एक बार सक्रिय होने पर यह सक्रिय रहता है, और एक प्रोग्राम (परिनियोजन का प्रबंधन क्रेडेंशियल) वापसी का रास्ता है। निर्देशिका > डिवाइस बताता है कि यह विश्वास क्षेत्र सक्रिय है या नहीं।"
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "कोई भूमिका, सदस्यता या अनुमति हटाना उसे धारण करने वाले बकाया टोकन निरस्त करता है"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "बंद (oauth2.revokeOnAuthorizationChange=auto): टोकन समाप्त होने तक वही रखता है जिसके साथ वह जारी हुआ था, और CAEP token-claims-change एकमात्र प्रतिक्रिया है। यहाँ निरस्त करने के लिए oauth2.revokeOnAuthorizationChange=on सेट करें।"
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "चालू (oauth2.revokeOnAuthorizationChange=auto): किसी व्यक्ति से हटाई गई भूमिका या भूमिका सदस्यता, समूह छोड़ने वाला व्यक्ति, निरस्त की गई प्रत्यायोजित अनुमति, अपने संसाधन से हटाई गई अनुमति या हटाया गया अनुमत स्कोप प्रभावित एक्सेस और रिफ़्रेश टोकन तुरंत निरस्त करता है, जो टोकन रजिस्टर के इंडेक्स से ढूँढे जाते हैं, इसलिए इंट्रोस्पेक्शन, रिफ़्रेश ग्रांट और इस सेवा के अपने संसाधन सर्वर उन्हें अस्वीकार करते हैं। कोई JWT एक्सेस टोकन जिसे तीसरा पक्ष केवल उसके हस्ताक्षर से सत्यापित करता है, उस तक नहीं पहुँचा जाता; CAEP संकेत अब भी भेजा जाता है।"
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

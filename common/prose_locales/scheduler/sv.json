@@ -1,11 +1,27 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Vilande och inaktiverade konton borttagna"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Av om inte account.deleteDormantAfterDays är större än 0 (det är 0 som standard). Tar bort varje konto som listats som vilande eller inaktiverat och som har stått kvar på listan så många dagar till, genom administratörens egen borttagning med angivande av det subjekt den förväntar sig, aldrig ett tjänstekonto eller någon som har en session eller en token, inte heller en administratör, en SCIM-etablerad eller federerad person om inte account.deleteIncludes nämner dem, och granskar körningen. Läser bara granskningsindexets rader, aldrig katalogen."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Kontogranskning: personer före 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Registrerar de personer som fanns innan indexet för kontogranskning, en del per körning i nyckelordning, vid deras senaste multifaktorinloggning eller när kontot skapades, så att listorna över vilande och inaktiverade konton kan nämna dem, och försöker igen med varje indexskrivning som misslyckades. Gör inget mer när varje person har lästs."
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "Utgång av tvåpersonsgodkännanden"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, tar bort en avslutad en vecka efter att den avslutades och reparerar listan över väntande. En läsning tillämpar tidsfristen själv, så detta är registreringen och städningen, aldrig det som beslutar."
+    "en": "09aece75f51ba3f5",
+    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, avslutar som misslyckad en åtgärd vars nod stannade medan den kördes och tar bort en avslutad en vecka efter att den avslutades. En läsning tillämpar tidsfristen själv, så en utgången åtgärd körs aldrig mellan två körningar."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -103,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Roterar varje delad hemlighet som är en nyckel (nycklarna för CSRF, ACME-nonce, mottagare av Shared Signals, OpenID Federation-sida, utloggningsresultat och DBSC) var cluster.secretRotationDays: ett nästa värde publiceras, görs aktuellt tio minuter senare, och det gamla accepteras fortfarande under cluster.secretOverlapS. De parvisa subjekthemligheterna och bootstrap-namnhemligheterna är identifierare och roteras aldrig."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Rensning av villkorsstyrd åtkomst"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Tar bort signalerna för villkorsstyrd åtkomst som är äldre än conditionalAccess.signalTtlMinutes, häver sessionsgränserna vars princip ändrats eller tagits bort, och tar bort beslutsraderna utöver sin lagringstid eller gränsen, i varje realm."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Omkontroll av Android-attestering"
@@ -183,6 +207,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "Skriver om maskinvarutokenregistret och OATH- och YubiKey OTP-inventarierna från token på personernas poster, som är huvudkällan: körs för hand efter en återställning eller när ett index motsäger en post."
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Lagring av bevis för identitetsverifiering"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Tar bort beviset (dokumentnummer, utfärdare, serienummer, uppgifter om en post eller en borgensman) från varje identitetsverifiering äldre än oauth2.idaEvidenceRetentionDays, behåller dess förtroenderamverk, tillitsnivå, tidpunkt, process och de verifierade anspråken, och granskar varje person. Läser bara bevisindexets förfallna rader, aldrig katalogen, utom en del innehavare per körning tills de som registrerades före indexet har sorterats in."
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "Rotation av intygssignerare"
@@ -223,6 +255,14 @@
     "en": "a4d23163545ebff6",
     "text": "Roterar varje lagrad datakrypteringsnyckel nu — eller en sfärs, eller en klass; nycklarna de ersätter fortsätter att öppna det de förseglade tills det har förseglats om."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotation av datakrypteringsnycklar efter användning"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Ger varje AES-GCM-datakrypteringsnyckel som har tre fjärdedelar av keys.dataKeyMaxEncryptions reserverade en efterträdare, innan dess krypteringar når den gräns NIST SP 800-38D sätter för slumpmässiga IV; köas så snart en reservation passerar den gränsen och körs dessutom varje timme."
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "Rotation av nycklar för dekryptering av begäranden"
@@ -231,6 +271,14 @@
     "en": "292c187290e7f89f",
     "text": "Ersätter krypteringsnycklarna för begäranobjekt, OpenID4VCI-nyckeln för kryptering av begäranden och KEM-dekrypteringsnycklarna när de är keys.encryptionKeyRotationIntervalDays gamla. Den nya nyckeln publiceras genast; den den ersätter dekrypterar fortfarande i keys.encryptionKeyOverlapDays."
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Ålder på nyckelkrypteringsnyckeln"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Roterar en nyckelkrypteringsnyckel i en nyckelhanteringstjänst när den här tjänsten har sett den i keys.kekMaxAgeDays. Noll lämnar rotationen till en operatör. En nyckel som lästs in i processen, och en PKCS#11-nyckel, lämnas och körningen loggas."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation av nyckelkrypteringsnyckeln, manuellt"
@@ -238,6 +286,22 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Skapar en ny version av nyckelkrypteringsnyckeln i dess nyckelhanteringstjänst och omsluter om varje datakrypteringsnyckel under den. Endast för en nyckel i en KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Nycklar i minnet"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "Släpper ur processens minne varje datakrypteringsnyckel som varit oanvänd i keys.dataKeyIdleS (var och en packas upp igen vid nästa användning), förseglar igen varje upplåst nyckel för certifikatutfärdaren som varit oanvänd i keys.caKeyIdleS och varnar en gång när OpenSSL:s säkra heap är 80 % använd (ASVS 5.0.0 11.7.2)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Keytab-exporter lästa ur granskningsloggen"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "En gång per realm markeras varje person vars keytab, exporterad före 1.2.0, fortfarande innehåller den aktuella nyckelversionen, utifrån granskningsloggens krb5.keytab.person-rader, så att de varnas innan nästa inloggning ersätter den; av när realmen är klar (#2404)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -255,6 +319,14 @@
     "en": "6fffa44535aa160d",
     "text": "Roterar sfärens krbtgt-nyckel nu. Med invalidate behålls ingen tidigare version: varje TGT som utfärdats före den avvisas och en Shared Signals-händelse meddelar det."
   },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "Övergångsperiod för Kerberos-nycklar med gammalt iterationsantal"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "Per sfär registreras en gång när övergångsperioden för Kerberos-nycklar härledda under krb5.s2kIterations började, och en gång om dagen räknas vem som fortfarande har en; efter krb5.s2kIterationsGraceDays nekar en produktions-KDC dessa nycklar (#2618)."
+  },
   "sched.jobs.krb5.service-key-rotate.title": {
     "en": "16aadd75f4f7e6ab",
     "text": "Rotation av Kerberos-tjänstnycklar"
@@ -262,6 +334,14 @@
   "sched.jobs.krb5.service-key-rotate.describe": {
     "en": "11521ab3fb58060c",
     "text": "Ersätter nyckeln som den här tjänsten skapade för sin egen mottagare med en ny slumpnyckel på nästa kvno när den är krb5.serviceKeyRotationIntervalDays gammal, behåller den den ersätter så länge en biljett under den kan leva, och aldrig medan det fönstret är öppet. En nyckel vars keytab har lämnats ut rapporteras som förfallen i stället för att roteras: dess tjänst behöver den nya keytab-filen installerad."
+  },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparation av katalogens bakåtlänkar"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Sätter varje posts memberOf och stsMemberOfRole till de grupper som listar den och de roller som namnger den, och tar bort det som en misslyckad skrivning eller två noder samtidigt lämnade efter sig. En realms första körning efter #1622 tar bort varje memberOf-värde som en post skrev för sig själv och som dess grupp inte listar, och registrerar vart och ett i granskningsloggen så att ett verkligt medlemskap kan läggas till igen."
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
@@ -286,6 +366,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Skickar varje köat meddelande som har förfallit — ett nytt försök vars backoff har passerats, ett lån som har löpt ut, en rad som återställts efter en omstart — flyttar till döda brev alla som fortfarande väntar efter mail.retentionS, och tar bort avslutade rader efter den tiden."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Återkallande av token efter en behörighetsändring"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Återkallar de utestående token för de personer och klienter som en stor behörighetsändring tog något ifrån, en del i taget, efter att skrivningen själv återkallat den första delen (oauth2.revokeOnAuthorizationChange). Varje del görs anspråk på och markören flyttas med jämför-och-byt, så att en ändring som en nod inte slutförde slutförs av nästa körning på valfri nod. Av i en sfär där inget väntar."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -350,6 +438,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Tar bort tokenposterna som har passerat sin utgång och oauth2.expiredTokenRetentionS, och återkallelserna av token som har gått ut."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: token för återkallade beviljanden"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Återkallar varje token som fortfarande står som giltig under ett återkallat OAuth-beviljande, så att statuslistan anger den."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
@@ -439,6 +535,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "I en tjänst som driftsätts som celler tar den bort samma tre slag av skapade rader från den globala nivåns databas, i samma omgångar; dess körning tas i anspråk i den globala nivån, så att en enda cell kör varje tidsfack. Avstängd i en tjänst med en enda databas, där den andra rensningen täcker den."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Oregistrerade ändringar hos andra parter"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Hittar det som den här tjänsten skulle ändra hos en partner (en klientregistrering, en Shared Signals-ström) men aldrig registrerade resultatet av, eftersom en process stannade eller en commit misslyckades, och ångrar det där."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Rensning av utgångna gravstenar"
@@ -455,6 +559,14 @@
     "en": "98370fb755b4ba95",
     "text": "I en tjänst som driftsätts som celler tar den bort gravstenarna för avslutade skapade rader som är äldre än persistence.mintedRetention från den globala nivåns databas, i samma omgångar; dess körning tas i anspråk i den globala nivån, så att en enda cell kör varje tidsfack. Avstängd i en tjänst med en enda databas, där den andra rensningen täcker den."
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
   "sched.jobs.pki.ca-renew.title": {
     "en": "cc4113b60886af6d",
     "text": "Förnyelse av CA-certifikat"
@@ -463,6 +575,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Förnyar roten, sedan varje mellanliggande CA, sedan varje utfärdande CA inom dess framförhållning (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) med samma nyckel och subjekt, så allt den signerat verifieras fortfarande. En förnyad rot publiceras bredvid den den ersätter tills den går ut. En importerad CA förnyas av operatören."
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Förstörelse av ersatta CA-nycklar i HSM:en"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Förstör en CA-nyckel i HSM:en som ingen CA längre håller (en återutfärdad utfärdande CA, en återuppbyggd gren, en ersatt rot, en borttagen förtroendedomän) när pki.hsmKeyDestroyGraceDays har gått och det sista certifikatet över nyckeln har gått ut, så att token inte blir full. Varje förstörelse loggas och går inte att ångra."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Granskning av fästa certifikat"
@@ -470,6 +590,22 @@
   "sched.jobs.pki.pins.audit.describe": {
     "en": "e5cc243756f71f7e",
     "text": "Underkastar varje fäst certifikat och varje post i sfärens förtroendelager för signerare kontrollerna i paranoid PKI-läge, behåller resultatet som /admin/pki/trust ritar, och loggar och mejlar det som ändrats."
+  },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "CRL-listning av ersatta nyckelpar"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Lägger på sin utfärdares CRL de signeringsnyckelpar som en rotation ersatte och vars listning misslyckades då, så att en förlitande part som läser CRL:en eller frågar OCSP-svararen får veta att de är återkallade utan att personen agerar igen."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Utestående återkallelser av TLS-certifikat"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Återkallar de TLS-klient- och meddelandesigneringscertifikat som en rotation ersatte, eller som en utfärdande skapade och inte kunde behålla, vars återkallelse inte skedde då, och reder ut en utfärdande vars process stannade, så att inget förblir giltigt utan att innehavaren agerar igen."
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
@@ -494,6 +630,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "Registrerar, i den här processen, körningens sammanfattning med dess roll och dess minne: residenta storlek, använd och total heap, heapgränsen, externt minne och array buffers. Loggraden är på debugnivå (#341)."
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -556,8 +708,8 @@
     "text": "RISC-avregistreringar som träder i kraft"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd. Först tar det bort registrets dagsgamla markeringar."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -588,8 +740,8 @@
     "text": "Kvarhållning av riskdata"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Tar bort raderna för datamängdsversioner som ersattes för mer än risk.supersededRetentionDays sedan och för avvisade versioner, felen som är äldre än risk.failureRetentionDays, samt bedömningarna och modellens historik efter risk.assessmentRetentionDays och risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Tar bort raderna för datamängdsversioner som ersattes för mer än risk.supersededRetentionDays sedan och för avvisade versioner, håller varje datamängd inom risk.maxVersionsKept (äldsta ersatta först, sedan äldsta redo), felen som är äldre än risk.failureRetentionDays, samt bedömningarna och modellens historik efter risk.assessmentRetentionDays och risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",
@@ -606,6 +758,14 @@
   "sched.jobs.risk.upload-cleanup.describe": {
     "en": "758dfacad5326b05",
     "text": "I varje process: håller färska de uppladdningar av datamängder som den här processen importerar, och tar bort från risk.uploadDirectory en uppladdning som ingen levande process har rört i risk.importStallMinutes — det som en process som stannade mitt i en import lämnade efter sig."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "XML-signaturnycklar under RSA-golvet registrerade"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "En gång per realm registreras de RSA-nycklar under 3072 bitar som dess SAML-applikationer, federationspartner och lagrade certifikat har, så att de fortsätter verifiera XML-signaturer genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; av när realmen är registrerad (#2404)."
   },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
@@ -724,8 +884,8 @@
     "text": "Avfrågning av federationspartners Shared Signals"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Avfrågar varje federationsrelation vars partners Shared Signals-ström är en pollningsström (RFC 8936): de Security Event Tokens den håller verifieras, åtgärdas och kvitteras."
+    "en": "82fb8976a2ca5609",
+    "text": "Avfrågar varje federationsrelation vars partners Shared Signals-ström är en pollningsström (RFC 8936): de Security Event Tokens den håller verifieras, åtgärdas och kvitteras. Först tar det bort strömmarkeringarna för relationer som glömdes för en dag sedan."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
@@ -782,6 +942,38 @@
   "sched.jobs.tls.ticket-key-rotate.describe": {
     "en": "d685d1a2ff40e09e",
     "text": "Ersätter sessionsbiljettnyckeln som varje nods TLS-lyssnare delar i ett aktivt-aktivt kluster, så att en biljett som en nod utfärdat kan återupptas på en annan. Nyckeln den ersätter tas bort, vilket begränsar hur länge en återupptagen sessions hemligheter kan återvinnas ur en biljett."
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Transaktioner som går ut"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Markerar utfärdade transaktionsidentifierare vars livslängd har gått ut som utgångna, i det enda register installationen delar."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Rensning av transaktionskroppar"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Ersätter terminala transaktionsrader som passerat sin kroppsbevarande tid med en hashgravsten. En inlösen som fortfarande väntar väljs aldrig."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Rensning av transaktionsgravstenar"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Tar bort transaktionsgravstenar efter deras lagringstid, och de äldsta utöver transactions.maxTombstones, så att registret aldrig avvisar en ny identifierare av platsbrist. En aktiv identifierare tas aldrig bort."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Avveckla övergivna transaktionsinlösningar"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registrerar utfallet för en inlöst transaktion som okänt när den har väntat längre än transactions.pendingRetireS, eftersom dess svar aldrig avgjordes. Identifieraren förblir använd."
   },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",

@@ -789,27 +789,39 @@ class CertificateBinding {
       return issuer ? [issuer, rest.slice(cut + 1)] : null;
     };
     let out = '';
-    if (method === 'certificate-sha256' || method === 'spki-sha256') {
-      const digest = CertificateBinding.hex64(rest);
-      out = digest ? method + ':' + digest : '';
-    } else if (method === 'issuer-serial') {
-      const pair = scoped();
-      const serial = pair ? hex(pair[1]).replace(/^0+(?=[0-9a-f])/, '') : '';
-      out = pair && serial && serial.length <= 40
-        ? method + ':' + pair[0] + ':' + serial : '';
-    } else if (method === 'issuer-ski') {
-      const pair = scoped();
-      const ski = pair ? hex(pair[1]) : '';
-      out = pair && ski && ski.length <= 128 && ski.length % 2 === 0
-        ? method + ':' + pair[0] + ':' + ski : '';
-    } else if (method === 'issuer-subject') {
-      const pair = scoped();
-      const dn = pair ? CertificateBinding.canonicalDn(pair[1]) : '';
-      out = pair && dn && dn.length <= 1024
-        ? method + ':' + pair[0] + ':' + dn : '';
-    } else if (method === 'subject') {
-      const dn = CertificateBinding.canonicalDn(rest);
-      out = dn && dn.length <= 1024 ? method + ':' + dn : '';
+    switch (method) {
+      case 'certificate-sha256':
+      case 'spki-sha256': {
+        const digest = CertificateBinding.hex64(rest);
+        out = digest ? method + ':' + digest : '';
+        break;
+      }
+      case 'issuer-serial': {
+        const pair = scoped();
+        const serial = pair ? hex(pair[1]).replace(/^0+(?=[0-9a-f])/, '') : '';
+        out = pair && serial && serial.length <= 40
+          ? method + ':' + pair[0] + ':' + serial : '';
+        break;
+      }
+      case 'issuer-ski': {
+        const pair = scoped();
+        const ski = pair ? hex(pair[1]) : '';
+        out = pair && ski && ski.length <= 128 && ski.length % 2 === 0
+          ? method + ':' + pair[0] + ':' + ski : '';
+        break;
+      }
+      case 'issuer-subject': {
+        const pair = scoped();
+        const dn = pair ? CertificateBinding.canonicalDn(pair[1]) : '';
+        out = pair && dn && dn.length <= 1024
+          ? method + ':' + pair[0] + ':' + dn : '';
+        break;
+      }
+      case 'subject': {
+        const dn = CertificateBinding.canonicalDn(rest);
+        out = dn && dn.length <= 1024 ? method + ':' + dn : '';
+        break;
+      }
     }
     helpers.log.debug("Leaving CertificateBinding.bindingValueOf(). " +
                       (out ? method : 'Not a binding.'));

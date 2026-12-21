@@ -90,6 +90,7 @@
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -184,8 +185,9 @@ interface Admission {
 // edge caller list reads (#1189). Bounds, because the list is built per
 // pull; past either the list is CUT and says so, which leaves an edge
 // narrower than the service and never wider.
-const EDGE_MAX_MEMBERS = 500;
-const EDGE_MAX_CERTIFICATES = 64;
+import AuthzenProperties = require('./properties');
+const EDGE_MAX_MEMBERS = AuthzenProperties.EDGE_MAX_MEMBERS;
+const EDGE_MAX_CERTIFICATES = AuthzenProperties.EDGE_MAX_CERTIFICATES;
 
 // The two endpoints an edge PDP serves, whose paths the access-control
 // policy is asked about for each caller — the path a request to the
@@ -347,7 +349,7 @@ class AuthzenCaller {
     }
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above with the caller's code.
-    AuthzenCaller.send(res, 401, message);
+    AuthzenCaller.send(res, HttpStatus.UNAUTHORIZED, message);
     log.debug("Leaving AuthzenCaller.unauthenticated().");
     return null;
   }
@@ -358,7 +360,7 @@ class AuthzenCaller {
     log.debug("Entering AuthzenCaller.forbidden(). " + code);
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above with the caller's code.
-    AuthzenCaller.send(res, 403, message);
+    AuthzenCaller.send(res, HttpStatus.FORBIDDEN, message);
     log.debug("Leaving AuthzenCaller.forbidden().");
     return null;
   }
@@ -488,7 +490,7 @@ class AuthzenCaller {
     log.debug("Entering AuthzenCaller.pepUnauthenticated(). " + code);
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above with the caller's code.
-    AuthzenCaller.send(res, 401, message);
+    AuthzenCaller.send(res, HttpStatus.UNAUTHORIZED, message);
     log.debug("Leaving AuthzenCaller.pepUnauthenticated().");
     return null;
   }
@@ -564,7 +566,8 @@ class AuthzenCaller {
         if (limited) {
           res.set('Retry-After', String(limited.retryAfterS));
           self.deps.errorCodes.mark(res, 'STS-OAUTH-0983');
-          AuthzenCaller.send(res, 429, 'Too many attempts. Wait ' +
+          AuthzenCaller.send(res, HttpStatus.TOO_MANY_REQUESTS,
+                             'Too many attempts. Wait ' +
                              limited.retryAfterS + ' seconds and try again.');
           log.debug("Leaving AuthzenCaller.byToken(). Too many handles.");
           return null;
@@ -1159,7 +1162,7 @@ class AuthzenCaller {
     if (asked) {
       if (scope.indexOf(asked) < 0) {
         log.debug("Leaving AuthzenCaller.applicationOf(). Out of scope.");
-        return { status: 403, code: 'STS-AUTHZEN-0025',
+        return { status: HttpStatus.FORBIDDEN, code: 'STS-AUTHZEN-0025',
                  message: 'context.application "' + asked.slice(0, 120) +
                           '" is not one this caller may ask about.' };
       }
@@ -1172,13 +1175,13 @@ class AuthzenCaller {
     }
     if (!scope.length) {
       log.debug("Leaving AuthzenCaller.applicationOf(). None.");
-      return { status: 403, code: 'STS-AUTHZEN-0026',
+      return { status: HttpStatus.FORBIDDEN, code: 'STS-AUTHZEN-0026',
                message: 'This caller is scoped to no application. An ' +
                         'administrator names the applications a caller may ' +
                         'ask about on its entry.' };
     }
     log.debug("Leaving AuthzenCaller.applicationOf(). Several.");
-    return { status: 400, code: 'STS-AUTHZEN-0027',
+    return { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0027',
              message: 'This caller may ask about ' + scope.length +
                       ' applications, so the request must name one in ' +
                       'context.application.' };

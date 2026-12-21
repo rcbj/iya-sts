@@ -13,6 +13,7 @@
   "userIds": "Identifiants utilisateur",
   "registered": "Enregistrée",
   "expires": "Expire",
+  "notAead": "Le courrier chiffré pour cette clé n'est pas protégé par AEAD (la clé n'annonce pas SEIPD version 2) ; une clé OpenPGP plus récente peut l'activer.",
   "noKey": "Aucune clé OpenPGP n'est enregistrée.",
   "remove": "Supprimer la clé",
   "wkdHeading": "Web Key Directory",

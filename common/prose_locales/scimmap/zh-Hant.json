@@ -24,8 +24,8 @@
     "text": "「唯讀」，依 RFC 7643 section 4.1.2 的要求。成員資格是「群組」項目上的事實，因此透過 Group 資源變更，絕不透過 User 資源。由 ldap_server.js 的 groupsOfUser() 解析，它與 groups 宣告所讀取的是同一個函式——因此權杖與 SCIM 資源對誰屬於哪個群組不可能有不同說法。"
   },
   "scimmap.group.members.note": {
-    "en": "e791c95075db5178",
-    "text": "讀取時 member、uniqueMember 與 memberUid 一視同仁地解析；寫入時將新值放入 `member`，因為 SCIM 成員 id 是 DN。懸空的成員——指向未儲存任何內容之 DN 者——仍會以成員傳回，因為群組這麼說就是事實，而此目錄刻意不做參照完整性檢查。"
+    "en": "034cddfbb2ebbd4a",
+    "text": "讀取時 member、uniqueMember 與 memberUid 一視同仁地解析；寫入時將新值放入 `member`，因為 SCIM 成員 id 是 DN。懸空的成員——指向未儲存任何內容之 DN 者——仍會以成員傳回，因為群組這麼說就是事實；目錄自 2026-11-10 起拒絕新的懸空成員，因此只有較舊的儲存中才會有。"
   },
   "scimmap.schema.plain": {
     "en": "9eb4e31a2b06f959",

@@ -156,6 +156,8 @@
 // `helpers.js` already requires, so this adds nothing to the load path and
 // closes no cycle.
 const ModelTables = require('./model_tables');
+// A leaf (bunyan only): the hybrid names an AKP DID key may carry.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const stsCrypto = require('./crypto');
 const config = require('./config');
 // The mode. A LEAF (rule 3) requiring only `config`, which is already required
@@ -172,6 +174,8 @@ const audit = require('./audit');
 // `errorCodes.mark()` on the RESULT OBJECT — so a caller can read it with
 // `errorCodes.codeOf(result)` and the JSON a client receives is unchanged.
 const errorCodes = require('./error_codes');
+// The unit an import refused after its create is rolled back by (#1590 P8).
+const writeScope = require('../persistence/write_scope');
 // A leaf over `config` (#704): the client-secret sweep's slices.
 const loopSlices = require('./loop_slices');
 const cacheRegistry = require('./cache_registry');
@@ -212,6 +216,11 @@ const certificateSubject = require('./certificate_subject');
 // registration refusal tests. A leaf over `validation.js` and
 // `model_tables.js`, so the require closes no cycle and moves no route.
 const OAuthModel = require('../oauth-oidc/oauth_model');
+
+// #1329: the grammar of oauthLocalizedDescription and
+// oauthLocalizedClientMetadata. A library; it requires helpers and, lazily,
+// i18n. It requires nothing that requires this file.
+const LocalizedText = require('./localized_text');
 
 // ---------------------------------------------------------------------------
 // THE KINDS. One per way an application can present itself to this service.
@@ -377,9 +386,13 @@ const KIND_IDS = KINDS.map(function (one) { return one.kind; });
 //   * `identifierAttribute` — the attribute holding the name this application
 //     answers to in that family. A client_id, an entityID, a wtrealm, an
 //     AppliesTo, an SPN, a SPIFFE ID, a bind DN.
-//   * `redirectAttribute` — where a response goes back to, for the three
-//     families that send one through a browser. Empty everywhere else, because
-//     inventing a redirect URI for LDAP would be inventing a fact.
+//   * `redirectAttribute` — where a response goes back to, for the families
+//     that send one through a browser: OAuth 2.0, OpenID Connect and
+//     OpenID4VCI (`oauthRedirectUri`), SAML 2.0 and SAML 1.1
+//     (`samlAssertionConsumerService`), WS-Federation (`wsfedReplyUrl`) and
+//     GNAP (`gnapFinishUri`). Empty everywhere else, because inventing a
+//     redirect URI for LDAP would be inventing a fact. The console says
+//     what each address is used for under the field (#1649).
 //
 // **SEVERAL FAMILIES MAY NAME ONE ATTRIBUTE, AND THAT IS THE POINT rather than
 // a shortcut.** OAuth 2.0, OpenID Connect and OpenID4VCI all name
@@ -703,6 +716,13 @@ const OBSERVED_CERTIFICATE_ATTRIBUTE = 'samlObservedSigningCertificate';
 const SAML_CERTIFICATE_ATTRIBUTES = ['samlSigningCertificate',
                                      'samlSpMetadataSigningCertificate'];
 
+// THE CERTIFICATES WHOSE KEYS VERIFY AN XML SIGNATURE (#2404): the two above
+// and the RFC 7522 issuer's (the review of #2408, B2). Each is held to the
+// realm's RSA floor where it is written (STS-KEYS-0256), at a create and an
+// update, and each is read by the grandfathering step.
+const XML_SIGNER_ATTRIBUTES = SAML_CERTIFICATE_ATTRIBUTES.concat(
+  ['oauthSamlAssertionSigningCertificate']);
+
 // WHAT CONSUMING A SERVICE PROVIDER'S METADATA MAY WRITE, and the only
 // attributes replaceSamlMetadataFields() will touch. A closed list, because
 // that function writes DERIVED attributes no door may edit, and a function
@@ -996,8 +1016,13 @@ const DID_KEY_ALGS = {
   RSA: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512']
 };
 
-/** The ML-DSA parameter sets an AKP key may be. */
-const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+/**
+ * The algorithms an AKP key may name: the ML-DSA parameter sets and, since
+ * #2685, every JOSE composite (the two hybrids since #2634), whose `pub` is
+ * the concatenation draft-ietf-jose-pq-composite-sigs section 4 defines.
+ */
+const DID_AKP_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames());
 
 // An absolute http(s) URL with a host, parsed rather than matched; null when
 // it is not one.
@@ -1232,14 +1257,24 @@ function didValueProblem(attribute, value) {
       log.debug("Caught in didValueProblem(): " + ((e && e.message) || e));
       keys = null;
     }
+    // An EC or OKP key's private member is `d`; a post-quantum one's
+    // (#2714) is an AKP JWK whose `priv` is the seed (RFC 9964 section 3),
+    // for one of the algorithms Generate a key pair makes.
     const ok = Array.isArray(keys) && keys.every(function (one) {
-      return one && typeof one === 'object' && typeof one.d === 'string' &&
+      if (!one || typeof one !== 'object') {
+        return false;
+      }
+      if (String(one.kty) === 'AKP') {
+        return typeof one.priv === 'string' &&
+          stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(String(one.alg)) >= 0;
+      }
+      return typeof one.d === 'string' &&
         ['EC', 'OKP'].indexOf(String(one.kty)) >= 0;
     });
     log.debug("Leaving didValueProblem(). Private keys " +
               (ok ? 'ok' : 'refused') + ".");
-    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC or ' +
-      'OKP JWKs, written by Generate a key pair.';
+    return ok ? '' : 'didPrivateKeys holds a JSON array of private EC, ' +
+      'OKP or AKP JWKs, written by Generate a key pair.';
   }
   if (attribute === 'didPublicKeyJwk') {
     let jwk = null;
@@ -2871,6 +2906,10 @@ const FIELD_EXAMPLES = {
   oauthAllowedScope: 'profile',
   oauthPermissionBaseUri: 'https://api.example.com/',
   oauthPermission: 'read|Read your widgets',
+  // #1329: kind, key, language tag, then the sentence a page draws.
+  oauthLocalizedDescription: 'permission read fr Read the records',
+  // #1329: member, language tag, then the client_name or https URI.
+  oauthLocalizedClientMetadata: 'client_name fr Example application',
   oauthRoleGatedPermission: 'write',
   oauthDelegatedPermission: 'https://api.example.com/read',
   oauthGlobalConsent: 'openid',
@@ -3645,14 +3684,18 @@ function clientDisplayUriProblem(name, value) {
 }
 
 /**
- * What the sign-in and consent screens show about an OAuth client (#1300):
- * its name, its logo and the origin a page's `img-src` must name for it,
- * and its privacy policy and terms of service — each held to https again
- * here, a value that fails left out. Null for a client_id no application
- * answers to, and for one with none of the three.
+ * What the sign-in and consent screens show about an OAuth client (#1300,
+ * #1329): its name, its logo and the origin a page's `img-src` must name
+ * for the untagged logo, and its privacy policy and terms of service —
+ * each held to https again here, a value that fails left out. Language-
+ * tagged members are lists the browser picks from (`names`, `logos`,
+ * `policies`, `terms`); an empty list is omitted so a client with only
+ * the untagged three still answers `{ name, logo, logoOrigin, policy,
+ * tos }`. Null for a client_id no application answers to, and for one
+ * with none of the three and no translation that parses.
  *
  * @param clientId - the client_id the sign-in or consent is for
- * @returns `{ name, logo, logoOrigin, policy, tos }`, or null
+ * @returns the display, or null
  */
 function clientDisplayOf(clientId) {
   log.debug("Entering clientDisplayOf().");
@@ -3672,14 +3715,278 @@ function clientDisplayOf(clientId) {
   const logo = usable('oauthLogoUri');
   const policy = usable('oauthPolicyUri');
   const tos = usable('oauthTosUri');
-  if (!logo && !policy && !tos) {
+  const lists = LocalizedText.metadataLists(
+    fields.oauthLocalizedClientMetadata);
+  if (!logo && !policy && !tos && !lists.names.length &&
+      !lists.logos.length && !lists.policies.length && !lists.terms.length) {
     log.debug("Leaving clientDisplayOf(). Nothing to show.");
     return null;
   }
+  const shown = {
+    name: String(entry.name || valuesOf(fields.appName)[0] || id),
+    logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
+    policy: policy, tos: tos
+  };
+  if (lists.names.length) {
+    shown.names = lists.names;
+  }
+  if (lists.logos.length) {
+    shown.logos = lists.logos;
+  }
+  if (lists.policies.length) {
+    shown.policies = lists.policies;
+  }
+  if (lists.terms.length) {
+    shown.terms = lists.terms;
+  }
   log.debug("Leaving clientDisplayOf(). " + entry.identifier);
-  return { name: String(entry.name || valuesOf(fields.appName)[0] || id),
-           logo: logo, logoOrigin: logo ? new URL(logo).origin : '',
-           policy: policy, tos: tos };
+  return shown;
+}
+
+/**
+ * Every https origin a sign-in or consent shell must name in `img-src`
+ * for one client display (#1329): the untagged logo and every language-
+ * tagged logo. The document is not reloaded when the page's language
+ * changes, so every origin is named when the shell is drawn. This service
+ * never fetches a logo. The walk is anonymous: a named inner function
+ * would need its own entry and exit on a path that runs once per shell.
+ *
+ * @param display - `clientDisplayOf()`'s object, or null
+ * @returns origins, each once
+ */
+function clientDisplayImageOrigins(display) {
+  log.debug("Entering clientDisplayImageOrigins().");
+  const origins = [];
+  if (!display) {
+    log.debug("Leaving clientDisplayImageOrigins(). Nothing.");
+    return origins;
+  }
+  const uris = [];
+  if (display.logo) {
+    uris.push(display.logo);
+  }
+  (display.logos || []).forEach(function (row) {
+    if (row && row.uri) {
+      uris.push(row.uri);
+    }
+  });
+  uris.forEach(function (uri) {
+    if (clientDisplayUriProblem('logo_uri', uri)) {
+      return;
+    }
+    let origin = '';
+    try {
+      origin = new URL(String(uri)).origin;
+    } catch (e) {
+      log.debug("Caught in clientDisplayImageOrigins(): " +
+                ((e && e.message) || e));
+      // Already accepted as https; a URL that still throws is left out
+      // rather than failing the page.
+      return;
+    }
+    if (origin && origins.indexOf(origin) < 0) {
+      origins.push(origin);
+    }
+  });
+  log.debug("Leaving clientDisplayImageOrigins(). " + origins.length);
+  return origins;
+}
+
+/**
+ * The translations a consent, portal or GNAP page draws for one scope
+ * (#1329). A permission's rows come only from the resource that defines
+ * it, so a catalog sentence never overrides that permission's own
+ * description, and a delegated permission shows the same rows. Any other
+ * scope is the asking client's scope-kind rows, and for the six OpenID
+ * Connect scopes those are merged with the consent catalog (an
+ * administrator's tag wins over the same catalog tag).
+ *
+ * @param clientId - the client that asked
+ * @param scope - the scope token
+ * @param permission - `forPermission()`'s object, or null
+ * @returns `{ tag, text }` rows, possibly none
+ */
+function scopeDescriptions(clientId, scope, permission) {
+  log.debug("Entering scopeDescriptions().");
+  const token = String(scope == null ? '' : scope);
+  if (permission) {
+    const fields = (permission.application &&
+                    permission.application.fields) || {};
+    const rows = LocalizedText.descriptionRows(
+      fields.oauthLocalizedDescription, 'permission',
+      String(permission.name || ''));
+    log.debug("Leaving scopeDescriptions(). A permission.");
+    return rows;
+  }
+  const client = clientId ? forClientId(clientId) : null;
+  const admin = client
+    ? LocalizedText.descriptionRows(
+        (client.fields || {}).oauthLocalizedDescription, 'scope', token)
+    : [];
+  const rows = LocalizedText.merge(admin,
+                                    LocalizedText.oidcCatalogRows(token));
+  log.debug("Leaving scopeDescriptions(). " + rows.length);
+  return rows;
+}
+
+// A usable type definition read WITHOUT compiling its schema. The same
+// skips authorizationDetailsTypeOf() makes before it compiles one: empty,
+// too long, not JSON, not an object, a stray member, a bad name, a
+// built-in type, a description that is not a string, a location that is
+// not an absolute URI. A consent page walks every application's
+// definitions, and compiling each schema would be the cost this exists
+// to avoid.
+/**
+ * Reads one `oauthAuthorizationDetailsType` value as a name, a description
+ * and its locations, or null when the engine would skip it.
+ *
+ * @param value - the attribute value
+ * @returns `{ type, description, locations }`, or null
+ */
+function typeDefinitionBrief(value) {
+  log.debug("Entering typeDefinitionBrief().");
+  const text = String(value === undefined || value === null ? '' : value)
+    .trim();
+  if (!text || text.length > AUTHORIZATION_DETAILS_DEFINITION_MAX) {
+    log.debug("Leaving typeDefinitionBrief(). Empty or too long.");
+    return null;
+  }
+  let definition = null;
+  if (text.charAt(0) === '{') {
+    try {
+      definition = JSON.parse(text);
+    } catch (e) {
+      log.debug("Caught in typeDefinitionBrief(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving typeDefinitionBrief(). Not JSON.");
+      return null;
+    }
+  } else {
+    definition = { type: text };
+  }
+  if (!definition || typeof definition !== 'object' ||
+      Array.isArray(definition)) {
+    log.debug("Leaving typeDefinitionBrief(). Not an object.");
+    return null;
+  }
+  const stray = Object.keys(definition).some(function (name) {
+    return AUTHORIZATION_DETAILS_DEFINITION_MEMBERS.indexOf(name) < 0;
+  });
+  if (stray || authorizationDetailsTypeNameProblem(definition.type) ||
+      AUTHORIZATION_DETAILS_BUILT_IN.indexOf(definition.type) >= 0) {
+    log.debug("Leaving typeDefinitionBrief(). Unusable.");
+    return null;
+  }
+  if (definition.description !== undefined &&
+      typeof definition.description !== 'string') {
+    log.debug("Leaving typeDefinitionBrief(). description.");
+    return null;
+  }
+  const locations = [];
+  if (definition.locations !== undefined) {
+    if (!Array.isArray(definition.locations)) {
+      log.debug("Leaving typeDefinitionBrief(). locations.");
+      return null;
+    }
+    for (let i = 0; i < definition.locations.length; i++) {
+      if (authorizationDetailsLocationProblem(definition.locations[i])) {
+        log.debug("Leaving typeDefinitionBrief(). A location.");
+        return null;
+      }
+      locations.push(definition.locations[i]);
+    }
+  }
+  log.debug("Leaving typeDefinitionBrief().");
+  return { type: definition.type,
+           description: definition.description || '',
+           locations: locations };
+}
+
+/**
+ * The untagged description and the translations of one RFC 9396 type
+ * (#1329). The application is the first preferred id that declares the
+ * type — a client id, an audience, a GNAP resource-server URI, a
+ * permission base, the registry identifier, or one of the type's own
+ * locations — and, within one id, the declaration whose application
+ * identifier sorts first. When none of the preferred ids declare it, the
+ * first declaration in identifier order is the one, the same rule
+ * `AuthorizationDetails.declaredTypes` keeps. An empty untagged
+ * description on the chosen application falls back to that first
+ * declaration's text. The translations come from the chosen application
+ * only.
+ *
+ * @param typeName - the access type's name
+ * @param preferredIds - client id, then the right's or detail's locations
+ * @returns `{ description, descriptions }`
+ */
+function typePresentation(typeName, preferredIds) {
+  log.debug("Entering typePresentation().");
+  const name = String(typeName || '');
+  const empty = { description: '', descriptions: [] };
+  if (!name || authorizationDetailsTypeNameProblem(name)) {
+    log.debug("Leaving typePresentation(). Not a type name.");
+    return empty;
+  }
+  const kept = listing();
+  if (!kept) {
+    log.debug("Leaving typePresentation(). No listing.");
+    return empty;
+  }
+  const found = [];
+  kept.items.forEach(function (item) {
+    const record = item.record;
+    valuesOf((record.fields || {}).oauthAuthorizationDetailsType)
+      .forEach(function (one) {
+        const brief = typeDefinitionBrief(one);
+        if (brief && brief.type === name) {
+          found.push({ record: record, brief: brief });
+        }
+      });
+  });
+  if (!found.length) {
+    log.debug("Leaving typePresentation(). Undeclared.");
+    return empty;
+  }
+  found.sort(function (a, b) {
+    return String(a.record.identifier)
+      .localeCompare(String(b.record.identifier));
+  });
+  const ids = (preferredIds || []).map(function (one) {
+    return String(one == null ? '' : one);
+  }).filter(function (one) {
+    return !!one;
+  });
+  let chosen = null;
+  ids.forEach(function (id) {
+    if (chosen) {
+      return;
+    }
+    found.forEach(function (row) {
+      if (chosen) {
+        return;
+      }
+      const fields = row.record.fields || {};
+      const answers = row.record.identifier === id ||
+        valuesOf(fields.oauthClientId).indexOf(id) >= 0 ||
+        valuesOf(fields.oauthAudience).indexOf(id) >= 0 ||
+        valuesOf(fields.gnapResourceServerUri).indexOf(id) >= 0 ||
+        permissionBaseOf(fields.oauthPermissionBaseUri) === id ||
+        row.brief.locations.indexOf(id) >= 0;
+      if (answers) {
+        chosen = row;
+      }
+    });
+  });
+  if (!chosen) {
+    chosen = found[0];
+  }
+  const descriptions = LocalizedText.descriptionRows(
+    (chosen.record.fields || {}).oauthLocalizedDescription, 'type', name);
+  const description = chosen.brief.description ||
+    found[0].brief.description || '';
+  log.debug("Leaving typePresentation(). " +
+            String(chosen.record.identifier || ''));
+  return { description: description, descriptions: descriptions };
 }
 
 // ---------------------------------------------------------------------------
@@ -3814,7 +4121,8 @@ const ssfAllowedCache = realms.keyed(function () {
 // The answers kept per realm (2026-09-18). One per principal a Shared Signals
 // event has been about, so it grew with the people; at the bound the oldest
 // answer goes and is looked up again when next needed.
-const MAX_SSF_ALLOWED_ANSWERS = 4096;
+const CommonProperties = require('./properties');
+const MAX_SSF_ALLOWED_ANSWERS = CommonProperties.MAX_SSF_ALLOWED_ANSWERS;
 
 // Described to `/admin/caches` (#74, rule 3ap). A realm's answers are current
 // while its ou=applications has not changed since they were kept; the
@@ -4024,6 +4332,79 @@ function findSsfOwner(backing, wanted) {
   }
   log.debug("Leaving findSsfOwner(). No application.");
   return null;
+}
+
+// THE CERTIFICATES AN APPLICATION'S XML SIGNATURES ARE VERIFIED AGAINST
+// (#2404): its registered SAML signing certificates, its metadata signing
+// certificate and its stored `userCertificate` (a WS-Trust signer, #521),
+// read off the directory's attributes as `corsOriginsOfRealm()` reads, so no
+// view is built and no sealed key opened. `common/xml_rsa_grandfathered.js`
+// asks it once per realm.
+/**
+ * Lists every certificate an application in the ambient realm verifies XML
+ * signatures with.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function xmlSigningCertificatesOfRealm() {
+  log.debug("Entering xmlSigningCertificatesOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving xmlSigningCertificatesOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['samlsigningcertificate',
+                 'samlspmetadatasigningcertificate',
+                 'oauthsamlassertionsigningcertificate', 'usercertificate',
+                 'usercertificate;binary'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('base64')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving xmlSigningCertificatesOfRealm(). " + out.length + ".");
+  return out;
+}
+
+/**
+ * Lists every JWKS an application in the ambient realm stores
+ * (`oauthJwks`, `oauthAssertionJwks`). A `jwks_uri` is not stored here and
+ * is not returned: a key this realm has not kept is a new key. Read off the
+ * directory, as `xmlSigningCertificatesOfRealm()` is.
+ *
+ * @returns `[{ identifier, attribute, value }]`
+ */
+function storedJwksOfRealm() {
+  log.debug("Entering storedJwksOfRealm().");
+  const backing = store();
+  if (!backing) {
+    log.debug("Leaving storedJwksOfRealm(). No directory.");
+    return [];
+  }
+  const names = ['oauthjwks', 'oauthassertionjwks'];
+  const out = [];
+  backing.allApplications().forEach(function (entry) {
+    const attributes = byLowerName(entry.attributes);
+    const identifier = String(firstValue(attributes, 'appIdentifier') ||
+                              entry.dn || '');
+    names.forEach(function (name) {
+      [].concat(attributes[name] || []).forEach(function (value) {
+        out.push({ identifier: identifier, attribute: name,
+                   value: Buffer.isBuffer(value) ? value.toString('utf8')
+                                                 : String(value) });
+      });
+    });
+  });
+  log.debug("Leaving storedJwksOfRealm(). " + out.length + ".");
+  return out;
 }
 
 // Every origin any application in the ambient realm lists — what a request
@@ -5781,8 +6162,9 @@ function oidcRegistrationProblem(values) {
       'URL (OpenID Connect Registration section 2).');
   }
   // #1300: what the sign-in and consent screens show — clientDisplayOf().
-  // Only the plain member: a language-tagged one (`logo_uri#ja`, section
-  // 2.1) is kept in the registration as it was sent and drawn nowhere.
+  // The plain members. A language-tagged one (`client_name#fr`,
+  // Registration section 2.1) is checked just below (#1329) and stored
+  // by applyRegistrationFields(); the registration JSON still echoes it.
   for (let i = 0; i < CLIENT_DISPLAY_MEMBERS.length; i++) {
     const member = CLIENT_DISPLAY_MEMBERS[i][0];
     if (asked[member] === undefined) {
@@ -5794,6 +6176,14 @@ function oidcRegistrationProblem(values) {
       return { errorCode: 'STS-REG-0365', error: 'invalid_client_metadata',
                member: member, description: displayProblem };
     }
+  }
+  const taggedProblem = LocalizedText.registrationProblem(asked);
+  if (taggedProblem) {
+    log.debug("Leaving oidcRegistrationProblem(). A language tag.");
+    return { errorCode: taggedProblem.errorCode,
+             error: 'invalid_client_metadata',
+             member: taggedProblem.member,
+             description: taggedProblem.description };
   }
   log.debug("Leaving oidcRegistrationProblem(). Nothing refused.");
   return null;
@@ -7035,11 +7425,12 @@ const LIMITS_SCHEMA_TYPES = ['object', 'string', 'number', 'integer',
 
 // The longest maxLifetimeS a type may declare: a year, past which "maximum"
 // says nothing a token lifetime setting does not.
-const ACCESS_TYPE_MAX_LIFETIME_S = 31536000;
+const ACCESS_TYPE_MAX_LIFETIME_S = CommonProperties.ACCESS_TYPE_MAX_LIFETIME_S;
 
 // The largest definition an entry may hold: a schema is data a person wrote,
 // and every authorization request carrying the type compiles it once.
-const AUTHORIZATION_DETAILS_DEFINITION_MAX = 65536;
+const AUTHORIZATION_DETAILS_DEFINITION_MAX =
+  CommonProperties.AUTHORIZATION_DETAILS_DEFINITION_MAX;
 
 let authorizationDetailsAjv = null;
 
@@ -7264,7 +7655,7 @@ function authorizationDetailsTypeOf(value) {
 // already hold — and the console's Access types tab and /admin/mode's
 // `access-type-schemas` row show every stored one that fails.
 // ---------------------------------------------------------------------------
-const ACCESS_TYPE_PATTERN_MAX = 1024;
+const ACCESS_TYPE_PATTERN_MAX = CommonProperties.ACCESS_TYPE_PATTERN_MAX;
 
 // Every `pattern` keyword of a schema in the subset, each held to the bound.
 // As a sentence naming the path, or ''.
@@ -7760,7 +8151,16 @@ function authzenAttributeProblem(attribute, value) {
   }
   // Lazily: the catalogue is a library over the engine's model and this
   // module is required long before the XACML family.
-  const parsed = require('../authzen/authzen_catalogue').parse(text);
+  const catalogue = require('../authzen/authzen_catalogue');
+  // Before the grammar: its sentences can quote the value, and a quoted
+  // code in a 400 body is sent (#3020, #1426).
+  const coded = catalogue.operatorCodeProblem(text);
+  if (coded) {
+    log.debug("Leaving authzenAttributeProblem(). An operator code.");
+    return { code: 'STS-AUTHZEN-0172', message: attribute + ': ' + coded +
+             '.' };
+  }
+  const parsed = catalogue.parse(text);
   log.debug("Leaving authzenAttributeProblem(). " +
             (parsed.row ? 'A row.' : parsed.code));
   return parsed.row ? null
@@ -7778,7 +8178,7 @@ function authzenAttributeProblem(attribute, value) {
 // ---------------------------------------------------------------------------
 const STEP_UP_ACR_VALUE = /^[\x21\x23-\x5B\x5D-\x7E]{1,256}$/;
 
-const STEP_UP_MAX_AGE_LIMIT = 315360000;
+const STEP_UP_MAX_AGE_LIMIT = CommonProperties.STEP_UP_MAX_AGE_LIMIT;
 
 // One attribute value written through the console or `/admin-api`, as
 // `{ code, message }` or null. A CLEAR is never refused.
@@ -7996,6 +8396,20 @@ function normaliseFields(value) {
     // the update: the base absolute, each name a scope token, no name twice,
     // no operator error code in the name or the description (#1426), and no
     // permission on an entry with no base to identify it by.
+    // UNDER THE REALM'S XML RSA FLOOR (#2404): a create registers a key on
+    // a NEW entry, so only the exempt list admits a small one; a digest
+    // grandfathered for another partner does not (the review's S4).
+    if (XML_SIGNER_ATTRIBUTES.indexOf(name) >= 0) {
+      const weak = values.map(function (one) {
+        return stsCrypto.xmlRsaFloorRegistrationProblem(
+          samlCertificateBase64(one));
+      }).filter(Boolean)[0];
+      if (weak) {
+        errors.push('"' + name + '" is refused: ' + weak + '.');
+        code = code || 'STS-KEYS-0256';
+        return;
+      }
+    }
     if (name === 'oauthPermissionBaseUri') {
       const problem = permissionBaseProblem(values[0]);
       if (problem) {
@@ -8306,6 +8720,49 @@ function normaliseFields(value) {
       code = code || detailsProblems[0].code;
       return;
     }
+    // #1329: a translation, and language-tagged client metadata. Stored
+    // with the tag canonical, so fr-fr and fr-FR are one value. A second
+    // value of the same kind, key and tag (or member and tag) is refused
+    // among the values of this create. The whole value is scanned for an
+    // operator code before any sentence quotes a token.
+    if (name === 'oauthLocalizedDescription' ||
+        name === 'oauthLocalizedClientMetadata') {
+      const descriptions = name === 'oauthLocalizedDescription';
+      const stored = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < values.length; i++) {
+        const one = values[i];
+        const problem = descriptions
+          ? LocalizedText.descriptionProblem(one)
+          : LocalizedText.metadataProblem(one);
+        if (problem) {
+          errors.push(problem.problem);
+          code = code || problem.code;
+          return;
+        }
+        const spelled = descriptions
+          ? LocalizedText.descriptionStored(one)
+          : LocalizedText.metadataStored(one);
+        const id = descriptions
+          ? LocalizedText.descriptionIdentity(spelled)
+          : LocalizedText.metadataIdentity(spelled);
+        if (seen[id]) {
+          // Each sentence takes its own parse. One variable would be the
+          // union of the two, which neither function accepts.
+          errors.push(descriptions
+            ? LocalizedText.duplicateDescriptionSentence(
+                LocalizedText.parseDescription(spelled))
+            : LocalizedText.duplicateMetadataSentence(
+                LocalizedText.parseMetadata(spelled)));
+          code = code || (descriptions ? 'STS-REG-0376' : 'STS-REG-0377');
+          return;
+        }
+        seen[id] = true;
+        stored.push(spelled);
+      }
+      fields[name] = stored;
+      return;
+    }
     if (row.kind !== 'multi' && SEALED_FIELDS.indexOf(name) >= 0) {
       // PRIVATE KEY MATERIAL. Sealed here as well as in updateApplication()
       // because a create goes through this function and not through that one —
@@ -8544,7 +9001,7 @@ function shortName(identifier) {
     .slice(0, 12);
 }
 
-const MAX_RDN_LENGTH = 64;
+const MAX_RDN_LENGTH = CommonProperties.MAX_RDN_LENGTH;
 
 /**
  * Returns the `cn` for an identifier: itself, or a short stable name when it is
@@ -8876,7 +9333,7 @@ function loadNow(identifier) {
 // Bounded at MAX_LOAD_MEMO identifiers per realm per clock: past it the
 // kept answers are dropped and read again.
 // ---------------------------------------------------------------------------
-const MAX_LOAD_MEMO = 256;
+const MAX_LOAD_MEMO = CommonProperties.MAX_LOAD_MEMO;
 
 const loadMemo = realms.keyed(function () {
   return { version: null, byIdentifier: new Map() };
@@ -9975,7 +10432,9 @@ function seen(detail) {
 // have attributes are written to them as well, because those attributes are
 // what the checks read and what an operator edits.
 // ---------------------------------------------------------------------------
-function applyRegistrationFields(record, registration, statement) {
+// `options.created` says the entry is new with this registration, which is
+// when its response modes are derived (below).
+function applyRegistrationFields(record, registration, statement, options) {
   log.debug("Entering applyRegistrationFields().");
   const meta = registration || {};
   // HOW A SOFTWARE STATEMENT LET IT IN (RFC 7591 section 2.3, 2026-09-13), as
@@ -10195,14 +10654,45 @@ function applyRegistrationFields(record, registration, statement) {
       setField(record, row[1], meta[row[0]]);
     }
   });
+  // #1329: the language-tagged members, the whole set replaced the way the
+  // three untagged URIs are. A document that names none clears the
+  // attribute. The registration JSON above still echoes the keys as sent;
+  // this attribute is what the screens read. A tagged client_name does
+  // not replace the application's name.
+  delete record.fields.oauthLocalizedClientMetadata;
+  const taggedMeta = LocalizedText.registrationValues(meta);
+  if (taggedMeta.length) {
+    setField(record, 'oauthLocalizedClientMetadata', taggedMeta);
+  }
   // REPLACED, NOT ADDED TO (#289): the endpoints hold the client to these two
   // lists, and RFC 7592 section 2.2 replaces the whole registration, so an
   // update that narrows grant_types must narrow what the client may use. A
   // `multi` setField() only adds.
+  const responseTypesBefore = valuesOf(record.fields.oauthResponseType);
   delete record.fields.oauthGrantType;
   delete record.fields.oauthResponseType;
   setField(record, 'oauthGrantType', meta.grant_types);
   setField(record, 'oauthResponseType', meta.response_types);
+  // THE RESPONSE MODES IT NEEDS (ASVS 5.0.0 10.4.12, rcbj's decision):
+  // derived from the response types just written when this registration
+  // CREATES the entry — a dynamic registration, an OpenID Federation one, a
+  // seed — unless the entry already holds a list. On an entry that existed
+  // (an RFC 7592 update, a registration of an entry somebody made first) a
+  // list follows the new response types only where it was the derivation
+  // of the old ones: an administrator's list is kept, and an empty one
+  // stays empty, so no client stored before this change is restricted by a
+  // registration it makes. RFC 7591 and the IANA client-metadata registry
+  // have no member naming a response mode, so nothing in the document is
+  // read for it.
+  if ((options || {}).created) {
+    const derivedModes = responseModesFor(record.fields.oauthResponseType);
+    if (!valuesOf(record.fields.oauthResponseMode).length &&
+        derivedModes.length) {
+      setField(record, 'oauthResponseMode', derivedModes);
+    }
+  } else {
+    followDerivedResponseModes(record, responseTypesBefore);
+  }
   // #1296: the token response types the registration asked for are ALSO
   // the client's permission to use them, `oauthAllowedTokenResponseTypes`
   // — REPLACED for the same reason. The registration endpoint has already
@@ -10295,6 +10785,14 @@ function register(clientId, registration, options) {
   const loaded = load(clientId);
   const record = loaded.record;
   const now = Date.now();
+  // AN ENTRY ONLY A SIGHTING MADE (ASVS 5.0.0 10.4.12): `seen()` files a
+  // client_id the moment a request names it — an OpenID Federation client's
+  // first authorization request does, before its automatic registration —
+  // and writes no `appRegisteredBy`. A registration turning that into a
+  // registered client is its creation for the response modes below; an
+  // entry an administrator, a seed or an earlier registration made is not.
+  const sightingOnly = loaded.known && !record.registered &&
+    !valuesOf(record.fields.appRegisteredBy).length;
   record.registered = true;
   // Only when nobody registered it first: an administrator's entry that later
   // registers through RFC 7591 was still put here by the administrator.
@@ -10321,7 +10819,8 @@ function register(clientId, registration, options) {
     : 'registered through RFC 7591 dynamic client registration');
   if (registration.client_name) record.name = String(registration.client_name);
   applyRegistrationFields(record, registration,
-                          (options || {}).softwareStatement);
+                          (options || {}).softwareStatement,
+                          { created: !loaded.known || sightingOnly });
   const written = save(record);
   audit.audit({
     action: loaded.known ? 'application.update' : 'application.create',
@@ -11475,6 +11974,23 @@ function createApplication(detail) {
                ', from the credential the create carried') +
               '. Set oauthTokenEndpointAuthMethod explicitly to change it.');
   }
+  // THE RESPONSE MODES IT NEEDS (ASVS 5.0.0 10.4.12, rcbj's decision): a
+  // create that declares response types and names no `oauthResponseMode`
+  // gets the list they derive (responseModesFor()), so a client created
+  // here is held to the modes it needs without a second edit. A list the
+  // create names is the whole list; a create that declares no response
+  // type declares nothing to derive from, and its list stays empty — it is
+  // not held to a response type either.
+  if (!Object.prototype.hasOwnProperty.call(given.fields,
+                                            'oauthResponseMode')) {
+    const derivedModes = responseModesFor(record.fields.oauthResponseType);
+    if (derivedModes.length) {
+      setField(record, 'oauthResponseMode', derivedModes);
+      log.debug('applications: "' + identifier + '" declares response ' +
+                'types and named no oauthResponseMode, so it may use ' +
+                derivedModes.join(', ') + '.');
+    }
+  }
   // The flag is that determination, including a value the caller stated
   // when it agreed. An application that is not an OAuth client, and that
   // did not state the flag, is left without the attribute.
@@ -11616,6 +12132,44 @@ function strictOverrideProblem(attribute, value) {
   return '';
 }
 
+// ---------------------------------------------------------------------------
+// A GUARDED WRITE OF AN APPLICATION'S ATTRIBUTES (#2714): the store's
+// compare-and-swap, `ldap_server.js`'s `guardDirectoryWrite()` through the
+// directory slot. Call it in the SAME synchronous turn as the
+// `updateApplication()` calls it guards, after them: it answers a promise of
+// `{ held, conflicts }` once the flush carrying those writes has been
+// decided against the stored row, `held: false` meaning another request
+// worker or node changed a compared attribute first, whose values are then
+// already back in this process's memory (persistence/CLAUDE.md, *A guarded
+// directory write*). A slot without the guard (a test's stub) and a store no
+// other process writes answer `held: true` at once, as one process always
+// did; an application that is not there answers `held: false`.
+// ---------------------------------------------------------------------------
+/**
+ * Asks the store whether an application's attributes, just written, were
+ * still what this process read when the write met the stored row.
+ *
+ * @param identifier - the application
+ * @param compared - the attributes the write read and replaced
+ * @returns a promise of `{ held, conflicts }`
+ */
+function guardApplicationWrite(identifier, compared) {
+  log.debug("Entering guardApplicationWrite(). identifier=" + identifier);
+  const backing = store();
+  if (!backing || typeof backing.guardWrite !== 'function') {
+    log.debug("Leaving guardApplicationWrite(). No guard; one process.");
+    return Promise.resolve({ held: true, conflicts: [] });
+  }
+  const entry = backing.readApplication(String(identifier));
+  if (!entry || !entry.dn) {
+    log.debug("Leaving guardApplicationWrite(). No entry.");
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'no entry' });
+  }
+  log.debug("Leaving guardApplicationWrite(). " + entry.dn);
+  return backing.guardWrite(entry.dn, compared || [], []);
+}
+
 /**
  * Changes one attribute of an application, in the mode its schema row allows:
  * the door every console and API edit, and the delegated-permission actions, go
@@ -11749,8 +12303,8 @@ function updateApplication(identifier, change) {
   // update may not add one — the attribute an administrator means is
   // `oauthAllowedScope`. (A set of a list is refused above, STS-REG-0008.) A
   // REMOVE stays open, the tidy-up door every derived list keeps. A CREATE
-  // still accepts it as a seed, because several of the parent project's
-  // vendored jobs create their clients with one; nothing reads it as a
+  // still accepts it as a seed, because several protocol jobs create
+  // their clients with one; nothing reads it as a
   // permission either way. The OID4VC wallet, which RECONCILES one shared
   // entry, declares its scopes on `oauthAllowedScope` instead.
   if (attribute === 'oauthScope' && mode === 'add') {
@@ -12175,6 +12729,49 @@ function updateApplication(identifier, change) {
       return errorCodes.mark({ ok: false, errors: [problem] }, 'STS-REG-0365');
     }
   }
+  // #1329: a translation, and language-tagged client metadata. An add is
+  // checked and stored with the tag canonical. A remove names a value
+  // already on the entry and is not checked, the same asymmetry
+  // oauthPermission has. The audit sentence below quotes the canonical
+  // value, and only after this scan has passed.
+  if ((attribute === 'oauthLocalizedDescription' ||
+       attribute === 'oauthLocalizedClientMetadata') && mode === 'add') {
+    const descriptions = attribute === 'oauthLocalizedDescription';
+    const problem = descriptions
+      ? LocalizedText.descriptionProblem(value)
+      : LocalizedText.metadataProblem(value);
+    if (problem) {
+      log.debug("Leaving updateApplication(). Not a usable translation.");
+      return errorCodes.mark({ ok: false, errors: [problem.problem] },
+                             problem.code);
+    }
+    value = descriptions
+      ? LocalizedText.descriptionStored(value)
+      : LocalizedText.metadataStored(value);
+    const id = descriptions
+      ? LocalizedText.descriptionIdentity(value)
+      : LocalizedText.metadataIdentity(value);
+    const clash = valuesOf(loaded.record.fields[attribute]).some(
+      function (one) {
+        const other = descriptions
+          ? LocalizedText.descriptionIdentity(one)
+          : LocalizedText.metadataIdentity(one);
+        return !!other && other === id;
+      });
+    if (clash) {
+      // Each sentence takes its own parse. One variable would be the
+      // union of the two, which neither function accepts.
+      const sentence = descriptions
+        ? LocalizedText.duplicateDescriptionSentence(
+            LocalizedText.parseDescription(value))
+        : LocalizedText.duplicateMetadataSentence(
+            LocalizedText.parseMetadata(value));
+      log.debug("Leaving updateApplication(). That translation is already " +
+                "held.");
+      return errorCodes.mark({ ok: false, errors: [sentence] },
+                             descriptions ? 'STS-REG-0376' : 'STS-REG-0377');
+    }
+  }
   if (attribute === 'gnapOwnerLookupUri' && mode === 'set' && value) {
     const problem = ownerLookupUriProblem(value);
     if (problem) {
@@ -12373,10 +12970,37 @@ function updateApplication(identifier, change) {
                                '. Nothing was written.'] }, refused.code);
     }
   }
+  // THE RFC 7522 ISSUER'S CERTIFICATE IS AN XML SIGNER TOO (the review of
+  // #2408, B2): the same floor, the same code, this entry as the partner.
+  if (attribute === 'oauthSamlAssertionSigningCertificate' && value &&
+      mode !== 'remove') {
+    const weak = stsCrypto.xmlRsaFloorRegistrationProblem(
+      samlCertificateBase64(value),
+      { kind: 'application', name: String(identifier) });
+    if (weak) {
+      log.debug("Leaving updateApplication(). Under the RSA floor.");
+      return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                               'is refused: ' + weak +
+                               '. Nothing was written.'] }, 'STS-KEYS-0256');
+    }
+  }
   if (SAML_CERTIFICATE_ATTRIBUTES.indexOf(attribute) >= 0 && value) {
     value = samlCertificateBase64(value);
     if (mode !== 'remove') {
-      const problem = samlCertificateProblem(value);
+      // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3):
+      // refused by name, before the general check, so the operator reads
+      // which setting decides and how to exempt this one key. Only the
+      // exempt list, or this entry's own grandfathered key, admits one.
+      const partner = { kind: 'application', name: String(identifier) };
+      const weak = stsCrypto.xmlRsaFloorRegistrationProblem(value, partner);
+      if (weak) {
+        log.debug("Leaving updateApplication(). Under the RSA floor.");
+        return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
+                                 'is refused: ' + weak +
+                                 '. Nothing was written.'] },
+                               'STS-KEYS-0256');
+      }
+      const problem = samlCertificateProblem(value, partner);
       if (problem) {
         log.debug("Leaving updateApplication(). Not a usable certificate.");
         return errorCodes.mark({ ok: false, errors: ['`' + attribute + '` ' +
@@ -12426,6 +13050,9 @@ function updateApplication(identifier, change) {
   const record = loaded.record;
   let changed = false;
   let what = '';
+  // The response types before the write, for the derived response modes
+  // that follow them (followDerivedResponseModes()).
+  const responseTypesBefore = valuesOf(record.fields.oauthResponseType);
 
   // `appName` and `description` are not schema FIELDS — they are computed from
   // the record in attributesFor() — so they are written to the record itself.
@@ -12528,6 +13155,16 @@ function updateApplication(identifier, change) {
       delete record.fields[attribute];
     }
     what = 'removed "' + value + '" from ' + attribute;
+  }
+
+  // A DERIVED RESPONSE MODE LIST FOLLOWS ITS RESPONSE TYPES (ASVS 5.0.0
+  // 10.4.12): where `oauthResponseMode` holds exactly what the old response
+  // types derive, it is derived again from the new ones. A list an
+  // administrator wrote, and an empty one, are left as they are.
+  if (attribute === 'oauthResponseType' && changed &&
+      followDerivedResponseModes(record, responseTypesBefore)) {
+    what += ', and oauthResponseMode, derived from them, is now ' +
+      (valuesOf(record.fields.oauthResponseMode).join(', ') || 'empty');
   }
 
   // The stored flag follows the method (#466). Asked even when the method
@@ -12693,42 +13330,77 @@ function announceScopeRemoval(identifier, record, attribute, value) {
   };
   let match = null;
   let removed = '';
+  // THE SAME REMOVAL, AS THE TOKEN RECORDS IT REVOKES (ASVS 5.0.0 8.3.2):
+  // the clients whose tokens may carry it and what they carry, for
+  // `oauth-oidc/authorization_revocation.ts`, which reads each client's
+  // `cs:<client> <scope value>` index rows for exactly that — never every
+  // token the client was issued. Plain JSON, because a large change keeps
+  // it in a pending row.
+  let clients = [];
+  let carried = null;
   try {
-    if (attribute === 'oauthDelegatedPermission') {
-      const enforced = !mode.honoursUngrantedPermissions() ||
-        !!config.value('oauth2.delegatedPermissionsEnforced');
-      const defined = enforced ? forPermission(value) : null;
-      if (defined && defined.baseUri) {
-        removed = defined.name;
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 token.client_id === identifier &&
-                 audiences(token, defined.baseUri) && has(token.scope, removed);
-        };
+    switch (attribute) {
+      case 'oauthDelegatedPermission': {
+        const enforced = !mode.honoursUngrantedPermissions() ||
+          !!config.value('oauth2.delegatedPermissionsEnforced');
+        const defined = enforced ? forPermission(value) : null;
+        if (defined && defined.baseUri) {
+          removed = defined.name;
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   token.client_id === identifier &&
+                   audiences(token, defined.baseUri) && has(token.scope,
+                     removed);
+          };
+          clients = [identifier];
+          carried = { scopes: [removed, String(value)],
+                      audience: defined.baseUri };
+        }
+        break;
       }
-    } else if (attribute === 'oauthPermission') {
-      const base = permissionBaseOf((record.fields || {})
-        .oauthPermissionBaseUri);
-      removed = parsePermissionValue(value).name;
-      if (base && removed) {
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 audiences(token, base) && has(token.scope, removed);
-        };
+      case 'oauthPermission': {
+        const base = permissionBaseOf((record.fields || {})
+          .oauthPermissionBaseUri);
+        removed = parsePermissionValue(value).name;
+        if (base && removed) {
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   audiences(token, base) && has(token.scope, removed);
+          };
+          const id = permissionIdOf(base, removed);
+          const kept = listing();
+          clients = kept ? (kept.byDelegatedPermission.get(id) || [])
+            .map(function (item) {
+              return String(item.record.identifier || '');
+            }).filter(Boolean) : [];
+          carried = { scopes: [removed, id], audience: base };
+        }
+        break;
       }
-    } else if (attribute === 'oauthAllowedScope') {
-      const judged = require('./scope_policy').judge(value, identifier);
-      if (judged.kept.indexOf(value) < 0) {
-        removed = value;
-        match = function (token) {
-          return token.claimSet === 'access_token' &&
-                 token.client_id === identifier && has(token.scope, removed);
-        };
+      case 'oauthAllowedScope': {
+        const judged = require('./scope_policy').judge(value, identifier);
+        if (judged.kept.indexOf(value) < 0) {
+          removed = value;
+          match = function (token) {
+            return token.claimSet === 'access_token' &&
+                   token.client_id === identifier && has(token.scope, removed);
+          };
+          clients = [identifier];
+          carried = { scopes: [removed] };
+        }
+        break;
       }
     }
     if (!match) {
       log.debug("Leaving announceScopeRemoval(). No issued claim moved.");
       return;
+    }
+    if (carried && clients.length) {
+      require('../oauth-oidc/authorization_revocation').clientTokensNarrowed({
+        clients: clients, carried: carried,
+        change: attribute + ' remove', target: String(identifier),
+        why: '"' + removed + '" is no longer granted through ' + attribute +
+             ' on "' + identifier + '"' });
     }
     require('../ssf/account_signals').claimsFanOut({
       protocol: 'Applications', initiatingEntity: 'admin', match: match,
@@ -13175,7 +13847,11 @@ function putClientSecret(record, value, options) {
     return false;
   }
   const held = clientSecretRecordsOf(record.fields);
-  if (held.some(function (one) { return one.secret === parsed.secret; })) {
+  // Compared in constant time (ASVS 5.0.0 11.2.4): a `===` on a secret
+  // returns at the first differing character.
+  if (held.some(function (one) {
+    return stsCrypto.constantTimeEquals(one.secret, parsed.secret);
+  })) {
     log.debug("Leaving putClientSecret(). Already held.");
     return false;
   }
@@ -13260,7 +13936,7 @@ function sweepClientSecrets(nowMs) {
 // this gives it a turn every CLIENT_SECRET_SWEEP_SLICE applications. The
 // decisions are `sweepClientSecretOf()`'s, the same as the form above.
 /** Applications judged between two turns of the event loop (#704). */
-const CLIENT_SECRET_SWEEP_SLICE = 50;
+const CLIENT_SECRET_SWEEP_SLICE = CommonProperties.CLIENT_SECRET_SWEEP_SLICE;
 
 /**
  * `sweepClientSecrets()`, a turn of the event loop every
@@ -14269,7 +14945,7 @@ function samlCertificateBase64(value) {
  * @param value - the certificate, PEM or base64
  * @returns the refusal sentence, or ''
  */
-function samlCertificateProblem(value) {
+function samlCertificateProblem(value, partner) {
   log.debug("Entering samlCertificateProblem().");
   const der = samlCertificateBase64(value);
   if (!der) {
@@ -14282,7 +14958,8 @@ function samlCertificateProblem(value) {
   }
   // ANY KEY `common/crypto.js` VERIFIES AN XML SIGNATURE WITH (section 1a,
   // since the #37 follow-up): RSA, EC, Ed25519, Ed448, DSA, ML-DSA, SLH-DSA.
-  const problem = stsCrypto.xmlSignatureKeyProblem(der);
+  const problem = stsCrypto.xmlSignatureKeyProblem(der,
+    { partner: partner || null });
   if (problem) {
     log.debug("Leaving samlCertificateProblem(). " + problem);
     return problem;
@@ -14422,6 +15099,120 @@ function replaceSamlMetadataFields(identifier, replacements, options) {
 }
 
 // ---------------------------------------------------------------------------
+// WRITE WHAT A WS-FEDERATION RELYING PARTY'S METADATA SAYS, IN ONE SAVE
+// (#2993). `ws-federation/rp_metadata.ts`'s `consume()` is the one caller,
+// with values it derived from a document an administrator chose, so this is
+// not a door either: no form or operation reaches it with a caller's
+// attribute names. It writes two things and nothing else:
+//
+//   * `certificate` REPLACES `samlEncryptionCertificate` — the relying
+//     party's own statement of the key it decrypts with, as SAML 2.0
+//     metadata consumption replaces it. It is held to the paranoid
+//     registration check (#1360) every other write of the attribute meets,
+//     `createApplication()`'s and `updateApplication()`'s, so the metadata
+//     is not a way round it.
+//   * `replyUrl` is ADDED to `wsfedReplyUrl` ONLY WHERE THE ENTRY HAS NONE
+//     (rcbj on #2993): an address an operator registered is never displaced
+//     by a document, and an entry with one keeps it. The question is asked
+//     of the record loaded for this save, inside the same synchronous turn,
+//     so two consumptions cannot both find the attribute empty and leave
+//     two addresses (concurrency is a default requirement). Written here it
+//     is an explicit registration, so an observed mark on it goes, as
+//     `updateApplication()`'s `add` does.
+// ---------------------------------------------------------------------------
+/**
+ * Writes a WS-Federation relying party's metadata onto its entry, in one save:
+ * the encryption certificate, and the reply address where the entry has none.
+ * Called by `ws-federation/rp_metadata.ts` alone.
+ *
+ * @param identifier - the application's identifier
+ * @param found - `certificate` (base64 DER or PEM) and `replyUrl`, each
+ *   optional
+ * @param options - `actor` and `how`
+ * @returns `ok`, `replyUrl` (`added`, `present`, `kept` or `none`) and
+ *   `certificate` (`written` or `none`), or `ok: false` with `errors`
+ */
+function consumeWsFedMetadataFields(identifier, found, options) {
+  log.debug("Entering consumeWsFedMetadataFields(). identifier=" +
+            identifier);
+  const opts = options || {};
+  const want = found || {};
+  const loaded = load(identifier);
+  if (!loaded.known) {
+    log.debug("Leaving consumeWsFedMetadataFields(). No such application.");
+    return errorCodes.mark({ ok: false, errors: ['There is no application ' +
+                             'called "' + identifier + '" in this ' +
+                             'registry.'] }, 'STS-REG-0021');
+  }
+  const record = loaded.record;
+  const certificate = samlCertificateBase64(want.certificate);
+  if (certificate) {
+    const refused = require('./certificate_trust').registrationProblem(
+      'encryption-recipient', Buffer.from(certificate, 'base64'));
+    if (refused) {
+      log.debug("Leaving consumeWsFedMetadataFields(). Paranoid: " +
+                refused.code);
+      return errorCodes.mark({ ok: false, errors: ['The metadata\'s ' +
+                               'encryption certificate is refused: ' +
+                               refused.why + '. Nothing on the entry was ' +
+                               'changed.'] }, refused.code);
+    }
+  }
+  const attributes = [];
+  let certificateState = 'none';
+  if (certificate) {
+    certificateState = 'written';
+    if (String(record.fields.samlEncryptionCertificate || '') !==
+        certificate) {
+      record.fields.samlEncryptionCertificate = certificate;
+      attributes.push('samlEncryptionCertificate');
+    }
+  }
+  let replyState = 'none';
+  const reply = String(want.replyUrl || '').trim();
+  if (reply) {
+    const have = valuesOf(record.fields.wsfedReplyUrl);
+    if (!have.length) {
+      record.fields.wsfedReplyUrl = [reply];
+      clearObservedMark(record, 'wsfedReplyUrl', reply);
+      attributes.push('wsfedReplyUrl');
+      replyState = 'added';
+    } else {
+      replyState = have.indexOf(reply) >= 0 ? 'present' : 'kept';
+    }
+  }
+  if (!attributes.length) {
+    log.debug("Leaving consumeWsFedMetadataFields(). Nothing changed.");
+    return { ok: true, changed: false, certificate: certificateState,
+             replyUrl: replyState };
+  }
+  record.lastAt = record.lastAt || Date.now();
+  if (!save(record) && store()) {
+    log.debug("Leaving consumeWsFedMetadataFields(). The entry would not " +
+              "take it.");
+    return errorCodes.mark({ ok: false, errors: ['The application entry ' +
+                             'would not take the consumed metadata.'] },
+                           'STS-REG-0162');
+  }
+  audit.audit({
+    action: 'application.update', actor: opts.actor || '',
+    protocol: 'WS-Federation', channel: 'internal',
+    target: String(identifier),
+    summary: 'Application "' + identifier + '": its WS-Federation relying ' +
+             'party metadata was consumed (' + (opts.how || 'unstated') + ')',
+    detail: { identifier: String(identifier), attributes: attributes,
+              mode: 'consume-wsfed-metadata' }
+  });
+  log.info('applications: "' + identifier + '" — WS-Federation relying ' +
+           'party metadata consumed (' + (opts.how || 'unstated') + '): ' +
+           attributes.join(', ') + '.');
+  log.debug("Leaving consumeWsFedMetadataFields().");
+  return { ok: true, changed: true, certificate: certificateState,
+           replyUrl: replyState,
+           application: viewAfterWrite(identifier, record) };
+}
+
+// ---------------------------------------------------------------------------
 // THE OBSERVED SIGNING CERTIFICATE: CONFIRM IT, OR DISCARD IT (2026-09-17,
 // #37). confirmReturnAddress()'s pair for the one thing a SAML request brings
 // with it that could become a trust anchor. Confirming MOVES it onto
@@ -14490,7 +15281,16 @@ function confirmSigningCertificate(identifier, options) {
     log.debug("Leaving confirmSigningCertificate(). Refused.");
     return found;
   }
-  const problem = samlCertificateProblem(found.observed);
+  const partner = { kind: 'application', name: String(identifier) };
+  const weak = stsCrypto.xmlRsaFloorRegistrationProblem(found.observed,
+                                                        partner);
+  if (weak) {
+    log.debug("Leaving confirmSigningCertificate(). Under the RSA floor.");
+    return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
+                             'cannot be registered: ' + weak + '. Discard ' +
+                             'it instead.'] }, 'STS-KEYS-0256');
+  }
+  const problem = samlCertificateProblem(found.observed, partner);
   if (problem) {
     log.debug("Leaving confirmSigningCertificate(). Not usable.");
     return errorCodes.mark({ ok: false, errors: ['The observed certificate ' +
@@ -14542,11 +15342,31 @@ function discardSigningCertificate(identifier, options) {
 // not be in the registry at all — a client_id somebody typed wrong, a realm
 // from a test that is over. It is the one operation here that LOSES a fact, so
 // it says so in the message rather than reporting a tidy success.
+//
+// A SEEDED APPLICATION OF THIS SERVICE IS THE EXCEPTION (#1393). Forgetting
+// sts-admin-console takes the console offline until a restart could reseed
+// it, and the same is true of every identifier internalApplications() names.
+// The refusal is recorded as STS-REG-0380 and the entry stays. What remains
+// allowed is a change of its attributes — redirect URIs, the secret and its
+// rotation, scopes, grant types, response types, session bounds,
+// certificates, protocols, delegated permissions, consent, the description —
+// and withdrawing its dynamic registration (forgetRegistration()), which
+// leaves the entry and its redirect URIs. `undo: true` does not bypass this:
+// an undone create of one of these identifiers is the same removal. An
+// identifier that is not in the directory is still STS-REG-0021, asked
+// first, so a name that was never seeded says there is nothing to delete.
+// applications.seedInternal off does not make the names deletable.
+// sts-debugger-api is not one of these; retireDebuggerApiApplication() still
+// removes a seeded copy of that retired name. Inbound SCIM declares User and
+// Group only, so it never reaches an application entry; the outbound SCIM
+// client's removal calls this function and meets the same refusal.
 /**
  * Deletes an application's entry entirely; audited.
  *
+ * A seeded application of this service is refused (STS-REG-0380, #1393).
+ *
  * @param identifier - the application's identifier
- * @param options - `actor`
+ * @param options - `actor`; `undo` does not bypass a seeded application
  * @returns `ok` and a message, or `ok: false` with `errors`
  */
 function deleteApplication(identifier, options) {
@@ -14571,6 +15391,27 @@ function deleteApplication(identifier, options) {
         'here.'] },
                            'STS-REG-0021');
   }
+  // After the unknown check, so a name that is not here is still
+  // STS-REG-0021. The directory slot refuses the same identifiers unless
+  // absentForReseed() asks it to stand in for an entry a restored store
+  // never held; this door never passes that flag, undo included.
+  if (isInternalIdentifier(identifier)) {
+    // Recorded here, not only by the HTTP funnel: the outbound SCIM client,
+    // an OpenID Federation undo and a metadata refresh call this directly.
+    const sentence = protectedApplicationSentence(identifier);
+    audit.failure('STS-REG-0380', {
+      action: 'application.delete', actor: opts.actor || '',
+      protocol: 'console', channel: 'internal',
+      target: String(identifier), summary: sentence
+    });
+    log.warn(errorCodes.tag('STS-REG-0380') + 'applications: "' +
+      identifier + '" is one of this service\'s own applications ' +
+      'and was not deleted.');
+    log.debug("Leaving deleteApplication(). A seeded application.");
+    log.debug("Leaving deleteApplication().");
+    return errorCodes.mark({ ok: false, errors: [sentence] },
+                           'STS-REG-0380');
+  }
   // Read BEFORE the entry goes: the retirement below needs the reference.
   const fgaPolicy = String(valuesOf(loaded.record.fields.appFgaPolicy)[0] ||
                            '');
@@ -14582,13 +15423,22 @@ function deleteApplication(identifier, options) {
                                                  '"' + identifier + '".'] },
                            'STS-REG-0022');
   }
+  // An UNDONE create is marked as the compensation it is (#1590's smaller
+  // option): the row names the act it undoes, so the create row before it
+  // reads as one pair, not as an application that existed.
   audit.audit({
     action: 'application.delete', actor: opts.actor || '', protocol: 'console',
     channel: 'internal', target: String(identifier),
-    summary: 'Application "' + identifier + '" was deleted from the registry',
-    detail: { identifier: String(identifier),
+    summary: opts.undo
+      ? 'Application "' + identifier + '" was removed again: ' +
+        String(opts.undo)
+      : 'Application "' + identifier + '" was deleted from the registry',
+    detail: Object.assign({ identifier: String(identifier),
               authentications: loaded.record.authentications,
-              registered: loaded.record.registered }
+              registered: loaded.record.registered },
+            opts.undo ? { compensation: true,
+                          undoes: String(opts.undoes || ''),
+                          why: String(opts.undo) } : {})
   });
   log.info('applications: "' + identifier + '" was deleted. ' + count() + ' ' +
       'left.');
@@ -14596,7 +15446,10 @@ function deleteApplication(identifier, options) {
   // ITS FINE-GRAINED POLICY IS RETIRED, NOT DELETED (#564, decision 3):
   // disabled and marked orphaned, kept for audit until an administrator
   // removes it.
-  fgaHook('deleted', String(identifier), opts.actor || '', fgaPolicy);
+  // An UNDONE create's policy is removed, not retired (#1590's smaller
+  // option; FgaPolicies.discard()), where the installed lifecycle can.
+  fgaHook(opts.undo && fgaLifecycle && fgaLifecycle.undone ? 'undone'
+    : 'deleted', String(identifier), opts.actor || '', fgaPolicy);
   log.debug("Leaving deleteApplication(). Gone.");
   log.debug("Leaving deleteApplication().");
   return { ok: true,
@@ -15186,13 +16039,39 @@ function importApplicationLdif(text, options) {
       written = false;
     }
     if (!written) {
-      log.debug("Leaving importApplicationLdif(). Secrets not written.");
-      return errorCodes.mark({ ok: false, errors: ['"' + identifier + '" ' +
-                                   'was created, but its client secrets ' +
-                                   'could not be written (they would not ' +
-                                   'seal, or the directory refused the ' +
-                                   'write). Add one on its Credentials ' +
-                                   'tab.'] }, 'STS-REG-0352');
+      // THE CREATE IS UNDONE (ASVS 5.0.0 2.3.3, #1590's smaller option). An
+      // application left without the secrets the file gave it is not the
+      // application that was imported: a client configured from the same
+      // file would fail to authenticate against it, and a second import of
+      // the file would be refused as a duplicate (STS-REG-0349). So the
+      // entry goes again, and the refusal says nothing was imported.
+      //
+      // THE UNIT FIRST (#1590 P8): where it holds the entry's image, its
+      // rollback undoes the create, the policy made for it and anything
+      // else the import wrote, and writes the persistence.unit-rolled-back
+      // row; the delete below, with its compensation row, is for where it
+      // cannot.
+      const backingNow = store();
+      const appDn = backingNow && backingNow.applicationDnOf
+        ? String(backingNow.applicationDnOf(identifier) || '') : '';
+      const undone = appDn && writeScope.undoOperation(
+        'its client secrets could not be written, so the import that ' +
+        'created "' + identifier + '" was undone', [['d', appDn]])
+        ? { ok: true }
+        : deleteApplication(identifier, {
+          actor: opts.actor || '',
+          undo: 'its client secrets could not be written, so the import ' +
+                'that created it was undone',
+          undoes: 'application.import' });
+      log.debug("Leaving importApplicationLdif(). Secrets not written; " +
+                (undone.ok ? "the create was undone." : "the undo failed."));
+      return errorCodes.mark({ ok: false, errors: [undone.ok
+        ? 'Nothing was imported: the client secrets in the file could not ' +
+          'be written (they would not seal, or the directory refused the ' +
+          'write), so "' + identifier + '" was not kept without them.'
+        : '"' + identifier + '" was created, but its client secrets could ' +
+          'not be written, and it could not be removed again: delete it ' +
+          'and import the file once more.'] }, 'STS-REG-0352');
     }
   }
   audit.audit({
@@ -15371,8 +16250,9 @@ function fieldsWithDescription(fields, record) {
 // ---------------------------------------------------------------------------
 // THE RESPONSE MODES A CLIENT MAY ASK FOR (#2247, ASVS 5.0.0 10.4.12), held
 // by the authorization endpoint in every mode beside the server's own
-// `response_modes_supported`. An EMPTY list restricts nothing, the rule of
-// `oauthResponseType`, so no client that exists today is changed by it.
+// `response_modes_supported`. This answers the STORED list: an EMPTY one is
+// null here, and what it stands for is the endpoint's question — in product
+// the derivation (derivedResponseModesOf(), below), in development any mode.
 // Read by stored name: this module is the application register's codec.
 // ---------------------------------------------------------------------------
 /**
@@ -15397,6 +16277,236 @@ function allowedResponseModesOf(clientId) {
     });
   log.debug("Leaving allowedResponseModesOf(). " + modes.length + ".");
   return modes.length ? modes : null;
+}
+
+// ---------------------------------------------------------------------------
+// THE RESPONSE MODES A CLIENT NEEDS, FROM THE RESPONSE TYPES IT DECLARES
+// (ASVS 5.0.0 10.4.12, rcbj's decision: a client REGISTERED or SEEDED gets
+// `oauthResponseMode` derived from what it registered, so a new client is
+// held to the modes it needs without an administrator writing a list). ONE
+// FUNCTION, asked by every door that writes the list: a registration that
+// creates the entry and a seed (applyRegistrationFields()), the console's
+// and `/admin-api`'s create (createApplication()), and the doors that change
+// the response types of a client whose list was derived
+// (followDerivedResponseModes()).
+//
+// THE DERIVATION, a response type's default mode and the two that deliver
+// the same response no less safely:
+//
+//   * `query` where a declared type is `code` or `none` — their default
+//     (OAuth 2.0 Multiple Response Type Encoding Practices sections 2.1 and
+//     5). `fragment` where one is anything else — the default of every type
+//     carrying `token` or `id_token`, which section 2.1 says MUST NOT use
+//     the query.
+//   * `form_post` ALWAYS (OAuth 2.0 Form Post Response Mode applies to every
+//     response type). It carries the same parameters in a POST body, out of
+//     the URL, the history and the Referer, so it widens nothing the default
+//     mode exposes — and RFC 7591 has no member a client could ask for it
+//     with: the OpenID Foundation's form post profiles register their
+//     response types and then ask for `form_post`.
+//   * JARM's twin of each of those, and `jwt`, which is the default's twin
+//     (JARM section 2.3). A JARM mode delivers through the same channel as
+//     its plain mode, signed, so it widens nothing either; and JARM section
+//     2.2 makes `authorization_signed_response_alg` default to RS256, so a
+//     client that registered no algorithm is still a JARM client by the
+//     specification — FAPI 2.0 Message Signing and FAPI 1.0 Advanced
+//     clients ask for `jwt` without registering one.
+//
+// So what a derived list REFUSES is the other family: a `code` client is
+// never answered in a fragment (or `fragment.jwt`), and a client of the
+// fragment types never in a query string. A client of both gets every mode.
+// NO DECLARED RESPONSE TYPE DERIVES NOTHING — an empty list, which restricts
+// nothing, `oauthResponseType`'s own rule: a client that declares no
+// response type is not held to one either, and a back-channel client
+// (`response_types: []`) never reaches the authorization endpoint.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the response modes a client declaring these response types needs,
+ * in `FLOW_RESPONSE_MODES`' order.
+ *
+ * @param responseTypes - the response types (a list, or one value)
+ * @returns the modes; empty when no response type is declared
+ */
+function responseModesFor(responseTypes) {
+  log.debug("Entering responseModesFor().");
+  const types = valuesOf(responseTypes).map(canonicalResponseType)
+    .filter(Boolean);
+  if (!types.length) {
+    log.debug("Leaving responseModesFor(). No response type.");
+    return [];
+  }
+  const queryDefault = function (type) {
+    return type === 'code' || type === 'none';
+  };
+  const query = types.some(queryDefault);
+  const fragment = types.some(function (type) {
+    return !queryDefault(type);
+  });
+  const wanted = ['form_post', 'jwt', 'form_post.jwt']
+    .concat(query ? ['query', 'query.jwt'] : [])
+    .concat(fragment ? ['fragment', 'fragment.jwt'] : []);
+  const out = FLOW_RESPONSE_MODES.filter(function (mode) {
+    return wanted.indexOf(mode) >= 0;
+  });
+  log.debug("Leaving responseModesFor(). " + out.join(' ') + ".");
+  return out;
+}
+
+/**
+ * Whether two lists of response modes hold the same values, in any order.
+ *
+ * @param one - a list
+ * @param other - another
+ * @returns true when they hold the same values
+ */
+function sameResponseModes(one, other) {
+  log.debug("Entering sameResponseModes().");
+  const a = valuesOf(one).map(String).sort();
+  const b = valuesOf(other).map(String).sort();
+  log.debug("Leaving sameResponseModes().");
+  return a.length === b.length && a.every(function (value, index) {
+    return value === b[index];
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A DERIVED LIST FOLLOWS ITS RESPONSE TYPES; ANY OTHER LIST IS LEFT ALONE.
+// When a client's response types change — an RFC 7592 update replacing its
+// registration, or an administrator's edit of `oauthResponseType` — its
+// `oauthResponseMode` is derived again only where it holds EXACTLY what the
+// old response types derive, which is what responseModesFor() wrote. A list
+// an administrator wrote or edited is theirs and is kept, and an EMPTY list
+// stays empty: every client stored before the derivation existed is
+// unrestricted, and BACKWARDS COMPATIBILITY (rcbj, 2026-11-11) keeps it so
+// until somebody writes a list for it. No migration writes one.
+// ---------------------------------------------------------------------------
+/**
+ * Derives a client's response modes again after its response types changed,
+ * where the list it held was the derivation of the old ones.
+ *
+ * @param record - the application record, its new response types on it
+ * @param typesBefore - the response types it declared before the change
+ * @returns true when the list was rewritten
+ */
+function followDerivedResponseModes(record, typesBefore) {
+  log.debug("Entering followDerivedResponseModes().");
+  const held = valuesOf(record.fields.oauthResponseMode);
+  const derivedBefore = responseModesFor(typesBefore);
+  if (!held.length || !derivedBefore.length ||
+      !sameResponseModes(held, derivedBefore)) {
+    log.debug("Leaving followDerivedResponseModes(). Not a derived list.");
+    return false;
+  }
+  const after = responseModesFor(record.fields.oauthResponseType);
+  if (sameResponseModes(held, after)) {
+    log.debug("Leaving followDerivedResponseModes(). Unchanged.");
+    return false;
+  }
+  delete record.fields.oauthResponseMode;
+  if (after.length) {
+    setField(record, 'oauthResponseMode', after);
+  }
+  log.debug("Leaving followDerivedResponseModes(). " +
+            (after.join(' ') || "Cleared") + ".");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// AN EMPTY LIST, DERIVED AT REQUEST TIME (rcbj's decision on ASVS 5.0.0
+// 10.4.12, 2026-11-30: "Derive at request time"). Where `mode.js`'s
+// derivesEmptyResponseModes() says so — product, unless
+// `oauth2.emptyResponseModesMeanAny` is on — a client whose
+// `oauthResponseMode` lists nothing is held at the authorization endpoint
+// (and PAR, which vets the same request) to what responseModesFor() would
+// have written for it: the derivation of its declared response types.
+// NOTHING STORED CHANGES — the list stays empty, and writing one is still
+// the administrator's. A client that declares NO response type is given RFC
+// 7591 section 2's default, `code`, as registration defaults it
+// (grantsAndResponseTypesOf()) and as the endpoint already holds it in
+// product (#1479, narrowsUndeclaredGrants()) — and from `code` alone even
+// where that check would let it ask for the implicit types (rcbj on #2374:
+// the restriction wins). A client nobody knows
+// is not held here: the endpoint's earlier checks decide it.
+//
+// NO CLIENT IS AN EXCEPTION HERE (rcbj on #2374). The three static surfaces
+// sign in with `code` and ask for `fragment` (#1454), which `code`'s
+// derivation does not hold; an entry of theirs seeded before its list
+// existed is given the list at start instead
+// (fillStaticSurfaceResponseModes(), run by the seed before anything
+// binds), so this reading never meets one with an empty list.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the response modes an EMPTY `oauthResponseMode` list stands for,
+ * derived from the client's declared response types (RFC 7591's `code`
+ * where it declares none).
+ *
+ * @param clientId - the client id
+ * @returns the derived modes, or null when the client is unknown
+ */
+function derivedResponseModesOf(clientId) {
+  log.debug("Entering derivedResponseModesOf().");
+  const loaded = load(String(clientId || ''));
+  if (!loaded.known) {
+    log.debug("Leaving derivedResponseModesOf(). Not known.");
+    return null;
+  }
+  const modes = responseModesForFields(loaded.record.fields || {});
+  log.debug("Leaving derivedResponseModesOf(). " + modes.join(' ') + ".");
+  return modes;
+}
+
+/**
+ * Says what an application's EMPTY `oauthResponseMode` stands for, for the
+ * console's OAuth block and `/admin-api`'s application view: null where the
+ * list names any mode; otherwise whether this realm derives it
+ * (mode.derivesEmptyResponseModes()) and, if so, the modes.
+ *
+ * @param fields - the application's stored fields
+ * @returns null, or `{ derived, modes }`
+ */
+function emptyResponseModesOf(fields) {
+  log.debug("Entering emptyResponseModesOf().");
+  const held = valuesOf((fields || {}).oauthResponseMode)
+    .map(function (one) {
+      return String(one).trim();
+    })
+    .filter(Boolean);
+  if (held.length) {
+    log.debug("Leaving emptyResponseModesOf(). A list is held.");
+    return null;
+  }
+  const derived = !!mode.derivesEmptyResponseModes();
+  log.debug("Leaving emptyResponseModesOf(). derived=" + derived + ".");
+  return { derived: derived,
+           modes: derived ? responseModesForFields(fields || {}) : [] };
+}
+
+/**
+ * Returns the response modes an empty `oauthResponseMode` stands for, from
+ * an application's stored fields (derivedResponseModesOf()'s reading, for a
+ * view that already holds the entry).
+ *
+ * @param fields - the application's stored fields
+ * @returns the derived modes
+ */
+function responseModesForFields(fields) {
+  log.debug("Entering responseModesForFields().");
+  const declared = valuesOf((fields || {}).oauthResponseType)
+    .map(canonicalResponseType).filter(Boolean);
+  let types = declared;
+  if (!types.length) {
+    // RFC 7591's default, `code`, ONLY (rcbj on #2374, 2026-11-30: properly
+    // restricted) — even where #1479's check lets such a client ask for the
+    // implicit types (the `implicit` grant declared, or
+    // `oauth2.allowUndeclaredGrants` on). The restriction wins: such a
+    // client asking for a fragment is refused here, and an operator declares
+    // its response types or an explicit list, or turns on
+    // `oauth2.emptyResponseModesMeanAny`.
+    types = ['code'];
+  }
+  const modes = responseModesFor(types);
+  log.debug("Leaving responseModesForFields(). " + modes.length + ".");
+  return modes;
 }
 
 /**
@@ -15673,6 +16783,10 @@ function buildListing(backing) {
     byDecryptionKey: new Map(),
     byPermission: new Map(),
     byPermissionBase: new Map(),
+    // ASVS 5.0.0 8.3.2: the clients HOLDING each delegated permission, so a
+    // permission removed from its resource finds the clients whose tokens
+    // carry it without a walk of the listing.
+    byDelegatedPermission: new Map(),
     // #1235: the applications naming each policy, by reference attribute
     // and the name lower-case — what refuses a policy's delete and lists
     // its applications, without a walk of the listing per question.
@@ -15717,6 +16831,9 @@ function buildListing(backing) {
     if (base) {
       indexInto(listing.byPermissionBase, base, item);
     }
+    valuesOf(fields.oauthDelegatedPermission).forEach(function (value) {
+      indexInto(listing.byDelegatedPermission, String(value), item);
+    });
     POLICY_REFERENCES.forEach(function (attribute) {
       const named = String(valuesOf(fields[attribute])[0] || '').trim()
         .toLowerCase();
@@ -16653,8 +17770,21 @@ function setOwnerProtected(identifier, flag) {
 // access-control policy's owner rule closes to their owners: the console's,
 // the portal's, the management API's and the debugger's clients. Read off
 // `internalApplications()` once — its rows mint secrets, so it is not asked
-// per decision — because the identifiers are fixed by this file.
+// per decision — because the identifiers are fixed by this file. The same
+// list is what a removal is refused against (#1393): one list, not a second
+// copy that could drift.
 let internalIdentifierList = null;
+
+function ensureInternalIdentifiers() {
+  log.debug("Entering ensureInternalIdentifiers().");
+  if (!internalIdentifierList) {
+    internalIdentifierList = internalApplications().map(function (one) {
+      return String(one.identifier);
+    });
+  }
+  log.debug("Leaving ensureInternalIdentifiers().");
+  return internalIdentifierList;
+}
 
 /**
  * Tells whether an identifier is one of this service's own seeded
@@ -16665,13 +17795,78 @@ let internalIdentifierList = null;
  */
 function isInternalIdentifier(identifier) {
   log.debug("Entering isInternalIdentifier().");
-  if (!internalIdentifierList) {
-    internalIdentifierList = internalApplications().map(function (one) {
-      return String(one.identifier);
-    });
-  }
+  const list = ensureInternalIdentifiers();
   log.debug("Leaving isInternalIdentifier().");
-  return internalIdentifierList.indexOf(String(identifier || '')) >= 0;
+  return list.indexOf(String(identifier || '')) >= 0;
+}
+
+/**
+ * The seeded applications' identifiers, a copy of the cached list.
+ *
+ * The directory compares a renamed or stripped entry's DN against each
+ * one (#1393). Asking `internalApplications()` again would mint another
+ * set of secrets.
+ *
+ * @returns the identifiers
+ */
+function internalIdentifiers() {
+  log.debug("Entering internalIdentifiers().");
+  const list = ensureInternalIdentifiers().slice(0);
+  log.debug("Leaving internalIdentifiers().");
+  return list;
+}
+
+/**
+ * The sentence every door says when a seeded application is refused
+ * removal (#1393). One sentence, so the console, the management API and
+ * an LDAP client say the same thing.
+ *
+ * @param name - the identifier, or the DN when the identifier is gone
+ * @returns the refusal sentence
+ */
+function protectedApplicationSentence(name) {
+  log.debug("Entering protectedApplicationSentence().");
+  log.debug("Leaving protectedApplicationSentence().");
+  return '"' + name + '" is one of this service\'s own applications, ' +
+    'seeded in this realm, and it cannot be removed. Removing it, or ' +
+    'renaming it, or taking its identifier off the entry, takes the ' +
+    'surface it names offline. Its redirect URIs, secret, scopes and ' +
+    'other attributes can still be changed, and withdrawing its dynamic ' +
+    'registration leaves the entry.';
+}
+
+// THE STAND-IN FOR "THIS ENTRY WAS NOT IN A RESTORED DIRECTORY" (#1393).
+// Production reseed never deletes: seedInternalApplications writes an entry
+// only where the identifier is free. The debugger seed tests manufacture the
+// absence a restored store would have, and they cannot go through
+// deleteApplication, which refuses these identifiers. This calls the
+// directory slot with absentFromStore so the slot's own refusal — the one
+// that stops it being a second operator door — lets this one caller
+// through. It is not wired to HTTP, LDAP or the console, it writes no
+// application.delete audit, and it refuses an identifier that is not one
+// of these.
+/**
+ * Removes a seeded application's entry so a test can reseed it, as a
+ * restored directory that never held the entry would.
+ *
+ * @param identifier - a seeded application's identifier
+ * @returns whether the entry was removed
+ */
+function absentForReseed(identifier) {
+  log.debug("Entering absentForReseed(). identifier=" + identifier);
+  const name = String(identifier || '');
+  if (!isInternalIdentifier(name)) {
+    log.debug("Leaving absentForReseed(). Not a seeded application.");
+    return false;
+  }
+  const backing = store();
+  if (!backing || !backing.deleteApplication) {
+    log.debug("Leaving absentForReseed(). There is no directory.");
+    return false;
+  }
+  const gone = backing.deleteApplication(name, { absentFromStore: true });
+  log.debug("Leaving absentForReseed(). " + (gone ? "Gone." : "Not here."));
+  return !!gone;
 }
 
 /**
@@ -17626,6 +18821,20 @@ function forServicePrincipal(spn) {
     log.debug("Leaving forServicePrincipal(). Nothing was asked for.");
     return null;
   }
+  // ONE ANSWER FOR EVERY KERBEROS READER (#2737). A service principal is
+  // resolved by `kerberosServiceOf()` (#2668), the KDC's and the delegation
+  // policy's resolution: either spelling, an `SPN@REALM` entry of its own
+  // winning, and an SPN two applications list naming NONE of them
+  // (STS-REG-0379). This answered the first exact lister, so the PAC's
+  // application claims and the dynamic-role eligibility read an application
+  // the KDC did not serve — the outcome #2668 refuses.
+  if (wanted.indexOf('/') >= 0) {
+    const resolved = kerberosServiceOf(wanted);
+    log.debug("Leaving forServicePrincipal(). " + (resolved.application
+      ? resolved.identifier + " (" + resolved.via + ")" : "None, " +
+        resolved.conflicting.length + " conflicting") + ".");
+    return resolved.application;
+  }
   const found = lookedUp('byServicePrincipal', wanted);
   if (!found.length) {
     log.debug("Leaving forServicePrincipal(). None has registered it.");
@@ -17634,13 +18843,177 @@ function forServicePrincipal(spn) {
   if (found.length > 1) {
     log.warn(errorCodes.tag('STS-REG-0026') +
              'applications: ' + found.length + ' applications have ' +
-             'registered the SPN "' + wanted + '" (' +
+             'registered the name "' + wanted + '" (' +
              found.map(function (row) { return row.identifier; }).join(', ') +
-             '). The first is the one a service ticket is issued against. ' +
-             'An SPN names one service; remove it from the others.');
+             '). None of them is answered for it; a name names one ' +
+             'service, so remove it from all but one.');
+    log.debug("Leaving forServicePrincipal(). Claimed twice.");
+    return null;
   }
   log.debug("Leaving forServicePrincipal(). " + found[0].identifier + ".");
   return found[0];
+}
+
+// ---------------------------------------------------------------------------
+// WHICH APPLICATION *IS* THIS KERBEROS SERVICE (#2668, rcbj 2026-12-12).
+//
+// ONE APPLICATION ENTRY IS THE WHOLE APPLICATION ACROSS PROTOCOLS. Until
+// #2668 a Kerberos service was always an entry of its own whose identifier
+// is its `SPN@REALM`: `create-service` made it, the KDC's sighting made it,
+// the delegation side named a service by it — so an application `webapp1`
+// used over OAuth, WS-Trust or GNAP had to be duplicated as
+// `HTTP/webapp1.example.com@REALM` for Kerberos, with delegation attributes
+// of its own and a second box on the map. Now an application that lists the
+// SPN on `krb5ServicePrincipalName` IS that service: its keys, its
+// delegation attributes, its role requirement, its PAC rows and its box.
+//
+// THIS IS THE ONE ANSWER, and every Kerberos reader asks it — the key
+// register (`kerberos/krb5_person_keys.ts`), the KDC's delegation side
+// (`kerberos/krb5_delegation.ts`), the KDC's register rows and sighting
+// (`kerberos/krb5_kdc.js`), the policy table (`krb5_principals.js`), the
+// issuance gate, the delegation policy and the register's map — so that
+// no two of them can disagree about which entry a service is.
+//
+// THE PRECEDENCE, and why it is this way round:
+//
+//   1. AN ENTRY WHOSE IDENTIFIER IS `SPN@REALM` wins. It is what every
+//      deployment before #2668 has, what the development fixtures seed and
+//      what `create-service` still makes when no application lists the
+//      SPN, so nothing that worked before changes. An application that
+//      ALSO lists the SPN is then not the Kerberos service; that is a
+//      conflict, said once at warn (STS-REG-0378), and refused at the
+//      key-management doors (STS-ADMIN-1103) so that no key is ever put on
+//      either of two entries that both claim one principal.
+//   2. Otherwise ONE application listing `SPN@REALM` — or, for the KDC's
+//      own realm, the bare SPN, which is how `krb5ServicePrincipalName` is
+//      often written — is the service.
+//   3. TWO OR MORE applications listing it, and no entry of its own, is
+//      NOBODY: the principal resolves to its own name, which no entry
+//      holds, so the KDC finds no stored key for it and the policy finds no
+//      registered service. Refused rather than guessed (STS-REG-0379):
+//      choosing the first would put one application's delegation rules on
+//      the other's tickets.
+//
+// NOT A SERVICE AT ALL: a name of one component (a person's) answers
+// `via: 'none'` at once, so a caller may ask about any principal.
+// Matched exactly, as a ticket's sname and realm are.
+// ---------------------------------------------------------------------------
+// The conflicts already said at warn, so a KDC answering the same
+// principal all day says it once per process (and once more after the
+// set is cleared at its bound).
+const kerberosConflictsSaid = new Set();
+const KERBEROS_CONFLICTS_SAID_MAX =
+  CommonProperties.KERBEROS_CONFLICTS_SAID_MAX;
+
+/**
+ * Says a Kerberos service conflict at warn, once per process.
+ *
+ * @param code - the error code
+ * @param key - what identifies this conflict
+ * @param sentence - what to say
+ */
+function sayKerberosConflict(code, key, sentence) {
+  log.debug("Entering sayKerberosConflict().");
+  if (kerberosConflictsSaid.has(key)) {
+    log.debug("Leaving sayKerberosConflict(). Said before.");
+    return;
+  }
+  if (kerberosConflictsSaid.size >= KERBEROS_CONFLICTS_SAID_MAX) {
+    kerberosConflictsSaid.clear();
+  }
+  kerberosConflictsSaid.add(key);
+  log.warn(errorCodes.tag(code) + sentence);
+  log.debug("Leaving sayKerberosConflict().");
+}
+
+/**
+ * Resolves a Kerberos service principal to the application entry that is
+ * that service (#2668): an entry whose identifier is `SPN@REALM` first,
+ * else the one application listing it on `krb5ServicePrincipalName`.
+ *
+ * @param principal - `service/host@REALM`, or the bare SPN for the local
+ *   realm
+ * @param localRealm - the Kerberos realm of the ambient KDC; `krb5.realm`
+ *   when omitted
+ * @returns `{ principal, spn, realm, identifier, via, application,
+ *   conflicting }`: `via` is `entry` (the `SPN@REALM` entry), `listed` (an
+ *   application listing the SPN) or `none`, when `identifier` is the
+ *   principal itself and `application` null; `conflicting` names the other
+ *   entries claiming it
+ */
+function kerberosServiceOf(principal, localRealm) {
+  log.debug("Entering kerberosServiceOf(). principal=" + principal);
+  const text = String(principal == null ? '' : principal).trim();
+  let local = '';
+  if (localRealm !== undefined && localRealm !== null) {
+    local = String(localRealm);
+  } else {
+    local = String(config.value('krb5.realm') || '');
+  }
+  const at = text.lastIndexOf('@');
+  const spn = at >= 0 ? text.slice(0, at) : text;
+  const realm = at >= 0 ? text.slice(at + 1) : local;
+  const full = realm ? spn + '@' + realm : spn;
+  const out = { principal: full, spn: spn, realm: realm, identifier: full,
+                via: 'none', application: null, conflicting: [] };
+  if (!spn || spn.indexOf('/') < 0) {
+    log.debug("Leaving kerberosServiceOf(). Not a service principal.");
+    return out;
+  }
+  const names = [full];
+  if (realm && realm === local && spn !== full) {
+    names.push(spn);
+  }
+  const listers = [];
+  names.forEach(function (name) {
+    lookedUp('byServicePrincipal', name).forEach(function (row) {
+      const id = String(row.identifier);
+      if (id !== full && !listers.some(function (one) {
+        return String(one.identifier) === id;
+      })) {
+        listers.push(row);
+      }
+    });
+  });
+  const ids = listers.map(function (row) {
+    return String(row.identifier);
+  });
+  const own = get(full);
+  if (own) {
+    out.via = 'entry';
+    out.application = own;
+    out.conflicting = ids;
+    if (ids.length) {
+      sayKerberosConflict('STS-REG-0378', 'entry|' + full + '|' + ids.join(),
+        'applications: ' + full + ' has an entry of its own AND ' +
+        ids.join(', ') + ' list' + (ids.length === 1 ? 's' : '') +
+        ' it on krb5ServicePrincipalName. The entry ' + full + ' is the ' +
+        'Kerberos service (its keys, its delegation, its box); the ' +
+        'application listing it is not. Delete the ' + full + ' entry to ' +
+        'make the application the service, or remove the SPN from the ' +
+        'application.');
+    }
+    log.debug("Leaving kerberosServiceOf(). Its own entry.");
+    return out;
+  }
+  if (listers.length === 1) {
+    out.via = 'listed';
+    out.identifier = ids[0];
+    out.application = listers[0];
+    log.debug("Leaving kerberosServiceOf(). " + ids[0] + ".");
+    return out;
+  }
+  if (listers.length > 1) {
+    out.conflicting = ids;
+    sayKerberosConflict('STS-REG-0379', 'listed|' + full + '|' + ids.join(),
+      'applications: ' + ids.length + ' applications list ' + full +
+      ' on krb5ServicePrincipalName (' + ids.join(', ') + '), so it is ' +
+      'NONE of them: the KDC holds no key for it and the delegation policy ' +
+      'knows no such service until all but one of them drop it. An SPN ' +
+      'names one service.');
+  }
+  log.debug("Leaving kerberosServiceOf(). No application.");
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -17813,12 +19186,15 @@ function maxApplications() {
 // registration is a CLIENT rather than a row on a page.
 //
 // It is ON THE ENTRY rather than in a comment because this container IS the
-// registry: an `ldapmodify`, a form on /admin/applications or a PUT to
-// /oauth2/register/{id} changes it, and the change is what the checks then
-// read. **That now has teeth: deleting one of these entries takes the surface
-// it names offline until a restart**, which is the behaviour the seeding rule
-// two paragraphs down ("an operator who deleted one of these meant it") always
-// promised and could not previously demonstrate. The two scopes on the API's
+// registry: an `ldapmodify` of an attribute, a form on /admin/applications or
+// a PUT to /oauth2/register/{id} changes it, and the change is what the checks
+// then read. **Removing the entry is refused (#1393, STS-REG-0380).**
+// Forgetting one through the console or POST /admin-api/applications/forget,
+// an LDAP delete or rename, or deleting or replacing appIdentifier, would
+// take the surface it names offline, so those are refused and the entry
+// stays. Redirect URIs, the secret, scopes and the other attributes can
+// still be changed, and withdrawing its dynamic registration leaves the
+// entry. The two scopes on the API's
 // registration (`admin:read`, `admin:write`) said here that they GRANT
 // NOTHING, because nothing under /admin-api was gated; since 2026-09-09 they
 // are what `/admin-api`'s access token is checked for (`mgmt-api/CLAUDE.md`).
@@ -17829,23 +19205,27 @@ function maxApplications() {
 // `oauthClientSecret` argues in its schema row, made once more here and for
 // the same reason; neither is ever written to the audit log.
 //
-// SEEDED ONLY WHERE THE IDENTIFIER IS FREE, which is `spiffe_registry.js`'s
-// seeding rule and is here for its reason: an operator who deleted one of these
-// meant it, and re-creating it would make the delete button appear not to work.
+// SEEDED ONLY WHERE THE IDENTIFIER IS FREE, so an entry that is already there
+// is left as it is: an edit of its redirect URIs, secret or scopes survives
+// the next start, and re-writing it would throw that edit away. The entry
+// cannot be deleted. An entry whose DN and identifier were both already
+// changed before this refusal cannot be recognised, and a restart seeds a
+// new one beside that orphan; nothing here tries to heal that.
 //
-// **WHAT A RESTART DOES WITH THAT DEPENDS ON persistence.mode SINCE 2026-08-27,
-// AND BOTH ANSWERS ARE THE RIGHT ONE.** In the default `memory` mode nothing is
-// written down, so the next start seeds them again — a delete lasts for the
-// life of the process, which is what it always did. With a store on, the
-// seeding still runs (it happens as `ldap_server.js` fills the directory slot,
-// at require time) and is then REPLACED: `persistence.start()` runs after every
-// require and swaps each realm's directory for what was written down, so an
-// entry deleted in the last run stays deleted. That is the seeding rule getting
-// what it always wanted rather than a change to it — "an operator who deleted
-// one of these meant it" is more true when it survives a restart, not less.
+// **WHAT A RESTART DOES WITH AN EDIT DEPENDS ON persistence.mode SINCE
+// 2026-08-27, AND BOTH ANSWERS ARE THE RIGHT ONE.** In the default `memory`
+// mode nothing is written down, so the next start seeds any identifier that
+// is free again — an edit lasted for the life of the process. With a store
+// on, the seeding still runs (it happens as `ldap_server.js` fills the
+// directory slot, at require time) and is then REPLACED:
+// `persistence.start()` runs after every require and swaps each realm's
+// directory for what was written down, so an edit of an existing entry
+// survives the restart. A missing entry — seeding was off, or the store
+// predates it — is seeded then.
 //
-// `applications.seedInternal` turns the whole of this off. It is restart-only
-// because it runs once, as `ldap_server.js` fills the directory slot above.
+// `applications.seedInternal` turns the whole of this off. It does not make
+// the names deletable. It is restart-only because it runs once, as
+// `ldap_server.js` fills the directory slot above.
 // ---------------------------------------------------------------------------
 
 // Where this service answers, as a URL, at a moment when THERE IS NO REQUEST to
@@ -17919,6 +19299,20 @@ function debuggerBaseUrl() {
   return base;
 }
 
+// THE RESPONSE MODES THE THREE STATIC SURFACES ASK FOR (ASVS 5.0.0
+// 10.4.12): `common/web_spa_client.ts`'s `authorizationRequestUrl()` asks
+// for `fragment` (#1454: a browser sends no fragment to a server), `jwt` or
+// `query.jwt` where the realm offers only JWT-secured modes, and nothing —
+// the query — where it offers neither. Seeded as exactly those four, not
+// as their `code` response type's derivation, which has no `fragment`; an
+// entry seeded before this keeps the empty list it was seeded with.
+const STATIC_SURFACE_RESPONSE_MODES = Object.freeze(['query', 'fragment',
+  'jwt', 'query.jwt']);
+// The clients seeded with them; an entry of theirs seeded before the list
+// existed is given it at start (fillStaticSurfaceResponseModes()).
+const STATIC_SURFACE_CLIENT_IDS = Object.freeze(['sts-admin-console',
+  'sts-user-portal', 'sts-report']);
+
 function debuggerApplications() {
   log.debug("Entering debuggerApplications().");
   const base = debuggerBaseUrl();
@@ -17934,7 +19328,12 @@ function debuggerApplications() {
                    'debugger at ' + base + ', its UI and its api ' +
                    '(debugger.enabled)',
       attributes: {
-        oauthGlobalConsent: ['openid', 'profile', 'email', 'offline_access']
+        oauthGlobalConsent: ['openid', 'profile', 'email', 'offline_access'],
+        // ASVS 5.0.0 10.4.12: `common/oidc_rp.ts` asks for no response mode
+        // (the query), or `jwt` under FAPI 1.0 Advanced or 2.0 Message
+        // Signing — its response types' derivation would also allow
+        // `form_post`, which it never uses.
+        oauthResponseMode: ['query', 'jwt']
       },
       registration: {
         client_id: 'sts-debugger-ui',
@@ -18355,6 +19754,7 @@ function internalApplications() {
       // `sts-management-api`, which `scope_policy.ts` reads where
       // `oauthAllowedScope` used to list the words.
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: this surface's own session bound. The shorter of
                     // each and the realm is what is enforced.
                     oauthMaxAuthAgeS: '3600',
@@ -18434,6 +19834,7 @@ function internalApplications() {
       // `sts-account-api` and the owner pair on `sts-management-api`
       // (#1141), the client's half of each.
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: eight hours, eight hours, one hour.
                     oauthMaxAuthAgeS: '28800',
                     oauthRefreshTokenTtlS: '28800',
@@ -18496,6 +19897,7 @@ function internalApplications() {
       // Delegated permission grants of both report permissions on
       // `sts-report-api` (#1141).
       attributes: { appAllowedProtocol: ['oauth2', 'oidc'],
+                    oauthResponseMode: STATIC_SURFACE_RESPONSE_MODES.slice(0),
                     // #825: the same bound as the console. Reports is an
                     // administrative surface.
                     oauthMaxAuthAgeS: '3600',
@@ -18503,8 +19905,11 @@ function internalApplications() {
                     oauthRefreshIdleSeconds: '900',
                     oauthDelegatedPermission: delegatedPermissionGrants(
                       REPORT_GRANTS),
-                    oauthGlobalConsent: ['openid', 'profile', 'email',
-                                         'offline_access', 'report:use',
+                    // `email` and `offline_access` are not
+                    // pre-approved: the page does not read email,
+                    // and a refresh during the sign-on session
+                    // does not need offline_access (ASVS 10.2.3).
+                    oauthGlobalConsent: ['openid', 'profile', 'report:use',
                                          'report:admin', 'report:read'] },
       registration: {
         client_id: 'sts-report',
@@ -18521,7 +19926,10 @@ function internalApplications() {
                                     '/report'],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
-        scope: 'openid profile email offline_access',
+        // What the browser asks on the first request. `profile` supplies
+        // preferred_username. The report words are delegated permissions,
+        // not this string (ASVS 10.2.3).
+        scope: 'openid profile',
         token_endpoint_auth_method: 'none'
       } },
     // THE CLIENT EVERY MACHINE CALLER HERE STARTS AS (#1139, 2026-10-29). It
@@ -18703,7 +20111,16 @@ function seedInternalApplication(spec) {
     addTo(record.protocols, protocol);
   });
   noteDescription(record, spec.description);
-  applyRegistrationFields(record, spec.registration);
+  applyRegistrationFields(record, spec.registration, undefined,
+                          { created: true });
+  // A SEED THAT NAMES ITS RESPONSE MODES (ASVS 5.0.0 10.4.12) names exactly
+  // the ones its surface asks for, which may not be its response types'
+  // derivation — the static surfaces use `fragment` with `code` (#1454) —
+  // so the list REPLACES the derived one rather than adding to it, which
+  // is what a `multi` setField() below would do.
+  if (spec.attributes && spec.attributes.oauthResponseMode) {
+    delete record.fields.oauthResponseMode;
+  }
   // ANYTHING THAT IS NOT AN RFC 7591 MEMBER, and today that is one attribute:
   // `oauthGlobalConsent`. It goes through `setField()` like every other write
   // here, so a name that is not in the schema is REFUSED with a warning rather
@@ -18933,6 +20350,84 @@ function fillRetiredClientFlags() {
   return wrote;
 }
 
+// THE RESPONSE MODES THE THREE STATIC SURFACES ASK FOR, WRITTEN ONCE INTO
+// AN ENTRY SEEDED BEFORE THEY WERE (rcbj on #2374, ASVS 5.0.0 10.4.12). The
+// console, the portal and the reports application are seeded with
+// STATIC_SURFACE_RESPONSE_MODES since #2340, and an entry seeded before
+// that holds an EMPTY `oauthResponseMode` — which product mode now derives
+// at request time from `code`, a list with no `fragment`, the mode their
+// runtime asks for (#1454). Unfilled, every administrator of a product
+// deployment would be locked out of the console on its first start after
+// the upgrade. So an EMPTY list is given the seeded one here; a list with
+// anything in it is an administrator's choice and is never touched.
+//
+// WHEN, AND WHY THAT IS SOON ENOUGH: this runs inside
+// seedInternalApplications() — AHEAD of its `applications.seedInternal`
+// return, because a deployment that turned seeding off after an older seed
+// still holds these three entries with an empty list, and would otherwise
+// be refused 1016 at every console, portal and reports sign-in — which `ldap_server.js` calls at load, every
+// realm's builder calls when a realm is made, and
+// `service_state.ts`'s reseedAfterRestore() calls in every realm once the
+// store has restored the directory — a step of the start chain, after
+// coordination and before the signing keys settle, and so before the front
+// process binds any listener and before a request worker answers (each
+// worker runs the same chain). No sign-in can reach the request check
+// first.
+//
+// SEVERAL NODES AT ONCE: the write is conditional on the list being empty
+// and writes the same value wherever it runs, so two nodes filling one
+// entry write the same list, and a second run finds it filled and writes
+// nothing. Quiet, audited and logged as the other fills are.
+function fillStaticSurfaceResponseModes() {
+  log.debug("Entering fillStaticSurfaceResponseModes().");
+  let wrote = 0;
+  STATIC_SURFACE_CLIENT_IDS.forEach(function (identifier) {
+    const loaded = load(identifier);
+    if (!loaded.known) {
+      return;
+    }
+    const record = loaded.record;
+    const held = valuesOf(record.fields.oauthResponseMode)
+      .map(function (one) {
+        return String(one).trim();
+      })
+      .filter(Boolean);
+    if (held.length) {
+      return;
+    }
+    const modes = STATIC_SURFACE_RESPONSE_MODES.slice(0);
+    delete record.fields.oauthResponseMode;
+    // The start wrote this, as it wrote the entry: an entry seeded before
+    // `appRegisteredBy` existed is marked as the seed's; one somebody else
+    // registered keeps its mark.
+    if (!valuesOf(record.fields.appRegisteredBy).length) {
+      setField(record, 'appRegisteredBy', 'startup');
+    }
+    if (!setField(record, 'oauthResponseMode', modes) ||
+        !save(record, { quiet: true })) {
+      log.warn(errorCodes.tag('STS-REG-0020') +
+               'applications: "' + identifier + '" was not given the ' +
+               'response modes ' + modes.join(', ') + ' — the directory ' +
+               'would not take the write. In product mode its empty list ' +
+               'is derived from code, which holds no fragment, so its ' +
+               'sign-in is refused (STS-OAUTH-1016) until it holds them.');
+      return;
+    }
+    audit.audit({
+      action: 'application.update', actor: '', protocol: 'internal',
+      channel: 'internal', target: identifier,
+      summary: 'Application "' + identifier + '" was given the response ' +
+               'modes ' + modes.join(', ') + ' this release seeds it with',
+      detail: { identifier: identifier, attribute: 'oauthResponseMode',
+                added: modes.join(', '), seeded: true }
+    });
+    wrote++;
+  });
+  log.debug("Leaving fillStaticSurfaceResponseModes(). " + wrote +
+            " written.");
+  return wrote;
+}
+
 function fillApiPermissions() {
   log.debug("Entering fillApiPermissions().");
   let wrote = 0;
@@ -19050,6 +20545,12 @@ function seedInternalApplications(options) {
   log.debug("Entering seedInternalApplications(). scope=" +
             String((options || {}).scope || 'default'));
   if (!config.value('applications.seedInternal')) {
+    // #2374: the static surfaces' empty response-mode lists are filled even
+    // with seeding off — an entry an older seed wrote is still here, and in
+    // product an empty list would refuse its sign-in (STS-OAUTH-1016).
+    if (store()) {
+      fillStaticSurfaceResponseModes();
+    }
     log.info('applications: the console and the management API were not ' +
              'seeded as applications; applications.seedInternal is off.');
     log.debug("Leaving seedInternalApplications(). The setting is off.");
@@ -19095,11 +20596,14 @@ function seedInternalApplications(options) {
   // #1827's follow-up, phase 4: a flag this release no longer seeds a
   // client with, where an earlier build set it.
   fillRetiredClientFlags();
+  // #2374: the static surfaces' response modes, where an entry seeded
+  // before them holds none (ASVS 5.0.0 10.4.12).
+  fillStaticSurfaceResponseModes();
   log.info('applications: ' + made + ' of this service\'s own ' + rows.length +
            ' application(s) were seeded' +
            (wanted === 'default' ? '' : ' into this realm') +
-           '. They are ORDINARY entries — edit one, or delete it, and it ' +
-           'stays that way until a restart. ' + filled +
+           '. An existing entry is left as it is, so an edit survives a ' +
+           'restart, and none of these can be deleted. ' + filled +
            ' hosted session bound(s) were filled where absent.');
   log.debug("Leaving seedInternalApplications(). " + made + " created.");
   return made;
@@ -19144,7 +20648,9 @@ function seedInternalApplications(options) {
 // and so does an application created before the slot was filled.
 //
 // VALIDATED WHOLE: `created` without `deleted` would make policies that are
-// never retired, which is the half of decision 3 an audit depends on.
+// never retired, and without `undone` an import's undo would retire a
+// policy whose create did not stand (#1590). That is the half of decision
+// 3 an audit depends on.
 // Nothing a hook does may fail the create or the delete it follows — the
 // application is already written or gone — so a throw is logged under
 // STS-FGA-0010 and the act stands.
@@ -19155,20 +20661,22 @@ let fgaLifecycle = null;
  * Installs the fine-grained authorization lifecycle hooks; filled by
  * `xacml/fga_policies.ts` when it is wired at 23c.
  *
- * @param hooks - `created(identifier, actor)` and `deleted(identifier,
- *   actor, policy)` — `policy` the deleted entry's appFgaPolicy, read
- *   before the entry went — both or neither; null removes them
+ * @param hooks - `created(identifier, actor)`, `deleted(identifier, actor,
+ *   policy)` and `undone(identifier, actor, policy)` — `policy` the
+ *   deleted entry's appFgaPolicy, read before the entry went — all three
+ *   or none; null removes them
  */
 function setFgaLifecycle(hooks) {
   log.debug("Entering setFgaLifecycle().");
   const whole = !!hooks && typeof hooks.created === 'function' &&
-                typeof hooks.deleted === 'function';
+                typeof hooks.deleted === 'function' &&
+                typeof hooks.undone === 'function';
   if (hooks && !whole) {
     log.warn(errorCodes.tag('STS-FGA-0011') +
              'applications: the fine-grained authorization lifecycle slot ' +
-             'was offered without both created and deleted, and was not ' +
-             'installed. Applications created now get their policy when ' +
-             'fine-grained authorization is first enabled on them.');
+             'was offered without created, deleted and undone, and was ' +
+             'not installed. Applications created now get their policy ' +
+             'when fine-grained authorization is first enabled on them.');
   }
   fgaLifecycle = whole ? hooks : null;
   log.debug("Leaving setFgaLifecycle(). " +
@@ -19201,7 +20709,8 @@ function fgaHook(which, identifier, actor, policy) {
       log.warn(errorCodes.tag('STS-FGA-0010') +
                'applications: "' + identifier + '" was ' + which + ', and ' +
                'its fine-grained authorization policy was not ' +
-               (which === 'created' ? 'created' : 'retired') + ': ' +
+               (which === 'created' ? 'created'
+                 : (which === 'undone' ? 'removed' : 'retired')) + ': ' +
                (answer.why || (answer.errors || []).join(' ') ||
                 'no reason given') + '.');
     }
@@ -19426,6 +20935,9 @@ function prose() {
  * @namespace
  */
 module.exports = {
+  // #2634: what an AKP key in didPublicKeyJwk may name, for
+  // `tests/hybrid_surfaces.js`.
+  DID_AKP_ALGS: DID_AKP_ALGS,
   // #543 phase 2b: the routes whose answers carry this module's prose, and
   // the prose by key.
   PROSE_ROUTES: PROSE_ROUTES,
@@ -19486,6 +20998,7 @@ module.exports = {
   homePageOf: homePageOf,
   initiateLoginUriOf: initiateLoginUriOf,
   clientDisplayOf: clientDisplayOf,
+  clientDisplayImageOrigins: clientDisplayImageOrigins,
   clientDisplayUriProblem: clientDisplayUriProblem,
   initiateLoginUriProblem: initiateLoginUriProblem,
   LAUNCH_PROTOCOLS: LAUNCH_PROTOCOLS,
@@ -19512,6 +21025,8 @@ module.exports = {
   writeOauthConfidential: writeOauthConfidential,
   choiceProblem: choiceProblem,
   corsOriginsOfRealm: corsOriginsOfRealm,
+  xmlSigningCertificatesOfRealm: xmlSigningCertificatesOfRealm,
+  storedJwksOfRealm: storedJwksOfRealm,
   redirectOriginsOfRealm: redirectOriginsOfRealm,
   ssfAllowedEventProblem: ssfAllowedEventProblem,
   // THE SEALED ATTRIBUTE AND THE PREFIX TEST THAT RECOGNISES ONE. Exported for
@@ -19571,7 +21086,15 @@ module.exports = {
   revokeRegistrationAccessToken: revokeRegistrationAccessToken,
   declaredFlowsOf: declaredFlowsOf,
   allowedResponseModesOf: allowedResponseModesOf,
+  // ASVS 5.0.0 10.4.12, derived at request time: what an empty list means.
+  derivedResponseModesOf: derivedResponseModesOf,
+  responseModesForFields: responseModesForFields,
+  emptyResponseModesOf: emptyResponseModesOf,
+  fillStaticSurfaceResponseModes: fillStaticSurfaceResponseModes,
   FLOW_RESPONSE_MODES: FLOW_RESPONSE_MODES,
+  // ASVS 5.0.0 10.4.12: the one derivation every door writes the list with.
+  responseModesFor: responseModesFor,
+  STATIC_SURFACE_RESPONSE_MODES: STATIC_SURFACE_RESPONSE_MODES,
   // #1296: the token response types a client is allowed, and the four.
   allowedTokenResponseTypesOf: allowedTokenResponseTypesOf,
   TOKEN_RESPONSE_TYPES: TOKEN_RESPONSE_TYPES,
@@ -19644,6 +21167,9 @@ module.exports = {
   ownerProtected: ownerProtected,
   setOwnerProtected: setOwnerProtected,
   isInternalIdentifier: isInternalIdentifier,
+  // The same list, for the directory's DN comparison (#1393).
+  internalIdentifiers: internalIdentifiers,
+  protectedApplicationSentence: protectedApplicationSentence,
   FIELD_GROUPS: FIELD_GROUPS,
   FAMILY_CHOICES: FAMILY_CHOICES,
   CHOICE_IDS: CHOICE_IDS,
@@ -19677,9 +21203,13 @@ module.exports = {
   // One row by its spec; for tests/debugger_access.js, which seeds the
   // pre-#1717 debugger rows to retire them.
   seedInternalApplication: seedInternalApplication,
+  // Removes a seeded entry so those tests can stand in for a store that
+  // never held it (#1393). Not an operator door.
+  absentForReseed: absentForReseed,
   retireDebuggerApiApplication: retireDebuggerApiApplication,
   roleGatingFor: roleGatingFor,
   updateApplication: updateApplication,
+  guardApplicationWrite: guardApplicationWrite,
   noteGlobalConsentWithdrawn: noteGlobalConsentWithdrawn,
   regenerateClientSecret: regenerateClientSecret,
   rotateClientSecret: rotateClientSecret,
@@ -19714,6 +21244,7 @@ module.exports = {
   confirmSigningCertificate: confirmSigningCertificate,
   discardSigningCertificate: discardSigningCertificate,
   replaceSamlMetadataFields: replaceSamlMetadataFields,
+  consumeWsFedMetadataFields: consumeWsFedMetadataFields,
   samlCertificateBase64: samlCertificateBase64,
   samlCertificateProblem: samlCertificateProblem,
   SAML_METADATA_FIELDS: SAML_METADATA_FIELDS,
@@ -19759,6 +21290,7 @@ module.exports = {
   // where the other two read one.
   forAppliesTo: forAppliesTo,
   forServicePrincipal: forServicePrincipal,
+  kerberosServiceOf: kerberosServiceOf,
   // ---------------------------------------------------------------------------
   // THE DELEGATED PERMISSION HALF. Everything a reader of ONE entry needs; what
   // needs two entries is common/app_permissions.ts, which requires this module
@@ -19785,6 +21317,11 @@ module.exports = {
   // The fourth lookup, exported for oauth2.js's audienceScopes(). Its header
   // says why the match is exact rather than a prefix test on the base.
   forPermission: forPermission,
+  // #1329: the translations a page draws, and the type a rich
+  // authorization or a GNAP right is shown as. Both read the listing; a
+  // reader skips a value it cannot parse.
+  scopeDescriptions: scopeDescriptions,
+  typePresentation: typePresentation,
   // The FIFTH, exported for user_graph.js's `permissionsAddressedTo()`. Its
   // header says why the four above it cannot answer the question it answers —
   // an ISSUED token carries the base URI and nothing else.

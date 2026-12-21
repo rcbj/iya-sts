@@ -71,6 +71,7 @@ const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
 
 const log = K.log;
+const wireRandom = require("./wire_random.js");
 const SNAPSHOT = process.env.AUTHZEN_WIRE_SNAPSHOT ||
   path.join(__dirname, "..", "authzen_model_wire.snapshot.json");
 const ADVICE = "urn:sts:xacml:advice:access-request";
@@ -889,6 +890,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === "object" && typeof b === "object") {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -898,6 +907,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

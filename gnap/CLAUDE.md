@@ -1,7 +1,7 @@
 # CLAUDE.md — `gnap/`
 
 **The Grant Negotiation and Authorization Protocol** (RFC 9635) and its
-**resource server connections** (RFC 9767), added 2026-09-12. `docs/v1.2.0/gnap.md` is
+**resource server connections** (RFC 9767), added 2026-09-12. `docs/v1.2.x/gnap.md` is
 the user-facing half; this is why it is built the way it is.
 
 ## What was asked for, and the four decisions that shaped it
@@ -41,26 +41,50 @@ node's `crypto`. HTTP message signatures, the detached-JWS check
 needs a cryptographic operation adds it to `common/crypto.js` (or `pki.js`)
 and calls it from here.
 
-**The three token libraries are `common/crypto.js`'s too (#453, rcbj's
-decision of 2026-10-05)**: `macaroon`, `jsonld-signatures` with the Digital
-Bazaar ZCAP and Ed25519 packages, and `@biscuit-auth/biscuit-wasm` are
-required by `crypto.js` and by nothing in `gnap/`. `crypto.js` loads each
+**The token formats' cryptography is `common/crypto.js`'s too (#453,
+rcbj's decision of 2026-10-05)**: `jsonld-signatures` with the Digital
+Bazaar ZCAP and Ed25519 packages, and the Biscuit engine (since #2413 this
+service's own, `common/crypto_impl/biscuit/`, in C; `@biscuit-auth/
+biscuit-wasm` until then), are loaded by `crypto.js` and by nothing in
+`gnap/`. `crypto.js` loads each
 lazily, turns the realm's keys into the library's key objects, decides the
 algorithms and key sizes (`MACAROON_MIN_ROOT_KEY_BYTES`, Ed25519 for a
-biscuit), and runs the library: `macaroonMint()` / `macaroonImport()` /
+biscuit), and runs it: `macaroonMint()` / `macaroonImport()` /
 `macaroonVerify()` / `macaroonAttenuate()`, `zcapDelegate()` /
 `zcapVerifyDelegation()` / `zcapVerificationMethod()`, and `biscuitMint()` /
 `biscuitAuthorize()` / `biscuitAttenuate()`. The token modules keep the
 formats' grammar — the caveat grammar and access model, the capability
 document and its controller documents, the Datalog and the model queries —
 and hand it over as data or a callback. **What wrapping does not change**:
-the macaroon HMAC chain and the biscuit block signatures are still computed
-inside those libraries, which have no hook for an external MAC or signer.
-`Ed25519Signature2020` does have one, so that suite is handed a signer and a
-verifier backed by `signRawSignature()` / `verifyRawSignature()` and the
-library only canonicalises; the three JCS zcap suites stay on
+**the biscuit block signatures are OpenSSL's since #2413** (ASVS 5.0.0
+11.2.1, rcbj 2026-12-01: "implement a custom biscuit algorithm in C code
+that javascript calls"): the engine is ours and signs with EVP Ed25519 and
+P-256 on node's own libcrypto. `token_biscuit.ts`'s Datalog did not change
+with it, and a token either engine minted is read by the other
+(`tests/biscuit_native_datalog.js`). The zcap stack has no hook for an
+external signer either, except that `Ed25519Signature2020` does have one,
+so that suite is handed a signer and a verifier backed by
+`signRawSignature()` / `verifyRawSignature()` and the library only
+canonicalises; the three JCS zcap suites stay on
 `oid4vc/vc_data_integrity.ts`, which already signs through `crypto.js`.
 `crypto.js`'s group A header argues the split.
+
+**THE MACAROON CHAIN IS NODE'S OPENSSL SINCE 2026-12-01 (ASVS 5.0.0 11.2.1,
+#2414, rcbj's decision).** The npm `macaroon` package computed it in sjcl's
+JavaScript (and would have sealed third-party caveats with tweetnacl).
+`crypto.js`'s MACAROONS section is libmacaroons' algorithm through its
+`hmac()` — the key `HMAC("macaroons-key-generator", rootKey)`, then the
+identifier, then each first-party caveat, each keyed by the signature
+before it — and its own reader of the V2 binary layout, because it takes
+the serialised bytes; `token_macaroon.ts` keeps the writer. Verification
+compares through `bytesEqualConstantTime()`. No discharge binding: a
+third-party caveat is refused here (STS-GNAP-0313) and by
+`macaroonVerify()`. **The package is a test-only oracle in
+`tests/package.json`, pinned at 3.0.4**, and `tests/macaroon_openssl.js`
+holds the two to each other in both directions (minting, verifying,
+attenuating, reading, every refusal), so a macaroon a resource server
+already holds verifies unchanged. Its reader is stricter in one place: a
+length varint above 2^32 - 1, which the package wrapped, is refused.
 
 ## The modules
 
@@ -113,19 +137,22 @@ is ONE require in the require order — and three `register()` calls, `gnap`,
 
 * **`macaroon@3`'s `exportBinary()` is broken for V2.** `token_macaroon.ts`
   writes the V2 binary encoding itself (`encodeBinaryV2()`), and
-  `tests/protocol/sts_gnap_rs.js` decodes it with a decoder of its own.
-* **`@biscuit-auth/biscuit-wasm` needs a custom WebAssembly loader** (in
-  `common/crypto.js` since #453) that walks `Module.imports`, and every
-  authorization must go through
-  `authorizeWithLimits` — Datalog carried in a token is code a holder wrote.
-* **The biscuit library's first rule-applying evaluation after it is loaded
-  can come back as a run-limit refusal whatever the budget** (#432,
-  2026-10-03), so raising `LIMITS` is not the fix. It surfaced only when the
-  #432 lanes merged and `tests/gnap_delegation.js` happened to verify a
-  token with an audience first. `common/crypto.js`'s `biscuitPrime()` runs
-  one throwaway evaluation at load, and `tests/gnap_token_formats.js`
-  verifies first in fresh processes. **Load the module once per process**:
-  a second instance in the same process is not supported.
+  `tests/protocol/sts_gnap_rs.js` decodes it with a decoder of its own. The
+  package is a test oracle only since #2414, and `crypto.js` reads V2
+  itself (`macaroonDecodeV2()`).
+* **The biscuit engine is a native addon, built only in an image**
+  (`build-native.sh`, beside `peercred.c`), so a process without
+  `common/crypto_impl/biscuit/biscuit.node` refuses every biscuit
+  (`STS-GNAP-0321`) and mints none, and nothing else fails. Every
+  authorization still runs under `LIMITS` — Datalog carried in a token is
+  code a holder wrote — and the engine's time budget is checked inside rule
+  matching. **The two quirks of the wasm build this file used to warn
+  about are gone with it (#2413)**: its default limits answering `Timeout`
+  because its clock could not be read, and its first rule-applying
+  evaluation after a load coming back as a run-limit refusal whatever the
+  budget (#432, which `biscuitPrime()` worked round). Neither has an
+  equivalent in the native engine, and `biscuitPrime()` is gone.
+  `common/crypto_impl/CLAUDE.md` has the engine's own notes.
 * **`@digitalbazaar/zcap` and the jsonld-signatures stack are ESM**, loaded by
   dynamic import (in `common/crypto.js` since #453), with an **offline
   document loader**: the contexts are
@@ -170,7 +197,7 @@ is ONE require in the require order — and three `register()` calls, `gnap`,
 * **`/:as/gnap` matches `/admin/gnap`.** Reserved first segments fall through
   (`RESERVED_AS_NAMES`); the console route is registered later and still wins.
 * **A JWT's type is its HEADER `typ`, `gnap-at+jwt` (#157, 2026-10-05).** Until
-  then the header said `JWT`, `docs/v1.2.0/gnap.md` said it said `GNAP`, and
+  then the header said `JWT`, `docs/v1.2.x/gnap.md` said it said `GNAP`, and
   `GnapTokens.verify()` read the PAYLOAD's `typ: GNAP` — the token register's
   private marker, the same kind as OAuth's `Bearer`. Every JWT a realm signs
   uses one key, so explicit typing (RFC 8725 section 3.11) is what tells a
@@ -189,7 +216,7 @@ in the original token's audience — and could then ADD any right registered for
 a downstream resource server. They are Kerberos's S4U2Self and S4U2Proxy in
 another protocol, so `gnap_delegation.ts` puts **#186's two questions** to the
 issuance policy through `common/delegation_policy.ts`, exactly as the token
-exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.2.0/delegation.md`).
+exchange, WS-Trust and the KDC do (`common/CLAUDE.md` rule 3az, `docs/v1.2.x/delegation.md`).
 
 * **No GNAP setting decides who may act.** rcbj's #186 rule is one set of
   controls on the entries for every protocol, and GNAP is a fourth protocol
@@ -376,7 +403,7 @@ argues the mechanism; what a reader needs here:
   user, query or fragment); the identifier is percent-encoded into its
   segment with `.` encoded too, so neither `/` nor `..` leaves it; the
   request is `federation_http.fetchPublished()` — certificate verified,
-  internal addresses refused in product, no redirect, a timeout, 16 KiB — at
+  private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused, no redirect, a timeout, 16 KiB — at
   most sixteen per request, and nothing in the answer is dialled. It is the
   root CLAUDE.md's sixteenth exception to "does not dial a URL a caller
   supplied".
@@ -543,7 +570,7 @@ introspection. Each format now gets the mechanism it HAS, and none is invented:
 |---|---|---|
 | `jwt-signed`, `jwt-encrypted` | a Token Status List `status.status_list` claim, in the realm's ONE access-token list it shares with OAuth's RFC 9068 tokens (rcbj's decision 4) | `oauth-oidc/access_token_status.ts`, which argues the list; `gnap_tokens.ts` allocates in `mint()` |
 | `biscuit` | the revoked tokens' revocation identifiers at `GET /gnap/biscuit/revocations` — **this service's own**, since no document says where a biscuit revocation list is published | `token_biscuit.ts` (read at mint), `gnap_store.ts` (`saveToken()`), `gnap.ts` |
-| `macaroon`, `zcap` | **none** — introspection, or a short `gnap.accessTokenLifetimeS` and rotation; documented in `docs/v1.2.0/gnap.md`, no format invented | — |
+| `macaroon`, `zcap` | **none** — introspection, or a short `gnap.accessTokenLifetimeS` and rotation; documented in `docs/v1.2.x/gnap.md`, no format invented | — |
 
 Why each piece is where it is:
 
@@ -713,6 +740,12 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
   drops its token, so a refusal that did neither — a malformed body, a wrong
   state — left it usable here and must leave it usable on every node. The test
   is the store's own answer, so it cannot drift from what rotation does.
+* **AND GIVEN BACK WHEN THE OPERATION IS ROLLED BACK** (#1590):
+  `store.unspendOnRollback(handle)`, after every claim that guards a change
+  to the grant (a start link, a user code, a decision on the page or the
+  portal, the questions a modification ends, a continuation, an interaction reference). The grant is undone, so
+  it waits again, and the claim must not stop the next answer
+  (`cluster/CLAUDE.md`, the claims).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
   `store.remember()` stays synchronous and first, deep inside a synchronous
   verification; the keys it remembered are collected on the context
@@ -979,6 +1012,11 @@ needs here:
   plain text (a validation detail, the rate limiter's, `LimitsForm`'s why)
   is drawn as sent.
   **Script is required**: the shell's `<noscript>` says so.
+* **A RIGHT'S DESCRIPTION RIDES ON THE APPROVAL VIEW (#1329).**
+  `rightFacts()` attaches `description` and `descriptions`, and the browser
+  picks with `WebLocalized`. GNAP does not load the consent catalogs. An
+  access type's translation is the type-kind rows of the application that
+  declares it.
 * **WHAT A CLIENT INSTANCE SEES DID NOT CHANGE** (#569's rule): the start
   modes' 303 and their 400 refusals (the shell now, with the code and the
   status it always had), and every finish through
@@ -1018,6 +1056,20 @@ needs here:
   the page is drawn again; one that ends it carries a `problem` view. `POST
   /gnap/code` and `POST /gnap/approve/{id}` are gone; STS-GNAP-0407 (the
   form's CSRF check) is retired.
+* **TRANSACTION REPLAY PROTECTION (#2447).** Five doors:
+  `POST /gnap-api/transactions`, `/transactions/status`,
+  `/transactions/revoke`, `/transactions/probe` and
+  `/transactions/probe-navigation`. `models/generated/openapi.gnap.json`
+  is generated and is not served. `GET /gnap-api` stays the hand-built
+  index and carries `transaction`, set on the probes and, since #2491,
+  on `enterUserCode` and `answerApproval` (`gnap.tsp` models both). The
+  caller is the resource owner's sign-on session from the cookie
+  (`AuthnTransactions.cookieCaller()`), read after the CSRF binding.
+  `redeemAct()` redeems after the body is accepted and, for an approval,
+  after the ownership check and before `claimDecision`, so a double
+  submit of one answer is a replay. The page asks for an identifier for
+  every call the index marks. A transaction
+  answer is held as `gnap-api-transaction`.
 * **THE PORTAL'S GNAP PAGES ARE NOT THESE**: `/portal/gnap` and the absent
   owner's `/portal/ciba` are the portal's (#568), over `/account-api`.
 
@@ -1077,19 +1129,21 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/realm_isolation.js` | the GNAP stores are per realm and purged with it, and no module-scope Map |
 | `tests/protocol/sts_gnap_core.js` | the client instance's whole protocol over HTTP, every refusal by its error code — and since #432 phase 7 a reference refused from another client, the subject released once (section 7), and `/portal/gnap` and the per-person `/admin-api` operations (section 15). Its section 6 push listener presents a certificate from a CA the job makes at run time and sets `gnap.pushCaFile` to it (#171; skipped with no directory shared with the service), so the push is VERIFIED in both modes |
 | `tests/outbound_tls.js`, `tests/protocol/sts_outbound_tls.js` | the push finish's transport policy beside SSF's, federation's and XACML's (#171) |
-| `tests/gnap_push_address.js` | the push finish under the outbound address rules (#1614): loopback refused in product with nothing dialled, `security.outboundAllowedHosts` and `federation.outbound` honoured, a public-standing host dialled and PINNED |
+| `tests/gnap_push_address.js` | the push finish under the outbound address rules (#1614, #2587): loopback dialled under the product default, and refused with nothing dialled when `security.outboundAllowedHosts` is `private`; `security.outboundAllowedHosts` and `federation.outbound` honoured; a public-standing host dialled and PINNED |
 | `tests/protocol/sts_gnap_rs.js` | RFC 9767: each token format verified by the job's OWN code, then each accepted, narrowed, rotated, revoked and expired at the test peer's resource server (the demonstration RS until #586/#593); introspection, registration, derivation and (section 4b, #432) the actor chain on a derived token in each format, read by the job's own decoders under the signature or MAC it verifies, mutual TLS (in a realm set to `gnap.mtlsTrust=pinned`, since its certificate is self-signed) |
 | `tests/protocol/sts_gnap_signals.js` | a GNAP-owned stream, CAEP on revoke/modify, and the scope, against an unscoped control stream; section 7 a resource server's stream (#432) |
 | `tests/gnap_catalogue.js` | #432 phases 3 and 4 in process: the catalogue's grammar, the console's `set-access-type` / `remove-access-type`, RFC 9396 reading it (values, required, limits, lifetime, bearer, the introspection view), GNAP's conformance, each built-in rule through the policy in both modes, an issue-stage refusal dropping a right, narrowing through a realm's own policy, `derivableBeyond()`, GNAP introspection per resource server |
 | `tests/protocol/sts_gnap_catalogue.js` | the same over HTTP: a declared type accepted and its bearer, lifetime and limits rules, an undeclared one refused in product, a narrowed right, derivation into a `derivableFrom` type, introspection claims per resource server, and RAR at `/oauth2/token` and `/oauth2/introspect` |
 | `tests/gnap_limits_ownership.js` | #432 phase 5 in process: the limits vocabulary and "lower", ownership from a resource set and by a stubbed lookup, the owner rules at both stages, `limitsRaised()`, `gnap_spend.ts`'s totals and the shared store's statement |
 | `tests/protocol/sts_gnap_limits.js` | the same over HTTP: a group owner registered on a resource set, a stranger refused on the approval page, a member approving, limits and `grant_id` at introspection, a limit lowered on the page and read off the token by the job, the test peer's resource server (#586; `tests/CLAUDE.md`, *THE TEST PEER*) spending to the limit from what introspection hands it, refunding and refusing |
+| `tests/gnap_grant_ends.js` | #1590: a grant ended at one node or while a request about it waits stays ended, its tokens with it |
 | `tests/gnap_person_grants.js` | #432 phase 7 in process: per-client opaque identifiers and references, subject released once on an authorization, the grant lifetime and the expiry job, finalization reasons, `too_fast`, self-declared display, one person's grants and who may revoke them |
 | `tests/gnap_interaction.js` | #432 phase 6 in process: the interaction and acr verdicts, who may skip through `createGrant()`, a remembered approval and `gnap.consentRequired` off not standing in for `always`, the issue stage's two drops, the step-up and its refusal, the absent owner's queue, answer, cap, timeout, forward and unknown name, `gnap.allowCrossUser` gone; `interact.acr` (#738) on that step-up, the one-trip refusal `STS-GNAP-0905`, and a skip that the class blocks |
+| `tests/protocol/sts_gnap_modified_while_asked.js` | a grant modified while its approval page, or its owner's portal, is open: refused, it changes nothing; accepted, it ends the old question; an approval that does not say what was shown is refused |
 | `tests/protocol/sts_gnap_interaction.js` | the same over HTTP: `never` without interaction, the trusted client against `always` and a consent action, a remembered `always` drawing the page again, an `mfa` type's step-up and refusal, and an absent owner approving and denying on `/portal/ciba` while the client polls |
 | `tests/gnap_interact_api.js` | #578 in a child serving the whole stack: the shells and their policy, the bundle, the index, the start mode's 303 and its 400 refusals, the approval page's redirect to the sign-in screen, a cancelled sign-in's finish with a verified hash, the view (facts, `csrf`, `next: page` with no session), the binding (415, 403 three ways, an unknown field, a bad limit control), Allow answering the finish URI with the section 4.2.3 hash and only the ticked right approved, a second answer refused, Deny's done view, the user code case-folded and spent once, the old form POSTs gone, and the compiled renderer drawing the API's view. The pages' renderers are held by `tests/web_surfaces.js`'s round trip |
 | `tests/access_token_status.js` | #432 p2b in process: the access-token list, both JWT formats' claim, the bit after `revokeTokens()` and after the register forgets, the biscuit list, discovery, and `rsCovers()` |
-| `tests/gnap_cells.js` | #98 in process, the cell map, channel and routing index stubbed: stamped handles, each door's placement, a grant moved and forwarded, a pinned browser pulling a grant, single-cell mode unchanged |
+| `tests/gnap_cells.js` | #98 in process, the cell map, channel and routing index stubbed: stamped handles, each door's placement, an assertion routing only once it verifies (unsigned, wrapped, a comment in the NameID), a grant moved and forwarded, a pinned browser pulling a grant, single-cell mode unchanged |
 | `tests/gnap_revocation.js` | #432 in process with the whole stack: the sign-out families, a grant ending with its session, `/admin/sessions`, `revokeGrantsOf()` narrowed and whole (and never a global sign-out for a person holding nothing), a global sign-out, the check at use and the disable, the entry's key replaced and deleted, a compromised device. The partner's signal is `tests/ssf_transmitters.js` K |
 | `tests/gnap_key_rotation.js` | #2212 in a child serving the whole stack: macaroons (for a resource server and for none) and a `dir` jwt-encrypted token through the `signing.rotate` job's own `rotateDue()`, still verifying after one rotation and after two; new tokens under the new secret and the resource server's entry rewritten; the grace counting `gnap.accessTokenLifetimeS`; the oldest secret's tokens refused once `signing.retire` drops it |
 | `tests/gnap_mtls_trust.js` | #107 in process over real handshakes: both trust models, revocation in both, 0277/0278, every binding refusal (0287–0292), rotation, the override and the product default |
@@ -1239,6 +1293,24 @@ federation and XACML — its header argues the placement):
   that cannot be read refuses the push (`STS-CORE-0104`) and is recorded on the
   grant's history like any failed push.
 
+## The push finish is sent once the decision has committed (#1590, 2026-12-16)
+
+`gnap_grants.ts`'s `sendFinish()` is an `afterCommit()` effect, and
+`pushFinish()` refuses to send with a unit open. Before, the push left while
+the approval's unit was open, and a client could be told of an approval that
+was then rolled back, or ask for its tokens before the approval existed in
+the store. RFC 9635 section 4.2.2 asks for the push once interaction is
+complete, and nothing in it wants the push before the page, so the wire is
+unchanged.
+
+**The person's page no longer says whether the client was told**: it is
+drawn before the push is sent. It says the decision was recorded and to
+return to the client, and `done.told` and `done.notTold` left the catalogs.
+The result is on the monitor, and a failure in the audit log, as before. **A
+process that stops between the commit and the push sends none**, and the
+client polls, which is what section 4.2.2 leaves it when a push never
+arrives. `tests/unit_remote_acts.js` section C holds it.
+
 ## The push finish is dialled under the outbound address rules (#1614, 2026-11-24)
 
 **The finish URI arrives on the grant request, so it is the caller's kind of
@@ -1248,9 +1320,15 @@ URL**, and the bounds above — registration in product, the transport policy,
 all, as an RFC 9101 `request_uri` was until #1609. It now takes
 `federation/federation_http.ts`'s rules, through `gnap_http.ts`'s
 `addressVerdict()`: nothing with `federation.outbound` off, a host
-`security.outboundAllowedHosts` leaves out refused in either mode, and in
-product a name resolving to a loopback, private, link-local or reserved
-address refused — one code for all three, `STS-GNAP-0606`.
+`security.outboundAllowedHosts` leaves a public IP or a domain name out
+refused in either mode (an empty list still dials a private address in
+development, and GNAP's push is never one of the three risk downloads whose
+URL setting admits its own host, #2619; `*` names any host name and does not name a
+public IP; product defaults the list to `private,loopback` and development
+to `*`), and in product a cloud metadata address refused, a listed public IP
+dialled and pinned, and a private, loopback, link-local or reserved address
+refused when the list does not admit it (#2587) — one code,
+`STS-GNAP-0606`.
 
 * **Asked twice.** At the grant request (and a modification's), BEFORE
   `startInteraction()`, which stays synchronous — `invalid_interaction`, so a
@@ -1263,23 +1341,28 @@ address refused — one code for all three, `STS-GNAP-0606`.
   finishes as section 4.2.2 says it does when no push arrives.
 * **Registration does not replace it.** In development nothing need be
   registered, and in product a client may register itself.
-* **`gnap.pushAllowHttp` is now inert in product**: it allowed plain http to
-  a loopback address only, and a loopback address is internal. Development
-  is unchanged.
+* **`gnap.pushAllowHttp` delivers plain http to a loopback address in
+  product** when `security.outboundAllowedHosts` admits it. An empty list
+  still delivers that loopback push. Development dials a private address
+  with the list empty, and dials a host name the list allows.
 * `federation_http` is required LAZILY (`oauth-oidc/request_object.ts`'s
   arrangement), or injected as `federationHttp` in the constructor's deps.
   `tests/outbound_tls.js` stands in for `vetHost()` on the module, so its
   loopback listeners still answer; `tests/gnap_push_address.js` holds the
-  rules; `tests/protocol/sts_gnap_core.js` section 6, in product with a
-  private `GNAP_PUSH_HOST` (every compose stack), asserts the refusal and that
-  nothing was pushed, and the push only on a job host with a public address.
+  rules; `tests/protocol/sts_gnap_core.js` section 6, with a private
+  `GNAP_PUSH_HOST` (every compose stack), sets a list naming that host and
+  admitting no internal address and asserts `STS-GNAP-0606` and that
+  nothing was pushed. In development an empty allowlist still delivers a
+  private push, and in product the default `private,loopback` does; a
+  domain the list leaves out is refused. The push runs on a job host with a
+  public address.
 
 ## ZCAP PROOF SUITES (2026-09-22, #43)
 
 `gnap.zcapCryptosuite`, per realm: **`eddsa-jcs-2022` by default**,
 `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` (post-quantum, W3C FPWD), and
 `Ed25519Signature2020` **for compatibility only, with a warning in
-`docs/v1.2.0/gnap.md`**. `token_zcap.ts`'s header argues the choice from the texts:
+`docs/v1.2.x/gnap.md`**. `token_zcap.ts`'s header argues the choice from the texts:
 RFC 9767 names ZCAP-LD v0.3, which requires a Data Integrity proof and pins no
 suite, and ZCAP-LD v0.4.0-rc.6 uses `eddsa-jcs-2022` in every example. Four
 things a reader will otherwise rediscover:
@@ -1367,8 +1450,41 @@ its reference is written into grant requests that may reach any cell.
   with a stamped URI), a resource set reference (global).
 * **`POST /gnap`**: an instance held elsewhere, then a token to derive from,
   then a user reference held elsewhere, then the PERSON the `user` member
-  names — read unverified, relayed to their home. Nothing named: served where
-  it arrives. The first rule that names a cell wins.
+  names, relayed to their home. Nothing named: served where it arrives (the
+  person is found at the interaction and the grant moves, below). The first
+  rule that names a cell wins.
+* **Routing is not an authorization, and an assertion routes only once it
+  VERIFIES (2026-12-01).** A sub_id is read as written: section 2.4 makes it
+  a hint, so a client can still steer its request to any person's home cell
+  by naming them there, BY DESIGN — that cell authenticates and decides as
+  any cell would, and compares the hint with whoever signs in. What changed
+  is the assertion: `hintOfAssertion()` reads it through `gnap_subject.ts`'s
+  `verifiedAssertion()`, the one verify-then-read that
+  `usernameFromAssertion()` uses too, factored out of it rather than copied
+  (the JWS; the SAML signature with the signed `<Assertion>` as the ROOT and
+  the NameID read through the DOM from that root's `<Subject>`, #2329's
+  reasons). It had read an ID Token's payload and a NameID by regular
+  expression without verifying either, so an unsigned assertion could pick
+  the cell; it no longer can. **Every cell of a realm can verify**: the
+  realm's signing keys are `sts_keys`, the GLOBAL tier
+  (`persistence/tiers.js`). An assertion that does not verify gives no hint,
+  and the request is served where it arrives and refused there by the
+  grant's own resolution. The hint does not ask whether the presenter is the
+  audience; `resolveUser()` asks it in `createGrant()` wherever the grant is
+  served (`STS-GNAP-0073`).
+* **What the hint costs before authentication.** A SAML verification tries
+  every XML signing certificate the realm holds, on the event loop. So only
+  the FIRST assertion is tried for a hint, and its signature read
+  (`signedReadOf()`) is kept in a Map on the REQUEST
+  (`req.stsGnapAssertionReads`), which `createGrant()` passes to
+  `resolveUser()` as `ctx.memo`: N assertions cost N verifications in a
+  request, as before cells, never N + 1. The memo is never shared between
+  requests (a request is one realm and one moment); a relayed request is a
+  new request at the cell it reaches. The checks other than the signature —
+  `typ`, issuer, expiry, the audience — run on every call.
+  `gnap_cells.ts` requires `gnap_subject.ts` at load: it reaches nothing
+  that requires `gnap_cells.ts` and registers no route, and `gnap.ts` has
+  loaded it (through `gnap_grants.ts`) first. `tests/gnap_cells.js` 3b.
 * **Tokens hidden by their format.** A `jwt-signed` token's `jti` is read at
   the edge or in the handler; `jwt-encrypted`, macaroon, biscuit and ZCAP
   hide theirs, so a token this cell does not hold is ASKED of the other cells
@@ -1388,6 +1504,21 @@ its reference is written into grant requests that may reach any cell.
   the old id — is relayed to the new cell in one hop from wherever it lands.
   `/gnap/continue` is a `handler` row for this reason: the tag alone would
   send it to the cell it moved from.
+* **A pull that is not recorded here is HANDED BACK** (#1590; rcbj's Q5,
+  2026-12-17: "Undo the write in another cell"). The minting cell forgets the
+  grant when it answers, so a rollback here used to leave it in no cell. The
+  pull is a remote act now (`persistence/remote_intents.js`, kind
+  `cells.gnap-pull`): the request's unit is committed before the call, the
+  grant is adopted in a unit of its own, and an adoption that does not
+  commit — or a process that stops first — sends the bundle back
+  (`gnap-return-grant`, STS-CELL-0216). The minting cell takes it only from
+  the cell its forwarding rows say it went to (STS-CELL-0217 otherwise),
+  drops those rows and tells the other cells it is back. The bundle waits in
+  the intent row sealed under the durable key-encryption key
+  (`gnap-grant-handover`), and the row is keyed by the handle's digest, never
+  the handle. **The limit**: a pull whose answer never came cannot tell
+  whether the minting cell let go, and is given up with an audit row
+  (STS-STORE-0213); the client starts a new grant.
 * **Documented exceptions.** (1) A grant that has ISSUED a token does not
   move — its tokens, handles and the consent they rest on stay where minted —
   so a browser pinned elsewhere (a `PATCH` continuation asking for a second
@@ -1534,3 +1665,140 @@ resource server's totals, `gnap.spend-purge`, capability `gnap.limits`) and
 record and format). `tests/registered_targets.js` (T6) holds the refusal in both modes.
 
 **The grace on an expired user assertion is 0 in product unless an operator set one (#1474, ASVS 5.0.0 9.2.1)**: `mode.expiredAssertionGraceS()` reads the setting's source. RFC 9635 permits a grace and does not ask for one.
+
+## A grant that has ended stays ended, on every node (#1590, 2026-12-16)
+
+A grant is one row, written whole by the client at every continuation, by the
+resource owner who decides and by whoever revokes it, and the store declared
+no merge. So a client continuing its grant at one node was saved over an
+administrator's revocation at another: on two nodes over PostgreSQL the grant
+went on in 19 rounds of 20, and where the client was modifying it, its new
+access token stayed active. With this, none of 40.
+
+* **`grant_merge.ts` is the grants' `mergeRow`**, also on arrival
+  (`mergeOnApply`). An ended grant stays ended, a revocation over any other
+  end; of two live copies the one changed more often (`rev`) is kept. A
+  poll changes nothing but its continuation token, and a rotation under the
+  same key nothing but the tokens, so both save through `saveContinued()`,
+  which does not raise `rev`; the continuation token has a count of its own
+  (`continuationSeq`). **A new save of a grant is `saveGrant()`** unless it
+  changed nothing else.
+* **The owner's decision has a count too** (`decisionSeq`), and what was
+  decided goes with it. The answer is given once, so a decision lost to any
+  number of changes at another node would leave the grant waiting until it
+  expired. **A decision is set or cleared by `GnapStore.decide()` and nowhere
+  else**; a client's modification clears it, which counts, so a later one
+  does ask again.
+* **A handler holds the grant across awaits.** `saveGrant()` merges what it is
+  given with what the store holds, so an older object cannot reopen it, and
+  `endedMeanwhile()` is asked after each await that matters: past the
+  signature and the token's claim, before a release and in a modification. It
+  revokes what was issued meanwhile and answers as any finalized grant is
+  answered. One process needed that too: `release()` set the state back.
+* **How a token issued in that instant at another node ends.** At once for
+  every use asked of this service, since a token's grant is asked at each
+  (`GnapRs.liveProblem()`), and it is not rotated. For a resource server that
+  reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
+  tokens of every ended grant: up to five minutes, and the minute such a list
+  may be cached by default.
+* **A request that is rolled back undoes its change of the grant, and not a
+  revocation.** The store is `editedInPlace`, so an approval or a poll
+  answered 500 is as if it had not been made and the client's retry with the
+  same continuation token works. A revocation is saved outside the operation
+  (`saveContinued()`): whoever asked is told it failed, and may ask again,
+  while the grant has ended. Ending one too early is the safe side of the
+  two, and its tokens are revoked whatever becomes of the request
+  (`admin_stats.revokedJtis`).
+* **A release counts as part of the decision it was made under**
+  (`release()` calls `decide()` with the same decision), because it spends
+  `subjectAuthorizedBy`: a copy changed more often elsewhere must not bring
+  the spent authorization back.
+* **What the client sees.** The continuation that raced the revocation may be
+  answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
+
+* **It holds once every node runs it.** A node of an older build saves whole
+  grants as before.
+
+`tests/gnap_grant_ends.js`.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`GnapProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.
+
+## An approval is of what was shown
+
+A page posts the rights left ticked as POSITIONS (`t0r0`), and a client may
+modify a grant (RFC 9635 section 5.3) while the page is open. Three rules keep
+the answer to the question the person read:
+
+* **A modification is applied whole or not at all** (`modifyGrant()`): what it
+  asks for is kept beside the grant until nothing is left that can refuse it.
+  Do not write to `grant` above `apply()`.
+* **Accepted, it spends the open page's claim and the portal's**
+  (`endOpenQuestion()`), the ones an answer takes, so an answer to the old
+  question is refused at every node. Where the owner holds the claim, they are
+  answering and the modification is refused instead.
+* **An approval carries `shown`**, `GnapApproval.shownDigest()` of the view it
+  was drawn from, and is refused without it or where it differs
+  (STS-GNAP-0912): on `/gnap-api/approve`, on the portal's `/account-api/ciba`,
+  and for a remembered approval. It is asked AGAIN after the claim, because
+  everything between was awaited. A denial needs none. **A new fact on the
+  page goes into the digest.**
+
+The rights' sign-in levels (`grant.requirement.byRight`) are positions too, so
+they are replaced with the rights.
+
+**A bearer token is more than a key-bound one.** A modification asking for an
+approved right on a bearer token is within the approval only where that right
+was approved on one (`grant.approvedBearerAccess`), what is remembered of a
+right says which it was (`digestTokenOf()`), and both pages name it. An
+approval remembered for a key-bound token stands; one a bearer token was
+approved under does not, and is asked for once more.
+
+**A screen that asks for an approval keeps the request as it was shown, or is
+answered by a digest of it.** A new one picks one of the two.
+
+## A post-quantum client key is its AKP JWK (#2709, 2026-12-19)
+
+**`describeJwk()` keeps an `AKP` key (RFC 9964) as the JWK itself, never a
+KeyObject.** Node makes no KeyObject for a composite, and the HTTP message
+signature check does not take one for ML-DSA. So each of the twelve
+post-quantum JOSE algorithms was refused by every proofing method, although
+`gnap.md` documented them. `crypto.js`'s `akpPublicKeyProblem()` checks the
+`pub` length for its `alg` first (STS-GNAP-0014). The descriptor's
+`publicKey` is then `{ kty, alg, pub }`, keeping `use` and `key_ops`.
+`jwsSignatureValid()` and `verifyHttpMessage()` take that JWK directly.
+
+* **`mtls`**: the key's SubjectPublicKeyInfo is built from the registry's
+  X.509 spelling around the same `pub` (`GnapProof.akpSpki()`, as
+  `acme_jws.ts`'s `spkiOfJwk()`). It is compared with the certificate's
+  SPKI as the issuer signed it (`certificateSpkiDer()`), because node
+  cannot load most of these keys.
+* **`keys.postQuantumSigning` off**: refused at the proof, not at
+  `describe()`. A stored descriptor is described again on every read, and
+  turning the setting off must not make an existing grant unreadable.
+  `checkJwsLayer()` asks the JOSE accept policy before verifying. This gives
+  STS-KEYS-0157, not the STS-GNAP-0270 that `verifyJwsBytes()` returns for
+  anything that throws. `httpsig` already returned STS-KEYS-0176.
+* **A `cert` key with a post-quantum certificate is the same AKP JWK**
+  (rcbj, 2026-12-19). `akpOfCertificate()` reads the SubjectPublicKeyInfo as
+  the issuer signed it (`certificateSpkiDer()`, `pqcX509DecodeSpki()`). It
+  names the key with the JOSE algorithm whose registry X.509 spelling is the
+  key's algorithm, the reverse of `akpSpki()`. It holds the `pub` to that
+  algorithm with `akpPublicKeyProblem()`. This runs before node's
+  `certificate.publicKey`, which throws for a composite. A post-quantum key
+  that no JOSE algorithm names (an ML-KEM key, an RSA composite), or whose
+  bytes are not a key of it, is STS-GNAP-0015. The descriptor keeps
+  `format: 'cert'` and its `x5t:` identity. `gnap_revocation.ts` matches its
+  key to a device's `jwk` by the JWK thumbprint, since it is no KeyObject.
+
+`tests/gnap_pq_key_proofs.js` holds all three signature methods for every
+algorithm, both as a `jwk` and as a `cert`, ML-DSA-65 over `mtls`, and the
+refusals.

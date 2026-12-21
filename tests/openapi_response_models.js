@@ -37,9 +37,16 @@ const log = require('bunyan').createLogger({
   name: 'openapi_response_models',
   level: process.env.LOG_LEVEL || 'info'
 });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, MULTIPLE_CHOICES: 300, BAD_REQUEST: 400,
+  INTERNAL_SERVER_ERROR: 500 };
 
 const ROOT = path.resolve(__dirname, '..');
 const { rowsOf } = require('./tools/openapi_inventory');
+const freeForm = require('./tools/free_form_models');
 
 function fakeApp() {
   log.debug("Entering fakeApp().");
@@ -59,7 +66,7 @@ function fakeResponse(media) {
   log.debug("Entering fakeResponse().");
   const headers = { 'content-type': media };
   const res = {
-    statusCode: 200,
+    statusCode: HttpStatus.OK,
     sent: null,
     get: function (name) {
       return headers[String(name).toLowerCase()];
@@ -198,7 +205,8 @@ function validatorCases(t) {
   };
   const good = answer('GET', '/thing', 'application/json', 200,
                       { name: 'a', count: 1 });
-  t.equal(good.statusCode, 200, 'a matching answer is sent as it was');
+  t.equal(good.statusCode, HttpStatus.OK,
+          'a matching answer is sent as it was');
   t.equal(good.sent, JSON.stringify({ name: 'a', count: 1 }),
           'and its bytes are untouched');
   t.equal(answer('HEAD', '/thing', 'application/json', 200, '{}').statusCode,
@@ -222,7 +230,8 @@ function validatorCases(t) {
   const SECRET = 'do-not-repeat-me';
   const extra = answer('GET', '/thing', 'application/json', 200,
                        { name: 'a', stray: SECRET });
-  t.equal(extra.statusCode, 500, 'an undeclared member is not sent');
+  t.equal(extra.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'an undeclared member is not sent');
   t.check(extra.sent.indexOf(SECRET) < 0 && extra.sent.indexOf('stray') < 0,
           'and the caller learns neither the value nor the member');
   t.equal(JSON.parse(extra.sent).error, 'server_error',
@@ -258,7 +267,8 @@ function validatorCases(t) {
   t.equal(answer('GET', '/thing', 'application/json', 200,
                  '{broken').statusCode, 500, 'unparsable JSON is not sent');
   const uncompilable = answer('GET', '/broken', 'application/json', 200, '"a"');
-  t.equal(uncompilable.statusCode, 500, 'a model that will not compile is not ' +
+  t.equal(uncompilable.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'a model that will not compile is not ' +
           'answered through');
   t.check(uncompilable.sent.indexOf('enum') < 0 &&
           JSON.parse(uncompilable.sent).error === 'server_error',
@@ -270,6 +280,371 @@ function validatorCases(t) {
   const count = models.failureCount();
   t.check(count >= 7, 'every refusal is counted: ' + count);
   log.debug("Leaving validatorCases().");
+}
+
+// A CREDENTIAL INSIDE A FREE-FORM VALUE (#2670, rcbj's decisions on #1367).
+// The `x-free-form` keyword reads a relayed value for a member named like a
+// credential and for a JWK's private members: refused by default as
+// `STS-API-0149`, sent and logged under `security.freeFormCredentials` =
+// `log`, and a value beyond the bounds logged and sent (`STS-API-0150`). The
+// three places are the shapes the real ones have: a JWK Set, a device's JWK,
+// and a federation statement's metadata.
+function freeFormCredentialCases(t) {
+  log.debug("Entering freeFormCredentialCases().");
+  const { ResponseModels, CREDENTIAL, BOUNDS, CODE } =
+    require('../common/response_models');
+  const logged = [];
+  const marked = [];
+  let mode = 'block';
+  const models = new ResponseModels({
+    log: { debug: function () {},
+           warn: function (line) {
+             logged.push(line);
+           },
+           error: function (line) {
+             logged.push(line);
+           } },
+    mark: function (res, code) {
+      marked.push(code);
+    },
+    tag: function (code) {
+      return '[' + code + '] ';
+    },
+    credentialMode: function () {
+      return mode;
+    }
+  });
+  const json = function (schema) {
+    return { description: 'd', content: {
+      'application/json': { schema: schema } } };
+  };
+  const free = function (why) {
+    return { 'x-free-form': why, description: why };
+  };
+  const closed = function (properties) {
+    return { type: 'object', additionalProperties: false,
+             properties: properties };
+  };
+  const doc = {
+    components: { schemas: {} },
+    paths: {
+      '/api/jwks': { get: { operationId: 'getJwks', responses: {
+        200: json(closed({ jwks: free('a JWK Set as a partner published ' +
+                                      'it') }))
+      } } },
+      '/api/devices': { get: { operationId: 'getDevices', responses: {
+        200: json(closed({ devices: { type: 'array', items: closed({
+          id: { type: 'string' },
+          jwk: free('a public JWK as the device presented it') }) } }))
+      } } },
+      '/api/statement': { get: { operationId: 'getStatement', responses: {
+        200: json(closed({ claims: free('a federation statement\'s ' +
+                                        'claims') }))
+      } } },
+      '/api/document': { get: { operationId: 'getDocument', responses: {
+        200: json(closed({ paths: Object.assign({
+          'x-free-form-kind': 'openapi' }, free('an OpenAPI document\'s ' +
+                                                 'paths')) }))
+      } } }
+    }
+  };
+  const app = fakeApp();
+  models.install(app, '/api', function () {
+    return doc;
+  }, null);
+  const answer = function (url, body) {
+    const res = fakeResponse('application/json');
+    app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
+                   function () {});
+    res.status(HttpStatus.OK);
+    res.send(body);
+    return res;
+  };
+  const PRIVATE = 'the-private-scalar-never-logged';
+  const ec = { kty: 'EC', crv: 'P-256', kid: 'k1', x: 'eA', y: 'eQ' };
+  const ed = { kty: 'OKP', crv: 'Ed25519', x: 'eA' };
+  const rsa = { kty: 'RSA', n: 'bg', e: 'AQAB' };
+
+  // Public keys, and the names used where they hold no credential, pass.
+  const pub = answer('/jwks', { jwks: { keys: [ec, rsa, ed,
+    { kty: 'AKP', alg: 'ML-DSA-65', pub: 'cHVi' }] } });
+  t.equal(pub.statusCode, HttpStatus.OK, 'a public JWK Set passes');
+  t.equal(answer('/statement', { claims: {
+    metadata: { openid_relying_party: {
+      token_endpoint_auth_method: 'client_secret_basic',
+      // A schema's keys, as an OpenAPI document relayed whole carries them,
+      // and a flag that a password is set: neither is a credential.
+      properties: { password: { type: 'string' },
+                    client_secret: { type: 'string', format: 'password' } },
+      password: true, client_secret: '' } } } }).statusCode, 200,
+          'a credential\'s NAME holding no string, and a credential named ' +
+          'as a value, pass');
+  t.equal(answer('/statement', { claims: {
+    // An audit row's `application.secret-revealed` names WHICH secret, and a
+    // held dual-control body masks its password: neither is a credential.
+    secret: 'registration-access-token', password: '(withheld)',
+    client_secret: '[redacted]', private_key: '********' } }).statusCode, 200,
+          'a bare `secret` and a masked value pass');
+  // `example` and `examples` in two media types: OpenAPI 3.1 allows one or
+  // the other in a Media Type Object, and the meta-schema says so (#2672).
+  t.equal(answer('/document', { paths: { '/reset': { post: { requestBody: {
+    content: { 'application/json': { example: { password: 'example' } },
+      'application/x-www-form-urlencoded': {
+        examples: { one: { value: { refresh_token: 'example' } } } } } } } } }
+  }).statusCode, 200, 'an OpenAPI document\'s examples are not read');
+  t.equal(answer('/statement', { claims: { d: PRIVATE, k: PRIVATE } })
+    .statusCode, 200, 'a `d` or `k` outside an object with `kty` passes');
+  t.equal(marked.length + logged.length, 0, 'and none of that was reported');
+
+  // The three places, each with a private member: refused by default.
+  const cases = [
+    ['/jwks', { jwks: { keys: [ec, Object.assign({ d: PRIVATE }, rsa)] } },
+     'getJwks', '/jwks /keys/*/d'],
+    ['/devices', { devices: [{ id: 'a', jwk: ed },
+                             { id: 'b', jwk: Object.assign({ d: PRIVATE },
+                                                           ed) }] },
+     'getDevices', '/devices/*/jwk /d'],
+    ['/statement', { claims: { metadata: { openid_relying_party: {
+      client_id: 'c', client_secret: PRIVATE } } } },
+     'getStatement', '/claims /metadata/openid_relying_party/client_secret']
+  ];
+  cases.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, HttpStatus.INTERNAL_SERVER_ERROR, c[2] +
+            ': a private member in a free-form ' +
+            'value is not sent, by default');
+    t.check(res.sent.indexOf(PRIVATE) < 0 &&
+            JSON.parse(res.sent).error === 'server_error',
+            c[2] + ': and the caller learns nothing of it');
+    t.check(logged.some(function (line) {
+      return line.indexOf('[' + CREDENTIAL + ']') === 0 &&
+        line.indexOf(c[2]) >= 0 && line.indexOf(c[3]) >= 0 &&
+        line.indexOf('not sent') >= 0;
+    }), c[2] + ': the operator is told the operation, the place and the ' +
+            'member, under ' + CREDENTIAL, logged.join('\n'));
+  });
+  t.equal(answer('/document', { paths: { '/x': { 'x-leak': {
+    refresh_token: PRIVATE } } } }).statusCode, 500,
+          'but the rest of an OpenAPI document is');
+  t.equal(answer('/jwks', { jwks: { keys: [
+    { kty: 'oct', k: PRIVATE }] } }).statusCode, 500,
+          'a symmetric JWK\'s `k` is refused');
+  t.equal(answer('/jwks', { jwks: { keys: [Object.assign({
+    oth: [{ r: 'a', d: 'b', t: 'c' }] }, rsa)] } }).statusCode, 500,
+          'and so are RSA\'s other primes');
+  t.equal(answer('/jwks', { jwks: { keys: [{ kty: 'AKP',
+    alg: 'ML-DSA-87-ES384', pub: 'cHVi', priv: PRIVATE }] } }).statusCode,
+          500, 'and an AKP key\'s seed, a composite\'s included');
+  t.check(logged.every(function (line) {
+    return line.indexOf(PRIVATE) < 0;
+  }), 'no line carries a value');
+  t.check(marked.indexOf(CREDENTIAL) >= 0 && marked.indexOf(CODE) < 0,
+          'the refusals carry ' + CREDENTIAL + ', not ' + CODE);
+  const before = logged.length;
+  t.equal(answer('/devices', cases[1][1]).statusCode, 500,
+          'the same answer is refused again');
+  t.equal(logged.length, before, 'but logged once per operation and place');
+
+  // The setting at `log`: sent, still logged and marked.
+  mode = 'log';
+  marked.length = 0;
+  logged.length = 0;
+  cases.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, HttpStatus.OK, c[2] +
+            ': under log the answer is sent');
+    t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
+  });
+  t.check(logged.length === 3 && logged.every(function (line) {
+    return line.indexOf('[' + CREDENTIAL + ']') === 0 &&
+      line.indexOf('was sent') >= 0 && line.indexOf(PRIVATE) < 0;
+  }), 'and each is logged, without the value', logged.join('\n'));
+  t.equal(marked.filter(function (code) {
+    return code === CREDENTIAL;
+  }).length, 3, 'and marked, so the audit row carries the code');
+  answer('/statement', cases[2][1]);
+  t.equal(logged.length, 3, 'once per operation and place');
+  mode = 'nonsense';
+  t.equal(answer('/statement', cases[2][1]).statusCode, 500,
+          'a setting that is not `log` refuses');
+  mode = 'block';
+
+  // The bounds: logged and sent, never refused.
+  logged.length = 0;
+  let deep = { leaf: 1 };
+  for (let i = 0; i < ResponseModels.MAX_DEPTH + 5; i++) {
+    deep = { down: deep };
+  }
+  const deepRes = answer('/statement', { claims: deep });
+  t.equal(deepRes.statusCode, HttpStatus.OK,
+          'a value deeper than the bound is sent');
+  t.check(logged.length === 1 && logged[0].indexOf('[' + BOUNDS + ']') === 0 &&
+          logged[0].indexOf('depth') >= 0 &&
+          logged[0].indexOf('getStatement') >= 0,
+          'and logged under ' + BOUNDS, logged.join('\n'));
+  const wide = new Array(ResponseModels.MAX_NODES + 1).fill(0);
+  t.equal(answer('/jwks', { jwks: { keys: wide } }).statusCode, 200,
+          'a value larger than the bound is sent');
+  t.check(logged.length === 2 && logged[1].indexOf('size') >= 0,
+          'and logged', logged.join('\n'));
+  answer('/jwks', { jwks: { keys: wide } });
+  t.equal(logged.length, 2, 'once per operation and place');
+  log.debug("Leaving freeFormCredentialCases().");
+}
+
+// A FREE-FORM VALUE HELD TO ITS SPECIFICATION'S SCHEMA, LOGGED AND NEVER
+// REFUSED (#2672, rcbj's decision on #1367). Every JWK in a free-form value
+// against an RFC 7517 public-key schema per `kty`, and a piece of an OpenAPI
+// document against the pinned OpenAPI 3.1 meta-schema: a mismatch is sent
+// as it was and logged as `STS-API-0151` once per operation and place.
+function specificationCases(t) {
+  log.debug("Entering specificationCases().");
+  const { ResponseModels, SPECIFICATION } =
+    require('../common/response_models');
+  const logged = [];
+  const marked = [];
+  const models = new ResponseModels({
+    log: { debug: function () {},
+           warn: function (line) {
+             logged.push(line);
+           },
+           error: function (line) {
+             logged.push(line);
+           } },
+    mark: function (res, code) {
+      marked.push(code);
+    },
+    tag: function (code) {
+      return '[' + code + '] ';
+    },
+    credentialMode: function () {
+      return 'block';
+    }
+  });
+  const json = function (schema) {
+    return { description: 'd', content: {
+      'application/json': { schema: schema } } };
+  };
+  const free = function (why, kind) {
+    const out = { 'x-free-form': why, description: why };
+    if (kind) {
+      out['x-free-form-kind'] = kind;
+    }
+    return out;
+  };
+  const closed = function (properties) {
+    return { type: 'object', additionalProperties: false,
+             properties: properties };
+  };
+  const doc = {
+    components: { schemas: {} },
+    paths: {
+      '/api/jwks': { get: { operationId: 'getJwks', responses: {
+        200: json(closed({ jwks: free('a JWK Set as a partner published ' +
+                                      'it') }))
+      } } },
+      '/api/devices': { get: { operationId: 'getDevices', responses: {
+        200: json(closed({ devices: { type: 'array', items: closed({
+          jwk: free('a public JWK as the device presented it') }) } }))
+      } } },
+      '/api/openapi': { get: { operationId: 'getOpenApi', responses: {
+        200: json(closed({
+          openapi: { type: 'string' },
+          info: free('the document\'s info', 'openapi'),
+          paths: free('the document\'s paths', 'openapi'),
+          components: free('the document\'s components', 'openapi') }))
+      } } }
+    }
+  };
+  const app = fakeApp();
+  models.install(app, '/api', function () {
+    return doc;
+  }, null);
+  const answer = function (url, body) {
+    const res = fakeResponse('application/json');
+    app.middleware({ method: 'GET', baseUrl: '/api', path: url }, res,
+                   function () {});
+    res.status(HttpStatus.OK);
+    res.send(body);
+    return res;
+  };
+  const keys = [
+    { kty: 'RSA', n: 'sXch', e: 'AQAB', kid: 'r', use: 'sig',
+      x5c: ['MIIB+w=='], 'x5t#S256': 'dGh1bWI' },
+    { kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ', alg: 'ES256' },
+    { kty: 'EC', crv: 'secp256k1', x: 'eA', y: 'eQ' },
+    { kty: 'OKP', crv: 'Ed25519', x: 'eA' },
+    { kty: 'OKP', crv: 'X25519', x: 'eA' },
+    { kty: 'AKP', alg: 'ML-DSA-65', pub: 'cHVi' },
+    { kty: 'AKP', alg: 'ML-DSA-87-ES384', pub: 'cHVi' }
+  ];
+  t.equal(answer('/jwks', { jwks: { keys: keys } }).statusCode, 200,
+          'a JWK Set of every public key type passes');
+  const good = { openapi: '3.1.1', info: { title: 'x', version: '1' },
+    paths: { '/a': { get: { responses: { 200: { description: 'ok',
+      content: { 'application/json': { schema: {
+        type: 'object', properties: { a: { $ref: '#/components/schemas/A' } }
+      } } } } } } } },
+    components: { schemas: { A: { type: 'string' } } } };
+  t.equal(answer('/openapi', good).statusCode, 200,
+          'an OpenAPI 3.1 document passes');
+  t.equal(logged.length + marked.length, 0, 'and nothing was said',
+          logged.join('\n'));
+
+  const bad = [
+    ['/jwks', { jwks: { keys: [{ kty: 'EC', crv: 'P-256', x: 'eA' }] } },
+     'getJwks', '/jwks', 'an EC key with no y'],
+    ['/devices', { devices: [{ jwk: { kty: 'RSA', n: 'not base64url!',
+                                      e: 'AQAB' } }] },
+     'getDevices', '/devices/*/jwk', 'an RSA key whose n is not base64url'],
+    ['/openapi', { openapi: '3.1.1', paths: { 'no-slash': {} } },
+     'getOpenApi', '/paths', 'a path that does not start with /']
+  ];
+  bad.forEach(function (c) {
+    const res = answer(c[0], c[1]);
+    t.equal(res.statusCode, HttpStatus.OK, c[2] + ': ' + c[4] + ' is sent');
+    t.equal(res.sent, JSON.stringify(c[1]), c[2] + ': as it was');
+    t.check(logged.some(function (line) {
+      return line.indexOf('[' + SPECIFICATION + ']') === 0 &&
+        line.indexOf(c[2]) >= 0 && line.indexOf(c[3]) >= 0 &&
+        line.indexOf('was sent') >= 0;
+    }), c[2] + ': and logged under ' + SPECIFICATION + ', naming the ' +
+            'operation and the place', logged.join('\n'));
+  });
+  t.check(logged.every(function (line) {
+    return line.indexOf('not base64url!') < 0;
+  }), 'no line carries a value');
+  t.equal(marked.length, 0, 'a mismatch marks nothing: it is not a failure');
+  const before = logged.length;
+  answer('/jwks', { jwks: { keys: [{ kty: 'XYZ' }] } });
+  answer('/jwks', { jwks: { keys: [{ kty: 'oct', alg: 'HS256' }] } });
+  t.equal(logged.length, before, 'a second mismatch at the same place, ' +
+          'another way, is not logged again');
+  t.equal(answer('/devices', { devices: [{ jwk: { kty: 'OKP',
+    crv: 'Ed25519', x: 'eA', d: 'cHJpdmF0ZQ' } }] }).statusCode, 500,
+          'a private member is still the credential check\'s, and refused');
+  log.debug("Leaving specificationCases().");
+}
+
+// EVERY DOCUMENT THIS SERVICE PUBLISHES IS OPENAPI 3.1 by the pinned
+// meta-schema, as `common/response_models.ts` compiles it (#2672): a piece of
+// one relayed as free-form is held to it, and a mismatch there is to be a
+// partner's or a regression's, never the documents' own.
+function everyDocumentIsOpenApi31(t, docs) {
+  log.debug("Entering everyDocumentIsOpenApi31().");
+  const { ResponseModels } = require('../common/response_models');
+  const models = new ResponseModels({ log: log,
+    mark: function () {},
+    tag: function (code) {
+      return code + ' ';
+    } });
+  ['admin', 'management', 'console', 'account', 'authn', 'report']
+    .forEach(function (name) {
+      const wrong = models.specProblem('openapi', docs[name]);
+      t.check(!!docs[name] && wrong === '', 'the ' + name + ' document ' +
+              'meets the OpenAPI 3.1 meta-schema', wrong);
+    });
+  log.debug("Leaving everyDocumentIsOpenApi31().");
 }
 
 // A COMPILE THAT FAILS IS CONTAINED TO ITS MODEL (2026-11-12). In the fuzz
@@ -353,7 +728,7 @@ function compileFailureContained(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: method, baseUrl: '/api', path: url }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res.statusCode;
   };
@@ -422,7 +797,7 @@ function pollutionNamed(t) {
     const res = fakeResponse('application/json');
     app.middleware({ method: 'GET', baseUrl: '/api', path: '/x' }, res,
                    function () {});
-    res.status(200);
+    res.status(HttpStatus.OK);
     res.send(body);
     return res.statusCode;
   };
@@ -490,7 +865,7 @@ function unionsAndExceptions(t) {
   });
   const problem = models.problemOf(installed,
     { method: 'GET', baseUrl: '/api', path: '/u' },
-    { statusCode: 200, get: function () {
+    { statusCode: HttpStatus.OK, get: function () {
       return 'application/json';
     } }, JSON.stringify({ who: { dn: 'x', rogue: 1 } }));
   t.check(problem && problem.where.indexOf('/who additionalProperties ' +
@@ -507,24 +882,26 @@ function unionsAndExceptions(t) {
   t.equal(uses[0][1].length, 4, 'and express reads four arguments as an ' +
           'error handler');
   const response = fakeResponse('text/html');
-  response.statusCode = 200;
+  response.statusCode = HttpStatus.OK;
   uses[0][1](new RangeError('Invalid time value'),
              { method: 'GET', baseUrl: '/api', path: '/u' }, response,
              function () {
                t.check(false, 'a thrown exception does not pass on');
              });
-  t.equal(response.statusCode, 500, 'a throw is a 500');
+  t.equal(response.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+          'a throw is a 500');
   t.equal(JSON.parse(response.sent).error, 'server_error', 'in JSON');
   t.check(marked.indexOf('STS-API-0140') >= 0 && logged.some(function (line) {
     return line.indexOf('Invalid time value') >= 0;
   }), 'with its code, and the operator told what it was');
   let passed = null;
   models.answerExceptions({ use: function (prefix, fn) {
-    fn({ status: 400 }, {}, fakeResponse('text/html'), function (err) {
+    fn({ status: HttpStatus.BAD_REQUEST }, {}, fakeResponse('text/html'),
+      function (err) {
       passed = err;
     });
   } });
-  t.check(passed && passed.status === 400,
+  t.check(passed && passed.status === HttpStatus.BAD_REQUEST,
           'a status below 500 is somebody else\'s');
   // The answer is to what was asked, whatever the request says by the send.
   const app = fakeApp();
@@ -537,7 +914,8 @@ function unionsAndExceptions(t) {
   forged.baseUrl = '';
   forged.path = '/.well-known/openid-federation';
   asked.send(JSON.stringify({ a: 'x' }));
-  t.equal(asked.statusCode, 200, 'an answer is judged by the path it was ' +
+  t.equal(asked.statusCode, HttpStatus.OK,
+          'an answer is judged by the path it was ' +
           'asked on, not by one the request was changed to: ' + asked.sent);
   log.debug("Leaving unionsAndExceptions().");
 }
@@ -659,7 +1037,8 @@ async function codeFlow(port, client, who) {
       state: 's', nonce: 'n-' + Date.now() }).toString());
   for (let hop = 0; hop < 12; hop += 1) {
     const to = String((r.headers && r.headers.location) || '');
-    if (r.status >= 300 && r.status < 400 && /\/authn\/login/.test(to)) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && /\/authn\/login/.test(to)) {
       const posted = await screen.submit({ port: port, jar: jar,
         userAgent: BROWSER, at: to,
         fields: { action: 'login', username: who, password: 'x' } });
@@ -668,7 +1047,8 @@ async function codeFlow(port, client, who) {
       r = { status: next.status, headers: next.headers || {} };
       continue;
     }
-    if (r.status >= 300 && r.status < 400 && to &&
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && to &&
         !urls.isAt(to, client.redirect)) {
       r = await loopback(port, jar, 'GET', to);
       continue;
@@ -688,7 +1068,7 @@ async function codeFlow(port, client, who) {
     form: { grant_type: 'authorization_code', code: code,
             redirect_uri: client.redirect } });
   log.debug("Leaving codeFlow(). " + token.status);
-  return token.status === 200 && token.json ? token.json
+  return token.status === HttpStatus.OK && token.json ? token.json
     : { error: token.status + ' ' + String(token.text).slice(0, 200) };
 }
 
@@ -698,7 +1078,7 @@ function doorResponse(req, answered) {
   log.debug("Entering doorResponse().");
   const headers = { 'content-type': 'application/json' };
   const res = {
-    statusCode: 200, req: req, locals: {},
+    statusCode: HttpStatus.OK, req: req, locals: {},
     get: function (name) {
       return headers[String(name).toLowerCase()];
     },
@@ -1298,7 +1678,6 @@ async function buildDocuments(out) {
   require(ROOT + '/common/protocol_stack');
   const spec = require('../mgmt-api/admin_api_spec');
   const adminApi = require('../mgmt-api/admin_api');
-  const accountApi = require('../account-api/account_api');
   const AccountApiSpec = require('../account-api/account_api_spec');
   const authnApi = require('../authn/authn_api');
   const OpenApi = require('../report/openapi');
@@ -1557,7 +1936,7 @@ function everyUsersAnswerMeetsItsModel(t, docs) {
     'serviceAccount', 'unknown'];
   asked.forEach(function (name) {
     const one = answers[name] || {};
-    t.check(one.status === 200 && (one.codes || []).length === 0,
+    t.check(one.status === HttpStatus.OK && (one.codes || []).length === 0,
             'GET /admin-api/users (' + name + '): the API\'s own check ' +
             'lets the answer through',
             JSON.stringify({ status: one.status, codes: one.codes,
@@ -1669,7 +2048,7 @@ function everySeededDrillDownMeetsItsModel(t, docs) {
           asked.length + ')', '');
   asked.forEach(function (one) {
     const what = 'GET ' + one.operationId + ' ' + JSON.stringify(one.query);
-    t.check(one.status === 200 && (one.codes || []).length === 0,
+    t.check(one.status === HttpStatus.OK && (one.codes || []).length === 0,
             what + ': answered 200 through the API\'s own check',
             JSON.stringify({ status: one.status, codes: one.codes,
                              sent: one.sent,
@@ -1907,7 +2286,9 @@ const DRAWN_PLAIN_CODES = {
   'getAudit filter.code': 'admin-ui/web_audit.ts: the filter, as asked',
   'getListeners problem.code': 'admin-ui/web_listeners.ts: a bad setting',
   'getSsfDeadLetters causes.code': 'ssf/web_ssf_dead_letters.ts: each cause',
-  'getUma whatIf.code': 'uma/web_uma.ts: the dry run\'s verdict'
+  'getUma whatIf.code': 'uma/web_uma.ts: the dry run\'s verdict',
+  'testRoleEligibility code': 'admin-ui/web_roles.ts: the eligibility ' +
+    'test\'s verdict (#2698)'
 };
 
 const CODE_MEMBER = /^(errorCode|errorCodes|lastCode|byCode)$/;
@@ -2057,7 +2438,8 @@ function refusalsAheadOfTheRoutesMeetEveryModel(t, docs) {
         statuses.forEach(function (status) {
           const shaped = refusals.shape(SURFACE[api], status,
             'A refusal ahead of every route.',
-            { part: status === 400 ? 'query' : 'body', retryAfterS: 60 });
+            { part: status === HttpStatus.BAD_REQUEST ? 'query' : 'body',
+              retryAfterS: 60 });
           const problem = models.problemOf(installed,
             { method: method.toUpperCase(), baseUrl: '', path: concrete },
             { statusCode: status, get: function () {
@@ -2091,6 +2473,7 @@ function ruleOverDocuments(t) {
   everySchemaRowMeetsTheRowModel(t, docs);
   codesOnlyWhereDrawn(t, docs);
   refusalsAheadOfTheRoutesMeetEveryModel(t, docs);
+  everyDocumentIsOpenApi31(t, docs);
   delete docs.finalization;
   delete docs.barrier;
   delete docs.directoryPages;
@@ -2214,7 +2597,30 @@ function ruleOverDocuments(t) {
   });
   log.info('free-form models: ' + reasons.size + '\n  ' +
            Array.from(reasons).sort().join('\n  '));
+  // And the list is HELD (#2669): a reason the documents carry that the
+  // list does not, or one the list keeps that no document carries, fails,
+  // so a new exception is a deliberate one-line diff argued in its PR.
+  const differs = freeForm.describe(freeForm.compare(Array.from(reasons),
+                                                     freeForm.held()));
+  t.check(differs === '', differs ||
+          'the documents\' free-form models are the held list');
   log.debug("Leaving ruleOverDocuments().");
+}
+
+// The held list of free-form reasons is the TypeSpec's (#2669), checked
+// before the documents are built, so a stale list fails even where the build
+// does not run. `ruleOverDocuments()` then holds the built documents to it.
+function freeFormListHeld(t) {
+  log.debug("Entering freeFormListHeld().");
+  const differs = freeForm.describe(freeForm.compare(freeForm.fromSources(),
+                                                     freeForm.held()));
+  t.check(differs === '', differs ||
+          'models/api/*.tsp state exactly the held free-form reasons');
+  const file = JSON.parse(fs.readFileSync(path.join(__dirname,
+    'free_form_models.json'), 'utf8'));
+  t.check(file.count === file.reasons.length,
+          'the held list\'s count is its length (' + file.count + ')');
+  log.debug("Leaving freeFormListHeld().");
 }
 
 // `res.send` is the door. A JSON answer through `res.end()` would pass nothing.
@@ -2237,11 +2643,14 @@ function nothingAnswersRoundTheDoor(t) {
 async function run(t) {
   log.debug("Entering run().");
   validatorCases(t);
+  freeFormCredentialCases(t);
+  specificationCases(t);
   compileFailureContained(t);
   pollutionNamed(t);
   unionsAndExceptions(t);
   sharingKeepsWhatModelsSay(t);
   nothingAnswersRoundTheDoor(t);
+  freeFormListHeld(t);
   ruleOverDocuments(t);
   log.debug("Leaving run().");
 }

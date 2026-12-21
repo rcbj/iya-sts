@@ -108,20 +108,20 @@
     "text": "partial : le refus demandable (context.access_request, evaluation_id, evaluated_at, reason) là où la politique du domaine marque un Deny avec l’advice access-request, lié par valeur au moyen d’un binding_token que ce domaine signe (claims en ligne et binding_hash) et par référence depuis l’enregistrement du refus ; la soumission avec Idempotency-Key, 201 ou 202 et un Task Handle ; le point de terminaison d’état de la tâche avec Retry-After ; l’annulation par POST ou DELETE ; les six statuts ; le mode d’achèvement reevaluate, approval.id résolu dans l’état de confiance, approval.state émis et vérifié avec la recherche toujours exigée, et l’approbation parvenant à la politique sous forme de faits de confiance ; next_action et les cinq raisons ; chaque type de problème ; le membre de métadonnées, jwks_uri et la capacité ; request_schema_url sur un refus demandable, le JSON Schema de même origine des compléments facultatifs de la soumission; display sur un refus demandable et sur un Task Handle, les propres mots de l’advice ou ceux du service dans la langue demandée, tant que authzen.accessRequestDisplay est activé ; form_url, le formulaire hébergé du portail où le sujet du refus la soumet, et links.ticket, tant que authzen.accessRequestForm est activé. Manque : rien du profil de base ; la note de chaque compagnon dit ce qui lui manque."
   },
   "stsmetadata.specs.authzen-arap-callback.coverage": {
-    "en": "ca5109eae0e95b17",
-    "text": "partial : le rappel (callback) d’une soumission (endpoint, state, events), le point de terminaison limité aux URL qu’un administrateur a enregistrées pour le PEP demandeur, un rappel de simple notification pour chaque événement terminal demandé, authentifié par un court JWT que ce domaine signe, sous la politique sortante. Une erreur réseau, un délai dépassé ou un HTTP 5xx est retenté jusqu’à la borne de tentatives ; un HTTP 4xx ou une URL que la politique sortante refuse ne l’est pas. Manquent : l’événement partial (BULK) et les abonnements aux événements au niveau du déploiement."
+    "en": "41cc18fb891ea1aa",
+    "text": "partial : le rappel d’une soumission (endpoint, state, events), l’endpoint limité aux URL qu’un administrateur a enregistrées pour le PEP demandeur, un rappel de notification seule pour chaque événement terminal demandé, authentifié par un JWT court que ce domaine signe, sous la politique sortante. Une erreur réseau, un délai dépassé ou un HTTP 5xx est réessayé jusqu’à la limite de tentatives ; un HTTP 4xx ou une URL que la politique sortante refuse ne l’est pas. Le rappel d’une demande groupée, envoyé une fois pour l’état agrégé du lot avec l’événement partial et ses items, tant que authzen.accessRequestBulkCallbacks est activé. Les abonnements aux événements au niveau du déploiement sous les deux formes propres à ce service, en attendant les brouillons : l’URL de rappel d’une application marquée subscribe (authzen.accessRequestStandingCallbacks), et un événement access-request-finished par Shared Signals (authzen.accessRequestSignals). Manque : un format d’abonnement propre aux brouillons, qu’aucun ne définit encore."
   },
   "stsmetadata.specs.authzen-arap-catalog.coverage": {
-    "en": "10acf494ad5f24ef",
-    "text": "partial : request_catalogs_url sur un refus demandable enregistré dont l’advice de la politique énumère des droits, tant que authzen.accessRequestCatalogs est activé ; le Catalogs Document avec son seul champ, requested_access.entitlement ; le Catalog Endpoint avec q, cursor et limit, répondu seulement à l’appelant à qui le refus a été répondu ; la valeur validée à la soumission et transmise à la politique comme fait de confiance de l’approbation. Manquent : scope_params (un seul catalogue n’a rien par quoi se restreindre), granted, risk_level et owner, et les catalogues par protocole d’agent."
+    "en": "0e0afd23cf4520fe",
+    "text": "partial : request_catalogs_url sur un refus demandable enregistré dont l’advice de la politique énumère des droits, tant que authzen.accessRequestCatalogs est activé ; le Catalogs Document avec son seul champ, requested_access.entitlement ; le Catalog Endpoint avec q, cursor et limit, répondu seulement à l’appelant à qui le refus a été répondu ; la valeur validée à la soumission et transmise à la politique comme fait de confiance de l’approbation ; risk_level et owner tirés de l’advice et granted d’une approbation en cours du sujet, tant que authzen.accessRequestCatalogItemFields est activé ; scope_params sur un champ dépendant, requested_access.entitlement_scope, restreint par le droit et validé à la soumission, tant que authzen.accessRequestCatalogScopes est activé. Manquent : les catalogues par protocole d’agent."
   },
   "stsmetadata.specs.authzen-arap-actor.coverage": {
-    "en": "3b5295559cb3ed65",
-    "text": "partial : client.actor, son id, son issuer, son type et la chaîne act imbriquée, vérifiés par rapport au propre justificatif de l’appelant (un maillon qui est l’appelant lui-même, ou la chaîne act de son propre jeton d’accès, maillon par maillon) et refusés sinon, tant que authzen.accessRequestActor est activé ; client.source enregistré comme métadonnée d’audit ; les deux montrés aux approbateurs et jamais un fait de politique. Manquent : le routage de l’approbation selon un acteur de la chaîne, et les assertions signées ou politiques de déploiement comme preuve d’une chaîne."
+    "en": "47c9b2477fcb285e",
+    "text": "partial : client.actor, son id, son issuer, son type et la chaîne act imbriquée, vérifiés par rapport au propre justificatif de l’appelant (un maillon qui est l’appelant lui-même, ou la chaîne act de son propre jeton d’accès, maillon par maillon) et refusés sinon, tant que authzen.accessRequestActor est activé ; client.source enregistré comme métadonnée d’audit ; les deux montrés aux approbateurs et jamais un fait de politique ; l’approbation routée vers les propriétaires des applications et comptes de service que nomme la chaîne, là où l’advice le demande, tant que authzen.accessRequestActorRouting est activé ; une assertion signée comme preuve d’une chaîne, client.actor.assertion, forme propre à ce service en attendant le brouillon, vérifiée par rapport à un jeu de clés lié à son émetteur et consommée une seule fois, tant que authzen.accessRequestActorAssertions est activé. Manquent : les politiques de déploiement comme preuve d’une chaîne."
   },
   "stsmetadata.specs.authzen-arap-bulk.coverage": {
-    "en": "928b93533d6878b2",
-    "text": "partial : items, chacun avec son propre refus vérifié comme une soumission unique, d’un seul appelant à propos d’une seule application, tant que authzen.accessRequestBulk est activé ; les items du Task Handle avec l’état et le résultat propres à chacun, l’état agrégé avec partial, sans résultat de premier niveau ; l’annulation des éléments en attente et 409 une fois tous les éléments terminés ; chaque élément approuvé et réévalué seul ; Idempotency-Key sur tout le corps. Manquent : un refus groupé et le binding_hash groupé (ce service n’émet que des refus par élément), les rappels par élément et l’événement partial."
+    "en": "dc5c384a26444e28",
+    "text": "partial : items, chacun avec son propre refus vérifié comme une soumission unique, d’un seul appelant à propos d’une seule application, tant que authzen.accessRequestBulk est activé ; les items du Task Handle avec l’état et le résultat propres à chacun, l’état agrégé avec partial, sans résultat de premier niveau ; l’annulation des éléments en attente et 409 une fois tous les éléments terminés ; chaque élément approuvé et réévalué seul ; Idempotency-Key sur tout le corps. Manquent : un refus groupé et le binding_hash groupé (ce service n’émet que des refus par élément). Un rappel sur une demande groupée avec l’événement partial, tant que authzen.accessRequestBulkCallbacks est activé."
   },
   "stsmetadata.specs.xacmljson.coverage": {
     "en": "033abdbeee1f8a7f",
@@ -252,8 +252,8 @@
     "text": "full pour ce qu’implémente @ldapjs/filter : présence, égalité, sous-chaînes, supérieur ou égal, inférieur ou égal, approximatif, et les composites and/or/not. La correspondance est insensible à la casse, sur la description d’attribut comme sur la valeur, car il n’y a pas de schéma dans lequel choisir une règle de correspondance. Une correspondance extensible n’est pas évaluée ; la tentative est journalisée plutôt que silencieusement traitée comme une non-correspondance, car un filtre non pris en charge et un annuaire vide sont identiques du point de vue du client."
   },
   "stsmetadata.specs.rfc4519.coverage": {
-    "en": "de15f5a667667bdb",
-    "text": "minimal : c’est de ce document que viennent les NOMS qu’utilise cet annuaire — cn, sn, uid, mail, givenName, member, uniqueMember, et les classes groupOfNames et organizationalUnit à partir desquelles l’arbre de démonstration est construit. RIEN DE CE QU’IL CONTIENT N’EST APPLIQUÉ, ce qui est la même absence que consigne RFC 4512 : member est MUST sur un groupOfNames, mais un groupe vide est accepté ici, une entrée peut porter n’importe lequel de ces attributs sans l’objectClass qui les définit, et aucune des syntaxes ni des règles de correspondance n’est vérifiée. memberOf ne vient PAS de ce document ni d’aucun autre — il est propre à Microsoft et à OpenLDAP, maintenu par le serveur dans les annuaires qui en disposent et maintenu par rien ici ; un client peut donc l’écrire sur une entrée et contredire le groupe. /admin/groups signale cette contradiction plutôt que de la cacher. Sa classe applicationProcess est la seule classe ENREGISTRÉE que porte une entrée d’application sous ou=applications : elle apporte cn et description, et il n’existe rien de standard nulle part pour un client_id, un ensemble d’URI de redirection ou un nom de principal de service ; le reste de ce schéma est donc inventé ici et publié sur /admin/ldap/applications plutôt que sous-entendu."
+    "en": "09e686e5f37bd1e3",
+    "text": "minimal : c’est de ce document que viennent les NOMS qu’utilise cet annuaire — cn, sn, uid, mail, givenName, member, uniqueMember, et les classes groupOfNames et organizationalUnit à partir desquelles l’arbre de démonstration est construit. RIEN DE CE QU’IL CONTIENT N’EST APPLIQUÉ, ce qui est la même absence que consigne RFC 4512 : member est MUST sur un groupOfNames, mais un groupe vide est accepté ici, une entrée peut porter n’importe lequel de ces attributs sans l’objectClass qui les définit, et aucune des syntaxes ni des règles de correspondance n’est vérifiée. memberOf ne vient PAS de ce document ni d’aucun autre — il est propre à Microsoft et à OpenLDAP, maintenu par le serveur dans les annuaires qui en disposent, et ici aussi depuis #1622 : le lien inverse des groupes qui listent une entrée, qu’aucun client ne peut écrire et qui n’accorde rien par lui-même. Sa classe applicationProcess est la seule classe ENREGISTRÉE que porte une entrée d’application sous ou=applications : elle apporte cn et description, et il n’existe rien de standard nulle part pour un client_id, un ensemble d’URI de redirection ou un nom de principal de service ; le reste de ce schéma est donc inventé ici et publié sur /admin/ldap/applications plutôt que sous-entendu."
   },
   "stsmetadata.specs.rfc8446.coverage": {
     "en": "07ba142c1f4dccd1",
@@ -316,12 +316,12 @@
     "text": "partial : LES DEUX profils navigateur — Browser/Artifact (section 4.1) et Browser/POST (4.2) — chacun avec la méthode de confirmation qu’exige sa section, qui sont des valeurs différentes et non interchangeables. IL N’Y A PAS DE MESSAGE DE REQUÊTE DANS SAML 1.1 ; les deux sont donc initiés par le fournisseur d’identité : un flux démarre lorsqu’un navigateur arrive porteur d’un TARGET, la partie de confiance ne s’identifie jamais dans le protocole, et un échec est une PAGE plutôt qu’une Response, puisqu’il n’y a rien à quoi répondre. Le profil AuthnRequest non standard de Shibboleth (urn:mace:shibboleth:1.0:profiles:AuthnRequest) est accepté et annoncé, car c’est ce qu’envoie tout vrai fournisseur de services SAML 1.1. `shire` est utilisé tel qu’envoyé en mode développement et doit être enregistré sur l’entrée de la partie de confiance en mode PRODUIT (2026-09-12). La Response Browser/POST est signée comme l’exige la section 4.1.2.4, avec son assertion ; désactiver l’une ou l’autre signature est un cas de test de développement que le mode produit ignore (#181)."
   },
   "stsmetadata.specs.ws-federation.coverage": {
-    "en": "df4a48ab6e7784a2",
-    "text": "partial : le Web (Passive) Requestor Profile de la section 13 — wsignin1.0 avec wtrealm, wreply, wctx, wct, wfresh, wauth, whr et wreq, la réponse de connexion sous forme de POST de formulaire, et wsignout1.0/wsignoutcleanup1.0 avec des requêtes de nettoyage par le canal frontal ; en tant que partie de confiance de fédération (#167), le nettoyage d’un partenaire, non signé selon la spécification, ne met fin à la session qu’après que la personne l’a confirmé sur une page dotée d’un vrai bouton, et une déconnexion ici envoie wsignout1.0 au partenaire. Métadonnées de fédération signées (section 3.1) au chemin AD FS. NON implémentés, chacun étant nommé plutôt que passé sous silence : le profil de demandeur actif (SOAP) au-delà de ce à quoi /sts répond déjà, wresultptr, le service d’attributs (wattr1.0) et le service de pseudonymes (wpseudo1.0), qui répondent tous deux 501, wreqptr (refusé — déréférencer une URL issue d’un paramètre de requête est une falsification de requête côté serveur), le chiffrement des jetons dans ce profil (une requête passive ne porte aucun certificat de destinataire), et toute application d’autorisation ou de politique. wreply est utilisé tel qu’envoyé en mode développement et doit être une wsfedReplyUrl enregistrée en mode PRODUIT (2026-09-12). Au-delà de la spécification, qui ne prévoit pas une telle requête : une connexion initiée par le fournisseur d’identité sur /wsfed/initiate/{rp} (#712), désactivée tant qu’une partie de confiance ne l’a pas choisie, et envoyée par POST uniquement vers sa wsfedReplyUrl enregistrée."
+    "en": "a7b808cc0d9cb8e4",
+    "text": "partial : le Web (Passive) Requestor Profile de la section 13 — wsignin1.0 avec wtrealm, wreply, wctx, wct, wfresh, wauth, whr et wreq, la réponse de connexion sous forme de POST de formulaire, et wsignout1.0/wsignoutcleanup1.0 avec des requêtes de nettoyage par le canal frontal ; en tant que partie de confiance de fédération (#167), le nettoyage d’un partenaire, non signé selon la spécification, ne met fin à la session qu’après que la personne l’a confirmé sur une page dotée d’un vrai bouton, et une déconnexion ici envoie wsignout1.0 au partenaire. Métadonnées de fédération signées (section 3.1) au chemin AD FS. NON implémentés, chacun étant nommé plutôt que passé sous silence : le profil de demandeur actif (SOAP) au-delà de ce à quoi /sts répond déjà, wresultptr, le service d’attributs (wattr1.0) et le service de pseudonymes (wpseudo1.0), qui répondent tous deux 501, wreqptr (refusé — déréférencer une URL issue d’un paramètre de requête est une falsification de requête côté serveur), et toute application d’autorisation ou de politique. Le jeton est chiffré pour une partie de confiance qui a enregistré samlEncryptionCertificate (#2981), après avoir d’abord été signé : un jeton SAML 2.0 en EncryptedAssertion, un jeton SAML 1.1 en xenc:EncryptedData, avec AES-256-GCM et RSA-OAEP ou ECDH-ES. wreply est utilisé tel qu’envoyé en mode développement et doit être une wsfedReplyUrl enregistrée en mode PRODUIT (2026-09-12). Au-delà de la spécification, qui ne prévoit pas une telle requête : une connexion initiée par le fournisseur d’identité sur /wsfed/initiate/{rp} (#712), désactivée tant qu’une partie de confiance ne l’a pas choisie, et envoyée par POST uniquement vers sa wsfedReplyUrl enregistrée."
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "668af5821905c8e5",
-    "text": "full pour ce qu’il émet : signature enveloppée, canonicalisation exclusive, RSA-SHA256 par défaut et RSA-SHA384/512 ou le RSA-SHA1 cassé via saml.signatureAlgorithm (2026-09-12 ; mode développement uniquement depuis #181) ; chiffrement du contenu en AES-GCM ou AES-CBC avec une clé encapsulée en RSA-OAEP (rsa-oaep-mgf1p, ou le rsa-oaep d’XML Encryption 1.1 avec SHA-256 et MGF1-SHA-256, #168) ou, en mode développement uniquement, en RSA-1_5 — le mode produit n’encapsule ni ne désencapsule RSA-1_5 (XML Encryption 1.1 section 6.1.2) — et, pour un destinataire EC, l’accord de clé ECDH-ES avec ConcatKDF et un AES key wrap (section 5.6.4 ; #168). Une relation de fédération DÉCHIFFRE l’EncryptedAssertion, l’EncryptedID et l’EncryptedAttribute d’un partenaire avec exactement les algorithmes qu’elle publie, et refuse AES-CBC et rsa-1_5 dans tous les modes. Aucune méthode ML-KEM n’est enregistrée pour XML Encryption. VÉRIFIE (depuis le 2026-09-17) chaque SignatureMethod de RFC 9231 et de XMLDSig 1.1 qu’implémente l’OpenSSL de node — RSA PKCS#1 v1.5 et RSASSA-PSS (avec et sans RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — ainsi que les identifiants ML-DSA et SLH-DSA du brouillon draft-eastlake-rfc9231bis-xmlsec-uris ; les condensats SHA-224, SHA-2, SHA-3 et RIPEMD-160 ; SHA-1 uniquement avec saml.allowSha1Signatures, en mode développement. NON vérifiés, et refusés nommément : MD5, les MAC, Whirlpool, ESIGN, EdDSA pré-haché et les schémas à état HSS/LMS et XMSS."
+    "en": "4d1df88881812198",
+    "text": "full pour ce qu’il émet : signature enveloppée, canonicalisation exclusive, RSA-SHA256 par défaut et RSA-SHA384/512 ou le RSA-SHA1 cassé via saml.signatureAlgorithm (2026-09-12 ; mode développement uniquement depuis #181) ; chiffrement du contenu en AES-GCM ou AES-CBC avec une clé encapsulée en RSA-OAEP (rsa-oaep-mgf1p, ou le rsa-oaep d’XML Encryption 1.1 avec SHA-256 et MGF1-SHA-256, #168) ou, en mode développement uniquement, en RSA-1_5 — le mode produit n’encapsule ni ne désencapsule RSA-1_5 (XML Encryption 1.1 section 6.1.2) — et, pour un destinataire EC, l’accord de clé ECDH-ES avec ConcatKDF et un AES key wrap (section 5.6.4 ; #168). Une relation de fédération DÉCHIFFRE l’EncryptedAssertion, l’EncryptedID et l’EncryptedAttribute d’un partenaire avec exactement les algorithmes qu’elle publie, et refuse AES-CBC et rsa-1_5 dans tous les modes. Aucune méthode ML-KEM n’est enregistrée pour XML Encryption. VÉRIFIE (depuis le 2026-09-17) chaque SignatureMethod de RFC 9231 et de XMLDSig 1.1 qu’implémente l’OpenSSL de node — RSA PKCS#1 v1.5 et RSASSA-PSS (avec et sans RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — ainsi que les identifiants ML-DSA et SLH-DSA du brouillon draft-eastlake-rfc9231bis-xmlsec-uris ; les condensats SHA-224, SHA-2, SHA-3 et RIPEMD-160 ; SHA-1 uniquement avec saml.allowSha1Signatures, en mode développement. NON vérifiés, et refusés nommément : MD5, les MAC, Whirlpool, ESIGN, EdDSA pré-haché et les schémas à état HSS/LMS et XMSS. RIPEMD-160, SHA-224, SHA3-224, comme condensé ou comme méthode, en mode produit seulement là où une liste d’acceptation le nomme."
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -423,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial : l’octroi est accepté au point de terminaison de jeton et le jeton de sujet devient l’identité dans le jeton émis. La politique d’émission décide qui peut agir pour qui, et en tant que quoi (#186) : la sémantique par ordre de priorité (le paramètre exchange_semantics propre à ce service, les valeurs par défaut de l’acteur et du sujet, delegation.defaultSemantics), la sémantique que chaque partie autorise, l’autorité du sujet sur l’application, appAllowedToDelegateTo / appAllowedToActOnBehalfOf entre S et R, les sujets protégés, may_act, et exactement une audience enregistrée — invalid_request ou invalid_target (section 2.2.2) en mode produit, consigné en développement. `act` s’imbrique (section 4.1) ; `may_act` (section 4.4) est émis à partir du stsMayAct propre à la personne et honoré dans tous les modes ; le mode produit refuse un échange qui élargit la portée du subject_token. DEPUIS #130, LES TYPES DE JETON SONT LUS (section 2.1) : subject_token_type est requis, actor_token_type exactement lorsqu’un actor_token est envoyé, chacun doit être access_token, refresh_token, id_token ou jwt, et un jeton que ce domaine a vérifié doit ÊTRE du type déclaré — chaque manquement étant refusé avec invalid_request ; et l’acteur à secret d’appareil d’OpenID Connect Native SSO constitue son propre profil. Manquent : un requested_token_type autre que jeton d’accès ou d’actualisation reçoit un jeton d’accès, et les assertions SAML ne sont pas échangées."
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial : section 2, le chaînage au sein d’un même domaine — l’échange prend le jeton d’accès entrant comme subject_token, émet pour une seule cible enregistrée (invalid_target sinon), conserve le sujet et écrit la chaîne act de la section 2.4.1 : la partie qui effectue l’échange à l’extérieur, chaque acteur antérieur imbriqué, et la chaîne commençant par l’application cliente d’origine, tirée du client_id du subject_token (#443). La chaîne act ne décide de rien, comme l’exige le profil. Chaque entrée porte aussi iss (#471), ce que le profil autorise. Écarts : un jeton de rafraîchissement est émis lorsque requested_token_type en demande un, selon oauth2.tokenExchangeRefreshToken (réglez-le sur never pour le comportement par défaut du profil), et may_act est le stsMayAct de la personne elle-même plutôt que le client demandeur. Manquant : la section 3, le chaînage entre domaines — un échange demandant requested_token_type jwt reçoit un jeton d’accès, et non une autorisation JWT destinée à un autre serveur d’autorisation, et le côté cible, une autorisation RFC 7523 d’un émetteur déclaré, n’a pas été vérifié par rapport à la section 3.4."
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial : la revendication act de PR 21-1421 section 2.4.1 et de PR 21-1422 section 3.1.1.1 — act nomme la partie qui a présenté le jeton avec un sub et un iss identifiant ce serveur d’autorisation, un act antérieur est recopié imbriqué, et en son absence le client d’origine (le client_id du subject_token) est ajouté imbriqué avec son propre iss (#443, #471). La dérivation GNAP écrit la même chaîne (#526). Manquant : le reste des deux profils, y compris l’Enterprise Mission Tailored OAuth 2.0 Profile qu’ils étendent, n’a pas été vérifié par rapport à ce service, et l’échange de PR 21-1422 entre serveurs d’autorisation d’écosystèmes ICAM différents n’est pas implémenté."
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full (#131, 2026-09-23), là où oauth2.ciba est activé (désactivé par défaut) : le Backchannel Authentication Endpoint avec authentification du client dans tous les modes, les requêtes signées (section 7.1.1, jti consommé une seule fois), exactement un login_hint, id_token_hint ou login_hint_token résolu en une personne — unknown_user_id dans les deux modes — binding_message, user_code (défini par la personne sur /portal/ciba), requested_expiry et les erreurs de la section 13 ; l’appareil d’authentification est la page /portal/ciba de la personne, avec une approbation aussi forte que l’exige acr_values ; poll, ping et push, avec les erreurs de la section 11, slow_down augmentant l’intervalle, une réponse de jeton par approbation, et ping et push remis selon la politique sortante avec relances et lettres mortes (la tâche oauth2.ciba-sweep) ; l’ID Token de push porte urn:openid:params:jwt:claim:auth_req_id et rt_hash ; les métadonnées de la section 4 dans la découverte et l’enregistrement. Un push vers un appareil relève de #164."
@@ -476,8 +484,8 @@
     "text": "full. C’est un CADRE sans format filaire propre — il définit les deux paramètres de requête (`assertion` et `client_assertion` avec son type), le vocabulaire d’erreurs et la liste des contrôles — de sorte que tout ce qu’il demande est implémenté AU TRAVERS DE RFC 7523, qui en est le seul profil que quiconque utilise, et rien ici n’est testable sans lui. Section 4.1 : les deux paramètres, et `scope`, qui est RESTREINT par rapport à ce que porte l’assertion et jamais élargi. Section 4.2 : un error_description sur chaque refus, ce qui constitue l’essentiel d’oauth-oidc/assertion_grant.js. Section 5.2 : l’émetteur doit être un émetteur auquel ce serveur d’autorisation fait confiance, l’assertion doit le nommer comme audience (un tableau est permis et n’importe quel membre peut correspondre), la signature doit se vérifier, l’expiration est appliquée avec une tolérance configurable, et un rejeu est refusé — UNE FOIS, POUR TOUJOURS : un seul historique des assertions utilisées pour les deux usages et les deux profils, persisté dans chaque stockage qui en possède un et réclamé de façon atomique sur postgres, consommé uniquement lorsque des jetons sont émis, et listé sur /admin/used-assertions. L’invitation de la section 5.2 (6) à refuser une durée de vie déraisonnable est suivie, via oauth2.jwtBearerMaxLifetimeS. Section 6.2 : `client_id` peut être omis lorsque l’assertion identifie la partie. Section 6.3 : un `cnf` est TRANSPORTÉ ET SIGNALÉ et jamais appliqué — cet octroi n’a aucun paramètre dans lequel un présentateur pourrait prouver la possession de la clé nommée ; en exiger une refuserait donc tout client conforme."
   },
   "stsmetadata.specs.rfc7523.coverage": {
-    "en": "9a2afbe6ea7fa617",
-    "text": "full — LES DEUX sections, depuis le 2026-09-10. La section 2.2 et la section 3 sont l’AUTHENTIFICATION DU CLIENT par assertion : private_key_jwt est vérifié contre le JWKS que le client a enregistré, contre un JWKS que ce service lui a ÉMIS depuis sa propre autorité de certification, ou contre une chaîne x5c qui construit un chemin jusqu’à l’AC Root propre à ce domaine — et client_secret_jwt contre son secret, iss et sub devant tous deux être le client, l’audience pouvant être le point de terminaison de jeton ou l’émetteur (RFC 7523 et la section 9 d’OpenID Connect Core en nomment de différentes et les déploiements diffèrent), l’expiration avec une tolérance configurable, et un jti mémorisé jusqu’à l’expiration de l’assertion afin qu’un rejeu soit refusé — dans l’historique unique des assertions utilisées contre lequel l’octroi consomme aussi, de sorte qu’un JWT qui a authentifié un client ne peut pas être également un octroi. Une assertion désignant un alg HMAC pour private_key_jwt est REFUSÉE plutôt que vérifiée en utilisant la clé publique comme secret — la falsification classique, que n’importe qui peut réaliser puisque la clé est publique. La section 2.1 est l’OCTROI D’AUTORISATION JWT — un moyen d’obtenir un jeton plutôt que d’authentifier un client — et chaque revendication de la section 3 est vérifiée, les cinq FACULTATIVES comprises : `nbf` et `iat` avec la même tolérance, `iat` bornant aussi la DURÉE DE VIE, `jti` contre ce même historique et EXIGÉ ici (le dernier paragraphe de la section 3 pris au pied de la lettre : une assertion sans jti ne peut pas être mémorisée ; en accepter une revient donc à accepter un identifiant au porteur que ce service n’a aucun moyen de consommer), les autres revendications reportées sur le jeton émis, et la revendication 10 — l’assertion peut être CHIFFRÉE, sous forme de JWT imbriqué avec l’un des seize algorithmes de gestion de clé et des six algorithmes de chiffrement de contenu. Les deux sections acceptent chaque algorithme JWS que vérifie ce service, les onze post-quantiques compris. CE QUI N’EST PAS PERMISSIF : l’ÉMETTEUR de l’assertion doit être déclaré sur une entrée d’application (oauthAssertionIssuer), car une assertion EST toute l’autorisation pour cet octroi — pas de navigateur, pas de mot de passe, pas d’étape de consentement — et en accepter une de n’importe qui signifierait que quiconque peut atteindre ce port obtiendrait un jeton au nom de n’importe qui. Ce refus et celui de la fédération sont les deux seuls ici qui sont ACTIVÉS par défaut."
+    "en": "937dbedd7a004ef4",
+    "text": "full — LES DEUX sections, depuis le 2026-09-10. La section 2.2 et la section 3 sont l’AUTHENTIFICATION DU CLIENT par assertion : private_key_jwt est vérifié contre le JWKS que le client a enregistré, contre un JWKS que ce service lui a ÉMIS depuis sa propre autorité de certification, ou contre une chaîne x5c qui construit un chemin jusqu’à l’AC Root propre à ce domaine — et client_secret_jwt contre son secret, iss et sub devant tous deux être le client, l’audience pouvant être le point de terminaison de jeton ou l’émetteur (RFC 7523 et la section 9 d’OpenID Connect Core en nomment de différentes et les déploiements diffèrent), l’expiration avec une tolérance configurable, et un jti mémorisé jusqu’à l’expiration de l’assertion afin qu’un rejeu soit refusé — dans l’historique unique des assertions utilisées contre lequel l’octroi consomme aussi, de sorte qu’un JWT qui a authentifié un client ne peut pas être également un octroi. Une assertion désignant un alg HMAC pour private_key_jwt est REFUSÉE plutôt que vérifiée en utilisant la clé publique comme secret — la falsification classique, que n’importe qui peut réaliser puisque la clé est publique. La section 2.1 est l’OCTROI D’AUTORISATION JWT — un moyen d’obtenir un jeton plutôt que d’authentifier un client — et chaque revendication de la section 3 est vérifiée, les cinq FACULTATIVES comprises : `nbf` et `iat` avec la même tolérance, `iat` bornant aussi la DURÉE DE VIE, `jti` contre ce même historique et EXIGÉ ici (le dernier paragraphe de la section 3 pris au pied de la lettre : une assertion sans jti ne peut pas être mémorisée ; en accepter une revient donc à accepter un identifiant au porteur que ce service n’a aucun moyen de consommer), les autres revendications reportées sur le jeton émis, et la revendication 10 — l’assertion peut être CHIFFRÉE, sous forme de JWT imbriqué avec l’un des seize algorithmes de gestion de clé et des six algorithmes de chiffrement de contenu. Les deux sections acceptent chaque algorithme JWS que vérifie ce service, les post-quantiques compris. CE QUI N’EST PAS PERMISSIF : l’ÉMETTEUR de l’assertion doit être déclaré sur une entrée d’application (oauthAssertionIssuer), car une assertion EST toute l’autorisation pour cet octroi — pas de navigateur, pas de mot de passe, pas d’étape de consentement — et en accepter une de n’importe qui signifierait que quiconque peut atteindre ce port obtiendrait un jeton au nom de n’importe qui. Ce refus et celui de la fédération sont les deux seuls ici qui sont ACTIVÉS par défaut."
   },
   "stsmetadata.specs.rfc7522.coverage": {
     "en": "3520431eb1402a72",
@@ -504,12 +512,12 @@
     "text": "full pour le serveur d’autorisation, ET DÉSACTIVÉ PAR DÉFAUT — le PROFIL oauth2.fapi=1-advanced (par domaine, ou le membre fapi d’un serveur d’autorisation nommé), qui est Baseline et davantage (#139) : un objet de requête signé JWS par valeur ou par référence (point 1) avec exp et nbf à moins de 60 minutes et aud l’émetteur (points 13, 15, 17) ; response_type code id_token, ou code avec JARM (point 2) ; l’ID Token comme signature détachée avec s_hash (5.2.2.1) ; uniquement des jetons d’accès liés à l’expéditeur — mTLS, ou DPoP sauf si oauth2.fapiRequireMtls — avec mtls_endpoint_aliases publié (points 5, 6) ; tls_client_auth, self_signed_tls_client_auth ou private_key_jwt et aucun client public (points 14, 16) ; PKCE S256 pour les requêtes poussées (point 18, et le point 7 de Baseline assoupli comme le dit la section) ; PS256 ou ES256 pour chaque signature dans les deux sens et jamais RSA1_5 (8.6), ce serveur signant en PS256 par défaut. La console, le portail et le débogueur s’y conforment : un objet de requête signé poussé vers PAR, JARM et un jeton lié. NON couverte : la suite de conformité (#176)."
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "01028f08fd980cb6",
-    "text": "full pour le serveur d’autorisation, ET DÉSACTIVÉ PAR DÉFAUT — le PROFIL oauth2.fapi=2-security (par domaine, ou le membre fapi d’un serveur d’autorisation nommé), un profil à part entière (#140) : mode RFC 9700 activé ; clients confidentiels uniquement, par mTLS ou private_key_jwt, l’aud de l’assertion étant l’émetteur sous forme de chaîne (5.3.2.1 points 3, 6, 8) ; uniquement des jetons liés à l’expéditeur, par mTLS ou DPoP (points 4-5) ; pas de renouvellement des jetons d’actualisation sauf si oauth2.refreshTokenRotation l’impose (point 9) ; codes de 60 s (point 11) ; un iat ou nbf en avance de plus de 60 s refusé (point 13) ; code uniquement, PAR exigé et authentifié par le client, PKCE S256, redirect_uri poussé, request_uris de moins de 600 s (5.3.2.2) ; PS256, ES256 ou EdDSA, RSA de 2048 bits et EC de 224 bits (5.4.1). TLS (5.2) : les suites de BCP 195 sont la valeur par défaut de chaque écouteur, TLS 1.3 préféré. Les nonces DPoP restent facultatifs, et le consentement suit les règles ordinaires. L’Attacker Model ne comporte aucune exigence normative ; docs/v1.2.0/oauth-security.md associe chaque classe d’attaquant à ce qui l’arrête. La console, le portail et le débogueur s’y conforment. NON couverte : la suite de conformité (#176)."
+    "en": "d59c9f30859b5840",
+    "text": "full pour le serveur d’autorisation, ET DÉSACTIVÉ PAR DÉFAUT — le PROFIL oauth2.fapi=2-security (par domaine, ou le membre fapi d’un serveur d’autorisation nommé), un profil à part entière (#140) : mode RFC 9700 activé ; clients confidentiels uniquement, par mTLS ou private_key_jwt, l’aud de l’assertion étant l’émetteur sous forme de chaîne (5.3.2.1 points 3, 6, 8) ; uniquement des jetons liés à l’expéditeur, par mTLS ou DPoP (points 4-5) ; pas de renouvellement des jetons d’actualisation sauf si oauth2.refreshTokenRotation l’impose (point 9) ; codes de 60 s (point 11) ; un iat ou nbf en avance de plus de 60 s refusé (point 13) ; code uniquement, PAR exigé et authentifié par le client, PKCE S256, redirect_uri poussé, request_uris de moins de 600 s (5.3.2.2) ; PS256, ES256 ou EdDSA, RSA de 2048 bits et EC de 224 bits (5.4.1). TLS (5.2) : les suites de BCP 195 sont la valeur par défaut de chaque écouteur, TLS 1.3 préféré. Les nonces DPoP restent facultatifs, et le consentement suit les règles ordinaires. L’Attacker Model ne comporte aucune exigence normative ; docs/v1.2.x/oauth-security.md associe chaque classe d’attaquant à ce qui l’arrête. La console, le portail et le débogueur s’y conforment. NON couverte : la suite de conformité (#176)."
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "8aff442a2af8fd53",
-    "text": "full pour le serveur d’autorisation, ET DÉSACTIVÉ PAR DÉFAUT — le PROFIL oauth2.fapi=2-message-signing, le Security Profile plus ses trois composants (#141, décision de rcbj) : un objet de requête signé JAR exigé à PAR, avec aud l’émetteur et exp et nbf à moins de 60 minutes (5.3) ; JARM exigé, iss à l’intérieur du JWT (5.4) ; les réponses d’introspection RFC 9701 signées (5.5). La non-répudiation de la section 5.2 relève de recommandations, auxquelles répond docs/v1.2.0/oauth-security.md. La console, le portail et le débogueur s’y conforment. Les signatures HTTP RFC 9421 ne font PAS partie de la spécification finale : elles relèvent de FAPI 2.0 Http Signatures, l’entrée suivante (#178)."
+    "en": "0b67a7a2617b2ea1",
+    "text": "full pour le serveur d’autorisation, ET DÉSACTIVÉ PAR DÉFAUT — le PROFIL oauth2.fapi=2-message-signing, le Security Profile plus ses trois composants (#141, décision de rcbj) : un objet de requête signé JAR exigé à PAR, avec aud l’émetteur et exp et nbf à moins de 60 minutes (5.3) ; JARM exigé, iss à l’intérieur du JWT (5.4) ; les réponses d’introspection RFC 9701 signées (5.5). La non-répudiation de la section 5.2 relève de recommandations, auxquelles répond docs/v1.2.x/oauth-security.md. La console, le portail et le débogueur s’y conforment. Les signatures HTTP RFC 9421 ne font PAS partie de la spécification finale : elles relèvent de FAPI 2.0 Http Signatures, l’entrée suivante (#178)."
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -544,8 +552,8 @@
     "text": "full, dans tous les modes (#143, construit dans #139) : response_mode query.jwt, fragment.jwt, form_post.jwt et jwt (query pour code, fragment sinon) ; les paramètres de réponse avec iss, aud et exp (oauth2.jarmResponseLifetimeS) signés avec l’authorization_signed_response_alg du client (RS256, ou PS256 sous FAPI 1.0 Advanced) et chiffrés lorsqu’il a enregistré authorization_encrypted_response_alg ; les erreurs renvoyées de la même manière ; query.jwt refusé avec un jeton en clair (2.3.1) ; les membres de métadonnées et d’enregistrement des sections 3 et 4."
   },
   "stsmetadata.specs.webauthn.coverage": {
-    "en": "e293d58d8fdd5cd1",
-    "text": "partial, côté partie de confiance : l’enregistrement (section 7.1) et l’assertion (section 7.2) sont vérifiés — défi, origine, hachage du RP ID, indicateurs de présence et de vérification de l’utilisateur, BE/BS, l’alg de l’identifiant par rapport à pubKeyCredParams, le credential id de 1023 octets, le compteur de signatures, et la signature sur authenticatorData || SHA-256(clientDataJSON), pour les clés ES256/384/512, RS256/384/512, PS256/384/512, EdDSA et ML-DSA-44/65/87 (RFC 9964). Depuis #105, la DÉCLARATION D’ATTESTATION est vérifiée dans les huit formats de la section 8 (packed, tpm, android-key, android-safetynet, fido-u2f, none, apple, compound) selon webauthn.attestationPolicy — by-mode correspond à verify-if-present en mode produit et à off en développement — sa chaîne contre les ancres configurées et les racines du FIDO Metadata Service, sa révocation consultée, et un modèle que MDS signale comme compromis refusé. Depuis #643, une clé d’accès classique et une clé d’accès post-quantique (ML-DSA) peuvent être détenues côte à côte (webauthn.pqcAlongsideClassical) : chaque voie a son propre identifiant d’utilisateur (section 5.4.3), sa liste d’algorithmes et ses excludeCredentials, et la Signal API (section 5.1.10) est envoyée une fois par voie. L’attestation d’entreprise (section 5.4.7) n’est demandée que pour les RP ID que liste webauthn.attestationEnterpriseRpIds. Le membre hints (section 5.4.8) est envoyé comme le dit la politique des clés d’accès. Extensions (section 10) : credProps (10.1.3) est demandée et son rk enregistré ; credProtect et minPinLength de CTAP 2.1 sont demandées comme le dit la politique des clés d’accès et leurs sorties lues dans les données d’authentificateur (voir CTAP 2.1) ; appid (10.1.1) et appidExclude (10.1.2) servent les anciens identifiants FIDO U2F qu’un administrateur a importés sur l’entrée d’une personne, désactivées tant que webauthn.u2fAppIds ne nomme pas leur AppID : le rpIdHash d’une assertion n’est tenu au SHA-256 de l’AppID que lorsque le client a renvoyé appid true, une telle clé ne répond qu’à une étape de second facteur, et un enregistrement demande appidExclude pour que la même clé ne soit pas enregistrée deux fois. Manquent : les autres extensions enregistrées (largeBlob, prf et le reste) ne sont ni demandées ni traitées, et un AppID n’est utilisé qu’à un RP ID dont il partage l’hôte ou dont il est un suffixe — la liste TrustedFacets de la FIDO AppID and Facet Specification n’est ni récupérée ni servie ici. Écrit indépendamment du décodeur propre au débogueur afin que les deux puissent être vérifiés l’un par rapport à l’autre (tests/webauthn_cross_impl.js)."
+    "en": "0c8caf7255247a81",
+    "text": "partial, côté partie de confiance : l’enregistrement (section 7.1) et l’assertion (section 7.2) sont vérifiés — défi, origine, hachage du RP ID, indicateurs de présence et de vérification de l’utilisateur, BE/BS, l’alg de l’identifiant par rapport à pubKeyCredParams, le credential id de 1023 octets, le compteur de signatures, et la signature sur authenticatorData || SHA-256(clientDataJSON), pour les clés ES256/384/512, RS256/384/512, PS256/384/512, EdDSA et ML-DSA-44/65/87 (RFC 9964), et depuis #2630 les hybrides ML-DSA-87-ES384 et ML-DSA-65-ES384, depuis #2686 ML-DSA-65-ES256, ML-DSA-44-ES256 et ML-DSA-44-Ed25519 (draft-ietf-jose-pq-composite-sigs-07, dont les identifiants COSE ne sont pas encore attribués ; désactivés par défaut). Depuis #105, la DÉCLARATION D’ATTESTATION est vérifiée dans les huit formats de la section 8 (packed, tpm, android-key, android-safetynet, fido-u2f, none, apple, compound) selon webauthn.attestationPolicy — by-mode correspond à verify-if-present en mode produit et à off en développement — sa chaîne contre les ancres configurées et les racines du FIDO Metadata Service, sa révocation consultée, et un modèle que MDS signale comme compromis refusé. Depuis #643, une clé d’accès classique et une clé d’accès post-quantique (ML-DSA) peuvent être détenues côte à côte (webauthn.pqcAlongsideClassical) : chaque voie a son propre identifiant d’utilisateur (section 5.4.3), sa liste d’algorithmes et ses excludeCredentials, et la Signal API (section 5.1.10) est envoyée une fois par voie. L’attestation d’entreprise (section 5.4.7) n’est demandée que pour les RP ID que liste webauthn.attestationEnterpriseRpIds. Le membre hints (section 5.4.8) est envoyé comme le dit la politique des clés d’accès. Extensions (section 10) : credProps (10.1.3) est demandée et son rk enregistré ; credProtect et minPinLength de CTAP 2.1 sont demandées comme le dit la politique des clés d’accès et leurs sorties lues dans les données d’authentificateur (voir CTAP 2.1) ; appid (10.1.1) et appidExclude (10.1.2) servent les anciens identifiants FIDO U2F qu’un administrateur a importés sur l’entrée d’une personne, désactivées tant que webauthn.u2fAppIds ne nomme pas leur AppID : le rpIdHash d’une assertion n’est tenu au SHA-256 de l’AppID que lorsque le client a renvoyé appid true, une telle clé ne répond qu’à une étape de second facteur, et un enregistrement demande appidExclude pour que la même clé ne soit pas enregistrée deux fois. Manquent : les autres extensions enregistrées (largeBlob, prf et le reste) ne sont ni demandées ni traitées, et un AppID n’est utilisé qu’à un RP ID dont il partage l’hôte ou dont il est un suffixe — la liste TrustedFacets de la FIDO AppID and Facet Specification n’est ni récupérée ni servie ici. Écrit indépendamment du décodeur propre au débogueur afin que les deux puissent être vérifiés l’un par rapport à l’autre (tests/webauthn_cross_impl.js)."
   },
   "stsmetadata.specs.ctap21.coverage": {
     "en": "4cc6ee6c2a81e46e",
@@ -592,7 +600,7 @@
     "text": "partial (#127, 2026-09-23) : verified_claims dans l’ID Token et sur UserInfo au travers de la requête de revendications, servies à partir des vérifications consignées sur l’entrée de la personne — par un administrateur (console et /admin-api), et automatiquement par une connexion par portefeuille (electronic_record, vcrypt) et une connexion par certificat client (electronic_signature). Les quatre types de preuve, avec les vocabulaires de document, de méthode de contrôle et d’enregistrement électronique du schéma. Les règles de requête de la section 6 sont appliquées : verification et des claims non vides exigés, purpose de 3 à 300 caractères, value/values et time.max_age sur la vérification et chaque filtre d’élément de preuve demandé, un élément non satisfait est omis, et seuls les membres demandés sont renvoyés. Une revendication n’est divulguée comme vérifiée que tant que l’entrée détient encore la valeur qui a été vérifiée. Les membres de découverte de la section 7 sont publiés. MANQUENT : les revendications vérifiées agrégées et distribuées (#147), les pièces jointes (attachments_supported est vide), et value/values sur les revendications à l’intérieur de verified_claims, qui sont signalés et non appliqués, comme pour toute autre revendication. Le développement répond pour une personne sans enregistrement par une vérification inventée sous urn:sts:demo ; le mode produit ne divulgue que les vérifications consignées."
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "232638dc6ea0831f",
+    "en": "3d2035ca4f3f263c",
     "text": "partial : les trois flux (code, implicit, hybrid) sur un point de terminaison d’autorisation qui accepte GET et POST ; un ID Token avec nonce, auth_time uniquement lorsqu’il est connu, amr, acr, sid, et at_hash et c_hash hachés avec le hachage de l’alg propre à l’ID Token (SHA-384 pour RS384, etc. ; là où la spécification n’en nomme aucun — EdDSA, ML-DSA, SLH-DSA, les composites — le hachage de même niveau de sécurité, documenté dans common/crypto.js). openid est exigé pour toute réponse renvoyant un ID Token ; prompt none, login, consent et select_account (none seul) ; id_token_hint vérifié et honoré ; max_age, acr_values et une requête de revendications acr essentielle comme exigences (RFC 9470) ; nonce EXIGÉ pour le flux implicit dans tous les modes ; erreurs renvoyées dans le fragment pour les requêtes implicit et hybrid. Les quatre portées de la section 5.4 (profile, email, address, phone) au point de terminaison UserInfo, qui accepte aussi le jeton d’accès dans un corps de formulaire, et dans l’ID Token uniquement pour response_type id_token. La requête de revendications de la section 5.5 avec les étiquettes de langue de la section 5.2 ; claims_locales et ui_locales acceptés, avec une réponse en anglais. Les identifiants de sujet pairwise de la section 8 avec un sector_identifier_uri validé. L’authentification du client de la section 9 avec token_endpoint_auth_signing_alg appliqué ; un code lié à son client et à son redirect_uri, et la correspondance exacte du redirect_uri pour un client enregistré dans tous les modes. L’ID Token chiffré de la section 10.2. L’offline_access de la section 11 : ignoré sans code et sans prompt=consent ou consentement consigné, et un jeton d’actualisation sans lui prend fin avec la session d’authentification unique. L’actualisation de la section 12 conserve auth_time, amr et acr. L’objet de requête de la section 6 relève de la ligne RFC 9101. Les revendications agrégées et distribuées de la section 5.6.2 relèvent de la ligne oidc-claims-aggregation (#147). NON couverts : un OP auto-émis (section 7, #129), `value`/`values` dans une requête de revendications autre que acr, et un client en mode développement qui n’a enregistré aucune URI de redirection n’est soumis à aucune."
   },
   "stsmetadata.specs.oidc-session.coverage": {
@@ -604,8 +612,8 @@
     "text": "full pour le côté fournisseur d’une spécification qui concerne surtout la partie de confiance (#122, 2026-09-22). La découverte publie frontchannel_logout_supported et frontchannel_logout_session_supported de la section 3, et sid figure dans claims_supported. Les deux membres d’enregistrement par client sont stockés, et la règle de la section 2 selon laquelle le schéma, l’hôte et le port de l’URI doivent être ceux d’une URI de redirection enregistrée est imposée à l’enregistrement, dans la console et sur /admin-api, puis de nouveau lorsqu’une déconnexion lit la valeur stockée. La page de déconnexion charge chaque frontchannel_logout_uri dans une iframe cachée, avec iss et sid là où le client les a demandés — iss étant l’émetteur qu’a nommé l’ID Token de ce client, qui pour un client d’un serveur d’autorisation nommé ou d’un domaine n’est pas celui de la déconnexion elle-même — sous un frame-src nommant exactement ces origines. Le retour vers post_logout_redirect_uri de la section 4 est un rafraîchissement <meta> après oauth2.frontchannelLogoutWaitS secondes, à côté d’un lien, car ces pages n’exécutent aucun script. Trois déconnexions l’affichent — /oauth2/logout, /logout et la moitié OIDC d’une déconnexion globale — au travers d’une seule fonction, de sorte qu’elles ne peuvent pas notifier des ensembles différents. La section 5 dit que le fournisseur ne peut pas savoir si une notification a réussi ; chaque URL est donc affichée sous forme de lien à côté de son iframe plutôt que signalée comme envoyée. oauth2.frontchannelLogout désactive tout cela, l’annonce comprise ; la revendication sid reste tant que la déconnexion back-channel, qui en a aussi besoin, est activée. En tant que PARTIE DE CONFIANCE (#167) : /federation/frontchannel-logout/{id} exige iss et sid (session_required), ne peut être encadré que par l’origine du partenaire, sans script."
   },
   "stsmetadata.specs.oidc-bclogout.coverage": {
-    "en": "5699ac28ccb2b2fd",
-    "text": "full pour le fournisseur (2026-09-17) : les deux membres de découverte, les deux membres d’enregistrement par client (https, sans fragment ; http uniquement pour un client confidentiel et uniquement là où la politique sortante envoie sur http — federation.outboundAllowHttp, mode développement — section 2.2, #123 ; à l’enregistrement, dans la console, sur /admin-api et de nouveau à la lecture ; backchannel_logout_session_required est stocké et toujours satisfait, puisque chaque jeton porte sid), la revendication sid, la révocation à la déconnexion de la section 2.7, dans tous les modes, des jetons d’actualisation émis sur la session sans offline_access (oauth2.revokeRefreshOnLogout, #123), et un Logout Token — typ logout+jwt, iss, aud, iat, exp deux minutes plus tard, jti, le membre events, sub et sid, sans nonce, signé comme l’ID Token du client (n’importe quel algorithme du tableau, post-quantiques compris) et jamais avec none, et CHIFFRÉ comme lui lorsque le client a enregistré id_token_encrypted_response_alg — envoyé par POST, encodé en formulaire, à chaque partie de confiance d’une session qui prend fin par N’IMPORTE QUELLE déconnexion (/oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console, /admin-api, un compte désactivé) ou par EXPIRATION (oauth2.backchannelLogoutOnExpiry). Chaque remise est une ligne d’un stockage persisté et répliqué : envoyée une seule fois pour le cluster (la réclamation de fin de session, et un bail réclamé par tentative dont l’heure écarte un écrivain retardataire), retentée avec un délai croissant par n’importe quel nœud à travers les redémarrages (un dépassement de délai, un échec de connexion, 5xx, 408 et 429 ; 200 et 204 signifiant le succès ; 400 définitif, section 2.8), reprise lorsque le nœud qui l’envoie disparaît, et mise en lettres mortes sur un échec définitif — listée, paginée et relancée depuis /admin/logout et /admin-api/logout. Au travers de la politique sortante (https avec certificat vérifié, aucune adresse interne en mode produit) ; une ligne d’audit par résultat et une ligne de synthèse périodique. La déconnexion front-channel ne peut pas suivre une expiration : elle a besoin du navigateur. oauth2.backchannelLogout désactive ensemble les membres, la contribution à la revendication et la diffusion. Et pour la PARTIE DE CONFIANCE, en tant que fournisseur de services de fédération (#167) : /federation/backchannel-logout/{id} exécute la section 2.6 en entier — signature, iss, aud, iat, le membre events, pas de nonce, sub ou sid, et le jti une seule fois pour toujours — met fin à la session correspondante par sid ou par sub (section 2.7) et répond selon la section 2.8. Un Logout Token CHIFFRÉ (#168) est déchiffré avec la clé propre à la relation selon l’alg et l’enc qu’elle publie, et ce qu’il contient doit être le jeton signé."
+    "en": "dd997512eece10bc",
+    "text": "full pour le fournisseur (2026-09-17) : les deux membres de découverte, les deux membres d’enregistrement par client (https, sans fragment ; http uniquement pour un client confidentiel et uniquement là où la politique sortante envoie sur http — federation.outboundAllowHttp, mode développement — section 2.2, #123 ; à l’enregistrement, dans la console, sur /admin-api et de nouveau à la lecture ; backchannel_logout_session_required est stocké et toujours satisfait, puisque chaque jeton porte sid), la revendication sid, la révocation à la déconnexion de la section 2.7, dans tous les modes, des jetons d’actualisation émis sur la session sans offline_access (oauth2.revokeRefreshOnLogout, #123), et un Logout Token — typ logout+jwt, iss, aud, iat, exp deux minutes plus tard, jti, le membre events, sub et sid, sans nonce, signé comme l’ID Token du client (n’importe quel algorithme du tableau, post-quantiques compris) et jamais avec none, et CHIFFRÉ comme lui lorsque le client a enregistré id_token_encrypted_response_alg — envoyé par POST, encodé en formulaire, à chaque partie de confiance d’une session qui prend fin par N’IMPORTE QUELLE déconnexion (/oauth2/logout, /logout, wsignout1.0, SAML Single Logout, la console, /admin-api, un compte désactivé) ou par EXPIRATION (oauth2.backchannelLogoutOnExpiry). Chaque remise est une ligne d’un stockage persisté et répliqué : envoyée une seule fois pour le cluster (la réclamation de fin de session, et un bail réclamé par tentative dont l’heure écarte un écrivain retardataire), retentée avec un délai croissant par n’importe quel nœud à travers les redémarrages (un dépassement de délai, un échec de connexion, 5xx, 408 et 429 ; 200 et 204 signifiant le succès ; 400 définitif, section 2.8), reprise lorsque le nœud qui l’envoie disparaît, et mise en lettres mortes sur un échec définitif — listée, paginée et relancée depuis /admin/logout et /admin-api/logout. Au travers de la politique sortante (https avec certificat vérifié, une adresse privée composée et épinglée en mode produit lorsque security.outboundAllowedHosts l’admet, et une adresse IP publique littérale ou une adresse de métadonnées cloud refusée) ; une ligne d’audit par résultat et une ligne de synthèse périodique. La déconnexion front-channel ne peut pas suivre une expiration : elle a besoin du navigateur. oauth2.backchannelLogout désactive ensemble les membres, la contribution à la revendication et la diffusion. Et pour la PARTIE DE CONFIANCE, en tant que fournisseur de services de fédération (#167) : /federation/backchannel-logout/{id} exécute la section 2.6 en entier — signature, iss, aud, iat, le membre events, pas de nonce, sub ou sid, et le jti une seule fois pour toujours — met fin à la session correspondante par sid ou par sub (section 2.7) et répond selon la section 2.8. Un Logout Token CHIFFRÉ (#168) est déchiffré avec la clé propre à la relation selon l’alg et l’enc qu’elle publie, et ce qu’il contient doit être le jeton signé."
   },
   "stsmetadata.specs.oidc-discovery.coverage": {
     "en": "7ce10ef18f37dbd1",
@@ -620,8 +628,8 @@
     "text": "full (#124, qui a intégré #115, 2026-09-23) : end_session_endpoint répond à GET et à POST ; la requête est validée avant que la session ne prenne fin ; id_token_hint est vérifié comme ID Token émis par ce serveur d’autorisation (ceux expirés étant acceptés, comme le permet la section 2) et son audience est le client, un client_id auquel il n’a pas été émis étant refusé ; il est demandé à l’utilisateur final de confirmer — une page avec un vrai bouton et sans script — sauf si l’indication nomme cette session et qu’un éventuel logout_hint le nomme ; post_logout_redirect_uri n’est suivi qu’en cas de correspondance exacte avec la liste enregistrée du client, dans tous les modes (le développement en suit encore une pour un client qui n’en a enregistré aucune ; le mode produit et le mode OAuth 2.1 non), et state est renvoyé. ui_locales est accepté et chaque page est en anglais, la seule langue dont dispose ce service. Les déconnexions front-channel et back-channel ont leurs propres lignes. En tant que PARTIE DE CONFIANCE (#167) : une déconnexion sur /logout propose l’end_session_endpoint du partenaire de fédération avec id_token_hint, client_id, post_logout_redirect_uri et state, et le retour est rapproché sur /federation/slo/{id}."
   },
   "stsmetadata.specs.oid4vci.coverage": {
-    "en": "15dc78bbb604ec84",
-    "text": "partial mais étendu : métadonnées de l’émetteur, nonce, preuve de possession, émission par lots, émission différée, Credential Offers (annexe H.1/H.2/H.3), l’octroi par code pré-autorisé avec tx_code, credential_identifiers, le chiffrement des requêtes et des réponses (section 10), et le Notification Endpoint (section 11). Les attestations de clé (annexe D) dans l’en-tête d’une preuve jwt et comme type de preuve attestation, vérifiées contre des certificats configurés ; des listes de statut pour chaque attestation ; des attestations signées avec des algorithmes post-quantiques. Un mso_mdoc est émis (IdentityCredentialMdoc, #1862) : COSE ES256 (-7) ou ESP256 (-9), et la preuve reste un jwt en ES256. Pas d’attestation de portefeuille (annexe E)."
+    "en": "15b70cea7ecdd4a7",
+    "text": "partial mais étendu : métadonnées de l’émetteur, nonce, preuve de possession, émission par lots, émission différée, Credential Offers (annexe H.1/H.2/H.3), l’octroi par code pré-autorisé avec tx_code, credential_identifiers, le chiffrement des requêtes et des réponses (section 10), et le Notification Endpoint (section 11). Les attestations de clé (annexe D) dans l’en-tête d’une preuve jwt et comme type de preuve attestation, vérifiées contre des certificats configurés ; des listes de statut pour chaque attestation ; des attestations signées avec des algorithmes post-quantiques. Un mso_mdoc est émis (IdentityCredentialMdoc, #1862) : COSE ES256 (-7) ou ESP256 (-9), ou, là où oid4vci.mdocSigningAlgorithm en nomme un, ML-DSA ou un composite COSE (#2687), qu’ISO/IEC 18013-5 ne liste pas ; la preuve reste un jwt, en ES256 ou avec une clé post-quantique. Pas d’attestation de portefeuille (annexe E)."
   },
   "stsmetadata.specs.oid4vp.coverage": {
     "en": "65e427209cdba492",
@@ -684,8 +692,8 @@
     "text": "partial: les services d'émetteur (issue), de détenteur (prove, derive), de vérificateur (attestations et présentations) et de statut, sur les suites cryptographiques, les listes de statut et des clés propres à la VC API de ce service, DÉSACTIVÉE tant qu'un domaine ne l'active pas (vcApi.enabled), derrière un jeton d'accès OAuth 2.0 portant vc-api:issue ou vc-api:verify dans tous les modes, à débit limité par client, une option qu'elle ne comprend pas étant refusée. Non construit : l'autorisation zcap, les workflows et échanges, les défis, le stockage d'attestations et de présentations (GET et DELETE de /credentials/{id}), les portées operation:path de VCALM, et des instances d'émetteur configurées par domaine (les instances sont fixes, une par mécanisme de sécurisation et par courbe)."
   },
   "stsmetadata.specs.token-status-list.coverage": {
-    "en": "1159352758ad21d3",
-    "text": "partial : une liste par domaine, deux bits par justificatif (VALID, INVALID, SUSPENDED), servie comme Status List Token sous forme JWT et CWT selon Accept, avec ttl et exp, un point de terminaison d’agrégation, et la revendication status dans chaque justificatif SD-JWT VC et jwt_vc_json ; le Verifier résout la liste d’un émetteur étranger de confiance et refuse lorsqu’aucune affirmation ne peut être faite. Et une seconde liste par domaine pour les JETONS D’ACCÈS (#432) : un bit par jeton, chaque jeton d’accès OAuth RFC 9068 et chaque jeton GNAP jwt-signed et jwt-encrypted portant sa revendication status, annoncée comme status_list_aggregation_endpoint (section 9.1) dans les métadonnées du serveur d’autorisation. Pas de résolution historique (501), aucune redirection suivie. Un mdoc émis nomme un CWT à /oid4vci/status-lists/mdoc, signé par le signataire de document avec x5chain (#1862). Le vérificateur résout le CWT d’un mdoc présenté par rapport à oid4vp.mdocTrustAnchors et à l’IACA de ce domaine une fois qu’elle a été créée (#935)."
+    "en": "540c19df6a2b9b6d",
+    "text": "partial : une liste par domaine, deux bits par justificatif (VALID, INVALID, SUSPENDED), servie comme Status List Token sous forme JWT et CWT selon Accept, avec ttl et exp, un point de terminaison d’agrégation, et la revendication status dans chaque justificatif SD-JWT VC et jwt_vc_json ; le Verifier résout la liste d’un émetteur étranger de confiance et refuse lorsqu’aucune affirmation ne peut être faite. Et une seconde liste par domaine pour les JETONS D’ACCÈS (#432) : un bit par jeton, chaque jeton d’accès OAuth RFC 9068 et chaque jeton GNAP jwt-signed et jwt-encrypted portant sa revendication status, annoncée comme status_list_aggregation_endpoint (section 9.1) dans les métadonnées du serveur d’autorisation. Pas de résolution historique (501), aucune redirection suivie. Un mdoc émis nomme un CWT à /oid4vci/status-lists/mdoc, signé par le signataire de document avec x5chain (#1862), et dans l’algorithme du MSO à ?alg= pour un MSO post-quantique (#2687). Le vérificateur résout le CWT d’un mdoc présenté par rapport à oid4vp.mdocTrustAnchors et à l’IACA de ce domaine une fois qu’elle a été créée (#935)."
   },
   "stsmetadata.specs.etsi-ts-119-602.coverage": {
     "en": "d648e3ad690b8900",
@@ -796,24 +804,32 @@
     "text": "partial : la signature, relaxed/relaxed, rsa-sha256 avec une clé d’au moins 2048 bits (RFC 8301), dans common/crypto.js, sur ce qu’envoie le transport SMTP lorsqu’un domaine est configuré. Absents : la canonicalisation simple, l= et la vérification du courrier envoyé par quiconque d’autre — ce service n’en reçoit aucun. DKIM n’a aucun algorithme post-quantique enregistré."
   },
   "stsmetadata.specs.rfc9580.coverage": {
-    "en": "a2930bdb8ffe747d",
-    "text": "partial : lecture d'une clé publique transférable, v6 et (RFC 4880) v4, vérification d'une signature en clair par l'une de ses clés de signature et chiffrement d'un message pour sa clé de chiffrement, Les algorithmes classiques passent par openpgp.js. Les composites RFC 9980 sont lus ici (voir rfc9980). Ed25519, Ed448, ECDSA et ECDH sur les courbes NIST, X25519, X448 et RSA d'au moins openpgp.minRsaBits sont acceptés ; DSA, ElGamal et Brainpool sont refusés. Manquent : la signature, le déchiffrement, un trousseau, un serveur de clés."
+    "en": "f57c7f0a01defe54",
+    "text": "partial : lecture d'une clé publique transférable, v6 et (RFC 4880) v4, vérification d'une signature en clair par l'une de ses clés de signature et chiffrement d'un message pour sa clé de chiffrement, Les algorithmes classiques passent par openpgp.js. Les composites RFC 9980 et le SLH-DSA autonome (identifiants d'algorithme 32, 33 et 34) sont lus ici (voir rfc9980). Ed25519, Ed448, ECDSA et ECDH sur les courbes NIST, X25519, X448 et RSA d'au moins openpgp.minRsaBits sont acceptés ; DSA, ElGamal et Brainpool sont refusés. Manquent : la signature, le déchiffrement, un trousseau, un serveur de clés."
   },
   "stsmetadata.specs.rfc4880.coverage": {
     "en": "1ade09553537cdba",
     "text": "partial, pour les clés v4 (la RFC 9580 la rend obsolète, et une clé v6 suit rfc9580) : une clé publique transférable lue avec ses auto-signatures, une signature en clair vérifiée par sa clé de signature, et un message chiffré vers sa clé de chiffrement, au moyen d'openpgp.js. Les clés de signature peuvent être EdDSA sur Ed25519, ECDSA sur P-256, P-384 et P-521, ou RSA de openpgp.minRsaBits ; les clés de chiffrement ECDH sur Curve25519 et les courbes NIST, ou RSA. DSA, ElGamal et Brainpool sont refusés. Manquant : la signature, le déchiffrement, un trousseau de clés, un serveur de clés."
   },
   "stsmetadata.specs.rfc9980.coverage": {
-    "en": "5feb46765c8bc465",
-    "text": "partial : signatures ML-DSA-65+Ed25519 et ML-DSA-87+Ed448, et chiffrement ML-KEM-768+X25519 et ML-KEM-1024+X448, à l’enregistrement et lorsqu’une clé déjà enregistrée est utilisée. Un composite compte comme post-quantique. openpgp.pqcOnly ne restreint que l’enregistrement. Les deux moitiés d’une signature sont vérifiées par common/crypto_impl/openpgp_pqc.js. Manquent : SLH-DSA (identifiants d’algorithme 32-34), et ce service ne génère pas de clé RFC 9980. openpgp.js n’analyse pas ces clés."
+    "en": "23c8460eb847b986",
+    "text": "partial : signatures ML-DSA-65+Ed25519 et ML-DSA-87+Ed448, SLH-DSA autonome SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f et SLH-DSA-SHAKE-256s (identifiants d’algorithme 32, 33 et 34, RFC 9980 section 7, clés v6 seulement), et chiffrement ML-KEM-768+X25519 et ML-KEM-1024+X448, à l’enregistrement et lorsqu’une clé déjà enregistrée est utilisée. Un composite et une clé SLH-DSA comptent comme post-quantiques. openpgp.pqcOnly ne restreint que l’enregistrement. Les deux moitiés d’une signature composite sont vérifiées, et une signature SLH-DSA est vérifiée sur un condensé d’au moins 256 bits (SHA-1 et SHA2-224 refusés), par common/crypto_impl/openpgp_pqc.js via l’OpenSSL de node. Une clé SLH-DSA v4 est refusée. Un moteur sans SLH-DSA laisse la clé non vérifiée et non acceptée. Manquent : ce service ne génère pas de clé RFC 9980 et ne signe pas de message OpenPGP. openpgp.js n’analyse pas ces clés."
   },
   "stsmetadata.specs.rfc3156.coverage": {
     "en": "aa799b14a54ace0f",
     "text": "partial : multipart/encrypted avec une partie de version application/pgp-encrypted et le message blindé, les véritables en-têtes protégés à l'intérieur. Manque : multipart/signed — ce service signe les messages avec DKIM, pas avec OpenPGP."
   },
   "stsmetadata.specs.rfc8551.coverage": {
-    "en": "5c1b77d839bd8cc2",
-    "text": "partial : application/pkcs7-mime enveloped-data, un CMS EnvelopedData avec chiffrement du contenu en AES-256-CBC. Un certificat classique utilise RSAES-OAEP (SHA-256) ou ECDH. Un certificat ML-KEM (RFC 9935) utilise KEMRecipientInfo (RFC 9629) : HKDF-SHA-256 et AES-Wrap. Un moteur qui ne peut pas encapsuler n’envoie pas le message sous un algorithme classique. Manquent : signed-data, AuthEnvelopedData (AES-GCM), le déchiffrement."
+    "en": "fb188e09728021ab",
+    "text": "partial : envoi uniquement. application/pkcs7-mime avec smime-type authEnveloped-data, un CMS AuthEnvelopedData (RFC 5083) sous AES-256-GCM (RFC 5084, id-aes256-GCM), par défaut (mail.smimeContentEncryption aes256-gcm) : un nonce de 12 octets et un ICV de 16 octets, sans attribut authentifié. Le contenu est scellé avec l'aes-256-gcm de node, parce que pkijs n'a pas d'AuthEnvelopedData. Un certificat classique utilise RSAES-OAEP (SHA-256) ou ECDH avec enveloppement de clé AES-256. Un certificat ML-KEM (RFC 9935) utilise KEMRecipientInfo (RFC 9629). mail.smimeContentEncryption aes256-cbc envoie encore un CMS EnvelopedData sous AES-256-CBC (RFC 3565), sans protection d'intégrité. Un moteur qui ne peut pas encapsuler n'envoie pas un destinataire ML-KEM sous un algorithme classique. Manquent : signed-data, et le déchiffrement (ce service ne reçoit jamais de courrier chiffré)."
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial, en émission uniquement : id-ct-authEnvelopedData comme contenu S/MIME (rfc8551), avec chiffrement de contenu AES-256-GCM (rfc5084), sans attribut authentifié, et le contenu scellé avec l'aes-256-gcm de node parce que pkijs n'a pas d'AuthEnvelopedData. L'information de destinataire est RSAES-OAEP (SHA-256), ECDH avec enveloppement de clé AES-256, ou un KEMRecipientInfo (rfc9629). mail.smimeContentEncryption aes256-cbc envoie EnvelopedData à la place. Manquent : la réception et le déchiffrement d'un AuthEnvelopedData, et les attributs authentifiés."
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial, en émission uniquement : id-aes256-GCM comme algorithme de chiffrement de contenu d'un AuthEnvelopedData (rfc5083), un nonce de 12 octets et un ICV de 16 octets, avec des données additionnelles authentifiées vides. Manquent : AES-128-GCM, AES-192-GCM, AES-CCM, et le déchiffrement."
   },
   "stsmetadata.specs.rfc9629.coverage": {
     "en": "483e5a172a46c6c4",
@@ -959,6 +975,10 @@
     "en": "307d85d64e66c5d4",
     "text": "GET des droits qu’énumère l’advice de la politique du refus, comme Catalog Items (value et label) : q correspond à l’un ou l’autre, cursor poursuit la même recherche et limit est plafonné à 50. Le même appelant que le Catalogs Document. Le requested_access.entitlement d’une soumission doit être l’un d’eux."
   },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.what": {
+    "en": "bf0cbb5ef20dc910",
+    "text": "GET des éléments du champ dépendant requested_access.entitlement_scope sous un droit, le paramètre de portée entitlement (#2022, scope_params) : q, cursor et limit comme pour le catalogue des droits. 400 sans un droit qu’énumère le refus ; 403 tant que authzen.accessRequestCatalogScopes est désactivé. Le même appelant que le Catalogs Document."
+  },
   "stsmetadata.endpoints./access/v1/access-requests/:id.what": {
     "en": "264083b977756230",
     "text": "GET la tâche : son statut (pending, approved, denied, expired, cancelled, failed), Retry-After tant qu’elle est en attente, et une fois approuvée le résultat reevaluate avec l’approbation que le PEP transporte à son évaluation suivante sous context.approval. Une tâche n’est visible que de l’appelant qui l’a soumise ; pour tout autre, c’est unknown_task."
@@ -1022,6 +1042,26 @@
   "stsmetadata.endpoints./gnap-api/approve/:id.what": {
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC, porte de la section 4 (#578). GET renvoie ce que la page d’approbation demande au propriétaire de la ressource connecté, sous forme de faits, ou renvoie le navigateur vers la page lorsqu’il doit d’abord se connecter ou renforcer son authentification ; POST est la réponse — les droits restés cochés, les limites telles qu’abaissées, et s’il faut dire qui il est — liée comme l’est tout acte, et renvoie l’URI de finalisation où aller ou ce qu’il faut dire."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447). Délivre un identifiant pour une opération d’interaction GNAP protégée, après la liaison CSRF, lié à la session d’authentification unique du navigateur (#2491). Rien n’est consommé ici."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). L’état d’un identifiant, nommé par le handle de statut, après la liaison CSRF. La question ne le consomme pas."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Révoque un identifiant émis de cet appelant, nommé par le handle de statut, après la liaison CSRF."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447). La sonde api, après la liaison CSRF. Un seul usage, pour cette opération et cette session de connexion. Les pages d’interaction ne l’appellent pas."
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447). La sonde de navigation, après la liaison CSRF. Un seul usage, pour cette opération et cette session de connexion. Les pages d’interaction ne l’appellent pas."
   },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
@@ -1280,8 +1320,8 @@
     "text": "Section 3.4.3 — la même requête sous forme de corps POST, pour un filtre trop long pour figurer dans une URL. Le corps doit porter l’URN du schéma SearchRequest et est refusé avec 400 invalidSyntax sinon : un POST vers .search portant une ressource provient d’un client qui voulait créer quelque chose, et y répondre comme à une recherche vide serait la réponse la plus déroutante possible."
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.what": {
-    "en": "07d41328f8a13fa5",
-    "text": "L’id EST L’entryUUID DE L’ENTRÉE (le DN jusqu’au 2026-09-14) — la section 3.1 de la RFC 7643 veut un identifiant jamais réattribué, et un renommage réattribue un DN ; un DN présenté comme id se résout toujours. PUT ne remplace QUE LES ATTRIBUTS MIS EN CORRESPONDANCE et laisse le reste de l’entrée intact : lu strictement, un PUT SCIM supprimerait schacDateOfBirth, authnMethod et tous les attributs x509 dès qu’un client mettrait à jour un numéro de téléphone, et ce sont des faits que SCIM n’a jamais connus et ne peut pas restaurer. PATCH est la section 3.5.2 dans son intégralité, chemins à filtre de valeur compris. DELETE laisse le membre dans chaque groupe qui le liste, car cet annuaire n’assure délibérément aucune intégrité référentielle."
+    "en": "e6bdfef91fe46033",
+    "text": "L’id EST L’entryUUID DE L’ENTRÉE (le DN jusqu’au 2026-09-14) — la section 3.1 de la RFC 7643 veut un identifiant jamais réattribué, et un renommage réattribue un DN ; un DN présenté comme id se résout toujours. PUT ne remplace QUE LES ATTRIBUTS MIS EN CORRESPONDANCE et laisse le reste de l’entrée intact : lu strictement, un PUT SCIM supprimerait schacDateOfBirth, authnMethod et tous les attributs x509 dès qu’un client mettrait à jour un numéro de téléphone, et ce sont des faits que SCIM n’a jamais connus et ne peut pas restaurer. PATCH est la section 3.5.2 dans son intégralité, chemins à filtre de valeur compris. DELETE retire le membre de chaque groupe qui le liste, car l’annuaire limite les appartenances aux groupes à des entrées qui existent."
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.effect": {
     "en": "5813492e6a6adf8d",
@@ -1348,12 +1388,20 @@
     "text": "RFC 7486 section 7. Un POST encodé en formulaire portant pub=<PEM public key> et (paramètre propre à ce service) username=<who it is for>, auquel il est répondu 201 avec l’en-tête Hobareg: regok. NON AUTHENTIFIÉ à dessein : c’est ainsi qu’un appelant OBTIENT un justificatif ; en exiger un pour y accéder rendrait le schéma inutilisable pour quiconque n’en possède pas déjà un autre. N’importe qui peut enregistrer n’importe quelle clé pour n’importe quel nom — la SIGNATURE est ensuite réellement vérifiée, et c’est la moitié qui rend le schéma digne d’être implémenté. La clé arrive sur l’entrée propre de la personne sous ou=users en tant que hobaPublicKey ; un ldapsearch et /admin/users la montrent donc. GET décrit le point de terminaison, car un chemin well-known qui renvoie 404 à un navigateur ne se distingue pas d’un chemin que personne n’a implémenté."
   },
   "stsmetadata.endpoints./tls/sign-in.what": {
-    "en": "86c9267a55ef2564",
-    "text": "UN CERTIFICAT CLIENT VÉRIFIÉ DEVIENT UNE SESSION (2026-09-05), sur ce port depuis le 2026-09-16 — c’était un effet de bord de l’accès à l’un ou l’autre des écouteurs TLS supprimés, ce qui signifiait que charger une page de diagnostic vous connectait. Il indique ce qui est arrivé, si cela a été vérifié, l’empreinte à laquelle le point de terminaison de jeton lierait un jeton, ce qu’a révélé la vérification de révocation, et si une session a été démarrée. Il ne refuse personne lors de la négociation et ne le peut pas : un certificat qui ne se vérifie pas, un certificat émis par ce service qui n’est pas une identité de client TLS, un certificat d’une autorité de certification externe qui n’est pas enregistré dans userCertificate sur exactement une entrée du domaine (jamais rapproché par son nom commun), et le certificat d’une application (un justificatif RFC 8705, pas une personne) reçoivent chacun une réponse 200 sans session, avec la raison. Derrière un proxy de terminaison TLS que l’administrateur a désigné (tls.trustedProxyCertificates et tls.trustedProxyAddresses, désactivés par défaut), le certificat est le Client-Cert et le Client-Cert-Chain de RFC 9440, vérifiés ici comme le serait celui d’une négociation TLS ; venant de quiconque d’autre, ces en-têtes sont supprimés."
+    "en": "268023929d9dcffb",
+    "text": "UN CERTIFICAT CLIENT VÉRIFIÉ DEVIENT UNE SESSION (2026-09-05), sur ce port depuis le 2026-09-16 — c’était un effet de bord de l’accès à l’un ou l’autre des écouteurs TLS supprimés, ce qui signifiait que charger une page de diagnostic vous connectait. Il indique ce qui est arrivé, si cela a été vérifié, l’empreinte à laquelle le point de terminaison de jeton lierait un jeton, ce qu’a révélé la vérification de révocation, et si une session a été démarrée. Il ne refuse personne lors de la négociation et ne le peut pas : un certificat qui ne se vérifie pas, un certificat émis par ce service qui n’est pas une identité de client TLS, un certificat d’une autorité de certification externe qui n’est pas enregistré dans userCertificate sur exactement une entrée du domaine (jamais rapproché par son nom commun), et le certificat d’une application (un justificatif RFC 8705, pas une personne) reçoivent chacun une réponse 200 sans session, avec la raison. Derrière un proxy de terminaison TLS que l’administrateur a désigné (tls.trustedProxyCertificates et tls.trustedProxyAddresses, désactivés par défaut), le certificat est le Client-Cert et le Client-Cert-Chain de RFC 9440, vérifiés ici comme le serait celui d’une négociation TLS ; venant de quiconque d’autre, ces en-têtes sont supprimés. Lorsque global.mtlsBaseUrl est défini (#1342), une navigation de document qui ne présente aucun certificat est envoyée vers l’écran de connexion public épinglé, un certificat vérifié qui démarre une session lors d’une navigation de document revient en certxfer, et un programme qui n’envoie aucun en-tête Sec-Fetch est répondu comme auparavant, avec mtls_sign_in et sans jeton de navigation. POST porte le jeton de navigation dans le corps et ne sert qu’une fois sur la cellule d’origine ; un pair de périphérie et un jeton mort sont access_denied."
   },
   "stsmetadata.endpoints./authn/certificate/continue.what": {
-    "en": "7a42e6050c748fd8",
-    "text": "LE RELAIS DE CONNEXION PAR CERTIFICAT (#2012, désactivé par défaut : certSignIn.handoff). L’écran de connexion renvoie ici, sur l’écouteur auquel l’application certificate-sign-in est associée — un écouteur dont le clientAuth demande un certificat —, si bien que la carte à puce et son code PIN ne sont demandés que pour cette seule requête. Le certificat est soumis à ce qu’exige la propre porte de certificat de l’écran, lié à la connexion en attente et à la session d’authentification unique du navigateur (les deux requêtes la portent), et le navigateur est renvoyé à l’écran, qui continue en tant que son titulaire. Un relais inconnu, utilisé ou expiré reçoit la réponse 400, et un relais arrivant sans la session du navigateur qui l’a lancé, 403."
+    "en": "3d9ee03272d7f6fd",
+    "text": "LE RELAIS DE CONNEXION PAR CERTIFICAT (#2012, désactivé par défaut : certSignIn.handoff). L’écran de connexion renvoie ici, sur l’écouteur auquel l’application certificate-sign-in est associée — un écouteur dont le clientAuth demande un certificat —, si bien que la carte à puce et son code PIN ne sont demandés que pour cette seule requête. Le certificat est soumis à ce qu’exige la propre porte de certificat de l’écran, lié à la connexion en attente et à la session d’authentification unique du navigateur (les deux requêtes la portent), et le navigateur est renvoyé à l’écran, qui continue en tant que son titulaire. Un relais inconnu, utilisé ou expiré reçoit la réponse 400, et un relais arrivant sans la session du navigateur qui l’a lancé, 403. Un relais inter-hôtes (#1342) est un POST dont le corps porte la preuve ; le navigateur est envoyé vers l’émetteur public épinglé avec certcont et h dans le fragment. Un GET de ce relais n’écrit rien."
+  },
+  "stsmetadata.endpoints./authn/certificate/accept.what": {
+    "en": "901e866f61c51145",
+    "text": "POST. L’hôte public consomme une continuation de certificat inter-hôtes (#1342). Le flux A exige encore la session du cookie et l’identifiant en attente. Le flux B (certxfer) remplace sts_session par un nouveau handle de la session du nom direct et n’appelle pas startSession() sur la ligne d’arrivée. Origin et le jeton CSRF de la session d’arrivée échouent fermés."
+  },
+  "stsmetadata.endpoints./authn/certificate/holder.what": {
+    "en": "2b95722be86d2bb6",
+    "text": "POST. Renvoie le nom du titulaire d’une continuation de certificat encore vivante (#1342) et n’écrit rien. Origin et le jeton CSRF de la session d’arrivée échouent fermés."
   },
   "stsmetadata.endpoints./tls/server-certificate.what": {
     "en": "54631edee4eb2352",
@@ -1623,6 +1671,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC. Les octets stockés d’une tâche terminée, tant que report.artifactRetentionS n’est pas écoulé. Passé ce délai, le résultat a disparu."
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447). Délivre un identifiant pour une opération de rapport protégée. Il est lié à la session de connexion du jeton qui l’a créé et à cette seule opération. Rien n’est consommé ici. report:use ou report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447). L’état d’un identifiant, nommé par le handle de statut. La question ne le consomme pas. report:read."
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447). Révoque un identifiant émis de cet appelant, nommé par le handle de statut. report:use ou report:admin."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447). La sonde api. Un seul usage, pour cette opération et cette session de connexion. Elle ne change rien d’autre."
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447). La sonde de navigation. Un seul usage, pour cette opération et cette session de connexion. Elle ne change rien d’autre."
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "REMISE PAR PUSH DE LA SECTION 2.1 DE LA RFC 8935, AVEC CE SERVICE AUX DEUX EXTRÉMITÉS (2026-09-10) — POUR UN FLUX REMIS EN PUSH depuis #771, qui a fait du flux semé du portail un flux d’interrogation RFC 8936 qu’il collecte sur /ssf/poll ; tant qu’il l’est, un push ici est refusé. Remis en push, le flux nomme ce chemin comme son `delivery.endpoint_url`, sur l’adresse de bouclage propre à ce service, et `ssf/ssf_http.ts` envoie chaque SET ici en POST en tant qu’application/secevent+jwt avec l’`authorization_header` du flux. C’EST UNE VÉRITABLE REQUÊTE HTTP À DESSEIN : remettre l’événement à la page au sein du processus sauterait le corps, le type de média, l’en-tête d’autorisation et la signature, c’est-à-dire tout ce que fait un récepteur — l’argument que `common/oidc_rp.ts` avance à propos de l’échange d’un code d’autorisation au sein du processus, avancé à nouveau pour un autre protocole. NON AUTHENTIFIÉ PAR SESSION MAIS PAS SANS PROTECTION : ce qu’il vérifie, c’est le jeton porteur de son propre flux, produit par flux et par démarrage et remis uniquement au transmetteur propre à ce service, comparé en temps constant ; puis l’`aud`, en refusant avec `invalid_audience` un SET adressé à quelqu’un d’autre ; puis la signature. Un jeton mal formé ou mal adressé est ENREGISTRÉ ET REFUSÉ plutôt qu’abandonné, car ce qui est arrivé est précisément la question posée. Délibérément NON soumis à une limite de débit, contrairement à chaque point de terminaison de justificatifs de ce fichier : un limiteur abandonnerait silencieusement, sous charge, l’avis de désactivation de compte de quelqu’un."
@@ -1646,6 +1714,14 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "NON-SPEC. Ce qu’est l’API et chacune de ses opérations, chacune nommant la commande /admin qu’elle reflète. Rien ici ne modifie quoi que ce soit. NON PROTÉGÉ — rien dans ce service ne vérifie de justificatif."
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447). Délivre un identifiant pour une opération de gestion protégée. Il est lié à la session de connexion du jeton qui l’a créé et à cette seule opération. Rien n’est consommé ici. admin:write. Aucune page de la console ne le reflète."
+  },
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447). status lit l’état d’un identifiant, nommé par le handle de statut, sans le consommer (admin:read). revoke révoque un identifiant émis de cet appelant ; un identifiant déjà utilisé reste utilisé. probe et probe-navigation en consomment un, pour cette opération et cette session d’authentification unique, et ne changent rien d’autre. Les trois derniers exigent admin:write."
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -1754,6 +1830,10 @@
   "stsmetadata.endpoints./admin-api/console/certificates/:action.what": {
     "en": "2956cd8c671bb4fe",
     "text": "NON-SPEC. Propre à la console (#2080) : inspect lit les certificats PEM fournis — sujet, SHA-256, SHA-256 de la SubjectPublicKeyInfo — pour l’éditeur des profils de connexion par certificat, les listes PEM de PIV et l’éditeur de liaisons d’une personne, et avec bindings répond les valeurs stsCertificateBinding par lesquelles le premier est trouvé. Il n’écrit et ne conserve rien ; ce à quoi il mène est POST /admin-api/config/set ou /admin-api/users/add-attribute."
+  },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC. L’opération propre à la console (ASVS 5.0.0 14.2.6) : reveal-value consigne qu’un administrateur a appuyé sur Afficher pour une valeur que la console affiche masquée (un numéro de téléphone, une date de naissance, un attribut personnalisé marqué masqué) — qui, quelle entrée, quel attribut, jamais la valeur — et ne renvoie aucune valeur. Admin Read suffit ; la propre entrée de l’administrateur n’est pas consignée."
   },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
@@ -1956,8 +2036,8 @@
     "text": "NON-SPEC. Chaque groupe de l’annuaire LDAP intégré ; ?group=<dn> est le détail. Un processus sans annuaire répond 200 avec directory:false et un groupe absent avec found:false, car ce sont toutes deux des réponses plutôt que des erreurs. UN GROUPE N’ACCORDE RIEN ICI, à deux exceptions près : aucun point de terminaison ne décide quoi que ce soit en fonction d’un groupe, et les deux seuls qui le font sont admin.readGroup et admin.writeGroup, qui indiquent qui peut utiliser la console. Un jeton PEUT en porter un — groups.claim est activé par défaut — et porter un fait n’est pas agir en conséquence. Reflète GET /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "f33a89c807b5522b",
-    "text": "Chemin NON-SPEC sur l’annuaire intégré, et NOUVEAU LE 2026-09-06 — jusque-là, cette API pouvait placer une PERSONNE dans l’annuaire sans aucun moyen de la placer dans un GROUPE ; les deux seules portes d’accès à un groupe ici étaient donc un ldapadd sur le socket brut et POST /scim/v2/Groups. DEUX URL derrière le motif. create place un groupOfNames à cn=<name>,ou=groups, de sorte qu’il est compté comme groupe par LES DEUX règles qu’applique /admin/groups ; le nom devient le cn ET le RDN ; un nom portant un caractère que la section 2.4 de la RFC 4514 réserve dans un DN est donc REFUSÉ plutôt qu’échappé, exactement comme un nom d’utilisateur. Des membres peuvent être fournis, et chacun peut être un nom d’utilisateur ou un DN quelconque, puisqu’un groupe peut contenir un autre groupe. add-member écrit UNE valeur sur un groupe existant et est IDEMPOTENT — quelqu’un déjà listé reçoit ok avec changed:false plutôt qu’une erreur — et il ne crée pas le groupe par effet de bord, car une faute de frappe dans un nom deviendrait alors un nouveau groupe. UN MEMBRE QUI NE DÉSIGNE RIEN EST ÉCRIT ET NON REFUSÉ : cet annuaire n’assure aucune intégrité référentielle dans un sens comme dans l’autre, et refuser ici rendrait impossible à produire par cette porte l’état orphelin que /admin/groups existe pour signaler. Rien n’est écrit sur la PERSONNE : memberOf n’est maintenu par rien ici, et une valeur écrite là serait une valeur qu’aucune autre porte ne peut retirer. RETIRER un membre ne se fait pas ici — c’est un ldapmodify, un PATCH SCIM, ou POST /admin-api/rbac pour les deux groupes qui donnent accès à la console. Reflète POST /admin/groups."
+    "en": "5e7c0af16b4ed7e2",
+    "text": "Chemin NON-SPEC sur l’annuaire intégré, et NOUVEAU LE 2026-09-06 — jusque-là, cette API pouvait placer une PERSONNE dans l’annuaire sans aucun moyen de la placer dans un GROUPE ; les deux seules portes d’accès à un groupe ici étaient donc un ldapadd sur le socket brut et POST /scim/v2/Groups. DEUX URL derrière le motif. create place un groupOfNames à cn=<name>,ou=groups, de sorte qu’il est compté comme groupe par LES DEUX règles qu’applique /admin/groups ; le nom devient le cn ET le RDN ; un nom portant un caractère que la section 2.4 de la RFC 4514 réserve dans un DN est donc REFUSÉ plutôt qu’échappé, exactement comme un nom d’utilisateur. Des membres peuvent être fournis, et chacun peut être un nom d’utilisateur ou un DN quelconque, puisqu’un groupe peut contenir un autre groupe. add-member écrit UNE valeur sur un groupe existant et est IDEMPOTENT — quelqu’un déjà listé reçoit ok avec changed:false plutôt qu’une erreur — et il ne crée pas le groupe par effet de bord, car une faute de frappe dans un nom deviendrait alors un nouveau groupe. UN MEMBRE QUI NE DÉSIGNE RIEN EST REFUSÉ : l’annuaire limite les appartenances aux groupes à des entrées qui existent, dans les deux sens, si bien qu’une suppression retire un DN de chaque groupe et qu’une écriture ne peut pas en ajouter un qui ne désigne rien. Le memberOf de la PERSONNE suit de lui-même : c’est le lien inverse que l’annuaire tient vers les groupes qui la listent (#1622), aucun client ne peut l’écrire, et il n’accorde rien par lui-même. RETIRER un membre ne se fait pas ici — c’est un ldapmodify, un PATCH SCIM, ou POST /admin-api/rbac pour les deux groupes qui donnent accès à la console. Reflète POST /admin/groups."
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -2359,6 +2439,30 @@
     "en": "0550e836ba364102",
     "text": "lance, met en pause, reprend ou termine une activité après connexion"
   },
+  "stsmetadata.endpoints./admin-api/registration/pending.what": {
+    "en": "5934d9ed9e923411",
+    "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
+  },
+  "stsmetadata.endpoints./admin-api/registration/links.what": {
+    "en": "0a089bed8f7f00e1",
+    "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
+    "en": "e31fd3766413d5c3",
+    "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
+    "en": "591a233f0369370a",
+    "text": "removes one federation link from a person"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ce que dessine Annuaire → Jetons matériels : les clés de sécurité et cartes à puce physiques que ce domaine a enregistrées, chacune à partir de sa propre attestation, paginées et recherchées par numéro de série ou par personne, avec les clés d'accès et certificats de chacune. Reflète GET /admin/hardware-tokens."
@@ -2440,8 +2544,8 @@
     "text": "Surface NON-SPEC sur un comportement de spécification. L’historique des assertions utilisées en JSON : chaque assertion RFC 7523 et RFC 7522 que ce domaine a acceptée et qui n’a pas encore expiré, avec l’endroit où l’historique est conservé (persistant, atomique entre processus), le décompte actuel par rapport à oauth2.assertionReplayCacheSize, filtré par texte, format, usage et état et paginé avec ?page= et ?per=. Aucune assertion et aucun justificatif dans aucune ligne. EN LECTURE SEULE. Reflète GET /admin/used-assertions."
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "d4977def3313bbf1",
-    "text": "NON-SPEC. La table centrale de toutes les conditions d’échec que ce service peut produire, STS-<SUBSYSTEM>-<NNNN>, en JSON : chaque code avec son sous-système, ce qui a échoué, ce qui est dit au CLIENT dans le vocabulaire de son propre protocole, et le nombre de lignes du journal d’audit conservé qui le portent dans ce domaine — filtrée par sous-système, texte et ?seen=1, paginée avec ?page= et ?per=. UN CODE N’EST JAMAIS ENVOYÉ À UN CLIENT : il figure uniquement sur la ligne d’audit et dans la ligne de journal. EN LECTURE SEULE — la table est dans le code source. Reflète GET /admin/error-codes ; la même table est docs/v1.2.0/error-codes.md."
+    "en": "5ae23deae618391b",
+    "text": "NON-SPEC. La table centrale de toutes les conditions d’échec que ce service peut produire, STS-<SUBSYSTEM>-<NNNN>, en JSON : chaque code avec son sous-système, ce qui a échoué, ce qui est dit au CLIENT dans le vocabulaire de son propre protocole, et le nombre de lignes du journal d’audit conservé qui le portent dans ce domaine — filtrée par sous-système, texte et ?seen=1, paginée avec ?page= et ?per=. UN CODE N’EST JAMAIS ENVOYÉ À UN CLIENT : il figure uniquement sur la ligne d’audit et dans la ligne de journal. EN LECTURE SEULE — la table est dans le code source. Reflète GET /admin/error-codes ; la même table est docs/v1.2.x/error-codes.md."
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -2462,6 +2566,14 @@
   "stsmetadata.endpoints./admin-api/branding/:action.what": {
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save écrit ensemble les paramètres branding du domaine, en refusant un texte ou des liens sous 4,5:1 par rapport à la carte ; remove-logo retire le logo et est audité."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "HORS SPÉCIFICATION (#1396). Les documents d’accès conditionnel de ce domaine et l’état de conditionalAccess.enabled. Le commutateur est un paramètre du groupe XACML, affiché sur /admin/xacml. Il n’y a pas de page d’accès conditionnel."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "HORS SPÉCIFICATION (#1396). save, remove, import, export, simulate, history et clear. Export, simulate et history ne font que lire et demandent admin:read. Une simulation explique un contexte hypothétique et ne change rien. clear lève les plafonds et les signaux enregistrés d’une personne. Les phrases d’un refus ne portent pas de code d’erreur. Aucun jeton, secret ni mot de passe n’est accepté ni renvoyé."
   },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
@@ -2499,9 +2611,17 @@
     "en": "f7253840480f3165",
     "text": "NON-SPEC (#2164). GET /admin/csp-reports en JSON : les violations de la Content Security Policy que les navigateurs ont signalées pour ce domaine, comptées par directive par le processus frontal de ce nœud, et le paramètre de transfert. Il ne change rien."
   },
+  "stsmetadata.endpoints./admin-api/account-review.what": {
+    "en": "13d1d0c73fbc0a9c",
+    "text": "NON-SPEC (ASVS 5.0.0 14.2.7). GET /admin/account-review en JSON : une page des comptes inactifs ou désactivés du domaine, lue dans un index plutôt que dans l’annuaire, et les paramètres qui les déterminent. Ne modifie rien."
+  },
   "stsmetadata.endpoints./admin-api/malware-scanning.what": {
     "en": "14ed85bab8488344",
     "text": "NON-SPEC (#1501). GET /admin/malware-scanning en JSON : si les fichiers téléversés sont analysés et le service ICAP qui les analyse. Ne modifie rien."
+  },
+  "stsmetadata.endpoints./admin-api/portal-pages.what": {
+    "en": "46c2f9213445929c",
+    "text": "NON-SPEC (#2452). GET /admin/portal-pages en JSON : quelles pages du portail utilisateur ce domaine affiche, regroupées comme la barre latérale de ce portail, chaque section repliée jusqu’à son ouverture. La vue d’ensemble peut aussi autoriser la modification d’attributs d’annuaire. Ne modifie rien."
   },
   "stsmetadata.endpoints./admin-api/malware-scanning/:action.what": {
     "en": "1bf7c4937a9313c4",
@@ -2606,6 +2726,14 @@
   "stsmetadata.endpoints./admin-api/wsfed.what": {
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed en JSON : l’unique paramètre wsfed.*, la manière dont wauth est traité (une authentification renforcée lorsque la session ne peut le satisfaire) et le fait que wreqptr n’est jamais déréférencé. Lecture seule."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC. Une action, upload-metadata (#2993) : les métadonnées WS-Federation 1.2 d’une partie de confiance, collées ou téléversées et jamais récupérées, sont consommées dans son application. La clé de chiffrement du rôle fed:ApplicationServiceType devient samlEncryptionCertificate, et son PassiveRequestorEndpoint l’adresse de réponse là où l’entrée n’en a aucune. Reflète POST /admin/wsfed."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "écrit dans l’annuaire LDAP — l’entrée de l’application, en un seul enregistrement"
   },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
@@ -2828,8 +2956,8 @@
     "text": "sans wa, il se décrit lui-même ; wa=wsignin1.0 affiche l’écran de connexion, ou envoie par POST un jeton à wreply lorsqu’une session existe déjà"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "Soumet le formulaire de la section 13.2.2. Une ressource distincte plutôt qu’un script en ligne, pour la même raison que celle de WebAuthn : ce service définit script-src 'none' sur chaque réponse et cette page l’assouplit à 'self'. Lorsque les scripts sont désactivés, le bouton d’envoi de la page constitue tout le mécanisme, c’est pourquoi il est libellé à l’intention d’une personne plutôt que masqué."
+    "en": "d62fbcdabfad466a",
+    "text": "Soumet le formulaire de la section 13.2.2. Une ressource distincte plutôt qu’un script en ligne, pour la même raison que celle de WebAuthn : ce service définit script-src 'none' sur chaque réponse et cette page n’admet que ce script, par son empreinte et un nonce neuf à chaque réponse, jamais 'self'. Lorsque les scripts sont désactivés, le bouton d’envoi de la page constitue tout le mécanisme, c’est pourquoi il est libellé à l’intention d’une personne plutôt que masqué."
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2932,8 +3060,8 @@
     "text": "la même chose, et c’est le même point de terminaison"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "La CINQUIÈME page à script de ce service, et l’argument est refait dans saml2_sso.js plutôt que par analogie : la liaison HTTP POST EST un formulaire qui se soumet tout seul, il n’en existe donc aucune version sans script. script-src est assoupli à 'self' en nommant cette seule ressource, jamais 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
+    "en": "8e1155bda1905f89",
+    "text": "La CINQUIÈME page à script de ce service, et l’argument est refait dans saml2_sso.js plutôt que par analogie : la liaison HTTP POST EST un formulaire qui se soumet tout seul, il n’en existe donc aucune version sans script. script-src n’admet que cette seule ressource, par son empreinte et un nonce neuf à chaque réponse, jamais 'self' ni 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2976,8 +3104,8 @@
     "text": "En mode produit, une 404 pour un nom que personne n’a enregistré (#112). L’adresse que publient les métadonnées par application, et le même service : un artefact est retrouvé par sa propre valeur plutôt que par le chemin où il est résolu. La portée décide du Recipient de la réponse et de l’audience de l’assertion d’une requête lorsque celle-ci ne nommait aucune Resource."
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "La SIXIÈME page à script de ce service, et l’argument est refait dans saml11_sso.js plutôt que par analogie — ce qui importe ici précisément parce que la cinquième était /saml2/autopost.js et que « la même que celle d’à côté » est la chose la moins utile qu’on puisse dire. Le profil Browser/POST EST un formulaire qui se soumet tout seul dans sa propre spécification plus ancienne, auquel on est arrivé indépendamment. script-src est assoupli à 'self' en nommant cette seule ressource, jamais 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
+    "en": "51c186ca7b0a94d4",
+    "text": "La SIXIÈME page à script de ce service, et l’argument est refait dans saml11_sso.js plutôt que par analogie — ce qui importe ici précisément parce que la cinquième était /saml2/autopost.js et que « la même que celle d’à côté » est la chose la moins utile qu’on puisse dire. Le profil Browser/POST EST un formulaire qui se soumet tout seul dans sa propre spécification plus ancienne, auquel on est arrivé indépendamment. script-src n’admet que cette seule ressource, par son empreinte et un nonce neuf à chaque réponse, jamais 'self' ni 'unsafe-inline', et la page porte un VRAI BOUTON D’ENVOI — lorsque les scripts sont désactivés, le bouton constitue tout le mécanisme."
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -3008,8 +3136,8 @@
     "text": "OpenID Connect Core 1.0 section 6.2 (#930) : l’objet de requête que nomme le request_uri d’une demande d’autorisation, pour une relation avec fedRequestObject request_uri — application/oauth-authz-req+jwt, signé sous fedRequestObjectSigningAlg avec la clé de ce domaine (ou non signé, none). Servi UNE SEULE FOIS : la récupération du partenaire consomme le handle, et une adresse qui ne nomme rien est un 404."
   },
   "stsmetadata.endpoints./federation/webfinger/:id.what": {
-    "en": "0c9410e62fd9d162",
-    "text": "OpenID Connect Discovery 1.0 section 2 (#930), pour une relation avec fedWebFinger et fedDiscovery activés : un formulaire pour un identifiant (acct:user@host ou une URL), et sa réponse — WebFinger sur cet hôte sous la politique sortante (aucune adresse interne en mode produit, aucune redirection, le plafond), un émetteur qui doit commencer par fedPeer, son document de découverte, et un lien que la personne doit suivre pour s’y connecter. Désactivé, 403."
+    "en": "63555bfe30ec94b2",
+    "text": "OpenID Connect Discovery 1.0 section 2 (#930), pour une relation avec fedWebFinger et fedDiscovery activés : un formulaire pour un identifiant (acct:user@host ou une URL), et sa réponse — WebFinger sur cet hôte sous la politique sortante (une adresse privée composée et épinglée en mode produit lorsque security.outboundAllowedHosts l’admet, et une adresse IP publique littérale ou une adresse de métadonnées cloud refusée, aucune redirection, le plafond), un émetteur qui doit commencer par fedPeer, son document de découverte, et un lien que la personne doit suivre pour s’y connecter. Désactivé, 403."
   },
   "stsmetadata.endpoints./federation/webfinger/:id.effect": {
     "en": "f47b0d4c3244e2de",
@@ -3275,6 +3403,14 @@
     "en": "6d34f6729c97ac89",
     "text": "définit le cookie du sélecteur, écrit le preferredLanguage d’une personne connectée et revient à la page par une 303"
   },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "LE CONTINUER D’UN SAUT DE PROTOCOLE RETENU (#2982, ASVS 5.0.0 3.7.3). La page sur laquelle un saut s’arrête lorsque security.protocolLeavingNotice est activé envoie ici un ticket que ce service a protégé par un MAC sur le realm, la session et l’adresse ; une case \"ne plus demander\" cochée conserve l’origine de l’adresse pour que cette session ne la redemande pas (security.leavingNoticeRemember). Refusé depuis un autre site (STS-AUTHN-0643), sans session connectée (STS-AUTHN-0644) et avec un ticket qui n’est pas celui de cette session (STS-AUTHN-0645). Il ne prend aucune adresse fournie par un appelant ; ce n’est donc pas un redirecteur."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "conserve une origine de destination sur la session de connexion lorsque la case était cochée, et renvoie le navigateur avec un 303 (ou un 307 pour le formulaire d’un partenaire)"
+  },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",
     "text": "LE CHANGEMENT DE MOT DE PASSE OBLIGATOIRE (2026-09-13). Une étape de mot de passe réussie pour quelqu’un dont l’entrée porte pwdReset TRUE — l’attribut de draft-behera, défini sur l’administrateur d’amorçage que le service crée dans le domaine par défaut — aboutit ici au lieu de connecter la personne, et ce point de terminaison demande deux fois un nouveau mot de passe. Le nouveau mot de passe passe par credentials.setPassword(), si bien que la politique de mots de passe et son historique s’appliquent en mode produit ; en cas de succès, pwdReset est effacé, une ligne d’audit authn.password.changed est écrite et la connexion se poursuit exactement comme l’aurait fait l’étape du mot de passe, second facteur compris. Requiert un identifiant ?change= émis par cette étape, si bien qu’il répond 400 lorsqu’il est suivi sans paramètres. Toute autre porte qui vérifie un mot de passe refuse un tel compte en mode produit (STS-AUTHN-0142) tant que le changement n’a pas été fait ici. Une page statique depuis #571, affichée à partir de /authn-api/password-change/{id}, qui reçoit aussi le nouveau mot de passe."
@@ -3315,6 +3451,14 @@
     "en": "fc2116e31d3ead37",
     "text": "demande quels rôles dynamiques sélectionnables utiliser pour cette connexion, puis établit la session qu’elle avait suspendue avec ce choix"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "DEMANDÉ À NOUVEAU QUAND LES CONDITIONS CHANGENT (#1395). Avec selfService.reacceptance activé (désactivé par défaut), une connexion à l’écran de connexion par une personne dont l’acceptation enregistrée nomme une version des conditions ou de l’avis de confidentialité plus ancienne que celle exigée maintenant est SUSPENDUE après l’étape des rôles et avant toute activité après la connexion, et cette page nomme chaque nouvelle version avec un lien vers elle. Accepter (/authn-api/mfa/{id}/terms) enregistre les versions affichées et démarre la session ; Refuser n’enregistre rien, ne démarre aucune session et revient à l’écran de connexion. Une personne sans acceptation enregistrée n’est pas interrogée, et une entrée qui ne peut pas afficher cette page (fédération, un portefeuille, SPNEGO, un certificat) n’est pas refusée : la personne est interrogée lors de sa prochaine connexion à l’écran. Nécessite un identifiant ?mfa= émis par la connexion suspendue ; le suivre seul répond donc 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "demande à une personne d’accepter de nouvelles conditions ou un nouvel avis de confidentialité, puis établit la session de connexion qu’elle suspendait"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "LE SECOND SECOND FACTEUR (2026-09-10). Une étape de mot de passe réussie pour quelqu’un ayant une application d’authentification enrôlée aboutit ici, et ce point de terminaison demande les six chiffres qu’affiche son application. En cas de succès, la session enregistre amr [\"pwd\",\"otp\"] — la valeur de la RFC 8176, dont l’entrée de registre nomme la RFC 4226 et la RFC 6238 — et acr \"mfa\", le seul cas où ce service peut honnêtement parler de deux facteurs. **LE CODE EST RÉELLEMENT VÉRIFIÉ DANS LES DEUX MODES**, contrairement au mot de passe qui le précède : un vérificateur de mot de passe à usage unique qui accepterait n’importe quels six chiffres ne serait pas permissif, il serait cassé, et c’est l’argument de SPNEGO lu une seconde fois. Débit limité par identité ET par adresse, car six chiffres représentent un million de valeurs et c’est le plus petit espace de recherche du service. LE GET EST LE LIEN *utiliser plutôt un code* de l’écran de clé de sécurité et ne crée rien — il affiche la page pour une étape qui existe déjà, et la refuse à quelqu’un qui ne détient aucun enrôlement. **IL N’ENRÔLE PERSONNE**, ce qui fait toute la différence avec /authn/webauthn à côté : enrôler signifie se voir montrer un secret partagé, cela se fait donc sur /portal/mfa ou lors de l’utilisation d’un lien d’activation, et jamais sur un écran de connexion. Une page de la surface de connexion depuis #572 : le code est envoyé à /authn-api/mfa/{id}/totp."
@@ -3334,6 +3478,42 @@
   "stsmetadata.endpoints./authn-api/openapi.json.what": {
     "en": "fc5ff96a29d2920c",
     "text": "NON-SPEC (#571). Généré à partir de la table des opérations et de leurs schémas de corps."
+  },
+  "stsmetadata.endpoints./authn/register.what": {
+    "en": "07cae144667658a5",
+    "text": "NON-SPEC (#1395). The sign-in shell for self-registration. The script is /authn/signin.js. An arrival cookie is minted here. The page does not create a person."
+  },
+  "stsmetadata.endpoints./authn-api/register/discovery.what": {
+    "en": "74ea4615d24e39c9",
+    "text": "NON-SPEC (#1395). The closed discovery document. Public. It names no client, secret, role or rate limit."
+  },
+  "stsmetadata.endpoints./authn-api/register/start.what": {
+    "en": "ddbdac364ce8e201",
+    "text": "NON-SPEC (#1395). Step 1 of email-first native registration: mails a single-use link to a free address, or a notice to a held one's holders. Anonymous. Always the same 202."
+  },
+  "stsmetadata.endpoints./authn-api/register/native.what": {
+    "en": "a6523221e161e976",
+    "text": "NON-SPEC (#1395). Step 2 of email-first native registration: spends the sign-up link and creates one person, its address verified. Anonymous. Does not start a session."
+  },
+  "stsmetadata.endpoints./authn-api/register/social/start.what": {
+    "en": "fdb629f2bad9694a",
+    "text": "NON-SPEC (#1395). Returns the provider authorization URL when social registration is on. Anonymous."
+  },
+  "stsmetadata.endpoints./authn/register/verify.what": {
+    "en": "f7b5438b23d68b04",
+    "text": "NON-SPEC (#1395). Spends the same mail token the portal uses. Anonymous. Does not start a session."
+  },
+  "stsmetadata.endpoints./authn-api/register/resend.what": {
+    "en": "1906fef190b6b477",
+    "text": "NON-SPEC (#1395). Mails a new link to a registration waiting for verification that holds the address. Anonymous. Always the same 202."
+  },
+  "stsmetadata.endpoints./authn-api/register/status.what": {
+    "en": "5ce62e2682af52cd",
+    "text": "NON-SPEC (#1395). The status of the person this arrival session just created. No username query."
+  },
+  "stsmetadata.endpoints./authn-api/pending.what": {
+    "en": "54b168a200abd4ba",
+    "text": "NON-SPEC (#1342). Répondu seulement lorsque global.mtlsBaseUrl est défini. La session d’arrivée est exigée. navigationToken et signInAction ne sont présents que lorsque certSignIn.handoff est aussi activé. Une base vide reste un identifiant manquant. La vue de l’écran pour une connexion nommée reste /authn-api/pending/{id}."
   },
   "stsmetadata.endpoints./authn-api/pending/:id.what": {
     "en": "6e1b11acf74c82d5",
@@ -3507,6 +3687,10 @@
     "en": "26fc9f7a66659a20",
     "text": "HORS SPÉCIFICATION (#1072). Le choix de l’étape des rôles, confronté à l’offre de l’étape et à la politique d’éligibilité de chaque rôle ; la session suspendue démarre avec ce choix."
   },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "NON SPÉCIFIÉ (#1395). La réponse de l’étape des conditions : acceptées, les versions que l’étape a affichées sont enregistrées sous le verrou d’inscription de la personne (une version relevée entre-temps réaffiche l’étape) et la session suspendue démarre ; refusées, rien n’est enregistré et aucune session ne démarre."
+  },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",
     "text": "NON-SPEC (#573). À l’adresse vérifiée uniquement ; un nouvel envoi remplace le précédent."
@@ -3522,6 +3706,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12). Le bouton Recommencer de chaque page d’étape : l’étape est terminée avec tout ce qu’elle contenait, aucune session n’est ouverte, et la connexion en attente qu’elle porte est rendue à l’écran de connexion, de sorte que la demande d’origine aboutit toujours."
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447). Délivre un identifiant pour une opération de connexion protégée, après la liaison CSRF, lié à la session d’authentification unique du navigateur (#2491). Rien n’est consommé ici."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447). L’état d’un identifiant, nommé par le handle de statut, après la liaison CSRF. La question ne le consomme pas."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447). Révoque un identifiant émis de cet appelant, nommé par le handle de statut, après la liaison CSRF."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447). La sonde api, après la liaison CSRF. Un seul usage, pour cette opération et cette session de connexion. Les écrans de connexion ne l’appellent pas."
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447). La sonde de navigation, après la liaison CSRF. Un seul usage, pour cette opération et cette session de connexion. Les écrans de connexion ne l’appellent pas."
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",
@@ -3556,8 +3760,8 @@
     "text": "NON-SPEC (#576). Le bundle de la surface de connexion — le même fichier que /authn/signin.js — à l’adresse propre de l’écran de consentement, pour que l’écouteur de la page serve son script. Public : rien n’y est secret."
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "Le script qui soumet le formulaire d’une réponse d’autorisation response_mode=form_post. Une RESSOURCE DISTINCTE, car ce service définit script-src 'none' sur chaque réponse et cette seule page l’assouplit à 'self' — un script en ligne ne s’exécuterait tout simplement pas, et le bouton serait la seule chose qui fonctionne. Lorsque les scripts sont désactivés, le bouton EST le mécanisme, c’est pourquoi c’est un vrai bouton avec un libellé plutôt qu’un repli masqué. Le même arrangement que celui de /wsfed/autopost.js, pour la même raison."
+    "en": "4689ff9a009deb22",
+    "text": "Le script qui soumet le formulaire d’une réponse d’autorisation response_mode=form_post. Une RESSOURCE DISTINCTE, car ce service définit script-src 'none' sur chaque réponse et cette seule page n’admet que ce script, par son empreinte et un nonce neuf à chaque réponse, jamais 'self'. Lorsque les scripts sont désactivés, le bouton EST le mécanisme, c’est pourquoi c’est un vrai bouton avec un libellé plutôt qu’un repli masqué. Le même arrangement que celui de /wsfed/autopost.js, pour la même raison."
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",
@@ -3748,12 +3952,12 @@
     "text": "Le Status List Token de ce domaine : application/statuslist+jwt, ou application/statuslist+cwt lorsque Accept le demande (un COSE_Sign1, sans étiquette CWT). Deux bits par attestation ; ttl oid4vci.statusListTtlS, exp oid4vci.statusListLifetimeS, signé avec la clé des attestations. ?time= répond 501 : aucune liste historique n’est conservée."
   },
   "stsmetadata.endpoints./oid4vci/status-lists/mdoc.what": {
-    "en": "635d4fa4e34ca898",
-    "text": "Le même bitstring que /oid4vci/status-lists/1, en application/statuslist+cwt signé par le signataire de document mdoc de ce domaine. x5chain est ce certificat. Cache-Control est un max-age égal au ttl de la liste, et Vary est Accept. ?time= répond 501."
+    "en": "d2f1a421e29ada3d",
+    "text": "Le même bitstring que /oid4vci/status-lists/1, en application/statuslist+cwt signé par le signataire de document mdoc de ce domaine. x5chain est ce certificat. Cache-Control est un max-age égal au ttl de la liste, et Vary est Accept. ?time= répond 501. ?alg= nomme un algorithme post-quantique de MSO (ML-DSA ou un composite COSE, #2687) : la liste signée par le signataire de document de cet algorithme, pour un algorithme dont un signataire est détenu ou que nomme oid4vci.mdocSigningAlgorithm, 404 sinon."
   },
   "stsmetadata.endpoints./oid4vci/mdoc-iaca.what": {
-    "en": "ef6376b2dcb0c9f8",
-    "text": "L’AC de l’autorité émettrice mdoc de ce domaine, en PEM, application/pem-certificate-chain, Cache-Control no-store. Créée au premier appel. Aucune clé privée."
+    "en": "79d1bc488395faa0",
+    "text": "L’AC de l’autorité émettrice mdoc de ce domaine, en PEM, application/pem-certificate-chain, Cache-Control no-store. Créée au premier appel. Aucune clé privée. L’IACA ML-DSA-87 des signataires de document post-quantiques la suit dès qu’un tel signataire est détenu ou que oid4vci.mdocSigningAlgorithm en nomme un (#2687)."
   },
   "stsmetadata.endpoints./oid4vci/status-lists.what": {
     "en": "76f52e390d2c1987",

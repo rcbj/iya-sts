@@ -45,6 +45,7 @@
 import bunyan = require('bunyan');
 import ModelTables = require('../common/model_tables');
 import errorCodes = require('../common/error_codes');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({
   name: 'sts-authzen-model',
@@ -76,7 +77,8 @@ MODEL.members.forEach(function (set: Json) {
 });
 
 // The longest a stray member's name is quoted.
-const MAX_QUOTED = 64;
+import AuthzenProperties = require('./properties');
+const MAX_QUOTED = AuthzenProperties.MAX_QUOTED;
 
 /**
  * Tells whether a value is a JSON object (not an array, not null).
@@ -192,7 +194,8 @@ class AuthzenModel {
     const shown = Object.assign({}, values,
       field.refusal || !inherited.refusal ? {} : { path: inherited.path });
     log.debug("Leaving AuthzenModel.refusal().");
-    return { status: 400, code: code, message: fill(said, shown) };
+    return { status: HttpStatus.BAD_REQUEST, code: code, message: fill(said,
+      shown) };
   }
 
   /**
@@ -288,29 +291,37 @@ class AuthzenModel {
   static kindProblem(field: Json, value: any): string {
     log.debug("Entering AuthzenModel.kindProblem(). " + field.kind);
     let out = '';
-    if (field.kind === 'object') {
-      out = isObject(value) ? '' : 'notObject';
-    } else if (field.kind === 'string') {
-      out = typeof value !== 'string' ||
-        (field.maxLength !== undefined && value.length > field.maxLength) ||
-        (field.nonEmpty === true && value === '') ? 'notString' : '';
-    } else if (field.kind === 'integer') {
-      out = !Number.isSafeInteger(value) ||
-        (field.minimum !== undefined && value < field.minimum)
-        ? 'notString' : '';
-    } else if (field.kind === 'boolean') {
-      out = typeof value === 'boolean' ? '' : 'notString';
-    } else if (field.kind === 'array') {
-      out = !Array.isArray(value) ||
-        (field.maxItems !== undefined && value.length > field.maxItems) ||
-        (field.items === 'string' && !value.every(function (one: unknown) {
-          return typeof one === 'string' &&
-            (field.itemMaxLength === undefined ||
-             one.length <= field.itemMaxLength);
-        })) ? 'notArray' : '';
-    } else if (field.kind === 'values') {
-      const compared = field.coerce === 'string' ? String(value) : value;
-      out = field.values.indexOf(compared) >= 0 ? '' : 'notOneOf';
+    switch (field.kind) {
+      case 'object':
+        out = isObject(value) ? '' : 'notObject';
+        break;
+      case 'string':
+        out = typeof value !== 'string' ||
+          (field.maxLength !== undefined && value.length > field.maxLength) ||
+          (field.nonEmpty === true && value === '') ? 'notString' : '';
+        break;
+      case 'integer':
+        out = !Number.isSafeInteger(value) ||
+          (field.minimum !== undefined && value < field.minimum)
+          ? 'notString' : '';
+        break;
+      case 'boolean':
+        out = typeof value === 'boolean' ? '' : 'notString';
+        break;
+      case 'array':
+        out = !Array.isArray(value) ||
+          (field.maxItems !== undefined && value.length > field.maxItems) ||
+          (field.items === 'string' && !value.every(function (one: unknown) {
+            return typeof one === 'string' &&
+              (field.itemMaxLength === undefined ||
+               one.length <= field.itemMaxLength);
+          })) ? 'notArray' : '';
+        break;
+      case 'values': {
+        const compared = field.coerce === 'string' ? String(value) : value;
+        out = field.values.indexOf(compared) >= 0 ? '' : 'notOneOf';
+        break;
+      }
     }
     log.debug("Leaving AuthzenModel.kindProblem(). " + (out || 'Fits.'));
     return out;
@@ -360,7 +371,7 @@ class AuthzenModel {
           const said = inherited.refusal || stray ||
             request.sentences.strayMember;
           log.debug("Leaving AuthzenModel.readMembers(). A stray member.");
-          return { status: 400, code: code,
+          return { status: HttpStatus.BAD_REQUEST, code: code,
                    message: fill(said, inherited.refusal
                      ? { path: inherited.path } : values) };
         }
@@ -391,7 +402,7 @@ class AuthzenModel {
     const request = AuthzenModel.request(id);
     if (!isObject(body)) {
       log.debug("Leaving AuthzenModel.read(). Not an object.");
-      return { status: 400, code: request.codes.notObject,
+      return { status: HttpStatus.BAD_REQUEST, code: request.codes.notObject,
                message: request.notObject };
     }
     const out = AuthzenModel.readMembers(request, request.fields, body as Json,
@@ -441,7 +452,8 @@ class AuthzenModel {
       return null;
     }
     log.debug("Leaving AuthzenModel.item(). Not an object.");
-    return { status: 400, code: field.code || request.codes.notObject,
+    return { status: HttpStatus.BAD_REQUEST, code: field.code || request.codes
+      .notObject,
              message: String(field.itemRefusal || '') };
   }
 

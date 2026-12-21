@@ -50,6 +50,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import adminViews = require('../admin-core/admin_views');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -152,16 +153,14 @@ class HardwareTokensApi {
    */
   static signInIsStale(caller: Json): boolean {
     helpers.log.debug("Entering HardwareTokensApi.signInIsStale().");
-    const limit = Number(require('../common/config')
-      .value('account.recentAuthMinutes')) * 60;
-    if (!limit || !caller || caller.kind !== 'person') {
-      helpers.log.debug("Leaving HardwareTokensApi.signInIsStale(). Not " +
-                        "asked.");
-      return false;
-    }
-    const at = Number(caller.authTime || 0);
-    helpers.log.debug("Leaving HardwareTokensApi.signInIsStale().");
-    return !(at > 0 && Date.now() / 1000 - at <= limit);
+    // THE MANAGEMENT API'S OWN RULE, NOT A COPY OF IT (#2767): the copy
+    // that stood here missed #2762, so a service account was asked to sign
+    // in again. Required at the request, because that module requires this
+    // one at load.
+    const api: Json = require('./admin_api');
+    const stale = api.AdminApi.signInIsStale(caller) === true;
+    helpers.log.debug("Leaving HardwareTokensApi.signInIsStale(). " + stale);
+    return stale;
   }
 
   // RFC 9470's answer, as the management API's `refuseStaleSignIn()` sends
@@ -176,7 +175,7 @@ class HardwareTokensApi {
     res.set('WWW-Authenticate', scheme +
             ' error="insufficient_user_authentication", max_age=' + limit);
     codes.mark(res, 'STS-API-0145');
-    this.sendJson(res, 401, { ok: false,
+    this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
       errors: ['Sign in again to recover an escrowed key.'] });
     log.debug("Leaving HardwareTokensApi.refuseStaleSignIn().");
@@ -514,37 +513,43 @@ class HardwareTokensApi {
         log.debug("Leaving HardwareTokensApi.yubiAction(). Refused.");
         return;
       }
-      if (action === 'import-yubiotp') {
-        self.sendJson(res, 200, { ok: true,
-          message: result.imported.length + ' YubiKey OTP row(s) ' +
-                   'imported, ' + result.skipped.length + ' skipped.',
-          imported: result.imported,
-          skipped: (result.skipped || []).map(function (r: Json): Json {
-            return { serial: String(r.serial || ''),
-                     why: String(r.why || '') };
-          }) });
-      } else if (action === 'assign-yubiotp') {
-        self.tokenAssigned(String(body.username || ''),
-          'YUBIOTP_CREDENTIAL_TYPE',
-          String((result.token && result.token.serial) || ''), actor);
-        self.sendJson(res, 200, { ok: true,
-          message: 'YubiKey OTP ' + result.token.serial +
-                   ' is assigned to ' + result.token.holder + '.',
-          token: result.token });
-      } else if (action === 'remove-yubiotp') {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YubiKey OTP ' + result.serial +
-                   ' is removed from the inventory.',
-          serial: String(result.serial) });
-      } else if (action === 'ykval-client-add') {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YK-VAL client ' + result.id +
-                   ' is created. Its key is shown once.',
-          id: String(result.id), key: String(result.key) });
-      } else {
-        self.sendJson(res, 200, { ok: true,
-          message: 'YK-VAL client ' + result.id + ' is removed.',
-          id: String(result.id) });
+      switch (action) {
+        case 'import-yubiotp':
+          self.sendJson(res, 200, { ok: true,
+            message: result.imported.length + ' YubiKey OTP row(s) ' +
+                     'imported, ' + result.skipped.length + ' skipped.',
+            imported: result.imported,
+            skipped: (result.skipped || []).map(function (r: Json): Json {
+              return { serial: String(r.serial || ''),
+                       why: String(r.why || '') };
+            }) });
+          break;
+        case 'assign-yubiotp':
+          self.tokenAssigned(String(body.username || ''),
+            'YUBIOTP_CREDENTIAL_TYPE',
+            String((result.token && result.token.serial) || ''), actor);
+          self.sendJson(res, 200, { ok: true,
+            message: 'YubiKey OTP ' + result.token.serial +
+                     ' is assigned to ' + result.token.holder + '.',
+            token: result.token });
+          break;
+        case 'remove-yubiotp':
+          self.sendJson(res, 200, { ok: true,
+            message: 'YubiKey OTP ' + result.serial +
+                     ' is removed from the inventory.',
+            serial: String(result.serial) });
+          break;
+        case 'ykval-client-add':
+          self.sendJson(res, 200, { ok: true,
+            message: 'YK-VAL client ' + result.id +
+                     ' is created. Its key is shown once.',
+            id: String(result.id), key: String(result.key) });
+          break;
+        default:
+          self.sendJson(res, 200, { ok: true,
+            message: 'YK-VAL client ' + result.id + ' is removed.',
+            id: String(result.id) });
+          break;
       }
       log.debug("Leaving HardwareTokensApi.yubiAction(). Done.");
     }, function (e: any): void {
@@ -669,7 +674,8 @@ class HardwareTokensApi {
         self.sendJson(res, code === 'STS-PKI-0290' || code === 'STS-PKI-0297'
           ? 503 : (code === 'STS-SSHCA-0004' ? 404
             : (code === 'STS-PKI-0293' || code === 'STS-PKI-0294' ||
-               code === 'STS-SSHCA-0002' ? 403 : 400)),
+               code === 'STS-SSHCA-0002' ? 403 :
+               code === 'STS-SSHCA-0012' ? 429 : 400)),
           { ok: false, errors: (done && done.errors) || ['refused'] });
         log.debug("Leaving HardwareTokensApi.issueSsh(). Refused.");
         return;

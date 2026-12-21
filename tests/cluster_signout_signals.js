@@ -48,6 +48,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_signout_signals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -548,7 +549,8 @@ function childMain() {
     const onB = await throughRoute(gnapRequest());
     note(onA.ok && onA.scheme === 'gnap', '5b. through the route the proof ' +
          'is spent and the token accepted', JSON.stringify(onA));
-    note(!onB.ok && onB.status === 401 && onB.errorCode === 'STS-GNAP-0715',
+    note(!onB.ok && onB.status === HttpStatus.UNAUTHORIZED && onB
+      .errorCode === 'STS-GNAP-0715',
          '5c. THE SAME PROOF AT ANOTHER NODE IS REFUSED AS SPENT',
          JSON.stringify(onB));
     note(presentations === 2, '5d. and each request judged the ' +
@@ -625,7 +627,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', CSS_ROOT: ROOT, CSS_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

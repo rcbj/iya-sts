@@ -1096,14 +1096,15 @@ function xmlSchemaRegExp(pattern) {
 // alike in both — though the Rust `regex` crate is linear-time and would
 // need neither.
 // ---------------------------------------------------------------------------
-const REGEX_PATTERN_MAX = 1024;
-const REGEX_INPUT_MAX = 4096;
+const XacmlProperties = require('./properties');
+const REGEX_PATTERN_MAX = XacmlProperties.REGEX_PATTERN_MAX;
+const REGEX_INPUT_MAX = XacmlProperties.REGEX_INPUT_MAX;
 
 // The patterns already logged at the evaluation, so one stored policy says
 // so once rather than at every request. Bounded: past it nothing more is
 // logged, and the refusal stands whatever was logged.
 const warnedPatterns = new Set();
-const WARNED_PATTERNS_MAX = 256;
+const WARNED_PATTERNS_MAX = XacmlProperties.WARNED_PATTERNS_MAX;
 
 // No Entering/Leaving pair: it runs at every regexp-match evaluation, and
 // a pair per call would drown the log (the hot-path exception).

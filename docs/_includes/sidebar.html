@@ -3,10 +3,17 @@
   version's _data/navigation/<nav>.yml (its _data/versions.yml row's
   `nav`), every url prefixed with the folder, so a link never leaves the
   version the reader is in, the API reference (/<folder>/api/) included.
-  A page outside every version, the landing page, lists the versions.
-  No script: on a narrow screen the checkbox below is toggled by the
-  header's menu button and CSS shows or hides the list, which is the
-  arrangement minima's own header used.
+  A page outside every version (the landing page, search, and the
+  release notes under /release-notes/, one page per release) lists the
+  versions, the API references and every release's notes. An item with
+  `root: true` names a page outside every version and is not prefixed:
+  each version's "Release notes" item, which is /release-notes/.
+  No script draws the menu. On a narrow screen the checkbox below is
+  toggled by the header's menu button and CSS shows or hides the list,
+  which is the arrangement minima's own header used. A version's
+  sections are <details>: closed unless the section contains the page
+  being read (#2312), so the long list does not sit open beside the
+  article. The landing page's two short lists stay open.
 {%- endcomment -%}
 {%- include version.html -%}
 <input type="checkbox" id="sidebar-trigger" class="sidebar-trigger" />
@@ -17,15 +24,24 @@
   {%- if doc_version %}
   {%- assign navigation = site.data.navigation[doc_version.nav] %}
   {%- for group in navigation %}
-  <div class="sidebar-section">
-    <p class="sidebar-heading">{{ group.section | escape }}</p>
+  {%- assign section_open = false %}
+  {%- for item in group.items %}
+  {%- if item.root %}{% assign item_url = item.url %}{% else %}{% assign item_url = doc_prefix | append: item.url %}{% endif %}
+  {%- assign item_path = item_url | split: "#" | first %}
+  {%- assign item_index = item_path | append: "index.html" %}
+  {%- if page.url == item_url or page.url == item_path or page.url == item_index %}
+  {%- assign section_open = true %}
+  {%- endif %}
+  {%- endfor %}
+  <details class="sidebar-section"{% if section_open %} open{% endif %}>
+    <summary class="sidebar-heading">{{ group.section | escape }}</summary>
     <ul>
       {%- for item in group.items %}
-      {%- assign item_url = doc_prefix | append: item.url %}
+      {%- if item.root %}{% assign item_url = item.url %}{% else %}{% assign item_url = doc_prefix | append: item.url %}{% endif %}
       <li><a href="{{ item_url | relative_url }}"{% if page.url == item_url %} class="current" aria-current="page"{% endif %}>{{ item.title | escape }}</a></li>
       {%- endfor %}
     </ul>
-  </div>
+  </details>
   {%- endfor %}
   {%- else %}
   <div class="sidebar-section">
@@ -33,7 +49,7 @@
     <ul>
       {%- for v in site.data.versions %}
       {%- assign v_url = "/" | append: v.folder | append: "/" %}
-      <li><a href="{{ v_url | relative_url }}">{{ v.label | escape }} ({{ v.note | escape }})</a></li>
+      <li><a href="{{ v_url | relative_url }}">{{ v.label | escape }} ({{ v.note | escape }}){% if v.lts %} <span class="version-lts">LTS</span>{% endif %}{% if v.status %} <span class="version-status">{{ v.status | escape }}</span>{% endif %}</a></li>
       {%- endfor %}
     </ul>
   </div>
@@ -43,6 +59,16 @@
       {%- for v in site.data.versions %}
       {%- assign api_url = "/" | append: v.folder | append: "/api/" %}
       <li><a href="{{ api_url | relative_url }}">{{ v.label | escape }}</a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+  <div class="sidebar-section">
+    <p class="sidebar-heading">Release notes</p>
+    <ul>
+      {%- assign rn_pages = site.pages | where_exp: "p", "p.release_order" | sort: "release_order" | reverse %}
+      <li><a href="{{ "/release-notes/" | relative_url }}"{% if page.url == "/release-notes/" %} class="current" aria-current="page"{% endif %}>All releases</a></li>
+      {%- for p in rn_pages %}
+      <li><a href="{{ p.url | relative_url }}"{% if page.url == p.url %} class="current" aria-current="page"{% endif %}>{{ p.release | escape }}</a></li>
       {%- endfor %}
     </ul>
   </div>

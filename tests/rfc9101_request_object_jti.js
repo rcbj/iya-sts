@@ -59,6 +59,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'rfc9101_request_object_jti',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -118,7 +119,7 @@ async function library(t) {
           '1h. once spent, a look refuses it with invalid_request_object and ' +
           'says what it was spent as', JSON.stringify(looked));
   const second = await ro.spend({ once: once });
-  t.check(!second.ok && second.status === 400 &&
+  t.check(!second.ok && second.status === HttpStatus.BAD_REQUEST &&
           second.error === 'invalid_request_object',
           '1i. and a second spend is refused, 400', JSON.stringify(second));
   t.check((await ro.spend({ once: null })).ok,
@@ -126,7 +127,7 @@ async function library(t) {
 
   const kept = { issuer: 'lib-client', identifier: 'j-redirect',
                  expiresAt: Date.now() + 60000 };
-  const redirect = finishedWith(302);
+  const redirect = finishedWith(HttpStatus.FOUND);
   t.check((await ro.spend({ once: kept, request: redirect,
                             keepBelow: 400 })).ok, '1j0. a claim bound to a ' +
           'response');
@@ -136,7 +137,7 @@ async function library(t) {
           '1j. keepBelow 400: a 302 keeps the claim');
   const plain = { issuer: 'lib-client', identifier: 'j-plain',
                   expiresAt: Date.now() + 60000 };
-  const other = finishedWith(302);
+  const other = finishedWith(HttpStatus.FOUND);
   await ro.spend({ once: plain, request: other });
   other.res.emit('finish');
   t.check(!(await usedAssertions.peek({ format: 'jwt', issuer: 'lib-client',
@@ -144,7 +145,7 @@ async function library(t) {
           '1k. without it the 2xx rule stands, and a 302 releases the claim');
   const failed = { issuer: 'lib-client', identifier: 'j-failed',
                    expiresAt: Date.now() + 60000 };
-  const broken = finishedWith(500);
+  const broken = finishedWith(HttpStatus.INTERNAL_SERVER_ERROR);
   await ro.spend({ once: failed, request: broken, keepBelow: 400 });
   broken.res.emit('finish');
   t.check(!(await usedAssertions.peek({ format: 'jwt', issuer: 'lib-client',
@@ -252,7 +253,8 @@ function childMain() {
     // The client's own host, for a request object by reference.
     const served = {};
     const roServer = http.createServer(function (req, res) {
-      res.writeHead(200, { 'content-type': 'application/oauth-authz-req+jwt' });
+      res.writeHead(HttpStatus.OK, { 'content-type':
+                    'application/oauth-authz-req+jwt' });
       res.end(served[req.url] || '');
     });
     await new Promise(function (r) { roServer.listen(0, '127.0.0.1', r); });
@@ -303,17 +305,17 @@ function childMain() {
                                        request: object.jwt }, extra || {}));
     };
     const toSignIn = function (r) {
-      return r.status === 302 &&
+      return r.status === HttpStatus.FOUND &&
              /\/authn\/login/.test(String(r.headers.location || ''));
     };
     const refusedAsUsed = function (r) {
-      return r.status === 400 && r.json &&
+      return r.status === HttpStatus.BAD_REQUEST && r.json &&
              r.json.error === 'invalid_request_object' &&
              /used already/.test(r.json.error_description || '');
     };
     const codeAt = function (r, state) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return !!r && r.status === 302 && urls.isAt(loc, REDIRECT) &&
+      return !!r && r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT) &&
              /[?&]code=/.test(loc) &&
              (!state || loc.indexOf('state=' + state) >= 0);
     };
@@ -348,7 +350,8 @@ function childMain() {
     r = await byValue('jti-a', one);
     note(refusedAsUsed(r), '2c. the same object again is refused with ' +
          'invalid_request_object before the sign-in screen', describe(r));
-    note(r.status === 400 && !/\/authn\/login/.test(r.headers.location || ''),
+    note(r.status === HttpStatus.BAD_REQUEST && !/\/authn\/login/.test(r.headers
+      .location || ''),
          '2c2. answered on this server, not by a redirect', describe(r));
 
     // --- b. a flow started before the spend is refused on its return --------
@@ -368,7 +371,7 @@ function childMain() {
     // --- c. a refused request spends nothing ---------------------------------
     const refused = objectFor('jti-a', { prompt: 'none' });
     r = await byValue('jti-a', refused);
-    note(r.status === 302 && /error=login_required/.test(
+    note(r.status === HttpStatus.FOUND && /error=login_required/.test(
            String(r.headers.location || '')),
          '2e. prompt=none with no session is answered login_required',
          describe(r));
@@ -450,7 +453,7 @@ function childMain() {
       });
     };
     r = await push(pushed);
-    note(r.status === 201 && r.json && r.json.request_uri,
+    note(r.status === HttpStatus.CREATED && r.json && r.json.request_uri,
          '2n. a pushed object with a jti is kept', describe(r));
     const urn = r.json && r.json.request_uri;
     const urnQuery = { client_id: 'jti-a', request_uri: urn };
@@ -460,7 +463,7 @@ function childMain() {
          '2o. its URN reaches the sign-in screen and issues a code: the URN ' +
          'spends nothing again', describe(viaUrn) + ' / ' + describe(final));
     r = await push(pushed);
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'invalid_request_object' &&
          /used already/.test(r.json.error_description || ''),
          '2p. the same object pushed again is refused', describe(r));
@@ -470,7 +473,7 @@ function childMain() {
     const spentFirst = objectFor('jti-a');
     await complete(await byValue('jti-a', spentFirst));
     r = await push(spentFirst);
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'invalid_request_object',
          '2r. an object spent at the authorization endpoint is refused at ' +
          'the push', describe(r));
@@ -516,7 +519,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', JTI_ROOT: ROOT, JTI_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

@@ -96,6 +96,7 @@ function refusing(sent) {
 async function theRealmBackstop(t) {
   log.debug("Entering theRealmBackstop().");
   const sent = [];
+  const lost = [];
   const cause = Object.assign(new Error('x'), { code: '22P05' });
   const row = { id: 'r1', name: 'ok', description: NUL,
                 overrides: { good: 'y', bad: NUL } };
@@ -107,8 +108,16 @@ async function theRealmBackstop(t) {
       { row: { id: 'r2', name: 'two', description: '', overrides: { k: 'v' } },
         name: true, description: false, set: { k: 'v' }, cleared: [] }
     ]
-  }, refusing(sent), cause);
+  }, refusing(sent), cause, lost);
   t.check(sent.length === 3, 'the removal and both realms were each written');
+  t.check(lost.length === 2 && lost.every(function (one) {
+    return /realm "r1"/.test(one);
+  }) && !lost.some(function (one) {
+    return one.indexOf(NUL) >= 0;
+  }),
+          'WHAT WAS DROPPED IS RECORDED FOR THE REQUEST THAT WROTE IT ' +
+          '(#1590) — the two fields of r1, not their values',
+          JSON.stringify(lost));
   t.check(sent[0].removed[0] === 'gone', 'the removal is not lost');
   const first = sent[1].upserts[0];
   t.check(first.set.good === 'y' && !('bad' in first.set),
@@ -156,9 +165,13 @@ async function theSettingsBackstop(t) {
   log.debug("Entering theSettingsBackstop().");
   const sent = [];
   const cause = Object.assign(new Error('x'), { code: '22P05' });
+  const lost = [];
   await persistence.saveOverridesIsolated(
     { set: { a: '1', b: NUL, c: '3' }, cleared: ['z'], live: {} },
-    refusing(sent), cause);
+    refusing(sent), cause, lost);
+  t.check(lost.length === 1 && lost[0] === 'the setting "b"',
+          'the dropped setting is recorded by its key (#1590)',
+          JSON.stringify(lost));
   t.check(sent.length === 3, 'the clear and the two good keys are written');
   t.check(sent[0].cleared[0] === 'z', 'the clear is not lost');
   t.check(sent[1].set.a === '1' && sent[2].set.c === '3',
@@ -176,6 +189,212 @@ async function theSettingsBackstop(t) {
   log.debug("Leaving theSettingsBackstop().");
 }
 
+// #1590's smaller option: what the store dropped is the failure of the
+// request whose OWN record holds the key — persistence/write_scope.js, as
+// `commitThrough()` reads it.
+async function theLostWindow(t) {
+  log.debug("Entering theLostWindow().");
+  const writeScope = require('../persistence/write_scope');
+  const wroteIt = writeScope.record();
+  const wroteOther = writeScope.record();
+  writeScope.run(wroteIt, function () {
+    writeScope.wrote('r', 'lw-realm');
+  });
+  writeScope.run(wroteOther, function () {
+    writeScope.wrote('r', 'lw-other');
+  });
+  writeScope.dropped('r', 'lw-realm', 'the setting "b" of the realm');
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'the request that wrote the dropped value is told what it lost');
+  t.check(writeScope.lostFor(wroteOther).length === 0,
+          'a request writing something else at the same moment lost nothing');
+  writeScope.dropped('r', 'lw-realm', 'the setting "b" of the realm');
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'a value dropped twice is told once');
+  for (let i = 0; i < 200; i += 1) {
+    writeScope.dropped('d', 'other-' + i, 'a directory entry');
+  }
+  t.check(writeScope.lostFor(wroteIt).length === 1,
+          'and two hundred later drops do not evict it before the request ' +
+          'asks (the record is kept by time, not by a count of 64)');
+  const answers = await persistence.commitThrough(
+    { directory: 0, minted: 0 }, { directory: 0, minted: 0 }, wroteIt);
+  t.check(answers.some(function (one) {
+    return one && one.lost && one.lost.length === 1 && !one.error;
+  }), 'commitThrough() answers it as lost, with no error to retry',
+          JSON.stringify(answers));
+  const clean = await persistence.commitThrough(
+    { directory: 0, minted: 0 }, { directory: 0, minted: 0 }, wroteOther);
+  t.check(!clean.some(function (one) {
+    return one && one.lost;
+  }), 'and another request is answered as before', JSON.stringify(clean));
+  const later = writeScope.record();
+  writeScope.run(later, function () {
+    writeScope.wrote('r', 'lw-realm');
+  });
+  t.check(writeScope.lostFor(later).length === 0,
+          'a request that began after the drop lost nothing by it');
+  // A later good write of the same key is not the value the flush took.
+  const poisonReq = writeScope.record();
+  const goodReq = writeScope.record();
+  writeScope.run(poisonReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  const takenK = writeScope.takePosition();
+  writeScope.run(goodReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  writeScope.dropped('s', 'k', 'the setting "k"', takenK);
+  t.check(writeScope.lostFor(poisonReq).length === 1,
+          'the request whose value of K was taken is refused');
+  t.check(writeScope.lostFor(goodReq).length === 0,
+          'a later good write of K is not refused for the earlier poison');
+  writeScope.run(poisonReq, function () {
+    writeScope.wrote('s', 'k');
+  });
+  t.check(writeScope.lostFor(poisonReq).length === 0,
+          'that request writing K again after the take is not refused');
+  const adminA = writeScope.record();
+  const adminB = writeScope.record();
+  writeScope.run(adminA, function () {
+    writeScope.wrote('s', 'x');
+  });
+  writeScope.run(adminB, function () {
+    writeScope.wrote('s', 'y');
+  });
+  const takenXY = writeScope.takePosition();
+  writeScope.dropped('s', 'y', 'the setting "y"', takenXY);
+  t.check(writeScope.lostFor(adminA).length === 0,
+          'admin A saving X is not refused for admin B\'s poisoned Y');
+  t.check(writeScope.lostFor(adminB).length === 1,
+          'admin B is refused for the setting it wrote');
+  const realmA = writeScope.record();
+  const realmB = writeScope.record();
+  writeScope.run(realmA, function () {
+    writeScope.wrote('r', 'realm\0x');
+  });
+  writeScope.run(realmB, function () {
+    writeScope.wrote('r', 'realm\0y');
+  });
+  const takenRealm = writeScope.takePosition();
+  writeScope.dropped('r', 'realm\0y', '"y" of the realm "realm"',
+                     takenRealm);
+  t.check(writeScope.lostFor(realmA).length === 0 &&
+          writeScope.lostFor(realmB).length === 1,
+          'a realm field drop refuses only the writer of that field');
+  log.debug("Leaving theLostWindow().");
+}
+
+// One request's realm fields, and one request's settings, stand or fall
+// together. A permanent failure writes none of that request and puts
+// memory back. The other request still commits (#2454).
+async function theOperation(t) {
+  log.debug("Entering theOperation().");
+  const writeScope = require('../persistence/write_scope');
+  const cause = Object.assign(new Error('too long'), { code: '22001' });
+  const guiltyId = ID + '-g';
+  const innocentId = ID + '-i';
+  const madeGuilty = realms.create({ id: guiltyId, name: 'before' });
+  const madeInnocent = realms.create({ id: innocentId, name: 'other' });
+  t.check(madeGuilty.ok && madeInnocent.ok,
+          'the two realms of one operation exist',
+          JSON.stringify([madeGuilty, madeInnocent]));
+  const guilty = writeScope.record();
+  const innocent = writeScope.record();
+  const guiltyUpdated = writeScope.run(guilty, function () {
+    return realms.update(guiltyId, {
+      name: 'after', description: 'changed'
+    });
+  });
+  const innocentUpdated = writeScope.run(innocent, function () {
+    return realms.update(innocentId, { description: 'kept' });
+  });
+  t.check(guiltyUpdated.ok && innocentUpdated.ok,
+          'both realm updates were accepted',
+          JSON.stringify([guiltyUpdated, innocentUpdated]));
+  const sent = [];
+  await persistence.saveRealmsIsolated({
+    removed: [],
+    upserts: [
+      { row: { id: guiltyId, name: 'after', description: 'changed',
+               overrides: {} },
+        name: true, description: true, set: {}, cleared: [] },
+      { row: { id: innocentId, name: 'other', description: 'kept',
+               overrides: {} },
+        name: false, description: true, set: {}, cleared: [] }
+    ]
+  }, function (part) {
+    const row = part.upserts && part.upserts[0] && part.upserts[0].row;
+    if (row && row.id === guiltyId) {
+      return Promise.reject(Object.assign(new Error('too long'),
+                                          { code: '22001' }));
+    }
+    sent.push(part);
+    return Promise.resolve();
+  }, cause);
+  t.check(sent.length === 1 && sent[0].upserts[0].row.id === innocentId,
+          'only the other realm was written', JSON.stringify(sent));
+  t.check(realms.get(guiltyId).name === 'before' &&
+          realms.get(guiltyId).description === '',
+          'the refused realm is back to the name and description it had');
+  t.check(realms.get(innocentId).description === 'kept',
+          'the other realm keeps the description it wrote');
+  t.check(writeScope.lostFor(guilty).length >= 1,
+          'the request that wrote the refused realm is told',
+          JSON.stringify(writeScope.lostFor(guilty)));
+  t.check(writeScope.lostFor(innocent).length === 0,
+          'the request that wrote the other realm lost nothing');
+
+  const profile = 'saml11.defaultProfile';
+  const beforeFormat = config.value(KEY);
+  const beforeProfile = config.value(profile);
+  const formatSource = config.sourceOf(KEY);
+  const profileSource = config.sourceOf(profile);
+  const settingsGuilty = writeScope.record();
+  const setFormat = writeScope.run(settingsGuilty, function () {
+    return config.setOverride(KEY, 'urn:x:plain');
+  });
+  const setProfile = writeScope.run(settingsGuilty, function () {
+    return config.setOverride(profile, 'artifact');
+  });
+  t.check(setFormat.ok && setProfile.ok,
+          'both settings of one request were accepted',
+          JSON.stringify([setFormat, setProfile]));
+  const settingSaves = [];
+  await persistence.saveOverridesIsolated({
+    set: { [KEY]: 'urn:x:plain', [profile]: 'artifact' },
+    cleared: [],
+    live: {}
+  }, function (part) {
+    settingSaves.push(part);
+    return Promise.reject(Object.assign(new Error('too long'),
+                                        { code: '22001' }));
+  }, cause);
+  t.check(settingSaves.length === 1 &&
+          settingSaves[0].set[KEY] === 'urn:x:plain' &&
+          settingSaves[0].set[profile] === 'artifact',
+          'both settings were one save', JSON.stringify(settingSaves));
+  t.check(config.value(KEY) === beforeFormat &&
+          config.value(profile) === beforeProfile,
+          'both settings are back to the values the request replaced');
+  t.check(writeScope.lostFor(settingsGuilty).length >= 1,
+          'the request that wrote the settings is told',
+          JSON.stringify(writeScope.lostFor(settingsGuilty)));
+  if (config.sourceOf(KEY) !== formatSource) {
+    config.clearOverride(KEY);
+  }
+  if (config.sourceOf(profile) !== profileSource) {
+    config.clearOverride(profile);
+  }
+  if (realms.get(guiltyId)) {
+    realms.remove(guiltyId);
+  }
+  if (realms.get(innocentId)) {
+    realms.remove(innocentId);
+  }
+  log.debug("Leaving theOperation().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   try {
@@ -183,9 +402,17 @@ async function run(t) {
     theRealmDoors(t);
     await theRealmBackstop(t);
     await theSettingsBackstop(t);
+    await theLostWindow(t);
+    await theOperation(t);
   } finally {
     if (realms.get(ID)) {
       realms.remove(ID);
+    }
+    if (realms.get(ID + '-g')) {
+      realms.remove(ID + '-g');
+    }
+    if (realms.get(ID + '-i')) {
+      realms.remove(ID + '-i');
     }
   }
   log.debug("Leaving run().");

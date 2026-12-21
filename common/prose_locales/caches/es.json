@@ -607,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Hasta que el directorio se escribe de una forma que el índice no puede incorporar; la siguiente búsqueda lo reconstruye entonces. Un índice por dominio."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Claims memberOf, por grupo"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Para cada grupo, las entradas cuyo propio memberOf lo nombra, para que las páginas de grupos y de relación de administradores no recorran el dominio una vez por grupo (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Estructural: un índice por dominio, una fila por valor de memberOf."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Hasta la próxima escritura en el directorio, en cualquier lugar."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personas, como claves ordenadas"
@@ -1255,6 +1239,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 minutos"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "Aplicado: selfService.maxSignupsPerHour por reino y selfService.maxSignupsPerHourPerClient por cliente en cualquier hora, es decir, el límite horario por cada hora que vive un enlace; rechazado al insertar por encima de eso; tres por dirección."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "Certificados de emisor obtenidos"
@@ -1563,6 +1563,22 @@
     "en": "33e19c1540ed3a70",
     "text": "Sin caducidad: se vuelve a contar en cada depuración de cartas muertas, una entrada por flujo."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "Certificados de usuario SSH emitidos"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "Una fila por certificado de usuario OpenSSH que emitió la CA de usuario SSH de este dominio, por número de serie: de quién es (urn:uuid), la huella de la clave, sus principales, su vigencia y si se revocó. Nunca una clave."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "Aplicado: las filas que conserva un proceso son una ventana bajo demanda de 5.000 por dominio; una fila sale del almacén cuando caduca su certificado."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "Hasta que vence el certificado."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "Identidades de certificados de cliente"
@@ -1786,21 +1802,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "obsoleta: la credencial fue desautorizada"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "Certificados de usuario SSH emitidos"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "Una fila por certificado de usuario OpenSSH que emitió la CA de usuario SSH de este dominio, por número de serie: de quién es (urn:uuid), la huella de la clave, sus principales, su vigencia y si se revocó. Nunca una clave."
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "Aplicado: las filas que conserva un proceso son una ventana bajo demanda de 5.000 por dominio; una fila sale del almacén cuando caduca su certificado."
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "Hasta que vence el certificado."
   }
 }

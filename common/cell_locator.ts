@@ -67,10 +67,11 @@ import errorCodes = require('./error_codes');
 const log = bunyan.createLogger({ name: 'sts-cell-locator' });
 
 // Twelve base64url characters: 72 bits of the HMAC.
-const TAG_LENGTH = 12;
+import CommonProperties = require('./properties');
+const TAG_LENGTH = CommonProperties.TAG_LENGTH;
 // The tag inside a SAML artifact's 20-byte handle: four bytes, leaving the
 // sixteen random ones saml-bindings-2.0-os section 3.6.4 asks for.
-const SAML_HANDLE_TAG_BYTES = 4;
+const SAML_HANDLE_TAG_BYTES = CommonProperties.SAML_HANDLE_TAG_BYTES;
 
 // What the locator reads of the cell map; a test hands in a stub.
 interface LocatorCells {

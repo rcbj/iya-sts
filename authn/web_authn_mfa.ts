@@ -416,13 +416,17 @@ class WebAuthnMfa {
     if (lanes.length < 2) {
       return '';
     }
+    // The person's own lane is `primary` since #2444 (the catalog keys keep
+    // their old names); `classical` is what a server before it sent.
+    const own = [t.html('authn.webauthn.laneClassical'),
+                 t.html('authn.webauthn.laneClassicalWhat')];
     const rows: Json = {
-      classical: [t.html('authn.webauthn.laneClassical'),
-                  t.html('authn.webauthn.laneClassicalWhat')],
+      primary: own,
+      classical: own,
       pqc: [t.html('authn.webauthn.lanePqc'),
             t.html('authn.webauthn.lanePqcWhat')]
     };
-    const chosen = String(w.lane || 'classical');
+    const chosen = String(w.lane || 'primary');
     return '<fieldset id="wa-lanes"><legend>' +
       t.html('authn.webauthn.laneWhich') + '</legend>' +
       lanes.map(function (lane: string): string {
@@ -536,6 +540,49 @@ class WebAuthnMfa {
   }
 
   /**
+   * `/authn/terms` (#1395): new terms, a new privacy notice or both to
+   * accept before the session starts. Each names its version and, where
+   * the realm publishes one, links to it; Accept records them and Decline
+   * starts no session.
+   *
+   * @param v - the view
+   * @param ctx - the context
+   * @returns the body
+   */
+  static terms(v: Json, ctx: Json): string {
+    const t = ctx.t;
+    const asked = v.terms || {};
+    const esc = WebAuthnLogin.esc;
+    const doc = function (one: Json, key: string, id: string): string {
+      if (!one) {
+        return '';
+      }
+      const url = String(one.url || '');
+      const safe = /^https?:\/\//i.test(url);
+      return '<li id="terms-' + id + '">' +
+        t.html(key, { version: String(one.version || '') }) +
+        (safe ? ' <a href="' + esc(url) + '" target="_blank" ' +
+                'rel="noopener noreferrer">' + t.html('authn.terms.read') +
+                '</a>' : '') + '</li>';
+    };
+    return '<h1>' + t.html('authn.terms.heading') + '</h1>' +
+      '<p class="sub">' + t.html('authn.terms.sub',
+                                 { name: String(v.username || '') }) +
+      '</p>' + WebAuthnMfa.error(ctx) +
+      '<ul>' + doc(asked.terms, 'authn.terms.termsVersion', 'terms') +
+      doc(asked.privacy, 'authn.terms.privacyVersion', 'privacy') + '</ul>' +
+      '<p>' + t.html('authn.terms.declineNote') + '</p>' +
+      '<form method="post" action="/authn/terms">' +
+      '<div class="row"><button type="submit" id="terms-accept" ' +
+      'name="action" value="accept">' + t.html('authn.terms.accept') +
+      '</button> <button type="submit" id="terms-decline" class="secondary" ' +
+      'name="action" value="decline">' + t.html('authn.terms.decline') +
+      '</button></div></form>' +
+      WebAuthnMfa.startOver(t) + '<div class="meta">' +
+      t.html('authn.mfaSetup.meta') + '</div>';
+  }
+
+  /**
    * `/authn/post-login` (#1096): what the realm asks after signing in —
    * today, a post-quantum passkey (no role since #1135) — with Register,
    * and Skip where the allotted time has not passed.
@@ -609,8 +656,9 @@ class WebAuthnMfa {
    * the person is asked, then each kind of key the step offers — an RFC
    * 9980 OpenPGP key (a challenge to sign, then the key and the signed
    * text) and an uploaded ML-KEM S/MIME certificate — and Skip where it is
-   * allowed. What is said about the card is design U2's: an OpenPGP card
-   * cannot hold such a key, so nothing is called hardware-bound.
+   * allowed. What is said about the card is design U2's: recording that
+   * an OpenPGP signature was made on a card has no draft, so nothing is
+   * called hardware-bound.
    *
    * @param v - the view
    * @param ctx - the context
@@ -804,6 +852,9 @@ class WebAuthnMfa {
     const page = String((v && v.page) || '');
     if (page === 'post-login') {
       return t.text('authn.postLogin.title');
+    }
+    if (page === 'terms') {
+      return t.text('authn.terms.title');
     }
     if (page === 'setup') {
       return t.text('authn.mfaSetup.titleSuffix', {

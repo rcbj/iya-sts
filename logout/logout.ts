@@ -228,15 +228,21 @@ import realms = require('../common/realms');
 // sessions can draw it and nothing else can make it say anything.
 import zlib = require('zlib');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 // The account control's rules (#561), which every card surface's stylesheet
 // carries and this page's own did not (`SIGNOUT_CSS`).
 import WebCardCss = require('../common/web_card_css');
+// The default dark palette (#1324). This page does not link `/web/card.css`,
+// so the block travels with its own stylesheet. A `web_` module, required
+// here as a library.
+import WebDarkPalette = require('../common/web_dark_palette');
 import clusterSecrets = require('../cluster/cluster_secrets');
 // The origins this service answers on (a LIBRARY, rule 3), for the
 // signed-out document's Origin check: the list the CORS answer is built from.
 import cors = require('../common/cors');
 // A refusal as a catalog sentence (#2006): a leaf library.
 import Sentence = require('../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 /**
  * The path of the protocol-independent sign-out.
@@ -286,7 +292,8 @@ const RESULT_SECRET = 'logout-result';
 const RESULT_LABEL = 'sts-logout-result-v1';
 // How long a sealed result may be drawn: the runtime posts it at once, and a
 // copy drawn later only fans out again to sessions that have already ended.
-const RESULT_TTL_MS = 5 * 60 * 1000;
+import LogoutProperties = require('./properties');
+const RESULT_TTL_MS = LogoutProperties.RESULT_TTL_MS;
 const SIGNED_OUT_FORM = validation.z.looseObject({
   result: validation.z.string().max(4 * 1024 * 1024)
 });
@@ -402,7 +409,9 @@ const LOGOUT_CSS = 'body{font-family:system-ui,-apple-system,"Segoe UI",' +
 // cannot drift (`tests/logout_api.js` 6d holds them to the byte).
 // The control's rules go through the card's `themed()` (#717), so they
 // take a realm's colours as the card's own copy does.
-const SIGNOUT_CSS = LOGOUT_CSS + WebCardCss.themed(WebCardCss.ACCOUNTS_CSS);
+const SIGNOUT_CSS = LOGOUT_CSS + WebCardCss.themed(WebCardCss.ACCOUNTS_CSS) +
+  // After themed(), so the dark hexes stay the dark defaults (#1324).
+  WebDarkPalette.BLOCK;
 
 // A FAMILIES row, a live-session row, an inventory: open records, as the
 // JavaScript built them.
@@ -731,9 +740,11 @@ class Logout {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering Logout.signOutActAsync().");
     const subject = this.subjectOf(req, body || {});
-    // Nothing is signed for an act `signOutAct()` will refuse.
-    const ahead = subject.refused || !subject.key ||
-      this.reauthenticationOwed(subject, body || {}) ? null
+    // A refused subject, or one with no key, has nothing the signatures
+    // would name. A sign-out is never held for a fresh sign-in (#2457,
+    // rcbj 2026-12-07): whatever the selection, and however old the
+    // sign-in, the act proceeds.
+    const ahead = subject.refused || !subject.key ? null
       : await this.signedAhead([subject.key], req ? baseUrlOf(req) : '');
     log.debug("Leaving Logout.signOutActAsync().");
     return this.withSignedAhead(ahead, () => {
@@ -4134,7 +4145,7 @@ class Logout {
   private send(res?, built?, status?) {
     const { log } = this.deps;
     log.debug("Entering Logout.send().");
-    res.status(status || 200).type('text/html')
+    res.status(status || HttpStatus.OK).type('text/html')
        .set('Cache-Control', 'no-store')
        .set('Content-Security-Policy', built.policy)
        .send(built.html);
@@ -4199,7 +4210,9 @@ class Logout {
         // closed, the name is compared with the session's identity — by the
         // same `identityKeyOf()` normalisation everything downstream uses — and
         // honoured when it is the same person.
-        const own = authn.sessionOf(req);
+        // A sign-out (#2865): found even while the directory cannot say
+        // whether the account is disabled, so that it can be ended.
+        const own = authn.sessionOf(req, false, true);
         const ownName = own && own.user ? own.user.username : '';
         if (ownName &&
             stats.identityKeyOf(ownName) === stats.identityKeyOf(asked)) {
@@ -4216,7 +4229,7 @@ class Logout {
       log.debug("Leaving Logout.subjectOf(). Named: " + asked);
       return { username: asked, key: stats.identityKeyOf(asked), named: true };
     }
-    const session = authn.sessionOf(req);
+    const session = authn.sessionOf(req, false, true);
     if (session) {
       const username = (session.user && session.user.username) || '';
       log.debug("Leaving Logout.subjectOf(). From the session cookie: " +
@@ -4272,7 +4285,8 @@ class Logout {
     log.debug("Entering Logout.accountChoiceRequired().");
     const step = this.accountStep(req, true) || { accounts: [] };
     errorCodes.mark(res, 'STS-LOGOUT-0011');
-    res.status(409).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.CONFLICT).type('application/json')
+      .set('Cache-Control', 'no-store')
        .send(JSON.stringify({ error: 'account_choice_required',
          error_description: 'This browser is signed in to ' +
            step.accounts.length + ' accounts and the request names none ' +
@@ -4289,7 +4303,8 @@ class Logout {
     log.debug("Entering Logout.refusedNamedUser().");
     void req;
     errorCodes.mark(res, 'STS-LOGOUT-0001');
-    res.status(403).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.FORBIDDEN).type('application/json')
+      .set('Cache-Control', 'no-store')
        .send(JSON.stringify({ error: 'forbidden',
          error_description: this.refusedNameMessage(asked) }, null, 2));
     log.debug("Leaving Logout.refusedNamedUser().");
@@ -4346,27 +4361,13 @@ class Logout {
   // session this service no longer holds is a browser that looks signed in
   // and is not.
   // ---------------------------------------------------------------------------
-  // Ending somebody's OTHER sessions needs a recent sign-in (ASVS 5.0.0 7.5.2).
-  // Signing yourself out never does, and that includes signing out everywhere:
-  // nothing may stand between a person and leaving.
-  private reauthenticationOwed(subject: any, body: any): boolean {
-    const { log, config, authn } = this.deps;
-    log.debug("Entering Logout.reauthenticationOwed().");
-    const limit = Number(config.value('account.recentAuthMinutes')) * 60;
-    const raw = body.select === undefined ? [] : body.select;
-    const own = subject.session ? String(subject.session.id) : '';
-    const others = (Array.isArray(raw) ? raw : [raw]).filter(function (one) {
-      return one && String(one) !== own && String(one) !== 'session:' + own;
-    });
-    if (limit === 0 || String(body.scope || '') === 'global' || !others.length) {
-      log.debug("Leaving Logout.reauthenticationOwed(). Not asked.");
-      return false;
-    }
-    const at = authn.lastAuthenticatedAt(subject.session);
-    log.debug("Leaving Logout.reauthenticationOwed().");
-    return !(at > 0 && Date.now() / 1000 - at <= limit);
-  }
-
+  // A sign-out never asks the person to sign in again (#2457, rcbj,
+  // 2026-12-07). Ending every other session, ending one other session, an
+  // empty selection and a sign-in older than account.recentAuthMinutes all
+  // proceed on the session already held, in every mode. Nothing may stand
+  // between a person and leaving. STS-LOGOUT-0015 recorded the refusal this
+  // decision removed, and is retired. The account step is a different
+  // question — which account to sign out — and stays.
   private endFor(req?, res?, subject?, body?) {
     const { log, authn, baseUrlOf } = this.deps;
     log.debug("Entering Logout.endFor().");
@@ -4484,7 +4485,7 @@ class Logout {
       return this.accountsOff();
     }
     log.debug("Leaving Logout.signOutAccountsView().");
-    return { status: 200, json: { ok: true,
+    return { status: HttpStatus.OK, json: { ok: true,
                                   view: this.accountStep(req, true) } };
   }
 
@@ -4516,14 +4517,15 @@ class Logout {
         const chooseAgain =
           Sentence.say('refusals.logout.accountNotSignedIn');
         log.debug("Leaving Logout.signOutAccountsAct(). Not here.");
-        return { status: 409, code: 'STS-LOGOUT-0012', json: { ok: false,
+        return { status: HttpStatus.CONFLICT, code: 'STS-LOGOUT-0012', json:
+          { ok: false,
           next: 'refused',
           errors: [String(chooseAgain)],
           messages: Sentence.messagesOf([chooseAgain]),
           view: this.accountStep(req, true) } };
       }
       log.debug("Leaving Logout.signOutAccountsAct(). One account.");
-      return { status: 200, json: { ok: true, next: 'inventory',
+      return { status: HttpStatus.OK, json: { ok: true, next: 'inventory',
         account: one.key,
         location: LOGOUT_PATH + '?account=' + encodeURIComponent(one.key) } };
     }
@@ -4551,13 +4553,13 @@ class Logout {
         fields: { result: this.sealResult(result) } };
       log.debug("Leaving Logout.signOutAccountsAct(). Every account; the " +
                 "signed-out document.");
-      return { status: 200, json: answer };
+      return { status: HttpStatus.OK, json: answer };
     }
     answer.view = this.resultView(result,
                                   this.inventoryFor(result.key,
                                                     this.issuerFor(req)));
     log.debug("Leaving Logout.signOutAccountsAct(). Every account.");
-    return { status: 200, json: answer };
+    return { status: HttpStatus.OK, json: answer };
   }
 
   // The account step's refusal with `authn.multipleAccounts` off.
@@ -4566,7 +4568,8 @@ class Logout {
     log.debug("Entering Logout.accountsOff().");
     const off = Sentence.say('refusals.logout.accountsOff');
     log.debug("Leaving Logout.accountsOff().");
-    return { status: 400, code: 'STS-LOGOUT-0013', json: { ok: false,
+    return { status: HttpStatus.BAD_REQUEST, code: 'STS-LOGOUT-0013', json:
+      { ok: false,
       errors: [String(off)], messages: Sentence.messagesOf([off]) } };
   }
 
@@ -4618,14 +4621,16 @@ class Logout {
     if (subject.refused) {
       const named = this.refusedNameMessage(subject.asked);
       log.debug("Leaving Logout.subjectRefusal(). A name.");
-      return { status: 403, code: 'STS-LOGOUT-0001', json: { ok: false,
+      return { status: HttpStatus.FORBIDDEN, code: 'STS-LOGOUT-0001', json:
+        { ok: false,
         errors: [String(named)], messages: Sentence.messagesOf([named]),
         view: { state: 'refused',
                 verifiesCredentials: !!mode.verifiesCredentials() } } };
     }
     const nobody = this.nobodyMessage(act);
     log.debug("Leaving Logout.subjectRefusal(). Nobody.");
-    return { status: 401, code: 'STS-LOGOUT-0002', json: { ok: false,
+    return { status: HttpStatus.UNAUTHORIZED, code: 'STS-LOGOUT-0002', json:
+      { ok: false,
       errors: [String(nobody)], messages: Sentence.messagesOf([nobody]),
       view: { state: 'nobody' } } };
   }
@@ -4648,7 +4653,7 @@ class Logout {
       : this.accountStep(req);
     if (step) {
       log.debug("Leaving Logout.signOutView(). The account step.");
-      return { status: 200, json: { ok: true, view: step } };
+      return { status: HttpStatus.OK, json: { ok: true, view: step } };
     }
     const subject = this.subjectOf(req, null);
     if (subject.refused || !subject.key) {
@@ -4659,7 +4664,7 @@ class Logout {
     log.debug("Leaving Logout.signOutView(). " + inventory.total +
               " live item(s).");
     const account = this.accountKeyOf(req, subject);
-    return { status: 200, json: { ok: true, view: Object.assign({
+    return { status: HttpStatus.OK, json: { ok: true, view: Object.assign({
       state: 'inventory', username: subject.username,
       named: !!subject.named, naming: this.namingOf() },
       // The account the forms carry back (#561), only with the setting on.
@@ -4685,14 +4690,6 @@ class Logout {
       log.debug("Leaving Logout.signOutAct(). Refused.");
       return this.subjectRefusal(subject, true);
     }
-    // THE SAME QUESTION THE JSON DOOR ASKS (#1521, ASVS 5.0.0 7.5.2; #1577).
-    // Until #1577 only `POST /logout` asked it, so the page — the one a
-    // person is sent to, the portal's own "end your other sessions" among
-    // them — ended other sessions on a sign-in of any age.
-    if (this.reauthenticationOwed(subject, body || {})) {
-      log.debug("Leaving Logout.signOutAct(). Sign in again.");
-      return this.reauthenticationRefusal(req, subject, body || {});
-    }
     const ended = this.endFor(req, res, subject, body || {});
     const result = ended.result;
     const answer: Loose = { ok: true, next: 'signed-out',
@@ -4703,48 +4700,12 @@ class Logout {
         action: realms.currentPrefix() + SIGNED_OUT_PATH,
         fields: { result: this.sealResult(result) } };
       log.debug("Leaving Logout.signOutAct(). The signed-out document.");
-      return { status: 200, json: answer };
+      return { status: HttpStatus.OK, json: answer };
     }
     const remaining = this.inventoryFor(subject.key, this.issuerFor(req));
     answer.view = this.resultView(result, remaining);
     log.debug("Leaving Logout.signOutAct(). The result's view.");
-    return { status: 200, json: answer };
-  }
-
-  /**
-   * The page's answer when ending another session needs a recent sign-in:
-   * 403, `STS-LOGOUT-0015` (the JSON door's code), the English refusal every
-   * refusal here is, and a `reauthenticate` view carrying where to sign in
-   * again. The sign-in comes back to `/logout`, re-authenticating this same
-   * session (`authn`'s `session.reauthenticate`), so the person ticks the
-   * rows again and the act is then asked of a fresh sign-in.
-   *
-   * @param req - the request
-   * @param subject - whom the act is about
-   * @param body - the act's body, for the account it names (#561)
-   * @returns `{ status, code, json }` for the API to send
-   */
-  private reauthenticationRefusal(req?, subject?, body?): Loose {
-    const { log, authn } = this.deps;
-    log.debug("Entering Logout.reauthenticationRefusal().");
-    const account = body && body.account ? String(body.account) : '';
-    // A fresh sign-in, never the account picker (prompt=login's choice), for
-    // the person the page is about.
-    const signIn = authn.beginAuthentication({
-      returnTo: LOGOUT_PATH + (account
-        ? '?account=' + encodeURIComponent(account) : ''),
-      protocol: 'Logout', request: req, accountChoice: 'never',
-      hint: subject && subject.username ? String(subject.username) : '',
-      details: [{ label: 'what happens next',
-                  value: 'you will be returned to the sign-out page',
-                  note: 'ending your other sessions needs a recent ' +
-                        'sign-in (account.recentAuthMinutes)' }]
-    });
-    const again = Sentence.say('refusals.logout.signInAgain');
-    log.debug("Leaving Logout.reauthenticationRefusal().");
-    return { status: 403, code: 'STS-LOGOUT-0015', json: { ok: false,
-      errors: [String(again)], messages: Sentence.messagesOf([again]),
-      view: { state: 'reauthenticate', signIn: signIn } } };
+    return { status: HttpStatus.OK, json: answer };
   }
 
   // Whether a result leaves the browser something to do — `fanOutOf()`'s
@@ -4900,7 +4861,9 @@ class Logout {
     log.debug("Entering Logout.shell().");
     // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from `browser`.
     const said = ShellDocument.translator({ username: String(person || '') });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign out',
       attributes: ([['data-sts-prefix', realms.currentPrefix()]] as
                    Array<[string, string]>)
@@ -4925,7 +4888,7 @@ class Logout {
       translator: said,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    ShellDocument.serve(app, req, res, html,
+    ShellDocument.serve(app, req, res, html, shellScripts,
                         { csp: { 'style-src': "'self'" } });
     log.debug("Leaving Logout.shell().");
   }
@@ -5025,14 +4988,15 @@ class Logout {
           // screen it cannot read — the distinction admin.js's gate makes, for
           // the same reason: a 302 to HTML arrives as a 200 full of markup.
           errorCodes.mark(res, 'STS-LOGOUT-0002');
-          res.status(401).type('application/json').set('Cache-Control',
+          res.status(HttpStatus.UNAUTHORIZED).type('application/json')
+            .set('Cache-Control',
                                                        'no-store')
              .send(JSON.stringify({ error: 'no_subject',
                error_description: this.nobodyMessage(false) }, null, 2));
           log.debug("Leaving the logout endpoint. No subject, answered 401.");
           return;
         }
-        res.redirect(302, authn.beginAuthentication({
+        res.redirect(HttpStatus.FOUND, authn.beginAuthentication({
           returnTo: LOGOUT_PATH,
           protocol: 'Logout',
           details: [{ label: 'what happens next',
@@ -5048,7 +5012,7 @@ class Logout {
       }
       if (json) {
         const inventory = this.inventoryFor(subject.key, this.issuerFor(req));
-        res.status(200).type('application/json').set('Cache-Control',
+        res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
                                                      'no-store')
            .send(JSON.stringify(Object.assign({ username: subject.username },
                                               inventory), null, 2));
@@ -5080,7 +5044,8 @@ class Logout {
       log.debug("Entering the logout action endpoint.");
       if (!this.wantsJson(req)) {
         errorCodes.mark(res, 'STS-LOGOUT-0010');
-        res.redirect(303, realms.currentPrefix() + LOGOUT_PATH);
+        res.redirect(HttpStatus.SEE_OTHER, realms.currentPrefix() +
+          LOGOUT_PATH);
         log.debug("Leaving the logout action endpoint. A form: the page.");
         return;
       }
@@ -5088,7 +5053,8 @@ class Logout {
       // reach it (#1442, ASVS 5.0.0 3.5.1). A program sends no Origin.
       if (cors.crossSiteBrowserRequest(req)) {
         errorCodes.mark(res, 'STS-LOGOUT-0014');
-        res.status(403).type('application/json').set('Cache-Control',
+        res.status(HttpStatus.FORBIDDEN).type('application/json')
+          .set('Cache-Control',
                                                      'no-store')
            .send(JSON.stringify({ error: 'cross_site_request',
              error_description: 'This request came from a page of another ' +
@@ -5111,7 +5077,8 @@ class Logout {
       }
       if (!subject.key) {
         errorCodes.mark(res, 'STS-LOGOUT-0002');
-        res.status(401).type('application/json').set('Cache-Control',
+        res.status(HttpStatus.UNAUTHORIZED).type('application/json')
+          .set('Cache-Control',
                                                      'no-store')
            .send(JSON.stringify({ error: 'no_subject',
                                   error_description: this.nobodyMessage(true) },
@@ -5144,7 +5111,8 @@ class Logout {
       const asked = validation.checkParsed(body, 'body', LOGOUT_FORM);
       if (!asked.ok) {
         errorCodes.mark(res, 'STS-LOGOUT-0003');
-        res.status(400).type('application/json').set('Cache-Control',
+        res.status(HttpStatus.BAD_REQUEST).type('application/json')
+          .set('Cache-Control',
                                                      'no-store')
            .send(JSON.stringify({ error: 'invalid_request',
                                   error_description: String(asked.detail) },
@@ -5152,22 +5120,11 @@ class Logout {
         log.debug("Leaving the logout action endpoint. " + asked.detail);
         return;
       }
-      if (this.reauthenticationOwed(subject, body)) {
-        errorCodes.mark(res, 'STS-LOGOUT-0015');
-        const again = Sentence.say('refusals.logout.signInAgainFirst');
-        res.status(403).type('application/json').set('Cache-Control',
-                                                     'no-store')
-           .send(JSON.stringify({ error: 'reauthentication_required',
-             errors: [String(again)],
-             messages: Sentence.messagesOf([again]) }, null, 2));
-        log.debug("Leaving the logout action endpoint. Sign in again.");
-        return;
-      }
       const ahead = await this.signedAhead([subject.key], baseUrlOf(req));
       const ended = this.withSignedAhead(ahead, () => {
         return this.endFor(req, res, subject, body);
       });
-      res.status(200).type('application/json').set('Cache-Control',
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
                                                    'no-store')
          .send(JSON.stringify(Object.assign({ username: subject.username,
                                               ownSessionEnded: ended.endedOwn },
@@ -5179,6 +5136,11 @@ class Logout {
     // -------------------------------------------------------------------------
     // THE STATIC SIGN-OUT'S SCRIPT AND STYLESHEET (#577).
     // -------------------------------------------------------------------------
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SIGNOUT_SCRIPT_PATH, () => {
+      return this.bundle().raw;
+    });
     app.get(SIGNOUT_SCRIPT_PATH, (req, res) => {
       log.debug("Entering the sign-out's script.");
       ShellDocument.sendFile(req, res, this.bundle(), 'application/javascript');
@@ -5224,7 +5186,7 @@ class Logout {
       const sameSite = (!origin || origin === 'null') &&
         site === 'same-origin';
       if (!sameSite && (!origin || own.indexOf(origin) < 0)) {
-        this.refusedDocument(res, 403, 'STS-LOGOUT-0009',
+        this.refusedDocument(res, HttpStatus.FORBIDDEN, 'STS-LOGOUT-0009',
           Sentence.say(origin && origin !== 'null'
             ? 'refusals.logout.postedOtherOrigin'
             : 'refusals.logout.postedNoOrigin'));
@@ -5237,7 +5199,8 @@ class Logout {
                                : { why: Sentence.say(
                                    'refusals.logout.resultNone') };
       if (!opened.result) {
-        this.refusedDocument(res, 400, 'STS-LOGOUT-0008', opened.why);
+        this.refusedDocument(res, HttpStatus.BAD_REQUEST, 'STS-LOGOUT-0008',
+                             opened.why);
         log.debug("Leaving the signed-out document. " + opened.why);
         return;
       }

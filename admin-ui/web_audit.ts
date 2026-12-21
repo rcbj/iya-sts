@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws the Audit log from the answer of `GET /admin-api/audit`: what was
  * done, by whom, from where and with what outcome, filtered and paged, and the
@@ -59,6 +57,7 @@ class AuditPage {
                            q: (json.filter.q || ''),
                              code: (json.filter.code || ''),
                            address: (json.filter.address || ''),
+                           session: (json.filter.session || ''),
                            per: ctx.query.per ? paging.perPage : '' };
     const nav = kit.pageNavPair('/admin/audit', filterParams, paging);
 
@@ -119,7 +118,7 @@ class AuditPage {
 
     const f = json.filter;
     const filtering = f.category || f.action || f.outcome || f.actor ||
-                      f.q || f.code || f.address || '';
+                      f.q || f.code || f.address || f.session || '';
 
     const inner = '<div class="tiles">' +
         kit.tile(summary.held, t.text('consoleAudit.tileHeld')) +
@@ -189,6 +188,13 @@ class AuditPage {
         '<input type="text" id="address" name="address" size="16" ' +
           'value="' + kit.esc((json.filter.address || '')) +
           '" placeholder="10.0.0.">' +
+        '<label for="session">' + t.html('consoleAudit.session') +
+        '</label>' +
+        '<input type="text" id="session" name="session" size="20" value="' +
+          kit.esc(json.filter.session || '') + '" title="' +
+          kit.esc(t.text('consoleAudit.sessionTitle')) +
+          '" placeholder="' +
+          kit.esc(t.text('consoleAudit.sessionPlaceholder')) + '">' +
         '<button class="secondary">' + t.html('consoleAudit.filter') +
         '</button>' +
         (filtering ? ' <a href="/admin/audit#audit-tab-events">' +

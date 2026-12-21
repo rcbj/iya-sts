@@ -13,6 +13,7 @@
   "userIds": "User IDs",
   "registered": "Registered",
   "expires": "Expires",
+  "notAead": "Mail encrypted to this key is not AEAD-protected (the key does not advertise SEIPD version 2); a newer OpenPGP key can enable it.",
   "noKey": "No OpenPGP key is registered.",
   "remove": "Remove the key",
   "wkdHeading": "Web Key Directory",

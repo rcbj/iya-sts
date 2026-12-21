@@ -30,6 +30,11 @@
 const fs = require("fs");
 const path = require("path");
 const c = require("./common");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const STATE = path.join(c.HERE, "setup.state.json");
 const MAX_SESSIONS = Number(process.env.MAX_SESSIONS || 1100000);
@@ -76,7 +81,7 @@ function newSecret() {
 async function application(state) {
   const got = await c.api("GET", "/applications?application=" +
                           encodeURIComponent(c.cfg.APP_ID));
-  const exists = got.status === 200 && got.json &&
+  const exists = got.status === HttpStatus.OK && got.json &&
     (got.json.found === true || got.json.application ||
      (got.json.fields && Object.keys(got.json.fields).length));
   if (exists && fs.existsSync(c.cfg.CLIENT_SECRET_FILE)) {
@@ -89,7 +94,7 @@ async function application(state) {
     const set = await c.api("POST", "/applications/set", {
       identifier: c.cfg.APP_ID, attribute: "oauthClientSecret",
       value: secret });
-    if (set.status !== 200) {
+    if (set.status !== HttpStatus.OK) {
       throw new Error("setting the secret answered " + set.status + " " +
                       set.text.slice(0, 300));
     }
@@ -119,7 +124,7 @@ async function application(state) {
     }
   };
   const r = await c.api("POST", "/applications/create", body);
-  if (r.status !== 200) {
+  if (r.status !== HttpStatus.OK) {
     throw new Error("creating " + c.cfg.APP_ID + " answered " + r.status +
                     " " + r.text.slice(0, 500));
   }

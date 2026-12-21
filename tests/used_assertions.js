@@ -25,7 +25,8 @@
 //      RFC 9700 policy and the observation — get ONE answer per request,
 //      which is the double-spend the history would otherwise have turned into
 //      every `private_key_jwt` client being refused in product mode;
-//   F. the three verifiers hold no cache of their own any more.
+//   F. the three verifiers hold no cache of their own any more;
+//   G. a refused seal (ASVS 5.0.0 11.3.4) refuses the claim, writing nothing.
 //
 // What an over-HTTP job holds instead is the whole path through the token
 // endpoint: `tests/protocol/sts_jwt_bearer_grant.js` and
@@ -48,6 +49,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'used_assertions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A realm of this file's own, so rows other files left in the default realm
 // cannot fill the cap under an assertion here. `realms.run()` takes a realm
@@ -72,7 +74,7 @@ function inRealm(realm, fn) {
 function fakeRequest() {
   log.debug("Entering fakeRequest().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   const req = { res: res };
   log.debug("Leaving fakeRequest().");
   return req;
@@ -215,7 +217,7 @@ async function spentOnlyOnSuccess(t) {
             racing.existing.state === 'reserved',
             'and a replay racing that request is refused on the reservation ' +
             'exactly as on a spent row', racing);
-    finish(req, 400);
+    finish(req, HttpStatus.BAD_REQUEST);
     await later();
     const retry = await usedAssertions.claim(grant);
     t.check(retry.ok,
@@ -226,7 +228,7 @@ async function spentOnlyOnSuccess(t) {
     const req2 = fakeRequest();
     const second = claimOf();
     await usedAssertions.claim(Object.assign({ request: req2 }, second));
-    finish(req2, 200);
+    finish(req2, HttpStatus.OK);
     await later();
     const listed = await usedAssertions.list({ q: second.identifier });
     t.equal(listed.rows.length && listed.rows[0].state, 'spent',
@@ -287,7 +289,7 @@ async function survivesARestart(t) {
     await inRealm(realm, async function () {
       const req = fakeRequest();
       await usedAssertions.claim(Object.assign({ request: req }, released));
-      finish(req, 500);
+      finish(req, HttpStatus.INTERNAL_SERVER_ERROR);
       await usedAssertions.claim(expiring);
     });
     await later(50);
@@ -427,7 +429,7 @@ async function oneVerificationPerRequest(t) {
             'the second was a replay of the request\'s own assertion, and in ' +
             'product mode that client was refused invalid_client',
             { policy: policy, observation: observation });
-    finish(req, 200);
+    finish(req, HttpStatus.OK);
     await later();
     const elsewhere = await ask(fakeRequest());
     t.check(!elsewhere.ok && elsewhere.errorCode === 'STS-OAUTH-0012',
@@ -490,6 +492,52 @@ function noCachesLeft(t) {
   log.debug("Leaving noCachesLeft().");
 }
 
+// G. A REFUSED SEAL REFUSES THE CLAIM (ASVS 5.0.0 11.3.4). With no
+// encryptions held under the realm's data key, `keystore.seal()` answers null
+// (`sealWasRefused()`); the row went to the database with the issuer, the
+// identifier, the client and the subject written as null. The claim is now
+// refused and the database is not asked.
+async function refusedSealRefusesTheClaim(t) {
+  log.debug("Entering refusedSealRefusesTheClaim().");
+  t.log.info('=== G. a refused seal refuses the claim ===');
+  const keystore = require('../common/keystore');
+  const saved = { persists: keystore.persists, sealed: keystore.sealed,
+                  seal: keystore.seal,
+                  sealWasRefused: keystore.sealWasRefused };
+  const asked = [];
+  const driver = {
+    claimUsedAssertion: function (row) {
+      asked.push(row);
+      return Promise.resolve({ claimed: true, live: 1 });
+    },
+    settleUsedAssertion: function () { return Promise.resolve(true); },
+    listUsedAssertions: function () { return Promise.resolve([]); },
+    purgeUsedAssertions: function () { return Promise.resolve(0); },
+    removeUsedAssertions: function () { return Promise.resolve(0); }
+  };
+  keystore.persists = function () { return true; };
+  keystore.sealed = function () { return true; };
+  keystore.seal = function () { return null; };
+  keystore.sealWasRefused = function () { return true; };
+  try {
+    usedAssertions.ensurePurgeJob({ register: function () {},
+                                    job: function () { return true; } });
+    await usedAssertions.setStore(driver, 'postgres');
+    const answer = await inRealm(REALM, function () {
+      return usedAssertions.claim(claimOf());
+    });
+    t.check(answer && answer.ok === false && answer.reason === 'store',
+            'G1. the claim is refused', JSON.stringify(answer));
+    t.check(asked.length === 0,
+            'G2. and nothing is written: no row with its fields left null',
+            JSON.stringify(asked));
+  } finally {
+    Object.assign(keystore, saved);
+    await usedAssertions.clearStore();
+  }
+  log.debug("Leaving refusedSealRefusesTheClaim().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await oneHistory(t);
@@ -498,6 +546,7 @@ async function run(t) {
   await postgresClaimIsOneStatement(t);
   await oneVerificationPerRequest(t);
   noCachesLeft(t);
+  await refusedSealRefusesTheClaim(t);
   log.debug("Leaving run().");
 }
 

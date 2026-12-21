@@ -65,11 +65,13 @@
 //     here is safe to run twice, because a rolled-back attempt left nothing.
 //
 // A LIBRARY: handed the dialect, the pools and the driver's transaction
-// helpers; it requires only the error-code table and bunyan, and holds no
+// helpers; it requires only the error-code table, bunyan and
+// `store_metrics.js` (a retry is counted there, #1590 P0), and holds no
 // state.
 // ---------------------------------------------------------------------------
 
 const errorCodes = require('../common/error_codes');
+const storeMetrics = require('./store_metrics');
 
 const log = require('bunyan').createLogger({
   name: 'sts-store-portable',
@@ -78,7 +80,8 @@ const log = require('bunyan').createLogger({
 
 // How many times a transaction MariaDB refused with a deadlock or a lock
 // timeout is run again.
-const TRANSACTION_RETRIES = 8;
+const PersistenceProperties = require('./properties');
+const TRANSACTION_RETRIES = PersistenceProperties.TRANSACTION_RETRIES;
 
 // THE KEYED COLUMNS' WIDTHS ON MARIADB (`mariadb/CLAUDE.md`, *Size limits*).
 // A value longer than its column is refused there by strict mode, except
@@ -213,6 +216,8 @@ function create(deps) {
         }
         log.debug("Caught in retrying(): " + ((err && err.message) || err) +
                   "; " + what + " again.");
+        // Counted against the operation it belongs to (#1590 P0).
+        storeMetrics.retried();
         return new Promise(function (resolve) {
           setTimeout(resolve, 5 + require('../common/crypto').randomInt(0, 20));
         }).then(function () {
@@ -414,9 +419,48 @@ function create(deps) {
   }
 
   /**
-   * `saveRealms()`'s contract: the removed rows deleted and the upserts
-   * written, in the order given, with one change row, in one fenced
-   * transaction.
+   * The realm rows of a flush, on a connection already in a transaction
+   * (#1590 P4b): the removed rows deleted and the upserts written, in the
+   * order given, with one change row. What `saveRealms()` runs in a
+   * transaction of its own and the driver's `saveTogether()` in the flush's.
+   *
+   * @param client - the transaction's connection
+   * @param upserts - the delta's upserts
+   * @param removed - the ids removed
+   * @returns nothing
+   */
+  function realmsOn(client, upserts, removed) {
+    log.debug("Entering realmsOn(). " + upserts.length + " upsert(s).");
+    log.debug("Leaving realmsOn().");
+    // IN ID ORDER (#1590): in `saveTogether()` these rows stay locked for
+    // the whole directory write, so two nodes taking them in opposite
+    // orders could deadlock.
+    let chain = Promise.resolve();
+    removed.slice().map(String).sort().forEach(function (id) {
+      chain = chain.then(function () {
+        return run(client, 'saveRealms.remove',
+          kx('sts_realms').where({ id: id }).del());
+      });
+    });
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
+      chain = chain.then(function () {
+        return writeRealm(client, one);
+      });
+    });
+    return chain.then(function () {
+      if (!upserts.length && !removed.length) {
+        return null;
+      }
+      return deps.recordChanges(client, [{ kind: 'realms' }]);
+    });
+  }
+
+  /**
+   * `saveRealms()`'s contract: `realmsOn()` in one fenced transaction.
    *
    * @param upserts - the delta's upserts
    * @param removed - the ids removed
@@ -426,24 +470,7 @@ function create(deps) {
     log.debug("Entering saveRealms().");
     log.debug("Leaving saveRealms().");
     return fenced('saveRealms', function (client) {
-      let chain = Promise.resolve();
-      removed.forEach(function (id) {
-        chain = chain.then(function () {
-          return run(client, 'saveRealms.remove',
-            kx('sts_realms').where({ id: String(id) }).del());
-        });
-      });
-      upserts.forEach(function (one) {
-        chain = chain.then(function () {
-          return writeRealm(client, one);
-        });
-      });
-      return chain.then(function () {
-        if (!upserts.length && !removed.length) {
-          return null;
-        }
-        return deps.recordChanges(client, [{ kind: 'realms' }]);
-      });
+      return realmsOn(client, upserts, removed);
     });
   }
 
@@ -473,8 +500,46 @@ function create(deps) {
   }
 
   /**
-   * `saveOverrides()`'s contract: the cleared keys deleted, the set ones
-   * upserted, one change row, one fenced transaction.
+   * The settings rows of a flush, on a connection already in a transaction
+   * (#1590 P4b), for `realmsOn()`'s reason: the cleared keys deleted, the
+   * set ones upserted, one change row.
+   *
+   * @param client - the transaction's connection
+   * @param set - the keys set
+   * @param cleared - the keys cleared
+   * @returns nothing
+   */
+  function overridesOn(client, set, cleared) {
+    log.debug("Entering overridesOn(). " + cleared.length + " cleared.");
+    log.debug("Leaving overridesOn().");
+    let chain = Promise.resolve();
+    if (cleared.length) {
+      chain = chain.then(function () {
+        return run(client, 'saveOverrides.clear',
+          kx('sts_appconfig').whereIn('key', cleared.map(String)).del());
+      });
+    }
+    // In key order: one lock order (the driver's `realmUpserts()`).
+    Object.keys(set).sort().forEach(function (key) {
+      chain = chain.then(function () {
+        return run(client, 'saveOverrides.set',
+          kx('sts_appconfig').insert({
+            key: bounded('sts_appconfig.key', key, WIDTH.appconfigKey),
+            value: dialect.json({ raw: set[key] })
+          }).onConflict('key').merge(['value']));
+      });
+    });
+    return chain.then(function () {
+      if (!cleared.length && !Object.keys(set).length) {
+        return null;
+      }
+      return deps.recordChanges(client, [{ kind: 'appconfig' }]);
+    });
+  }
+
+  /**
+   * `saveOverrides()`'s contract: `overridesOn()` in one fenced
+   * transaction.
    *
    * @param set - the keys set
    * @param cleared - the keys cleared
@@ -484,28 +549,7 @@ function create(deps) {
     log.debug("Entering saveOverrides().");
     log.debug("Leaving saveOverrides().");
     return fenced('saveOverrides', function (client) {
-      let chain = Promise.resolve();
-      if (cleared.length) {
-        chain = chain.then(function () {
-          return run(client, 'saveOverrides.clear',
-            kx('sts_appconfig').whereIn('key', cleared.map(String)).del());
-        });
-      }
-      Object.keys(set).forEach(function (key) {
-        chain = chain.then(function () {
-          return run(client, 'saveOverrides.set',
-            kx('sts_appconfig').insert({
-              key: bounded('sts_appconfig.key', key, WIDTH.appconfigKey),
-              value: dialect.json({ raw: set[key] })
-            }).onConflict('key').merge(['value']));
-        });
-      });
-      return chain.then(function () {
-        if (!cleared.length && !Object.keys(set).length) {
-          return null;
-        }
-        return deps.recordChanges(client, [{ kind: 'appconfig' }]);
-      });
+      return overridesOn(client, set, cleared);
     });
   }
 
@@ -628,57 +672,73 @@ function create(deps) {
    */
   function mergeKeys(realmId, merge) {
     log.debug("Entering mergeKeys().");
-    const id = bounded('sts_keys.realm', realmId, WIDTH.realm);
     log.debug("Leaving mergeKeys().");
     return fenced('mergeKeys', function (client) {
-      const lockAndMerge = function () {
-        return run(client, 'mergeKeys.lock',
-          kx('sts_keys').select('material').where({ realm: id }).forUpdate()
-        ).then(function (result) {
-          const row = rows(result)[0] || null;
-          const current = row ? row.material : null;
-          const next = merge(current);
-          if (!next || next === current) {
-            return { written: false, inserted: false, material: current };
-          }
-          if (row) {
-            return run(client, 'mergeKeys.update',
-              kx('sts_keys').update({ material: String(next),
-                                      written_at: stamp() })
-                .where({ realm: id })
-            ).then(function () {
-              return deps.recordChanges(client, [{ kind: 'keys',
-                                                   realm: id }]);
-            }).then(function () {
-              return { written: true, inserted: false, material: next };
-            });
-          }
-          return run(client, 'mergeKeys.insert',
-            kx('sts_keys').insert({ realm: id, material: String(next),
-                                    written_at: stamp() })
-              .onConflict('realm').ignore()
-          ).then(function (inserted) {
-            if (!dialect.affected(inserted)) {
-              return null;
-            }
-            return deps.recordChanges(client, [{ kind: 'keys', realm: id }])
-              .then(function () {
-                return { written: true, inserted: true, material: next };
-              });
-          });
-        });
-      };
-      return lockAndMerge().then(function (first) {
-        return first || lockAndMerge();
-      }).then(function (second) {
-        if (!second) {
-          throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
-                          '" row of sts_keys was inserted and removed by ' +
-                          'other writers while this one waited, twice; ' +
-                          'nothing was written.');
+      return mergeKeysOn(client, realmId, merge);
+    });
+  }
+
+  /**
+   * `mergeKeys()`'s body on a transaction the caller holds (#1590 P4a
+   * part 2 (b)): the driver writes every key row waiting in the process in
+   * ONE transaction, and a flush's key rows in the flush's.
+   *
+   * @param client - a connection inside a fenced transaction
+   * @param realmId - the realm
+   * @param merge - `(current) → next`, pure: a retry calls it again
+   * @returns `{ written, inserted, material }`
+   */
+  function mergeKeysOn(client, realmId, merge) {
+    log.debug("Entering mergeKeysOn().");
+    const id = bounded('sts_keys.realm', realmId, WIDTH.realm);
+    log.debug("Leaving mergeKeysOn().");
+    const lockAndMerge = function () {
+      return run(client, 'mergeKeys.lock',
+        kx('sts_keys').select('material').where({ realm: id }).forUpdate()
+      ).then(function (result) {
+        const row = rows(result)[0] || null;
+        const current = row ? row.material : null;
+        const next = merge(current);
+        if (!next || next === current) {
+          return { written: false, inserted: false, material: current };
         }
-        return second;
+        if (row) {
+          return run(client, 'mergeKeys.update',
+            kx('sts_keys').update({ material: String(next),
+                                    written_at: stamp() })
+              .where({ realm: id })
+          ).then(function () {
+            return deps.recordChanges(client, [{ kind: 'keys',
+                                                 realm: id }]);
+          }).then(function () {
+            return { written: true, inserted: false, material: next };
+          });
+        }
+        return run(client, 'mergeKeys.insert',
+          kx('sts_keys').insert({ realm: id, material: String(next),
+                                  written_at: stamp() })
+            .onConflict('realm').ignore()
+        ).then(function (inserted) {
+          if (!dialect.affected(inserted)) {
+            return null;
+          }
+          return deps.recordChanges(client, [{ kind: 'keys', realm: id }])
+            .then(function () {
+              return { written: true, inserted: true, material: next };
+            });
+        });
       });
+    };
+    return lockAndMerge().then(function (first) {
+      return first || lockAndMerge();
+    }).then(function (second) {
+      if (!second) {
+        throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
+                        '" row of sts_keys was inserted and removed by ' +
+                        'other writers while this one waited, twice; ' +
+                        'nothing was written.');
+      }
+      return second;
     });
   }
 
@@ -695,13 +755,16 @@ function create(deps) {
    * @param chunk - `[{ kind, realm, key }]`
    * @returns the connection's answer
    */
-  function insertChanges(client, origin, chunk) {
+  // `txn` is the writing transaction's number (#1590 P5), or null.
+  function insertChanges(client, origin, chunk, txn) {
     log.debug("Entering insertChanges(). rows=" + chunk.length);
     log.debug("Leaving insertChanges().");
+    const number = txn === undefined ? null : txn;
     return run(client, 'recordChanges',
       kx('sts_changes').insert(chunk.map(function (row) {
         return { origin: String(origin), kind: String(row.kind),
-                 realm: String(row.realm || ''), key: String(row.key || '') };
+                 realm: String(row.realm || ''), key: String(row.key || ''),
+                 txn: number };
       })));
   }
 
@@ -1208,8 +1271,10 @@ function create(deps) {
   log.debug("Leaving create().");
   return {
     loadRealms: loadRealms,
+    realmsOn: realmsOn,
     saveRealms: saveRealms,
     loadOverrides: loadOverrides,
+    overridesOn: overridesOn,
     saveOverrides: saveOverrides,
     loadKeys: loadKeys,
     loadDekRows: loadDekRows,
@@ -1217,6 +1282,7 @@ function create(deps) {
     saveKeys: saveKeys,
     deleteKeys: deleteKeys,
     mergeKeys: mergeKeys,
+    mergeKeysOn: mergeKeysOn,
     insertChanges: insertChanges,
     latestBlockingChangeSeq: latestBlockingChangeSeq,
     purgeChanges: purgeChanges,

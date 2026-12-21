@@ -118,6 +118,8 @@ function run(t) {
   // reaching a handler that writes it to a bigint column and poisons a flush.
   // Find any operation with an integer request property that names no tighter
   // bound of its own and accepts a small value, then show the ceiling holds.
+  // Since #1394 the document PUBLISHES the backstop's bound as well, so "no
+  // tighter bound" is a maximum that is absent or is the backstop's own.
   const integerField = function (schema) {
     if (!schema || !schema.properties) {
       return null;
@@ -130,7 +132,8 @@ function run(t) {
       }
       const types = Array.isArray(prop.type) ? prop.type : [prop.type];
       if (types.indexOf('integer') >= 0 &&
-          typeof prop.maximum !== 'number' &&
+          (typeof prop.maximum !== 'number' ||
+           prop.maximum >= Number.MAX_SAFE_INTEGER) &&
           (typeof prop.minimum !== 'number' || prop.minimum <= 1)) {
         return names[i];
       }

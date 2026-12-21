@@ -64,6 +64,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -142,7 +143,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -275,7 +276,8 @@ async function follow(b, url) {
   log.debug("Entering follow().");
   let r = await go(b, url);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location ||
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location ||
         /\/authn\/login\?/.test(r.location) ||
         new URL(r.location).origin !== ORIGIN) {
       break;
@@ -454,7 +456,7 @@ async function test() {
   const jwks = await call("GET", RB + "/oauth2/jwks");
   check("A. no key of the remembered browsers is in the realm's JWK Set",
         function () {
-    assert.strictEqual(jwks.status, 200);
+    assert.strictEqual(jwks.status, HttpStatus.OK);
     assert.ok(jwks.text.indexOf("sts-bd-") < 0, jwks.text.slice(0, 300));
   });
 
@@ -510,7 +512,8 @@ async function test() {
                                               notCompliant + 1);
   check("D. a bearer device cannot be marked compliant (STS-DEVICE-0039)",
         function () {
-    assert.strictEqual(compliant.status, 400, compliant.text.slice(0, 300));
+    assert.strictEqual(compliant.status, HttpStatus.BAD_REQUEST, compliant.text
+      .slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(compliant.text), compliant.text);
     assert.ok(notCompliantAfter > notCompliant,
               notCompliant + " -> " + notCompliantAfter);

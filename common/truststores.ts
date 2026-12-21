@@ -76,9 +76,10 @@ import UseCases = require('./truststore_use_cases');
 type Json = any;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const MAX_STORES = 64;
-const MAX_ANCHORS = 32;
-const MAX_INTERMEDIATES = 64;
+import CommonProperties = require('./properties');
+const MAX_STORES = CommonProperties.MAX_STORES;
+const MAX_ANCHORS = CommonProperties.MAX_ANCHORS;
+const MAX_INTERMEDIATES = CommonProperties.MAX_INTERMEDIATES;
 const IN_CLUSTER_CA = '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt';
 const CERTIFICATE =
   /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
@@ -120,9 +121,10 @@ const KEYSET_VIEWS: Json = {
     'a claims provider\'s jwksUri. Changed where each party is registered.'
 };
 // `oidfed-anchor` (#2150): an OpenID Federation Trust Anchor, by its Entity
-// Identifier.
-const PARTY =
-  /^(client|federation|claims-provider|oidfed-anchor):[^\s]{1,255}$/;
+// Identifier. `actor-issuer` (#2022): the issuer of an AuthZEN access
+// request's `client.actor.assertion`, by its `iss`.
+const PARTY = new RegExp('^(client|federation|claims-provider|' +
+  'oidfed-anchor|actor-issuer):[^\\s]{1,255}$');
 const MAX_KEYS = 32;
 // A JWK member that makes it a private or a symmetric key.
 const SECRET_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
@@ -130,12 +132,12 @@ const SECRET_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 // SSH CERTIFICATE AUTHORITIES (#2151): authorized_keys lines. An SSH CA
 // vouches for many hosts and its certificate names the principals, so these
 // pool like X.509 anchors; no party binding.
-const MAX_SSH_KEYS = 32;
+const MAX_SSH_KEYS = CommonProperties.MAX_SSH_KEYS;
 // DOCUMENTS (#2152): the Sigstore trust material, each held as text. cosign
 // public keys pool; trusted roots are unioned; a TUF root is ONE document.
 const DOCUMENT_KINDS = ['cosign', 'sigstore-root', 'tuf-root'];
 const MAX_DOCUMENT = 256 * 1024;
-const MAX_COSIGN_KEYS = 32;
+const MAX_COSIGN_KEYS = CommonProperties.MAX_COSIGN_KEYS;
 // Every kind that is not certificates, for the kind check.
 const NOT_X509 = ['jwks', 'ssh'].concat(DOCUMENT_KINDS);
 const PUBLIC_KEY =
@@ -395,37 +397,48 @@ class Truststores {
     };
     let pems: string[] = [];
     let intermediates: string[] = [];
-    if (name === 'system') {
-      pems = Truststores.systemPems();
-    } else if (name === 'service-root') {
-      pems = pki.trustAnchorsFor(realmId);
-      if (!pems.length) {
-        const root = pki.serviceRoot();
-        pems = root && root.certificatePem ? [root.certificatePem] : [];
+    switch (name) {
+      case 'system':
+        pems = Truststores.systemPems();
+        break;
+      case 'service-root':
+        pems = pki.trustAnchorsFor(realmId);
+        if (!pems.length) {
+          const root = pki.serviceRoot();
+          pems = root && root.certificatePem ? [root.certificatePem] : [];
+        }
+        break;
+      case 'fido-mds':
+        pems = (context && context.fidoMdsRoots) || [];
+        break;
+      case 'fido-mds-signer':
+        pems = ders(pki.fidoMdsRoots(''));
+        break;
+      case 'yubico-piv': {
+        const piv = pki.pivAttestationAnchors('');
+        pems = ders(piv.anchors);
+        intermediates = ders(piv.intermediates);
+        break;
       }
-    } else if (name === 'fido-mds') {
-      pems = (context && context.fidoMdsRoots) || [];
-    } else if (name === 'fido-mds-signer') {
-      pems = ders(pki.fidoMdsRoots(''));
-    } else if (name === 'yubico-piv') {
-      const piv = pki.pivAttestationAnchors('');
-      pems = ders(piv.anchors);
-      intermediates = ders(piv.intermediates);
-    } else if (name === 'device-vendors') {
-      pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
-        .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
-          '').anchors));
-    } else if (name === 'cloud-attestation') {
-      pems = ders(pki.azureImdsRoots());
-    } else if (name === 'k8s-in-cluster') {
-      try {
-        pems = this.blocksOf(this.deps.readFile(IN_CLUSTER_CA));
-      } catch (e) {
-        log.debug("Caught in Truststores.builtInPems(): " +
-                  ((e && e.message) || e));
-      }
-    } else if (name === 'mdoc-own-iaca') {
-      pems = (context && context.ownIaca) || [];
+      case 'device-vendors':
+        pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
+          .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
+            '').anchors));
+        break;
+      case 'cloud-attestation':
+        pems = ders(pki.azureImdsRoots());
+        break;
+      case 'k8s-in-cluster':
+        try {
+          pems = this.blocksOf(this.deps.readFile(IN_CLUSTER_CA));
+        } catch (e) {
+          log.debug("Caught in Truststores.builtInPems(): " +
+                    ((e && e.message) || e));
+        }
+        break;
+      case 'mdoc-own-iaca':
+        pems = (context && context.ownIaca) || [];
+        break;
     }
     log.debug("Leaving Truststores.builtInPems(). " + pems.length + ".");
     return { pems: pems, intermediates: intermediates };
@@ -632,31 +645,39 @@ class Truststores {
       log.debug("Leaving Truststores.holdings(). A key set.");
       return out;
     }
-    if (where.kind === 'built-in') {
-      const built = this.builtInPems(where.realmId, name, context);
-      pems = built.pems;
-      out.intermediates = built.intermediates;
-    } else if (where.kind === 'view') {
-      pems = this.viewPems(where.realmId, name, context).pems;
-    } else if (where.kind === 'setting') {
-      const read = this.settingPems(askingRealm || where.realmId,
-                                    name.slice(8));
-      pems = read.pems;
-      out.problem = read.problem;
-    } else if (where.kind === 'spiffe') {
-      const domain = name.slice(7) === '*' ?
-        String((context && context.trustDomain) || '') : name.slice(7);
-      const bundle = domain ? this.spiffeBundle(where.realmId, domain) :
-        { pems: [], jwtKeys: [] };
-      pems = bundle.pems;
-      out.jwtKeys = bundle.jwtKeys;
-    } else {
-      this.namedRows(where.realmId, name).forEach(function (row: Json) {
-        (row.kind === 'intermediate' ? out.intermediates : out.anchors)
-          .push(row.pem);
-      });
-      log.debug("Leaving Truststores.holdings(). Named.");
-      return out;
+    switch (where.kind) {
+      case 'built-in': {
+        const built = this.builtInPems(where.realmId, name, context);
+        pems = built.pems;
+        out.intermediates = built.intermediates;
+        break;
+      }
+      case 'view':
+        pems = this.viewPems(where.realmId, name, context).pems;
+        break;
+      case 'setting': {
+        const read = this.settingPems(askingRealm || where.realmId,
+                                      name.slice(8));
+        pems = read.pems;
+        out.problem = read.problem;
+        break;
+      }
+      case 'spiffe': {
+        const domain = name.slice(7) === '*' ?
+          String((context && context.trustDomain) || '') : name.slice(7);
+        const bundle = domain ? this.spiffeBundle(where.realmId, domain) :
+          { pems: [], jwtKeys: [] };
+        pems = bundle.pems;
+        out.jwtKeys = bundle.jwtKeys;
+        break;
+      }
+      default:
+        this.namedRows(where.realmId, name).forEach(function (row: Json) {
+          (row.kind === 'intermediate' ? out.intermediates : out.anchors)
+            .push(row.pem);
+        });
+        log.debug("Leaving Truststores.holdings(). Named.");
+        return out;
     }
     // A built-in, a view, a setting and a bundle hold certificates without
     // saying which are anchors: a self-issued one is, anything else is a step
@@ -1247,6 +1268,42 @@ class Truststores {
   }
 
   /**
+   * The certificates one truststore holds, as PEM, for a dialer that names
+   * the store itself rather than a use case: an outbound TLS profile
+   * (`common/outbound_tls_profiles.ts`), whose `truststore` is added to the
+   * anchors of the connections it governs. Anchors first, then the steps a
+   * path may take. A name nothing holds, or a store of keys rather than
+   * certificates, is a problem, not an empty list.
+   *
+   * @param realmId - the realm; the ambient one where omitted
+   * @param name - the truststore
+   * @returns `{ pems, problem }`, the problem a sentence or null
+   */
+  pemsOf(realmId: string | undefined, name: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Truststores.pemsOf(). " + name);
+    const id = this.realmIdOf(realmId);
+    const where = this.locate(id, String(name || ''));
+    if (!where) {
+      log.debug("Leaving Truststores.pemsOf(). Unknown.");
+      return { pems: [], problem: 'no truststore is named "' + name + '"' };
+    }
+    if (where.storeKind && where.storeKind !== 'x509') {
+      log.debug("Leaving Truststores.pemsOf(). Not certificates.");
+      return { pems: [], problem: 'the truststore "' + name + '" holds ' +
+               where.storeKind + ', not X.509 certificates' };
+    }
+    const held = this.holdings(id, String(name), {});
+    if (held.problem) {
+      log.debug("Leaving Truststores.pemsOf(). " + held.problem.code);
+      return { pems: [], problem: String(held.problem.why ||
+                                         held.problem.code) };
+    }
+    log.debug("Leaving Truststores.pemsOf().");
+    return { pems: held.anchors.concat(held.intermediates), problem: null };
+  }
+
+  /**
    * Which use cases name a truststore, in a realm, by assignment or default.
    *
    * @param realmId - the realm; the ambient one where omitted
@@ -1650,18 +1707,25 @@ class Truststores {
     if (withParty && !PARTY.test(party)) {
       why = 'a key set names the one party it speaks for: client:<client_id>' +
         ', federation:<relationship id>, claims-provider:<provider id> or ' +
-        'oidfed-anchor:<entity id>';
+        'oidfed-anchor:<entity id> or actor-issuer:<iss>';
     } else if (!!jwks === !!uri) {
       why = 'a key set is either pasted keys or a jwks_uri, not both and ' +
         'not neither';
     } else if (jwks) {
       why = Truststores.keysOfText(jwks).why;
-    } else if (/^oidfed-anchor:/.test(String((spec && spec.boundTo) ||
-                                            party))) {
+    } else if (/^(oidfed-anchor|actor-issuer):/.test(String(
+      (spec && spec.boundTo) || party))) {
+      // An actor assertion's issuer (#2022) is the caller's word: its key
+      // set is pasted too, so no request makes this service dial a URL it
+      // names (root CLAUDE.md, *Things this service deliberately does not
+      // do*).
       // A Trust Anchor's keys are trusted out of band (OpenID Federation
       // 1.1, 10.2), and `Oidfed.anchors()` reads them synchronously (#2150).
-      why = 'a Trust Anchor\'s key set is pasted keys: its keys are trusted ' +
-        'out of band, never fetched';
+      why = /^actor-issuer:/.test(String((spec && spec.boundTo) || party))
+        ? 'an actor assertion issuer\'s key set is pasted keys: its keys ' +
+          'are trusted out of band, never fetched'
+        : 'a Trust Anchor\'s key set is pasted keys: its keys are trusted ' +
+          'out of band, never fetched';
     } else {
       let url: URL | null = null;
       try {
@@ -2144,6 +2208,7 @@ export = {
   stores: slot.forward('stores'),
   store: slot.forward('store'),
   certificatesOf: slot.forward('certificatesOf'),
+  pemsOf: slot.forward('pemsOf'),
   usedBy: slot.forward('usedBy'),
   create: slot.forward('create'),
   remove: slot.forward('remove'),

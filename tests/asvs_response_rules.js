@@ -31,6 +31,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'asvs_response_rules',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -98,7 +99,8 @@ function childMain() {
     note(r.headers[HSTS] === 'max-age=31536000',
          'product over TLS sends HSTS', JSON.stringify(r.headers));
     r = await ask('GET', '/no/such/path', { 'x-probe-tls': '1' });
-    note(r.status === 404 && r.headers[HSTS] === 'max-age=31536000',
+    note(r.status === HttpStatus.NOT_FOUND && r
+      .headers[HSTS] === 'max-age=31536000',
          'and on the framework\'s own 404', r.status);
     r = await ask('GET', '/healthcheck', {});
     note(r.headers[HSTS] === undefined, 'never over cleartext',
@@ -140,21 +142,26 @@ function childMain() {
     const refusals = [];
     r = await language({ origin: 'https://evil.example' });
     refusals.push(r);
-    note(r.status === 403, 'the language chooser refuses another Origin',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'the language chooser refuses another Origin',
          r.status);
     r = await language({ origin: 'null', 'sec-fetch-site': 'cross-site' });
     refusals.push(r);
-    note(r.status === 403, 'and a null Origin from another site', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         'and a null Origin from another site', r.status);
     r = await language({ origin: 'null' });
     refusals.push(r);
-    note(r.status === 403, 'and a null Origin nothing vouches for', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         'and a null Origin nothing vouches for', r.status);
     r = await language({ origin: 'null', 'sec-fetch-site': 'same-origin' });
-    note(r.status === 303, 'it takes this service\'s own form under ' +
+    note(r.status === HttpStatus.SEE_OTHER,
+         'it takes this service\'s own form under ' +
          'no-referrer', r.status);
     r = await language({ origin: origin });
-    note(r.status === 303, 'its own Origin', r.status);
+    note(r.status === HttpStatus.SEE_OTHER, 'its own Origin', r.status);
     r = await language({});
-    note(r.status === 303, 'and a program with neither header', r.status);
+    note(r.status === HttpStatus.SEE_OTHER, 'and a program with neither header',
+         r.status);
 
     const door = function (headers) {
       return ask('POST', '/logout', Object.assign(
@@ -163,15 +170,17 @@ function childMain() {
     };
     r = await door({ origin: 'https://evil.example' });
     refusals.push(r);
-    note(r.status === 403, 'the JSON sign-out refuses another Origin',
+    note(r.status === HttpStatus.FORBIDDEN,
+         'the JSON sign-out refuses another Origin',
          r.status);
     r = await door({ 'sec-fetch-site': 'cross-site' });
     refusals.push(r);
-    note(r.status === 403, 'and a cross-site fetch', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, 'and a cross-site fetch', r.status);
     r = await door({ origin: origin });
-    note(r.status !== 403, 'it answers its own Origin', r.status);
+    note(r.status !== HttpStatus.FORBIDDEN, 'it answers its own Origin', r
+      .status);
     r = await door({});
-    note(r.status !== 403, 'and a program', r.status);
+    note(r.status !== HttpStatus.FORBIDDEN, 'and a program', r.status);
 
     // --- 4. no code on a refusal --------------------------------------------
     note(refusals.every(function (one) {
@@ -358,12 +367,14 @@ function childMain() {
          'and a query id too');
     const probeStep = await ask('GET', '/authn-api/mfa/-',
       { 'x-step-id': 'no-such-step', accept: 'application/json' });
-    note(probeStep.status === 400 && !/Cannot GET/.test(probeStep.text),
+    note(probeStep.status === HttpStatus.BAD_REQUEST &&
+         !/Cannot GET/.test(probeStep.text),
          'the API restores an id from its header',
          probeStep.status + ' ' + probeStep.text.slice(0, 120));
 
     let probed = await ask('GET', '/account-api/reset-password?user=a&token=b');
-    note(probed.status === 400, 'the API takes no token in the query',
+    note(probed.status === HttpStatus.BAD_REQUEST,
+         'the API takes no token in the query',
          probed.status + ' ' + probed.text.slice(0, 160));
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
@@ -394,7 +405,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AR_ROOT: ROOT, AR_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

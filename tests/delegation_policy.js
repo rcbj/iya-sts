@@ -46,6 +46,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -594,7 +595,8 @@ function wsTrust(t) {
   const SUBCODE = /<soap:Subcode><soap:Value xmlns:wst="[^"]+">wst:RequestFailed</;
   let r = ask('product', 'dp-front',
               actAs(as('dp-alice', 'dp-front')), 'dp-back');
-  t.equal(r.status, 200, 'L1. product: ActAs (delegation) by S, which ' +
+  t.equal(r.status, HttpStatus.OK,
+          'L1. product: ActAs (delegation) by S, which ' +
           'delegates to the AppliesTo, is issued', r.body.slice(0, 300));
   t.check(delegatesIn(r.body).join() === 'dp-front' &&
           /xsi:type="del:DelegationRestrictionType"/.test(r.body),
@@ -608,7 +610,8 @@ function wsTrust(t) {
           JSON.stringify(allowedRow && allowedRow.authorizedBy));
   r = ask('product', 'dp-front', onBehalfOf(as('dp-alice', 'dp-front')),
           'dp-back');
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0022' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0022' &&
           SUBCODE.test(r.body),
           'L3. product: OnBehalfOf (impersonation) by an actor allowing ' +
           'delegation only is a SOAP 1.2 Fault whose Subcode is ' +
@@ -621,18 +624,21 @@ function wsTrust(t) {
           'L4. and over SOAP 1.1 the faultcode itself is wst:RequestFailed',
           r.body.slice(0, 400));
   r = ask('product', 'dp-imp', onBehalfOf(as('dp-alice', 'dp-imp')), AUDIENCE);
-  t.equal(r.status, 200, 'L5. product: OnBehalfOf by an actor allowing ' +
+  t.equal(r.status, HttpStatus.OK,
+          'L5. product: OnBehalfOf by an actor allowing ' +
           'impersonation, which reaches the AppliesTo, is issued',
           r.errorCode + ' ' + r.body.slice(0, 600));
   t.check(delegatesIn(r.body).length === 0, 'L5b. and an impersonation ' +
           'names nobody', delegatesIn(r.body).join());
   r = ask('product', 'dp-carol', actAs(as('dp-alice', 'dp-grp-front')),
           'dp-accepting');
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0019',
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0019',
           'L6. product: a PERSON requester without delegation.actorRole ' +
           '(STS-WSTRUST-0019)', r.errorCode + ' ' + r.body.slice(0, 400));
   r = ask('product', 'dp-front', actAs(as('dp-bob', 'dp-front')), 'dp-back');
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0018' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0018' &&
           /protected/.test(r.body), 'L7. product: a protected subject ' +
           '(STS-WSTRUST-0018)', r.errorCode + ' ' + r.body.slice(0, 400));
   const refusedRow = delegation.list().filter(function (row) {
@@ -646,7 +652,8 @@ function wsTrust(t) {
   r = ask('development', 'dp-front',
           actAs(as('dp-alice', 'dp-front')) +
           onBehalfOf(as('dp-alice', 'dp-front')), 'dp-back');
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0025' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0025' &&
           /InvalidRequest/.test(r.body), 'L9. both elements in one ' +
           'request: wst:InvalidRequest, in development too (STS-WSTRUST-0025)',
           r.errorCode + ' ' + r.body.slice(0, 400));
@@ -654,7 +661,8 @@ function wsTrust(t) {
   // policy is asked — wst:InvalidRequest, STS-WSTRUST-0031 — so the
   // policy's own no-target refusal (STS-WSTRUST-0024) is not reached.
   r = ask('product', 'dp-mid', actAs(as('dp-alice', 'dp-front')), '');
-  t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0031' &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-WSTRUST-0031' &&
           /InvalidRequest/.test(r.body),
           'L10. no AppliesTo: refused before the policy (STS-WSTRUST-0031)',
           r.errorCode + ' ' + r.body.slice(0, 400));
@@ -663,7 +671,7 @@ function wsTrust(t) {
   const devRow = delegation.list().filter(function (row) {
     return row.type === 'wstrust-onbehalfof';
   })[0];
-  t.check(r.status === 200 && devRow && devRow.outcome === 'issued' &&
+  t.check(r.status === HttpStatus.OK && devRow && devRow.outcome === 'issued' &&
           /WOULD HAVE BEEN REFUSED/.test(devRow.authorizedBy),
           'L11. development issues the same OnBehalfOf and the act says it ' +
           'WOULD have been refused', r.status + ' ' +
@@ -681,7 +689,7 @@ function wsTrust(t) {
   // The requester as this service's OAuth tokens name a client actor
   // (#476): its client subject in the mode — product implies RFC 9700
   // mode, so `urn:sts:client:` — with the token's own `iss` (#471).
-  t.check(r.status === 200 && claims.act &&
+  t.check(r.status === HttpStatus.OK && claims.act &&
           claims.act.sub === 'urn:sts:client:dp-front' &&
           claims.act.iss === claims.iss && !claims.act.act &&
           claims.may_act && claims.may_act.sub === 'dp-front',

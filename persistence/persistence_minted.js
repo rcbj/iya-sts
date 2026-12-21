@@ -342,6 +342,45 @@ function indexColumns(row, value) {
 // anything.
 const journal = new Map();
 
+// WHICH REQUEST WROTE A KEY (ASVS 5.0.0 2.3.3, #2454). `note()` tells
+// `write_scope.js` in the writing request's own context, and stamps the
+// record id here so the flush — which runs later, outside that context —
+// can keep one request's rows together. 0 is a write no request owns, and
+// that is still the #1347 bisect. A re-queue must not overwrite the stamp:
+// the flush's own context would record 0 and then bisect the request.
+const writeScope = require('./write_scope');
+// demand id -> record id. A key no request wrote has no entry. Freed when
+// the key commits (`releaseMinted()`), is put back, or is discarded
+// unwritten (`forgetJournal()`), so it holds at most the keys the journal
+// and the saves in flight hold (#2483).
+const writers = new Map();
+
+// THE JOURNAL DISCARDED UNWRITTEN (#2483). Wherever keys leave the journal
+// without a save — minted state not persisted here, no key to seal with, a
+// removed realm, a row another node ended — the write scope's frames and
+// stamps for them go too. Without this a process whose minted rows are never
+// written (development mode on a database) kept every session, code and token
+// key it ever wrote, and the value each replaced, for its whole life.
+function forgetJournal(handle, realmId, keys) {
+  log.debug("Entering forgetJournal(). " + keys.size);
+  keys.forEach(function (key) {
+    const id = demandId(handle, realmId, key);
+    writeScope.releaseKey('m', id);
+    writers.delete(id);
+  });
+  log.debug("Leaving forgetJournal().");
+}
+
+function forgetWholeJournal() {
+  log.debug("Entering forgetWholeJournal().");
+  journal.forEach(function (byRealm, handle) {
+    byRealm.forEach(function (keys, realmId) {
+      forgetJournal(handle, realmId, keys);
+    });
+  });
+  log.debug("Leaving forgetWholeJournal().");
+}
+
 // A copy of the journal, emptied (#357): what `restore()` keeps aside.
 function takePendingJournal() {
   log.debug("Entering takePendingJournal().");
@@ -423,6 +462,7 @@ realms.onRemove(function (id) {
     const keys = byRealm ? byRealm.get(realmId) : null;
     if (keys) {
       dropped += keys.size;
+      forgetJournal(handle, realmId, keys);
       byRealm.delete(realmId);
     }
     if (byRealm && byRealm.size === 0) {
@@ -446,7 +486,8 @@ let stopped = false;
 
 // At most two minted saves in flight per process (#877). The pool's floor
 // of four is one directory flush, these two, and the change-log pull.
-const MAX_MINTED_IN_FLIGHT = 2;
+const PersistenceProperties = require('./properties');
+const MAX_MINTED_IN_FLIGHT = PersistenceProperties.MAX_MINTED_IN_FLIGHT;
 // Saves already sent and not yet settled. `takenAt` is 0 unless that take
 // emptied the journal; `readAt` is the generation at the take either way.
 // `any[]`: null is the only starting value a checker would otherwise freeze,
@@ -577,6 +618,55 @@ const observationalCount = cacheRegistry.register({
 let scheduler = null;
 let flushAsked = false;
 let requeuing = false;
+// A flush asked for once the keystore's encryption reservations land (ASVS
+// 5.0.0 11.3.4): at most one waiting at a time.
+let encryptionWait = null;
+
+// A row whose body or name was not sealed because its data key holds no
+// encryptions here (ASVS 5.0.0 11.3.4, STS-KEYS-0245, said by the keystore):
+// NOT dropped. The key goes back on the journal without asking for a flush,
+// and the flush is asked for once the data-key rows the keystore reserves
+// through have landed — a promise, not a timer.
+function requeueRefused(handle, realmId, key) {
+  log.debug("Entering requeueRefused().");
+  requeuing = true;
+  try {
+    note(handle, realmId, key);
+  } finally {
+    requeuing = false;
+  }
+  deferredForEncryptions(realmId);
+  log.debug("Leaving requeueRefused().");
+}
+
+// Asks for a flush once the data-key rows (and the reservations they carry)
+// have landed, for the rows a flush kept back because their data key had no
+// encryptions held here. One wait at a time; the next flush that meets the
+// same refusal waits again.
+function deferredForEncryptions(realmId) {
+  log.debug("Entering deferredForEncryptions(). realm=" + realmId);
+  // Only while a reservation is on its way: with none (the key's bound is
+  // spent and its successor not yet current) the rows wait for the next
+  // write, or asking at once would be a loop of flushes refused alike.
+  const arriving = !encryptionWait &&
+    typeof keystore.encryptionsArriving === 'function'
+    ? keystore.encryptionsArriving() : null;
+  if (!arriving) {
+    log.debug("Leaving deferredForEncryptions(). Nothing to wait for.");
+    return;
+  }
+  encryptionWait = Promise.resolve(arriving).then(function () {
+    encryptionWait = null;
+    if (scheduler && !stopped) {
+      flushAsked = scheduler() !== false;
+    }
+  }, function (e) {
+    log.debug("Caught in deferredForEncryptions(): " +
+              ((e && e.message) || e));
+    encryptionWait = null;
+  });
+  log.debug("Leaving deferredForEncryptions().");
+}
 
 // What /admin/persistence and GET /admin-api/persistence report.
 let lastWriteAt = null;
@@ -600,7 +690,7 @@ let realmOnlyKeylessWarned = false;
 // write; the row is dropped instead, and this is the record of it beside the
 // post-mortem audit the hook below writes.
 let droppedPoison = 0;
-const POISON_DROP_HISTORY = 20;
+const POISON_DROP_HISTORY = PersistenceProperties.POISON_DROP_HISTORY;
 const poisonDrops = [];
 // Writes the post-mortem audit row for a dropped poison batch. persistence_minted
 // MUST NOT require common/audit.js — audit.js requires persistence_replication,
@@ -880,6 +970,53 @@ function setDriver(theDriver, activeMode) {
 // does not. The value is not the ambient realm's: a realm cannot carry
 // this setting.
 // ---------------------------------------------------------------------------
+// A held key, noted again once its unit hands its answer over (#1590 P4a):
+// back in the journal at a fresh generation, its writer stamp kept, so a
+// drop of the row still refuses its unit; and a flush asked for.
+function renoteHeld(demand) {
+  log.debug("Entering renoteHeld().");
+  const parts = String(demand).split('\u0000');
+  if (parts.length < 3 || stopped) {
+    log.debug("Leaving renoteHeld(). Not a key.");
+    return;
+  }
+  const handle = parts[0];
+  const realmId = parts[1];
+  const key = parts.slice(2).join('\u0000');
+  let byRealm = journal.get(handle);
+  if (!byRealm) {
+    byRealm = new Map();
+    journal.set(handle, byRealm);
+  }
+  let keys = byRealm.get(realmId);
+  if (!keys) {
+    keys = new Set();
+    byRealm.set(realmId, keys);
+  }
+  keys.add(key);
+  generation += 1;
+  if (!flushAsked && scheduler) {
+    flushAsked = scheduler() !== false;
+  }
+  log.debug("Leaving renoteHeld().");
+}
+
+writeScope.setRenoter('m', renoteHeld);
+
+// Whether a key's value is still to be stored, as an open unit is about to
+// write over it. Hot path (the first write of a key in a unit): no
+// Entering/Leaving pair.
+writeScope.setOwed('m', function (id) {
+  const text = String(id);
+  const first = text.indexOf('\u0000');
+  const second = text.indexOf('\u0000', first + 1);
+  const byRealm = first < 0 || second < 0 ? null
+    : journal.get(text.slice(0, first));
+  const keys = byRealm ? byRealm.get(text.slice(first + 1, second)) : null;
+  return keys && keys.has(text.slice(second + 1)) ? true
+    : flightHolds(text) ? 'out' : false;
+});
+
 function note(handle, realmId, key) {
   if (restoring || stopped) {
     return;
@@ -898,6 +1035,21 @@ function note(handle, realmId, key) {
   const noted = key === null || key === undefined ? '' : String(key);
   keys.add(noted);
   generation += 1;
+  if (!requeuing) {
+    // A put-back is not a write of whoever's context the flush runs in.
+    const demand = demandId(handle, id, noted);
+    writeScope.wrote('m', demand);
+    // A stamp only for a request: 0 is the absence of one, and an entry
+    // per key no request wrote is what grew without bound (#2483). A store
+    // whose writes survive an abort stamps 0 too (#1590 P2): its row is
+    // nobody's operation, so a drop of it refuses nobody.
+    const writer = writeScope.writerFor('m', demand);
+    if (writer) {
+      writers.set(demand, writer);
+    } else {
+      writers.delete(demand);
+    }
+  }
   if (handle === 'authn.sessions') {
     const sessionWindow = sessionWindowIfOn();
     if (sessionWindow) {
@@ -1227,7 +1379,7 @@ function endPrefetch() {
 // id: a change under it within the interval is skipped without another read,
 // so a page of another build's rows is not a read of the data-key rows each.
 const unheldAfterRefresh = new Map();
-const UNHELD_RECHECK_MS = 2000;
+const UNHELD_RECHECK_MS = PersistenceProperties.UNHELD_RECHECK_MS;
 // THE READS BEFORE A CHANGE IS SKIPPED (#1118, 2026-10-28). One read of the
 // data-key rows was not enough: it could be a read already in flight, sent
 // before the new key's row committed, and run #7 dropped a new realm's first
@@ -1236,13 +1388,13 @@ const UNHELD_RECHECK_MS = 2000;
 // (`persistence_replication.js`), a key is read for up to UNHELD_READS times,
 // each a FRESH read (`refreshDekRows({ fresh: true })`), a pause between, and
 // every change under that key shares the one wait.
-const UNHELD_READS = 5;
-const UNHELD_READ_PAUSE_MS = 200;
+const UNHELD_READS = PersistenceProperties.UNHELD_READS;
+const UNHELD_READ_PAUSE_MS = PersistenceProperties.UNHELD_READ_PAUSE_MS;
 // The wait in progress for a key, by key id: a promise of whether it is held.
 const unheldWaits = new Map();
 // The keys STS-STORE-0089 has been said for.
 const unheldWarned = new Set();
-const UNHELD_TRACKED_MAX = 1000;
+const UNHELD_TRACKED_MAX = PersistenceProperties.UNHELD_TRACKED_MAX;
 
 // The id of the data encryption key a sealed name half names, when this
 // process does not hold it; null otherwise (held, or not sealed at all).
@@ -1507,7 +1659,12 @@ function applyChange(change, refreshed) {
     log.debug("Leaving applyChange(). On demand, another origin's row.");
     return Promise.resolve(true);
   }
-  if (store.onDemand && !store.keysResident && demandLiveFor(handle)) {
+  // UNLESS AN OPEN OPERATION'S UNDO IMAGE HOLDS IT (#1590): one that deleted
+  // the row, or whose row the cache has since evicted, holds nothing here and
+  // would put the row back on a rollback, so a refresh token another node
+  // ended was accepted again.
+  if (store.onDemand && !store.keysResident && demandLiveFor(handle) &&
+      !writeScope.hasImage('m', demandId(handle, change.realm, split.key))) {
     const local = store.read(change.realm, split.key);
     if (!local || !local.present) {
       forgetAbsentIn(store, change.realm, split.key);
@@ -1707,6 +1864,9 @@ function applyLocally(store, realmId, key, value, remove) {
   const was = restoring;
   restoring = true;
   try {
+    if (!remove) {
+      mergeIntoImages(store, realmId, key, value);
+    }
     let decision = remove ? 'remove' : 'restore';
     // AN ON-DEMAND STORE ADMITS NOTHING (#820): another process's row
     // replaces one this process holds, and is not taken otherwise — it is
@@ -1745,7 +1905,13 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      noteEnded(store, realmId, key);
+      endInImages(store, realmId, key);
       log.debug("Leaving applyLocally().");
+      return true;
+    }
+    if (decision === 'restore' && endedHere(store, realmId, key)) {
+      log.debug("Leaving applyLocally(). Its key was ended here.");
       return true;
     }
     if (decision === 'restore') {
@@ -1758,6 +1924,67 @@ function applyLocally(store, realmId, key, value, remove) {
   } finally {
     restoring = was;
   }
+}
+
+// NOR IS A CHANGE ANOTHER PROCESS MADE UNDONE BY ONE (#1590). An opaque
+// access token revoked at another node while an operation here had changed
+// its row read as not revoked once that operation was rolled back, until the
+// next save. The image is merged with the arriving row by the store's own
+// `mergeRow`, which is what that save would make of the two, whether or not
+// the row is held here. A store that declares no merge is left as it was: its
+// rows have no order, and an arriving one may be the older. An image that is
+// absent stays so.
+// Hot path (every row applied): no Entering/Leaving pair.
+function mergeIntoImages(store, realmId, key, value) {
+  if (!store || typeof store.mergeRow !== 'function' || !value ||
+      typeof value !== 'object') {
+    return;
+  }
+  writeScope.rebase('m', demandId(store.handle, realmId, key),
+                    function (image) {
+    if (!image || !image.present || !image.value ||
+        typeof image.value !== 'object') {
+      return image;
+    }
+    try {
+      return Object.assign({}, image,
+                           // A COPY of the arriving row, which is the live
+                           // one from here on: a merge may hand back what it
+                           // was given, and the image would then be the
+                           // object the next caller edits.
+                           { value: store.mergeRow(image.value,
+                               JSON.parse(JSON.stringify(value))) });
+    } catch (e) {
+      log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-STORE-0175') + 'persistence: another ' +
+               'process\'s "' + store.handle + '" row could not be merged ' +
+               'with what a rollback here would put back (' +
+               ((e && e.message) || e) + '), so a rollback puts back the ' +
+               'row as it was.');
+      return image;
+    }
+  });
+}
+
+// WHAT ANOTHER PROCESS ENDED IS NOT PUT BACK BY A ROLLBACK (#1590). An
+// operation still open here when a sign-out arrived had taken its undo image
+// while the session was live, and undone, it put the session back: this
+// process honoured it again until its next save was refused
+// (STS-STORE-0054), which is milliseconds over a healthy database and as
+// long as saves are held up over a slow one. A key that leaves a tombstone
+// never comes back, so its image is absent from now on. A store that keeps
+// none is left as it was: its key may be written again.
+function endInImages(store, realmId, key) {
+  log.debug("Entering endInImages().");
+  if (store && endsForGood(store, key)) {
+    writeScope.rebase('m', demandId(store.handle, realmId, key),
+                      function (image) {
+      return image && image.present
+        ? Object.assign({}, image, { present: false, value: undefined })
+        : image;
+    });
+  }
+  log.debug("Leaving endInImages().");
 }
 
 // ---------------------------------------------------------------------------
@@ -1810,6 +2037,48 @@ function mergedWithHeld(store, realmId, key, value) {
              'it replaces it.');
     return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A KEY ENDED HERE IS NOT PUT BACK BY A ROW READ BEFORE IT (#1590, a Shared
+// Signals stream deleted on a two-node PostgreSQL cluster). A tombstone
+// refuses the key IN THE STORE, and says nothing to this process's memory:
+// another node's older row, read before the delete committed and applied
+// after it, was restored, and this node alone went on serving what it had
+// deleted. So the keys this process ended are remembered, the latest
+// ENDED_KEYS_MAX of them: what matters is a page already read, and such a
+// key is never written again. A delete no save has taken yet is in the
+// journal, with nothing held under its key; a rollback that puts the row back
+// takes the key off (`undoMinted()`).
+// Hot paths, once per row: no Entering/Leaving pairs.
+// ---------------------------------------------------------------------------
+const endedKeys = new Set();
+
+function noteEnded(store, realmId, key) {
+  if (!store || !endsForGood(store, key)) {
+    return;
+  }
+  if (endedKeys.size >= PersistenceProperties.ENDED_KEYS_MAX) {
+    endedKeys.delete(endedKeys.values().next().value);
+  }
+  endedKeys.add(demandId(store.handle, realmId, key));
+}
+
+function endedHere(store, realmId, key) {
+  if (!store || !endsForGood(store, key) ||
+      typeof store.read !== 'function') {
+    return false;
+  }
+  const held = store.read(realmId, key);
+  if (held && held.present) {
+    return false;
+  }
+  if (endedKeys.has(demandId(store.handle, realmId, key))) {
+    return true;
+  }
+  const byRealm = journal.get(store.handle);
+  const keys = byRealm && byRealm.get(String(realmId));
+  return !!keys && keys.has(String(key));
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
@@ -1896,6 +2165,15 @@ function dirty() {
 // `tests/cluster_barrier_throughput.js` the prefix, with a store that
 // commits when told to.
 // ---------------------------------------------------------------------------
+// The sentence a request refused for a dropped row is told: the store and
+// the realm, never the key (#1590's smaller option).
+function lostRowSentence(handle, realmId) {
+  log.debug("Entering lostRowSentence().");
+  log.debug("Leaving lostRowSentence().");
+  return 'a row of "' + String(handle || '') + '" in the realm "' +
+         String(realmId || '') + '"';
+}
+
 // #1347: builds the post-mortem descriptor for a batch dropped on a permanent
 // data error, records it in the bounded ring `/admin/persistence` shows, and
 // returns it. It carries ENOUGH to post-mortem and no credential: the error's
@@ -1934,6 +2212,10 @@ function recordPoisonDrop(upserts, deletes, err) {
   };
   droppedPoison += rows.length;
   poisonDrops.push(drop);
+  rows.forEach(function (row) {
+    writeScope.dropped('m', demandId(row.handle, row.realm, row.journalKey),
+                       lostRowSentence(row.handle, row.realm), row.takenAt);
+  });
   while (poisonDrops.length > POISON_DROP_HISTORY) {
     poisonDrops.shift();
   }
@@ -2004,6 +2286,16 @@ function activeFlightCount() {
  * batch, or reserved while an earlier take of this turn seals them.
  * @returns the demand ids
  */
+// Whether a save that has not settled is carrying a key. Hot path, as its
+// one caller below: no Entering/Leaving pair.
+function flightHolds(id) {
+  return flights.some(function (flight) {
+    return flight.life === flightLife && flight.keys.has(id);
+  }) || !!(openBatch && openBatch.life === flightLife &&
+           openBatch.keys.has(id)) ||
+    !!(reserving && reserving.has(id));
+}
+
 function heldIds() {
   log.debug("Entering heldIds().");
   const held = new Set();
@@ -2042,6 +2334,11 @@ function takeDisjoint() {
   log.debug("Entering takeDisjoint().");
   const held = heldIds();
   const entries = [];
+  // A KEY AN OPEN UNIT WROTE STAYS IN THE JOURNAL (#1590 P4a): no row of
+  // an operation that may still be rolled back reaches the store. It does
+  // not keep the take from covering — the unit notes it again, at a fresh
+  // generation, when its answer is handed over to wait for the store.
+  let inFlightKept = false;
   Array.from(journal.keys()).forEach(function (handle) {
     const byRealm = journal.get(handle);
     if (!byRealm) {
@@ -2057,8 +2354,24 @@ function takeDisjoint() {
         const id = demandId(handle, realmId, key);
         if (held.has(id)) {
           keep.add(key);
+          inFlightKept = true;
+        } else if (writeScope.heldBack(writers.get(id))) {
+          keep.add(key);
+          // WHAT WAS WRITTEN BEFORE IT IS SENT (the #2767 review): that
+          // write's answer waits for this take, which would otherwise
+          // count as covering a row that is nowhere in it.
+          const under = writeScope.underHeld('m', id);
+          if (under && under.owed && under.image) {
+            entries.push({ handle: handle, realmId: realmId, key: key,
+                           writer: under.writer, image: under.image,
+                           at: under.at });
+          }
         } else {
-          entries.push({ handle: handle, realmId: realmId, key: key });
+          // The writer as of the take. A note that lands while the rows
+          // are sealed belongs to a later batch and must not re-label this
+          // one (#2454).
+          entries.push({ handle: handle, realmId: realmId, key: key,
+                         writer: writeScope.writerOf(writers.get(id)) });
         }
       });
       if (keep.size === 0) {
@@ -2075,10 +2388,10 @@ function takeDisjoint() {
   // the next note asks for a flush again. A take that removed nothing because
   // every key is held leaves the ask in place: the deferred waiter is the
   // flush, and a new note must not schedule a second one beside it.
-  if (entries.length > 0 || journal.size === 0) {
+  if (entries.length > 0 || journal.size === 0 || !inFlightKept) {
     flushAsked = false;
   }
-  const covers = journal.size === 0;
+  const covers = journal.size === 0 || !inFlightKept;
   const readAt = generation;
   log.debug("Leaving takeDisjoint(). " + entries.length + " key(s).");
   return {
@@ -2107,19 +2420,41 @@ function idsOf(entries) {
 /**
  * Reads and seals a snapshotted take. A NUL key and a value that will not
  * serialise are left out, as they were when this lived inside `flush()`.
- * @param {Array<{handle: string, realmId: string, key: string}>} entries
+ * @param {Array<{handle: string, realmId: string, key: string,
+ *   writer?: number, image?: any, at?: number}>} entries
  * @returns `{ upserts, deletes, unsealable }`
  */
 function rowsFrom(entries) {
   log.debug("Entering rowsFrom().");
-  const upserts = [];
-  const deletes = [];
+  // Read now, committed later. The drop of a row from this take carries
+  // this position, so a write of the same key made after the read is not
+  // refused for it (#1590).
+  const writeTaken = writeScope.takePosition();
+  let upserts = [];
+  let deletes = [];
   let unsealable = 0;
   const missing = new Set();
+  // A request whose take holds a row the column can never store. Its other
+  // rows in this take are withheld with it (#2454). Writer 0 is not in here.
+  const condemned = new Set();
+  const writerKeys = new Map();
   entries.forEach(function (entry) {
     const handle = entry.handle;
     const realmId = entry.realmId;
     const key = entry.key;
+    const demand = demandId(handle, realmId, key);
+    const writer = entry.writer || 0;
+    // An image was read when the write over it was made, not now.
+    const readAt = entry.image ? Number(entry.at) || 0 : writeTaken;
+    if (writer) {
+      let owned = writerKeys.get(writer);
+      if (!owned) {
+        owned = [];
+        writerKeys.set(writer, owned);
+      }
+      owned.push({ handle: handle, realmId: realmId, key: key,
+                   demand: demand });
+    }
     const row = realms.handleFor(handle);
     if (!row) {
       // Unreachable unless a handle is journalled by something that is not a
@@ -2145,6 +2480,13 @@ function rowsFrom(entries) {
     // written; the store keeps the value in memory. Said once per store.
     if (String(key).indexOf('\u0000') >= 0 ||
         String(realmId).indexOf('\u0000') >= 0) {
+      if (writer) {
+        // A request that wrote a NUL key is refused, and so is every
+        // other row of that request in this take. Keeping the NUL in
+        // memory and committing its siblings is the gap (#2454).
+        condemned.add(writer);
+        return;
+      }
       if (!nulKeyWarned.has(handle)) {
         nulKeyWarned.add(handle);
         log.error(errorCodes.tag('STS-STORE-0063') +
@@ -2155,18 +2497,27 @@ function rowsFrom(entries) {
       }
       return;
     }
-    const present = row.read(realmId, key);
+    const present = entry.image || row.read(realmId, key);
     if (!present || !present.present) {
       const gone = columnsFor(handle, realmId, storedKey(row, key));
+      if (!gone) {
+        // Its sealed NAME was refused (ASVS 11.3.4): kept, not filed under
+        // the plaintext name.
+        requeueRefused(handle, realmId, key);
+        return;
+      }
+      noteEnded(row, realmId, key);
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
+                     takenAt: readAt, writer: writer,
+                     fromImage: !!entry.image,
                      // The key as the STORE knows it, for the retry — see
                      // the catch below.
                      journalKey: key,
                      own: row.merge === 'own',
                      // An ENDED key leaves a tombstone. See
                      // ENDED ROWS below.
-                     tombstone: row.tombstone === true,
+                     tombstone: endsForGood(row, key),
                      // An on-demand store's index rows go with it (#820),
                      // its sort row among them (2026-10-22).
                      indexed: isIndexed(row) });
@@ -2188,16 +2539,44 @@ function rowsFrom(entries) {
                 'persistence: "' + handle + '" holds a value under "' +
                 key + '" that will not serialise: ' + e.message);
     }
+    if (body === null && typeof keystore.sealWasRefused === 'function' &&
+        keystore.sealWasRefused()) {
+      // NO ENCRYPTIONS HELD UNDER THE DATA KEY (ASVS 5.0.0 11.3.4,
+      // STS-KEYS-0245, said by the keystore). The value is NOT dropped:
+      // the key goes back on the journal without asking for a flush, and
+      // the flush is asked for once the data-key rows the keystore is
+      // reserving through have landed — a promise, not a timer.
+      requeueRefused(handle, realmId, key);
+      return;
+    }
     if (body === null) {
+      // A VALUE THAT WILL NOT SERIALISE IS LOST like a poison row. Writer
+      // 0 is dropped and left in memory. A request's row condemns that
+      // request: its siblings in this take are withheld below, and the
+      // undo puts memory back (#2454).
       unsealable++;
+      if (writer) {
+        condemned.add(writer);
+        return;
+      }
+      writeScope.dropped('m', demand,
+                         lostRowSentence(handle, realmId), readAt);
       return;
     }
     // Built first and merged into after: the merger writes the merged
     // record's expiry back onto it. `any`, because `merge` is filled in.
     const columns = columnsFor(handle, realmId, storedKey(row, key));
+    if (!columns) {
+      // The body sealed and the NAME's seal was refused (ASVS 11.3.4:
+      // `minted-key` is a class of its own, counted apart): the row waits
+      // rather than being filed under its plaintext name.
+      requeueRefused(handle, realmId, key);
+      return;
+    }
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
-                   journalKey: key, body: body,
+                   journalKey: key, body: body, takenAt: readAt,
+                   writer: writer, fromImage: !!entry.image,
                    // WHEN THE RECORD IS DEAD (#333), or null: what the
                    // restore and the expiry purge read. See expiryOf().
                    expiresAt: expiryOf(row, present.value, key, realmId),
@@ -2222,7 +2601,7 @@ function rowsFrom(entries) {
                    // applied before it can answer. See the driver's
                    // recordChanges() and replication's syncNow().
                    own: row.merge === 'own',
-                   tombstone: row.tombstone === true,
+                   tombstone: endsForGood(row, key),
                    merge: undefined });
     if (row.mergeRow) {
       upsert.merge = mergerFor(row, handle, key, present.value, upsert,
@@ -2230,6 +2609,31 @@ function rowsFrom(entries) {
     }
     upserts.push(upsert);
   });
+  if (condemned.size) {
+    // Withheld after the walk: a sibling may have been pushed before the
+    // poison row was seen. None of that request's rows in this take are
+    // sent, and memory goes back to the value the request replaced.
+    upserts = upserts.filter(function (one) {
+      return !condemned.has(one.writer);
+    });
+    deletes = deletes.filter(function (one) {
+      return !condemned.has(one.writer);
+    });
+    condemned.forEach(function (writer) {
+      const owned = writerKeys.get(writer) || [];
+      const own = new Set();
+      owned.forEach(function (one) {
+        own.add('m\u0000' + one.demand);
+        writeScope.dropped('m', one.demand,
+                           lostRowSentence(one.handle, one.realmId),
+                           writeTaken);
+      });
+      writeScope.rollback(writer, { kind: 'm', own: own });
+      forgetWriter(writer, owned.map(function (one) {
+        return one.demand;
+      }));
+    });
+  }
   log.debug("Leaving rowsFrom().");
   return { upserts: upserts, deletes: deletes, unsealable: unsealable };
 }
@@ -2530,6 +2934,27 @@ function continueDeferred(promise, born) {
   return chained;
 }
 
+// A committed row's earlier undo images are obsolete, and so is the writer
+// stamp: the next note of the key is a new write (#2454). Only the images
+// taken before the row was read (#2483): a write of the key after the take
+// is not in this save, and its request may still have to be put back. A
+// key journalled again keeps its stamp, which names that later write.
+function releaseMinted(upserts, deletes) {
+  log.debug("Entering releaseMinted().");
+  upserts.concat(deletes).forEach(function (row) {
+    const id = demandId(row.handle, row.realm, row.journalKey);
+    writeScope.releaseKey('m', id,
+      typeof row.takenAt === 'number' ? row.takenAt : undefined);
+    if (row.fromImage) {
+      writeScope.underSaved('m', id, row.takenAt);
+    }
+    if (!journalled(row.handle, row.realm, row.journalKey)) {
+      writers.delete(id);
+    }
+  });
+  log.debug("Leaving releaseMinted().");
+}
+
 /**
  * Writes one taken batch and registers it in flight before returning, so a
  * same-key note in this turn cannot join it. Resolves; it does not reject.
@@ -2541,10 +2966,12 @@ function continueDeferred(promise, born) {
  * @param {number} readAt - the generation at the take
  * @param {number} flushStartedAt - when the take began
  * @param {Set<string>} keys - every key the take removed, sealed or not
+ * @param {Function} [via] - sends the rows in place of `driver.saveMinted()`
+ *   (`flush({ via })`, #1590 P4a part 2 (b))
  * @returns the save's promise
  */
 function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
-                    flushStartedAt, keys) {
+                    flushStartedAt, keys, via) {
   log.debug("Entering commitRows().");
   const born = flightLife;
   if (!upserts.length && !deletes.length) {
@@ -2629,6 +3056,7 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
       .map(function (r) { return r.del; });
     return Promise.resolve(driver.saveMinted(ups, dels)).then(function (result) {
       applyCommitted(ups, dels, result);
+      releaseMinted(ups, dels);
       committed.ups += ups.length;
       committed.dels += dels.length;
       log.debug("Leaving commitSlice(). Committed.");
@@ -2676,10 +3104,143 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
       return commitSlice(slice.slice(mid));
     });
   };
-  // The whole batch already failed permanently, so begin by splitting it.
+  // One group per request, in the order each request's first row appeared.
+  // Writer 0 is a single group: the #1347 bisect, unchanged. A request's
+  // rows are one save (#2454).
+  const groups = [];
+  const groupOf = new Map();
+  tagged.forEach(function (row) {
+    const writer = (row.up || row.del).writer || 0;
+    let group = groupOf.get(writer);
+    if (!group) {
+      group = { writer: writer, rows: [] };
+      groupOf.set(writer, group);
+      groups.push(group);
+    }
+    group.rows.push(row);
+  });
+  // The poison row of one request. Nothing of that request was written.
+  // `probeMinted`, when a test installed it, names the one row; without it
+  // the whole request is the drop. It must not write.
+  const dropOperation = function (group, poison, err) {
+    log.debug("Entering dropOperation(). " + poison.length);
+    const ups = poison.filter(function (r) { return r.up; })
+      .map(function (r) { return r.up; });
+    const dels = poison.filter(function (r) { return r.del; })
+      .map(function (r) { return r.del; });
+    const dropped = recordPoisonDrop(ups, dels, err);
+    droppedList.push(dropped);
+    const named = new Set(poison);
+    if (poison.length < group.rows.length) {
+      group.rows.forEach(function (row) {
+        if (named.has(row)) {
+          return;
+        }
+        const plain = row.up || row.del;
+        writeScope.dropped('m',
+          demandId(plain.handle, plain.realm, plain.journalKey),
+          lostRowSentence(plain.handle, plain.realm), plain.takenAt);
+      });
+    }
+    const groupRows = group.rows.map(function (row) {
+      return row.up || row.del;
+    });
+    writeScope.rollback(group.writer,
+                        { kind: 'm', own: ownKeys(groupRows) });
+    forgetWriter(group.writer, groupRows.map(function (row) {
+      return demandId(row.handle, row.realm, row.journalKey);
+    }));
+    log.error(errorCodes.tag('STS-STORE-0092') +
+              'persistence: a business operation\'s minted rows were ' +
+              'DROPPED because one of them can never commit (' +
+              err.message + '). None of that operation was written; its ' +
+              'memory is restored. A post-mortem names the poison ' +
+              '(store: ' + dropped.handles.join(', ') + '; realm: ' +
+              dropped.realms.join(', ') + '). #2454.');
+    reportPoisonDrop(dropped);
+    log.debug("Leaving dropOperation().");
+    return Promise.resolve({ done: true });
+  };
+  const namePoison = function (group, err) {
+    log.debug("Entering namePoison(). " + group.rows.length);
+    const slice = group.rows;
+    if (slice.length <= 1 || typeof driver.probeMinted !== 'function') {
+      log.debug("Leaving namePoison(). The whole operation is the drop.");
+      return dropOperation(group, slice, err);
+    }
+    const probeAt = function (index) {
+      if (index >= slice.length) {
+        log.debug("Leaving namePoison(). No single row was permanent.");
+        return dropOperation(group, slice, err);
+      }
+      const one = slice[index];
+      const ups = one.up ? [one.up] : [];
+      const dels = one.del ? [one.del] : [];
+      return Promise.resolve().then(function () {
+        return driver.probeMinted(ups, dels);
+      }).then(function () {
+          return probeAt(index + 1);
+        }, function (probeErr) {
+          if (!sqlDialect.isPermanentDataError(probeErr)) {
+            log.debug("Leaving namePoison(). The probe was not permanent.");
+            return { done: false, err: probeErr, unfinished: slice };
+          }
+          log.debug("Leaving namePoison(). Named the poison row.");
+          return dropOperation(group, [one], probeErr);
+        });
+    };
+    return probeAt(0);
+  };
+  // One save of a request's rows. A permanent failure names the poison and
+  // restores the request. A non-permanent failure re-journals the group.
+  const commitOwned = function (group) {
+    log.debug("Entering commitOwned(). " + group.rows.length);
+    const ups = group.rows.filter(function (r) { return r.up; })
+      .map(function (r) { return r.up; });
+    const dels = group.rows.filter(function (r) { return r.del; })
+      .map(function (r) { return r.del; });
+    return Promise.resolve(driver.saveMinted(ups, dels)).then(
+      function (result) {
+        applyCommitted(ups, dels, result);
+        releaseMinted(ups, dels);
+        committed.ups += ups.length;
+        committed.dels += dels.length;
+        log.debug("Leaving commitOwned(). Committed.");
+        return { done: true };
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          log.debug("Leaving commitOwned(). Non-permanent.");
+          return { done: false, err: err, unfinished: group.rows };
+        }
+        return namePoison(group, err);
+      });
+  };
+  // Writer 0 is bisected. Each request is one save, then the next group.
+  // A non-permanent stop re-journals that group and every group not yet
+  // tried. A group already committed stays committed.
   const isolatePermanent = function (err) {
     log.debug("Entering isolatePermanent(). " + tagged.length);
-    return isolateSlice(tagged, err).then(function (outcome) {
+    const step = function (index) {
+      if (index >= groups.length) {
+        return Promise.resolve({ done: true });
+      }
+      const group = groups[index];
+      const run = group.writer ? commitOwned(group)
+        : isolateSlice(group.rows, err);
+      return run.then(function (outcome) {
+        if (!outcome.done) {
+          let rest = outcome.unfinished;
+          for (let i = index + 1; i < groups.length; i += 1) {
+            rest = rest.concat(groups[i].rows);
+          }
+          log.debug("Leaving isolatePermanent(). A non-permanent error " +
+                    "stopped the split.");
+          return { done: false, err: outcome.err, unfinished: rest };
+        }
+        return step(index + 1);
+      });
+    };
+    return step(0).then(function (outcome) {
       if (!outcome.done) {
         const plain = outcome.unfinished.map(function (r) {
           return r.up || r.del;
@@ -2718,7 +3279,8 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
       return { skipped: true };
     }
     flushSentAt = Date.now();
-    return driver.saveMinted(upserts, deletes);
+    return typeof via === 'function' ? via(upserts, deletes)
+      : driver.saveMinted(upserts, deletes);
   }).then(function (result) {
     if (born !== flightLife || (result && result.skipped)) {
       return { written: false };
@@ -2731,6 +3293,7 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
       rows: upserts.length + deletes.length,
       total: doneAt - flushStartedAt });
     applyCommitted(upserts, deletes, result);
+    releaseMinted(upserts, deletes);
     ensureTombstoneJob();
     writes++;
     lastWriteAt = new Date().toISOString();
@@ -2753,9 +3316,12 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
     // 25,445 times. The earlier fix dropped the whole batch, but a revocation
     // (admin_stats.revokedJtis, revokedArtifacts, access_token_status.invalid,
     // vc_status.entries, gnap.biscuitRevocations) is an UPSERT in that batch,
-    // so dropping it whole lost revocations. So `isolatePermanent()` bisects:
-    // it commits every row it can and drops ONLY the row that fails by itself,
-    // writing the STS-STORE-0092 post-mortem for that one. No good row is lost.
+    // so dropping it whole lost revocations. So `isolatePermanent()` bisects
+    // the rows no request owns, and keeps one request's rows as one save
+    // (#2454): a permanent failure of that save writes none of them and
+    // restores its memory. A row no request owns is still dropped alone.
+    // The STS-STORE-0092 post-mortem names the poison. No one else's row
+    // is lost.
     // The classifier is NARROW (SQLSTATE class 22 / the MariaDB data errnos): a
     // deadlock (40001/40P01) or a unique race (23505) is NOT permanent and
     // falls through to the re-journal below.
@@ -2816,16 +3382,28 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
  * and a second save of any other keys may run beside it, at most two at a
  * time. On failure the keys go back into the journal. Resolves rather than
  * rejects.
+ * **`options.via` sends the batch in a transaction of the caller's**
+ * (#1590 P4a part 2 (b)): `persistence.js`'s flush hands its minted rows to
+ * the same transaction as its realms, settings, key rows and directory. It
+ * is called at most once, with the rows, and answers what
+ * `driver.saveMinted()` would; a rejection is handled as the driver's. Only
+ * a take that goes straight to the store uses it, so a caller asks
+ * `joinable()` first, which is what makes the take go straight there.
+ * @param {{ via?: Function }} [options]
  * @returns a promise of `{ written, upserts, deletes }`, or `{ written:
  * false }` with `error` when nothing was written or the write failed
  */
-function flush() {
+function flush(options) {
   log.debug('Entering flush().');
+  const via = options && typeof options.via === 'function'
+    ? options.via : null;
   if (!enabled()) {
     // The journal is cleared rather than kept. A process that is not
     // persisting minted state must not accumulate the names of every session
     // it has ever held — which is a memory leak whose size is the service's
-    // whole traffic.
+    // whole traffic. The write scope's images of those keys go with them
+    // (#2483), for the same reason and with the same size.
+    forgetWholeJournal();
     journal.clear();
     flushAsked = false;
     committedAt = generation;
@@ -2847,6 +3425,7 @@ function flush() {
     return Promise.resolve({ written: false, deferred: true });
   }
   if (!keystore.sealed()) {
+    forgetWholeJournal();
     journal.clear();
     flushAsked = false;
     committedAt = generation;
@@ -2999,7 +3578,7 @@ function flush() {
   try {
     const built = rowsFrom(taken.entries);
     settled = commitRows(built.upserts, built.deletes, built.unsealable,
-      taken.takenAt, taken.covers, taken.readAt, startedAt, ids);
+      taken.takenAt, taken.covers, taken.readAt, startedAt, ids, via);
   } finally {
     reserving = previous;
   }
@@ -3013,6 +3592,21 @@ function flush() {
 
 // The generation every key journalled so far has reached, and the one whose
 // writes have settled in the store.
+/**
+ * Tells whether a `flush({ via })` now would take the journal straight to
+ * the store: something is journalled and no other minted save is in flight
+ * or waiting to be sent, so the take neither waits for a slot nor joins an
+ * open batch (#1590 P4a part 2 (b)).
+ * @returns true when the minted rows can join the caller's transaction
+ */
+function joinable() {
+  log.debug("Entering joinable().");
+  const answer = journal.size > 0 && activeFlightCount() === 0 &&
+    !(openBatch && openBatch.life === flightLife);
+  log.debug("Leaving joinable(). " + answer);
+  return answer;
+}
+
 /**
  * Returns the generation every key journalled so far has reached.
  * @returns the generation counter
@@ -3219,6 +3813,15 @@ function failing() {
 // back — through the scheduler job `persistence.tombstone-purge`. 0 keeps
 // them with everything else.
 // ---------------------------------------------------------------------------
+// Whether a deleted key of a store leaves a tombstone: `tombstone` is true, or
+// a function of the key (a Shared Signals stream's, whose own receivers are
+// made again under the id they had).
+// Hot path: every row of every save. No Entering/Leaving pair.
+function endsForGood(row, key) {
+  return typeof row.tombstone === 'function' ? row.tombstone(key) === true
+    : row.tombstone === true;
+}
+
 // THE TIER A ROW IS SEALED FOR (#98). A handle `tiers.js` has not classified
 // is sealed as CELL — the tier that keeps it where it was made — and the
 // refusal that makes an unclassified store an error is `tests/cell_tiers.js`,
@@ -3255,6 +3858,11 @@ function tierOfHandle(handle) {
 const NAME_LABEL = 'minted-key';
 
 // The two columns a row is written with: `{ key, keySealed }`.
+// NULL when the name's seal was REFUSED for want of encryptions under its
+// data key (ASVS 5.0.0 11.3.4): the caller keeps the row journalled, since
+// filing it under the plaintext name with no sealed copy is what this
+// function exists to prevent. Where no digest key is held at all, the name
+// is the column, as before.
 function columnsFor(handle, realmId, storedName) {
   log.debug("Entering columnsFor().");
   const digest = keyColumnOf(handle, realmId, storedName);
@@ -3270,6 +3878,11 @@ function columnsFor(handle, realmId, storedName) {
   } catch (e) {
     log.debug("Caught in columnsFor(): " + ((e && e.message) || e));
     sealed = '';
+  }
+  if (!sealed && typeof keystore.sealWasRefused === 'function' &&
+      keystore.sealWasRefused()) {
+    log.debug("Leaving columnsFor(). The name's seal was refused.");
+    return null;
   }
   log.debug("Leaving columnsFor().");
   return sealed ? { key: digest, keySealed: sealed }
@@ -3319,7 +3932,7 @@ let demandBridge = null;
 // merges, whose keys are recomputed from the merged row in the transaction.
 // ---------------------------------------------------------------------------
 const committedLookups = new Map();
-const COMMITTED_LOOKUPS_MAX = 100000;
+const COMMITTED_LOOKUPS_MAX = PersistenceProperties.COMMITTED_LOOKUPS_MAX;
 
 // The lookups to write, or null when they are the committed ones. The sort
 // value is part of what is compared (2026-10-22, #820): a row whose index
@@ -3461,6 +4074,146 @@ function residentIn(declared, realmId, key, present) {
   log.debug("Leaving residentIn().");
 }
 
+// Puts one minted key back to the image the request's first write replaced.
+// A segmented array is not snapshotted (its restore rebuilds the ring), so
+// this never sees one. Quiet: restore and remove do not journal. A previous
+// owner is re-noted so its value is still owed to the store (#2454), and so
+// is a unit's abort (`journal`, #1590 P1), which may undo a row an earlier
+// save already wrote: noted as no request's.
+//
+// A KEY THIS PROCESS NEVER HELD (`image.unknown`, #1590): a row of an
+// on-demand store, or a session outside the window, that another process may
+// have stored. Putting back "absent" journalled a DELETE, so a rolled-back
+// request ended a session it had only touched. The unit's rows are held out
+// of the store until it hands over, so before that there is nothing there of
+// it to take back: the key is forgotten here and in the journal, and the
+// next read asks the store. Once handed over the row may be the unit's own,
+// and is deleted as before.
+function undoMinted(demand, image, nextOwner, journal, handedOver) {
+  log.debug("Entering undoMinted().");
+  const text = String(demand);
+  const first = text.indexOf('\u0000');
+  const second = first < 0 ? -1 : text.indexOf('\u0000', first + 1);
+  if (first < 0 || second < 0 || !image) {
+    log.debug("Leaving undoMinted(). Not a demand id.");
+    return;
+  }
+  const handle = text.slice(0, first);
+  const realmId = text.slice(first + 1, second);
+  const key = text.slice(second + 1);
+  const row = realms.handleFor(handle);
+  if (!row) {
+    log.debug("Leaving undoMinted(). No store.");
+    return;
+  }
+  if (image.unknown && !handedOver) {
+    forgetUnheld(row, handle, realmId, key, image);
+    log.debug("Leaving undoMinted(). Forgotten, not deleted.");
+    return;
+  }
+  if (row.shape === 'obj') {
+    // restore() MERGES. Remove first, or a field this write added stays.
+    if (typeof row.remove === 'function') {
+      row.remove(realmId, key);
+    }
+    if (image.present && typeof row.restore === 'function') {
+      row.restore(realmId, key, image.value);
+    }
+  } else if (image.present && typeof row.restore === 'function') {
+    row.restore(realmId, key, image.value);
+  } else if (typeof row.remove === 'function') {
+    row.remove(realmId, key);
+  }
+  if (typeof row.residentAdd === 'function') {
+    residentIn(row, realmId, key, !!image.present);
+  }
+  if (image.present) {
+    endedKeys.delete(text);
+  }
+  if (!nextOwner) {
+    writers.delete(text);
+  }
+  if (nextOwner || journal) {
+    if (nextOwner) {
+      writers.set(text, nextOwner);
+    }
+    requeuing = true;
+    try {
+      note(handle, realmId, key === '' ? null : key);
+    } finally {
+      requeuing = false;
+    }
+  }
+  log.debug("Leaving undoMinted().");
+}
+
+// The undo of a write of a key this process did not hold: see above.
+function forgetUnheld(row, handle, realmId, key, image) {
+  log.debug("Entering forgetUnheld().");
+  row.remove(realmId, key);
+  const byRealm = journal.get(handle);
+  const keys = byRealm && byRealm.get(realmId);
+  if (keys) {
+    keys.delete(key);
+    if (!keys.size) {
+      byRealm.delete(realmId);
+    }
+    if (!byRealm.size) {
+      journal.delete(handle);
+    }
+  }
+  writers.delete(demandId(handle, realmId, key));
+  if (typeof row.residentAdd === 'function') {
+    residentIn(row, realmId, key, image.resident);
+  }
+  if (typeof row.forgetAbsent === 'function') {
+    row.forgetAbsent(realmId, key);
+  }
+  const sessionWindow = handle === 'authn.sessions' ? sessionWindowIfOn()
+    : null;
+  if (sessionWindow) {
+    sessionWindow.forget(realmId, key);
+  }
+  log.debug("Leaving forgetUnheld().");
+}
+
+writeScope.setApplier('m', undoMinted);
+// A minted key in a save already sealed or sent (#2483): `heldIds()` once
+// per rollback. The failing save's own keys are named by the caller.
+writeScope.setBusy('m', function mintedBusy() {
+  log.debug("Entering mintedBusy().");
+  const held = heldIds();
+  log.debug("Leaving mintedBusy(). " + held.size);
+  return function (id) {
+    return held.has(String(id));
+  };
+});
+
+// The keys (`m` + NUL + demand id) of rows a failing save holds, which its
+// rollback always puts back (#2483).
+function ownKeys(rows) {
+  log.debug("Entering ownKeys(). " + rows.length);
+  const own = new Set();
+  rows.forEach(function (row) {
+    own.add('m\u0000' + demandId(row.handle, row.realm, row.journalKey));
+  });
+  log.debug("Leaving ownKeys().");
+  return own;
+}
+
+// After a rollback: a stamp still naming the refused request is gone with
+// it (#2483). A key it wrote with no frame (a ring, which is not
+// snapshotted) has nothing to put back and must not keep a stamp for ever.
+function forgetWriter(writer, ids) {
+  log.debug("Entering forgetWriter(). " + ids.length);
+  ids.forEach(function (id) {
+    if (writers.get(id) === writer) {
+      writers.delete(id);
+    }
+  });
+  log.debug("Leaving forgetWriter().");
+}
+
 // A key another process wrote is no longer known to be absent here (#820
 // part 2): `forgetAbsent()` on the store's handle, where it has one.
 function forgetAbsentIn(declared, realmId, key) {
@@ -3563,10 +4316,10 @@ function loadResidentKeys(filter) {
 // CONFLICT DO NOTHING), and the mark is written only after a complete walk.
 // ---------------------------------------------------------------------------
 const BACKFILL_JOB = 'persistence.minted-index-backfill';
-const BACKFILL_EVERY_MS = 5 * 60 * 1000;
-const BACKFILL_BATCH = 1000;
-const BACKFILL_PAUSE_MS = 10;
-const BACKFILL_HEAP_SHARE = 0.85;
+const BACKFILL_EVERY_MS = PersistenceProperties.BACKFILL_EVERY_MS;
+const BACKFILL_BATCH = PersistenceProperties.BACKFILL_BATCH;
+const BACKFILL_PAUSE_MS = PersistenceProperties.BACKFILL_PAUSE_MS;
+const BACKFILL_HEAP_SHARE = PersistenceProperties.BACKFILL_HEAP_SHARE;
 // The handles this process filed and marked: nothing is left to do for them.
 const indexBackfilled = new Set();
 let backfillJobRegistered = false;
@@ -3856,6 +4609,10 @@ function onDemandBridge() {
     const SyncQuery = require('../common/sync_query');
     demandBridge = new SyncQuery({
       connection: driver.bridgeConnection(),
+      // A rotated password (#2412), at the thread's next start.
+      connectionOf: function () {
+        return driver.bridgeConnection();
+      },
       timeoutMs: function () {
         return Number(config.value('ldap.workerDirectoryTimeoutMs'));
       },
@@ -4174,7 +4931,7 @@ function onDemandCountAsync(handle, realmId) {
 // asked instead, which is milliseconds at that size. The threshold is an
 // on-demand store's held bound (20,000): a store that would fit in memory is
 // counted, one that would not is estimated, and the answer says which.
-const ESTIMATE_EXACT_BELOW = 20000;
+const ESTIMATE_EXACT_BELOW = PersistenceProperties.ESTIMATE_EXACT_BELOW;
 
 /**
  * How many live rows an on-demand store holds in one realm: the planner's
@@ -4321,7 +5078,7 @@ function nameOfRow(row) {
 // worker's busy time on 8081 went to applying other processes' changes.
 // Held for the page only (`endPrefetch()` drops it) and bounded.
 const openedNames = new Map();
-const OPENED_NAMES_MAX = 20000;
+const OPENED_NAMES_MAX = PersistenceProperties.OPENED_NAMES_MAX;
 
 function nameOfChangeHalf(text) {
   log.debug("Entering nameOfChangeHalf().");
@@ -4369,7 +5126,25 @@ function mergerFor(row, handle, key, mine, upsert, realmId) {
       // Only the ciphertext that will be written. A throw above leaves the
       // columns flush took from this process's copy, which is the body the
       // driver keeps when this returns null (#350).
+      // A REFUSED SEAL HERE (ASVS 5.0.0 11.3.4, no encryptions held under
+      // the data key) is DOCUMENTED, not requeued: this runs inside the
+      // driver's transaction under the row's lock, where the row cannot be
+      // put back on the journal without failing every other row of the
+      // flush, so this process's copy (already sealed, and counted) is
+      // written as it is and another node's merge of this one row is lost
+      // — the outcome a merge that will not open has always had. It needs a
+      // key whose bound is spent and whose successor is not current, or a
+      // process with no block and no advance left, at the instant of a
+      // concurrent write of the same row on another node.
       if (!sealed) {
+        if (typeof keystore.sealWasRefused === 'function' &&
+            keystore.sealWasRefused()) {
+          log.warn(errorCodes.tag('STS-STORE-0056') + 'persistence: the ' +
+                   'merge of the "' + handle + '" row under "' + key +
+                   '" could not be sealed (no encryptions held under its ' +
+                   'data key, STS-KEYS-0245), so this process\'s copy is ' +
+                   'written as it is.');
+        }
         return sealed;
       }
       upsert.expiresAt = expiryOf(row, merged, key, realmId);
@@ -4409,8 +5184,9 @@ function settleDecided(result) {
              'it. Dropped here too.');
     const byRealm = journal.get(row.handle);
     const keys = byRealm ? byRealm.get(String(row.realm)) : null;
-    if (keys) {
-      keys.delete(String(row.journalKey));
+    if (keys && keys.delete(String(row.journalKey))) {
+      forgetJournal(row.handle, String(row.realm),
+                    new Set([String(row.journalKey)]));
     }
     applyLocally(store, row.realm, row.journalKey, undefined, true);
   });
@@ -4433,15 +5209,15 @@ function settleDecided(result) {
             merged.length + " merged.");
 }
 
-const TOMBSTONE_SWEEP_MS = 10 * 60 * 1000;
+const TOMBSTONE_SWEEP_MS = PersistenceProperties.TOMBSTONE_SWEEP_MS;
 // The sweep's scheduler job (#49 P5): see ensureTombstoneJob().
 const TOMBSTONE_JOB = 'persistence.tombstone-purge';
 // The global tier's half (#1313): see the paragraph below.
 const TOMBSTONE_GLOBAL_JOB = 'persistence.tombstone-purge-global';
 // Per tier, the expiry purge's bounds (EXPIRY_PURGE_BATCH and _MAX_BATCHES,
 // below): a sweep is a few short statements, never one delete of a backlog.
-const TOMBSTONE_BATCH = 5000;
-const TOMBSTONE_MAX_BATCHES = 20;
+const TOMBSTONE_BATCH = PersistenceProperties.TOMBSTONE_BATCH;
+const TOMBSTONE_MAX_BATCHES = PersistenceProperties.TOMBSTONE_MAX_BATCHES;
 let tombstoneJobRegistered = false;
 
 // THE SWEEP IS A SCHEDULER JOB (#49 P5): `persistence.tombstone-purge`, a
@@ -4679,12 +5455,12 @@ function ensureTombstoneJob(schedulerInstance) {
 // (#695, below: in a service deployed as cells each tier is its own job).
 // ---------------------------------------------------------------------------
 const EXPIRY_PURGE_JOB = 'persistence.minted-expiry-purge';
-const EXPIRY_PURGE_MS = 5 * 60 * 1000;
-const EXPIRY_PURGE_BATCH = 5000;
-const EXPIRY_PURGE_MAX_BATCHES = 20;
+const EXPIRY_PURGE_MS = PersistenceProperties.EXPIRY_PURGE_MS;
+const EXPIRY_PURGE_BATCH = PersistenceProperties.EXPIRY_PURGE_BATCH;
+const EXPIRY_PURGE_MAX_BATCHES = PersistenceProperties.EXPIRY_PURGE_MAX_BATCHES;
 // A realm another node is creating writes its minted rows and its registry
 // row in two transactions; an hour is far longer than the gap between them.
-const ORPHAN_GRACE_MS = 60 * 60 * 1000;
+const ORPHAN_GRACE_MS = PersistenceProperties.ORPHAN_GRACE_MS;
 let expiryPurgeJobRegistered = false;
 
 // ---------------------------------------------------------------------------
@@ -5178,7 +5954,7 @@ function nullExpiryOnly() {
 // started); this keeps it right if something does.
 // ---------------------------------------------------------------------------
 /** How long one slice of the restore may hold the event loop. */
-const RESTORE_SLICE_MS = 50;
+const RESTORE_SLICE_MS = PersistenceProperties.RESTORE_SLICE_MS;
 
 /**
  * Runs `fn` over `rows` in slices of at most `RESTORE_SLICE_MS`, with the
@@ -5565,7 +6341,12 @@ function status() {
       return { at: drop.at, code: drop.code, message: drop.message,
                rows: drop.rows, handles: drop.handles.slice(0),
                realms: drop.realms.slice(0) };
-    })
+    }),
+    // WHAT THE WRITE SCOPE HOLDS (#2483): before-images and owners of
+    // every kind, the requests taken off the undo path past a bound
+    // (STS-STORE-0187) and the keys a rollback left to a save in flight
+    // (STS-STORE-0188). Writer stamps are minted's own.
+    scope: Object.assign(writeScope.stats(), { writers: writers.size })
   };
 }
 
@@ -5604,7 +6385,10 @@ function reset() {
   commitHole = 0;
   reserving = null;
   inFlightDemand.clear();
+  forgetWholeJournal();
   journal.clear();
+  endedKeys.clear();
+  writers.clear();
   scheduler = null;
   flushAsked = false;
   requeuing = false;
@@ -5647,7 +6431,7 @@ function reset() {
 // How many sealed bodies one backfill transaction opens. The ceiling: a
 // start that cannot finish a page of this size is the upgrade, not a
 // smaller page.
-const SESSION_INDEX_BATCH = 500;
+const SESSION_INDEX_BATCH = PersistenceProperties.SESSION_INDEX_BATCH;
 
 function sessionIndexChangeFloor() {
   log.debug("Entering sessionIndexChangeFloor().");
@@ -5658,7 +6442,7 @@ function sessionIndexChangeFloor() {
 // How many skipped bodies the backfill names one line each; past it only the
 // count at the end says more (a store whose every body is unreadable must not
 // write a line per row).
-const SESSION_SKIP_LINES = 10;
+const SESSION_SKIP_LINES = PersistenceProperties.SESSION_SKIP_LINES;
 
 // Fills `sts_sessions` from sealed `authn.sessions` rows until the completion
 // row commits with the last page (#350). A non-empty table is not that mark:
@@ -5892,6 +6676,7 @@ module.exports = {
   supports: supports,
   enabled: enabled,
   dirty: dirty,
+  joinable: joinable,
   flush: flush,
   flushThrough: flushThrough,
   failing: failing,

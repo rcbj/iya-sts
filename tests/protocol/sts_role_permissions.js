@@ -56,6 +56,7 @@ const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -148,7 +149,7 @@ async function ok(url, payload, what) {
 async function codeCount(code) {
   log.debug("Entering codeCount(). " + code);
   const r = await send(API + "/audit?per=1&code=" + encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving codeCount().");
   return Number(r.body.matched || 0);
 }
@@ -239,7 +240,7 @@ function role(body) {
 async function roleRow(name) {
   log.debug("Entering roleRow(). " + name);
   const r = await send(API + "/roles?role=" + encodeURIComponent(name));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   const rows = (r.body.roles || []).filter(function (one) {
     return one.name === name;
   });
@@ -305,18 +306,20 @@ async function consoleRoles() {
   const person = await role({ action: "add-member", role: "ADMIN_WRITE",
                               kind: "user", member: PEOPLE.nobody });
   check("a person cannot be written onto a console role here", function () {
-    assert.strictEqual(person.status, 400, person.raw.slice(0, 300));
+    assert.strictEqual(person.status, HttpStatus.BAD_REQUEST, person.raw
+      .slice(0, 300));
     assert.ok(/roster/.test(person.raw), person.raw.slice(0, 300));
   });
   const removed = await role({ action: "delete-role", role: "ADMIN_READ" });
   check("a console role cannot be deleted", function () {
-    assert.strictEqual(removed.status, 400, removed.raw.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.BAD_REQUEST, removed.raw
+      .slice(0, 300));
   });
   const repermitted = await role({ action: "add-permission",
                                    role: "ADMIN_READ",
                                    permission: PERMISSION });
   check("and its permission cannot be changed", function () {
-    assert.strictEqual(repermitted.status, 400,
+    assert.strictEqual(repermitted.status, HttpStatus.BAD_REQUEST,
                        repermitted.raw.slice(0, 300));
   });
   log.debug("Leaving consoleRoles().");
@@ -361,7 +364,8 @@ async function claimConsole() {
     cookies.keep(answered);
   }
   let at = await hop(answered.location || authorize);
-  for (let i = 0; i < 5 && (at.status === 302 || at.status === 303) &&
+  for (let i = 0; i < 5 && (at.status === HttpStatus.FOUND || at
+    .status === HttpStatus.SEE_OTHER) &&
        !/\/admin\/callback\?/.test(at.headers.get("location") || ""); i++) {
     at = await hop(at.headers.get("location"));
   }
@@ -387,7 +391,7 @@ async function people() {
   check("once the roster names somebody, a person with no role is issued " +
         "neither admin scope, and one STS-ADMIN-0821 row records it",
         function () {
-    assert.strictEqual(nobody.answer.status, 200, nobody.answer.raw
+    assert.strictEqual(nobody.answer.status, HttpStatus.OK, nobody.answer.raw
       .slice(0, 300));
     assert.strictEqual(scopesOf(nobody.answer), "openid");
     assert.strictEqual(nobody.grew, 1, "STS-ADMIN-0821 rows grew by " +
@@ -411,7 +415,8 @@ async function people() {
   const only = await personToken(PEOPLE.reader, "admin:write");
   check("only admin:write, for a holder of Admin Read, is invalid_scope",
         function () {
-    assert.strictEqual(only.status, 400, only.raw.slice(0, 300));
+    assert.strictEqual(only.status, HttpStatus.BAD_REQUEST, only.raw.slice(0,
+      300));
     assert.strictEqual(only.body.error, "invalid_scope");
   });
   log.debug("Leaving people().");
@@ -423,7 +428,8 @@ async function machines() {
   const bare = await machineToken(MACHINE, "admin:read admin:write");
   check("a client declaring both admin scopes but holding no role is " +
         "issued neither", function () {
-    assert.strictEqual(bare.status, 400, bare.raw.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, bare.raw.slice(0,
+      300));
     assert.strictEqual(bare.body.error, "invalid_scope");
   });
   await ok(API + "/roles/add-member", { role: "ADMIN_READ",
@@ -444,7 +450,8 @@ async function machines() {
   const notIn = await machineToken(MACHINE, "device:compliance");
   check("a client declaring device:compliance but not in the role is not " +
         "issued it", function () {
-    assert.strictEqual(notIn.status, 400, notIn.raw.slice(0, 300));
+    assert.strictEqual(notIn.status, HttpStatus.BAD_REQUEST, notIn.raw.slice(0,
+      300));
     assert.strictEqual(notIn.body.error, "invalid_scope");
   });
   await ok(API + "/roles/add-member", { role: "DEVICE_COMPLIANCE",
@@ -458,7 +465,8 @@ async function machines() {
   const gone = await role({ action: "delete-role",
                             role: "DEVICE_COMPLIANCE" });
   check("and the role cannot be deleted", function () {
-    assert.strictEqual(gone.status, 400, gone.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.BAD_REQUEST, gone.raw.slice(0,
+      300));
   });
   log.debug("Leaving machines().");
 }
@@ -477,7 +485,7 @@ async function gatedPermission() {
   });
   check("gating a name the resource does not define is refused, " +
         "recorded as STS-REG-0090", function () {
-    assert.strictEqual(badGate.answer.status, 400,
+    assert.strictEqual(badGate.answer.status, HttpStatus.BAD_REQUEST,
                        badGate.answer.raw.slice(0, 300));
     assert.strictEqual(badGate.grew, 1);
   });
@@ -486,7 +494,8 @@ async function gatedPermission() {
     "gated read");
   const refused = await personToken(PEOPLE.nobody, PERMISSION);
   check("gated, a person holding no role naming it is refused", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 300));
     assert.strictEqual(refused.body.error, "invalid_scope");
   });
   const readers = "rp-readers";
@@ -499,12 +508,13 @@ async function gatedPermission() {
                               permission: "admin:read" });
   check("a native permission cannot be put on an ordinary role",
         function () {
-    assert.strictEqual(native.status, 400, native.raw.slice(0, 300));
+    assert.strictEqual(native.status, HttpStatus.BAD_REQUEST, native.raw
+      .slice(0, 300));
   });
   const nobodyDefines = await role({ action: "add-permission", role: readers,
                                      permission: RESOURCE_BASE + "delete" });
   check("nor a permission nobody defines", function () {
-    assert.strictEqual(nobodyDefines.status, 400,
+    assert.strictEqual(nobodyDefines.status, HttpStatus.BAD_REQUEST,
                        nobodyDefines.raw.slice(0, 300));
   });
   const added = await ok(API + "/roles/add-permission", { role: readers,
@@ -540,7 +550,8 @@ async function applicationPermission() {
   const alone = await machineToken(MACHINE, WRITE);
   check("client_credentials asking only for a permission held by " +
         "delegation alone is invalid_scope", function () {
-    assert.strictEqual(alone.status, 400, alone.raw.slice(0, 300));
+    assert.strictEqual(alone.status, HttpStatus.BAD_REQUEST, alone.raw.slice(0,
+      300));
     assert.strictEqual(alone.body.error, "invalid_scope");
   });
   const beside = await coded("STS-OAUTH-0957", function () {
@@ -595,7 +606,8 @@ async function sharedSignals() {
   const bare = await machineToken(app, "ssf.read ssf.manage");
   check("client_credentials without membership is issued neither",
         function () {
-    assert.strictEqual(bare.status, 400, bare.raw.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, bare.raw.slice(0,
+      300));
     assert.strictEqual(bare.body.error, "invalid_scope");
   });
   await ok(API + "/roles/add-member", { role: "SSF_READ",

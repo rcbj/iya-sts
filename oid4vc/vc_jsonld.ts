@@ -19,8 +19,9 @@
 // FETCHES NOTHING.** It answers from the contexts below, which ship with
 // the service, and refuses every other URL — so a document that names a
 // context this service does not hold is not verified (and not signed), it
-// is refused with the URL named. `vendored/bbs2023.js` made the same choice
-// for bbs-2023 and this is the same rule for the other suites.
+// is refused with the URL named. `common/crypto_impl/bbs2023.js`, this
+// service's own since #663, made the same choice for bbs-2023 and this is
+// the same rule for the other suites.
 //
 // THE CONTEXTS, each fetched from its canonical URL on 2026-09-26 and kept
 // byte for byte (sha256 of the file here):
@@ -68,22 +69,23 @@
 // base keeps a relative IRI from being resolved against wherever the
 // document happened to be read.
 //
-// A LIBRARY (rule 3): no route. It requires `jsonld` (a dependency already,
-// for bbs2023.js) at first use, and `common/` leaves.
+// A LIBRARY (rule 3): no route. It requires `common/` leaves, and reaches
+// `jsonld` through `common/crypto.js` (#2647): RDFC-1.0 hashes every blank
+// node with SHA-256, so jsonld is a library that computes cryptography, and
+// only the crypto layer requires it. This file still decides every option
+// (safe mode, the null base, the loader below); `crypto.js` only makes the
+// call, and loads jsonld at the first one.
 // ---------------------------------------------------------------------------
 
 import fs = require('fs');
 import path = require('path');
 import helpers = require('../common/helpers');
-import LazyModule = require('../common/lazy_module');
 // `jsonld` IS REQUIRED AT FIRST USE (#348): a canonicalization is the first
 // use, and most processes of this service — every request worker that never
-// signs or verifies a Data Integrity proof — make none. See
-// `common/lazy_module.ts`.
-type JsonLd = typeof import('jsonld');
-const jsonld: JsonLd = LazyModule.of('jsonld', function () {
-  return require('jsonld') as JsonLd;
-}, helpers.log);
+// signs or verifies a Data Integrity proof — make none. Since #2647 it is
+// `common/crypto.js`'s door that requires it then, and this file holds no
+// binding of it.
+import stsCrypto = require('../common/crypto');
 import InstanceSlot = require('../common/instance_slot');
 
 interface VcJsonLdDeps {
@@ -316,7 +318,7 @@ class VcJsonLd {
     };
     let out: any;
     try {
-      out = await (jsonld as any).canonize(document, options);
+      out = await stsCrypto.jsonldCanonize(document, options);
     } catch (e) {
       log.debug("Caught in VcJsonLd.canonize(): " + ((e && e.message) || e));
       throw this.explained(e);
@@ -358,7 +360,7 @@ class VcJsonLd {
       inputFormat: 'application/n-quads', safe: true, base: null,
       canonizeOptions: this.canonizeOptions(o.canonicalIdMap)
     };
-    const out = await (jsonld as any).canonize(nquads, options);
+    const out = await stsCrypto.jsonldCanonize(nquads, options);
     log.debug("Leaving VcJsonLd.canonizeNQuads().");
     return String(out);
   }
@@ -376,7 +378,7 @@ class VcJsonLd {
     log.debug("Entering VcJsonLd.toNQuads().");
     let out: any;
     try {
-      out = await (jsonld as any).toRDF(document, {
+      out = await stsCrypto.jsonldToRdf(document, {
         format: 'application/n-quads', documentLoader: this.documentLoader(),
         safe: true, base: null, rdfDirection: 'i18n-datatype' });
     } catch (e) {
@@ -399,7 +401,7 @@ class VcJsonLd {
     log.debug("Entering VcJsonLd.expand().");
     let out: any;
     try {
-      out = await (jsonld as any).expand(document, {
+      out = await stsCrypto.jsonldExpand(document, {
         documentLoader: this.documentLoader(), safe: true, base: null });
     } catch (e) {
       log.debug("Caught in VcJsonLd.expand(): " + ((e && e.message) || e));
@@ -422,7 +424,7 @@ class VcJsonLd {
     log.debug("Entering VcJsonLd.compact().");
     let out: any;
     try {
-      out = await (jsonld as any).compact(document, context, {
+      out = await stsCrypto.jsonldCompact(document, context, {
         documentLoader: this.documentLoader(), safe: true, base: null,
         compactToRelative: false });
     } catch (e) {

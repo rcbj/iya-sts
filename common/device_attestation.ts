@@ -134,9 +134,10 @@ const APP_ATTEST_DEVELOPMENT = Buffer.from('appattestdevelop');
 
 // TPMA_OBJECT (TPM 2.0 Library Part 2, table 31): the three bits that say a
 // key was generated inside the TPM and can never be duplicated out of it.
-const TPMA_FIXED_TPM = 0x00000002;
-const TPMA_FIXED_PARENT = 0x00000010;
-const TPMA_SENSITIVE_DATA_ORIGIN = 0x00000020;
+import CommonProperties = require('./properties');
+const TPMA_FIXED_TPM = CommonProperties.TPMA_FIXED_TPM;
+const TPMA_FIXED_PARENT = CommonProperties.TPMA_FIXED_PARENT;
+const TPMA_SENSITIVE_DATA_ORIGIN = CommonProperties.TPMA_SENSITIVE_DATA_ORIGIN;
 
 // The typ a device key proof carries, so a DPoP proof or any other JWS
 // signed by the same key cannot be replayed as one (RFC 8725 section 3.11).
@@ -249,7 +250,7 @@ class DeviceAttestation {
   // a revocation check must read (#902) rather than what the caller sent.
   private async chainOf(leaf: Buffer, rest: Buffer[], anchors: Json,
                         variant?: string): Promise<Json> {
-    const { log, pki } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering DeviceAttestation.chainOf().");
     if (!CertificateTrust.anchorsAvailable('device-attestation',
                                            anchors.anchors)) {
@@ -689,7 +690,7 @@ class DeviceAttestation {
   // tcg-attest-tpm-certify: TPM2_Certify's output over the request's key.
   private async tpmCertify(stmtDer: Buffer, certs: Buffer[],
                            publicKeyPem: string): Promise<Json> {
-    const { log, stsCrypto, pki, config } = this.deps;
+    const { log, stsCrypto, pki } = this.deps;
     log.debug("Entering DeviceAttestation.tpmCertify().");
     const falsified = (why: string): Json => {
       log.debug("Entering falsified().");
@@ -719,8 +720,8 @@ class DeviceAttestation {
     }
     let requestJwk: Json = null;
     try {
-      requestJwk = stsCrypto.publicKeyOf(String(publicKeyPem || ''))
-        .export({ format: 'jwk' });
+      requestJwk = stsCrypto.exportJwk(
+        stsCrypto.publicKeyOf(String(publicKeyPem || '')));
     } catch (e) {
       log.debug("Caught in DeviceAttestation.tpmCertify(): " +
                 ((e && e.message) || e));

@@ -371,26 +371,32 @@ function consoleDeclaresOnlyWhatItUses(t, program) {
       continue;
     }
     seen.add(type);
-    if (type.kind === 'Operation') {
-      pending.push(type.parameters, type.returnType);
-    } else if (type.kind === 'Model') {
-      type.properties.forEach(function (property) {
-        pending.push(property.type);
-      });
-      if (type.indexer) {
-        pending.push(type.indexer.value);
-      }
-      pending.push(type.baseModel, type.sourceModel);
-    } else if (type.kind === 'Union') {
-      type.variants.forEach(function (variant) {
-        pending.push(variant.type);
-      });
-    } else if (type.kind === 'Scalar') {
-      pending.push(type.baseScalar);
-    } else if (type.kind === 'Tuple') {
-      type.values.forEach(function (one) {
-        pending.push(one);
-      });
+    switch (type.kind) {
+      case 'Operation':
+        pending.push(type.parameters, type.returnType);
+        break;
+      case 'Model':
+        type.properties.forEach(function (property) {
+          pending.push(property.type);
+        });
+        if (type.indexer) {
+          pending.push(type.indexer.value);
+        }
+        pending.push(type.baseModel, type.sourceModel);
+        break;
+      case 'Union':
+        type.variants.forEach(function (variant) {
+          pending.push(variant.type);
+        });
+        break;
+      case 'Scalar':
+        pending.push(type.baseScalar);
+        break;
+      case 'Tuple':
+        type.values.forEach(function (one) {
+          pending.push(one);
+        });
+        break;
     }
   }
   const declared = [];

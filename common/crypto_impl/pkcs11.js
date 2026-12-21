@@ -27,10 +27,11 @@
 // IT IS AN ENGINE, AND `common/crypto.js` IS THE DOOR. Nothing outside
 // `crypto.js` requires this file; `crypto.js` hands out a `Pkcs11Token` and
 // the signing choke points ask it. The binding itself (`pkcs11js`, or a test's
-// fake) is passed IN by the caller that loaded it — this file requires no
-// binding, so a deployment without one loads it and never calls it, and the
-// rule that a missing optional package is reported as the package to install
-// stays `secrets.js`'s (`missingModule()`).
+// fake) is passed IN by the caller that loaded it — the key-encryption key's
+// door, `door_kek.js`, loads it for `secrets.js` since #2647 P4 — this file
+// requires no binding, so a deployment without one loads it and never calls
+// it, and the rule that a missing optional package is reported as the
+// package to install stays `secrets.js`'s (`missingModule()`).
 //
 // THE THREE WRAPPING MECHANISMS, IN THE ORDER `auto` PREFERS THEM, and the
 // stored text each produces. The text is VERSIONED by its first letters so the
@@ -106,10 +107,26 @@
 // published post-quantum set (`helpers.js`'s `pqKeysFor`) asks this file
 // for each of its three ML-DSA and two SLH-DSA keys and makes in software
 // only the ones the token does not offer, and the composites, which no
-// PKCS#11 mechanism covers; `hsmKeyReport()` says which went where.
+// PKCS#11 mechanism covers — except ML-DSA-87-ES384 and ML-DSA-65-ES384 as
+// two token keys where keys.pkcs11CompositeKeys asks (#2637, below);
+// `hsmKeyReport()` says which went where.
 //
 // THE NUMBERS ARE pkcs11t.h's OF PKCS#11 3.2, written out: pkcs11js 2.1.7
 // carries the 3.0 headers and exposes none of them (checked 2026-11-25).
+//
+// AN ML-DSA SIGNATURE WITH A CONTEXT STRING (#2637), for the ML-DSA half
+// of a composite key in the token (`crypto.js`, *Composite keys in the
+// HSM*): FIPS 204's ctx is CKM_ML_DSA's mechanism parameter,
+// CK_SIGN_ADDITIONAL_CONTEXT { hedgeVariant, pContext, ulContextLen }. It
+// holds a POINTER, which a JavaScript Buffer cannot express, so it can only
+// be passed through a binding that knows the structure — one that declares
+// `CK_PARAMS_SIGN_ADDITIONAL_CONTEXT` among its parameter types, as it
+// declares `CK_PARAMS_RSA_PSS`. pkcs11js 2.1.7 does not (checked
+// 2026-12-11, its `CK_PARAMS_*` are the 3.0 set), so with the shipped
+// binding a context is REFUSED before C_SignInit (STS-KEYS-0291), never
+// dropped: an ML-DSA signature over M' without the Label as its context
+// verifies against nothing, and its half could be lifted out of the
+// composite and replayed alone.
 // ---------------------------------------------------------------------------
 
 'use strict';
@@ -152,7 +169,8 @@ const CK = Object.freeze({
   CKA_CLASS: 0x0, CKA_TOKEN: 0x1, CKA_PRIVATE: 0x2, CKA_LABEL: 0x3,
   CKA_VALUE: 0x11, CKA_KEY_TYPE: 0x100, CKA_ID: 0x102, CKA_SENSITIVE: 0x103,
   CKA_ENCRYPT: 0x104, CKA_DECRYPT: 0x105, CKA_WRAP: 0x106, CKA_UNWRAP: 0x107,
-  CKA_SIGN: 0x108, CKA_VERIFY: 0x10a, CKA_DERIVE: 0x10c, CKA_MODULUS: 0x120,
+  CKA_SIGN: 0x108, CKA_SIGN_RECOVER: 0x109, CKA_VERIFY: 0x10a,
+  CKA_VERIFY_RECOVER: 0x10b, CKA_DERIVE: 0x10c, CKA_MODULUS: 0x120,
   CKA_MODULUS_BITS: 0x121, CKA_PUBLIC_EXPONENT: 0x122, CKA_VALUE_LEN: 0x161,
   CKA_EXTRACTABLE: 0x162, CKA_EC_PARAMS: 0x180, CKA_EC_POINT: 0x181,
   CKA_PARAMETER_SET: 0x61d, CKA_SEED: 0x637,
@@ -171,6 +189,10 @@ const CK = Object.freeze({
   CKD_NULL: 0x1, CKZ_DATA_SPECIFIED: 0x1,
   CKP_ML_DSA_44: 0x1, CKP_ML_DSA_65: 0x2, CKP_ML_DSA_87: 0x3,
   CKP_SLH_DSA_SHA2_128S: 0x1, CKP_SLH_DSA_SHAKE_128S: 0x2,
+  // CK_HEDGE_TYPE (PKCS#11 3.2, CK_SIGN_ADDITIONAL_CONTEXT's first member):
+  // hedged signing REQUIRED, the service's rule for every ML-DSA signature
+  // (`pq_jose.js`, *HEDGED, ALWAYS*).
+  CKH_HEDGE_REQUIRED: 0x1,
   // CKM_VENDOR_DEFINED | YUBICO_BASE_VENDOR (0x59554200) | YH_WRAP_KEY (4),
   // yubihsm-shell's pkcs11y.h.
   CKM_YUBICO_AES_CCM_WRAP: 0xd9554204,
@@ -265,7 +287,8 @@ function pqRowOf(alg) {
 
 // ML-DSA-87's signature is 4627 octets, SLH-DSA-128s's 7856. 1024 was the
 // classical room.
-const SIGN_ROOM = 16384;
+const CryptoImplProperties = require('./properties');
+const SIGN_ROOM = CryptoImplProperties.SIGN_ROOM;
 const SIGNING = Object.freeze({
   RS256: { kty: 'RSA', mech: CK.CKM_SHA256_RSA_PKCS },
   RS384: { kty: 'RSA', mech: CK.CKM_SHA384_RSA_PKCS },
@@ -650,6 +673,18 @@ const CONTROL_OPS = Object.freeze({
     lib['C_' + kind + 'Init'](session, mechanism, handle);
     log.debug('Leaving CONTROL_OPS.begin().');
     return { handle: handle, value: null };
+  },
+  // Every object under a CKA_ID destroyed (#2637): a composite's first half
+  // when its second could not be made.
+  destroyById: function (lib, session, id) {
+    log.debug('Entering CONTROL_OPS.destroyById().');
+    const found = findOn(lib, session, [{ type: CK.CKA_ID,
+                                          value: Buffer.from(id) }]);
+    for (const h of found) {
+      lib.C_DestroyObject(session, h);
+    }
+    log.debug('Leaving CONTROL_OPS.destroyById(). ' + found.length + '.');
+    return found.length;
   },
   locate: function (lib, session, key) {
     log.debug('Entering CONTROL_OPS.locate().');
@@ -1081,10 +1116,10 @@ function drained(entry) {
 // for its own thread only; the outage channel still tells the others.
 // ---------------------------------------------------------------------------
 const REINIT_ENV_KEY = 'iya-sts-pkcs11-reinit:v1';
-const REINIT_SLOTS = 32;
-const REINIT_SLOT_INTS = 3;
-const REINIT_LOCK_WAIT_MS = 30000;
-const REINIT_LOCK_WAIT_SYNC_MS = 2000;
+const REINIT_SLOTS = CryptoImplProperties.REINIT_SLOTS;
+const REINIT_SLOT_INTS = CryptoImplProperties.REINIT_SLOT_INTS;
+const REINIT_LOCK_WAIT_MS = CryptoImplProperties.REINIT_LOCK_WAIT_MS;
+const REINIT_LOCK_WAIT_SYNC_MS = CryptoImplProperties.REINIT_LOCK_WAIT_SYNC_MS;
 
 const REINIT_TABLE = (function () {
   let table = null;
@@ -1684,7 +1719,7 @@ class Pkcs11Token {
   // A session that no longer exists in the module (an earlier epoch's)
   // leaves the count without C_CloseSession: its handle may since have been
   // given to another session.
-  forgetSession(session) {
+  forgetSession(_session) {
     log.debug('Entering Pkcs11Token.forgetSession().');
     this.open = Math.max(0, this.open - 1);
     if (this.open === 0) {
@@ -1757,14 +1792,14 @@ class Pkcs11Token {
     return this.open - (this.blocking ? 1 : 0);
   }
 
-  lend(session) {
+  lend(_session) {
     log.debug('Entering Pkcs11Token.lend().');
     this.lent++;
     inflightMoved(this.entry, 1);
     log.debug('Leaving Pkcs11Token.lend().');
   }
 
-  unlend(session) {
+  unlend(_session) {
     log.debug('Entering Pkcs11Token.unlend().');
     this.lent = Math.max(0, this.lent - 1);
     inflightMoved(this.entry, -1);
@@ -2450,14 +2485,31 @@ class Pkcs11Token {
     }
     const handle = found[0];
     const a = this.attributes(handle, [CK.CKA_KEY_TYPE, CK.CKA_VALUE_LEN,
-                                       CK.CKA_EXTRACTABLE]);
+                                       CK.CKA_EXTRACTABLE, CK.CKA_SENSITIVE]);
     const keyType = a.has(CK.CKA_KEY_TYPE) ? attrUlong(a.get(CK.CKA_KEY_TYPE))
                                            : -1;
-    if (a.has(CK.CKA_EXTRACTABLE) && attrTrue(a.get(CK.CKA_EXTRACTABLE))) {
+    // FAIL CLOSED (2026-12-02): the key must SAY it cannot leave the HSM.
+    // Until then only a CKA_EXTRACTABLE read as true was refused, so a module
+    // that did not answer the attribute was taken at its silence. A key
+    // whose CKA_SENSITIVE reads false is refused too: its value can be read
+    // in the clear (PKCS #11 3.1 section 4.9). A module that does not answer
+    // CKA_SENSITIVE is not refused for it, since CKA_EXTRACTABLE false
+    // already keeps the value inside.
+    if (!a.has(CK.CKA_EXTRACTABLE) || attrTrue(a.get(CK.CKA_EXTRACTABLE))) {
+      log.debug('Leaving Pkcs11Token.secretKey(). Extractable.');
       throw refusal('STS-KEYS-0203', 'the key ' + refText(ref) + ' on ' +
-        this.describe() + ' is EXTRACTABLE. A key-encryption key that can ' +
-        'leave the HSM is not one this service will wrap under; make it ' +
-        'again with CKA_EXTRACTABLE false.');
+        this.describe() + (a.has(CK.CKA_EXTRACTABLE)
+          ? ' is EXTRACTABLE' : ' does not say it is not extractable ' +
+            '(the module answered no CKA_EXTRACTABLE)') + '. A ' +
+        'key-encryption key that can leave the HSM is not one this service ' +
+        'will wrap under; make it again with CKA_EXTRACTABLE false.');
+    }
+    if (a.has(CK.CKA_SENSITIVE) && !attrTrue(a.get(CK.CKA_SENSITIVE))) {
+      log.debug('Leaving Pkcs11Token.secretKey(). Not sensitive.');
+      throw refusal('STS-KEYS-0203', 'the key ' + refText(ref) + ' on ' +
+        this.describe() + ' is not SENSITIVE (CKA_SENSITIVE false), so its ' +
+        'value can be read out of the HSM; make it again with ' +
+        'CKA_SENSITIVE true and CKA_EXTRACTABLE false.');
     }
     if (keyType === CK.CKK_AES && a.has(CK.CKA_VALUE_LEN) &&
         attrUlong(a.get(CK.CKA_VALUE_LEN)) !== 32) {
@@ -2725,10 +2777,25 @@ class Pkcs11Token {
     // P-256/P-384/P-521 keys answer ECDH-ES. So an RSA pair is made with
     // CKA_DECRYPT (used with CKM_RSA_PKCS_OAEP only) and a NIST-curve pair
     // with CKA_DERIVE (CKM_ECDH1_DERIVE); still never extractable.
-    if (spec.kty === 'RSA') {
+    // A CERTIFICATE AUTHORITY'S KEY ONLY SIGNS (ASVS 5.0.0 13.3.3,
+    // `spec.signOnly`): it decrypts nothing and agrees nothing, so it is
+    // made with CKA_SIGN alone.
+    // Said, not left out: a module's default for an absent CKA_DECRYPT or
+    // CKA_DERIVE may be true (SoftHSM2's are — measured), so every one is
+    // written false, whatever the key's kind.
+    if (spec.signOnly) {
+      priv.push({ type: CK.CKA_DECRYPT, value: false },
+                { type: CK.CKA_UNWRAP, value: false },
+                { type: CK.CKA_DERIVE, value: false },
+                { type: CK.CKA_SIGN_RECOVER, value: false });
+      pub.push({ type: CK.CKA_ENCRYPT, value: false },
+               { type: CK.CKA_WRAP, value: false },
+               { type: CK.CKA_VERIFY_RECOVER, value: false });
+    } else if (spec.kty === 'RSA') {
       priv.push({ type: CK.CKA_DECRYPT, value: true });
       pub.push({ type: CK.CKA_ENCRYPT, value: true });
-    } else if (spec.kty === 'EC' && /^P-/.test(String(spec.crv))) {
+    } else if (spec.kty === 'EC' &&
+               /^P-/.test(String(spec.crv))) {
       priv.push({ type: CK.CKA_DERIVE, value: true });
     }
     let named = 'RSA';
@@ -2936,11 +3003,14 @@ class Pkcs11Token {
    * @param key - the private key, as `keyPair()` answered it
    * @param alg - the JWS algorithm
    * @param data - the signing input
+   * @param options - `{ context }`: FIPS 204's ctx, for CKM_ML_DSA only
+   *   (#2637)
    * @returns a promise of the JOSE-encoded signature
    */
-  sign(key, alg, data) {
+  sign(key, alg, data, options) {
     log.debug('Entering Pkcs11Token.sign(). ' + alg);
-    const plan = signingPlan(this.binding, alg, data);
+    const plan = signingPlan(this.binding, alg, data,
+                             options ? options.context : undefined);
     const refused = this.mlDsaOfferProblem(plan);
     if (refused) {
       log.debug('Leaving Pkcs11Token.sign(). Refused.');
@@ -2978,16 +3048,18 @@ class Pkcs11Token {
    * @param key - the private key, as `keyPair()` answered it
    * @param alg - the JWS algorithm
    * @param data - the signing input
+   * @param options - `{ context }`, as for `sign()`
    * @returns the JOSE-encoded signature
    */
-  signSync(key, alg, data) {
+  signSync(key, alg, data, options) {
     log.debug('Entering Pkcs11Token.signSync(). ' + alg);
     if (!synchronousSignAllowed()) {
       log.debug('Leaving Pkcs11Token.signSync(). Refused.');
       throw refusal('STS-KEYS-0209', 'synchronous PKCS#11 signing is ' +
                     'off (keys.pkcs11SynchronousSign)');
     }
-    const plan = signingPlan(this.binding, alg, data);
+    const plan = signingPlan(this.binding, alg, data,
+                             options ? options.context : undefined);
     const refused = this.mlDsaOfferProblem(plan);
     if (refused) {
       log.debug('Leaving Pkcs11Token.signSync(). Refused.');
@@ -3284,6 +3356,58 @@ class Pkcs11Token {
   }
 
   /**
+   * Whether an ML-DSA signature with a context string can be asked of this
+   * token (#2637): it offers CKM_ML_DSA with CKF_SIGN, and the binding can
+   * pass CK_SIGN_ADDITIONAL_CONTEXT (see the header). A composite key's
+   * ML-DSA half needs both.
+   *
+   * @returns true where both hold
+   */
+  contextSigning() {
+    log.debug('Entering Pkcs11Token.contextSigning().');
+    const out = typeof (this.binding &&
+                        this.binding.CK_PARAMS_SIGN_ADDITIONAL_CONTEXT) ===
+                'number' && this.offers(CK.CKM_ML_DSA, CK.CKF_SIGN);
+    log.debug('Leaving Pkcs11Token.contextSigning(). ' + out);
+    return out;
+  }
+
+  /**
+   * Destroys every object under a CKA_ID — a key pair made a moment ago
+   * whose composite partner could not be made (#2637), so no half is left
+   * in the token that no reference names. Synchronous.
+   *
+   * @param id - CKA_ID (bytes)
+   * @returns how many objects were destroyed
+   */
+  destroyById(id) {
+    log.debug('Entering Pkcs11Token.destroyById().');
+    const idBuf = Buffer.from(id);
+    const out = this.runSync('a destruction', function (lib, session) {
+      return CONTROL_OPS.destroyById(lib, session, idBuf);
+    });
+    log.debug('Leaving Pkcs11Token.destroyById(). ' + out + '.');
+    return out;
+  }
+
+  /**
+   * `destroyById()`, off the event loop (the token's control thread).
+   *
+   * @param id - CKA_ID (bytes)
+   * @returns a promise of how many objects were destroyed
+   */
+  async destroyByIdAsync(id) {
+    log.debug('Entering Pkcs11Token.destroyByIdAsync().');
+    const idBuf = Buffer.from(id);
+    const control = this.entry.control;
+    const out = await this.run('a destruction', function (lib, session) {
+      return control.call('destroyById', [session, idBuf]);
+    });
+    log.debug('Leaving Pkcs11Token.destroyByIdAsync(). ' + out + '.');
+    return out;
+  }
+
+  /**
    * What this token can sign with, of the JWS algorithms `SIGNING` lists.
    *
    * @returns the algorithm names
@@ -3373,14 +3497,38 @@ function decryptAsync(lib, session, data, room) {
     : lib.C_Decrypt(session, data, Buffer.alloc(room));
 }
 
-// The mechanism and the bytes a JWS algorithm hands C_Sign.
-function signingPlan(binding, alg, data) {
+// The mechanism and the bytes a JWS algorithm hands C_Sign; with a
+// `context`, FIPS 204's ctx for CKM_ML_DSA (#2637), refused (STS-KEYS-0291)
+// for any other mechanism and where the binding cannot pass one.
+function signingPlan(binding, alg, data, context) {
   log.debug('Entering signingPlan(). ' + alg);
   const s = SIGNING[alg];
   if (!s) {
     throw refusal('STS-KEYS-0206', 'the HSM does not sign "' + alg + '"');
   }
   const input = Buffer.from(data);
+  if (context !== undefined && context !== null) {
+    const ctx = Buffer.from(context);
+    const type = binding && binding.CK_PARAMS_SIGN_ADDITIONAL_CONTEXT;
+    if (s.mech !== CK.CKM_ML_DSA || typeof type !== 'number' ||
+        ctx.length > 255) {
+      log.debug('Leaving signingPlan(). No context can be passed.');
+      throw refusal('STS-KEYS-0291', s.mech !== CK.CKM_ML_DSA
+        ? 'a context string is passed with CKM_ML_DSA only, not "' + alg +
+          '"'
+        : ctx.length > 255
+          ? 'an ML-DSA context string is at most 255 octets (FIPS 204)'
+          : 'the PKCS#11 binding cannot pass CKM_ML_DSA a context string ' +
+            '(it declares no CK_PARAMS_SIGN_ADDITIONAL_CONTEXT; pkcs11js ' +
+            '2.1.7 carries the PKCS#11 3.0 parameter types)');
+    }
+    log.debug('Leaving signingPlan(). ML-DSA with a context.');
+    return { mechanism: { mechanism: s.mech,
+                          parameter: { type: type,
+                                       hedgeVariant: CK.CKH_HEDGE_REQUIRED,
+                                       context: ctx } },
+             input: input };
+  }
   if (s.pss) {
     log.debug('Leaving signingPlan(). PSS.');
     return { mechanism: { mechanism: s.mech,

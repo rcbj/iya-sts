@@ -11,9 +11,39 @@ group and are described at the foot.
 
 **The codec**, which knows nothing about this service: `krb5_primitives.js`,
 `krb5_asn1.js`, `krb5_crypto.js`, `krb5_messages.js`, `krb5_ndr.js`,
-`krb5_pac.js`, `krb5_gss.js`. They require only each other and bunyan, so they
-load in a test with no configuration at all — which is what the guarded
-`require(process.env.CONFIG_FILE)` at the top of each is for.
+`krb5_pac.js`, `krb5_gss.js`, and since #2647 P2 `krb5_bytes.js`. The guarded
+`require(process.env.CONFIG_FILE)` at the top of each is so that it loads in a
+test with no configuration of its own.
+
+**EVERY KERBEROS CRYPTOGRAPHIC OPERATION IS A CALL OF `common/crypto.js`
+(#2647 P2, 2026-12-11; rcbj: "Everything passes through the crypto
+module").** The two ENGINES are `krb5_crypto.js` (RFC 3961/3962/8009) and
+`krb5_primitives.js` (MD4, MD5, HMAC-MD5, RC4, n-fold, the engine's
+constant-time compare), and **only `crypto.js` requires them**, through
+`common/crypto_impl/door_kerberos.js`; they require bunyan and
+`krb5_bytes.js` and nothing else, so `crypto.js` stays a leaf. Everything
+else here — the KDC, the acceptor, FAST, PKINIT, S4U, the trust and
+person-key registers, WS-Trust's tokens, and the codecs that make GSS
+tokens (`krb5_gss.js`), PAC signatures (`krb5_pac.js`) and read etype names
+(`krb5_messages.js`, `krb5_spnego.js`) — asks `crypto.js`: `krb5Encrypt`,
+`krb5Decrypt`, `krb5Checksum`, `krb5VerifyChecksum`, `krb5StringToKey`,
+`krb5RandomKey`, `krb5RandomBytes`, `bytesEqualConstantTime`, the PRF and
+KRB-FX-CF2 that were already there, and for what a caller READS about an
+etype `krb5Etype(id)` (a frozen description with no methods), `krb5EtypeName`,
+`krb5IsSupportedEtype` and the tables `KRB5_KEY_USAGE`,
+`KRB5_DEFAULT_ETYPE_PREFERENCE` and `KRB5_ETYPE_IDS`. **The engine's etype
+object is never handed out**, because its methods perform the cryptography;
+a new need is a new function in the door, not a profile returned. Each
+operation takes the etype NUMBER and throws an unknown one synchronously,
+as `etypeById(x).decrypt(...)` did, so a caller's `try` sees the same error
+at the same place. **The byte plumbing (`toBytes`, `utf8`, `fromUtf8`,
+`utf16le`, `concat`, `xor`, `toHex`, `fromHex`) is `krb5_bytes.js`**, split
+out of `krb5_primitives.js` the same day because it is not cryptography;
+every module that wants bytes requires it. `tests/crypto_centralised.js`
+exempts only the two engines from its node-crypto claim now, and
+`tests/tools/crypto_discovery.js` counts a require of either from anywhere
+but the engine layer as a site. Tests may still require the engines
+directly — they drive the KDC as an independent client.
 
 **THEY ARE THIS SERVICE'S OWN SINCE #1280 (2026-11-02), and so is
 `krb5_spnego.js` below.** Until then the eight were byte-identical copies of
@@ -29,6 +59,17 @@ business, and a sweep over this repository no longer skips them.
 key in it), `krb5_kdc.js` (AS and TGS, plus `/KdcProxy`; `/krb5/principals` until #595),
 `krb5_service.js` (the acceptor; its TCP socket and `/krb5/service` until
 #595).
+
+**THE AES ENCTYPES ARE A COMPOSITION OVER OPENSSL, HELD TO THE RFCs'
+VECTORS (#2617, ASVS 5.0.0 11.2.1).** `krb5_crypto.js` runs every AES block,
+HMAC and PBKDF2 of enctypes 17 to 20 through Web Crypto, which is OpenSSL in
+node; what it writes itself is the arrangement MIT krb5 also writes over its
+AES — CBC ciphertext stealing, `krb5_primitives.js`'s n-fold (of public
+constants only) and string-to-key. That is why the crypto inventory has no
+row for them and does for etype 23. `tests/kerberos_rfc_vectors.js` holds the
+composition to RFC 3962 Appendix B (CTS both ways, string-to-key for 17 and
+18) and RFC 3961 Appendix A.1 (n-fold); a change to any of the three that
+moves a byte fails there, which is the point — do not "fix" a vector.
 
 **`krb5_spnego.js` is the eighth**, and is called out separately only because
 it sits beside `spnego.js` and the two are easy to confuse: `krb5_spnego.js` is
@@ -397,9 +438,12 @@ ticket-granting ticket.
 Kerberos policed delegation from msDS-* fields on its own principal table; it
 now asks the issuance policy that decides WS-Trust and RFC 8693 too, over the
 common controls on the directory's entries (`../common/CLAUDE.md` rule 3az,
-`../docs/v1.2.0/delegation.md`). `krb5_delegation.ts` is the Kerberos side, and it
-decides nothing: it names the parties (a service is the application entry
-whose identifier is its `SPN@REALM`, a person their entry), asks
+`../docs/v1.2.x/delegation.md`). `krb5_delegation.ts` is the Kerberos side, and it
+decides nothing: it names the parties (a service is the ONE application
+entry that is it — an application listing its SPN on
+`krb5ServicePrincipalName`, else the entry whose identifier is its
+`SPN@REALM`; *ONE APPLICATION ENTRY IS THE WHOLE APPLICATION*, below — a
+person their entry), asks
 `delegation_policy.ts`, and holds the two pieces of machinery that are not
 policy. rcbj's decisions on #186, each load-bearing:
 
@@ -423,7 +467,7 @@ policy. rcbj's decisions on #186, each load-bearing:
   than a mismatch — an S4U2Proxy ticket carries the chain in its PAC
   (S4U_DELEGATION_INFO), and an exchanged token with no `act` carries none —
   and the console's Kerberos rows say it under their mode
-  (`web_delegation.ts`'s `kerberosModeNote()`), as `docs/v1.2.0/delegation.md` and
+  (`web_delegation.ts`'s `kerberosModeNote()`), as `docs/v1.2.x/delegation.md` and
   the chain jobs' headers do.
 * **FORWARDABLE EVIDENCE FOR BOTH ROUTES, AND THE REPLY'S FLAG (#492).**
   [MS-SFU] 3.2.5.2.1 refuses non-forwardable evidence for classic delegation
@@ -470,10 +514,16 @@ policy. rcbj's decisions on #186, each load-bearing:
   tried, so an evidence ticket issued before a krbtgt rotation is refused —
   evidence lives minutes, and the rotation is the operator's act.
 * **PA-S4U-X509-USER** ([MS-SFU] 2.2.2): read and answered in
-  `krb5_delegation.ts`. The checksum (the TGT session key's own, usage 26),
+  `krb5_delegation.ts`. The checksum (usage 26, under the TGS-REQ
+  Authenticator's subkey when it carries one and the TGT session key
+  otherwise, [MS-SFU] 2.2.2 — #2704: MIT's `kvno -U` keys it with the subkey
+  it always sends, and was refused while only the session key was tried;
+  one key, chosen by the request, never whichever verifies),
   the nonce, and the user by name, by a certificate this realm issued
   (`common/tls_client_certificates.js`'s `identityOf()`, the `/tls/sign-in`
-  gate), or both agreeing. The reply carries it back (usage 27 when asked).
+  gate), or both agreeing. The reply carries it back under the same key
+  (usage 27 when asked), naming the canonical user where the request named
+  an NT-ENTERPRISE one (#2705, *NT-ENTERPRISE NAMES*, below).
   NOT done: the `encrypted-pa-data` copy [MS-SFU] asks for under a
   "not-newer" (RC4/DES) session key — RC4 is development-only here — and
   KERB_S4U_OPTIONS_check_logonhours, which has no logon hours to check.
@@ -1588,6 +1638,92 @@ and the RID asked of a second process. Sixteen mutants across it, `common/realms
 only after the fixture asked about an account sitting on its own slot.
 
 
+## ONE APPLICATION ENTRY IS THE WHOLE APPLICATION ACROSS PROTOCOLS (#2668, rcbj 2026-12-12)
+
+**An application that lists an SPN on `krb5ServicePrincipalName` IS that
+Kerberos service, everywhere.** Until then a Kerberos service was the entry
+whose IDENTIFIER was its `SPN@REALM`: an application `webapp1` that spoke
+OAuth and listed `HTTP/webapp1.example.com@EXAMPLE.COM` was a second thing
+beside the service, its keys on another entry, its delegation rules read
+off another entry, and the delegation map drew two boxes for one
+application. Now one entry carries all of it.
+
+**THE ONE RESOLUTION is `applications.kerberosServiceOf(principal,
+localRealm)`** (`../common/applications.js`), and every reader asks it, so
+the door that stores a key, the KDC that reads it, the policy and the map
+cannot disagree:
+
+1. **An entry whose identifier is `SPN@REALM` is the service**, as before:
+   every existing entry, every development fixture, every cross-realm name.
+   An application that also lists the SPN is then NOT the service, and
+   `STS-REG-0378` says so once per process.
+2. **Else the ONE application listing it** — as `SPN@REALM`, or, for this
+   realm, as the bare SPN — is.
+3. **Two or more listing it are nobody** (`STS-REG-0379`, once per
+   process): the KDC holds no key for the SPN and the policy knows no such
+   service, rather than picking one by the order the directory returned
+   them.
+
+Where it is read, and what changed there:
+
+* **Keys** (`krb5_person_keys.ts`, `serviceHolder()`, `serviceEntryOf()`):
+  create, rotate, delete and drop keep the keys on the resolved entry; a
+  create makes the `SPN@REALM` entry only when nothing lists the SPN. The
+  info value records `spn`, because an entry named otherwise does not say
+  which principal its key is, and every answer and the principals list
+  carry `application`. **A claim two entries make is refused at every key
+  door (`STS-ADMIN-1103`)**; the KDC still answers by the precedence above,
+  so nothing that worked stops. **One entry holds one service key**: an
+  application listing two SPNs is keyed for the first created, and a create
+  of the second is refused (`STS-ADMIN-1104`) — Active Directory's one
+  account with many SPNs and one key is not done; list each SPN on an
+  application of its own, or ask for it.
+* **NO `application` PARAMETER ON THE KEY DOORS.** The SPN is the whole
+  question: the application is found by the resolution the KDC uses, so a
+  second, explicit name could only repeat that answer or contradict it. To
+  key an application, list the SPN on it and create the SPN.
+* **Concurrency.** A create's or rotation's read, check and write have no
+  await between them, so two in one process are sequential and the second
+  finds the first's key (`STS-ADMIN-0604`). Where the store is SHARED the
+  operator's create and rotation are GUARDED writes (#2503's
+  `guardedServiceWrite()` on the holding entry's two attributes), decided at
+  the commit: a write another worker or node beat answers `STS-ADMIN-1105`
+  and NO keytab, because a keytab whose key the store did not keep opens
+  nothing. The acceptor's own create stays unguarded under its claim, and
+  answers synchronously.
+* **Delegation** (`krb5_delegation.ts` `serviceOf()`/`serviceIdOf()`,
+  `../common/delegation_policy.ts` `kerberosApplicationOf()`): the actor,
+  the target and the evidence's holder are the application's identifier;
+  `appAllowedToDelegateTo` and `appAllowedToActOnBehalfOf` may name the
+  other side by its identifier OR its `SPN@REALM`, and both match;
+  `krb5TrustedForDelegation`, `appRequiredRole` (through
+  `issuance_gate.js`'s `kerberosEntryOf()`), the PAC's application claims and
+  role eligibility (`forServicePrincipal()`) read the listing entry. The
+  fixture seeds skip an SPN an application lists. **`forServicePrincipal()`
+  asks `kerberosServiceOf()` for every service principal (#2737)**: it used
+  to answer the first exact lister, so with two listers the PAC's claims and
+  the role eligibility read an application the KDC said was none of them.
+* **The register, the map and the KDC's policy table** name the application
+  (`krb5_kdc.js` `serviceApplicationOf()`, `../common/delegation.js`
+  `kerberosApplicationOf()`, `krb5_tokens.ts` `applicationOfTransited()`,
+  `krb5_principals.js` `delegationPolicy()`), and both sightings — the
+  KDC's and the acceptor's — land on it. **S4U_DELEGATION_INFO is
+  unchanged**: a transited service is still `SPN@REALM` on the wire.
+
+**NO UPGRADE SCRIPT**: nothing stored changes shape. An existing
+`SPN@REALM` entry keeps its key and wins over any application listing the
+SPN, so a deployment that already has both sees `STS-REG-0378` and keeps
+answering as it did. Making the application the service is deleting the
+`SPN@REALM` ENTRY (Directory → Applications, or
+`POST /admin-api/applications/forget`) once nothing needs the key it
+holds, then create-service: a key is never moved between entries, because a
+keytab in the field names the kvno it was cut at.
+
+`../tests/kerberos_application_services.js` holds it in process (keys,
+tickets, a chain across three applications, RBCD, the map, the refusals,
+two creates at once); `../tests/protocol/sts_kerberos_chain_applications.js`
+is the impersonation chain with ordinary applications as its tiers.
+
 ## STORED LONG-TERM KEYS: A PERSON'S FROM THEIR PASSWORD, A SERVICE'S AT RANDOM (2026-09-12)
 
 Two NEW files and neither is vendored: **`krb5_person_keys.ts`** (the register — derive,
@@ -1685,10 +1821,188 @@ view, and a service principal created, its keytab read independently, a ticket f
 by the KDC and accepted by the acceptor, rotated, and deleted. Sixteen mutants, all caught
 (see `tests/CLAUDE.md`).
 
-**What is still not done**, recorded where it bites: a superseded derivation abandoning
-itself is not asserted by any test. (This paragraph also listed the LDAP add/modify door,
-which since the same day reaches the observer through `credentials.passwordWritten()`, and
-old kvnos not being retained, which is the section below.)
+**A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606, 2026-12-10).** The
+superseded checks compared only the password hash, which a clear does not change, so a
+derivation queued or in flight when an administrator cleared the keys wrote a new kvno
+after the clear (CI, cluster: cleared at .190, kvno 4 at .421). A clear that finds keys now
+writes a TOMBSTONE info, `{ clearGeneration, clearedAt }` with no keys, one generation up;
+every key write carries the generation on; the observer reads it in the password act's own
+turn, and `derive()` abandons itself when the entry's generation (or keys held at the act
+and gone now) says a clear came between, at its start and at the re-read before its write.
+Across processes the write's #2503 guard on `stsKrb5KeyInfo` decides it. A clear that finds
+nothing still writes nothing. A tombstone reads as no keys everywhere (the people list via
+`personKeyInfos()`'s `hasKeys`, `personKerberosState()`, a keytab mark, a second clear).
+`krb5_person_keys.ts`, above `infoIsTombstone()`, argues it; `tests/kerberos_person_keys.js`
+asserts a clear queued behind the act, one landing mid-PBKDF2, one after another process's
+keys, and the normal path deriving again.
+
+**What is still not done**, recorded where it bites: a derivation superseded by a NEWER
+PASSWORD abandoning itself is not asserted by any test. (This paragraph also listed the
+LDAP add/modify door, which since the same day reaches the observer through
+`credentials.passwordWritten()`, and old kvnos not being retained, which is the section
+below.)
+
+### THE ITERATION COUNT IS A SETTING, STORED WITH THE KEYS AND ADVERTISED (2026-12-01)
+
+ASVS 5.0.0 11.4.2 and 11.4.4 (rcbj: "do this"). `krb5.s2kIterations` is the
+PBKDF2 count a person's new keys for the RFC 8009 enctypes (19, 20) are
+derived with: 600,000 in product, 0 (RFC 8009's 32,768) in development.
+600,000 is OWASP's PBKDF2-HMAC-SHA256 figure, which enctype 19 uses.
+Enctype 20 (PBKDF2-HMAC-SHA384) uses the same count. (A 210,000 default
+existed on develop for a day and was never released; 1.2.0 ships 600,000,
+so no deployment has keys at 210,000.)
+
+* **THE RECORD CARRIES `iterations`**, per enctype, inside the sealed value
+  (and in the public info). A record from before carries none and reads as
+  each enctype's default, which is what it was made with. A key whose count is
+  not what a new one would get is not current: the next set or verify that
+  holds the password derives it again, and because the key changed the kvno
+  moves up by one and the old version is retired like any other (a rehash
+  re-stamps only when the counts already match).
+* **ETYPE-INFO2 ADVERTISES THE STORED COUNT, NOT THE SETTING**:
+  `personKeys()` answers `iterations`, `directoryUser()` puts them on the
+  principal, and `etypeInfo2For()` sends s2kparams for any count that is not
+  the enctype's default even under `krb5.s2kparams=omit` — a client applying
+  the default would derive another key and be told its right password is
+  wrong. `omit` still omits a default count, as Active Directory does.
+* **THE RFC 3962 ENCTYPES KEEP 4,096**: they are kept for clients that speak
+  nothing newer, and the oldest of those (Windows) apply RFC 3962's default
+  whatever s2kparams says. MIT and Heimdal read s2kparams for both families
+  (MIT refuses a count of 2^24 or more, `KRB5_ERR_BAD_S2K_PARAMS`, which the
+  setting's maximum of 2,000,000 stays under).
+* **A person's keytab (#59) is derived at the record's count**, so the
+  comparison with the stored key still holds.
+* **AN EXISTING KEY DOES NOT "KEEP WORKING" EVERYWHERE, AND THIS SECTION SAID
+  IT DID** (the review of #2408). The re-derivation moves the kvno, and a
+  retained version only opens tickets already issued under it (*PREVIOUS KEY
+  VERSIONS*, below). So a person keytab exported at kvno N is refused by
+  `kinit -k` after the person's next verified sign-in, and a person who signs
+  in only with Kerberos is never migrated, since an AS exchange carries no
+  password. **rcbj's decision (option B): keep re-deriving, and WARN the
+  holder.** `personKeytab()` writes `keytab: { kvno, exportedAt }` onto the
+  public info (`recordKeytabExport()`, product only, read and written with no
+  await between, keys written back as they are), so the check is a lookup.
+  `derive()` carries the mark into the new info, and when the derivation
+  replaces the exported kvno it logs and audits `krb5.keytab.superseded`
+  (`STS-KRB-0265`) once. `keytabExportState()` answers the pages: `current`,
+  `will-expire` (the info's counts are not what `wantedIterations()` asks, so
+  the next verify derives again) or `out-of-date` (the exported kvno is below
+  the current). `personKerberosState()` carries it as `keytab`, which the
+  console's user page and `/portal/kerberos` draw; a new export clears it.
+  **The mark is written after a catch-up** (the review's S2): `recordKeytabExport()`
+  waits for `cluster_barrier.catchUp()`, queues behind the person's
+  derivations here, and `writeKeytabMark()` reads the entry and writes it
+  in one turn, so a stale copy cannot carry an older key generation back.
+  **Since #2503 that one turn is GUARDED** (`persistence/CLAUDE.md`, *A
+  guarded directory write*): the mark on the key attributes, a derivation
+  and a re-stamp on `userPassword` and the keys, so a change another worker
+  or node made first is decided by the store and the write yields
+  (`why: 'superseded'`). An administrator's `dropPreviousPersonKeys()` is
+  guarded on the key attributes too, and answers a PROMISE once it has
+  written: a drop another process overtook is refused `STS-ADMIN-0999`,
+  with no audit row of its own and no CAEP signal (the management API's
+  `api.change` row carries the code, as for every refusal of the action).
+  A service principal's and the krbtgt's drops are guarded the same way by
+  their entry's DN (`guardWrite` takes a username or a DN), on
+  `krb5ServiceKeys` and `krb5ServiceKeyInfo`, and `kerberosPrincipalsAction()`
+  answers a promise for any of the three.
+  **Exports made on 1.1.0 left no mark** (the review's B1), only their
+  `krb5.keytab.person` audit row: `krb5_keytab_backfill.js`'s job
+  (`krb5.keytab-export-backfill`, cluster, realm, once) reads the realm's
+  retained audit rows and marks each person whose newest password export
+  holds their current kvno, then records `horizon`, the oldest retained
+  row's time (cell-tier `krb5.keytabBackfill`). `mayHaveExported()` answers
+  `may-expire` for a person with no mark whose keys are below the wanted
+  count and either the realm is not backfilled yet or the keys were
+  derived before `horizon` (an export after them could have been pruned).
+  At or after the horizon every export since is in the log, so no mark
+  means none was made.
+* **A RAISED COUNT WAITS FOR EVERY CLUSTER NODE** (the same review).
+  `wantedIterations()` answers the default count unless
+  `clusterReadsIterations()` finds every live member of the cluster (a row
+  not left and not lapsed, by the snapshot's database clock) reporting a
+  version of at least `ITERATIONS_MIN_VERSION`, 1.2.0. A 1.1.x KDC node would
+  advertise the default for a re-derived key and drop `iterations` when it
+  rewrote the record. No cluster (`cluster.mode()` off) is no gate; a
+  membership not read yet, or any member whose version is older, empty or
+  unreadable, is the default. The cluster is a lazy dependency (`cluster`,
+  `defaultDeps()`). **What it cannot do**: the snapshot is up to a heartbeat
+  old, so a 1.1.x node joining inside that heartbeat is seen one derivation
+  late, and a 1.1.x node that joins after keys have moved is not held off by
+  anything. The release note says to upgrade every node first and never to
+  add an older one. **A key is never derived DOWN** (the review's S1):
+  while the gate is closed a key at or above the raised count still reads
+  as current (`countIsCurrent()`), so a membership read that came back
+  empty for a moment, or a worker that has not attached, costs no
+  re-derivation. A lowered setting with the gate open still derives down;
+  that is an operator's change.
+
+`tests/kerberos_s2k_iterations.js` holds it (section D, the gate, over a
+cluster double whose membership changes between asks).
+
+### AN OLD-COUNT KEY IS REFUSED AFTER A GRACE, AND A TRUST KEY IS GENERATED BY DEFAULT (#2618, 2026-12-10)
+
+rcbj's two decisions on #2618, closing what the section above left open:
+a person who signs in only with Kerberos was never moved to the raised
+count, and a trust key from a password cannot be raised at all.
+
+* **THE REFUSAL** is `Krb5PersonKeys.outdatedKeyRefusal(name, etype, had)`,
+  reached by the KDC through `principals.outdatedKeyRefusal(client, etype)`
+  (a member of the key source, like `personSecondFactor`). It answers only
+  for an RFC 8009 key (`belowCount()`: 19 or 20, the stored count below
+  `wantedIterations()` and not `countIsCurrent()`, so the cluster gate above
+  still holds it current), only where `mode.refusesOutdatedKerberosKeys()`
+  (product) and `productKdc()`, and only once the realm's grace has passed.
+  `krb5_kdc.js` asks it in `answerAsReq()` AFTER preauth and beside the
+  temporary-password check (`STS-KRB-0257`), for the reply enctype, never
+  for PKINIT. **KDC_ERR_KEY_EXPIRED (23), not 14 or 12**: the key exists and
+  matches; it has expired by policy, which is what RFC 4120 7.5.9's "Password
+  has expired — change password to reset" names, and MIT's `kinit` prints the
+  e-text with it. 14 would tell the client to try another enctype, and
+  there may be none. The e-text is ASCII and says to sign in on the web once.
+  `errorReply()` records the audit failure, the statistics and the log line,
+  so the code (`STS-KRB-0268`) is all the refusal adds.
+* **THE CURE IS THE EXISTING RE-DERIVATION**: a verified sign-in or a
+  password set reaches `derive()`, which derives again when
+  `iterationsCurrent()` is false. Nothing new clears the refusal.
+* **THE GRACE'S START** is `krb5_s2k_grace.js`: a GLOBAL minted store
+  `krb5.s2kGraceStart` (one row, `start → { at }`, per realm), written by
+  the cluster job `krb5.s2k-grace` (every five minutes, per realm, off
+  outside a product KDC). **First writer wins**: `startOnce()` takes the
+  claim `krb5.s2k-grace.start` (an atomic insert on a database store), then
+  catches up with the change log, re-reads and writes in one turn, and KEEPS
+  the claim for its ten minutes, so a node that has not yet pulled the row
+  cannot take the claim again and write a later instant. **Only where minted
+  state persists** (`persistence_minted.enabled()`): an instant that a
+  restart forgets would restart the grace, and one that a restart could not
+  forget but another node never saw would refuse on one node only; so a
+  memory or LDIF store never starts it and never refuses. Two CELLS each
+  write their own global row before the global tier converges, a few
+  minutes apart; the later one wins the store's last-writer rule, which
+  moves the end by minutes. `krb5.s2kIterationsGraceDays` (90, `0` = from
+  the start) is read at each question, so lowering it takes effect at once.
+* **WHO IS STILL BELOW**: the principals page's people rows carry
+  `iterationsCurrent` (`infoBelowCount()` over the public info, no key
+  opened), drawn in the *Current* column. The job counts them once a day per
+  process and logs one summary line (up to five names) and its run summary;
+  inside the grace a person is logged at most once per UTC day
+  (`noteInGrace()`, a bounded set cleared at the day's turn). No per-request
+  line (the standing no-per-event-log rule).
+* **EXEMPT**: 17 and 18 (4,096 under `krb5.allowSha1Enctypes`; their clients
+  ignore s2kparams), and every service, acceptor and krbtgt key (random).
+* **TRUST KEYS**: `krb5_trusts.ts` takes a side or a rotation given no
+  source (`true`, `{}`, `{ kvno }`) as `{ generate: true }`, in every mode
+  (it was refused `STS-KRB-0222`/`0241`, so nothing relied on it). A
+  `password` at `add`, `update`, `pair` or `rotateKey` is refused
+  `STS-KRB-0270` unless `krb5.allowPasswordTrustKeys` (`strongerInProduct`:
+  off in product). `mirror()` is not asked (it copies a key the other side
+  already holds), and nothing is asked at USE: a trust holding a password
+  key keeps working and keeps it through an update. The console offers
+  `keySources` from `passwordKeysAllowed()`, and `trustInput()` sends a
+  generate when the form names no password. The retired
+  `krb5.trustPassword` and `krb5.trustedKrbtgtPassword` (#430, 2026-10-19,
+  before 1.0.0) stop a start as replaced settings, so no install reaches
+  this with them.
 
 ### PREVIOUS KEY VERSIONS: A PASSWORD CHANGE OR A ROTATION NO LONGER STRANDS A TICKET (2026-09-12)
 
@@ -1950,8 +2264,16 @@ each section; the decisions a reader needs here:
   implement. An APP PASSWORD derives no Kerberos key and is refused as a wrong one.
 * **THE CODE IS THE SIGN-IN SCREEN'S.** `credentials.verifyTotpAsync()`, its
   entry counter and the cluster counter `authn.totp-step`: one code cannot be
-  spent at `/authn/totp` and at the KDC. The order is nonce, PIN, code, so a
-  wrong password never spends a step. **Since #1955 P4 that door takes an
+  spent at `/authn/totp` and at the KDC. The order is nonce, then the
+  cheap refusals, then PIN, then code, so a wrong password never spends a
+  step. **The cheap refusals (#2488)** come before the PIN's PBKDF2 (600,000
+  iterations in product): a principal that holds no one-time code
+  (`STS-KRB-0149`, already public: the KDC offers OTP only to one that
+  does) and a value that cannot be a code (`STS-KRB-0267`: not six to ten
+  digits, spaces and hyphens allowed, nor 32 to 48 modhex characters).
+  Neither depends on the password, so they add no timing oracle about it.
+  Guesses stay bounded by the `krb5-preauth` failure limit (#1448), per
+  principal and per source. **Since #1955 P4 that door takes an
   HOTP token's code too** (its counter `authn.hotp-counter`, compare-and-set):
   `secondFactorDemand().totp` means a code of either kind, so the KDC offers
   OTP to a person holding only a token, and nothing here learned the kind.
@@ -2134,10 +2456,14 @@ decisions a reader needs here:
   request that brings NO password is answered for them through
   `principals.certificatePerson()`, a registered record with no keys. One
   that brings a password keeps the old refusal.
-* **POST-QUANTUM**: nothing is standardised. ML-KEM would replace the key
-  agreement and ML-DSA the CMS signatures (crypto.js section 16's header).
-  `krb5.pkinitKdcKeyAlgorithm` is the row an ML-DSA KDC key would be added
-  to.
+* **POST-QUANTUM**, the editor's copy of draft-ietf-kitten-pkinit-pqc.
+  Pure ML-KEM-512, ML-KEM-768 and ML-KEM-1024. `id-pkinit-KEMKeyData` is
+  `{ id-pkinit 7 }` (`1.3.6.1.5.2.3.7`); `kemInfo` is EXPLICIT `[2]`. The
+  reply key is HKDF-SHA-512 over `PkinitKEMSuppPubInfo`, which is not
+  sent. RFC 9882 signs the reply when the KDC key is ML-DSA. The default
+  `ec-p256` is confidentiality only. Composite KEMs are refused. The
+  PA-PK-AS-REQ hint is not sent. No shipping client sends this. The
+  AuthPack needs TCP. The bytes may move if the RFC does.
 
 **NOT BUILT**:
 * RSA key transport;
@@ -2150,7 +2476,8 @@ decisions a reader needs here:
 * RSASSA-PSS and EdDSA CMS signatures;
 * certificates from any authority but this realm's.
 
-**CODES**: `STS-KRB-0178`–`0198`, `STS-PKI-0219`. **CONSOLE AND API**: a
+**CODES**: `STS-KRB-0178`–`0198`, `STS-KRB-0264`, `STS-PKI-0219`.
+**CONSOLE AND API**: a
 PKINIT block on `/admin/kerberos`, `status.pkinit` on `GET /admin-api/kerberos`
 (`Krb5Pkinit.policy()`).
 
@@ -2163,6 +2490,10 @@ PKINIT block on `/admin/kerberos`, `status.pkinit` on `GET /admin-api/kerberos`
     hw-authent, AD-INITIAL-VERIFIED-CAS, lifetime);
   * the refusals: no token, another's certificate, replay, 1024-bit MODP, no
     KDF, no DH, revoked;
+  * an ML-KEM-768 exchange, a clientDHNonce on it (STS-KRB-0264), an
+    RFC 8636 KDF offered for it, a composite KEM, and an ML-DSA-65 KDC
+    key issued beside the cached EC key; an ML-DSA SignedData and
+    RFC 9882 Table 1;
   * anonymous PKINIT with PA-PKINIT-KX and the TGS refusal;
   * a product child: password alone refused and the certificate admitted
     for a two-factor person, and a keyless person admitted.
@@ -2385,7 +2716,7 @@ keeps its password-derived development krbtgt exactly as before.
 **PQC.** No post-quantum Kerberos enctype is standardised; the strongest registered are
 aes256-cts-hmac-sha384-192 (20) and aes256-cts-hmac-sha1-96 (18), and Grover leaves
 AES-256 at about 128 bits, so the rotation needs no new enctype. PKINIT's public-key key
-agreement is the quantum-exposed part and is #179. `docs/v1.2.0/kerberos.md` says so.
+agreement is the quantum-exposed part and is #179. `docs/v1.2.x/kerberos.md` says so.
 
 **TESTS.** `tests/kerberos_krbtgt_rotation.js` (three children: product first start —
 creation, a TGT across a rotation, the timing, FAST armor and cookie across one, the
@@ -2607,7 +2938,7 @@ two-cell stack, `tests/protocol/sts_cells_kerberos.js` (`--modes=cells`, TCP).
 are the sixth claim set of `common/admin_stats.js`, `kerberos-pac`, with a
 per-application override applied to SERVICE tickets; claim ids are
 `ad://ext/<name>:<hex>`; roles go as claims and never as extraSids; a claims
-set is never compressed. `docs/v1.2.0/kerberos.md`, *PAC claims*, is the user's half.
+set is never compressed. `docs/v1.2.x/kerberos.md`, *PAC claims*, is the user's half.
 
 **THE CODEC IS THE PARENT'S, AS EVER.** The NDR encoder and decoder for
 `CLAIMS_SET_METADATA` / `CLAIMS_SET` and the XPRESS Huffman decompressor are in
@@ -2969,6 +3300,57 @@ nothing was added to the closure. But it loads `krb5_kdc.js`,
   `/krb5/principals`; it must read `GET /admin-api/kerberos/principals`
   (`accountPolicy`, `database`).
 
+## NT-ENTERPRISE NAMES: A UPN IS A PERSON, AND THE REPLY NAMES THEM (#2705, 2026-12-19)
+
+**An enterprise name (RFC 6806 section 5) is one component, `user@suffix`,
+and the KDC resolves it to the person it names before anything reads it as
+a username**: in the AS-REQ (`answerAsReq()`, right after the anonymous
+branch), in PA-FOR-USER and PA-S4U-X509-USER (`resolveS4u()`, after the
+checksum, which covers the name AS SENT), and for a cell's routing
+(`krb5_home.ts`'s `personName()`). MIT's `kvno -U` parses its argument with
+`KRB5_PRINCIPAL_PARSE_ENTERPRISE`, so `kvno -U bob@REALM` arrives as the
+component `bob@REALM` (and `kvno -U bob` as `bob`, type 10). Until #2705,
+development created an account of that name, which no policy let anyone
+impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
+
+* **ONE RESOLVER, `krb5_principals.js`'s `resolveEnterpriseName()`**, whose
+  header has the order: userPrincipalName (ignoring case), the implicit UPN
+  (`<username>@` this Kerberos realm or the trust realm's DNS domain, a
+  person there), mail, a suffix a trust routes (`routeHost()`) as a
+  referral, and this realm's own suffix as the user part. A step naming two
+  people REFUSES (`STS-KRB-0274`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) rather than
+  falling through; nobody is `STS-KRB-0273`; a directory that threw is
+  `STS-KRB-0275`. The lookups are the key source's `peopleNamed()`, over the
+  directory hook `ldap/ldap_server.js` gives `krb5_person_keys.ts`, which
+  asks `certificateBindingHolders()` — the answer a certificate's UPN and
+  address get at sign-in. A UPN is not asked until the index backfill has
+  given every entry its `upn:` key (`common/certificate_binding.ts`'s
+  reason).
+* **THE CANONICAL NAME IS WHAT IS ANSWERED.** The AS exchange goes on as the
+  resolved person, over a COPY of the request that carries `REQUEST_BYTES`
+  and `raw`, so FAST's and PKINIT's checksums are over what was sent. MIT
+  accepts a changed cname for an enterprise request whether or not it set
+  `canonicalize` (`verify_as_reply()`'s `canon_req`). In S4U2Self the
+  ticket names the person, and the reply's PA-S4U-X509-USER is RE-ENCODED
+  with the canonical cname and realm (`Krb5Delegation.withUser()`; the
+  nonce, certificate and options are the request's bytes): MIT's
+  `verify_s4u2self_reply()` takes that name as the user and then requires
+  the ticket's client to be it. MIT's own KDC echoes the request's name and
+  issues the ticket in it; this one answers the person, because its
+  database holds no principal under a UPN.
+* **A ROUTED SUFFIX**: an AS-REQ is answered KDC_ERR_WRONG_REALM with the
+  partner in `crealm` (RFC 6806 section 4, `STS-KRB-0276`), which MIT's
+  `k5_identify_realm()` follows before `kvno -U`. S4U2Self takes the partner
+  as the user's realm, and `crossRealmSelf()` refers it outbound.
+  **NOT DONE**: step 4 (HOME), when the referral TGT comes back carrying the
+  user's PAC, still compares the PAC's name with PA-FOR-USER's. A client
+  that sends the enterprise name again there, rather than the canonical
+  name the partner answered, is not recognised as carrying the user.
+
+`tests/kerberos_enterprise_names.js` covers all of it in process, twelve
+concurrent requests included; `tests/protocol/sts_kerberos_delegation.js`
+5h–5j drive MIT's `kvno -U person@REALM` and `kvno -U <mail>` over TCP.
+
 ## A TICKET AS A WS-TRUST OR TOKEN-EXCHANGE TOKEN (#658, 2026-11-03)
 
 **`krb5_tokens.ts` is the one place either protocol touches Kerberos.** It
@@ -3014,3 +3396,14 @@ history now.)
 `tests/kerberos_tokens.js` holds it in process (W, D, O, X, S, R), and
 `tests/protocol/sts_kerberos_tokens.js` over TCP 88. The interop jobs (MIT
 `kvno`, Samba) were not extended to present a token to WS-Trust.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`KerberosProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

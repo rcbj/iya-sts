@@ -55,6 +55,7 @@ model Spiffe {
     what: "THE KEY: the entry id, which is what the SPIRE Server API calls `id` and what BatchUpdateEntry and BatchDeleteEntry name. Generated here as 32 hex characters and never reused. The entry's own cn is a shortened form of it, so this is the attribute to search on — the arrangement appIdentifier already has one container over."
   })
   spiffeEntryId?: string;
+  @protectedField(#{why: "It names the entry."})
   @attr(#{
     kind: "single",
     from: "this registry",

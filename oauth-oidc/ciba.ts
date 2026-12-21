@@ -55,7 +55,9 @@
 // is sent back to the client as a Bearer token. Its states: `pending` →
 // `approved` or `denied` → `redeemed`, and `expired` once `expiresAt` passes.
 // Redemption is a cluster claim (`oauth.ciba`), so one approval is one token
-// response however many nodes are polled.
+// response however many nodes are polled; and the person's answer is one too
+// (`oauth.ciba-answer`, #2845), so two answers at two nodes are not both
+// accepted.
 //
 // **ABUSE** (sections 12 and 14): a person has at most
 // `oauth2.cibaMaxPendingPerPerson` requests waiting, the rest refused
@@ -77,11 +79,13 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 import fedHttp = require('../federation/federation_http');
 import credentials = require('../common/credentials');
 import stsCrypto = require('../common/crypto');
 import applications = require('../common/applications');
 import outbound = require('./outbound_delivery');
+import PolledRequest = require('./polled_request');
 
 type Json = any;
 
@@ -93,6 +97,11 @@ type Json = any;
 const requests = realms.map({
   persist: 'oauth2.cibaRequests',
   retain: 'age',
+  // An answer is not undone by a poll at another node (polled_request.ts).
+  mergeRow: PolledRequest.merge,
+  mergeOnApply: true,
+  // An answer, a poll and a redemption edit the held record (#1590).
+  editedInPlace: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (record: Json): number | null {
     const ended = Number(record && (record.finishedAt || record.redeemedAt ||
@@ -118,10 +127,14 @@ const MODES = Object.freeze(['poll', 'ping', 'push']);
 const SWEEP_JOB = 'oauth2.ciba-sweep';
 const ATTEMPT_SCOPE = 'oauth.ciba-notify';
 const REDEEM_SCOPE = 'oauth.ciba';
+// THE PERSON'S ANSWER IS SPENT ONCE ACROSS THE CLUSTER (#2845): a claim in
+// this scope, on the request's key, before the answer is recorded.
+const ANSWER_SCOPE = 'oauth.ciba-answer';
 const ADDRESS_ATTRIBUTE = 'oauthBackchannelClientNotificationEndpoint';
 // How long a finished request or delivery is kept, for the console and for
 // a late poll to be told what happened rather than "unknown".
-const RETENTION_MS = 60 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
 
 interface CibaDeps {
   log: typeof helpers.log;
@@ -565,27 +578,58 @@ class Ciba {
    * @param approve - true to approve, false to deny
    * @param facts - what the approving session proved: `acr`, `amr`, `authTime`
    *   and `sessionId`
-   * @returns `{ ok: true, record }`, or `{ ok: false, why }`
+   * @returns a promise of `{ ok: true, record }`, or `{ ok: false, why }`
+   *   (`answered` when the request was answered already, at any node)
    */
-  answer(id: unknown, username: unknown, approve: boolean,
-         facts?: Json): Json {
-    const { log, now } = this.deps;
+  async answer(id: unknown, username: unknown, approve: boolean,
+               facts?: Json): Promise<Json> {
+    const { log, now, claims, errorCodes } = this.deps;
     log.debug("Entering Ciba.answer(). approve=" + approve);
-    const record = this.get(id);
-    if (!record || String(record.username || '').toLowerCase() !==
-        String(username || '').toLowerCase()) {
-      log.debug("Leaving Ciba.answer(). Not theirs.");
-      return { ok: false, why: 'no such sign-in request is waiting for you.' };
+    const found = this.answerable(id, username);
+    if (!found.ok) {
+      log.debug("Leaving Ciba.answer(). Not answerable.");
+      return found;
     }
-    if (record.state === 'pending' && record.expiresAt <= now()) {
-      this.expire(record);
+    // ONE ANSWER PER REQUEST, ACROSS THE CLUSTER (#2845). The state is on a
+    // replicated row, so two answers given at two nodes inside the
+    // replication window each found it pending and each was told it had
+    // worked: a denial answered as accepted after an approval, whose
+    // tokens the client may already hold. So the answer is claimed first,
+    // for the request's own lifetime, and the second is refused as already
+    // answered; a claim store that cannot be asked refuses (fail closed).
+    const claimed: Json = await claims.claim({
+      scope: ANSWER_SCOPE, value: found.record.key,
+      ttlMs: Math.max(0, found.record.expiresAt - now()) + RETENTION_MS });
+    if (!claimed.ok) {
+      const used = claimed.reason === 'used';
+      if (used) {
+        log.warn(errorCodes.tag('STS-OAUTH-1032') + 'ciba: an answer to a ' +
+                 'request from "' + found.record.clientId + '" was refused: ' +
+                 'it was already answered, at this node or another.');
+      } else {
+        log.error(errorCodes.tag('STS-OAUTH-1033') + 'ciba: whether a ' +
+                  'request from "' + found.record.clientId + '" was already ' +
+                  'answered could not be asked of the claim store (' +
+                  (claimed.why || 'no reason given') + '). Refused.');
+      }
+      log.debug("Leaving Ciba.answer(). Claimed elsewhere: " +
+                claimed.reason);
+      return { ok: false, answered: used,
+               errorCode: used ? 'STS-OAUTH-1032' : 'STS-OAUTH-1033',
+               why: used ? 'this request has already been answered.'
+                         : 'the answer could not be recorded; try again.' };
     }
-    if (record.state !== 'pending') {
-      log.debug("Leaving Ciba.answer(). Not pending.");
-      return { ok: false, why: 'this request has already been ' +
-               (record.state === 'expired' ? 'left to expire' :
-                'answered') + '.' };
+    // An answer that is rolled back can be given again (#1590).
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
+    // Read again after the wait: what this process holds is what is saved.
+    const again = this.answerable(id, username);
+    if (!again.ok) {
+      log.debug("Leaving Ciba.answer(). Not answerable after the claim.");
+      return again;
     }
+    const record = again.record;
     record.state = approve ? 'approved' : 'denied';
     record.finishedAt = now();
     record.approval = approve ? {
@@ -610,6 +654,31 @@ class Ciba {
     return { ok: true, record: record };
   }
 
+  // Whether a person may answer a request now: theirs, and pending. An
+  // expired one is marked so on the way.
+  private answerable(id: unknown, username: unknown): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering Ciba.answerable().");
+    const record = this.get(id);
+    if (!record || String(record.username || '').toLowerCase() !==
+        String(username || '').toLowerCase()) {
+      log.debug("Leaving Ciba.answerable(). Not theirs.");
+      return { ok: false, why: 'no such sign-in request is waiting for you.' };
+    }
+    if (record.state === 'pending' && record.expiresAt <= now()) {
+      this.expire(record);
+    }
+    if (record.state !== 'pending') {
+      log.debug("Leaving Ciba.answerable(). Not pending.");
+      return { ok: false, answered: record.state !== 'expired',
+               why: 'this request has already been ' +
+               (record.state === 'expired' ? 'left to expire' :
+                'answered') + '.' };
+    }
+    log.debug("Leaving Ciba.answerable().");
+    return { ok: true, record: record };
+  }
+
   // THE ANSWER, AND WHAT IT SENDS (sections 10.2 and 10.3): a ping client
   // is told to come for its tokens (or its refusal); a push client is sent
   // its tokens — minted here, at the approval, through `oauth2.ts`, reached
@@ -631,7 +700,7 @@ class Ciba {
                         facts?: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering Ciba.answerAndNotify(). approve=" + approve);
-    const answered = this.answer(id, username, approve, facts);
+    const answered = await this.answer(id, username, approve, facts);
     if (answered.ok) {
       await this.notifyAnswered(answered.record);
     }
@@ -740,6 +809,10 @@ class Ciba {
       log.debug("Leaving Ciba.redeem(). " + claimed.reason);
       return false;
     }
+    // A redemption that is rolled back can be made again (#1590).
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
     record.state = 'redeemed';
     record.redeemedAt = this.deps.now();
     this.save(record);

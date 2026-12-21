@@ -54,6 +54,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const client = require("./scep_client.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -61,7 +62,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -74,8 +75,9 @@ if (appconfigProblem) {
             appconfigProblem.message);
 }
 
-// The parent project's independent PKI code, for the EC and ML-KEM keys forge
-// cannot make, and pkijs for the CRL and OCSP messages.
+// This service's `common/crypto_impl` (its own since #1280, not a vendored
+// parent copy), for the EC and ML-KEM keys forge cannot make, and pkijs
+// for the CRL and OCSP messages.
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 const x509 = require(path.join(REPO, "common", "crypto_impl", "x509.js"));
 const keys = require(path.join(REPO, "common", "crypto_impl",
@@ -161,7 +163,7 @@ async function post(url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -200,7 +202,7 @@ async function challengeFor(api, kind, identifier, profile, lifetimeS) {
 async function lastMonitorRow(api) {
   log.debug("Entering lastMonitorRow().");
   const r = await send(api + "/scep/monitor?per=5");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving lastMonitorRow().");
   return (r.body.recent || [])[0] || {};
 }
@@ -210,7 +212,7 @@ async function lastMonitorRow(api) {
 // ---------------------------------------------------------------------------
 function device(commonName) {
   log.debug("Entering device().");
-  const key = client.rsaKey(2048);
+  const key = client.rsaKey(3072);
   log.debug("Leaving device().");
   return { key: key, certPem: client.selfSigned(key, commonName) };
 }
@@ -230,7 +232,7 @@ async function operate(spec) {
   }
   const r = await client.pkiOperation(spec.url, msg, { get: spec.get });
   let rep = null;
-  if (r.status === 200 && /x-pki-message/.test(r.type)) {
+  if (r.status === HttpStatus.OK && /x-pki-message/.test(r.type)) {
     rep = client.readCertRep(r.body, spec.ra);
   }
   log.debug("Leaving operate(). " + r.status);
@@ -239,7 +241,7 @@ async function operate(spec) {
 
 function assertEchoes(done) {
   log.debug("Entering assertEchoes().");
-  assert.strictEqual(done.r.status, 200,
+  assert.strictEqual(done.r.status, HttpStatus.OK,
     "a PKIOperation should be answered 200 with a CertRep; it was " +
     done.r.status + " " + done.r.body.toString("utf8").slice(0, 300));
   assert.ok(done.rep, "the reply is not application/x-pki-message");
@@ -306,7 +308,8 @@ function verifiesTo(leafPem, chain) {
 async function caChain(url) {
   log.debug("Entering caChain().");
   const got = await client.getCaCert(url);
-  assert.strictEqual(got.status, 200, got.body.toString().slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, got.body.toString().slice(0,
+    300));
   const cas = got.certificates.filter(function (pem) {
     return new nodeCrypto.X509Certificate(pem).ca;
   });
@@ -361,7 +364,7 @@ async function kemCsr(challenge) {
   log.debug("Entering kemCsr().");
   const forge = require("node-forge");
   const kem = await keys.generateKeyPair("ml-kem-768");
-  const good = client.csr(client.rsaKey(2048), { challenge: challenge });
+  const good = client.csr(client.rsaKey(3072), { challenge: challenge });
   const tree = forge.asn1.fromDer(good.toString("binary"));
   tree.value[0].value[2] = forge.asn1.fromDer(
     client.pemBody(kem.publicPem).toString("binary"));
@@ -422,7 +425,7 @@ async function test() {
   const caps = await client.getCaCaps(SCEP);
   check("GetCACaps answers text/plain, one capability per line, and does not " +
         "advertise GetNextCACert", function () {
-          assert.strictEqual(caps.status, 200);
+          assert.strictEqual(caps.status, HttpStatus.OK);
           assert.ok(/^text\/plain/.test(caps.type), caps.type);
           ["POSTPKIOperation", "SHA-256", "SHA-512", "AES", "SCEPStandard",
            "Renewal"].forEach(function (one) {
@@ -464,13 +467,13 @@ async function test() {
   check("GetNextCACert is 501, an unknown or missing operation 400, a POST " +
         "of GetCACaps 405, a malformed profile segment 400; pkiclient.exe " +
         "answers at both paths", function () {
-          assert.strictEqual(next.status, 501);
-          assert.strictEqual(unknown.status, 400);
-          assert.strictEqual(noOp.status, 400);
-          assert.strictEqual(postCaps.status, 405);
-          assert.strictEqual(badSegment.status, 400);
-          assert.strictEqual(cgi.status, 200);
-          assert.strictEqual(profileCgi.status, 200);
+          assert.strictEqual(next.status, HttpStatus.NOT_IMPLEMENTED);
+          assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST);
+          assert.strictEqual(noOp.status, HttpStatus.BAD_REQUEST);
+          assert.strictEqual(postCaps.status, HttpStatus.METHOD_NOT_ALLOWED);
+          assert.strictEqual(badSegment.status, HttpStatus.BAD_REQUEST);
+          assert.strictEqual(cgi.status, HttpStatus.OK);
+          assert.strictEqual(profileCgi.status, HttpStatus.OK);
         });
   const wrongType = await client.pkiOperation(SCEP, Buffer.from("x"),
                                               { contentType: "text/plain" });
@@ -485,12 +488,13 @@ async function test() {
   check("PKIOperation: a wrong content type is 415, malformed DER 400 " +
         "(STS-SCEP-0010), an oversize body 413, malformed base64 and a " +
         "missing message 400", function () {
-          assert.strictEqual(wrongType.status, 415);
-          assert.strictEqual(garbage.status, 400);
+          assert.strictEqual(wrongType.status,
+                             HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+          assert.strictEqual(garbage.status, HttpStatus.BAD_REQUEST);
           assert.strictEqual(garbageRow.errorCode, "STS-SCEP-0010");
-          assert.strictEqual(oversize.status, 413);
-          assert.strictEqual(badBase64.status, 400);
-          assert.strictEqual(noMessage.status, 400);
+          assert.strictEqual(oversize.status, HttpStatus.CONTENT_TOO_LARGE);
+          assert.strictEqual(badBase64.status, HttpStatus.BAD_REQUEST);
+          assert.strictEqual(noMessage.status, HttpStatus.BAD_REQUEST);
         });
 
   // -------------------------------------------------------------------------
@@ -685,7 +689,7 @@ async function test() {
           assert.ok(new nodeCrypto.X509Certificate(cert).subjectAltName
             .indexOf("URI:urn:sts:application:" + APP) >= 0);
         });
-  const renewKey = client.rsaKey(2048);
+  const renewKey = client.rsaKey(3072);
   const renewal = await operate({
     url: SCEP, ra: chain.ra, messageType: "17", signerPem: tls.cert,
     signerKeyPem: tls.dev.key.privateKeyPem,
@@ -748,7 +752,7 @@ async function test() {
   const byRevoked = await operate({
     url: SCEP, ra: chain.ra, messageType: "17", signerPem: codeCert,
     signerKeyPem: issued["code-signing"].dev.key.privateKeyPem,
-    inner: client.csr(client.rsaKey(2048), { commonName: ALICE })
+    inner: client.csr(client.rsaKey(3072), { commonName: ALICE })
   });
   await expectFailure("RenewalReq signed by a revoked certificate", byRevoked,
                       "badMessageCheck", "STS-SCEP-0040");
@@ -796,7 +800,7 @@ async function test() {
                                { kind: "person", identifier: ALICE,
                                  profile: profile });
     check("no challenge can be made for " + profile, function () {
-      assert.strictEqual(refused.status, 400);
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST);
       assert.ok(/never issued/.test((refused.body.errors || []).join(" ")),
                 JSON.stringify(refused.body));
     });
@@ -817,7 +821,7 @@ async function test() {
   await expectFailure("a profile scep.allowedProfiles no longer allows",
                       outOfSetting, "badRequest", "STS-ENROLL-0003");
   check("and no challenge can be made for it meanwhile", function () {
-    assert.strictEqual(makeNarrowed.status, 400);
+    assert.strictEqual(makeNarrowed.status, HttpStatus.BAD_REQUEST);
   });
 
   // -------------------------------------------------------------------------
@@ -890,7 +894,7 @@ async function test() {
     url: SCEP, ra: chain.ra, signerPem: d7.certPem,
     signerKeyPem: d7.key.privateKeyPem, inner: forged
   }), "badMessageCheck", "STS-ENROLL-0033");
-  const other = client.rsaKey(2048);
+  const other = client.rsaKey(3072);
   await expectFailure("a PKCSReq signed by a key other than the CSR's",
                       await operate({
     url: SCEP, ra: chain.ra, signerPem: d7.certPem,
@@ -952,7 +956,7 @@ async function test() {
                       "realm B", await operate({
     url: SCEP_B, ra: chainB.ra, messageType: "17", signerPem: renewed,
     signerKeyPem: renewKey.privateKeyPem,
-    inner: client.csr(client.rsaKey(2048), { commonName: ALICE })
+    inner: client.csr(client.rsaKey(3072), { commonName: ALICE })
   }), "badMessageCheck", "STS-SCEP-0040", realmBApi);
   await expectFailure("realm B's RA does not open an envelope made for " +
                       "realm A's", await operate({
@@ -985,7 +989,7 @@ async function test() {
   const disabled = await client.http(SCEP + "?operation=GetCACaps");
   await reset(realmApi, "scep.enabled");
   check("scep.enabled=false answers 503", function () {
-    assert.strictEqual(disabled.status, 503);
+    assert.strictEqual(disabled.status, HttpStatus.SERVICE_UNAVAILABLE);
   });
   await setting(realmApi, "scep.attemptsPerIdentity", 2);
   const throttle = await challengeFor(realmApi, "person", ALICE,
@@ -997,7 +1001,7 @@ async function test() {
       signerKeyPem: d7.key.privateKeyPem,
       inner: client.csr(d7.key, { challenge: throttle.challenge })
     });
-    if (attempt.r.status === 429) {
+    if (attempt.r.status === HttpStatus.TOO_MANY_REQUESTS) {
       throttled = attempt;
     }
   }

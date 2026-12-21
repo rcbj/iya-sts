@@ -153,6 +153,13 @@ const FAMILIES_OF_KIND = {
 
 let decider = null;
 
+// Conditional access (#1396). A second decider, not a second copy of the
+// role question: the shortcuts below waive roles and still ask this one.
+// Empty means the feature's module is not loaded, and the answer is the
+// role answer unchanged. Filled from `conditional-access/ca_service`,
+// which requires this file only inside its wire step.
+let caDecider = null;
+
 /**
  * Installs the function that decides issuance: the embedded PEP,
  * `xacml/xacml_role_pep.ts`.
@@ -179,6 +186,29 @@ function deciderInstalled() {
   log.debug("Entering deciderInstalled().");
   log.debug("Leaving deciderInstalled().");
   return decider;
+}
+
+/**
+ * Installs conditional access. Anything but a function empties the slot,
+ * and issuance is then decided only by the role PEP.
+ *
+ * @param fn - `(asked, result) => finding | null`
+ */
+function setConditionalAccess(fn) {
+  log.debug('Entering setConditionalAccess().');
+  caDecider = typeof fn === 'function' ? fn : null;
+  log.debug('Leaving setConditionalAccess().');
+}
+
+/**
+ * Returns the conditional-access decider now installed.
+ *
+ * @returns the decider, or null
+ */
+function caDeciderInstalled() {
+  log.debug('Entering caDeciderInstalled().');
+  log.debug('Leaving caDeciderInstalled().');
+  return caDecider;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,9 +331,13 @@ function check(request) {
     }, 'STS-AUTHN-0201');
   }
   if (!decider) {
-    log.debug('Leaving check(). No decider is installed, so nothing is gated.');
-    return allow('The XACML role subsystem is not loaded in this process, ' +
-                 'so issuance is not gated.');
+    const opened = applyCa(asked, allow(
+      'The XACML role subsystem is not loaded in this process, ' +
+      'so issuance is not gated.'));
+    log.debug('Leaving check(). ' + (opened.allowed
+      ? 'No decider is installed, so nothing is gated.'
+      : 'REFUSED: ' + opened.why));
+    return opened;
   }
   // -------------------------------------------------------------------------
   // THE TWO SHORTCUTS WAIVE THE ROLE QUESTION AND NOTHING ELSE (#62 P3,
@@ -388,15 +422,23 @@ function check(request) {
   const hardwareToken = hardwareTokenFactsOf(asked);
   if (!enforceRoles && !risk && !deviceMatters && !protocolMatters &&
       !mechanisms && !mfa && !deviceBoundMatters) {
-    log.debug('Leaving check(). Enforcement is switched off.');
-    return allow('roles.enforceIssuance is off, so the decision was not ' +
-                 'asked for.');
+    const waived = applyCa(asked, allow(
+      'roles.enforceIssuance is off, so the decision was not asked for.'),
+      { risk: risk, device: deferred ? undefined : device });
+    log.debug('Leaving check(). ' + (waived.allowed
+      ? 'Enforcement is switched off.'
+      : 'REFUSED: ' + waived.why));
+    return waived;
   }
   if (!asked.application && !risk && !deviceMatters &&
       !deviceBoundMatters) {
-    log.debug('Leaving check(). No application to decide about.');
-    return allow('Nothing named an application, so there is no requirement ' +
-                 'to check.');
+    const unnamed = applyCa(asked, allow(
+      'Nothing named an application, so there is no requirement to check.'),
+      { risk: risk, device: deferred ? undefined : device });
+    log.debug('Leaving check(). ' + (unnamed.allowed
+      ? 'No application to decide about.'
+      : 'REFUSED: ' + unnamed.why));
+    return unnamed;
   }
   const question = Object.assign({}, named, {
     protocol: asked.protocol || PROTOCOL_OF_KIND[String(asked.kind)] || '',
@@ -439,16 +481,22 @@ function check(request) {
               (require('./mode').failsOpenOnPolicyFault()
                 ? 'ALLOWED (development)' : 'REFUSED (product)') + ': ' +
               error.message);
-    log.debug("Leaving check().");
-    return noDecision(allow('The embedded PEP threw, which is a defect ' +
-                            'rather than a decision: ' + error.message));
+    const fault = applyCa(asked, noDecision(allow(
+      'The embedded PEP threw, which is a defect rather than a decision: ' +
+      error.message)), { risk: risk, device: deferred ? undefined : device });
+    log.debug('Leaving check(). ' + (fault.allowed ? 'Allowed.' :
+              'REFUSED: ' + fault.why));
+    return fault;
   }
-  const result = answer || noDecision(allow('The embedded PEP answered ' +
-                                            'nothing.'));
+  const result = applyCa(asked, answer || noDecision(allow(
+    'The embedded PEP answered nothing.')),
+    { risk: risk, device: deferred ? undefined : device });
   // ARMED ON FIRST PROOF (#2179): an administrative credential ALLOWED from
   // a compliant device of a console administrator's own arms the realm's
   // requirement, which until then is in force and not in the bag. The
   // module decides whether every condition holds; a preview never arms.
+  // Conditional access has already narrowed `allowed`, so a denial here
+  // does not arm the requirement.
   if (result.allowed && adminSurface && !dryRunRequested(asked)) {
     adminDeviceRequirement().noteAllowed(asked, device);
   }
@@ -463,6 +511,101 @@ function dryRunRequested(asked) {
   log.debug("Entering dryRunRequested().");
   log.debug("Leaving dryRunRequested().");
   return !!(asked && asked.preview);
+}
+
+// Conditional access (#1396) sees every answer that is still an issuance:
+// the three role shortcuts, a development-mode PEP throw, and the PEP's
+// own answer. A retiring realm and a disabled account returned above and
+// are not asked. A preview (`dryRunRequested`) is left exactly as it was.
+// The decider returns null when the feature is off or nothing matched, and
+// this then returns the same object with nothing attached. It only ever
+// narrows an allow. It never throws: a throw here is the same fault the
+// role PEP's throw is, observed in development and refused in product.
+//
+// IT IS HANDED WHAT THIS GATE ALREADY KNOWS (#1396 review): the risk facts
+// and the registered device computed for the role PEP, as `known`, so the
+// two decisions are about the same facts and conditional access builds the
+// rest from the directory and the request (`conditional-access/ca_facts.ts`)
+// rather than from the caller's question. A path that returned before they
+// were computed has them computed here. A deferred device is `undefined`:
+// not known, which a device condition reads as missing.
+//
+// THE FINDING IS ATTACHED MARKED `enforced` ONLY WHEN CONDITIONAL ACCESS
+// ITSELF REFUSED. A permit with caps, or a report-only match, is attached
+// with `enforced: false`, so a door that asks "did conditional access
+// refuse this?" is not told yes about a refusal the role PEP made. Its
+// `restrictions` — a permit's lifetime and scope caps — ride on it for the
+// door that issues.
+function applyCa(asked, result, known) {
+  log.debug('Entering applyCa().');
+  if (!caDecider || dryRunRequested(asked) || !result) {
+    log.debug('Leaving applyCa(). Not asked.');
+    return result;
+  }
+  // OFF IS CHECKED BEFORE ANY FACT IS GATHERED (#1396 re-review): the
+  // risk and device facts below cost a risk-engine read and a device
+  // lookup, and a realm with conditional access off must pay neither. The
+  // decider says whether it would decide (`enabled`, set by its `wire()`);
+  // one installed without it is asked as before.
+  try {
+    if (typeof caDecider.enabled === 'function' &&
+        caDecider.enabled() !== true) {
+      log.debug('Leaving applyCa(). Conditional access is off.');
+      return result;
+    }
+  } catch (e) {
+    // The switch could not be read: ask the decider, whose own fault
+    // handling is the rule below.
+    log.debug('Caught in applyCa(): ' + ((e && e.message) || e));
+  }
+  let ca = null;
+  try {
+    let facts = known;
+    if (!facts) {
+      const deferred = asked.deviceDeferred === true;
+      facts = { risk: riskFactsOf(asked),
+                device: deferred ? undefined : deviceFactsOf(asked) };
+    }
+    ca = caDecider(asked, result, facts);
+  } catch (e) {
+    log.debug('Caught in applyCa(): ' + ((e && e.message) || e));
+    const open = require('./mode').failsOpenOnPolicyFault() === true;
+    log.error(errorCodes.tag('STS-CA-0002') +
+      'issuance_gate: conditional access threw, and the issuance was ' +
+      (open ? 'left as the role decision had it' : 'refused') + ': ' +
+      ((e && e.message) || e));
+    if (open) {
+      log.debug('Leaving applyCa(). Observed.');
+      return result;
+    }
+    const sentence = require('./sentence').say('refusals.authn.failed');
+    result.allowed = false;
+    result.decision = 'Deny';
+    result.why = sentence;
+    result.conditionalAccess = {
+      applied: true, allowed: false, enforced: true, action: 'deny',
+      code: 'STS-CA-0002', why: sentence,
+      explanation: 'Conditional access could not be evaluated.'
+    };
+    errorCodes.mark(result, 'STS-CA-0002');
+    log.debug('Leaving applyCa(). Refused.');
+    return result;
+  }
+  if (ca && ca.applied) {
+    const refused = ca.enforced === true && ca.allowed === false;
+    result.conditionalAccess = Object.assign({}, ca, { enforced: refused });
+    if (refused) {
+      result.allowed = false;
+      result.decision = 'Deny';
+      result.why = ca.why ||
+        require('./sentence').say('refusals.authn.failed');
+      if (ca.code) {
+        errorCodes.mark(result, ca.code);
+      }
+    }
+  }
+  log.debug('Leaving applyCa().');
+  return result;
 }
 
 // `common/admin_device_requirement.ts` (#2179), required LAZILY for
@@ -857,16 +1000,19 @@ function protocolFactsOf(asked) {
 // So the name is resolved HERE, once, and the question carries it: the bare
 // SPN when an entry has that name (what was enforced before, unchanged, and
 // still the one that decides when both exist, as protocolFactsOf() chose),
-// then `SPN@REALM`, and the name as asked when neither exists. The realm is
-// the one the caller names (the KDC sends `SPN@<answering realm>`), or the
-// ambient trust realm's `krb5.realm` for a bare name. The registry is the
-// ambient realm's, so another trust realm's entry of the same name is never
-// read. Required LAZILY, for `disabledSubject()`'s reason. Never throws: a
-// registry that cannot be read leaves the name as asked.
+// then `SPN@REALM`, then (#2668) the one application listing the SPN on
+// `krb5ServicePrincipalName`, and the name as asked when none does. The
+// realm is the one the caller names (the KDC sends `SPN@<answering
+// realm>`), or the ambient trust realm's `krb5.realm` for a bare name. The
+// registry is the ambient realm's, so another trust realm's entry of the
+// same name is never read. Required LAZILY, for `disabledSubject()`'s
+// reason. Never throws: a registry that cannot be read leaves the name as
+// asked.
 // ---------------------------------------------------------------------------
 /**
  * Returns the request with a Kerberos service's application named by the
- * entry that exists for it, bare SPN first, then `SPN@REALM`.
+ * entry that exists for it, bare SPN first, then `SPN@REALM`, then the
+ * application listing it (#2668).
  *
  * @param asked - the issuance request
  * @returns the request itself, or a copy carrying the resolved `application`
@@ -888,6 +1034,16 @@ function kerberosEntryOf(asked) {
     for (let i = 0; i < names.length && !found; i += 1) {
       if (applications.get(names[i])) {
         found = names[i];
+      }
+    }
+    // AN APPLICATION THAT LISTS THE SPN IS THE SERVICE (#2668), when no
+    // entry is named after it: its `appRequiredRole` is the one asked, by
+    // the registry's one resolution (`kerberosServiceOf()`).
+    if (!found && typeof applications.kerberosServiceOf === 'function') {
+      const resolved = applications.kerberosServiceOf(
+        at >= 0 ? given : (realm ? given + '@' + realm : given), realm);
+      if (resolved.via === 'listed') {
+        found = String(resolved.identifier);
       }
     }
   } catch (e) {
@@ -1565,6 +1721,31 @@ function disabledSubject(name) {
     log.debug("Caught in disabledSubject(): " + ((e && e.message) || e));
     disabled = false;
   }
+  // A REGISTRATION STATUS (#1395), beside isDisabled. The return value of
+  // isDisabled is unchanged. A pending person is refused here, and the
+  // audit row carries STS-SREG-0014.
+  if (!disabled) {
+    try {
+      if (require('./registration_gate').blocks(name)) {
+        require('./audit').audit({
+          action: 'authentication.refused',
+          actor: String(name || ''),
+          errorCode: 'STS-SREG-0014',
+          protocol: 'issuance', channel: 'internal',
+          target: String(name || ''),
+          summary: 'issuance for ' + name + ' was refused: the ' +
+                   'registration status blocks authentication',
+          detail: { door: 'issuance' }
+        });
+        disabled = true;
+      }
+    } catch (e) {
+      // The disability question fails open when it cannot be asked. This
+      // one does the same: a missing module is not a block.
+      log.debug("Caught in disabledSubject(): " +
+                ((e && e.message) || e));
+    }
+  }
   log.debug("Leaving disabledSubject(). " + disabled);
   return disabled;
 }
@@ -1669,6 +1850,8 @@ module.exports = {
   KINDS: KINDS,
   setDecider: setDecider,
   deciderInstalled: deciderInstalled,
+  setConditionalAccess: setConditionalAccess,
+  caDeciderInstalled: caDeciderInstalled,
   check: textAnswering(check),
   checkScopes: textAnswering(checkScopes),
   checkGnapRights: textAnswering(checkGnapRights),

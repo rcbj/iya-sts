@@ -21,11 +21,11 @@
 // it from here rather than keeping a second copy. `.dockerignore` lets this
 // file into the image with the utility.
 //
-// THE ENGINE IS THE VENDORED ONE (`common/crypto_impl/key_material.js` and
-// `x509.js`'s `certificationRequest()`), for the reason pep-credential.js's
-// header gives: a fifth reading of RFC 2986 would be the first thing to get
-// wrong. They need the service's npm dependencies, which the image holds and
-// a checkout has after `npm ci`.
+// THE ENGINE IS THIS SERVICE'S OWN (`common/crypto_impl/key_material.js`
+// and `x509.js`'s `certificationRequest()`, since #1280), for the reason
+// pep-credential.js's header gives: a fifth reading of RFC 2986 would be
+// the first thing to get wrong. They need the service's npm dependencies,
+// which the image holds and a checkout has after `npm ci`.
 //
 // `MOCK_STS_DIR` relocates the engine, as it does for pep-credential.js; by
 // default it is this file's parent directory.
@@ -50,8 +50,8 @@ const ROOT = process.env.MOCK_STS_DIR || path.join(__dirname, '..');
 const ASSERTION_KEY_ALGS = ['ec-p256', 'rsa-2048'];
 
 /**
- * Loads the vendored engine, lazily, so that requiring this file for its
- * constants costs nothing.
+ * Loads this service's own key and certificate engine, lazily, so that
+ * requiring this file for its constants costs nothing.
  *
  * @returns `{ keys, x509 }`
  */

@@ -75,6 +75,7 @@
   "cellHeading": "Cellule <code>{cell}</code> ({jurisdiction})",
   "cellNoAnswer": "<strong>Cette cellule n’a pas répondu.</strong> {error} Ses membres sont peut-être en cours d’exécution ; le canal inter-cellules n’a pas pu les interroger.",
   "cellNotClustered": "Réponse en {ms}ms ; elle n’est pas en cluster (<code>cluster.mode</code> {mode}).",
+  "cellOtherBuild": "Réponse en {ms}ms, mais elle exécute la version <code>{build}</code>, pas celle-ci : son résumé de cluster n’est donc pas affiché, car le modèle de résumé de cette version n’est pas celui de l’autre. Il s’affichera de nouveau quand les deux cellules exécuteront la même version.",
   "cellSummary": "Mode {mode} ; réponse en {ms}ms. Les heures sont celles de l’horloge de la base de données de cette cellule, relatives au moment de sa réponse.",
   "labelCellRunning": "Membres en cours d’exécution de la cellule {cell}",
   "labelCellGone": "Partis ou expirés dans la cellule {cell}",

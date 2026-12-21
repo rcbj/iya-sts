@@ -87,11 +87,12 @@ const moduleLog = require('bunyan').createLogger({
 // first key is #876's number, the second the hash of this name. An advisory
 // lock needs no privilege.
 const BUILD_LOCK = 'sts-online-index-build';
-const BUILD_LOCK_CLASS = 876;
+const PersistenceProperties = require('./properties');
+const BUILD_LOCK_CLASS = PersistenceProperties.BUILD_LOCK_CLASS;
 
 // MariaDB's bound on the metadata lock an online build takes at its start and
 // its end, in seconds (`ALTER TABLE … WAIT n`).
-const MARIADB_WAIT_SECONDS = 5;
+const MARIADB_WAIT_SECONDS = PersistenceProperties.MARIADB_WAIT_SECONDS;
 
 /**
  * The objects the model marks `online`.

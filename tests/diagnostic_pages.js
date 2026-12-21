@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'diagnostic_pages',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -93,7 +94,8 @@ function childMain() {
               let json = null;
               try {
                 json = JSON.parse(out);
-              } catch (e) {
+              } catch {
+                // Not JSON: the fallback below is what is read.
                 json = null;
               }
               resolve({ status: res.statusCode, headers: res.headers,
@@ -112,7 +114,7 @@ function childMain() {
                          ['POST', '/tls/trust/clear']]) {
       r = await call(asked[0], asked[1], { 'content-type': 'text/plain' },
                      '');
-      note(r.status === 404 &&
+      note(r.status === HttpStatus.NOT_FOUND &&
            new RegExp('Cannot ' + asked[0] + ' ' +
                       asked[1].replace(/\//g, '\\/')).test(r.text),
            '1. ' + asked.join(' ') + ' answers as an unrouted path in ' +
@@ -125,7 +127,7 @@ function childMain() {
                          '/krb5/principals']) {
       r = await call('GET', asked, { authorization: 'Negotiate YQ==' });
       const bare = asked.replace(/\?.*$/, '');
-      note(r.status === 404 &&
+      note(r.status === HttpStatus.NOT_FOUND &&
            new RegExp('Cannot GET ' + bare.replace(/\//g, '\\/'))
              .test(r.text) &&
            !r.headers['www-authenticate'],
@@ -162,7 +164,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   DP_ROOT: ROOT, DP_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -48,6 +48,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log, baseUrlOf } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -550,12 +551,19 @@ class ScepConsole {
    * @param url - the plain-HTTP SCEP URL
    * @param challenge - the challenge password
    * @param entry - the entry the challenge is for
+   * @param profile - the challenge's profile, for the realm's RSA floor
    * @returns the commands
    */
-  sscepHint(url, challenge, entry) {
+  sscepHint(url, challenge, entry, profile?) {
     const { log, core } = this.deps;
     log.debug("Entering ScepConsole.sscepHint().");
     const org = core.organisationOf();
+    // THE KEY THE HINT MAKES IS ONE THE REALM WILL CERTIFY (#2602). It was
+    // rsa:2048, and since a request under the profile's RSA floor is
+    // refused (STS-ENROLL-0099, keys.peerRsaMinBits, 3072 in product) the
+    // hint run as written failed there. 3072 at least, so that it does not
+    // change size when a development realm moves to product.
+    const bits = Math.max(3072, Number(core.rsaFloorFor(profile).bits) || 0);
     log.debug("Leaving ScepConsole.sscepHint().");
     return [
       'sscep getca -u ' + url + ' -c ca.crt',
@@ -564,7 +572,8 @@ class ScepConsole {
       // every request the hint made was refused STS-SCEP-0035. The subject
       // is the one the certificate will carry (the core's CN and O), since
       // sscep warns when the two differ.
-      'openssl req -new -newkey rsa:2048 -nodes -keyout key.pem -out req.csr ' +
+      'openssl req -new -newkey rsa:' + bits + ' -nodes -keyout key.pem ' +
+        '-out req.csr ' +
         '-addext "subjectAltName=URI:' +
         core.entryUri(entry) + '" -config <(printf "[req]\\nprompt=no\\n' +
         'distinguished_name=dn\\nattributes=a\\n[dn]\\nCN=' + entry.id +
@@ -627,7 +636,7 @@ class ScepConsole {
       const url = baseUrlOf(ctx.req, 'scep') + '/enroll/scep/' + made.profile;
       const plainUrl = this.plainUrlOf(made.profile);
       monitor.record('scep', { operation: 'create-challenge',
-                               outcome: 'credential', status: 200,
+                               outcome: 'credential', status: HttpStatus.OK,
                                profile: made.profile,
                                principal: actor || ctx.via || '',
                                target: core.entryUri(made.target) });
@@ -636,7 +645,8 @@ class ScepConsole {
                profile: made.profile, expiresAt: made.expiresAt,
                target: made.target, entryUri: core.entryUri(made.target),
                url: url, plainUrl: plainUrl,
-               hint: this.sscepHint(plainUrl, made.challenge, made.target),
+               hint: this.sscepHint(plainUrl, made.challenge, made.target,
+                                    made.profile),
                message: 'A challenge password was created for ' +
                         core.entryUri(made.target) + ' (' + made.profile +
                         '). It is shown once.' };
@@ -676,7 +686,7 @@ class ScepConsole {
                             done.errors);
       }
       monitor.record('scep', { operation: 'revoke-certificate',
-                               outcome: 'revoked', status: 200,
+                               outcome: 'revoked', status: HttpStatus.OK,
                                principal: actor || ctx.via || '',
                                target: core.entryUri(done.entry),
                                serialHex: done.serialHex });

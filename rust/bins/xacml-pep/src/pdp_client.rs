@@ -76,6 +76,9 @@ pub struct Answer {
     /// The answer's `Retry-After`, passed on with a 429 from the service's
     /// Basic door (#1760).
     pub retry_after: Option<String>,
+    /// The answer's `Policy-Revision` (#2360): the policy repository's
+    /// revision, which the policy pull carries on the 200 and the 304.
+    pub policy_revision: Option<String>,
     /// The answer's `WWW-Authenticate` and `DPoP-Nonce` (RFC 9449).
     pub www_authenticate: Option<String>,
     pub dpop_nonce: Option<String>,
@@ -508,6 +511,7 @@ impl PdpClient {
         };
         let etag = header("etag");
         let retry_after = header("retry-after");
+        let policy_revision = header("policy-revision");
         let www_authenticate = header("www-authenticate");
         let dpop_nonce = header("dpop-nonce");
         let mut bytes = Vec::new();
@@ -539,6 +543,7 @@ impl PdpClient {
             timed_out: false,
             etag,
             retry_after,
+            policy_revision,
             www_authenticate,
             dpop_nonce,
             no_token: None,

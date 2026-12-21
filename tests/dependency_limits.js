@@ -8,7 +8,7 @@
 //
 // ===========================================================================
 // THE LIMITS AND TIMEOUTS ON WHAT THIS SERVICE DIALS (#2220, section C; ASVS
-// 5.0.0 13.1.2, 13.1.3, 13.2.6). docs/v1.2.0/dependencies.md lists them.
+// 5.0.0 13.1.2, 13.1.3, 13.2.6). docs/v1.2.x/dependencies.md lists them.
 //
 //   A. outbound HTTP (`common/outbound_limits.ts`): the shared agent's caps
 //      come from the settings, keep-alive is on, and a socket is not shared
@@ -32,15 +32,24 @@
 //   G. an outbound request whose request-target is over 8 KiB, or whose
 //      header fields come to more than 16 KiB, is destroyed before it is
 //      sent (STS-HTTP-0035, STS-HTTP-0036), and an ordinary one is not
-//      (#2247, ASVS 5.0.0 4.2.5).
+//      (#2247, ASVS 5.0.0 4.2.5). The SCIM client, the XACML PEP nudge and
+//      audit export call the same guard.
+//   H. the two dialers that kept only an inactivity timeout until #2321
+//      (ASVS 5.0.0 13.2.6): a registered RFC 9101 `request_uri` is ended at
+//      `oauth2.requestUriTimeoutMs` as an overall deadline (STS-OAUTH-0347),
+//      and the RFC 9728 import at `federation.outboundDeadlineMs`
+//      (STS-REG-0085), each against a peer that answers a byte at a time;
+//      both take the shared agent.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
 const EventEmitter = require('events');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -118,7 +127,7 @@ async function outbound(t) {
 
   // A6. The overall deadline, against a server that never finishes.
   const server = http.createServer(function (req, res) {
-    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.writeHead(HttpStatus.OK, { 'content-type': 'text/plain' });
     const drip = setInterval(function () {
       res.write('.');
     }, 20);
@@ -241,7 +250,8 @@ async function malware(t) {
             setTimeout(resolve, 100);
           });
           const second = await MalwareScan.refusal(Buffer.from('two'));
-          t.check(!!second && second.status === 503 &&
+          t.check(!!second && second
+            .status === HttpStatus.SERVICE_UNAVAILABLE &&
                   second.code === 'STS-CORE-0182',
                   'B1. a scan past malwareScan.concurrency running and ' +
                   'malwareScan.queueLimit waiting is refused 503 ' +
@@ -391,7 +401,7 @@ async function stores(t) {
       const strict = limits.vault({ request: function () {
         denied++;
         return Promise.reject(Object.assign(new Error('permission denied'),
-          { response: { statusCode: 403 } }));
+          { response: { statusCode: HttpStatus.FORBIDDEN } }));
       } });
       await strict.request({ path: '/x', method: 'GET' }).catch(function () {
         return null;
@@ -426,7 +436,7 @@ async function cells(t) {
   const one = new channel.CellChannel();
   /** @type {any} */ (one).dial = function () {
     const response = new EventEmitter();
-    /** @type {any} */ (response).statusCode = 200;
+    /** @type {any} */ (response).statusCode = HttpStatus.OK;
     /** @type {any} */ (response).destroy = function () {};
     setImmediate(function () {
       for (let i = 0; i < 5; i++) {
@@ -489,7 +499,99 @@ async function sizes(t) {
   const exact = fake('/' + 'a'.repeat(8191));
   t.check(!OutboundLimits.sizeProblem(exact),
           'G4. exactly 8 KiB of request-target is allowed');
+  ['scim/scim_client.ts', 'xacml/xacml_pep_http.ts',
+   'common/audit_export.ts'].forEach(function (file) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    t.check(text.indexOf('OutboundLimits.guard(') >= 0,
+            'G5. ' + file + ' arms the shared outbound guard');
+  });
   log.debug('Leaving sizes().');
+}
+
+// A server that answers 200 with `type` and then one byte every 20 ms, for
+// ever: never idle, never finished.
+async function dripServer(type) {
+  log.debug('Entering dripServer().');
+  const server = http.createServer(function (req, res) {
+    res.writeHead(HttpStatus.OK, { 'content-type': type });
+    const drip = setInterval(function () {
+      res.write('.');
+    }, 20);
+    res.on('close', function () {
+      clearInterval(drip);
+    });
+  });
+  await new Promise(function (resolve) {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  log.debug('Leaving dripServer().');
+  return server;
+}
+
+async function lateDialers(t) {
+  log.debug('Entering lateDialers().');
+  t.log.info('=== H. the request_uri fetch and the RFC 9728 import ===');
+  const codes = require(ROOT + '/common/error_codes');
+  const fed = require(ROOT + '/federation/federation_http');
+  ['oauth-oidc/request_object.ts',
+   'oauth-oidc/protected_resource_metadata.ts'].forEach(function (file) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    t.check(text.indexOf('OutboundLimits.useAgent(') >= 0 &&
+            text.indexOf('OutboundLimits.guard(') >= 0,
+            'H1. ' + file + ' takes the shared agent and arms the guard');
+  });
+  const ro = require(ROOT + '/oauth-oidc/request_object');
+  const objects = new ro.RequestObject(ro.RequestObject.defaultDeps());
+  const server = await dripServer('application/oauth-authz-req+jwt');
+  const port = /** @type {any} */ (server.address()).port;
+  try {
+    await withSettings({ 'oauth2.requestUriTimeoutMs': 300 },
+      async function () {
+        const started = Date.now();
+        const target = new URL('http://127.0.0.1:' + port + '/ro');
+        const answer = await /** @type {any} */ (objects)
+          .dialRequestUri(target, { ok: true }, fed);
+        const took = Date.now() - started;
+        t.check(!!answer && answer.ok === false &&
+                codes.codeOf(answer) === 'STS-OAUTH-0347' &&
+                /overall deadline of 300ms \(oauth2\.requestUriTimeoutMs\)/
+                  .test(String(answer.description)) && took < 3000,
+                'H2. a request_uri host answering a byte at a time is ' +
+                'refused at oauth2.requestUriTimeoutMs, as a whole-fetch ' +
+                'deadline, STS-OAUTH-0347',
+                (answer && answer.description) + ' (' + took + 'ms)');
+      });
+  } finally {
+    server.close();
+  }
+  const prm = require(ROOT + '/oauth-oidc/protected_resource_metadata');
+  const importer = new prm.ProtectedResourceMetadata(
+    prm.ProtectedResourceMetadata.defaultDeps());
+  const metadata = await dripServer('application/json');
+  const mport = /** @type {any} */ (metadata.address()).port;
+  try {
+    await withSettings({ 'federation.outbound': true,
+                         'federation.outboundAllowHttp': true,
+                         'federation.outboundTimeoutMs': 500,
+                         'federation.outboundDeadlineMs': 1000 },
+      async function () {
+        const started = Date.now();
+        const answer = await importer.fetchDocument('http://127.0.0.1:' +
+          mport + '/.well-known/oauth-protected-resource');
+        const took = Date.now() - started;
+        t.check(!!answer && answer.ok === false &&
+                codes.codeOf(answer) === 'STS-REG-0085' &&
+                /overall deadline of 1000ms/.test(
+                  String((answer.errors || [])[0])) && took < 5000,
+                'H3. an RFC 9728 document answered a byte at a time is ' +
+                'refused at federation.outboundDeadlineMs, STS-REG-0085',
+                JSON.stringify(answer && answer.errors) + ' (' + took +
+                'ms)');
+      });
+  } finally {
+    metadata.close();
+  }
+  log.debug('Leaving lateDialers().');
 }
 
 module.exports = {
@@ -506,6 +608,7 @@ module.exports = {
     await pools(t);
     await cells(t);
     await sizes(t);
+    await lateDialers(t);
     log.debug('Leaving run().');
   }
 };

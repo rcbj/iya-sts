@@ -243,8 +243,8 @@ async function notOwner(t) {
           settled.built.length === 0, 'B5. the settlement says told, not ' +
           'built', JSON.stringify(settled));
   t.check(record.pool.some(function (s) {
-    return /INSERT INTO sts_schema/.test(s.sql) && s.params[0] === 33;
-  }), 'B6. schema version 33 is recorded');
+    return /INSERT INTO sts_schema/.test(s.sql) && s.params[0] === 35;
+  }), 'B6. schema version 35 is recorded');
   t.check(!record.pool.some(function (s) {
     return /CONCURRENTLY/.test(s.sql);
   }) && record.dedicated.length === 0,
@@ -435,6 +435,13 @@ async function mariadb(t) {
       return Promise.resolve({ rows: schemaMariadb.TABLES.map(function (n) {
         return { name: n };
       }) });
+    }
+    // Every column the model added is there (#1590 P5's `txn`).
+    if (/information_schema\.COLUMNS/.test(sql)) {
+      return Promise.resolve({ rows: schemaMariadb.SCHEMA_COLUMNS.map(
+        function (c) {
+          return { tbl: c.table, name: c.column };
+        }) });
     }
     if (/information_schema\.STATISTICS/.test(sql)) {
       return Promise.resolve({ rows: schemaMariadb.SCHEMA_OBJECTS

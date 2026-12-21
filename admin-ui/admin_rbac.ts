@@ -263,7 +263,7 @@ let directory = null;
 const DIRECTORY_MEMBERS = ['groupsOfUser', 'readGroupEntry', 'writeGroupEntry',
                            'groupDnFor', 'normalizeDn', 'existingUserEntry',
                            'usernameOfEntry', 'nameUsableInDn', 'allPersons',
-                           'claimedMembersOf', 'usersDn', 'groupsDn'];
+                           'usersDn', 'groupsDn'];
 
 // The operational attributes `writableAttributes()` leaves out of a group it
 // writes back; the reason is above that method.
@@ -543,14 +543,13 @@ class AdminRbac {
     const cn = self.groupCnFor(role);
     // Every member of this shape is present on EVERY branch, including the two
     // that return early. A role whose group does not exist used to come back
-    // without `claimedCount` at all, so a caller walking both roles hit an
+    // without a count at all, so a caller walking both roles hit an
     // undefined on one of them — the sort of asymmetry that is invisible until
     // something iterates.
     const out: any = { role: role.id, label: role.label, what: role.what,
                        implies: role.implies.slice(0), cn: cn, dn: '',
                        exists: false, members: [], memberCount: 0,
-                       presentCount: 0, danglingCount: 0, claimed: [],
-                       claimedCount: 0 };
+                       presentCount: 0, danglingCount: 0 };
     if (!directory) {
       log.debug("Leaving AdminRbac.rosterFor(). No directory is loaded.");
       return out;
@@ -588,77 +587,20 @@ class AdminRbac {
     out.presentCount = out.members.filter(function (
         m) { return m.present; }).length;
     out.danglingCount = out.memberCount - out.presentCount;
-    self.addClaimedMembers(out);
     log.debug("Leaving AdminRbac.rosterFor(). " + out.memberCount +
-              " member value(s), " + out.claimedCount +
-              " of them claimed from the other side.");
+              " member value(s).");
     return out;
   }
 
   // ---------------------------------------------------------------------------
-  // THE OTHER DIRECTION OF MEMBERSHIP, AND THE REASON IT IS NOT OPTIONAL HERE.
-  //
-  // A group lists its members; an entry's own `memberOf` claims a group.
-  // Nothing in this directory keeps the two in step — `memberOf` is not even a
-  // standard attribute — so a client can write one and produce a disagreement,
-  // which is a state `/admin/groups` reports rather than repairs.
-  //
-  // `groupsOfUser()` HONOURS BOTH DIRECTIONS, which means somebody added that
-  // way REALLY HOLDS THE ROLE. So a roster built from the group entry alone
-  // would have shown a console that person could use and a list they were not
-  // on — a permissions page that under-reports who has access, which is the
-  // single worst thing this page could do. They are merged in and marked, not
-  // hidden and not silently promoted: the row says which side of the
-  // disagreement it came from.
-  //
-  // **The edge worth knowing, because it cost a test to find:** a `memberOf`
-  // naming a group that DOES NOT EXIST grants nothing. `groupsOfUser()`
-  // resolves each claimed DN against the group index, and an unresolvable one
-  // is skipped — so writing `memberOf: cn=admin-read,...` onto an entry before
-  // anybody has ever been granted Admin Read does nothing at all, and starts
-  // working the moment the first ordinary grant creates that group. That is the
-  // directory's rule rather than this module's, and it is the same rule
-  // `/admin/groups` applies when it decides what counts as a group.
+  // A PERSON'S OWN `memberOf` GRANTS NOTHING (#1622, rcbj's decision of
+  // 2026-12-19). Until then an entry's own `memberOf` naming a role's group
+  // held the role, and the roster merged those people in as "claimed" so it
+  // never under-reported who had access. The group's member list is now the
+  // only authority — `groupsOfUser()` answers nothing else, and `memberOf` is
+  // the back-link the directory derives from it — so the roster IS the group
+  // entry's members and nothing more.
   // ---------------------------------------------------------------------------
-  private addClaimedMembers(out) {
-    const { log } = this.deps;
-    const self = this;
-    log.debug("Entering AdminRbac.addClaimedMembers().");
-    if (!out.exists) {
-      // Nothing claims a group that is not there — see the edge above. The
-      // lookup would answer honestly anyway; skipping it says why.
-      out.claimed = [];
-      out.claimedCount = 0;
-      log.debug("Leaving AdminRbac.addClaimedMembers().");
-      return;
-    }
-    const claimed = directory.claimedMembersOf(out.dn) || [];
-    out.claimed = claimed.map(function (row) {
-      return { dn: row.dn, userKey: row.userKey, cn: row.cn, mail: row.mail };
-    });
-    out.claimedCount = out.claimed.length;
-    claimed.forEach(function (row) {
-      out.members.push({
-        value: row.dn,
-        // Named for what it IS rather than dressed as a `member` value: no
-        // attribute on the group holds this, and a revoke has to go to the
-        // PERSON'S entry instead — which this module does not do, and says so.
-        attribute: 'memberOf (on their own entry)',
-        holds: 'dn',
-        dn: row.dn,
-        present: true,
-        kind: 'claimed',
-        userKey: row.userKey,
-        username: self.usernameOfMember({ holds: 'dn', dn: row.dn,
-                                          value: row.dn })
-      });
-    });
-    out.memberCount = out.members.length;
-    out.presentCount = out.members.filter(function (
-        m) { return m.present; }).length;
-    out.danglingCount = out.memberCount - out.presentCount;
-    log.debug("Leaving AdminRbac.addClaimedMembers().");
-  }
 
   // What to CALL a membership value on the screen and in a revoke button.
   //
@@ -848,7 +790,8 @@ class AdminRbac {
         typeof directory.createPerson !== 'function') {
       log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). No " +
                 "directory to seed.");
-      return { ran: false, why: 'no directory offers the bootstrap functions' };
+      return { ran: false, reason: 'no-directory',
+               why: 'no directory offers the bootstrap functions' };
     }
     let flags = directory.readPersonFlags(name);
     if (flags && flags.bootstrapAdministrator && flags.consoleClaimedAt) {
@@ -857,12 +800,13 @@ class AdminRbac {
       const security = self.seedSecurityAdministrator(name);
       log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). Already " +
                 "claimed.");
-      return { ran: false, why: 'the bootstrap administrator has already ' +
-                                'signed in to the console', username: name,
+      return { ran: false, reason: 'already-signed-in',
+               why: 'the bootstrap administrator has already signed in ' +
+                    'to the console', username: name,
                securitySeeded: security };
     }
     const administeredBy = self.roster().reduce(function (names, row) {
-      row.members.concat(row.claimed || []).forEach(function (member) {
+      row.members.forEach(function (member) {
         const who = String(member.username || '');
         if (who && who.toLowerCase() !== name.toLowerCase() &&
             names.indexOf(who) < 0) {
@@ -881,8 +825,8 @@ class AdminRbac {
                   ((made && (made.errors || []).join(' ')) || 'no reason'));
         log.debug("Leaving AdminRbac.seedBootstrapAdministrator(). Not " +
                   "created.");
-        return { ran: false, why: 'the account could not be created',
-                 username: name };
+        return { ran: false, reason: 'not-created',
+                 why: 'the account could not be created', username: name };
       }
       created = true;
       flags = directory.readPersonFlags(name);
@@ -1167,8 +1111,8 @@ class AdminRbac {
   // granting a role to a future colleague quietly leaving the door open.
   //
   // THE GROUPS' OWN MEMBER LISTS ARE ASKED FIRST (2026-09-26). The full roster
-  // also walks every entry in the realm for one naming the group in its own
-  // `memberOf` (claimedMembersOf()), and `credentials.mfaRequirementFor()`
+  // walked every entry in the realm for one naming the group in its own
+  // `memberOf` until #1622, and `credentials.mfaRequirementFor()`
   // asks this once PER PERSON — so `/admin-api/users` over 5,750 people spent
   // four seconds of a stopped event loop on a question the group entry had
   // already answered. A listed member settles it; the walk is only needed when
@@ -1209,16 +1153,15 @@ class AdminRbac {
   // Membership is asked of `groupsOfUser()` rather than read off the group
   // entry, and that is not the same question asked backwards. That function
   // does the three-shaped lookup every other reader here uses — a local name, a
-  // certificate's subject DN, a `did:` — and it reads BOTH directions of
-  // membership: the group listing the person, and the person's own `memberOf`
-  // naming the group. So somebody an LDAP client added by writing `memberOf` on
-  // their entry holds the role, which is what an administrator of a real
-  // directory would expect and is not what a scan of `member` would have said.
+  // certificate's subject DN, a `did:` — and it answers the groups that LIST
+  // the person. Their own `memberOf` grants nothing since #1622 (rcbj's
+  // decision of 2026-12-19): it is the directory's back-link, and no client
+  // writes it.
   /**
    * Answers every role a person holds, with Admin Write expanded to Admin Read.
    *
-   * Membership is asked of the directory in both directions: the group listing
-   * the person, and the person's own `memberOf` naming the group.
+   * Membership is the groups that list the person; their own `memberOf`
+   * grants nothing.
    * @param username - a local name, a certificate subject DN or a `did:`
    * @returns the roles held, `read`, `write` and `security` flags, the groups,
    * and whether
@@ -1258,7 +1201,7 @@ class AdminRbac {
         return;
       }
       out.groups.push({ role: role.id, cn: group.cn, dn: group.dn,
-                        via: group.via, viaMemberOf: group.viaMemberOf });
+                        via: group.via });
       held[role.id] = true;
       role.implies.forEach(function (implied) { held[implied] = true; });
     });
@@ -1349,6 +1292,107 @@ class AdminRbac {
     const held = self.rolesOf(username);
     const answer = held.security === true && held.open !== true;
     log.debug("Leaving AdminRbac.holdsSecurity(). " + answer);
+    return answer;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT SCIM KEEPS OUT, BOTH WAYS ROUND (#2733, rcbj 2026-12-14).
+  //
+  // The outbound SCIM client never pushes an administrator or a console role
+  // group, and `/scim/v2` refuses a write of either, by default. Both ask the
+  // same two questions of the bound realm, and they are here for
+  // `holdsSecurity()`'s reason: this module already holds the directory's
+  // view of each realm and the role groups' names.
+  //
+  // `administers()` counts MEMBERSHIP and the seeded bootstrap account,
+  // never the open window: a window that hands every signed-in person every
+  // role would make everybody an administrator, and nobody would be pushed.
+  // It reads the group index once per call (`groupsOfUser()`), with no
+  // roster read, so the client may ask it of every member of a group.
+  // ---------------------------------------------------------------------------
+  /**
+   * Answers which console roles a person holds by membership in the bound
+   * realm, and whether they are its seeded bootstrap administrator.
+   *
+   * Throws when the directory cannot be read, so that a caller treats not
+   * knowing as holding (#645's rule).
+   * @param username - a local name, a certificate subject DN or an entry DN
+   * @returns the role ids held (`read`, `write`, `security`), and
+   *   `bootstrap` last when the person is the realm's seeded bootstrap
+   *   administrator; empty when neither
+   */
+  administers(username) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.administers().");
+    const name = String(username == null ? '' : username).trim();
+    const out: string[] = [];
+    if (!name) {
+      log.debug("Leaving AdminRbac.administers(). No name.");
+      return out;
+    }
+    if (!directory) {
+      log.debug("Leaving AdminRbac.administers(). No directory.");
+      throw new Error('the directory is not available');
+    }
+    const membership = directory.groupsOfUser(name);
+    (membership.groups || []).forEach(function (group) {
+      const role = self.roleOfGroup(String(group.dn || '')) ||
+                   self.roleOfGroup(String(group.cn || ''));
+      if (role && out.indexOf(role) < 0) {
+        out.push(role);
+      }
+    });
+    const boot = String(self.bootstrapName() || '').trim().toLowerCase();
+    const plain = name.toLowerCase();
+    const located = String(membership.dn || '');
+    // The flags are read only for the bootstrap name or a DN, so a group's
+    // every member costs no second read.
+    if (boot && (plain === boot || name.indexOf('=') >= 0)) {
+      const state = self.bootstrapState();
+      if (state.seeded && (plain === boot ||
+          (located && state.dn && directory.normalizeDn(located) ===
+                                  directory.normalizeDn(state.dn)))) {
+        out.push('bootstrap');
+      }
+    }
+    log.debug("Leaving AdminRbac.administers(). " +
+              (out.join(', ') || 'nothing'));
+    return out;
+  }
+
+  /**
+   * Answers which console role a group is the group of, in the bound realm:
+   * its cn is `admin.readGroup`, `admin.writeGroup` or
+   * `admin.securityGroup`, or its DN is that group's.
+   *
+   * @param name - the group's cn or DN
+   * @returns `read`, `write` or `security`; '' when it is none of them
+   */
+  roleOfGroup(name) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.roleOfGroup().");
+    const text = String(name == null ? '' : name).trim();
+    let answer = '';
+    if (text) {
+      const asDn = text.indexOf('=') >= 0 && !!directory;
+      ROLES.forEach(function (role) {
+        const cn = self.groupCnFor(role);
+        if (answer || !cn) {
+          return;
+        }
+        if (asDn) {
+          if (directory.normalizeDn(text) ===
+              directory.normalizeDn(self.dnForRole(role))) {
+            answer = role.id;
+          }
+        } else if (text.toLowerCase() === cn.toLowerCase()) {
+          answer = role.id;
+        }
+      });
+    }
+    log.debug("Leaving AdminRbac.roleOfGroup(). " + (answer || 'none'));
     return answer;
   }
 
@@ -1709,43 +1753,28 @@ class AdminRbac {
     const target = self.memberValueFor(name);
     const hits = self.memberIndex(existing, name, target.dn);
     if (!hits.length) {
-      // A CLAIMED membership is the one case where "not in the group" and "does
-      // not hold the role" come apart, and answering the ordinary "nothing was
-      // changed" here would be a revoke that reports success and leaves
-      // somebody with access. It is REFUSED with where to go instead, because
-      // the value is on the PERSON'S entry and this module writes only to
-      // groups — writing to a person from here would make the console a second
-      // definition of what an entry may hold, which is the thing every slot in
-      // this feature avoids.
-      const claimed = (directory.claimedMembersOf(dn) || []).filter(
-          function (row) {
-        return directory.normalizeDn(row.dn) ===
-               directory.normalizeDn(target.dn);
-      });
-      if (claimed.length) {
-        log.debug("Leaving AdminRbac.revoke(). Claimed through memberOf; " +
-                  "refused.");
-        return self.refused('STS-ADMIN-0586',
-                            { ok: false, reason: 'claimed', role: role.id,
-                              username: name, dn: dn,
-                              errors: [name + ' holds ' + role.label +
-                                       ' through a memberOf ' +
-                                       'value on THEIR OWN entry ' +
-                                       '(' + target.dn + ') rather than ' +
-                                       'through a member value ' +
-                                       'on ' + dn + ', so there is nothing ' +
-                                       'in the group to remove. Nothing ' +
-                                       'here maintains memberOf — a client ' +
-                                       'wrote it — and this console writes ' +
-                                       'only to groups, deliberately. ' +
-                                       'Delete that value with an ' +
-                                       'ldapmodify or a SCIM PATCH of the ' +
-                                       'person and the role goes with it.'] });
-      }
       log.debug("Leaving AdminRbac.revoke(). Not a member.");
       return { ok: true, changed: false, role: role.id, username: name, dn: dn,
                message: name + ' does not hold ' + role.label +
                         '. Nothing was changed.' };
+    }
+
+    // THE LAST SECURITY ADMINISTRATOR IS NEVER REMOVED (rcbj, 2026-12-19):
+    // a Security Administrator may remove another, and nobody may remove
+    // the realm's last one — a realm with none has nobody who can grant the
+    // role again, Admin Write being unable to (#645). Asked here, between
+    // the read above and the write below, with nothing that yields between
+    // them, so two removals in this process cannot both pass it; across
+    // nodes `revokeOnce()` claims the roster's state first.
+    if (role.id === 'security' &&
+        !self.holdersAfter(existing, hits).length) {
+      log.debug("Leaving AdminRbac.revoke(). The last Security " +
+                "Administrator.");
+      return self.refused('STS-ADMIN-1135',
+                     { ok: false, errors: [name + ' is the ' +
+          'last person holding ' + role.label + ' here, and the last one ' +
+          'is never removed: nobody else could grant the role again. ' +
+          'Grant it to somebody else first.'] });
     }
 
     // Removed from EVERY membership attribute that named them rather than from
@@ -1772,6 +1801,22 @@ class AdminRbac {
     });
 
     const written = directory.writeGroupEntry(dn, attributes, 'console');
+    // THE ROSTER'S OWN REFUSALS (#3072), answered with their code, and the
+    // claim's key for `revokeOnce()`.
+    if (!written.ok && (written.reason === 'security-roster-claim' ||
+                        written.reason === 'last-security-administrator')) {
+      log.debug("Leaving AdminRbac.revoke(). The roster refused: " +
+                written.reason);
+      // `reason` and `claimKey` are for `revokeOnce()`, which answers
+      // neither (`SecurityRoster.writeWithClaim()`); 1135 carries neither.
+      const answer: any = { ok: false, errors: written.errors };
+      if (written.claimKey) {
+        answer.reason = written.reason;
+        answer.claimKey = written.claimKey;
+      }
+      return self.refused(written.reason === 'security-roster-claim'
+        ? 'STS-ADMIN-1136' : 'STS-ADMIN-1135', answer);
+    }
     if (!written.ok) {
       log.debug("Leaving AdminRbac.revoke(). The directory refused: " +
                 written.reason);
@@ -1814,6 +1859,59 @@ class AdminRbac {
                             : 'nobody can use this console at all. POST ' +
                               '/admin-api/rbac/grant is the way back in.')
                         : '') };
+  }
+
+  // The present people a security roster group would still name once the
+  // member values at `removing` are gone, by DN, lower-cased and sorted. A
+  // dangling value holds nothing, so it counts for nobody.
+  private holdersAfter(existing, removing: number[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.holdersAfter().");
+    const gone = removing.map(function (index) {
+      return String((existing.members[index] || {}).dn || '').toLowerCase();
+    });
+    const out: string[] = [];
+    (existing.members || []).forEach(function (member, index) {
+      const dn = String(member.dn || '').toLowerCase();
+      if (!member.present || !dn || removing.indexOf(index) >= 0 ||
+          gone.indexOf(dn) >= 0 || out.indexOf(dn) >= 0) {
+        return;
+      }
+      out.push(dn);
+    });
+    out.sort();
+    log.debug("Leaving AdminRbac.holdersAfter(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Revokes a console role as `revoke()` does, through the Security
+   * Administrator roster's claim across nodes when the directory asks for
+   * it (`common/security_roster.ts`, rcbj 2026-12-19): of two removals of
+   * the last two from one roster exactly one is made, the other refused
+   * `STS-ADMIN-1136`.
+   *
+   * @param username - the person to take the role from
+   * @param roleId - the role id
+   * @param context - as for `revoke()`
+   * @returns a promise of what `revoke()` answers
+   */
+  revokeOnce(username, roleId, context): Promise<any> {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.revokeOnce(). role=" + roleId);
+    const SecurityRoster = require('../common/security_roster');
+    log.debug("Leaving AdminRbac.revokeOnce().");
+    return SecurityRoster.writeWithClaim(function () {
+      // The roster's realm is bound for a synchronous call only
+      // (`inRosterRealm()`), and the second write runs after an await.
+      return self.inRosterRealm((context || {}).realm, function () {
+        return self.revoke(username, roleId, context);
+      });
+    }, function (sentence) {
+      return self.refused('STS-ADMIN-1136', { ok: false,
+                                              errors: [sentence] });
+    });
   }
 
   private refusalText(written, dn) {
@@ -2130,10 +2228,13 @@ class AdminRbac {
       reportClosedConsole: this.bound(this.reportClosedConsole, 0),
       rolesOf: this.bound(this.rolesOf, 1),
       holdsSecurity: this.bound(this.holdsSecurity, 1),
+      // #2733: what SCIM keeps out, each taking the realm.
+      administers: this.bound(this.administers, 1),
       personValues: this.bound(this.personValues, 2),
       groupValues: this.bound(this.groupValues, 2),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
+      revokeOnce: this.inContextRealm(this.revokeOnce),
       candidates: this.bound(this.candidates, 1),
       describe: this.bound(this.describe, 0)
     };
@@ -2224,10 +2325,14 @@ export = {
   rolesOf: wrapped('rolesOf'),
   // #645: what `common/security_operations.ts` asks, each taking the realm.
   holdsSecurity: wrapped('holdsSecurity'),
+  // #2733: an administrator, kept out of SCIM.
+  administers: wrapped('administers'),
   personValues: wrapped('personValues'),
   groupValues: wrapped('groupValues'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
+  // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.
+  revokeOnce: wrapped('revokeOnce'),
   candidates: wrapped('candidates'),
   describe: wrapped('describe'),
   isServiceRealm: slot.forward('isServiceRealm')

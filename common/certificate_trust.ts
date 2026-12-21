@@ -128,7 +128,7 @@ function leaf(keyUsage: string[], oids?: string[], required?: boolean): Json {
            mayBeCa: false };
 }
 
-// THE PURPOSE TABLE. One row per use case; `docs/v1.2.0/pki-use-cases.md` is
+// THE PURPOSE TABLE. One row per use case; `docs/v1.2.x/pki-use-cases.md` is
 // written from it, and `tests/paranoid_settings.js` holds it to
 // `common/config.js`.
 const PURPOSES: Purpose[] = [
@@ -303,7 +303,12 @@ const PURPOSES: Purpose[] = [
       'expired attestation certificate makes the statement untrusted.',
     sites: ['authn/webauthn_attestation.ts'],
     anchors: ['caller', 'signer-truststore'],
-    leaf: leaf(SIGNS),
+    // RSA at 2048, not keys.peerRsaMinBits (#2479): a TPM attestation key
+    // is RSA-2048 by the TPM's design and no authenticator can be asked for
+    // another, as `crypto.js`'s `verifyCoseSignature()` argues for the
+    // credential's own key. Every caller spreads the leaf rule into
+    // `certificateFieldProblem()`, so the flag reaches each of them.
+    leaf: Object.assign(leaf(SIGNS), { rfcRsaFloor: true }),
     selfSigned: 'refuse', validity: 'now', revocation: 'required',
     exemptions: [],
     variants: { tpm: { leaf: { eku: { oids: [EKU.tcgAik], required: true } } } },
@@ -559,7 +564,12 @@ const announced = new Set<string>();
 // Per realm, per purpose: `{ assessed, refused, lastRefusal }`. Each process
 // keeps its own rows and a reader adds up the rest (`merge: 'own'`, the monitors'
 // shape): a refusal lands on one node and the page is drawn by another.
-const counts = realms.map({ persist: 'pki.door.counts', merge: 'own' });
+// `independent` (#1590 P2): every certificate presented at a door writes that
+// door's one row, and a refusal counted happened whatever became of the
+// request.
+const counts = realms.map({ persist: 'pki.door.counts', merge: 'own',
+                            independent: 'a certificate assessed at a door ' +
+                              'was assessed' });
 // Each owner's list of what it pins, registered at build.
 const pinSources = new Map<string,
   (realmId: string) => Promise<PinnedSource[]> | PinnedSource[]>();
@@ -571,8 +581,9 @@ const lastAudit = realms.map({ persist: 'pki.pins.lastAudit' });
 // wait (`pinnedSync()`). Keyed by fingerprint, so it is about a certificate and
 // not a realm, and the policy is applied when the answer was fetched: the
 // lifetime is short for that reason.
-const MAX_PIN_VERDICTS = 1024;
-const PIN_VERDICT_MS = 300000;
+import CommonProperties = require('./properties');
+const MAX_PIN_VERDICTS = CommonProperties.MAX_PIN_VERDICTS;
+const PIN_VERDICT_MS = CommonProperties.PIN_VERDICT_MS;
 const pinVerdicts = new Map<string, Json>();
 const pinVerdictCount = cacheRegistry.register({
   name: 'pki.pinned-verdicts',
@@ -850,7 +861,6 @@ class CertificateTrust {
       helpers.log.debug("Leaving CertificateTrust.derOf().");
       return null;
     }
-    helpers.log.debug("Leaving CertificateTrust.derOf().");
   }
 
   // The material's leaf and chain, read from whichever member carries them.
@@ -899,7 +909,6 @@ class CertificateTrust {
       helpers.log.debug("Leaving CertificateTrust.readable().");
       return false;
     }
-    helpers.log.debug("Leaving CertificateTrust.readable().");
   }
 
   private static pemOf(der: Buffer): string {
@@ -952,67 +961,75 @@ class CertificateTrust {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
       let result: Json = null;
-      if (source === 'realm') {
-        if (rule.leaf.mayBeCa) {
+      switch (source) {
+        case 'realm':
+          if (rule.leaf.mayBeCa) {
+            result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
+                                                   'realm', pathOpts);
+          } else {
+            const leafy = await pki.verifyLeaf(realmId,
+              CertificateTrust.pemOf(certs.leaf),
+              certs.chain.map(CertificateTrust.pemOf), { revocation: false });
+            result = leafy.ok ?
+              { ok: true, chain: [certs.leaf].concat(certs.chain)
+                .map(function (der: Buffer) {
+                  return { der: der };
+                }) } :
+              { ok: false, check: 'no-path', reason: leafy.why };
+          }
+          break;
+        case 'registered-root': {
+          const registered = m.registered && (m.registered.chain || []);
+          const roots = (registered || []).map(CertificateTrust.derOf)
+            .filter(Boolean).filter(function (der: Buffer) {
+              const entry = pki.certificateFromDer(der);
+              return entry.x509.subject === entry.x509.issuer;
+            }).map(function (der: Buffer) {
+              return pki.certificateFromDer(der);
+            });
+          if (roots.length) {
+            result = await pki.verifyPathToAnchors(certs.leaf,
+              registered.map(CertificateTrust.derOf).filter(Boolean)
+                .concat(certs.chain), roots, pathOpts);
+          }
+          break;
+        }
+        case 'signer-truststore':
           result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
-                                                 'realm', pathOpts);
-        } else {
-          const leafy = await pki.verifyLeaf(realmId,
-            CertificateTrust.pemOf(certs.leaf),
-            certs.chain.map(CertificateTrust.pemOf), { revocation: false });
-          result = leafy.ok ?
-            { ok: true, chain: [certs.leaf].concat(certs.chain)
-              .map(function (der: Buffer) {
-                return { der: der };
-              }) } :
-            { ok: false, check: 'no-path', reason: leafy.why };
-        }
-      } else if (source === 'registered-root') {
-        const registered = m.registered && (m.registered.chain || []);
-        const roots = (registered || []).map(CertificateTrust.derOf)
-          .filter(Boolean).filter(function (der: Buffer) {
-            const entry = pki.certificateFromDer(der);
-            return entry.x509.subject === entry.x509.issuer;
-          }).map(function (der: Buffer) {
-            return pki.certificateFromDer(der);
-          });
-        if (roots.length) {
-          result = await pki.verifyPathToAnchors(certs.leaf,
-            registered.map(CertificateTrust.derOf).filter(Boolean)
-              .concat(certs.chain), roots, pathOpts);
-        }
-      } else if (source === 'signer-truststore') {
-        result = await pki.verifyPathToAnchors(certs.leaf, certs.chain,
-                                               'signer-truststore', pathOpts);
-      } else if (source === 'client-truststore') {
-        // OpenSSL built this one against the truststore; the verdict it gave
-        // is the caller's to hand over, and the rules are asked here.
-        if (m.peer && m.verified === true) {
-          const problem = pki.peerChainProblem(m.peer);
-          result = problem ?
-            { ok: false, check: problem.check, reason: problem.why } :
-            { ok: true, chain: [certs.leaf].concat(certs.chain)
-              .map(function (der: Buffer) {
-                return { der: der };
-              }) };
-        }
-      } else if (source === 'caller') {
-        // What the site hands in (a dynamic set: an authenticator's MDS
-        // roots, this realm's own IACA) AND what the use case's truststores
-        // hold (#2118): the site no longer reads an anchor setting itself.
-        // A purpose that also names `signer-truststore` reaches the
-        // assigned list there, under that name, next.
-        const assigned = sources.indexOf('signer-truststore') >= 0 ?
-          { anchors: [], intermediates: [] } :
-          CertificateTrust.assignedAnchors(purpose.id,
-            Object.assign({}, opts, { realmId: realmId }));
-        const roots = (opts.anchors || []).map(CertificateTrust.derOf)
-          .filter(Boolean).map(function (der: Buffer) {
-            return pki.certificateFromDer(der);
-          }).concat(assigned.anchors);
-        if (roots.length) {
-          result = await pki.verifyPathToAnchors(certs.leaf,
-            certs.chain.concat(assigned.intermediates), roots, pathOpts);
+                                                 'signer-truststore', pathOpts);
+          break;
+        case 'client-truststore':
+          // OpenSSL built this one against the truststore; the verdict it gave
+          // is the caller's to hand over, and the rules are asked here.
+          if (m.peer && m.verified === true) {
+            const problem = pki.peerChainProblem(m.peer);
+            result = problem ?
+              { ok: false, check: problem.check, reason: problem.why } :
+              { ok: true, chain: [certs.leaf].concat(certs.chain)
+                .map(function (der: Buffer) {
+                  return { der: der };
+                }) };
+          }
+          break;
+        case 'caller': {
+          // What the site hands in (a dynamic set: an authenticator's MDS
+          // roots, this realm's own IACA) AND what the use case's truststores
+          // hold (#2118): the site no longer reads an anchor setting itself.
+          // A purpose that also names `signer-truststore` reaches the
+          // assigned list there, under that name, next.
+          const assigned = sources.indexOf('signer-truststore') >= 0 ?
+            { anchors: [], intermediates: [] } :
+            CertificateTrust.assignedAnchors(purpose.id,
+              Object.assign({}, opts, { realmId: realmId }));
+          const roots = (opts.anchors || []).map(CertificateTrust.derOf)
+            .filter(Boolean).map(function (der: Buffer) {
+              return pki.certificateFromDer(der);
+            }).concat(assigned.anchors);
+          if (roots.length) {
+            result = await pki.verifyPathToAnchors(certs.leaf,
+              certs.chain.concat(assigned.intermediates), roots, pathOpts);
+          }
+          break;
         }
       }
       if (result && result.ok) {
@@ -1029,6 +1046,18 @@ class CertificateTrust {
                                 'configured' };
   }
 
+  // True when `der`'s public key is a signing key this process already holds,
+  // in any realm: `helpers.holdsSigningKey()`, which federation's JWK check
+  // asks too, so the two answer alike. A certificate this process does not
+  // hold is a partner's. `fieldChecks()` asks it only for a certificate
+  // whose key strength already failed.
+  private static heldServiceKey(der: Buffer): boolean {
+    helpers.log.debug("Entering CertificateTrust.heldServiceKey().");
+    const match = helpers.holdsSigningKey(CertificateTrust.pemOf(der));
+    helpers.log.debug("Leaving CertificateTrust.heldServiceKey(). " + match);
+    return match;
+  }
+
   // Fills the field checks in, marking the ones the certificate failed. A use
   // case that asks nothing of a field passes it: see the header.
   private static fieldChecks(verdict: TrustVerdict, der: Buffer, rule: Json,
@@ -1043,7 +1072,29 @@ class CertificateTrust {
       options.validityAt = stsCrypto.certificateFacts(der).notBefore;
       verdict.checks.validity = 'exempt-by-spec';
     }
-    const problems = stsCrypto.certificateFieldProblems(der, options);
+    // A KEY NOBODY HERE CHOSE (#3005): a site whose signer's key size is
+    // fixed by somebody else says so per call, as `pki.verifyFidoMdsBlob()`
+    // does for FIDO's RSA-2048 signer while risk.mdsAcceptRsa2048 is on. It
+    // is never read from a request; under 2048 is still refused.
+    if (opts.rfcRsaFloor === true) {
+      options.rfcRsaFloor = true;
+    }
+    let problems = stsCrypto.certificateFieldProblems(der, options);
+    // THIS PROCESS'S OWN SIGNING CERTIFICATE (#2479). keys.peerRsaMinBits is
+    // for a partner's key; a certificate whose key this process holds, in any
+    // realm, is held to 2048 instead (`crypto.js`, the `rfcRsaFloor` block):
+    // a development realm minted its key at 2048 and a product realm of the
+    // same process verifies it (a federated sign-in against this service's
+    // own OpenID Provider). Asked only when the key strength failed and the
+    // floor was the reason, so the scan below is not paid on every check.
+    const weakKey = problems.some(function (one: Json) {
+      return one.check === 'key-strength';
+    });
+    if (weakKey && options.rfcRsaFloor !== true &&
+        CertificateTrust.heldServiceKey(der)) {
+      options.rfcRsaFloor = true;
+      problems = stsCrypto.certificateFieldProblems(der, options);
+    }
     ['validity', 'basic-constraints', 'key-usage', 'extended-key-usage',
      'signature-strength', 'key-strength', 'critical-extensions']
       .forEach(function (check) {
@@ -1985,7 +2036,8 @@ class CertificateTrust {
    * @param intermediates - DER, any order
    * @param anchors - what the site trusts
    * @param options - `{ realmId, now, skewMs, allowCritical, variant,
-   *   siteAsksRevocation }`
+   *   siteAsksRevocation, rfcRsaFloor }`; `rfcRsaFloor` holds the leaf's
+   *   RSA key to 2048 rather than keys.peerRsaMinBits (#3005)
    * @returns `{ ok, chain }` or `{ ok: false, check, reason, code }`
    */
   static async path(id: string, leaf: Json, intermediates: Json[],
@@ -2199,8 +2251,9 @@ class CertificateTrust {
     let selfSigned = false;
     if (facts.selfIssued) {
       try {
-        selfSigned = stsCrypto.parseCertificate(der)
-          .verify(stsCrypto.parseCertificate(der).publicKey);
+        selfSigned = stsCrypto.certificateSignedWith(
+          stsCrypto.parseCertificate(der),
+          stsCrypto.parseCertificate(der).publicKey);
       } catch (e) {
         // A key node cannot read: the name is what is left to go on, and the
         // signature that brought this here was verified with that key.
@@ -2734,7 +2787,7 @@ class CertificateTrust {
    * The published table of use cases, generated from the purpose table so the
    * documentation and the code cannot disagree.
    *
-   * @returns the whole of `docs/v1.2.0/pki-use-cases.md`
+   * @returns the whole of `docs/v1.2.x/pki-use-cases.md`
    */
   static docsPage(): string {
     helpers.log.debug("Entering CertificateTrust.docsPage().");
@@ -2773,6 +2826,15 @@ class CertificateTrust {
       '[Paranoid PKI mode](pki.md#paranoid-pki-mode) for when they apply. The ' +
       'last column is the phase of the rollout that held that use case\'s ' +
       'sites to the row; all six are wired.\n\n' +
+      'These ids name the checks a certificate is held to. ' +
+      '[Truststores](truststores.md#the-use-cases) lists use cases of its ' +
+      'own, which name where a truststore is assigned, that is which ' +
+      'anchors and keys a check may reach. Many ids are the same in both ' +
+      'lists; the other splits some rows here by source or format ' +
+      '(`tls-server-outbound` is one `outbound-` row per kind of ' +
+      'destination, `device-attestation` is `device-attestation-android`, ' +
+      '`-apple` and `-tpm`) and adds the ones that check no certificate, ' +
+      'such as key sets.\n\n' +
       '| Use case | What it covers | Anchors it may reach | What paranoid ' +
       'adds | keyUsage | extendedKeyUsage | Specification exemption | ' +
       'Setting | Phase |\n|---|---|---|---|---|---|---|---|---|\n' +
@@ -2789,7 +2851,7 @@ class CertificateTrust {
     helpers.log.debug("Leaving CertificateTrust.docsPath().");
     // The latest documentation version's folder; the frozen releases
     // beside it are never regenerated (docs/CLAUDE.md).
-    return path.join(__dirname, '..', 'docs', 'v1.2.0', 'pki-use-cases.md');
+    return path.join(__dirname, '..', 'docs', 'v1.2.x', 'pki-use-cases.md');
   }
 }
 

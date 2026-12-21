@@ -61,6 +61,7 @@ import WebI18n = require('./web_i18n');
 import WebMessages = require('./web_messages');
 import WebSafeDom = require('./web_safe_dom');
 import WebDocLinks = require('./web_doc_links');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -219,7 +220,7 @@ class SpaClient extends WebPage {
       return saved && (saved.sub || saved.username)
         ? { sub: String(saved.sub || ''),
             username: String(saved.username || '') } : null;
-    } catch (e) {
+    } catch {
       // Not JSON: no account kept, so no hint — a new tab's behaviour.
       return null;
     }
@@ -243,7 +244,7 @@ class SpaClient extends WebPage {
       this.env.sessionStorage.setItem(this.accountKey, JSON.stringify({
         sub: String(account.sub || ''),
         username: String(account.username || '') }));
-    } catch (e) {
+    } catch {
       // STORAGE REFUSED: the tab signs in without a hint next time, which is
       // a new tab's behaviour and never another account's.
       return;
@@ -494,7 +495,7 @@ class SpaClient extends WebPage {
     let t: Json = null;
     try {
       t = await new WebI18n(this.env, this, [namespace]).load();
-    } catch (e) {
+    } catch {
       // No catalog to be had: the English is drawn instead.
       t = WebMessages.WebTranslator.fromData(null);
     }
@@ -527,7 +528,7 @@ class SpaClient extends WebPage {
   static storageOf(w: Json): Json {
     try {
       return (w && w.sessionStorage) || null;
-    } catch (e) {
+    } catch {
       // Refused: the runtime says so at start (`sessionStorageMissing()`).
       return null;
     }
@@ -552,7 +553,7 @@ class SpaClient extends WebPage {
       const read = store.getItem(SpaClient.STORAGE_PROBE);
       store.removeItem(SpaClient.STORAGE_PROBE);
       return read !== '1';
-    } catch (e) {
+    } catch {
       // A quota of nothing, or storage refused: the same for a sign-in.
       return true;
     }
@@ -808,13 +809,15 @@ class SpaClient extends WebPage {
       const json = await res.json().catch(function () {
         return {};
       });
-      if (res.status === 400 && json.error === 'use_dpop_nonce' &&
+      if (res.status === HttpStatus.BAD_REQUEST && json
+        .error === 'use_dpop_nonce' &&
           attempt === 0) {
         continue;
       }
       return { status: res.status, json: json };
     }
-    return { status: 400, json: { error: 'use_dpop_nonce' } };
+    return { status: HttpStatus.BAD_REQUEST, json: { error:
+      'use_dpop_nonce' } };
   }
 
   // ---------------------------------------------------------------------------
@@ -842,8 +845,8 @@ class SpaClient extends WebPage {
       const res = await this.env.fetch(
         this.issuerUrl('/.well-known/oauth-authorization-server'),
         { headers: { 'Accept': 'application/json' } });
-      json = res.status === 200 ? await res.json() : {};
-    } catch (e) {
+      json = res.status === HttpStatus.OK ? await res.json() : {};
+    } catch {
       // No metadata: the ordinary request, which a realm that requires PAR
       // refuses in words the page draws.
       json = {};
@@ -916,7 +919,7 @@ class SpaClient extends WebPage {
     const json = await res.json().catch(function () {
       return {};
     });
-    if (res.status === 201 && json.request_uri) {
+    if (res.status === HttpStatus.CREATED && json.request_uri) {
       return authorize + '?' + new URLSearchParams({
         client_id: String(params.client_id || this.clientId),
         request_uri: String(json.request_uri) }).toString();
@@ -1045,7 +1048,7 @@ class SpaClient extends WebPage {
         SpaClient.fromB64u(parts[0])));
       claims = JSON.parse(new TextDecoder().decode(
         SpaClient.fromB64u(parts[1])));
-    } catch (e) {
+    } catch {
       return refused('its header or claims are not JSON');
     }
     const how = SpaClient.webCryptoAlg(String(header.alg || ''));
@@ -1060,7 +1063,7 @@ class SpaClient extends WebPage {
         this.issuerUrl('/oauth2/jwks')),
         { headers: { 'Accept': 'application/json' } });
       keys = ((await res.json()) || {}).keys || [];
-    } catch (e) {
+    } catch {
       return refused('the realm\'s keys could not be read');
     }
     const jwk = keys.filter(function (one: Json): boolean {
@@ -1082,7 +1085,8 @@ class SpaClient extends WebPage {
       valid = await this.env.crypto.subtle.verify(how.verifyAs, key,
         SpaClient.fromB64u(parts[2]),
         new TextEncoder().encode(parts[0] + '.' + parts[1]));
-    } catch (e) {
+    } catch {
+      // A key or signature Web Crypto refuses verifies nothing.
       valid = false;
     }
     if (!valid) {
@@ -1213,7 +1217,7 @@ class SpaClient extends WebPage {
     try {
       const text = atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'));
       return String(JSON.parse(text)[name] || '');
-    } catch (e) {
+    } catch {
       // Not a JWT this page can read: no claim, which a sign-in again
       // then treats as a different person, and a nonce check as a refusal.
       return '';
@@ -1312,7 +1316,7 @@ class SpaClient extends WebPage {
    * @returns the scope values named
    */
   static insufficientScopeOf(res: Json): string[] {
-    if (!res || res.status !== 403 || !res.headers ||
+    if (!res || res.status !== HttpStatus.FORBIDDEN || !res.headers ||
         typeof res.headers.get !== 'function') {
       return [];
     }
@@ -1619,7 +1623,7 @@ class SpaClient extends WebPage {
       if (answer.aborted) {
         return false;
       }
-      if (answer.status !== 200 || !answer.json.access_token ||
+      if (answer.status !== HttpStatus.OK || !answer.json.access_token ||
           !await this.nonceMatches(answer.json.id_token, request.verifier)) {
         this.drawStepBar(words.failed, null);
         return false;

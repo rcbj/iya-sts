@@ -27,6 +27,7 @@ const bunyan = require('bunyan');
 const sshUserCa = require('../common/ssh_user_ca');
 const errorCodes = require('../common/error_codes');
 const pkiService = require('../pki/pki_service');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({
   name: 'ssh_user_ca',
@@ -307,7 +308,7 @@ async function checkPublication(t) {
   });
   const unknownScope = responseStub();
   await publicService.sshUserCaFor(unknownScope, 'missing');
-  t.equal(unknownScope.statusCode, 404,
+  t.equal(unknownScope.statusCode, HttpStatus.NOT_FOUND,
           '7a. an unknown realm cannot trigger CA creation');
   t.equal(fetched, 0,
           '7b. the public CA endpoint validates the realm before reading PKI');
@@ -322,7 +323,7 @@ async function checkPublication(t) {
   for (const path of ['/pki/ssh-user-ca/default', '/pki/ssh-user-krl/a']) {
     const plain = responseStub();
     publicService.revocationOnly({ url: path }, plain);
-    t.check(plain.statusCode === 404 && handed === 0 &&
+    t.check(plain.statusCode === HttpStatus.NOT_FOUND && handed === 0 &&
             marks.indexOf('STS-SSHCA-0001') >= 0,
             '7e. THE PLAIN-HTTP LISTENER DOES NOT SERVE ' + path +
             ': an unsigned trust anchor over HTTP is anybody\'s');
@@ -675,9 +676,68 @@ async function checkDirectoryWrites(t) {
   log.debug('Leaving checkDirectoryWrites().');
 }
 
+// HOW MANY ONE PERSON MAY HOLD (ASVS 5.0.0 5.2.4, #2321): the issuance is
+// refused at pki.personSshCertificateMax unexpired certificates, counted
+// from the register's owner index, and nothing reaches the CA.
+async function checkPersonCap(t) {
+  log.debug('Entering checkPersonCap().');
+  const full = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 1 } });
+  const refused = await full.issuer.issue(issueFor(['alice']));
+  t.equal(errorCodes.codeOf(refused), 'STS-SSHCA-0012',
+          'Q1. at pki.personSshCertificateMax unexpired certificates a ' +
+          'further issuance is refused (STS-SSHCA-0012)');
+  t.equal(full.calls.issues.length, 0, 'Q2. and nothing is issued');
+  const room = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2 } });
+  t.check((await room.issuer.issue(issueFor(['alice']))).ok,
+          'Q3. below it the issuance goes on');
+  const byDefault = issuerWith(always);
+  t.check((await byDefault.issuer.issue(issueFor(['alice']))).ok,
+          'Q4. the default (20) leaves room for a person holding one');
+  // THE ML-DSA TWIN COUNTS (#2373's review): at 1 of 2 with the twin on,
+  // the issuance would end at 3, so it is refused; with it off, it goes on.
+  const twin = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2,
+                'pki.sshUserCaPqcAlongsideClassical': true } });
+  const twinRefused = await twin.issuer.issue(issueFor(['alice']));
+  t.check(errorCodes.codeOf(twinRefused) === 'STS-SSHCA-0012' &&
+          twin.calls.issues.length === 0,
+          'Q5. with the ML-DSA twin issued beside it, an issuance that would ' +
+          'pass the cap by its second certificate is refused',
+          errorCodes.codeOf(twinRefused));
+  const pqcOnly = issuerWith(always, {
+    settings: { 'pki.personSshCertificateMax': 2,
+                'pki.sshUserCaPqcAlongsideClassical': true,
+                'pki.sshUserCaPqcOnly': true } });
+  t.check((await pqcOnly.issuer.issue(issueFor(['alice']))).ok,
+          'Q6. one certificate only (pqcOnly) adds one, and goes on');
+  // NO SUBJECT, NO CAP TO COUNT: refused.
+  const nobody = issuerWith(always);
+  const unnamed = await nobody.issuer.issue(issueFor(['alice'],
+                                                     { subject: '' }));
+  t.check(errorCodes.codeOf(unnamed) === 'STS-SSHCA-0013' &&
+          nobody.calls.issues.length === 0,
+          'Q7. an issuance naming no subject is refused (STS-SSHCA-0013)',
+          errorCodes.codeOf(unnamed));
+  // TWO AT ONCE FOR ONE PERSON: one is issued, the other refused while the
+  // first holds the person's lock.
+  const pair = issuerWith(always);
+  const both = await Promise.all([pair.issuer.issue(issueFor(['alice'])),
+                                  pair.issuer.issue(issueFor(['alice']))]);
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : errorCodes.codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok',
+          'Q8. two issuances to one person at once: one is issued and the ' +
+          'other refused STS-PKI-0317 under the holder\'s lock', codes);
+  log.debug('Leaving checkPersonCap().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   await checkPrincipals(t);
+  await checkPersonCap(t);
   await checkLifetimesAndKeys(t);
   await checkPqcAndRevocation(t);
   await checkPublication(t);

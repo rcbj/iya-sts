@@ -83,8 +83,11 @@ const NAMED_ACTIONS = ['save', 'logo', 'remove-logo'];
 // `/config/set-many`, in the default realm.
 const SAVED_KEYS = ['branding.layout', 'branding.accentColor',
                     'branding.pageColor', 'branding.cardColor',
-                    'branding.textColor', 'branding.displayName',
-                    'branding.logoAlt', 'branding.logoLinkUrl'];
+                    'branding.textColor', 'branding.darkAccentColor',
+                    'branding.darkPageColor', 'branding.darkCardColor',
+                    'branding.darkTextColor', 'branding.displayName',
+                    'branding.logoAlt', 'branding.logoLinkUrl',
+                    'branding.hideProduct'];
 
 /**
  * The `/admin-api/branding` operations: a realm's sign-in appearance.
@@ -274,6 +277,13 @@ class BrandingApi {
       'branding.pageColor': colour('The page behind the card'),
       'branding.cardColor': colour('The card'),
       'branding.textColor': colour('The text on the card'),
+      'branding.darkAccentColor': colour('Buttons, links and focus rings ' +
+        'when the browser asks for a dark colour scheme'),
+      'branding.darkPageColor': colour('The page behind the card in a dark ' +
+        'colour scheme'),
+      'branding.darkCardColor': colour('The card in a dark colour scheme'),
+      'branding.darkTextColor': colour('The text on the card in a dark ' +
+        'colour scheme'),
       'branding.displayName': { type: 'string', maxLength: 80,
                                 description: 'Shown beside the logo and in ' +
                                   'the document title. Text, never markup, ' +
@@ -283,7 +293,12 @@ class BrandingApi {
                               'Required while a logo is set.' },
       'branding.logoLinkUrl': { type: 'string', maxLength: 2048,
                                 description: 'An absolute https URL the ' +
-                                  'logo links to, or empty for no link.' }
+                                  'logo links to, or empty for no link.' },
+      'branding.hideProduct': { type: 'boolean',
+                                      description: 'true: this realm\'s ' +
+                                        'pages draw no footer and / is a ' +
+                                        'blank page, so none names the ' +
+                                        'product (#3010).' }
     };
     helpers.log.debug("Leaving BrandingApi.saveSchema().");
     return {
@@ -304,7 +319,6 @@ class BrandingApi {
     const { log, parseBody, errorCodes: codes, loadBranding } = this.deps;
     const self = this;
     log.debug("Entering BrandingApi.buildRoutes().");
-    const schema = BrandingApi.saveSchema();
     const failed = function (res: Res, e: any, what: string): void {
       log.debug("Entering failed(). " + what);
       log.error(codes.tag('STS-API-0038') + 'branding: ' + what +

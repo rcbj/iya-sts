@@ -11,7 +11,7 @@
 //
 // `tls.groups` puts the three ML-KEM hybrids first, so a client that offers
 // one gets one. Until #2220 nothing said whether clients DID: the plan of
-// `docs/v1.2.0/post-quantum-migration.md` turns on `tls.pqcOnly` once
+// `docs/v1.2.x/post-quantum-migration.md` turns on `tls.pqcOnly` once
 // "every client offers an ML-KEM group", and there was no way to tell. So
 // each completed handshake on a listener of this process is recorded here
 // by the group it negotiated, and counted per listener and group.
@@ -58,13 +58,14 @@ config.registerLogger(log);
 type Json = any;
 
 /** At most this many distinct groups are counted per listener. */
-const MAX_GROUPS = 32;
+import TlsProperties = require('./properties');
+const MAX_GROUPS = TlsProperties.MAX_GROUPS;
 
 /** At most this many listeners are counted. */
-const MAX_LISTENERS = 64;
+const MAX_LISTENERS = TlsProperties.MAX_LISTENERS;
 
 /** The context tag OpenSSL's SSL_SESSION_ASN1 keeps `kex_group` under. */
-const KEX_GROUP_TAG = 0xb3;
+const KEX_GROUP_TAG = TlsProperties.KEX_GROUP_TAG;
 
 interface GroupRow {
   name: string;

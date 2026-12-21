@@ -30,6 +30,11 @@
 // ===========================================================================
 
 const bunyan = require("bunyan");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { SEE_OTHER: 303 };
 
 // One logger per module, at COMPANION_LOG_LEVEL (LOG_LEVEL as the suite's
 // tools read it, then info).
@@ -68,6 +73,7 @@ const CSS = [
   "font-size:1rem;cursor:pointer;margin:.25rem .25rem .25rem 0}",
   "table{border-collapse:collapse;width:100%}",
   "td,th{text-align:left;border-bottom:1px solid #eceef2;padding:.35rem}",
+  "td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}",
   "label{display:block;margin:.5rem 0 .25rem}",
   "select{font-size:1rem;padding:.25rem}",
   "footer{color:#5a6275;font-size:.85rem;margin-top:1rem}"
@@ -162,7 +168,8 @@ function sendJson(res, status, body) {
  */
 function redirect(res, location) {
   log.debug("Entering redirect().");
-  res.writeHead(303, { Location: location, "Cache-Control": "no-store",
+  res.writeHead(HttpStatus.SEE_OTHER, { Location: location, "Cache-Control":
+                "no-store",
                        "Content-Security-Policy": POLICY });
   res.end();
   log.debug("Leaving redirect().");

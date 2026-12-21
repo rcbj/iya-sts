@@ -32,6 +32,7 @@ const credentials = require("../tools/pep-credential.js");
 const consoleSteps = require("./console_steps.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -39,7 +40,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -442,14 +443,18 @@ let steps = null;
 // Whether the browser has the answer to this trust action: a response for
 // its path that is not a challenge (`challenge` false), or one that is —
 // a 401 or a 403, which the step after it sends again (`challenge` true).
+// The flag is read into `want` first: inside the `some()` callback
+// `arguments[1]` is the entry's INDEX, so the comparison was never true and
+// every press waited out the steps' quiet period as "no answer yet".
 function answered(driver, action, challenge) {
   log.debug("Entering answered().");
   log.debug("Leaving answered().");
   return driver.executeScript(
     "const path = '/admin-api/pki/trust/' + arguments[0];" +
+    "const want = arguments[1];" +
     "return performance.getEntriesByType('resource')" +
     ".some(function (one) { return one.name.endsWith(path) &&" +
-    " ([401, 403].indexOf(one.responseStatus) >= 0) === arguments[1]; });",
+    " ([401, 403].indexOf(one.responseStatus) >= 0) === want; });",
     action, !!challenge).catch(function (e) {
       log.debug("Caught in answered(): " + ((e && e.message) || e));
       return false;
@@ -561,7 +566,7 @@ async function test() {
     attributes: { cn: USER, givenName: "Paranoid", sn: "Console",
                   mail: USER + "@paranoid.test" },
     credential: "password", password: temporary });
-  assert.ok(created.status === 200, created.raw.slice(0, 300));
+  assert.ok(created.status === HttpStatus.OK, created.raw.slice(0, 300));
   await ownPassword.chooseOwn(base, USER, temporary, PASSWORD,
     function (who, value) {
       log.debug("Entering setPassword().");
@@ -571,8 +576,10 @@ async function test() {
     });
   const granted = await api("POST", "/admin-api/rbac/grant",
                             { username: USER, role: "write" });
-  assert.strictEqual(granted.status, 200, granted.raw.slice(0, 300));
-  const minted = await credentials.mint({ crlBase: "",
+  assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0, 300));
+  // RSA-3072 (#2479): product holds a new truststore anchor to
+  // keys.peerRsaMinBits, and an RSA-2048 Root is refused STS-PKI-0232.
+  const minted = await credentials.mint({ crlBase: "", keyAlg: "rsa-3072",
     rootSubject: "CN=paranoid console " + STAMP + ",O=iya-sts tests",
     subject: "CN=paranoid-console-leaf-" + STAMP + ",O=iya-sts tests" });
   const commonName = "paranoid console " + STAMP;
@@ -609,7 +616,8 @@ async function test() {
     // appconfig file this repository packages forces it `off`
     // (env/local.js), and a stack on another file may say `auto`.
     const trustView = await api("GET", "/admin-api/pki/trust");
-    assert.strictEqual(trustView.status, 200, trustView.raw.slice(0, 300));
+    assert.strictEqual(trustView.status, HttpStatus.OK, trustView.raw.slice(0,
+      300));
     const master = JSON.parse(trustView.raw).master.value;
     check("Paranoid PKI draws the master and every use case", function () {
       assert.ok(paranoid.indexOf(master) >= 0,
@@ -703,7 +711,8 @@ async function test() {
     const queued = await api("POST", "/admin-api/scheduler/run",
                              { job: "pki.pins.audit", realm: "default" });
     check("pki.pins.audit is queued by hand", function () {
-      assert.strictEqual(queued.status, 202, queued.raw.slice(0, 300));
+      assert.strictEqual(queued.status, HttpStatus.ACCEPTED, queued.raw.slice(0,
+        300));
       assert.ok(queued.json.runId, queued.raw.slice(0, 300));
     });
     let state = "";

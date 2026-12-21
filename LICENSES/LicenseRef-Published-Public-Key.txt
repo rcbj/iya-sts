@@ -1,0 +1,8 @@
+A published OpenPGP public key
+
+This file is an OpenPGP public key exactly as its owner publishes it for
+anyone to verify signatures with. It holds no secret and no creative work;
+it is reproduced unchanged so that a build can check signatures against a
+key pinned in this repository instead of one fetched at build time. Its
+owner grants no licence beyond that publication, and none is needed to use
+it for that purpose. It is not under the Business Source License.

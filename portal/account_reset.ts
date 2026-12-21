@@ -76,17 +76,14 @@ import credentials = require('../common/credentials');
 import realms = require('../common/realms');
 // THE RECOVERY QUESTION (#724).
 import passkeyPolicy = require('../common/passkey_policy');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // One sentence for every way a reset link can fail — see the header.
 const RESET_REFUSAL =
@@ -251,7 +248,8 @@ class AccountReset {
     // error-code: none — the code is the caller's, passed in `code`.
     return ctx.refuse(res, status, code, sentence,
                       { view: { refused: sentence,
-                                tooMany: status === 429 } });
+                                tooMany:
+                                  status === HttpStatus.TOO_MANY_REQUESTS } });
   }
 
   /**
@@ -304,7 +302,8 @@ class AccountReset {
                                                     username);
     if (!allowed.ok) {
       log.debug("Leaving AccountReset.look(). Rate limited.");
-      return this.refuseLink(ctx, res, 429, errorCodes.codeOf(allowed) ||
+      return this.refuseLink(ctx, res, HttpStatus.TOO_MANY_REQUESTS, errorCodes
+        .codeOf(allowed) ||
                              'STS-PORTAL-0070', allowed.detail);
     }
     const checked = credentials.checkPasswordReset(username, token);
@@ -320,7 +319,8 @@ class AccountReset {
                   address: websecurity.addressOf(req) }
       });
       log.debug("Leaving AccountReset.look(). Refused.");
-      return this.refuseLink(ctx, res, 400, errorCodes.codeOf(checked) ||
+      return this.refuseLink(ctx, res, HttpStatus.BAD_REQUEST, errorCodes
+        .codeOf(checked) ||
                              'STS-PORTAL-0071', RESET_REFUSAL);
     }
     log.debug("Leaving AccountReset.look(). The form.");
@@ -349,7 +349,8 @@ class AccountReset {
                                                     username);
     if (!allowed.ok) {
       log.debug("Leaving AccountReset.spend(). Rate limited.");
-      return this.refuseLink(ctx, res, 429, errorCodes.codeOf(allowed) ||
+      return this.refuseLink(ctx, res, HttpStatus.TOO_MANY_REQUESTS, errorCodes
+        .codeOf(allowed) ||
                              'STS-PORTAL-0070', allowed.detail);
     }
     // **CHECKED AGAIN ON THE POST**, for the activation form's reason: a
@@ -365,7 +366,8 @@ class AccountReset {
                   address: websecurity.addressOf(req) }
       });
       log.debug("Leaving AccountReset.spend(). Refused.");
-      return this.refuseLink(ctx, res, 400, errorCodes.codeOf(checked) ||
+      return this.refuseLink(ctx, res, HttpStatus.BAD_REQUEST, errorCodes
+        .codeOf(checked) ||
                              'STS-PORTAL-0071', RESET_REFUSAL);
     }
     // THE RECOVERY QUESTION (#724), before the link is claimed.
@@ -373,7 +375,7 @@ class AccountReset {
     const recovery = this.recoveryCheck(ctx, req, username, door);
     if (recovery) {
       log.debug("Leaving AccountReset.spend(). The recovery was refused.");
-      return this.refuseLink(ctx, res, 403,
+      return this.refuseLink(ctx, res, HttpStatus.FORBIDDEN,
                              recovery.code || 'STS-AUTHN-0380', recovery.why);
     }
     const view = this.formView(ctx, req, username, token);
@@ -410,7 +412,8 @@ class AccountReset {
                   address: websecurity.addressOf(req) }
       });
       log.debug("Leaving AccountReset.spend(). The link is being spent.");
-      return this.refuseLink(ctx, res, 400, errorCodes.codeOf(spent) ||
+      return this.refuseLink(ctx, res, HttpStatus.BAD_REQUEST, errorCodes
+        .codeOf(spent) ||
                              'STS-AUTHN-0183', RESET_REFUSAL);
     }
     this.holdLinkClaim(res, spent.handle);

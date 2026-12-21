@@ -76,6 +76,9 @@ model FederationRelationship {
   @fromAttr(#{attr: "fedJwks"})
   `jwks`?: string;
 
+  @fromAttr(#{attr: "fedAccessTokenAudience"})
+  `accessTokenAudience`?: string;
+
   @fromAttr(#{attr: "fedTrustAnchor"})
   `trustAnchor`?: string;
 
@@ -145,6 +148,12 @@ model FederationRelationship {
   @fromAttr(#{attr: "fedFapi"})
   `fapi`?: string;
 
+  @fromAttr(#{attr: "fedFapiSigningAlg"})
+  `fapiSigningAlg`?: string;
+
+  @fromAttr(#{attr: "fedDpopAlg"})
+  `dpopAlg`?: string;
+
   @fromAttr(#{attr: "fedInitiateLogin"})
   `initiateLogin`?: string;
 
@@ -165,6 +174,9 @@ model FederationRelationship {
 
   @fromAttr(#{attr: "fedAutocreateUsers"})
   `autocreateUsers`?: string;
+
+  @fromAttr(#{attr: "fedSelfRegistration"})
+  `selfRegistration`?: string;
 
   @fromAttr(#{attr: "fedUpdateUserAttributes"})
   `updateUserAttributes`?: string;

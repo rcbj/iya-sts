@@ -72,6 +72,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import LazyModule = require('../common/lazy_module');
 import SpiffeModel = require('./spiffe_model');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 // ---------------------------------------------------------------------------
 // THE gRPC RUNTIME AND ITS PROTO LOADER ARE REQUIRED AT FIRST USE (#348).
@@ -993,18 +994,122 @@ class SpiffeGrpc {
   clusterBarrier() {
     const { log } = this.deps;
     log.debug("Entering SpiffeGrpc.clusterBarrier().");
+    const barrier = this.loadedBarrier();
+    const active = !!(barrier && barrier.isActive());
+    log.debug("Leaving SpiffeGrpc.clusterBarrier(). " + active);
+    return active ? barrier : null;
+  }
+
+  /**
+   * Returns the barrier module whether or not it is active, or null where
+   * there is none.
+   *
+   * @returns the barrier module, or null
+   */
+  loadedBarrier() {
+    const { log } = this.deps;
+    log.debug("Entering SpiffeGrpc.loadedBarrier().");
     let barrier = null;
     try {
       barrier = typeof this.deps.loadClusterBarrier === 'function' ?
                 this.deps.loadClusterBarrier() : null;
     } catch (e) {
-      log.debug("Caught in SpiffeGrpc.clusterBarrier(): " +
+      log.debug("Caught in SpiffeGrpc.loadedBarrier(): " +
                 ((e && e.message) || e));
-      barrier = null;
     }
-    const active = !!(barrier && barrier.isActive());
-    log.debug("Leaving SpiffeGrpc.clusterBarrier(). " + active);
-    return active ? barrier : null;
+    log.debug("Leaving SpiffeGrpc.loadedBarrier().");
+    return barrier;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ONE CALL IS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3, #1590), through the KDC's
+  // own door (`cluster_barrier.js`, `writePosition()` to `commitAnswered()`),
+  // since a gRPC answer is neither an HTTP response nor an LDAP result. A
+  // failure of this service rolls back what the call wrote; a refusal keeps
+  // it, as a 4xx does, so a batch stays per item. The answer waits for the
+  // commit, so the caller's next call finds it at any node.
+  //
+  // EVERY UNARY METHOD IS ONE, in the process that runs it. A STREAM IS NOT:
+  // it is open for as long as its client is, and a unit that long would hold
+  // everything it wrote. `AttestAgent`, the one stream that changes anything,
+  // calls this for its writing half only, because its attestor may dial out
+  // and waits for the client's answer to a challenge.
+  // ---------------------------------------------------------------------------
+  /**
+   * Runs one call's work as one unit of work, and answers once what it wrote
+   * has committed.
+   *
+   * @param method - the method, for the log
+   * @param call - the gRPC call, marked with the code of a refusal made here
+   * @param work - the work; what it throws is thrown on, once it is decided
+   * @returns a promise of what `work` returns
+   */
+  async asUnit(method, call, work) {
+    const { log, errorCodes, status } = this.deps;
+    log.debug("Entering SpiffeGrpc.asUnit(). " + method);
+    const barrier = this.loadedBarrier();
+    if (!barrier || typeof barrier.writePosition !== 'function') {
+      log.debug("Leaving SpiffeGrpc.asUnit(). No barrier here.");
+      return work();
+    }
+    const arrival = barrier.writePosition('the SPIFFE call ' + method);
+    let value;
+    let refused = null;
+    try {
+      value = await barrier.tracked(arrival, work);
+    } catch (e) {
+      log.debug("Caught in SpiffeGrpc.asUnit(): " + ((e && e.message) || e));
+      const code = e && typeof e.code === 'number' ? e.code : status.UNKNOWN;
+      if ([status.UNKNOWN, status.INTERNAL, status.UNAVAILABLE,
+           status.DATA_LOSS, status.DEADLINE_EXCEEDED,
+           status.UNIMPLEMENTED].indexOf(code) >= 0) {
+        barrier.abandon(arrival, e);
+        log.debug("Leaving SpiffeGrpc.asUnit(). Rolled back.");
+        throw e;
+      }
+      refused = e;
+    }
+    const doomed = await barrier.settleAnswered(arrival, false);
+    if (doomed) {
+      errorCodes.mark(call, doomed.code);
+      log.debug("Leaving SpiffeGrpc.asUnit(). Rolled back with another.");
+      // error-code: none — the code is the doom's own, marked above
+      throw this.unavailable('This server could not complete the call just ' +
+                             'now. Retry.');
+    }
+    // A transient failure rolls the call back: a SPIFFE client retries an
+    // UNAVAILABLE, and AttestAgent with a join token or BatchCreateEntry
+    // retried over a change that was kept would be refused (the token
+    // spent) or would make a second entry.
+    const failed = await barrier.commitAnswered(arrival,
+                                                { rollBackOnFailure: true });
+    const lost = failed.lost || [];
+    if (lost.length) {
+      // Permanent: the same call would meet the same drop.
+      log.error(errorCodes.tag('STS-STORE-0183') + 'spiffe: ' + method +
+                ' wrote a value the store can never hold, which was dropped ' +
+                '(' + lost.join('; ') + '); it is answered INTERNAL.');
+      errorCodes.mark(call, 'STS-STORE-0183');
+      log.debug("Leaving SpiffeGrpc.asUnit(). A value was dropped.");
+      throw this.statusError(status.INTERNAL, 'This server could not store ' +
+                             'what the call changed.');
+    }
+    if (failed.length) {
+      log.error(errorCodes.tag('STS-SPIFFE-0159') + 'spiffe: ' + method +
+                ' changed the store and the commit of that change failed (' +
+                failed.join('; ') + '); it is answered UNAVAILABLE and ' +
+                'what it changed is rolled back, so the client\'s retry ' +
+                'meets nothing of it.');
+      errorCodes.mark(call, 'STS-SPIFFE-0159');
+      log.debug("Leaving SpiffeGrpc.asUnit(). Its commit failed.");
+      throw this.unavailable('This server could not store what the call ' +
+                             'changed just now. Retry.');
+    }
+    log.debug("Leaving SpiffeGrpc.asUnit(). " + (refused ? 'Refused.' : 'ok'));
+    if (refused) {
+      throw refused;
+    }
+    return value;
   }
 
   /**
@@ -1344,7 +1449,8 @@ class SpiffeGrpc {
       // on one row keyed "undefined undefined" with status 0xx; the type
       // checker (#50) found it.
       stats.recordCall({ method: 'GRPC', path: 'grpc:' + method, matched: true,
-                         status: ok ? 200 : 500, durationMs: 0 });
+                         status: ok ? HttpStatus.OK :
+                           HttpStatus.INTERNAL_SERVER_ERROR, durationMs: 0 });
     } catch (e) {
       // Statistics must never be able to fail a call — the same rule the JWT
       // recorder follows in helpers.js.
@@ -1523,6 +1629,7 @@ class SpiffeGrpc {
    */
   performMethod(surface, method, args) {
     const { log, realms, errorCodes } = this.deps;
+    const self = this;
     log.debug('Entering SpiffeGrpc.performMethod(). ' + surface + '.' + method);
     const handler = LOCAL_METHODS.get(this.methodKind(surface, method));
     if (!handler) {
@@ -1542,7 +1649,11 @@ class SpiffeGrpc {
     log.debug("Leaving SpiffeGrpc.performMethod().");
     return Promise.resolve()
       .then(function () {
-        return realms.run(realm, function () { return handler(call); });
+        return realms.run(realm, function () {
+          return self.asUnit(method, call, function () {
+            return handler(call);
+          });
+        });
       })
       .then(function (reply) {
         log.debug('Leaving SpiffeGrpc.performMethod(). Answered.');
@@ -1638,7 +1749,9 @@ class SpiffeGrpc {
               // `workers.requestCount = 0` means and is a supported
               // configuration
               // rather than a degraded one.
-              return handler(call);
+              return self.asUnit(method, call, function () {
+                return handler(call);
+              });
             }
             if (answer.result && answer.result.ok) {
               return answer.result.reply;
@@ -2969,9 +3082,10 @@ const LOCAL_METHODS = new Map();
 //     its place, which would hand every workload an SVID from an authority of
 //     the attacker's choosing.
 // ---------------------------------------------------------------------------
-const PRIVATE_DIRECTORY_MODE = 0o700;
-const PUBLIC_DIRECTORY_MODE = 0o755;
-const PRIVATE_SOCKET_MODE = 0o600;
+import SpiffeProperties = require('./properties');
+const PRIVATE_DIRECTORY_MODE = SpiffeProperties.PRIVATE_DIRECTORY_MODE;
+const PUBLIC_DIRECTORY_MODE = SpiffeProperties.PUBLIC_DIRECTORY_MODE;
+const PRIVATE_SOCKET_MODE = SpiffeProperties.PRIVATE_SOCKET_MODE;
 
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
@@ -3010,6 +3124,7 @@ export = {
   unavailable: slot.forward('unavailable'),
   refuseField: slot.forward('refuseField'),
   unary: slot.forward('unary'),
+  asUnit: slot.forward('asUnit'),
   serverStream: slot.forward('serverStream'),
   bidiStream: slot.forward('bidiStream'),
   prepareSocketPath: slot.forward('prepareSocketPath'),

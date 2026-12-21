@@ -164,7 +164,8 @@ const TOKEN_FLAGS = ['bearer', 'durable'];
 
 // The cross-product cap. Four dimensions of five values each is 625 points,
 // which is already more than any requirement this service's RS states.
-const MAX_POINTS = 1024;
+import GnapProperties = require('./properties');
+const MAX_POINTS = GnapProperties.MAX_POINTS;
 
 // A base64url SHA-256 digest: what `jkt` (RFC 7638) and `x5t#S256` (RFC 8705)
 // both are.
@@ -191,7 +192,7 @@ const CONTROL_RE = /[\x00-\x1f\x7f]/;
 // this authorization server ISSUES is `gnap.maxDerivationDepth`, which is
 // smaller and is asked where a derivation is decided.
 // ---------------------------------------------------------------------------
-const MAX_ACTOR_CHAIN = 16;
+const MAX_ACTOR_CHAIN = GnapProperties.MAX_ACTOR_CHAIN;
 
 /**
  * RFC 9635 section 8 access rights as a token reads them, and the four checks
@@ -1103,10 +1104,11 @@ class GnapAccess {
 
   // -------------------------------------------------------------------------
   // Where an npm package lives, and what it says about itself.
-  // `require.resolve` cannot be used for `@biscuit-auth/biscuit-wasm`: its
-  // exports map exposes an `import` condition only, so both the package and
-  // its package.json are unresolvable from CommonJS. So this walks the same
-  // node_modules directories `require` would, in the same order.
+  // `require.resolve` cannot be used for a package whose exports map
+  // exposes an `import` condition only (`@biscuit-auth/biscuit-wasm`'s did,
+  // until #2413 replaced it): both the package and its package.json are
+  // unresolvable from CommonJS. So this walks the same node_modules
+  // directories `require` would, in the same order.
   // -------------------------------------------------------------------------
   /**
    * Finds where an npm package is installed, walking the node_modules

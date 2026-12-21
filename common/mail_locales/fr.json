@@ -75,6 +75,16 @@
       "text": "Un compte chez {{provider}} a été connecté au compte {{username}} le {{when}}, et peut désormais servir à s’y connecter.\n\nSi ce n’était pas vous, déconnectez-le dans Comptes connectés et contactez dès maintenant la personne qui gère votre compte.\n",
       "html": "<p>Un compte chez {{provider}} a été connecté au compte <strong>{{username}}</strong> le {{when}}, et peut désormais servir à s’y connecter.</p><p>Si ce n’était pas vous, déconnectez-le dans Comptes connectés et contactez dès maintenant la personne qui gère votre compte.</p>"
     },
+    "registration-attempted": {
+      "subject": "Quelqu'un a essayé de s'inscrire avec votre adresse {{service}}",
+      "text": "À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte {{username}}. Aucun compte n'a été créé et rien n'a changé dans votre compte.\n\nSi c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.\n",
+      "html": "<p>À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte <strong>{{username}}</strong>. Aucun compte n'a été créé et rien n'a changé dans votre compte.</p><p>Si c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.</p>"
+    },
+    "registration-signup": {
+      "subject": "Terminez la création de votre compte {{service}}",
+      "text": "Quelqu'un a demandé à créer un compte avec {{address}}.\n\nPour choisir un nom d'utilisateur et un mot de passe et le créer, ouvrez ce lien dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nIl ne fonctionne qu'une fois. Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.\n",
+      "html": "<p>Quelqu'un a demandé à créer un compte avec {{address}}.</p><p><a href=\"{{link}}\">Choisissez un nom d'utilisateur et un mot de passe</a> dans les {{expiresMinutes}} minutes. Le lien ne fonctionne qu'une fois.</p><p>Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.</p>"
+    },
     "access-request": {
       "subject": "{{service}} : une application demande un accès",
       "text": "L’application {{client}} demande un accès au nom du compte {{username}} : {{rights}}.\n\nRien n’est autorisé tant que vous ne l’avez pas approuvé. Pour approuver ou refuser la demande, connectez-vous et ouvrez cette page dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nSi vous ne reconnaissez pas cette demande, refusez-la sur cette page ou ignorez ce message : elle expire d’elle-même.\n",
@@ -149,6 +159,11 @@
       "subject": "Un identifiant de votre compte {{service}} expire bientôt",
       "text": "Ces identifiants du compte {{username}} expirent bientôt : {{what}}.\n\nRenouvelez chacun avant son expiration, sinon il cessera de fonctionner. Lorsqu’une ligne nomme une page de votre portail, connectez-vous ici :\n\n{{link}}\n\nLorsqu’elle vous dit de vous adresser à votre administrateur, contactez la personne qui gère votre compte. Si vous n’utilisez plus l’un d’eux, vous pouvez ignorer sa ligne.\n",
       "html": "<p>Ces identifiants du compte <strong>{{username}}</strong> expirent bientôt : {{what}}.</p><p>Renouvelez chacun avant son expiration, sinon il cessera de fonctionner. Lorsqu’une ligne nomme une page de votre portail, <a href=\"{{link}}\">connectez-vous à votre portail</a>.</p><p>Lorsqu’elle vous dit de vous adresser à votre administrateur, contactez la personne qui gère votre compte. Si vous n’utilisez plus l’un d’eux, vous pouvez ignorer sa ligne.</p>"
+    },
+    "second-factor-refused": {
+      "subject": "Une connexion à votre compte {{service}} a été arrêtée à la deuxième étape",
+      "text": "À {{when}}, la première étape de connexion du compte {{username}} a réussi, puis la deuxième étape ({{method}}) a été refusée.\n\nSi c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et vérifiez vos méthodes de connexion et vos connexions récentes :\n\n{{link}}\n",
+      "html": "<p>À {{when}}, la première étape de connexion du compte <strong>{{username}}</strong> a réussi, puis la deuxième étape ({{method}}) a été refusée.</p><p>Si c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et <a href=\"{{link}}\">vérifiez vos méthodes de connexion et vos connexions récentes</a>.</p>"
     }
   },
   "layout": {

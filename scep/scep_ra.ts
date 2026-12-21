@@ -85,7 +85,8 @@ const SLOT = 'scep-ra';
  * How close to expiry an RA certificate is replaced before it is served: thirty
  * days.
  */
-const RENEW_WITHIN_MS = 30 * 86400000;
+import ScepProperties = require('./properties');
+const RENEW_WITHIN_MS = ScepProperties.RENEW_WITHIN_MS;
 
 // The one re-issue per realm in flight in this process.
 const building = new Map();

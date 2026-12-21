@@ -43,6 +43,11 @@ const serviceTrust = require('./service_trust');
 
 const log = require('bunyan').createLogger({ name: 'cluster-restart',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 /**
  * Resolves after `ms`. A pause between polls of a file and of the cluster,
@@ -150,7 +155,7 @@ async function nodeMemory(url, token, nodes) {
        Object.keys(out).length < nodes; i++) {
     const r = await getJson(url + '/admin-api/node-health', token);
     const j = r.json;
-    if (r.status !== 200 || !j || !j.node || out[j.node]) {
+    if (r.status !== HttpStatus.OK || !j || !j.node || out[j.node]) {
       continue;
     }
     out[j.node] = {
@@ -200,7 +205,7 @@ async function waitForMembers(url, tokenFor, nodes, boundMs) {
         return n && !n.leftAt &&
           Number(n.expiresAt) > Number(report.databaseNow);
       });
-      if (r.status === 200 && (nodes < 2 || live.length >= nodes)) {
+      if (r.status === HttpStatus.OK && (nodes < 2 || live.length >= nodes)) {
         log.debug('Leaving waitForMembers(). Live.');
         return true;
       }

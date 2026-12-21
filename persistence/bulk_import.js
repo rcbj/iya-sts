@@ -66,7 +66,7 @@
 // PRESENT and skipped, which is what makes a re-run add nothing.
 //
 // **WHAT IT DOES NOT DO**, each argued on #629 and in
-// `docs/v1.2.0/bulk-import.md`: no credentials (a password, Kerberos keys, a
+// `docs/v1.2.x/bulk-import.md`: no credentials (a password, Kerberos keys, a
 // factor — the allowlist below refuses every one), no audit row per entry, no
 // `noteAccountChange()` (so no RISC or CAEP event and no outbound SCIM push),
 // no groups, no update of an existing entry, no multi-cell store (the routing
@@ -83,15 +83,16 @@ const log = require('bunyan').createLogger({
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || 'info' });
 
 const ORIGIN = 'bulk import';
-const DEFAULT_BATCH = 5000;
-const MAX_BATCH = 50000;
+const PersistenceProperties = require('./properties');
+const DEFAULT_BATCH = PersistenceProperties.DEFAULT_BATCH;
+const MAX_BATCH = PersistenceProperties.MAX_BATCH;
 // How recently a change reader must have reported to be a running service:
 // four of its 15-second reports.
-const LIVE_WINDOW_MS = 60 * 1000;
+const LIVE_WINDOW_MS = PersistenceProperties.LIVE_WINDOW_MS;
 // How many refused records the report lists by name.
-const EXAMPLES = 20;
+const EXAMPLES = PersistenceProperties.EXAMPLES;
 // The schema version this was written against (#623's `dek_keys`).
-const MIN_SCHEMA = 17;
+const MIN_SCHEMA = PersistenceProperties.MIN_SCHEMA;
 
 // ---------------------------------------------------------------------------
 // WHAT A RECORD MAY CARRY. An ALLOWLIST, so a file cannot bring a credential
@@ -408,7 +409,7 @@ const DROP_OWN =
 // transaction committed. Every import of the realm commits
 // that way, ONE AT A TIME, and a commit becomes visible before its lock is
 // released, so each check sees every other import's committed rows: two
-// files that overlap cannot both admit a name (`docs/v1.2.0/bulk-import.md`,
+// files that overlap cannot both admit a name (`docs/v1.2.x/bulk-import.md`,
 // *Several imports at once*). No correlated guard is needed in the insert,
 // and none would be cheap (above).
 //
@@ -930,6 +931,11 @@ async function importFile(options) {
       const looked = await sortOut(client, fresh);
       await client.query('COMMIT');
       if (looked.length) {
+        // The encryptions the batch makes, reserved under the realm's
+        // directory data key first (ASVS 5.0.0 11.3.4).
+        if (typeof o.codec.reserve === 'function') {
+          await o.codec.reserve(realmId, looked.length);
+        }
         sealAll(looked);
         // A DATA KEY MADE BY THAT SEAL IS WRITTEN BEFORE ANYTHING SEALED
         // UNDER IT (the keystore's order rule) — `sts_keys`, on the

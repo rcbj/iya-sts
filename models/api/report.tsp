@@ -93,10 +93,12 @@ namespace IyaSts.Api.Report {
     `info`?: WithTitleVersionDescription;
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `components`?: unknown
   }
@@ -105,7 +107,13 @@ namespace IyaSts.Api.Report {
     @js(#{`example`:"report"}) `service`?: string;
     `catalog`?: string;
     `realms`?: string;
-    `version`?: WithVersionStampedBuildInfo
+    `version`?: WithVersionStampedBuildInfo;
+    @js(#{`description`:"Every operation, and the transaction it redeems, or null when it redeems none."}) `operations`?: ({
+      `method`?: string;
+      `path`?: string;
+      `operationId`?: string;
+      @js(#{`description`:"The transaction this operation redeems, or null when it redeems none."}) `transaction`?: TransactionIndexMark | null
+    })[]
   }
 
 @component model `Realm` {
@@ -952,7 +960,7 @@ op `getCatalogSource`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -1032,6 +1040,13 @@ op `getDefinitions`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions",
   "post",
   #{
@@ -1119,6 +1134,13 @@ op `getDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}",
   "post",
   #{
@@ -1174,6 +1196,13 @@ op `replaceDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}",
   "delete",
   #{
@@ -1222,6 +1251,13 @@ op `deleteDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/definitions/{id}/share",
   "post",
   #{
@@ -1306,7 +1342,7 @@ op `shareDefinition`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -1403,6 +1439,13 @@ op `getJobs`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/jobs",
   "post",
   #{
@@ -1428,7 +1471,7 @@ op `getJobs`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `429`:#{
-        `description`:"too_many_jobs, or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
+        `description`:"too_many_jobs; quota_exceeded: this person's finished results, with their jobs queued and running, already reach report.artifactsPerPerson or report.artifactBytesPerPerson (#2321); or too_many_requests: this caller's budget of expensive acts (report.actsPerSubject in report.actWindowS) is spent. Retry-After says when to try again (#2167).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -1495,6 +1538,13 @@ op `getJob`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `Error`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/report-api/jobs/{id}/cancel",
   "post",
   #{
@@ -1610,5 +1660,186 @@ op `getJobResult`(@js(#{`maxLength`:64}) `parameters/0/schema`: string,
   `responses/410/content/application~1json/schema`: `Error`,
   `responses/429/content/application~1json/schema`: `Error`,
   `responses/default/content/application~1json/schema`: `Error`): void;
-  
+
+// TRANSACTION REPLAY PROTECTION (#2447). Only the two probes redeem an
+// identifier. The operation ids are this document's own, because the row
+// stores the operation id and not the document. Create's security names
+// report:use and report:admin as alternatives; the registry is not asked
+// to require both.
+
+@endpoint("/report-api/transactions",
+  "post",
+  #{
+    `operationId`:"postReportTransactions",
+    `summary`:"Creates a transaction identifier",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the sign-on session of the token that created it, and it can be redeemed only for the operation named here. The gate already requires report:use or report:admin. Nothing here is redeemed.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier, returned once.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"That operation cannot be started, or the token does not allow it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `429`:#{`description`:"Too many identifiers were created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not store an identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`dpop`:#["report:use","report:admin"]}],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postReportTransactionsProbe",`type`:"api"}}}}
+  })
+op `postReportTransactions`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
+    @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
+    @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `transactionId`: string;
+    `statusHandle`: string;
+    `type`: "api" | "navigation";
+    `operation`: string;
+    `expiresAt`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/report-api/transactions/status",
+  "post",
+  #{
+    `operationId`:"postReportTransactionsStatus",
+    `summary`:"Reads a transaction by its status handle",
+    `description`:"The handle is not a bearer and is not echoed. A handle this caller cannot see is the same answer as one that was never issued. The question does not redeem the identifier. It is a read: report:read is enough.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The state of the identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`dpop`:#["report:read"]}],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postReportTransactionsStatus`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `redemption`: string;
+    `outcome`: string | null;
+    `type`: string;
+    `operation`: string;
+    `expiresAt`: string;
+    `redeemedAt`: string | null;
+    `finishedAt`: string | null;
+    `redemptionId`: string | null
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/report-api/transactions/revoke",
+  "post",
+  #{
+    `operationId`:"postReportTransactionsRevoke",
+    `summary`:"Revokes a transaction identifier before it is used",
+    `description`:"Revokes one issued identifier of this caller, named by the status handle. An identifier that was already used stays used. The gate requires report:use or report:admin.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is expired or already revoked, or the request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`dpop`:#["report:use","report:admin"]}],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postReportTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/report-api/transactions/probe",
+  "post",
+  #{
+    `operationId`:"postReportTransactionsProbe",
+    `summary`:"Redeems a transaction identifier",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`dpop`:#["report:use","report:admin"]}]
+  })
+op `postReportTransactionsProbe`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "navigation",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/report-api/transactions/probe-navigation",
+  "post",
+  #{
+    `operationId`:"postReportTransactionsProbeNavigation",
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`dpop`:#["report:use","report:admin"]}]
+  })
+op `postReportTransactionsProbeNavigation`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
 }

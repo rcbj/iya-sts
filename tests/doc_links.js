@@ -29,10 +29,10 @@ const ROOT = path.join(__dirname, '..');
 // The latest documentation version: its pages, and its sidebar in
 // docs/_data/navigation/. A frozen release is never checked (docs/CLAUDE.md,
 // *The versioned site*).
-const DOCS = path.join(ROOT, 'docs', 'v1.2.0');
+const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
 const NAVIGATION = path.join(ROOT, 'docs', '_data', 'navigation',
-                             'v1-2-0.yml');
-const ORIGIN = 'https://rcbj.github.io/iya-sts/v1.2.0/';
+                             'v1-2-x.yml');
+const ORIGIN = 'https://rcbj.github.io/iya-sts/v1.2.x/';
 
 const SKIP_IDS = { 'logout-signout': true, 'logout-details': true };
 
@@ -60,7 +60,10 @@ function kramdownIds(file) {
     if (!heading) {
       return;
     }
-    const id = heading[2].toLowerCase().replace(/[^a-z0-9 -]/g, '')
+    // GitHub Pages builds with kramdown's GFM input, whose ids KEEP an
+    // underscore (`sts_ldap_entries`, `form_post`); stripping it here
+    // passed fragments the published site does not have.
+    const id = heading[2].toLowerCase().replace(/[^a-z0-9 _-]/g, '')
       .replace(/ /g, '-');
     ids[id] = true;
   });
@@ -96,7 +99,7 @@ function quotedTargets(problems, cache) {
   log.debug("Entering quotedTargets().");
   const src = fs.readFileSync(path.join(ROOT, 'common',
                                          'web_doc_links.ts'), 'utf8');
-  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9-]+)?)'/g;
+  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9_-]+)?)'/g;
   const seen = {};
   let found;
   while ((found = re.exec(src)) !== null) {
@@ -118,18 +121,29 @@ function quotedTargets(problems, cache) {
 function navigationTargets(problems, cache) {
   log.debug("Entering navigationTargets().");
   const nav = fs.readFileSync(NAVIGATION, 'utf8');
-  const re = /url:\s*"?([^"}\s]+)"?/g;
   let found;
-  while ((found = re.exec(nav)) !== null) {
-    const url = found[1];
+  nav.split('\n').forEach(function (line) {
+    const item = /url:\s*"?([^"},\s]+)"?/.exec(line);
+    if (!item) {
+      return;
+    }
+    const url = item[1];
+    // An item marked `root: true` names a page outside every version
+    // (the release notes, /release-notes/), which the sidebar does not
+    // prefix with the version's folder (_includes/sidebar.html).
+    if (/\broot:\s*true\b/.test(line)) {
+      checkTarget('../' + url.replace(/^\//, '').replace(/\/$/, '/index.html'),
+                  'sidebar ' + url, problems, cache);
+      return;
+    }
     if (url === '/' || url.indexOf('/api/') === 0) {
-      continue;
+      return;
     }
     checkTarget(url.replace(/^\//, ''), 'sidebar ' + url, problems, cache);
-  }
+  });
   const overview = fs.readFileSync(path.join(DOCS, 'authorization.md'),
                                    'utf8');
-  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9-]+)?)\)/g;
+  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9_-]+)?)\)/g;
   while ((found = link.exec(overview)) !== null) {
     checkTarget(found[1].replace(/\.md/, '.html'),
                 'authorization.md ' + found[1], problems, cache);

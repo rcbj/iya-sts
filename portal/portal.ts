@@ -59,7 +59,12 @@ import errorCodes = require('../common/error_codes');
 import signals = require('../ssf/ssf_receivers');
 import listenerMap = require('../common/listener_map');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import kit = require('./web_portal_kit');
+import HttpStatus = require('../common/http_status');
+
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
 
 type Json = any;
 
@@ -263,9 +268,12 @@ class Portal {
    * @param registered - the callback registration's answer: when it was
    *   refused, the shell says why instead of loading
    * @param elsewhere - `serversElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: Json, elsewhere: Json): string {
+  shellDocument(registered: Json, elsewhere: Json,
+                scripts?: ShellScripts): string {
     const { log } = this.deps;
     log.debug("Entering Portal.shellDocument().");
     const refused = registered && registered.ok === false;
@@ -276,7 +284,11 @@ class Portal {
     // ONE WRITER FOR EVERY STATIC SURFACE'S SHELL (#570): the bytes are
     // what this method drew by hand until then.
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'Your account — IYA STS',
+      leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
                    ['data-sts-authn', there.authn || '']],
@@ -342,7 +354,7 @@ class Portal {
     target.post(BASE + '/signals/receive', function (req: Json, res: Json) {
       log.debug('Entering POST ' + BASE + '/signals/receive.');
       const taken = signals.accept(signals.PORTAL, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||
                              'STS-PORTAL-0038');
@@ -355,6 +367,11 @@ class Portal {
         res.end();
       }
       log.debug('Leaving POST ' + BASE + '/signals/receive. ' + taken.status);
+    });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(BASE + '/portal.js', function () {
+      return self.bundle().raw;
     });
     target.get(BASE + '/portal.js', function (req: Json, res: Json) {
       log.debug("Entering the portal's script.");
@@ -370,11 +387,20 @@ class Portal {
       log.debug("Leaving the portal's stylesheet.");
     });
     // ONE HANDLER ON TWO PATHS, `/portal` itself and everything under it.
-    const shell = function (req: Json, res: Json): void {
+    const shell = function (req: Json, res: Json, next: Json): void {
       log.debug("Entering the portal shell. " + req.method + " " + req.path);
+      // A file that is not one of the portal's is a 404, never the shell
+      // (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving the portal shell. Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-PORTAL-0246');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The user portal is a static application: what it does is ' +
                  'done through /account-api, and nothing is posted here.');
         log.debug("Leaving the portal shell. Not a GET.");
@@ -390,7 +416,8 @@ class Portal {
       // The remembered realm, the same line the console's gate writes.
       realmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303, choice.location);
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      choice.location);
         log.debug("Leaving the portal shell. To the chosen realm.");
         return;
       }
@@ -398,7 +425,8 @@ class Portal {
         if (choice.error) {
           errorCodes.mark(res, 'STS-PORTAL-0074');
         }
-        res.status(choice.error ? 400 : 200).set('Cache-Control', 'no-store')
+        res.status(choice.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK)
+          .set('Cache-Control', 'no-store')
            .type('text/html')
            .send(realmChooser.page(req, 'portal', choice.error));
         log.debug("Leaving the portal shell. The realm chooser.");
@@ -411,8 +439,11 @@ class Portal {
       // The policy through `app.contentSecurityPolicy()`, `no-store`, and the
       // document uncompressed, so `app.js`'s `send()` puts the realm's
       // prefix on its links as on every page (`ShellDocument.serve()`).
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-                          self.shellDocument(registered, elsewhere), {
+                          self.shellDocument(registered, elsewhere,
+                                             shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([elsewhere.oauth, elsewhere.api]),
         // A QR code is a server-drawn SVG in a `data:` image.
         csp: { 'img-src': "'self' data:" },

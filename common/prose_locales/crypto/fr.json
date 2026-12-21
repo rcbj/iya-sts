@@ -204,8 +204,8 @@
     "text": "TLS — le port principal, LDAPS et l’écouteur du débogueur"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "Les groupes hybrides (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) viennent en premier dans `tls.groups` (#212), et le node de l’image du service — OpenSSL 3.5 — les négocie avec tout client qui en propose un."
+    "en": "536f18db989b0560",
+    "text": "Les groupes hybrides {{groups}} figurent dans `tls.groups` (#212), et le node de l’image du service — OpenSSL 3.5 — les négocie avec tout client qui en propose un."
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -216,8 +216,20 @@
     "text": "XML Encryption — assertions SAML, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "Transport de clé RSA-OAEP ou accord de clé ECDH-ES. XML Encryption 1.1 ne définit aucun KEM ni aucun transport de clé post-quantique, et aucun document du W3C ou de l’IETF n’en a ajouté — la réponse CMS, le KEMRecipientInfo de la RFC 9629, n’a pas d’équivalent XML. Il s’agit d’une lacune dans l’ensemble des spécifications, et non d’un paramètre laissé désactivé."
+    "en": "6aee13ed12fbe927",
+    "text": "Transport de clé RSA-OAEP ou accord de clé ECDH-ES, et encapsulation de clé ML-KEM avec une clé de contenu dérivée par HKDF pour un destinataire dont le certificat contient une clé ML-KEM (#2601) — le certificat de chiffrement d'un fournisseur de services SAML, un destinataire de réponse WS-Trust, la clé de déchiffrement WS-Trust d'une application. XML Encryption 1.1 ne définit aucun KEM : les méthodes ML-KEM sont celles de draft-eastlake-rfc9231bis-xmlsec-uris, un brouillon INDIVIDUEL."
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "XML Encryption avec un ML-KEM composite — WS-Trust, SAML 2.0, SAML 1.1, WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "Activé sur {{surfaces}} : {{kems}} (`<surface>.xmlComposites`), pour un destinataire dont le certificat contient cette clé composite, sous les identifiants provisoires propres à ce service."
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "Désactivé : aucune surface XML ne liste de ML-KEM composite dans `<surface>.xmlComposites`. Les identifiants sont propres à ce service et provisoires, si bien que chaque surface choisit pour elle-même."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,12 +244,12 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (HPKE-8 à HPKE-16), un draft INDIVIDUEL qui a expiré le 2026-08-20 et le seul document qui nomme un alg JWE hybride"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "C’EST LA MOITIÉ QUI COMPTE LE PLUS TÔT : une signature est vérifiée au moment où elle est présentée, si bien qu’un algorithme de signature qui tombe en 2035 pose problème en 2035, tandis qu’un texte chiffré capturé aujourd’hui peut être conservé et ouvert lorsque la machine arrivera. Le JWE dispose ici d’un établissement de clé post-quantique et hybride PQ/T — ML-KEM, et HPKE sur ML-KEM ou un hybride (X-Wing est HPKE-10) — et TLS place les groupes hybrides en premier. Ce qui reste classique est listé ci-dessous avec sa raison, et chacun de ces algorithmes JWE provient d’un Internet-Draft."
+    "en": "ad437393cc34dc8d",
+    "text": "C’EST LA MOITIÉ QUI COMPTE LE PLUS TÔT : une signature est vérifiée au moment où elle est présentée, si bien qu’un algorithme de signature qui tombe en 2035 est un problème en 2035, alors qu’un texte chiffré capturé aujourd’hui peut être conservé et ouvert quand la machine arrivera. Ici, JWE dispose d’un établissement de clés post-quantique et hybride PQ/T — ML-KEM, et HPKE sur ML-KEM ou sur un hybride (X-Wing est HPKE-10) —, XML Encryption dispose de ML-KEM pour un destinataire qui détient une telle clé, et TLS dispose des groupes hybrides ML-KEM. Chaque ligne ci-dessous indique si c’est en vigueur dans ce domaine, et chacun de ces algorithmes JWE et XML provient d’un Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "XML Encryption a besoin d’une spécification avant de pouvoir avoir une implémentation. Les algorithmes JWE deviendront standard lorsque leurs drafts le deviendront ; d’ici là, un administrateur inscrit un domaine pour publier une clé à leur intention, et un client s’inscrit en en enregistrant une."
+    "en": "2e910ae86a243be3",
+    "text": "Les algorithmes XML Encryption et JWE deviendront standard lorsque leurs brouillons le deviendront ; d'ici là, une partie y adhère en détenant un certificat ML-KEM (XML), un administrateur autorise un domaine à publier une clé JWE et un client y adhère en en enregistrant une."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -272,8 +284,8 @@
     "text": "Le jeu de claims à l’intérieur du JWS. `oauth2.clockSkewS` est appliqué partout où ce service relit un jeton qu’il a signé, à UN SEUL endroit depuis le 2026-08-27 — quatre des dix sites d’appel qui le faisaient auparavant avaient discrètement cessé de le faire."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres. IL N’Y A PAS D’EMPREINTE POUR `AKP`, le type de clé post-quantique, et c’est pourquoi les algorithmes PQ sont exclus de DPoP."
+    "en": "2aeec8b127bca5d7",
+    "text": "full pour RSA, EC, OKP et oct, soit chaque type de clé pour lequel la RFC définit des membres, et pour `AKP`, le type de clé post-quantique, dont la RFC 9964 définit les membres (`alg`, `kty`, `pub`). DPoP lie par elle chaque algorithme post-quantique."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -356,8 +368,8 @@
     "text": "partial : une Root pour le service, une Intermediate par domaine de confiance (et une pour le processus) et une Issuing CA par cas d’usage, de sorte qu’un chemin de certificat feuille compte quatre certificats, et un SVID sous une CA SPIFFE en aval cinq. Des CRL RFC 5280 et OCSP RFC 6960 sont publiées par CA, et un certificat présenté est vérifié par rapport à elles selon pki.revocationCheck. Conservée uniquement en mode PRODUIT, où le magasin de clés est persistant ; en mode DÉVELOPPEMENT, la hiérarchie est reconstruite à chaque démarrage. Sans hiérarchie (pki.autoBuild désactivé), une clé conserve le certificat autosigné avec lequel elle est née, et l’autorité SPIFFE d’un domaine se rabat sur une autorité autosignée."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "La clé de CA est celle de la hiérarchie, choisie sur /admin/pki (`pki.keyAlgorithm`, RSA 2048 par défaut ; l’Issuing CA SPIFFE préfère EC P-256) ; la clé de signature est RSA 2048, et le certificat TLS est ce que demande `tls.certificateAlgorithms`. `spiffe.x509KeyType` détermine la clé de chaque SVID. LE SUBJECTALTNAME EST LE SEUL ENDROIT OÙ FIGURENT LES NOMS sur le certificat TLS — la RFC 6125 indique depuis 2011 que le CN est ignoré."
+    "en": "387a05799e086b17",
+    "text": "La clé de CA est celle de la hiérarchie, choisie sur /admin/pki (`pki.keyAlgorithm`, EC P-384 par défaut ; l’Issuing CA SPIFFE préfère EC P-256) ; les clés de signature RSA font 2048 bits en mode développement et 3072 en production, et le certificat TLS est ce que demande `tls.certificateAlgorithms`. `spiffe.x509KeyType` détermine la clé de chaque SVID. LE SUBJECTALTNAME EST LE SEUL ENDROIT OÙ FIGURENT LES NOMS sur le certificat TLS — la RFC 6125 indique depuis 2011 que le CN est ignoré."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -484,8 +496,8 @@
     "text": "SHA-256 par défaut pour la signature du certificat, et SHA-384 ou SHA-512 lorsque la hiérarchie a été construite avec eux. De nouveau SHA-256 pour les empreintes de certificat et pour l’empreinte JWK RFC 7638 dont est dérivé le `kid` délivré — un kid est dérivé du matériel de clé partout dans ce service, de sorte que deux instances ne peuvent pas publier un même nom pour deux clés. **SHA-1 EST PROPOSÉ ET MARQUÉ COMME FAIBLE** : « ma pile refuse-t-elle un certificat SHA-1 ? » est une question qu’un débogueur doit pouvoir poser, et rien ne l’utilise par défaut."
   },
   "crypto.families.pki.keys": {
-    "en": "8e818de04abfd952",
-    "text": "UNE SEULE PAIRE DE CLÉS ROOT POUR LE SERVICE, une Intermediate pour chaque domaine de confiance et une pour le processus, une Issuing CA sous chacune par cas d’usage, plus une par paire de clés délivrée. Les clés privées des CA ne quittent jamais ce processus. Celle d’une application, SI : elle est remise une seule fois, à la délivrance, et écrite sur l’entrée d’annuaire de cette application sous `oauthAssertionPrivateKey` — **scellée en AES-256-GCM sous la même clé de chiffrement de clé que la hiérarchie au-dessus d’elle partout où cette clé survit au processus**, de sorte qu’un vidage d’annuaire, un fichier ldif, une ligne de base de données ou une sauvegarde ne contient que du texte chiffré. La console et l’API de gestion l’ouvrent pour un appelant qui détient un identifiant, car une paire de clés délivrée qu’un opérateur ne peut pas récupérer est une paire de clés délivrée que personne ne peut utiliser. En mode DÉVELOPPEMENT, elle est écrite en clair, car la clé de chiffrement de clé y est éphémère et ne survivrait pas au redémarrage auquel l’entrée survit. Ce service ne conserve AUCUNE seconde copie dans un cas comme dans l’autre. ET DEPUIS LE 2026-09-11, UNE PERSONNE PEUT AUSSI EN DÉTENIR UNE, sous `stsAssertionPrivateKey` sur sa propre entrée `ou=users`, scellée sous la même clé et par le même mécanisme. La différence est la voie de SORTIE : celle d’une application est ouverte pour un lecteur muni d’un identifiant par `applications.js`, et celle d’une personne est remise une seule fois par la délivrance et plus jamais, car rien ici n’affiche l’entrée d’une personne au moyen d’un module qui l’ouvrirait."
+    "en": "9d0ff0943e01e545",
+    "text": "UNE SEULE PAIRE DE CLÉS ROOT POUR LE SERVICE, une Intermediate pour chaque domaine de confiance et une pour le processus, une Issuing CA sous chacune par cas d’usage, plus une par paire de clés délivrée. Les clés privées des CA ne quittent jamais ce processus. Celle d’une application, SI : elle est remise une seule fois, à la délivrance, et écrite sur l’entrée d’annuaire de cette application sous `oauthAssertionPrivateKey` — **scellée en AES-256-GCM sous la même clé de chiffrement de clé que la hiérarchie au-dessus d’elle partout où cette clé survit au processus**, de sorte qu’un vidage d’annuaire, un fichier ldif, une ligne de base de données ou une sauvegarde ne contient que du texte chiffré. La console et l’API de gestion l’ouvrent pour un appelant qui détient un identifiant, car une paire de clés délivrée qu’un opérateur ne peut pas récupérer est une paire de clés délivrée que personne ne peut utiliser. En mode DÉVELOPPEMENT, elle est écrite en clair, car la clé de chiffrement de clé y est éphémère et ne survivrait pas au redémarrage auquel l’entrée survit. Ce service ne conserve AUCUNE seconde copie dans un cas comme dans l’autre. ET DEPUIS LE 2026-09-11, UNE PERSONNE PEUT AUSSI EN DÉTENIR UNE, et la sienne est remise une seule fois à l’émission et N’EST PAS CONSERVÉE (#3036) : son entrée sous `ou=users` ne contient que le certificat et la clé publique, la personne en est donc l’unique détentrice. Une moitié privée qu’une version antérieure a scellée sous `stsAssertionPrivateKey` reste jusqu’à ce que sa paire de clés soit révoquée, remplacée ou expirée."
   },
   "crypto.families.pki.algorithms.0.what": {
     "en": "3f46b56fa1d40dc3",
@@ -1056,8 +1068,8 @@
     "text": "Ce que nomme le `DigestMethod` du partenaire, parmi la table vendorisée ci-dessous."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
+    "en": "0bc95804de1d04eb",
+    "text": "Une paire de clés de chiffrement par relation SAML 2.0, WS-Federation ou OpenID Connect, créée en même temps que la relation : RSA 3072 ou EC P-256/P-384 sous l’Intermediate du domaine, ou pour OpenID Connect X-Wing ou ML-KEM-768, qui ne portent aucun certificat. Sa moitié privée est scellée sous la clé de chiffrement de clé partout où les clés sont persistées ; un renouvellement conserve celle qu’il remplace pendant `federation.encryptionKeyGraceS`, et seule la clé actuelle est publiée. Ce qu’il signe, il le signe avec la clé de signature du domaine."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1336,8 +1348,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "CHAQUE SECURITY EVENT TOKEN, et c’est le document de ce service pour lequel le choix de l’algorithme mérite le plus de réflexion. Un SET consigne que quelque chose S’EST PRODUIT et la RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit — ce qui est précisément le cas visé par l’argument « récolter maintenant, déchiffrer plus tard ». La signature passe par le MÊME signataire que tous les autres JWT ici, de sorte que `ssf.signingAlgorithm` donne accès à toute la table : RS256 par défaut, les familles PS et ES, EdDSA, et les algorithmes post-quantiques — ML-DSA en trois tailles, SLH-DSA en deux, et les six algorithmes composites ML-DSA + traditionnel. Une signature SLH-DSA prend jusqu’à une seconde et s’exécute sur le pool de threads de libuv, de sorte que ce service continue de répondre pendant ce temps et que le récepteur attend."
+    "en": "8a2879343ab681f9",
+    "text": "CHAQUE SECURITY EVENT TOKEN, et c’est le document de ce service pour lequel le choix de l’algorithme mérite le plus de réflexion. Un SET consigne que quelque chose S’EST PRODUIT et la RFC 8417 section 4.1.4 lui interdit d’expirer ; il est donc lu longtemps après avoir été écrit — ce qui est précisément le cas visé par l’argument « récolter maintenant, déchiffrer plus tard ». La signature passe par le MÊME signataire que tous les autres JWT ici, de sorte que `ssf.signingAlgorithm` donne accès à toute la table : RS256 par défaut, les familles PS et ES, EdDSA, et les algorithmes post-quantiques — ML-DSA en trois tailles, SLH-DSA en deux, et les sept algorithmes composites ML-DSA + traditionnel. Une signature SLH-DSA prend jusqu’à une seconde et s’exécute sur le pool de threads de libuv, de sorte que ce service continue de répondre pendant ce temps et que le récepteur attend."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",
@@ -1759,6 +1771,10 @@
     "en": "e81949dda7a6dd17",
     "text": "Conteneur de certificat"
   },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Signatures d’attestation PIV vérifiées"
+  },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
     "text": "Chaque certificat qu’il émet, avec la clé de l’Issuing CA SCEP de ce domaine via issueEnrolled() de common/pki.js ; et chaque CertRep, avec la clé de la RA — CMS SignedData sur des attributs signés triés selon DER, sha256WithRSAEncryption (SHA-384/512 lorsque la requête les a utilisés)."
@@ -1924,84 +1940,128 @@
     "text": "Signatures de certificats X.509"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "ML-DSA est FIPS 204 et SLH-DSA est FIPS 205 — une signature à base de réseaux euclidiens et une signature à base de hachage, qui sont des paris différents et sont toutes deux présentes pour cette raison. Les six COMPOSITES sont draft-ietf-jose-pq-composite-sigs : une signature ML-DSA et une signature traditionnelle sur le même message, qui doivent toutes deux être vérifiées, de sorte que la paire n’est pas plus faible que sa moitié la plus forte. Chacune porte un SÉPARATEUR DE DOMAINE dans le message composite et dans la chaîne de contexte ML-DSA, ce qui empêche qu’une signature faite pour un composite soit rejouée comme un autre."
+    "en": "eac341869bcee98b",
+    "text": "ML-DSA est FIPS 204 et SLH-DSA est FIPS 205 — une signature à base de réseaux et une à base de hachage, deux paris différents, et c’est pour cela que les deux sont ici. Les {{count}} COMPOSITES viennent de draft-ietf-jose-pq-composite-sigs : une signature ML-DSA et une signature traditionnelle sur le même message, qui doivent toutes deux être vérifiées, si bien que la paire n’est pas plus faible que sa moitié la plus forte. Chacune porte un SÉPARATEUR DE DOMAINE à la fois dans le message composite et dans la chaîne de contexte ML-DSA, ce qui empêche qu’une signature faite pour un composite soit rejouée comme un autre."
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "La PRIMITIVE à base de réseaux euclidiens est l’OpenSSL 3.5 de node (#363), là où le débogueur utilise @noble/post-quantum, de sorte que ML-DSA lui-même est contre-vérifié entre deux implémentations. TOUT CE QUI L’ENTOURE est écrit ici à partir des spécifications, et la moitié traditionnelle de chaque composite s’exécute sur l’OpenSSL de node plutôt que sur la bibliothèque de courbes qu’utilise l’autre extrémité. C’est là que la contre-vérification a une valeur : un malentendu partagé sur le cadrage serait parfaitement d’accord avec lui-même et n’interopérerait avec rien."
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "Jetons d’identité (ID Tokens)"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "Un client enregistre `id_token_signed_response_alg`, et la liste annoncée EST la table JWS partagée — ainsi chaque algorithme ML-DSA, SLH-DSA et composite peut être sélectionné."
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "Le client choisit, en enregistrant `id_token_signed_response_alg` ; celui qui ne nomme rien reçoit une signature RS256, qu’exige OpenID Connect Discovery. Chaque algorithme post-quantique et composite avec lequel ce domaine peut signer est annoncé et peut être enregistré."
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "Réponse UserInfo signée"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "Réponses UserInfo signées"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "Les entrées post-quantiques sont extraites de la table partagée par un filtre plutôt qu’énumérées, de sorte que cette liste ne peut pas prendre de retard sur elle."
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "Le client choisit, en enregistrant `userinfo_signed_response_alg`, dans la liste que ce domaine annonce."
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
-    "text": "Publication JWKS"
+    "text": "Publication du JWKS"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "Chaque clé post-quantique est publiée sous forme de JWK `AKP` avec un `kid` propre, afin qu’un client puisse réellement en VÉRIFIER une plutôt que de simplement se la voir proposer. Elles sont créées à la PREMIÈRE UTILISATION, ce qui rend lente la première récupération du JWKS d’un domaine."
+  "crypto.pq.signatures.jwks.how": {
+    "en": "b3e8815c6674125d",
+    "text": "Chaque clé post-quantique et composite est publiée sous forme de JWK `AKP` (RFC 9964) avec un `kid` propre, afin qu’un client puisse vérifier ce qui lui est proposé. Elles sont créées à la PREMIÈRE UTILISATION, ce qui rend lente la première lecture du JWKS d’un nouveau domaine. `keys.postQuantumSigning` désactivé les retire toutes, et une liste `keys.signingAlgorithms` retire celles qu’elle omet."
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "Jetons d’accès et jetons d’actualisation"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "RS256, toujours. `signJwt()` est le seul chemin qui enregistre un jeton dans les compteurs de la console, et il signe avec la clé RSA du domaine."
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "Ce domaine choisit : `oauth2.accessTokenSigningAlg`, et `oauth2.refreshTokenSigningAlg` pour la JWS contenue dans un jeton d’actualisation. Un choix que la politique de signature refuse, ou que FAPI 1.0 Advanced n’autorise pas, signe avec l’algorithme par défaut à la place."
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "Preuves DPoP"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "DÉLIBÉRÉMENT, et c’est l’exclusion la plus intéressante ici. Une preuve DPoP est liée via `cnf.jkt`, l’empreinte JWK RFC 7638 — et RFC 7638 définit les membres requis pour RSA, EC, OKP et oct uniquement. Une clé ML-DSA est `kty: \"AKP\"`, pour laquelle aucune empreinte n’est enregistrée, de sorte qu’une preuve signée avec elle serait parfaitement vérifiée et ne serait liée à RIEN. La lacune est dans la liaison, pas dans la signature."
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "Le client signe et ce domaine vérifie. Une clé `AKP` se lie par `cnf.jkt` comme une clé EC : la RFC 9964 définit ses membres d’empreinte, et l’`alg` propre de la clé doit être celui de la preuve. SLH-DSA et les composites sont signés sous des noms de draft qu’une révision ultérieure peut changer."
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "Chaque signature XML — SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, fédération"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "Signatures de messages HTTP (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256. XMLDSIG n’a pas de SignatureMethod post-quantique enregistrée, il n’y a donc rien à sélectionner : c’est une lacune de la pile de spécifications plutôt que de ce service."
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "Ce domaine signe une réponse avec `oauth2.httpSignatureResponseAlg`, et accepte une signature de requête dans `oauth2.httpSignatureAcceptedAlgorithms`."
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "Certificats X.509 et SVID SPIFFE"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "Autres JWS que ce domaine signe — SET de Shared Signals, déclarations d’entité OpenID Federation, JWT WS-Trust, objets de requête OpenID4VP, métadonnées signées"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 ou une courbe elliptique. Les types de clé d’autorité SPIFFE sont EC P-256/384/521, RSA 2048/4096 et Ed25519 — tous cassés par Shor."
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "de225ff3b6b3af17",
+    "text": "Chacune est choisie par un paramètre qui lui est propre, parmi les algorithmes que ce paramètre propose. Un choix que la politique de signature refuse signe avec l’algorithme par défaut du domaine à la place, sauf pour un objet de requête OpenID4VP : `oid4vc.walletCompatibility` et la politique refusent son algorithme, et rien n’est signé à sa place."
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "Justificatifs vérifiables"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "Signatures XML — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "RS256 pour un SD-JWT VC, et `bbs-2023` pour un `ldp_vc` — une signature à base de couplages, qui est, si tant est, PLUS exposée qu’un simple ECDSA."
+  "crypto.pq.signatures.xml.how": {
+    "en": "7057e66ab9bd38f3",
+    "text": "Choisi par surface : `<surface>.signatureAlgorithm`, ou `saml.signatureAlgorithm` là où il est vide. ML-DSA et SLH-DSA ne signent que sous `keys.signerModel` = hybrid-groups, avec sa clé XML certifiée et les identifiants du draft xmldsig-more ; un composite seulement là où `<surface>.xmlComposites` le liste, sous les identifiants provisoires de ce service. Sans la clé, le domaine signe en rsa-sha256 et le dit une fois. Ce que la surface accepte ne demande aucune clé propre : `saml.acceptedSignatureAlgorithms` en décide."
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "Assertions WebAuthn"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "Certificats X.509 — l’autorité de certification de ce domaine"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256, RS256 ou EdDSA, et ce n’est pas le choix de ce service : c’est l’AUTHENTIFICATEUR qui signe, et COSE n’enregistre aucun algorithme post-quantique qu’un authentificateur de plateforme produise."
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "Ce qui est en vigueur est lu dans la hiérarchie, pas dans les paramètres : `pki.keyAlgorithm` et `pki.alternativeKeyAlgorithm` sont des valeurs par défaut pour la PROCHAINE construction sur /admin/pki. ML-DSA ou SLH-DSA peut être la clé elle-même, ou une clé alternative de l’UIT-T X.509 clause 9.8 à côté d’une clé classique — un certificat hybride. Un identifiant composite n’est pas utilisé pour une AC : OpenSSL ne sait pas le lire dans la chaîne d’un écouteur TLS."
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "SVID SPIFFE"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "f89cb952290f4138",
+    "text": "Un X509-SVID est signé par l’AC émettrice SPIFFE de ce domaine, avec la clé avec laquelle elle a été construite et, dans une hiérarchie hybride, aussi avec sa clé alternative. `spiffe.x509KeyType` choisit la clé propre du SVID, et celle de l’autorité seulement dans un domaine sans hiérarchie de certificats. Un JWT-SVID est signé avec la clé de l’autorité JWT, que `spiffe.jwtKeyType` choisit à sa création."
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "Attestations vérifiables — SD-JWT VC et JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "Choisi par `oid4vci.credentialSigningAlgorithm`. Tant que `oid4vc.walletCompatibility` est activé, ou que `keys.postQuantumSigning` est désactivé, aucun algorithme post-quantique ou composite n’est proposé, et un algorithme configuré ne signe rien."
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "Attestations mdoc (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "Choisi par `oid4vci.mdocSigningAlgorithm`. Un algorithme post-quantique est listé en premier, avec -7 et -9 après lui, afin qu’un portefeuille ISO/IEC 18013-5 ordinaire puisse encore recevoir un mdoc qu’il vérifie ; les deux mêmes commutateurs le désactivent."
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Preuves Data Integrity — attestations `ldp_vc` et ZCAP GNAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "Un ZCAP est signé avec `gnap.zcapCryptosuite`, dans `vc.cryptosuites`. Une attestation `ldp_vc` est signée `bbs-2023`, une signature à base de couplages que l’algorithme de Shor casse."
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "Clés d’accès WebAuthn"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "C’est l’AUTHENTIFICATEUR qui signe, et il prend le premier algorithme de `webauthn.algorithms` qu’il prend en charge — une liste avec ML-DSA en tête crée donc un identifiant ML-DSA partout où l’authentificateur le peut. Les composites portent des identifiants COSE provisoires et ne sont demandés que là où un administrateur les coche."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Cette surface est réglée pour signer avec {{wanted}}, et ce domaine ne détient aucune clé certifiée pour cela ; elle signe donc avec {{signed}} jusque-là. Le certificat est demandé quand la surface signe, pas quand cette page est lue. `<surface>.signatureAlgorithm` choisit, ou `saml.signatureAlgorithm` là où il est vide ; un composite doit aussi figurer dans `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",
@@ -2030,9 +2090,5 @@
   "crypto.param.totp.encoding": {
     "en": "d9613131364834bc",
     "text": "base32 RFC 4648, sans remplissage, comme l’attend le format otpauth Key Uri."
-  },
-  "crypto.families.est.algorithms.4.what": {
-    "en": "4dd4db2fd60c28f7",
-    "text": "Signatures d’attestation PIV vérifiées"
   }
 }

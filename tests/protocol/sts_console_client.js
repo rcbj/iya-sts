@@ -16,7 +16,8 @@
 //      `/admin/console.css` and the document every `/admin` path answers are
 //      sent brotli or gzip by Accept-Encoding (brotli first, `q=0` refusing
 //      one, `*` offering both, nothing asked being nothing sent), each
-//      decompressing to the plain bytes, each with `Vary: Accept-Encoding`;
+//      decompressing to the plain bytes (the document's per-response
+//      script nonce set aside, #2402), each with `Vary: Accept-Encoding`;
 //      a realm's document, compressed, still loads the realm's own script;
 //      an `/admin-api` answer is never compressed (BREACH); and the
 //      console's catalogs are one compressed static file.
@@ -57,6 +58,7 @@ const https = require("https");
 const zlib = require("zlib");
 const names = require("./random_username.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -133,7 +135,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -143,7 +145,8 @@ async function ok(url, payload, what) {
 async function getJson(url) {
   log.debug("Entering getJson().");
   const r = await send(url);
-  assert.strictEqual(r.status, 200, "GET " + url + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + url + " answered " + r
+    .status +
                      " " + String(r.raw).slice(0, 300));
   log.debug("Leaving getJson().");
   return r.body;
@@ -272,6 +275,18 @@ function passwordGrant(clientId, headers) {
     resource: API }, headers);
 }
 
+// The HTML document's CSP nonce is minted per response (#2402). Two
+// bodies are one document once that nonce, and only that nonce, is one
+// placeholder. A static file has none, so this is identity there.
+function stableNonce(html) {
+  log.debug("Entering stableNonce().");
+  const stable = String(html)
+    .replace(/nonce="[A-Za-z0-9_-]{22}"/g, "nonce=\"NONCE\"")
+    .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+  log.debug("Leaving stableNonce().");
+  return stable;
+}
+
 async function compression() {
   log.debug("Entering compression().");
   log.info("=== A. the console's files, compressed where asked ===");
@@ -284,7 +299,7 @@ async function compression() {
     const r = await rawGet(css, pair[0]);
     check("Accept-Encoding " + JSON.stringify(pair[0]) + " is sent " +
           (pair[1] || "plain"), function () {
-      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.status, HttpStatus.OK);
       assert.strictEqual(r.coding, pair[1]);
     });
   }
@@ -295,12 +310,12 @@ async function compression() {
     const gz = await rawGet(base + file, "gzip");
     check(file + " is brotli or gzip where asked and plain otherwise, the " +
           "same bytes each way, with Vary: Accept-Encoding", function () {
-      assert.strictEqual(plain.status, 200);
+      assert.strictEqual(plain.status, HttpStatus.OK);
       assert.strictEqual(plain.coding, "");
       assert.strictEqual(br.coding, "br");
       assert.strictEqual(gz.coding, "gzip");
-      assert.ok(br.plain === plain.plain && gz.plain === plain.plain,
-                "the decoded bytes differ");
+      assert.strictEqual(stableNonce(br.plain), stableNonce(plain.plain));
+      assert.strictEqual(stableNonce(gz.plain), stableNonce(plain.plain));
       assert.ok(br.size < plain.size && gz.size < plain.size,
                 plain.size + " plain, " + br.size + " br, " + gz.size +
                 " gzip");
@@ -316,19 +331,21 @@ async function compression() {
         function () {
     assert.strictEqual(realmBr.coding, "br");
     assert.ok(realmBr.plain.indexOf(wanted) >= 0, wanted);
-    assert.strictEqual(realmBr.plain, realmPlain.plain);
+    assert.strictEqual(stableNonce(realmBr.plain),
+                       stableNonce(realmPlain.plain));
   });
   const answer = await rawGet(base + "/admin-api/me", "gzip, br",
     { authorization: "Bearer " + process.env.STS_ADMIN_API_TOKEN });
   check("an /admin-api answer is never compressed (BREACH)", function () {
-    assert.strictEqual(answer.status, 200, answer.plain.slice(0, 200));
+    assert.strictEqual(answer.status, HttpStatus.OK, answer.plain.slice(0,
+      200));
     assert.strictEqual(answer.coding, "");
   });
   const all = await rawGet(base + "/web/locales/console-all/en.json",
                            "gzip, br");
   check("every console namespace is one compressed static catalog",
         function () {
-    assert.strictEqual(all.status, 200);
+    assert.strictEqual(all.status, HttpStatus.OK);
     assert.strictEqual(all.coding, "br");
     assert.ok(Object.keys(JSON.parse(all.plain)).length > 1000);
   });
@@ -378,7 +395,8 @@ async function publicClient() {
   const grew = await codeGrew(API, "STS-OAUTH-0943", before);
   check("a token request from the console with no DPoP proof is refused " +
         "whole, invalid_dpop_proof, recorded as STS-OAUTH-0943", function () {
-    assert.strictEqual(bare.status, 400, bare.raw.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.BAD_REQUEST, bare.raw.slice(0,
+      300));
     assert.strictEqual(bare.body.error, "invalid_dpop_proof");
     assert.ok(!bare.body.access_token);
     assert.strictEqual(grew, 1, "STS-OAUTH-0943 rows grew by " + grew);
@@ -392,7 +410,7 @@ async function publicClient() {
     .jkt || "";
   check("with a proof it is a DPoP token set whose access token carries " +
         "the key's thumbprint", function () {
-    assert.strictEqual(bound.status, 200, bound.raw.slice(0, 300));
+    assert.strictEqual(bound.status, HttpStatus.OK, bound.raw.slice(0, 300));
     assert.strictEqual(String(bound.body.token_type).toLowerCase(), "dpop");
     assert.ok(jkt, "no cnf.jkt");
     assert.ok(bound.body.refresh_token, "no refresh token");
@@ -400,7 +418,8 @@ async function publicClient() {
   const unproved = await tokenRequest({ grant_type: "refresh_token",
     refresh_token: bound.body.refresh_token, client_id: CONSOLE });
   check("its refresh token redeemed with no proof is refused", function () {
-    assert.strictEqual(unproved.status, 400, unproved.raw.slice(0, 300));
+    assert.strictEqual(unproved.status, HttpStatus.BAD_REQUEST, unproved.raw
+      .slice(0, 300));
     assert.ok(!unproved.body.access_token);
   });
   const renewed = await tokenRequest({ grant_type: "refresh_token",
@@ -408,7 +427,8 @@ async function publicClient() {
     { DPoP: key.proof("POST", tokenUrl) });
   check("and with its proof it is redeemed, for a token bound to the same " +
         "key", function () {
-    assert.strictEqual(renewed.status, 200, renewed.raw.slice(0, 300));
+    assert.strictEqual(renewed.status, HttpStatus.OK, renewed.raw.slice(0,
+      300));
     assert.strictEqual(
       (claimsOf(renewed.body.access_token).cnf || {}).jkt, jkt);
   });
@@ -417,13 +437,14 @@ async function publicClient() {
                               { headers: { Authorization: "Bearer " + at } });
   check("at /admin-api the bound token sent as a Bearer token is refused",
         function () {
-    assert.strictEqual(asBearer.status, 401, asBearer.raw.slice(0, 300));
+    assert.strictEqual(asBearer.status, HttpStatus.UNAUTHORIZED, asBearer.raw
+      .slice(0, 300));
   });
   const proved = await send(API + "/me", { headers: {
     Authorization: "DPoP " + at, DPoP: key.proof("GET", API + "/me", at) } });
   check("and with its proof it is accepted, as the person it names",
         function () {
-    assert.strictEqual(proved.status, 200, proved.raw.slice(0, 300));
+    assert.strictEqual(proved.status, HttpStatus.OK, proved.raw.slice(0, 300));
     assert.strictEqual(proved.body.caller.name, WRITER);
     assert.strictEqual(proved.body.caller.clientId, CONSOLE);
     assert.ok((proved.body.scopes || []).indexOf("admin:write") >= 0,
@@ -434,7 +455,7 @@ async function publicClient() {
     scope: "openid" });
   check("another public client is not touched: a bearer token with no " +
         "proof", function () {
-    assert.strictEqual(other.status, 200, other.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.OK, other.raw.slice(0, 300));
     assert.strictEqual(String(other.body.token_type).toLowerCase(),
                        "bearer");
   });
@@ -469,7 +490,8 @@ async function roleNeedsPerson() {
     check(where[0] + ": a grant to a name with no entry answers 400, " +
           "noSuchPerson, naming them, recorded as STS-ADMIN-0920",
           function () {
-      assert.strictEqual(got.r.status, 400, got.r.raw.slice(0, 300));
+      assert.strictEqual(got.r.status, HttpStatus.BAD_REQUEST, got.r.raw
+        .slice(0, 300));
       assert.strictEqual(got.r.body.ok, false);
       assert.strictEqual(got.r.body.reason, "noSuchPerson");
       const said = (got.r.body.errors || []).join(" ") +
@@ -497,7 +519,8 @@ async function roleNeedsPerson() {
                                  { username: person, role: "write" });
   check("a grant to a person who exists works, and the membership " +
         "resolves to their entry", function () {
-    assert.strictEqual(granted.status, 200, granted.raw.slice(0, 300));
+    assert.strictEqual(granted.status, HttpStatus.OK, granted.raw.slice(0,
+      300));
     assert.strictEqual(granted.body.changed, true);
     assert.strictEqual(granted.body.resolves, true);
     assert.strictEqual(String(granted.body.member), String(made.dn));

@@ -56,6 +56,8 @@
   "listener.clientAuthDefault": "Hindi isinama (optional)",
   "listener.clientAuthNote": "Ang none ay hindi humihingi ng sertipiko; ang optional ay humihingi at tumatanggap ng handshake na wala nito; tinatanggihan ng required ang handshake na walang sertipikong nakakadena sa client truststore.",
   "listener.filesNote": "Parehong file o wala: kung wala ang mga ito, ang certificate authority ng realm na ito ang mag-iisyu at magre-renew ng sertipiko ng listener.",
+  "listener.certificateAlgorithms": "Mga algorithm ng sertipiko",
+  "listener.certificateAlgorithmsNote": "Kung walang file ng sertipiko: isang iniisyung sertipiko bawat key, hindi hihigit sa isang laki ng RSA at isang ECDSA curve — rsa, rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521, ed25519, ed448, ml-dsa-44, ml-dsa-65, ml-dsa-87. Kapag walang laman, ec-p256. Ibinibigay sa bawat client ang tinatanggap ng mga signature algorithm nito.",
   "listener.tlsHeading": "Sariling mga setting ng TLS",
   "listener.tlsNote": "Isang setting ng TLS bawat listener ayon sa maikling pangalan nito (minVersion, disableTls12, tls13CipherSuites, pqcOnly, sessionTimeoutS, …) at ang halaga nito. Ang hindi isinama ay nagmamana ng setting ng buong serbisyo.",
   "listener.tlsName": "Setting",

@@ -179,7 +179,8 @@ config.registerLogger(log);
 // 2.2).
 const SIGNATURE = Buffer.from([0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D,
                                0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A]);
-const PREFIX_LENGTH = 16;
+import CommonProperties = require('./properties');
+const PREFIX_LENGTH = CommonProperties.PREFIX_LENGTH;
 // A version 1 header begins with these six bytes, so a balancer configured
 // for v1 is named rather than reported as "not a header".
 const V1_PREFIX = Buffer.from('PROXY ', 'ascii');
@@ -195,7 +196,7 @@ const V1_PREFIX = Buffer.from('PROXY ', 'ascii');
 // than ten times anything seen, and a header over it is refused before it is
 // buffered.
 // ---------------------------------------------------------------------------
-const MAX_BLOCK_LENGTH = 4096;
+const MAX_BLOCK_LENGTH = CommonProperties.MAX_BLOCK_LENGTH;
 
 // The address blocks' sizes per family (section 2.2): two IPv4 addresses and
 // two ports; two IPv6 addresses and two ports; two 108-byte paths.
@@ -206,9 +207,9 @@ const TRANSPORT = { 0x0: 'UNSPEC', 0x1: 'STREAM', 0x2: 'DGRAM' };
 // The TLV types this file reads; every other type is carried in `tlvs` and
 // otherwise ignored, as section 2.2.x asks.
 const PP2_TYPE_ALPN = 0x01;
-const PP2_TYPE_AUTHORITY = 0x02;
-const PP2_TYPE_CRC32C = 0x03;
-const PP2_TYPE_AWS = 0xEA;
+const PP2_TYPE_AUTHORITY = CommonProperties.PP2_TYPE_AUTHORITY;
+const PP2_TYPE_CRC32C = CommonProperties.PP2_TYPE_CRC32C;
+const PP2_TYPE_AWS = CommonProperties.PP2_TYPE_AWS;
 const PP2_SUBTYPE_AWS_VPCE_ID = 0x01;
 
 // ---------------------------------------------------------------------------
@@ -305,7 +306,7 @@ const SEEN = Symbol('sts.proxyProtocolSeen');
 // over anyway (`firstFlightComplete()`). A hello carrying post-quantum key
 // shares and a padding extension is tens of kilobytes; one past this is
 // handed to TLS as it stands rather than buffered without a bound.
-const FIRST_FLIGHT_CAP = 256 * 1024;
+const FIRST_FLIGHT_CAP = CommonProperties.FIRST_FLIGHT_CAP;
 
 // ---------------------------------------------------------------------------
 // ONE AUDIT ROW PER SOURCE AND CODE PER MINUTE.
@@ -318,8 +319,8 @@ const FIRST_FLIGHT_CAP = 256 * 1024;
 // counted into `report()` and into the next row's summary. The map is bounded
 // for the same reason.
 // ---------------------------------------------------------------------------
-const AUDIT_WINDOW_MS = 60 * 1000;
-const AUDIT_MAX_KEYS = 1024;
+const AUDIT_WINDOW_MS = CommonProperties.AUDIT_WINDOW_MS;
+const AUDIT_MAX_KEYS = CommonProperties.AUDIT_MAX_KEYS;
 const lastAudited = new Map();
 
 // For tests: every connection a test can open is from this host, so the
@@ -572,23 +573,27 @@ class ProxyProtocol {
                             addressLength + ' an ' + familyName +
                             ' address block needs');
       }
-      if (familyName === 'INET') {
-        header.source = { address: Array.from(block.subarray(0, 4)).join('.'),
-                          port: block.readUInt16BE(8), family: 'IPv4' };
-        header.destination = { address:
-                                 Array.from(block.subarray(4, 8)).join('.'),
-                               port: block.readUInt16BE(10), family: 'IPv4' };
-      } else if (familyName === 'INET6') {
-        header.source = { address: self.ipv6Of(block.subarray(0, 16)),
-                          port: block.readUInt16BE(32), family: 'IPv6' };
-        header.destination = { address: self.ipv6Of(block.subarray(16, 32)),
-                               port: block.readUInt16BE(34), family: 'IPv6' };
-      } else if (familyName === 'UNIX') {
-        // Recorded for the report and NOT made the peer: a path is not an
-        // address anything here can rate-limit or compare against a range.
-        header.source = { path: self.unixPathOf(block.subarray(0, 108)) };
-        header.destination =
-          { path: self.unixPathOf(block.subarray(108, 216)) };
+      switch (familyName) {
+        case 'INET':
+          header.source = { address: Array.from(block.subarray(0, 4)).join('.'),
+                            port: block.readUInt16BE(8), family: 'IPv4' };
+          header.destination = { address:
+                                   Array.from(block.subarray(4, 8)).join('.'),
+                                 port: block.readUInt16BE(10), family: 'IPv4' };
+          break;
+        case 'INET6':
+          header.source = { address: self.ipv6Of(block.subarray(0, 16)),
+                            port: block.readUInt16BE(32), family: 'IPv6' };
+          header.destination = { address: self.ipv6Of(block.subarray(16, 32)),
+                                 port: block.readUInt16BE(34), family: 'IPv6' };
+          break;
+        case 'UNIX':
+          // Recorded for the report and NOT made the peer: a path is not an
+          // address anything here can rate-limit or compare against a range.
+          header.source = { path: self.unixPathOf(block.subarray(0, 108)) };
+          header.destination =
+            { path: self.unixPathOf(block.subarray(108, 216)) };
+          break;
       }
     }
     // Under LOCAL the whole block is discarded, TLVs included — there is

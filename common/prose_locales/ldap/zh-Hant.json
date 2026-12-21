@@ -544,8 +544,8 @@
     "text": "若此用戶端要求上述通知帶有 `iss` 與 `sid` 則為 TRUE——Front-Channel Logout 1.0 section 2 的 frontchannel_logout_session_required。這很重要，因為在一個瀏覽器中有多個工作階段的 RP，沒有 sid 就無法分辨是哪一個結束了，而 RFC 7591 section 2 將省略的布林值視為 FALSE 而非未知——因此此處沒有值表示用戶端沒有要求，這與用戶端未註冊是不同的事實。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "「使用者登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此用戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證憑證；在產品模式下不得為內部位址）。與前端通道 URI 一樣是「單一」值：規格為每個用戶端定義一個。https 且不含片段；http 只適用於機密用戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
+    "en": "55bd9f6c08cda10e",
+    "text": "「使用者登出時本服務 POST Logout Token 的位置」——OpenID Connect Back-Channel Logout 1.0 section 2.2 的 backchannel_logout_uri。此用戶端曾在其上獲簽發授權回應的工作階段每次登出，都會在登出回應之後，以伺服器對伺服器的方式透過外送原則傳送一個（https 並驗證憑證；產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有位址，並拒絕字面公共 IP 與雲中繼資料位址）。與前端通道 URI 一樣是「單一」值：規格為每個用戶端定義一個。https 且不含片段；http 只適用於機密用戶端，且只在外送原則允許透過 http 傳送時（federation.outboundAllowHttp、開發模式；section 2.2，#123）。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -560,8 +560,8 @@
     "text": "此用戶端可要求的 response_type 值——RFC 7591 section 2 的 response_types，來自註冊或由管理員寫入，每個值一種回應類型（\"code\"、\"code id_token\"）。授權端點在每種模式下都會拒絕其他任何值（unauthorized_client）；空清單不限制任何東西。用戶端實際要求過的是 oauthResponseTypeObserved。"
   },
   "applications.schema.attributes.oauthResponseMode.what": {
-    "en": "da78c92ade8f3875",
-    "text": "此用戶端可以請求的 response_mode 值 —— query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 與 form_post.jwt —— 由管理員寫入。授權端點拒絕其他任何值（unauthorized_client），未指名任何值的請求依其回應類型的預設模式衡量（code 為 query，其餘為 fragment），在每種模式下皆然；空清單除伺服器的 response_modes_supported 外不作任何限制。沒有 RFC 7591 成員承載它，因此註冊不會寫入它。"
+    "en": "2fd53ea6eede875c",
+    "text": "此用戶端可以請求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以回應類型註冊、預置或建立的用戶端會取得這些回應類型所需的模式：它們的預設模式（code 和 none 為 query，其餘為 fragment）、form_post，以及每個模式對應的 JARM 模式和 jwt；管理員可以變更該清單。授權端點拒絕任何其他模式（unauthorized_client），未指定模式的請求在任何模式下都依其回應類型的預設模式處理；空清單（在該推導之前儲存的每個用戶端都保留空清單）在正式環境模式下僅限於其回應類型衍生的模式（未宣告任何回應類型時為 code），除非開啟 oauth2.emptyResponseModesMeanAny；否則不會在伺服器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -580,8 +580,8 @@
     "text": "此應用程式「要求過」的範圍，隨其要求累積。是觀察所得，從不宣告：它不允許也不拒絕任何東西。應用程式可獲簽發的是 oauthAllowedScope。"
   },
   "applications.schema.attributes.oauthAllowedScope.what": {
-    "en": "00c084c993d99663",
-    "text": "此用戶端可獲簽發的範圍——RFC 7591 第 2 節的 `scope`，「用戶端在請求存取權杖時可使用的清單」。每個值一個範圍權杖。三種範圍對它的解讀各不相同。\n\n**本服務自己的受保護範圍**——admin:read 與 admin:write（/admin-api）、report:use 與 report:admin（/report-api）、SCIM 範圍（scim.scopeRead、scim.scopeWrite）、Shared Signals 範圍（ssf.authScopeRead、ssf.authScopeWrite，以及一律包含的 ssf.read 與 ssf.manage）和偵錯工具權限——在兩種模式下都只簽發給列出它們的用戶端。對 Shared Signals 而言，寫入包含讀取：列出寫入範圍也會授權讀取範圍，只列出讀取範圍則不會授權寫入範圍。其背後的資源伺服器在每次呼叫時都會再次詢問，因此在此移除一個值，會讓已簽發的權杖失效。RFC 7591 註冊不得宣告它們；由管理員在此宣告。\n\n**其他所有範圍**，在產品模式下，只有在此列出時才會簽發——或者在沒有列出任何內容時，位於 oauth2.undeclaredClientScopes 所選的預設集合中才會簽發：自 1.2.0 起預設僅 openid（ASVS 5.0.0 10.4.11）；identity 再加上 profile、email、address 與 phone；legacy（升級後的儲存庫所保留的）還加上 offline_access，以及此領域的 OpenID4VCI 憑證範圍。在開發模式下，任何範圍都會簽發。\n\n**指名某個應用程式或委派權限的範圍**保有自己的規則（受眾與 oauthDelegatedPermission），不需要列出。\n\n清單之外的範圍，在授權與權杖端點會以 invalid_scope 拒絕（RFC 6749 第 3.3 節），並在更新或權杖交換時被移除。有別於 oauthScope，後者只是用戶端所請求的內容。"
+    "en": "36e4eb97a0b2e848",
+    "text": "此用戶端可獲簽發的範圍——RFC 7591 第 2 節的 `scope`，「用戶端在請求存取權杖時可使用的清單」。每個值一個範圍權杖。三種範圍對它的解讀各不相同。\n\n**本服務自己的受保護範圍**——SCIM 範圍（scim.scopeRead、scim.scopeWrite）、Shared Signals 範圍（ssf.authScopeRead、ssf.authScopeWrite，以及一律包含的 ssf.read 與 ssf.manage）和偵錯工具權限——在兩種模式下都只簽發給列出它們的用戶端。對 Shared Signals 而言，寫入包含讀取：列出寫入範圍也會授權讀取範圍，只列出讀取範圍則不會授權寫入範圍。其背後的資源伺服器在每次呼叫時都會再次詢問，因此在此移除一個值，會讓已簽發的權杖失效。RFC 7591 註冊不得宣告它們；由管理員在此宣告。\n\n**/admin-api、/account-api 與 /report-api 的範圍**——admin:read、admin:write、report:use、report:admin 等——是例外：在兩種模式下，用戶端都只能透過該 API 物件上的委派權限授予（oauthDelegatedPermission）持有它們；在此列出其中之一已不再算數。\n\n**其他所有範圍**，在產品模式下，只有在此列出時才會簽發——或者在沒有列出任何內容時，位於 oauth2.undeclaredClientScopes 所選的預設集合中才會簽發：自 1.2.0 起預設僅 openid（ASVS 5.0.0 10.4.11）；identity 再加上 profile、email、address 與 phone；legacy（升級後的儲存庫所保留的）還加上 offline_access，以及此領域的 OpenID4VCI 憑證範圍。在開發模式下，任何範圍都會簽發。\n\n**指名某個應用程式或委派權限的範圍**保有自己的規則（受眾與 oauthDelegatedPermission），不需要列出。\n\n清單之外的範圍，在授權與權杖端點會以 invalid_scope 拒絕（RFC 6749 第 3.3 節），並在更新或權杖交換時被移除。有別於 oauthScope，後者只是用戶端所請求的內容。"
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",
@@ -676,8 +676,8 @@
     "text": "「用戶端的公開金鑰」，以 JWKS 文件表示——private_key_jwt 據以驗證的內容（RFC 7591 `jwks`）。這是 RFC 9700 section 2.5「建議」的非對稱憑證，也是此處唯一「不是」秘密的憑證屬性：它是公開金鑰資料，對任何讀取它的人都毫無價值，這正是偏好它勝過共用秘密的全部理由。"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、在產品模式下拒絕內部位址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`，https。自 #120 起，在需要金鑰時依 federation/federation_http.ts 的外送原則「擷取」（https、不重新導向、大小上限、產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有位址，並拒絕字面公共 IP 與雲中繼資料位址），快取 oauth2.clientJwksCacheS，對未知的 kid 最多每 oauth2.clientJwksRefetchS 重新擷取一次。絕不與 `oauthJwks` 並存：RFC 7591 section 2 只允許兩者之一。"
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",
@@ -740,8 +740,8 @@
     "text": "AuthZEN 存取請求回呼（#1180）：此用戶端作為 AuthZEN PEP 可指定為存取請求 callback.endpoint 的 https URL——每個值一個，須完全相符。指定其他任何 URL 的請求都會被拒絕；本服務絕不會僅憑請求中的 URL 就向其發出回呼。由管理員設定，絕不由呼叫端設定。"
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN 回呼重試（#1202）：一條已登記的回呼 URL，以及為它覆寫 authzen.callbackAttempts 和 authzen.callbackBackoffS 的嘗試次數與退避。值是該 URL，然後是 attempts=N（1 到 20）和 backoff=S（60 到 86400），二者可只寫其一或都寫。該 URL 也必須是一個 appAuthzenCallbackUri 值。缺省時，該 URL 使用領域的設定。由管理員設定，絕不由呼叫端設定。"
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN 回呼重試（#1202）：一條已登記的回呼 URL，以及為它覆寫 authzen.callbackAttempts 和 authzen.callbackBackoffS 的嘗試次數與退避。值是該 URL，然後是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可寫其中任意幾項；在 authzen.accessRequestStandingCallbacks 開啟時，subscribe（#2022，最多一個 URL）使該 URL 成為對該應用程式未附帶回呼提交的每個存取申請的常設訂閱。該 URL 也必須是一個 appAuthzenCallbackUri 值。缺省時，該 URL 使用領域的設定。由管理員設定，絕不由呼叫端設定。"
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -952,8 +952,8 @@
     "text": "服務提供者的中繼資料文件，原樣快取。它是重新整理動作所儲存的內容，也是在 SAML 2.0 頁面上傳（或以 POST /admin-api/saml2/upload-metadata 上傳）時，為本服務無法連到其中繼資料之服務提供者所儲存的內容。「取用」它（2026-09-17）會將其 AssertionConsumerService 與 SingleLogoutService 端點寫入為「已註冊」的回傳位址（samlAssertionConsumerService、samlAcsEndpoint、samlSingleLogoutService、samlSloEndpoint），並寫入其簽章憑證（samlSigningCertificate）、加密憑證（samlEncryptionCertificate）、NameIDFormat、AuthnRequestsSigned 與 WantAssertionsSigned，以及其 validUntil 與 cacheDuration。手動設定此屬性只會儲存文件而「不取用任何內容」——請使用上傳功能。\n\n「除了擷取結果之外也保留它」，讓讀者可以看到實際取用了什麼。沒有文件佐證的憑證，是無人能檢查的值。"
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "斷言加密給它的憑證，base64 DER 或 PEM。由擷取中繼資料時從 <md:KeyDescriptor use=\"encryption\"> 寫入——退而求其次則採用未限定的 KeyDescriptor，規格說它兼具兩種用途——對於完全沒有中繼資料的服務提供者，也可以手動設定。\n\n它決定送出什麼。此處沒有時，使用已註冊的 samlSigningCertificate，然後——僅限開發模式——使用觀察到的憑證；全都沒有時，斷言會以明文送出（開發模式）或被拒絕（產品模式），頁面上也會如此說明。"
+    "en": "56c122f433ec3260",
+    "text": "斷言加密給它的憑證，base64 DER 或 PEM。由擷取中繼資料時從 <md:KeyDescriptor use=\"encryption\"> 寫入——退而求其次則採用未限定的 KeyDescriptor，規格說它兼具兩種用途——對於完全沒有中繼資料的服務提供者，也可以手動設定。\n\n它決定送出什麼。此處沒有時，使用已註冊的 samlSigningCertificate，然後——僅限開發模式——使用觀察到的憑證；全都沒有時，斷言會以明文送出（開發模式）或被拒絕（產品模式），頁面上也會如此說明。\n\n**它也是 WS-Federation 權杖加密所針對的憑證**（#2981）：項目中帶有它的 wtrealm 會以 EncryptedAssertion 收到其 SAML 2.0 權杖，以 xenc:EncryptedData 收到其 SAML 1.1 權杖，無論 saml2.encryptAssertion 如何設定，且只使用此憑證——絕不使用簽署憑證。無法使用的憑證會使產品模式拒絕登入，而不是以明文送出權杖。"
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",
@@ -1111,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "用戶端的服務條款：OpenID Connect Registration 第 2 節的 tos_uri，從登入與同意畫面連結。一個絕對 https URL。"
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "關於此用戶端的一筆帶語言的事實，每個值一筆，依頁面的語言畫在登入畫面和同意畫面上（OpenID Connect Dynamic Client Registration 第 2.1 節）。值的形式是 `member tag value`：member 是 client_name、logo_uri、policy_uri 或 tos_uri；tag 是 BCP 47 語言標籤，以規範形式儲存（fr-fr 存為 fr-FR）；value 是其餘部分。client_name 可以包含空格，最多 256 個字元。三個 URI 各是一個不含空格的絕對 https URL，與 oauthLogoUri 同一規則（STS-REG-0365 的規則，在這裡拒絕為 STS-REG-0377）。不帶標籤的名稱、標誌、政策和條款仍是應用程式的名稱以及 oauthLogoUri、oauthPolicyUri 和 oauthTosUri，頁面在自己的語言裡沒有譯文時使用它們。註冊和 RFC 7592 更新替換整個集合：一份沒有指名任何一筆的文件會清空它。無法解析的值、在一種語言裡重複同一個 member 的值、或在 client_name 裡放入操作員錯誤代碼的值會被拒絕（STS-REG-0377）。ldapmodify 不受檢查，讀取者會略過無法解析的值。瀏覽器載入每個標誌；本服務從不去取。每個 https 標誌的來源，無論是否帶標籤，都在繪製外殼時寫入該頁面的 img-src。"
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "一筆人類可讀描述的譯文，每個值一筆，依頁面的語言畫在同意畫面、入口網站的同意頁面和 GNAP 的核准頁面上。值的形式是 `kind key tag text`：kind 是 permission、scope 或 type；key 是權限的名稱（與 oauthPermission 所保存的相同）、範圍記號或存取類型的名稱；tag 是 BCP 47 語言標籤，以規範形式儲存（fr-fr 存為 fr-FR）；text 是其餘部分，可以包含空格。權限的譯文從定義該權限的資源讀取，委派權限顯示的也是它。範圍的譯文從提出要求的用戶端讀取，對於六個 OpenID Connect 範圍（openid、profile、email、address、phone、offline_access），它覆蓋同意目錄裡該標籤的句子。類型的譯文從宣告該類型的應用程式讀取。無法解析的值、標籤不是語言標籤的值、或文字含有操作員錯誤代碼的值在這裡被拒絕（STS-REG-0376）；ldapmodify 不受檢查，讀取者會略過它。不帶標籤的描述——oauthPermission 在 | 之後的文字，或類型定義的 description——在沒有譯文與頁面相符時仍然是後援。"
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "此用戶端執行的 RFC 8693 權杖交換，是否在交換所得的存取權杖之外再取得一個 `refresh_token`，僅為它覆寫 oauth2.tokenExchangeRefreshToken。為三個詞之一：`never`、`when-requested`（全服務預設值——用戶端以 RFC 8693 第 2.1 節的 `requested_token_type` 提出要求，只有要求了才會取得）或 `always`。\n\n「它是在執行交換的用戶端上讀取」，而不是在對象上讀取，因為重新整理權杖是交給用戶端的：它是該方要持有、撤銷並最終兌換的認證。在值得關注的情況下，交換所「關於」的主體在此登錄中根本沒有項目，因為交換的重點就在於來自別處的 subject_token。\n\n**它適用於 OAuth 2.0 與 OpenID Connect 系列，不適用於其他系列，而且與此處其他每個屬性不同，這一點是「強制執行」的。**未宣告用於任一系列的項目，會被主控台的兩個入口以及管理 API 拒絕，並指出要先勾選的系列——因為此處的值是關於權杖端點的原則，而一個任何權杖請求都無法指名的項目若攜帶它，看起來就像它正在生效。此列上方的區塊論證了這一點。`ldapmodify` 和對待其他屬性一樣可以修改此屬性，且不會受到檢查。\n\n「不屬於三個詞之一的值，在寫入時不算錯誤，但也不會無聲無息」：settingFor() 會發出警告，指出項目、屬性及其內容，並由全服務的設定決定——與此項目上其他每個覆寫一樣，具有相同的三態誠實性。"
@@ -1160,8 +1168,8 @@
     "text": "宣告攜帶每個群組的名稱還是其完整 DN，覆寫 groups.claimValue。依賴方確實各有不同：有的依 `cn` 比對，有的則是針對 LDAP DN 撰寫的。"
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "為此應用程式讀取群組的來源，覆寫 groups.claimFromMemberOf——該人的 memberOf 屬性，或搜尋群組容器。在此目錄中兩者一致；值得區分它們，是因為實際目錄的 memberOf 可能會落後。"
+    "en": "2b12b14d43e5c22a",
+    "text": "已停用並被忽略（#1622）。它曾覆寫 groups.claimFromMemberOf，後者也隨之停用：個人自身的 memberOf 從不被採信，因此無論此處為何值，群組宣告都攜帶列出此人的群組。攜帶它的項目仍可載入；請將其刪除。"
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
@@ -1508,8 +1516,8 @@
     "text": "應用程式之 DID 文件所發布的公開金鑰，每個值一個 JWK，每把都是以其 kid（未攜帶 kid 時為其 RFC 7638 指紋）命名的 JsonWebKey2020 驗證方法，並列於 authentication 與 assertionMethod 之下。僅限公開成員：攜帶 d、p、q、dp、dq、qi、oth、k 或 priv 的值會被拒絕。在應用程式頁面上產生金鑰對時，私密的一半只交出一次，不會保存在此。"
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "本服務所產生之 DID 金鑰的私密一半，為私密 JWK 的 JSON 陣列，靜態時以金鑰加密金鑰「密封」，與應用程式的 RFC 7523 金鑰對相同。保存它們是為了讓本服務能依要求簽署應用程式的 Domain Linkage Credential（DIF Well-Known DID Configuration）；手動貼入 didPublicKeyJwk 的金鑰在此沒有私密的一半，無法簽署。僅由「產生金鑰對」寫入。"
+    "en": "22ba739887e79f53",
+    "text": "本服務所產生之 DID 金鑰的私密一半，為私密 JWK（EC 或 OKP，或後量子金鑰的 AKP，其 priv 為 ML-DSA 種子，#2714）的 JSON 陣列，靜態時以金鑰加密金鑰「密封」，與應用程式的 RFC 7523 金鑰對相同。保存它們是為了讓本服務能依要求簽署應用程式的 Domain Linkage Credential（DIF Well-Known DID Configuration）；手動貼入 didPublicKeyJwk 的金鑰在此沒有私密的一半，無法簽署。僅由「產生金鑰對」寫入。"
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",
@@ -2047,6 +2055,14 @@
     "en": "665602e5460193b1",
     "text": "將此政策作為其資格政策而擁有它的角色（依其在 ou=roles 中的名稱，#1072）：PDP 針對一個人單獨判定它，以說明登入時是否可以向此人提供該可動態選擇的角色。此類政策永遠不是根政策，永遠不會被根政策透過 PolicyIdReference 引用，也永遠不會傳送給遠端 PEP。"
   },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "此原則最後一次變更時的存放庫修訂號（#2352）：每當項目的文件、其啟用或根旗標或其擁有者（應用程式、路由或角色）經由任何途徑變更時，本服務從領域的單調原則計數器指派的正整數；描述與孤立標記不改變任何決策，不算變更。絕不由作者寫入；對它的 ldapmodify 會在下一次調和時被覆寫。遠端 PEP 會保留其持有的每份文件的最高修訂號。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "指派 xacmlRevision 所依據內容的摘要（#2352）：名稱、文件、啟用與根旗標以及擁有者（應用程式、路由、角色），不包括描述與孤立標記。使此摘要失效的變更——ldapmodify、LDIF 還原、透過存放區寫入——會在下一次調和時取得新的修訂號。"
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "已向此 Policy Decision Point 註冊的一個遠端 Policy Enforcement Point。「此列是紀錄而不是權限」——從未註冊的 PEP 仍可提取存放庫並執行強制。一列所換得的，是主控台上的一個位置，以及變更通知的位址。"
@@ -2098,6 +2114,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "PEP 所說它從該次提取載入的原則數量。與此存放庫數量不符的計數，是 PEP 提取成功但隨後拒絕某份文件的特徵。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "PEP 最近一次回報持有的原則存放庫修訂號（#2352），取自其安裝的原則集的修訂號。選用：從不回報修訂號的 PEP 僅以同步權杖即為最新；回報修訂號的 PEP 只有在其同時等於存放庫修訂號時才為最新。"
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",

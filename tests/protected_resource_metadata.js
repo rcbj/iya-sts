@@ -27,8 +27,10 @@
 //   F. the two mode-gated MUSTs, warned in development and refused in product;
 //   G. the FETCH, against a server in this process: exclusivity of the three
 //      sources, a redirect not followed, a status refused, the size cap, the
-//      kill switch — and in product mode a loopback URL refused WITHOUT A
-//      REQUEST REACHING THE SERVER, which is the assertion the pinning is for;
+//      kill switch — and in product mode, with a
+//      security.outboundAllowedHosts that admits no loopback address, a
+//      loopback URL refused WITHOUT A REQUEST REACHING THE SERVER, which is
+//      the assertion the pinning is for;
 //   H. the document the third tab leaves;
 //   I. multipart/form-data, which the console's CSRF check reads an upload's
 //      token out of;
@@ -46,6 +48,7 @@ const http = require('http');
 
 const log = require('bunyan').createLogger({
   name: 'protected_resource_metadata', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A setting changed for the length of one call and put back with clear, never
 // with a second set — tests/CLAUDE.md's rule about `source: override`.
@@ -352,20 +355,27 @@ module.exports = {
       await withSetting(config, 'federation.outboundAllowHttp', true,
                         async function () {
         server.handler = function (req, res) {
-          if (req.url === '/.well-known/oauth-protected-resource/api') {
-            res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(local);
-          } else if (req.url === '/moved') {
-            res.writeHead(302, { location: '/.well-known/' +
-                                           'oauth-protected-resource/api' });
-            res.end();
-          } else if (req.url === '/big') {
-            res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ resource: origin + '/api',
-                                     resource_name: 'x'.repeat(5000) }));
-          } else {
-            res.writeHead(404);
-            res.end();
+          switch (req.url) {
+            case '/.well-known/oauth-protected-resource/api':
+              res.writeHead(HttpStatus.OK, { 'content-type':
+                            'application/json' });
+              res.end(local);
+              break;
+            case '/moved':
+              res.writeHead(HttpStatus.FOUND, { location: '/.well-known/' +
+                                             'oauth-protected-resource/api' });
+              res.end();
+              break;
+            case '/big':
+              res.writeHead(HttpStatus.OK, { 'content-type':
+                            'application/json' });
+              res.end(JSON.stringify({ resource: origin + '/api',
+                                       resource_name: 'x'.repeat(5000) }));
+              break;
+            default:
+              res.writeHead(HttpStatus.NOT_FOUND);
+              res.end();
+              break;
           }
         };
         const fetched = await prm.load({ url: origin + '/.well-known/' +
@@ -415,20 +425,27 @@ module.exports = {
                   codeOf(errorCodes, plain) + ' ' +
                   JSON.stringify(plain.errors || ''));
           const secureOrigin = origin.replace(/^http:/, 'https:');
-          const blocked = await prm.load({ url: secureOrigin + '/.well-known/' +
-                                                'oauth-protected-resource/' +
-                                                'api' }, ctx);
-          t.check(codeOf(errorCodes, blocked) === 'STS-REG-0080' &&
-                  server.hits === before,
-                  'PRODUCT: a URL on loopback is refused and NO REQUEST ' +
-                  'REACHED THE SERVER', codeOf(errorCodes, blocked) + ' hits ' +
-                  (server.hits - before));
-          const byName = await prm.load({ url: 'https://localhost:' +
-                                               server.port + '/x' }, ctx);
-          t.check(codeOf(errorCodes, byName) === 'STS-REG-0080' &&
-                  server.hits === before,
-                  'PRODUCT: and a NAME resolving to loopback is refused the ' +
-                  'same way');
+          // A list naming `localhost` but admitting no loopback address
+          // (#2587): the name passes the list and its address does not.
+          await withSetting(config, 'security.outboundAllowedHosts',
+                            'localhost,private', async function () {
+            const blocked = await prm.load({ url: secureOrigin +
+                                                  '/.well-known/' +
+                                                  'oauth-protected-resource/' +
+                                                  'api' }, ctx);
+            t.check(codeOf(errorCodes, blocked) === 'STS-REG-0080' &&
+                    server.hits === before,
+                    'PRODUCT: with a list admitting no loopback address, a ' +
+                    'URL on loopback is refused and NO REQUEST REACHED ' +
+                    'THE SERVER', codeOf(errorCodes, blocked) + ' hits ' +
+                    (server.hits - before));
+            const byName = await prm.load({ url: 'https://localhost:' +
+                                                 server.port + '/x' }, ctx);
+            t.check(codeOf(errorCodes, byName) === 'STS-REG-0080' &&
+                    server.hits === before,
+                    'PRODUCT: and a NAME resolving to loopback is refused ' +
+                    'the same way');
+          });
         });
       });
       const insecureOff = await prm.load({ url: origin + '/x' }, ctx);

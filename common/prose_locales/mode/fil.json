@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "Ang token na hindi nagve-verify laban sa signing key ng realm na ito, o na ni-revoke ng realm na ito, ay tinatanggihan nang invalid_token (HTTP 401) bago may ma-issue."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Ang credential endpoint ay nag-iisyu lamang ng configuration na pinahihintulutan ng access token"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "Ang isang credential_configuration_id na inaalok ng issuer na ito ay iniisyu sa anumang access token, dahil ang token mula sa ibang authorization server ay binabasa nang hindi bineberipika at ang scope nito ay nagpapangalan sa mga scope ng server na iyon."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Ang scope ng token ay dapat maglaman ng scope ng configuration, o ang authorization_details nito ng isang openid_credential na entry para sa credential_configuration_id na iyon; kung hindi, ang kahilingan ay tinatanggihan ng unknown_credential_configuration (HTTP 400, STS-VC-0188) at walang iniisyu (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "Tinatanggihan ang natanggap na Security Event Token na ang signature ay hindi nagve-verify"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Tinatanggihan ito. Ang passkey ay idinadagdag sa /portal/keys sa likod ng session, sa pamamagitan ng activation link, o ng isang operator."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Hindi sinasabi ng pag-sign in nang walang password kung may passkey ang na-type na pangalan"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Inaalok ng seremonya ng pagpaparehistro ang pangalang walang passkey, kaya ipinapakita ng screen kung aling mga pangalan ang may passkey, at tinatanggihan ang nabigong passkey nang binabanggit ang pagsusuring nabigo."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Bawat pangalan ay binibigyan ng seremonya ng assertion: ang mga passkey ng may-hawak, o mga credential id na hinango mula sa pangalan na walang authenticator na may hawak. Tinatanggihan ang nabigong sagot sa iisang pangungusap alinman man ang kaso, at itinatala ang pagsusuring nabigo sa log at sa audit log."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Nagsa-sign in lang ang isang did:web na self-issued subject gamit ang key na na-pin noong na-enroll ito"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "Ang trust record na naka-off ang quarantined ay walang nire-refer at walang tinatanggap (sinasabi ng STS-KRB-0229 kung bakit) habang naka-on ang krb5.requireSidFilteringInProduct, na siyang default. Ang pag-off ng setting na iyon sa realm ay ang operator na tumatanggap ng mga SID ng partner."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "Ang Kerberos key ng isang tao na hinango sa mas kaunting iteration kaysa hinihingi ng krb5.s2kIterations ay tinatanggihan pagkatapos ng palugit"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Ginagamit ang bawat nakaimbak na key, anuman ang bilang na ginamit sa paggawa nito."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Mula sa krb5.s2kIterationsGraceDays (90 bilang default) pagkatapos unang patakbuhin ng realm ang 1.2.0, ang AS-REQ na sasagutin gamit ang ganoong AES-SHA2 key ay tinatanggihan ng KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, at sinasabihan ang tao na mag-sign in nang isang beses sa web, na muling humahango ng key. Ang mga AES-SHA1 key na pinananatili ng krb5.allowSha1Enctypes ay mananatili sa 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "Ang taong may hawak o dapat may hawak ng second factor ay hindi nakakakuha ng Kerberos ticket sa password lang"
@@ -320,8 +356,8 @@
     "text": "Ang document na kinuha mula sa isang URL ay ini-import nang may warning kapag ang `resource` nito ay hindi tumutugma sa well-known URL na pinagmulan nito (section 3.3) o hindi https, at puwedeng mag-resolve ang URL sa loopback o private address."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "Pareho silang tinatanggihan, at hindi tinatawagan ang URL na nagre-resolve sa loopback, private, link-local o reserved address — nireresolba ang pangalan nang isang beses at ini-pin ang connection sa address na sinuri. Tinatanggihan ang malformed na document sa parehong mode."
+    "en": "521e1874a6929cd3",
+    "text": "Pareho silang tinatanggihan. Tinatawagan ang pribado, loopback, link-local o reserved address, at ini-pin ang connection sa address na sinuri, lamang kapag pinapayagan ito ng security.outboundAllowedHosts, gaya ng pagpapahintulot nito sa pribado at loopback bilang default. Hindi tinatawagan ang literal na public IP address. Hindi tinatawagan ang cloud metadata address. Tinatanggihan ang malformed na document sa parehong mode."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "Ang mail.transport na `default` ay ang CAPTURE transport: iniingatan ang bawat message kasama ang body nito at ipinapakita sa Monitoring → Mail sa halip na ipadala, maliban kung may naka-configure na tunay na transport. Ang naka-mail na link ay binubuo sa global.publicBaseUrl, o sa naka-configure na host at port ng listener kapag walang laman iyon — hindi kailanman sa request."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "Ang `default` ay `off`, at tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang naka-configure na transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "Ang `default` ay ang transport na naka-configure ang mga setting, at `off` kapag walang naka-configure o higit sa isa (STS-MAIL-0248). At tinatanggihan ang `capture` sa pagsulat at sa pagsisimula (STS-MAIL-0003), dahil ang na-capture na password reset link ay isang credential sa console. Ang pinangalanang transport na hindi mabuo ay pumipigil sa pagsisimula ng serbisyo (STS-MAIL-0002); ang naka-configure na nakita ng `default` ay itinatala sa halip (STS-MAIL-0249). Nagme-mail lang ng link kapag itinakda ang global.publicBaseUrl (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "Sinusunod ng mga GNAP push finish, SSF push delivery, mga back channel ng federation at mga XACML PEP nudge ang kanilang mga …SkipTlsVerification setting (naka-off ang verification, binababalaan sa bawat request) at ang kanilang mga …AllowHttp setting (plain http sa anumang host). Sinusunod din ang spiffe.k8sSkipKubeletVerification ng SPIRE."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "Ang bawat …SkipTlsVerification setting, at ang spiffe.k8sSkipKubeletVerification, ay BINABALEWALA — nilo-log nang isang beses kasama ang code nito — at tinatanggihan sa pagsulat sa pamamagitan ng /admin at /admin-api (STS-CORE-0103); naaabot ang private CA sa pamamagitan ng …CaFile ng pamilya na naka-on ang verification. Tinatanggihan ang plain http para sa SSF, federation at XACML anuman ang sabihin ng …AllowHttp, at pinapayagan para sa GNAP push finish sa loopback address lang (RFC 9635 section 2.5.2.1) — na tinatanggihan ng mga patakaran sa outbound address, kaya walang plain-http push na naihahatid (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Ang bawat …SkipTlsVerification setting, at ang spiffe.k8sSkipKubeletVerification, ay BINABALEWALA — nilo-log nang isang beses kasama ang code nito — at tinatanggihan sa pagsulat sa pamamagitan ng /admin at /admin-api (STS-CORE-0103); naaabot ang private CA sa pamamagitan ng …CaFile ng pamilya na naka-on ang verification. Tinatanggihan ang plain http para sa SSF, federation at XACML anuman ang sabihin ng …AllowHttp, at pinapayagan para sa GNAP push finish sa loopback address lang (RFC 9635 section 2.5.2.1). Naihahatid ang loopback push na iyon kapag pinapayagan ng security.outboundAllowedHosts ang loopback, gaya ng ginagawa nito bilang default, at kung hindi ay tinatanggihan ito ng mga patakaran sa outbound address (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "Walang ginagamit na sirang algorithm: SHA-1 sa isang signature, o RSA PKCS#1 v1.5 key transport"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "Ang saml.signatureAlgorithm na rsa-sha1 ay nagsa-sign ng bawat XML signature gamit ang SHA-1, ang saml2.keyTransportAlgorithm na rsa-1_5 (o ang saml2KeyTransportAlgorithm ng isang application) ay binabalot ang key ng naka-encrypt na assertion gamit ang RSAES-PKCS1-v1_5, ang naka-on na saml.allowSha1Signatures ay tumatanggap ng SHA-1 sa signature na vine-verify ng serbisyong ito, ang pki.signatureAlgorithm na sha1-rsa o sha1-ecdsa (o ang build form na nagpapangalan ng alinman) ay nagpapa-sign sa certificate authority gamit ang SHA-1, at ina-unwrap ang XML element na naka-encrypt para sa serbisyong ito gamit ang rsa-1_5, at ang naka-on na scim.digestMd5 ay nag-aalok at tumatanggap ng MD5 sa HTTP Digest ng SCIM. Naka-off ang bawat isa maliban kung itinakda."
+    "en": "72b26028a81d1226",
+    "text": "Ang saml.signatureAlgorithm na rsa-sha1 ay nagsa-sign ng bawat XML signature gamit ang SHA-1, ang saml2.keyTransportAlgorithm na rsa-1_5 (o ang saml2KeyTransportAlgorithm ng isang application) ay binabalot ang key ng naka-encrypt na assertion gamit ang RSAES-PKCS1-v1_5, ang naka-on na saml.allowSha1Signatures ay tumatanggap ng SHA-1 sa signature na vine-verify ng serbisyong ito, ang pki.signatureAlgorithm na sha1-rsa o sha1-ecdsa (o ang build form na nagpapangalan ng alinman) ay nagpapa-sign sa certificate authority gamit ang SHA-1, at ina-unwrap ang XML element na naka-encrypt para sa serbisyong ito gamit ang rsa-1_5, at ang naka-on na scim.digestMd5 ay nag-aalok at tumatanggap ng MD5 sa HTTP Digest ng SCIM. Naka-off ang bawat isa maliban kung itinakda. Tinatanggap ang XML signature o DigestMethod na RIPEMD-160, SHA-224 o SHA3-224 at nire-record bilang mahina. Ang isang TLS client certificate chain na may lagdang SHA-224 o SHA3-224 ay napapatunayan."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "BINABALEWALA ang bawat mahinang value kung saan ito binabasa (nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan sa pagsulat (STS-CORE-0103, at STS-REG-0193 sa isang application): sina-sign ang XML gamit ang default na rsa-sha256, binabalot ang mga key gamit ang rsa-oaep (at gamit ang rsa-oaep-mgf1p lang kapag naka-on ang crypto.allowLegacyHashes), tinatanggihan ang SHA-1 signature, tinatanggihan ang CA build o key pair na nagpapangalan ng SHA-1 (STS-PKI-0191) at ang minana mula sa branch na binuo sa development ay pinapalitan ng default ng key, at tinatanggihan ang rsa-1_5 EncryptedKey bago ito i-unwrap (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. Walang saysay ang scim.digestMd5, dahil walang anumang Digest na iniaalok ang product (STS-SCIM-0056). Nananatiling available ang mas malalakas na value ng bawat setting. Tinatanggihan ang JOSE RSA1_5 sa parehong mode."
+    "en": "c0cfc4877a41d476",
+    "text": "BINABALEWALA ang bawat mahinang value kung saan ito binabasa (nilo-log nang isang beses, STS-CORE-0106) at tinatanggihan sa pagsulat (STS-CORE-0103, at STS-REG-0193 sa isang application): sina-sign ang XML gamit ang default na rsa-sha256, binabalot ang mga key gamit ang rsa-oaep (at gamit ang rsa-oaep-mgf1p lang kapag naka-on ang crypto.allowLegacyHashes), tinatanggihan ang SHA-1 signature, tinatanggihan ang CA build o key pair na nagpapangalan ng SHA-1 (STS-PKI-0191) at ang minana mula sa branch na binuo sa development ay pinapalitan ng default ng key, at tinatanggihan ang rsa-1_5 EncryptedKey bago ito i-unwrap (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. Walang saysay ang scim.digestMd5, dahil walang anumang Digest na iniaalok ang product (STS-SCIM-0056). Nananatiling available ang mas malalakas na value ng bawat setting. Tinatanggihan ang JOSE RSA1_5 sa parehong mode. Tinatanggihan ang XML signature o DigestMethod na RIPEMD-160, SHA-224 o SHA3-224 (STS-KEYS-0275) maliban kung pinangangalanan ito ng saml.acceptedSignatureAlgorithms o saml.acceptedDigestAlgorithms, at tinatanggap ito kung gayon nang may babalang nilo-log nang isang beses (STS-KEYS-0276). Ang isang TLS client certificate chain na may lagdang SHA-224 o SHA3-224 ay itinuturing na hindi napatunayan (STS-TLS-0104), at ang ganitong X509-SVID ay tinatanggihan (STS-SPIFFE-0160), maliban kung naka-on ang tls.acceptSha224ClientCertificates, kung saan tinatanggap ang bawat isa at isang beses na itinatala bilang mahina (STS-TLS-0105)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "Ang RSA key na mas mababa sa 2048 bit (RFC 7518 section 3.3, RFC 8230 section 5 para sa COSE) at ang HMAC key na mas maikli kaysa sa hash output nito (RFC 7518 section 3.2) — isang maikling client_secret sa ilalim ng client_secret_jwt — ay nagve-verify pa rin, kaya masusubok ang client na may hawak nito. MAS MAHINA KAYSA SA SPECIFICATION: parehong MUST ang mga ito."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "Pareho silang tinatanggihan sa pagsuri ng signature, sa shared verifier, sa verifyJws() at (RSA) para sa WebAuthn key. Ang ginawang client_secret ay 48 random byte bilang default (oauth2.registeredSecretBytes), sapat ang haba para sa HS512. Sa PAREHONG mode, tinatanggihan ang walang lamang HMAC key, ang RSA exponent na mas mababa sa 3 o even (isang forgery, hindi mahinang key), ang RSA modulus na may ROCA fingerprint (CVE-2017-15361), ang JWK na ang use ay hindi \"sig\" o ang key_ops ay walang \"verify\", at ang segment na hindi canonical na base64url."
+    "en": "8f5a025a69b5ee60",
+    "text": "Parehong tinatanggihan sa pagsusuri ng signature, sa shared verifier, sa verifyJws() at (RSA) para sa isang WebAuthn key. Tinatanggihan din ang bagong RSA key ng kapareha na mas mababa sa keys.peerRsaMinBits (3072 bilang default, NIST SP 800-57); pinananatili sa 2048 ang isang WebAuthn key at ang sariling mga key ng serbisyong ito, at ang nakarehistro nang key na hindi bababa sa 2048 bits ay patuloy na nabe-verify habang naka-on ang keys.peerRsaHonourGrandfathered. Ang ginawang client_secret ay 48 random bytes bilang default (oauth2.registeredSecretBytes), sapat ang haba para sa HS512. Sa PAREHONG mode, tinatanggihan ang walang lamang HMAC key, RSA exponent na mas mababa sa 3 o even (isang pandaraya, hindi mahinang key), RSA modulus na may ROCA fingerprint (CVE-2017-15361), JWK na ang use ay hindi \"sig\" o ang key_ops ay walang \"verify\", at segment na hindi canonical base64url."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "P-256, P-384, P-521 at brainpoolP256r1 at mas malaki lang ang nagbe-verify, at ang secp256k1 kung saan pinangangalanan ng keys.acceptedSigningAlgorithms o ng keys.signingAlgorithms ang ES256K; tinatanggihan ang anumang ibang curve (STS-KEYS-0077) at hindi inirerehistro ang isang certificate na nasa isa sa mga ito."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "Bine-verify lamang ang XML signature gamit ang RSA key na hindi bababa sa saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Walang minimum (0 ang saml.xmlSignatureMinRsaBits), kaya masusubukan ang partner na may 1024-bit na key."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "Tinatanggihan ang RSA key na mas mababa sa 3072 bit (STS-KEYS-0255) at hindi nairerehistro ang certificate na may ganito (STS-KEYS-0256), maliban kung nasa saml.xmlSignatureRsaExemptKeys ang digest nito. Patuloy na nagbe-verify sa buong 1.2.x ang key na nairehistro bago ang 1.2.0 habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; nakalista ang bawat isa sa ibaba."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "authorization_code at refresh_token lang ang magagamit ng client na walang idineklarang grant type, maliban kung naka-on ang oauth2.allowUndeclaredGrants (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "Ang client na walang nakalistang response mode ay gumagamit lamang ng mga kailangan ng mga response type nito"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "Magagamit ng client na walang nakalista sa oauthResponseMode ang anumang response mode na iniaalok ng server."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "Ang client na walang nakalista sa oauthResponseMode ay limitado sa authorization endpoint sa mga mode na hinahango ng mga response type nito (code kung wala itong idineklara), gaya ng pagsulat sa listahan ng bagong client, maliban kung naka-on ang oauth2.emptyResponseModesMeanAny (STS-OAUTH-1016). Walang nakaimbak na nagbabago."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Walang account na may default na pangalan ng administrator"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "Naka-off ang mga ito maliban kung naka-on ang crypto.allowLegacyHashes. HMAC-SHA-1 pa rin ang default ng TOTP, para sa compatibility ng authenticator app, at pinananatili ng PKINIT ang SHA-1 paChecksum na itinakda ng RFC 4556."
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "Ang palabas na koneksyong TLS ay nag-aalok lamang ng mga forward-secret na suite"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "Kapag auto ang outboundTls.defaultProfile, ang koneksyong walang tuntuning tumutugma ay nag-aalok ng sariling listahan ng Node.js, na may RSA key exchange at mga CBC suite para sa TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "Kapag auto ang outboundTls.defaultProfile, ang koneksyong walang tuntuning tumutugma ay gumagamit ng built-in na profile na forward-secret: TLS 1.2 o 1.3, ang mga suite ng TLS 1.3 at ang apat na ECDHE AES-GCM na suite ng TLS 1.2, hybrid na ML-KEM group muna. Naaabot ang partner na walang ibang alam sa pamamagitan ng pagtutugma nito sa mas malawak na profile sa outboundTls.rules."
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Kailangan ng lahat ng second factor, anuman ang policy, maliban kung naka-on ang authn.allowOptionalSecondFactor."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "Kailangan ng lahat ng hardware factor na lumalaban sa phishing"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "Ang authentication policy ang magpapasya, at bilang default ay hindi kinakailangan ang hardware factor."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "Ang authentication policy ang nagpapasya, gaya sa development, habang naka-on ang authn.allowOptionalAttestedHardware, ang default. Kapag naka-off ito, kailangan ng browser sign-in ng passkey, security key o smart card na ginagampanan ng tao. Hindi tinatanong ang federation, ang built-in na administrator at ang program session."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Kailangan ng nakasaad na patunay ng pagkakakilanlan para i-clear ang second factor"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "Tinatanggihan ang paulit-ulit na token parameter, dapat logout+jwt ang type ng Logout Token ng partner maliban kung naka-on ang federation.allowUntypedLogoutToken, kailangan ng global.trustedProxies ang mga forwarded address, at nananatili sa log ang text ng internal error."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "Ang isang kahilingang SAML, WS-Federation o federation ay nagbibigay ng bawat parameter nang isang beses"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "Ang isang parameter na inulit sa query string o sa body, o ibinigay sa pareho, ay pinagsasama: nananaig ang body sa query, at ang huli sa isang inulit na field ng form ang binibilang."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "Tinatanggihan ito gamit ang HTTP 400 (STS-CORE-0173): sa pahina ng error ng protocol sa endpoint na mayroon nito, bilang invalid_request sa back-channel logout endpoint, at bilang plain text sa bawat iba pang path sa ilalim ng /saml2, /saml11 at /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "Ang bawat event ay isang selyadong row ng sts_audit, kung saan ang database role ng serbisyo ay maaaring magdagdag at magbasa ng mga row at wala nang iba; ang mga lumang row ay umaalis lamang sa pamamagitan ng retention function ng may-ari ng table, na nag-iiwan ng hindi bababa sa 1000 sa bawat realm. Kung saan kayang baguhin ng role ang table — pag-aari nito ito, o may UPDATE, DELETE o TRUNCATE dito — iuulat itong hindi natutugunan (STS-AUDIT-0019) at patuloy na tumatakbo ang serbisyo."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "May target ang audit log: ang sariling database ng serbisyong ito o isang destination sa labas nito"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Walang sinasabi kapag walang naka-enable na destinasyon ng audit export."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "Binibilang na target ang audit log na iniingatan ng serbisyong ito sa sarili nitong store habang naka-on ang auditExport.localDatabase, ang default; isang postgres o MariaDB store lang ang nag-iingat nito sa kabila ng restart. Kapag naka-off ang setting na iyon, hindi nagsisimula ang isang realm na naka-off ang audit export, o walang naka-enable na destination, maliban kung naka-on ang auditExport.allowNone. Sa waiver na iyon, iniuulat ang kakulangan bilang hindi natugunan dito, sa pahinang Audit export at sa GET /admin-api/audit-export (withoutDestination), at nilo-log nang isang beses bawat proseso (STS-AUDIT-0017)."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Naka-encrypt ang mga file patungo sa malware scanner"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "AES-GCM lang ang iniaalok o tinatanggap, at ito ang ginagamit kapag walang enc na pinangalanan ang client, maliban kung naka-on ang crypto.allowCbcJwe."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "Tumatakbo ang kriptograpiya sa mga validated na implementasyon"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "Maaaring gamitin ang mga HPKE KDF na TurboSHAKE128 at TurboSHAKE256, na tumatakbo sa JavaScript dahil walang ganito ang OpenSSL. Walang JWE alg na inaalok ng serbisyong ito ang nagpapangalan sa mga ito."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "Tinatanggihan ang mga ito bago may lihim na makarating sa kanila (STS-KEYS-0281). Bawat HPKE KDF na pinapangalanan dito ng isang JWE alg ay HKDF o SHAKE256 sa OpenSSL, kaya walang ibang nagbabago."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "ON (devices.requireCompliantDeviceForAdmin=auto): tinatanggihan ng rule na device-required-admin ng issuance policy, sa token endpoint, ang bawat console token at bawat admin:* token ng isang tao na hindi nagmula sa sarili niyang compliant na nakarehistrong device (STS-DEVICE-0054). Na-ARM ito bawat realm sa unang beses na mabigyan ng isa ang isang console administrator mula sa compliant na device, at hanggang doon ay pinapapasok ang bawat administrator, kaya hindi kailanman nala-lockout ang isang install na walang compliant na device; kapag na-arm na ay mananatili itong naka-arm, at ang isang program (ang management credential ng deployment) ang daan pabalik. Sinasabi ng Directory > Devices kung naka-arm ang realm na ito."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Ang pag-alis ng role, pagiging miyembro o permiso ay bumabawi sa mga nakabinbing token na nagdadala nito"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "OFF (oauth2.revokeOnAuthorizationChange=auto): pinananatili ng token ang inilabas dito hanggang mag-expire ito, at ang CAEP token-claims-change ang tanging tugon. Itakda ang oauth2.revokeOnAuthorizationChange=on upang bumawi rito."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "ON (oauth2.revokeOnAuthorizationChange=auto): ang role o pagiging miyembro sa role na inalis sa isang tao, isang taong umalis sa grupo, isang delegadong permiso na binawi, isang permiso na inalis sa resource nito o isang pinapayagang scope na inalis ay agad na bumabawi sa mga apektadong access at refresh token, na hinanap sa index ng token register, kaya tinatanggihan sila ng introspection, ng refresh grant at ng sariling mga resource server ng serbisyong ito. Ang JWT access token na sinusuri ng ikatlong partido sa lagda lamang nito ay hindi naaabot; ipinapadala pa rin ang CAEP signal."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

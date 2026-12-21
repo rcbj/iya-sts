@@ -83,6 +83,11 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const { PepAppIdentity } = require("./pep_app_identity.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, CREATED: 201 };
 
 const log = util.logger("iya-sts-companion-pep-app");
 
@@ -90,13 +95,14 @@ const PREFIX = "/pep-app";
 // The slow page's bound: well past any upstream timeout a test sets, and
 // short enough that a client that never gives up costs one socket for half
 // a minute at most.
-const SLOW_MAX_MS = 30000;
+const CompanionProperties = require("./properties");
+const SLOW_MAX_MS = CompanionProperties.SLOW_MAX_MS;
 // What a body may be. The proxy's own `maxBodyBytes` defaults to 1 MiB; a
 // body the proxy let through and this refused would be a 413 nobody could
 // tell from the proxy's.
-const BODY_MAX_BYTES = 8 * 1024 * 1024;
+const BODY_MAX_BYTES = CompanionProperties.BODY_MAX_BYTES;
 // Distinct paths counted. A path past the cap evicts the oldest.
-const HITS_CAP = 2000;
+const HITS_CAP = CompanionProperties.HITS_CAP;
 
 /**
  * The raw path of a request target: everything before `?`, as sent.
@@ -401,7 +407,7 @@ class PepApp {
     }
     // THE IDENTITY THE PROXY FORWARDED (D11): a Bearer JWT decoded and
     // checked, and the SAML session the ACS opened, when there is one.
-    let status = page === "item-created" ? 201 : 200;
+    let status = page === "item-created" ? HttpStatus.CREATED : HttpStatus.OK;
     const headers = { "Content-Type": "application/json",
                       "Cache-Control": "no-store",
                       "X-Content-Type-Options": "nosniff",
@@ -413,7 +419,7 @@ class PepApp {
     if (page === "saml-acs") {
       const accepted = this.identity.acs(bytes);
       status = accepted.status;
-      echo.ok = accepted.status === 200;
+      echo.ok = accepted.status === HttpStatus.OK;
       if (accepted.saml) {
         echo.saml = accepted.saml;
         headers["Set-Cookie"] = accepted.cookie;

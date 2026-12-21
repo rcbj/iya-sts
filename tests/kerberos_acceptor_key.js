@@ -67,7 +67,7 @@ async function acceptorChild() {
   const service = require(R + '/kerberos/krb5_service.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
@@ -97,7 +97,7 @@ async function acceptorChild() {
     const etype = 18;
     const profile = kcrypto.etypeById(etype);
     const key = await profile.stringToKey(password,
-                                          prim.utf8(principals.REALM + name),
+                                          kbytes.utf8(principals.REALM + name),
                                           null);
     const now = new Date();
     const cipher = await profile.encrypt(key,
@@ -149,14 +149,15 @@ async function acceptorChild() {
   async function opensUnderPassword(ticket, password) {
     const profile = kcrypto.etypeById(ticket.encPart.etype);
     const parts = spn.split('/');
-    const key = await profile.stringToKey(password, prim.utf8(
+    const key = await profile.stringToKey(password, kbytes.utf8(
       principals.userSalt(principals.REALM, parts.slice(0, -1).join('') +
                           parts[parts.length - 1].split('.')[0])), null);
     try {
       await profile.decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
                             ticket.encPart.cipher);
       return true;
-    } catch (e) {
+    } catch {
+      // A ticket that does not decrypt under this key is the answer.
       return false;
     }
   }
@@ -296,7 +297,7 @@ function productKeysTheAcceptor(t) {
   log.debug("Entering productKeysTheAcceptor().");
   t.log.info('=== A. product, the published password: a random key ===');
   const r = inAChild(t, 'product-default', {
-    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true', KRB5_SERVICE_PRINCIPAL: 'HTTP/localhost',
+    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true', KRB5_SERVICE_PRINCIPAL: 'HTTP/localhost',
     KRB5_KRBTGT_PASSWORD: 'not-the-published-krbtgt-secret'
   });
   t.check(r.spn === 'HTTP/localhost' && r.before &&
@@ -358,7 +359,7 @@ function anOperatorsPasswordWins(t) {
   t.log.info('=== B. product, a password of the operator\'s own ===');
   const OWN = 'an-operators-own-Passw0rd!';
   const r = inAChild(t, 'product-own', {
-    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true', KRB5_SERVICE_PRINCIPAL: 'HTTP/localhost',
+    STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true', KRB5_SERVICE_PRINCIPAL: 'HTTP/localhost',
     KRB5_SERVICE_PASSWORD: OWN,
     KRB5_KRBTGT_PASSWORD: 'not-the-published-krbtgt-secret'
   });

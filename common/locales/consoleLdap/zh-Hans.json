@@ -226,7 +226,7 @@
   "service.noStartTls": "不支持 StartTLS：它是一种扩展操作（RFC 4511 §4.14），ldapjs 一种也没有实现，而本服务不会修补该子模块。两者之中，LDAPS 是没有任何 RFC 定义的那个——RFC 4513 标准化了 StartTLS，而把 <code>ldaps://</code> 留作事实上的方案，所有客户端都照样使用它。",
   "service.schemaHeading": "它没有模式",
   "service.enforceHeading": "它仍然强制执行的规则",
-  "service.referentialNote": "还有一件它<em>不</em>做的事：删除用户后，其 DN 仍保留在将其列为 <code>member</code> 的每个组中。引用完整性是目录的功能，而不是协议的规则。",
+  "service.referentialNote": "还有组成员的引用完整性：删除条目时，其 DN 会从每个列出它的组中移除，而指向不存在条目的成员会被拒绝。个人的 <code>manager</code>、<code>seeAlso</code> 和 <code>secretary</code> 是只检查格式的 DN。",
   "service.containersHeading": "容器",
   "service.containersNote": "目录树有三个容器。<code>ou=users</code> 保存人员，每个通过任意协议在这里认证过的身份一个。<code>ou=groups</code> 保存组，组不授予任何权限。<code>ou=applications</code> 保存这些认证的另一方——本服务被问及的每个 OAuth 客户端、依赖方、服务提供方和 Kerberos 服务——它与另外两个容器有一点值得了解的不同：<strong>它是注册表而不是记录</strong>。RFC 7591 客户端注册就存放在那里且没有任何缓存，因此对应用条目执行 <code>ldapmodify</code> 会改变协议端点的行为。",
   "service.containersLink": "其中有什么，以及它使用的模式",

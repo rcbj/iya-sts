@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "إشارات من الشركاء",
   "title.tls-connection": "اتصال TLS",
   "title.csp-reports": "تقارير CSP",
+  "title.account-review": "مراجعة الحسابات",
   "title.pki-trust": "ثقة PKI",
   "title.tls-trust": "مخزن ثقة شهادة العميل",
   "title.token-lifetimes": "أعمار الرموز المميزة",
@@ -163,5 +164,7 @@
   "title.devices-new": "تسجيل جهاز",
   "title.attribute-sources-new": "إضافة مصدر سمات",
   "title.secret-destinations-new": "إضافة وجهة أسرار",
-  "title.policies-new": "سياسة جديدة"
+  "title.policies-new": "سياسة جديدة",
+  "title.ssf-overview": "نظرة عامة على الإشارات المشتركة",
+  "title.ssf-stream": "تدفق الإشارات المشتركة"
 }

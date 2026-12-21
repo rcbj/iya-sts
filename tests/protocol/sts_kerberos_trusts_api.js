@@ -13,7 +13,9 @@
 //
 //   1. a fresh realm holds no trust;
 //   2. add a trust-realm record from A to B — the health says B holds no
-//      matching record — and a refused contradiction;
+//      matching record — and a refused contradiction; in product a
+//      password is refused first and the trust takes a generated key
+//      (#2618);
 //   3. pair — B's record for A is written in the same act;
 //   4. rotate-key with mirror — both realms at kvno 2, the generated keys in
 //      the reply once and the reply not cacheable, kvno 1 kept with a grace;
@@ -36,6 +38,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -109,7 +112,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": POST " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.info("  " + what);
@@ -123,7 +126,8 @@ const SECRETS = [PASSWORD];
 async function read(realm, query) {
   log.debug("Entering read().");
   const r = await call("GET", realm.api + "/kerberos/trusts" + (query || ""));
-  assert.strictEqual(r.status, 200, "GET /admin-api/kerberos/trusts in " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/kerberos/trusts in " +
                      realm.id + " answered " + r.status + " " +
                      r.text.slice(0, 300));
   SECRETS.forEach(function (secret) {
@@ -169,19 +173,43 @@ async function test() {
   });
 
   log.info("=== 2. add, and a refused contradiction ===");
-  await ok(A.api + "/kerberos/trusts/add",
-           { partnerRealm: B.krb, type: "trust-realm",
-             partnerTrustRealm: B.id, direction: "bidirectional",
-             keySource: "password", password: PASSWORD,
-             attributes: ["quarantined"], suffixes: [B.domain] },
-           "added A's trust with " + B.krb);
+  const addBody = { partnerRealm: B.krb, type: "trust-realm",
+                    partnerTrustRealm: B.id, direction: "bidirectional",
+                    attributes: ["quarantined"], suffixes: [B.domain] };
+  if (product) {
+    // #2618: in product a password-derived trust key is an opt-in
+    // (krb5.allowPasswordTrustKeys, off), and a trust given no key source
+    // takes a generated key.
+    const refused = await call("POST", A.api + "/kerberos/trusts/add",
+      Object.assign({ keySource: "password", password: PASSWORD },
+                    addBody));
+    check("2-0. in product a trust given a password is refused, 400, " +
+          "naming krb5.allowPasswordTrustKeys", function () {
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
+      assert.ok(/allowPasswordTrustKeys/.test(refused.text),
+                refused.text.slice(0, 300));
+    });
+  }
+  const added = await ok(A.api + "/kerberos/trusts/add",
+                         product ? addBody
+                           : Object.assign({ keySource: "password",
+                                             password: PASSWORD }, addBody),
+                         "added A's trust with " + B.krb);
+  Object.keys((added.json && added.json.shown) || {}).forEach(function (side) {
+    Object.keys(added.json.shown[side]).forEach(function (etype) {
+      SECRETS.push(added.json.shown[side][etype]);
+    });
+  });
   v = await read(A, "?trust=" + encodeURIComponent(B.krb));
   check("2a. the drill-down describes both keys at kvno 1 from a " +
-        "password, and says " + B.id + " holds no matching record",
-        function () {
+        (product ? "generated key (no source given, product)"
+          : "password") + ", and says " + B.id + " holds no matching " +
+        "record", function () {
     assert.ok(v.trust, JSON.stringify(v).slice(0, 300));
     assert.strictEqual(v.trust.incoming.kvno, 1);
-    assert.strictEqual(v.trust.outgoing.source, "password");
+    assert.strictEqual(v.trust.outgoing.source,
+                       product ? "generated" : "password");
     assert.ok(kinds(v.trust).indexOf("unpaired") >= 0,
               JSON.stringify(v.trust.health));
   });
@@ -189,7 +217,8 @@ async function test() {
     { partnerRealm: B.krb,
       attributes: ["no-tgt-delegation", "enable-tgt-delegation"] });
   check("2b. a contradiction is refused, 400, naming both bits", function () {
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok(/cannot both be set/.test(bad.text), bad.text.slice(0, 300));
   });
 
@@ -245,7 +274,7 @@ async function test() {
   check("5. its answer's page.krb5Across reads the foreign front end and " +
         "the S4U2Self realm against " + B.id + "'s trust with " + A.krb,
         function () {
-    assert.strictEqual(app.status, 200, app.text.slice(0, 300));
+    assert.strictEqual(app.status, HttpStatus.OK, app.text.slice(0, 300));
     assert.ok(across, "no krb5Across in the answer");
     assert.strictEqual(across.frontEnds.length, 1);
     assert.strictEqual(across.frontEnds[0].actor, front);
@@ -281,7 +310,7 @@ async function test() {
                                  { partnerRealm: B.krb, confirm: "yes" });
   check("7a. remove without the partner realm in confirm is refused, 400",
         function () {
-    assert.strictEqual(unconfirmed.status, 400,
+    assert.strictEqual(unconfirmed.status, HttpStatus.BAD_REQUEST,
                        unconfirmed.text.slice(0, 300));
   });
   await ok(A.api + "/kerberos/trusts/remove",

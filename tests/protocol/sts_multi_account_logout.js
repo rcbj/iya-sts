@@ -65,6 +65,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -92,7 +93,6 @@ const TAG = STAMP.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
 const REALM = "mal-" + TAG;
 const ALICE = names.usernameFor("ma-alice");
 const BOB = names.usernameFor("ma-bob");
-const NOBODY = names.usernameFor("ma-nobody");
 // The other people a section signs in, each its own (D12).
 function person(tag) {
   log.debug("Entering person(). " + tag);
@@ -166,7 +166,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -274,7 +274,8 @@ async function follow(b, url) {
   log.debug("Entering follow().");
   let r = await b.go("GET", url);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location) {
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location) {
       break;
     }
     if (/\/authn\/login\?/.test(r.location) ||
@@ -283,8 +284,9 @@ async function follow(b, url) {
     }
     if (authnSignin.isConsent(r.location)) {
       r = await authnSignin.consentWithJar(r.location, "allow", b.jar);
-      if (r.status === 303 && r.location) {
-        r = { status: 303, location: new URL(r.location, base + "/")
+      if (r.status === HttpStatus.SEE_OTHER && r.location) {
+        r = { status: HttpStatus.SEE_OTHER, location: new URL(r.location, base +
+          "/")
           .toString(), text: "" };
         if (new URL(r.location).origin !== ORIGIN) {
           break;
@@ -314,7 +316,7 @@ async function signInThere(b, where, username) {
   const r = await authnSignin.signInWithJar(realmBase(), where,
     { action: "login", username: username, password: PASSWORD }, b.jar,
     { ignoreOffer: true });
-  assert.ok(r.status === 303 && r.location,
+  assert.ok(r.status === HttpStatus.SEE_OTHER && r.location,
             "signing in as " + username + " should answer where to go: " +
             r.status + " " + String(r.text).slice(0, 300));
   const on = await follow(b, r.location);
@@ -334,22 +336,14 @@ async function openPicker(b, where) {
   const r = await b.go("GET", realmBase() + "/authn-api/pending/" +
                        encodeURIComponent(id) + "/accounts",
                        { headers: { accept: "application/json" } });
-  assert.ok(shell.status === 200 && r.status === 200 && r.json &&
+  assert.ok(shell.status === HttpStatus.OK && r.status === HttpStatus.OK && r
+    .json &&
             r.json.view,
             "the picker should draw: " + shell.status + " " + r.status + " " +
             String(r.text).slice(0, 300));
   log.debug("Leaving openPicker().");
   return { id: id, view: r.json.view, csrf: r.json.csrf || "",
            text: r.text };
-}
-
-function keyOf(view, username) {
-  log.debug("Entering keyOf(). " + username);
-  const found = (view.accounts || []).filter(function (one) {
-    return one.username === username;
-  })[0];
-  log.debug("Leaving keyOf().");
-  return found ? String(found.key) : "";
 }
 
 async function pickerAct(b, opened, op, body) {
@@ -398,7 +392,7 @@ async function atClient(r, verifier) {
       { "Content-Type": "application/x-www-form-urlencoded",
         Authorization: "Basic " + Buffer.from(APP + ":" + SECRET)
           .toString("base64") });
-    assert.ok(t.status === 200 && t.json && t.json.id_token,
+    assert.ok(t.status === HttpStatus.OK && t.json && t.json.id_token,
               "the token endpoint: " + t.status + " " + t.text.slice(0, 300));
     out.idToken = t.json.id_token;
     out.claims = claimsOf(t.json.id_token);
@@ -420,22 +414,6 @@ async function oidc(b, extra, person) {
   const out = await atClient(r, asked.verifier);
   out.verifier = asked.verifier;
   log.debug("Leaving oidc().");
-  return out;
-}
-
-// The picker chose `username`: its select, and the request it resumes.
-async function choose(b, opened, username, verifier) {
-  log.debug("Entering choose(). " + username);
-  const answer = await pickerAct(b, opened, "select",
-                                 { account: keyOf(opened.view, username) });
-  assert.ok(answer.status === 200 && answer.next === "redirect" &&
-            answer.location,
-            "selecting " + username + " should resume the request: " +
-            answer.status + " " + String(answer.text).slice(0, 300));
-  const r = await follow(b, answer.location);
-  const out = verifier === undefined ? r : await atClient(r, verifier);
-  out.ticketed = /[?&]sts_account=/.test(answer.location);
-  log.debug("Leaving choose().");
   return out;
 }
 
@@ -508,37 +486,6 @@ function unescapeHtml(text) {
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
-// The Response a POST form carries: its status codes and its XML.
-function samlOf(page) {
-  log.debug("Entering samlOf().");
-  const m = /name="SAMLResponse"\s+value="([^"]*)"/.exec(String(page || ""));
-  if (!m) {
-    log.debug("Leaving samlOf(). No Response.");
-    return null;
-  }
-  const xml = Buffer.from(unescapeHtml(m[1]), "base64").toString("utf8");
-  const codes = [];
-  const re = /StatusCode[^>]*Value="[^"]*:status:([A-Za-z]+)"/g;
-  let one = re.exec(xml);
-  while (one) {
-    codes.push(one[1]);
-    one = re.exec(xml);
-  }
-  log.debug("Leaving samlOf(). " + codes.join(","));
-  return { codes: codes, xml: xml };
-}
-
-// Whose assertion a SAML Response or a WS-Federation token is: the one of
-// the two people its text names, '' where it names neither or both.
-function whose(text) {
-  log.debug("Entering whose().");
-  const t = String(text || "");
-  const a = t.indexOf(ALICE) >= 0;
-  const b = t.indexOf(BOB) >= 0;
-  log.debug("Leaving whose().");
-  return a === b ? "" : (a ? ALICE : BOB);
-}
-
 // ---------------------------------------------------------------------------
 // THE REALM.
 // ---------------------------------------------------------------------------
@@ -600,15 +547,6 @@ function stateOf(list, username) {
   return found ? String(found.state) : "absent";
 }
 
-// Whether `username` is still signed in to this browser, asked as a relying
-// party asks: prompt=none naming them answers a code, or login_required.
-async function silently(b, username) {
-  log.debug("Entering silently(). " + username);
-  const r = await oidc(b, { prompt: "none", login_hint: username }, null);
-  log.debug("Leaving silently(). " + (r.error || "a code"));
-  return r;
-}
-
 
 // ---------------------------------------------------------------------------
 // D12: WHAT THE STORE HELD, ASKED OVER THE WIRE. A session is live while
@@ -627,7 +565,8 @@ async function sessionsView(q) {
   log.debug("Entering sessionsView().");
   const r = await call("GET", realmBase() + "/admin-api/sessions?per=100" +
                        (q ? "&q=" + encodeURIComponent(q) : ""));
-  assert.strictEqual(r.status, 200, "GET /admin-api/sessions: " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/sessions: " + r
+    .status +
                      " " + r.text.slice(0, 200));
   log.debug("Leaving sessionsView().");
   return r;
@@ -745,14 +684,15 @@ function hiddenFields(markup) {
   return fields;
 }
 
-function samlSlo(nameId, sessionIndex) {
+function samlSlo(nameId, sessionIndex, format) {
   log.debug("Entering samlSlo().");
   const xml = "<samlp:LogoutRequest " +
     'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ' +
     'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ' +
     'ID="_mals' + nodeCrypto.randomBytes(8).toString("hex") + '" ' +
     'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
-    "<saml:Issuer>" + APP + "</saml:Issuer><saml:NameID>" + nameId +
+    "<saml:Issuer>" + APP + "</saml:Issuer><saml:NameID" +
+    (format ? ' Format="' + format + '"' : "") + ">" + nameId +
     "</saml:NameID><samlp:SessionIndex>" + sessionIndex +
     "</samlp:SessionIndex></samlp:LogoutRequest>";
   log.debug("Leaving samlSlo().");
@@ -776,13 +716,14 @@ async function partOff() {
   const after = await codesSettle("STS-LOGOUT-0013", before + 1);
   check("1a. off: the account step does not exist (400, STS-LOGOUT-0013)",
         function () {
-    assert.strictEqual(noStep.status, 400, noStep.text.slice(0, 200));
+    assert.strictEqual(noStep.status, HttpStatus.BAD_REQUEST, noStep.text
+      .slice(0, 200));
     assert.ok(after > before, before + " -> " + after);
   });
   const view = await logoutView(b, "");
   check("1b. off: /logout's view is the inventory, with no account in it",
         function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 200));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 200));
     assert.strictEqual(view.json.view.state, "inventory");
     assert.strictEqual(view.json.view.account, undefined);
   });
@@ -790,7 +731,7 @@ async function partOff() {
                           { navigate: true });
   check("1c. off: RP-Initiated Logout with no hint asks to confirm and " +
         "offers no account choice", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 200));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 200));
     assert.ok(/name="confirm_for"/.test(page.text), page.text.slice(0, 300));
     assert.ok(!/sts_signout_account/.test(page.text));
   });
@@ -828,7 +769,7 @@ async function partAccountStep() {
   let answer = await b.act("/authn-api/logout/accounts",
                            { account: keys.alice }, step.json.csrf);
   check("3a. choosing alice answers her sign-out page", function () {
-    assert.strictEqual(answer.status, 200, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.OK, String(answer.text)
       .slice(0, 300));
     assert.strictEqual(answer.json.next, "inventory");
     assert.ok(/\/logout\?account=/.test(answer.json.location) &&
@@ -850,7 +791,7 @@ async function partAccountStep() {
   check("3c. alice's global sign-out ended her session and left bob's; the " +
         "default cookie (bob's) was kept, and alice is listed signed out",
         function () {
-    assert.strictEqual(answer.status, 200, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.OK, String(answer.text)
       .slice(0, 300));
     assert.strictEqual(aliceLeft.length, 0);
     assert.strictEqual(bobLeft.length, 1);
@@ -883,7 +824,7 @@ async function partAccountStep() {
   const goneAfter = await codesSettle("STS-LOGOUT-0012", gone + 1);
   check("5a. alice, no longer signed in here, is refused (409, " +
         "STS-LOGOUT-0012) and the step drawn again", function () {
-    assert.strictEqual(answer.status, 409, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.CONFLICT, String(answer.text)
       .slice(0, 300));
     assert.strictEqual(answer.json.view.state, "accounts");
     assert.ok(goneAfter > gone, gone + " -> " + goneAfter);
@@ -894,7 +835,7 @@ async function partAccountStep() {
   const carolAll = await liveFor(carol);
   check("5b. every account in this browser: bob and carol both signed out, " +
         "and the cookie cleared", function () {
-    assert.strictEqual(answer.status, 200, String(answer.text)
+    assert.strictEqual(answer.status, HttpStatus.OK, String(answer.text)
       .slice(0, 300));
     assert.strictEqual(answer.json.next, "signed-out");
     assert.strictEqual(bobAll.length + carolAll.length, 0);
@@ -931,7 +872,7 @@ async function partRpInitiated() {
   });
   check("6c. with no hint and two accounts, the page asks which (a form " +
         "per account)", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 200));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 200));
     assert.strictEqual(forms.length, 2, page.text.slice(0, 500));
   });
   const bobForm = forms.filter(function (one) {
@@ -974,6 +915,18 @@ async function partSaml() {
   check("7a. bob then alice signed in to one service provider; alice the " +
         "default", function () {
     assert.ok(spAlice && spBob, JSON.stringify({ a: spAlice, b: spBob }));
+    assert.strictEqual(defaultOf(b), spAlice);
+  });
+  // Bob's NameID under a Format he was not given names nobody, and must not
+  // fall back to the browser's default session, alice's (#2767).
+  await b.go("GET", samlSlo(bob, spBob,
+    "urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos"));
+  const bobKept = await liveFor(bob);
+  const aliceKept = await liveFor(alice);
+  check("7a-ii. bob's NameID under another Format ends nobody's session",
+        function () {
+    assert.strictEqual(bobKept.length, 1);
+    assert.strictEqual(aliceKept.length, 1);
     assert.strictEqual(defaultOf(b), spAlice);
   });
   await b.go("GET", samlSlo(bob, spBob));
@@ -1023,7 +976,7 @@ async function partWsfed() {
   const stillBoth = [await liveFor(alice), await liveFor(bob)];
   check("8b. wsignout1.0 asks which account (a link each) and ends nothing " +
         "yet", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 200));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 200));
     assert.strictEqual(links.length, 2, page.text.slice(0, 500));
     assert.strictEqual(stillBoth[0].length + stillBoth[1].length, 2);
   });
@@ -1058,7 +1011,8 @@ async function partWsfed() {
   const afterCleanup = [await liveFor(alice), await liveFor(bob)];
   check("8d. wsignoutcleanup1.0 asks nobody and ends every session of the " +
         "set that signed in to the realm", function () {
-    assert.strictEqual(cleanup.status, 200, cleanup.text.slice(0, 200));
+    assert.strictEqual(cleanup.status, HttpStatus.OK, cleanup.text.slice(0,
+      200));
     assert.ok(!/sts_signout_account/.test(cleanup.text));
     assert.strictEqual(afterCleanup[0].length + afterCleanup[1].length, 0,
                        JSON.stringify(afterCleanup));

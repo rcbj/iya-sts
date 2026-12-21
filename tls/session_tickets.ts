@@ -89,7 +89,8 @@ const ROTATE_JOB = 'tls.ticket-key-rotate';
  * The length of a session-ticket key as node's `setTicketKeys()` takes it: a
  * 16-byte name, HMAC key and AES key.
  */
-const KEY_BYTES = 48;
+import TlsProperties = require('./properties');
+const KEY_BYTES = TlsProperties.KEY_BYTES;
 // The one row of the store.
 const ROW = 'current';
 

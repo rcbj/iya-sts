@@ -81,5 +81,21 @@
   "defaultsNote": "Ang minamana ng bawat TLS listener maliban kung iba ang sinasabi ng sarili nitong tab o depinisyon.",
   "tabCertSignIn": "Pag-sign in gamit ang sertipiko",
   "certSignInNote": "Ang mga profile ng pag-sign in gamit ang sertipiko, ang revocation na kailangan ng pag-sign in, ang paglipat sa isang custom listener na humihingi ng sertipiko, at isang proxy na nagtatapos ng TLS sa harap nito. Nasa Mga Protocol → PIV din ang parehong mga setting.",
-  "customTabNote": "Itinakda sa depinisyon ng listener, sa tab na Mga custom listener."
+  "customTabNote": "Itinakda sa depinisyon ng listener, sa tab na Mga custom listener.",
+  "tabOutbound": "Palabas na TLS",
+  "outboundNote": "Ang iniaalok ng serbisyong ito kapag nagbubukas ito ng koneksyong TLS — sa isang partner, database, secret store, mail relay o anumang iba pa — bilang mga pinangalanang profile sa mga termino ng mga listener, at kung aling target ang gumagamit ng alin. Nananalo ang pinakatiyak na tuntunin: isang URL prefix, pagkatapos ay isang host, pagkatapos ay isang domain suffix, pagkatapos ay isang CIDR, at pagkatapos ay ang default.",
+  "outboundDefault": "Default na profile: <code>{setting}</code>, umiiral dito bilang <code>{profile}</code>.",
+  "thProfile": "Profile",
+  "thVersions": "Mga bersyon",
+  "thProfileMore": "Gayundin",
+  "nodeOwn": "default ng Node.js",
+  "noResumption": "walang pagpapatuloy ng session",
+  "noRenegotiation": "walang renegotiation",
+  "plusTruststore": "dagdag ang truststore na {name}",
+  "clientCertificate": "client certificate",
+  "builtIn": "built-in",
+  "headRules": "Mga tuntunin",
+  "thTarget": "Target",
+  "thKind": "Uri",
+  "noRules": "Walang tuntunin: bawat koneksyon ay nakakakuha ng default na profile."
 }

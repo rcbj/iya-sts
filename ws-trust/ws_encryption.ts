@@ -880,7 +880,9 @@ export = class WsEncryption {
   // SecurityTokenReference's `#ThumbprintSHA1` or `#X509SubjectKeyIdentifier`
   // KeyIdentifier, its Reference to an `#X509v3` BinarySecurityToken, or an
   // X509Data's certificate, SKI or issuer and serial; for a key agreed with
-  // ECDH-ES, the same inside the AgreementMethod's RecipientKeyInfo. Never
+  // ECDH-ES, the same inside the AgreementMethod's RecipientKeyInfo; and
+  // for an ML-KEM encapsulation (#2601), a `dsig11:DEREncodedKeyValue`, the
+  // form the debugger's engine names its recipient by. Never
   // the OriginatorKeyInfo, which is the sender's key. A handle chooses a key
   // and vouches for nothing: the key still has to open the ciphertext.
   // -------------------------------------------------------------------------
@@ -961,6 +963,12 @@ export = class WsEncryption {
         out.push(stsCrypto.wssIssuerSerialHandle(
           String(name.textContent || '').trim(),
           BigInt(serial).toString(16)));
+      }
+    });
+    within('DEREncodedKeyValue').forEach(function (el) {
+      const handle = stsCrypto.wssKeyValueHandle(textOf(el));
+      if (handle) {
+        out.push(handle);
       }
     });
     log.debug("Leaving WsEncryption.recipientHandles(). " + out.length);
@@ -1219,15 +1227,24 @@ export = class WsEncryption {
       log.debug("Leaving WsEncryption.pemOf(). Empty.");
       return '';
     }
-    const body = raw.indexOf('BEGIN CERTIFICATE') >= 0 ? raw
-      : ('-----BEGIN CERTIFICATE-----\n' +
-         (raw.replace(/\s+/g, '').match(/.{1,64}/g) || []).join('\n') +
-         '\n-----END CERTIFICATE-----\n');
+    // A PEM is reduced to its first certificate's base64 and wrapped again
+    // (#2666): the console's field for wstrustEncryptionCertificate is one
+    // line, so a pasted PEM arrives with its line breaks gone, and node
+    // cannot read a PEM without them. Every response to that application
+    // was then refused as "not a certificate". Base64 DER takes the same
+    // path, and the first block of a pasted chain is its leaf.
+    const block = raw.match(
+      /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/);
+    const base64 = (block ? block[1] : raw).replace(/\s+/g, '');
+    const body = '-----BEGIN CERTIFICATE-----\n' +
+      (base64.match(/.{1,64}/g) || []).join('\n') +
+      '\n-----END CERTIFICATE-----\n';
     try {
       // Parsed by crypto.js, the one module that touches node's crypto
       // (tests/crypto_centralised.js).
-      const cert = stsCrypto.parseCertificate(body);
-      if (!cert.publicKey) {
+      // recipientPublicKey(), not the certificate's publicKey: node cannot
+      // read a composite ML-KEM's key, and its publicKey throws (#2696).
+      if (!stsCrypto.recipientPublicKey(body)) {
         log.debug("Leaving WsEncryption.pemOf(). No key.");
         return '';
       }

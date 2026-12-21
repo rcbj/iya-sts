@@ -70,13 +70,14 @@ const PACKAGES = ['@aws-sdk/client-ec2', '@aws-sdk/client-iam',
                   '@aws-sdk/client-organizations', '@aws-sdk/client-eks',
                   '@aws-sdk/client-auto-scaling',
                   '@aws-sdk/credential-providers'];
-const MAX_ATTACH_SECONDS = 60;
+import SpiffeProperties = require('./properties');
+const MAX_ATTACH_SECONDS = SpiffeProperties.MAX_ATTACH_SECONDS;
 const ORG_DEFAULT_REGION = 'us-west-2';
-const ORG_DEFAULT_TTL_SECONDS = 180;
-const ORG_MIN_TTL_SECONDS = 60;
-const EKS_TTL_SECONDS = 30;
+const ORG_DEFAULT_TTL_SECONDS = SpiffeProperties.ORG_DEFAULT_TTL_SECONDS;
+const ORG_MIN_TTL_SECONDS = SpiffeProperties.ORG_MIN_TTL_SECONDS;
+const EKS_TTL_SECONDS = SpiffeProperties.EKS_TTL_SECONDS;
 // A cache refresh on a miss, at most this many times per TTL (SPIRE's).
-const REFRESH_RETRIES = 5;
+const REFRESH_RETRIES = SpiffeProperties.REFRESH_RETRIES;
 
 interface AwsIidDeps {
   log: typeof log;
@@ -223,14 +224,19 @@ class AwsIidAttestor {
          region: string, roleArn: string): any {
     const { log, config } = this.deps;
     log.debug("Entering AwsIidAttestor.client(). " + ctor + "@" + region);
-    const options: any = { region: region };
+    // The connection asks the outbound list first (#2481,
+    // `common/cloud_agent.ts`): `.amazonaws.com` without an entry,
+    // `spiffe.awsIidEndpoint` only when it is listed.
+    const agents = require('../common/cloud_agent').forProvider('aws');
+    const handler = { httpAgent: agents.http, httpsAgent: agents.https };
+    const options: any = { region: region, requestHandler: handler };
     const endpoint = String(config.value('spiffe.awsIidEndpoint') || '');
     if (endpoint) options.endpoint = endpoint;
     if (roleArn) {
       options.credentials = modules['@aws-sdk/credential-providers']
         .fromTemporaryCredentials({
           params: { RoleArn: roleArn, RoleSessionName: 'spire-server' },
-          clientConfig: { region: region } });
+          clientConfig: { region: region, requestHandler: handler } });
     }
     log.debug("Leaving AwsIidAttestor.client().");
     return new modules[pkg][ctor](options);

@@ -249,63 +249,82 @@ function buildPostgres(name, args) {
   const a = Array.isArray(args) ? args : [];
   let text = '';
   let values = [];
-  if (name === 'session.read') {
-    text = READ;
-    values = ['authn.sessions', a[0], a[1]];
-  } else if (name === 'session.count') {
-    text = COUNT;
-    values = [a[0]];
-  } else if (name === 'session.exists') {
-    text = EXISTS;
-    values = [a[0], a[1]];
-  } else if (name === 'session.oldest') {
-    text = OLDEST;
-    values = [a[0], a[1]];
-  } else if (name === 'session.expired') {
-    text = EXPIRED;
-    values = [a[0], a[1], a[2]];
-  } else if (name === 'session.subjectRows') {
-    text = SUBJECT_ROWS;
-    values = [a[0], a[1], a[2]];
-  } else if (name === 'session.overCapRows') {
-    text = OVER_CAP_ROWS;
-    values = [a[0], a[1], a[2], a[3], a[4]];
-  } else if (name === 'session.children') {
-    text = CHILDREN;
-    values = [a[0], a[1]];
-  } else if (name === 'session.credential') {
-    text = CREDENTIAL;
-    values = [a[0], a[1]];
-  } else if (name === 'session.username') {
-    text = USERNAME;
-    values = [a[0], a[1]];
-  } else if (name === 'session.subject') {
-    text = SUBJECT;
-    values = [a[0], a[1]];
-  } else if (name === 'session.page') {
-    text = PAGE;
-    values = [a[0], a[1], a[2]];
-  } else if (name === 'session.surface') {
-    text = SURFACE;
-    values = [a[0], a[1]];
-  } else if (name === 'session.partner') {
-    text = PARTNER;
-    values = [a[0], a[1]];
-  } else if (name === 'session.liveSubjects') {
-    text = LIVE_SUBJECTS;
-    values = [a[0], a[1]];
-  } else if (name === 'session.liveByUsername') {
-    text = LIVE_BY_USERNAME;
-    values = [a[0], a[1], a[2]];
-  } else if (name === 'session.liveTotals') {
-    text = LIVE_TOTALS;
-    values = [a[0], a[1], a[2], a[3], a[4], a[5]];
-  } else if (name === 'session.livePage') {
-    text = LIVE_PAGE;
-    values = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
-  } else {
-    log.debug("Leaving buildPostgres().");
-    throw new Error('session_queries: unknown query "' + name + '"');
+  switch (name) {
+    case 'session.read':
+      text = READ;
+      values = ['authn.sessions', a[0], a[1]];
+      break;
+    case 'session.count':
+      text = COUNT;
+      values = [a[0]];
+      break;
+    case 'session.exists':
+      text = EXISTS;
+      values = [a[0], a[1]];
+      break;
+    case 'session.oldest':
+      text = OLDEST;
+      values = [a[0], a[1]];
+      break;
+    case 'session.expired':
+      text = EXPIRED;
+      values = [a[0], a[1], a[2]];
+      break;
+    case 'session.subjectRows':
+      text = SUBJECT_ROWS;
+      values = [a[0], a[1], a[2]];
+      break;
+    case 'session.overCapRows':
+      text = OVER_CAP_ROWS;
+      values = [a[0], a[1], a[2], a[3], a[4]];
+      break;
+    case 'session.children':
+      text = CHILDREN;
+      values = [a[0], a[1]];
+      break;
+    case 'session.credential':
+      text = CREDENTIAL;
+      values = [a[0], a[1]];
+      break;
+    case 'session.username':
+      text = USERNAME;
+      values = [a[0], a[1]];
+      break;
+    case 'session.subject':
+      text = SUBJECT;
+      values = [a[0], a[1]];
+      break;
+    case 'session.page':
+      text = PAGE;
+      values = [a[0], a[1], a[2]];
+      break;
+    case 'session.surface':
+      text = SURFACE;
+      values = [a[0], a[1]];
+      break;
+    case 'session.partner':
+      text = PARTNER;
+      values = [a[0], a[1]];
+      break;
+    case 'session.liveSubjects':
+      text = LIVE_SUBJECTS;
+      values = [a[0], a[1]];
+      break;
+    case 'session.liveByUsername':
+      text = LIVE_BY_USERNAME;
+      values = [a[0], a[1], a[2]];
+      break;
+    case 'session.liveTotals':
+      text = LIVE_TOTALS;
+      values = [a[0], a[1], a[2], a[3], a[4], a[5]];
+      break;
+    case 'session.livePage':
+      text = LIVE_PAGE;
+      values = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
+      break;
+    default:
+      log.debug("Leaving buildPostgres().");
+      throw new Error('session_queries: unknown query "' + name + '"');
   }
   log.debug("Leaving buildPostgres().");
   return { text: text, values: values };

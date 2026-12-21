@@ -41,6 +41,7 @@ const trust = require('./tools/trust');
 
 const log = require('bunyan').createLogger({ name: 'trust_bootstrap',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // The variables this file changes, put back whatever happens.
 const SAVED = ['NODE_EXTRA_CA_CERTS', 'STS_TRUST_BUNDLE', 'PKI_HTTP_PORT'];
@@ -73,7 +74,7 @@ function revocationPort(rootPem) {
   log.debug("Leaving revocationPort().");
   return listening(http.createServer(function (req, res) {
     if (req.url !== '/pki/ca/service/root.cer') {
-      res.statusCode = 404;
+      res.statusCode = HttpStatus.NOT_FOUND;
       res.end();
       return;
     }
@@ -216,14 +217,14 @@ async function run(t) {
     // the system's roots and those two, and nothing is appended to them.
     const knownOnly = await trust.anchorsFor(url, { pkiPort: nowhere });
     t.check(knownOnly.length === tls.rootCertificates.length + 2 &&
-            (await get(url + '/', knownOnly)).status === 200,
+            (await get(url + '/', knownOnly)).status === HttpStatus.OK,
             'E1. anchorsFor() answers the known anchors alone when they ' +
             'verify the listener');
     serviceTrust.useBundle('');
     const withRoot = await trust.anchorsFor(url,
       { pkiPort: pki.address().port });
     t.check(withRoot.indexOf(root.certPem) >= 0 &&
-            (await get(url + '/', withRoot)).status === 200,
+            (await get(url + '/', withRoot)).status === HttpStatus.OK,
             'E2. and adds the service Root when they do not, which then ' +
             'verifies the listener');
     const stillRefused = await get(url + '/',

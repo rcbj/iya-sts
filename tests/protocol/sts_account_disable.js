@@ -40,7 +40,8 @@
 //   J. `GET /admin-api/users?user=` says the account is disabled (the
 //      person's view; `/admin-api/mfa`'s rows do not say it);
 //   K. product refuses a passwordless sign-in for somebody who holds no
-//      passkey before it asks anything else (STS-AUTHN-0206);
+//      passkey before it asks anything else (STS-AUTHN-0206, recorded
+//      since ASVS 5.0.0 6.3.8 when its decoy ceremony is answered);
 //   L. account_delete A6: a SCIM DELETE sends the relying party on the
 //      deleted person's session its Logout Token (development, the peer).
 //
@@ -66,6 +67,7 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -136,7 +138,8 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
@@ -186,54 +189,6 @@ async function codesSettle(rb, code, atLeast) {
   }
   log.debug("Leaving codesSettle(). " + n);
   return n;
-}
-
-// RFC 6238 with HMAC-SHA-1, six digits, thirty seconds.
-function totp(secret, offset) {
-  log.debug("Entering totp().");
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const clean = String(secret).replace(/[\s=]/g, "").toUpperCase();
-  let bits = "";
-  for (const ch of clean) {
-    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  }
-  const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) {
-    bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  }
-  const counter = Math.floor(Date.now() / 30000) + (offset || 0);
-  const message = Buffer.alloc(8);
-  message.writeBigUInt64BE(BigInt(counter));
-  const mac = crypto.createHmac("sha1", Buffer.from(bytes)).update(message)
-    .digest();
-  const at = mac[mac.length - 1] & 0xf;
-  const value = ((mac[at] & 0x7f) << 24) | (mac[at + 1] << 16) |
-    (mac[at + 2] << 8) | mac[at + 3];
-  log.debug("Leaving totp().");
-  return String(value % 1000000).padStart(6, "0");
-}
-
-function sessionCookieIn(setCookies) {
-  log.debug("Entering sessionCookieIn().");
-  log.debug("Leaving sessionCookieIn().");
-  return (setCookies || []).some(function (one) {
-    return /^(__Host-)?sts_session=[^;]+/.test(String(one));
-  });
-}
-
-// A public OAuth client of the realm, with PKCE, whose redirect URI is never
-// dialled: the job reads the authorization endpoint's Location instead.
-async function oauthClient(rb, id, extra) {
-  log.debug("Entering oauthClient(). " + id);
-  await ok(rb + "/admin-api/applications/create", { identifier: id,
-    name: id, protocols: ["oauth2", "oidc"],
-    fields: Object.assign({ oauthClientId: [id],
-      oauthRedirectUri: ["https://rp.example/" + id + "/cb"],
-      oauthTokenEndpointAuthMethod: "none",
-      oauthGrantType: ["authorization_code", "refresh_token"],
-      oauthAllowedScope: ["openid", "profile"] }, extra || {}) },
-    "registered the client " + id);
-  log.debug("Leaving oauthClient().");
 }
 
 // An authorization request; answers `{ status, location, verifier }` with
@@ -446,17 +401,18 @@ async function doors(rb, mode, view, tenantId) {
   check(tag + "A2. and a second authorization request is answered from the " +
         "session", function () {
     assert.strictEqual(sso.sso, true, JSON.stringify(sso.start));
-    assert.strictEqual(sso.tokens.status, 200);
+    assert.strictEqual(sso.tokens.status, HttpStatus.OK);
   });
   const grantBefore = await form(rb, { grant_type: "password",
     username: alice, password: PW, scope: "openid" });
   check(tag + (P ? "A3. product has no password grant (RFC 9700)"
                  : "A3. the password grant issues"), function () {
     if (P) {
-      assert.strictEqual(grantBefore.status, 400, grantBefore.raw);
+      assert.strictEqual(grantBefore.status, HttpStatus.BAD_REQUEST, grantBefore
+        .raw);
       assert.strictEqual(grantBefore.body.error, "unsupported_grant_type");
     } else {
-      assert.strictEqual(grantBefore.status, 200, grantBefore.raw);
+      assert.strictEqual(grantBefore.status, HttpStatus.OK, grantBefore.raw);
     }
   });
   if (P) {
@@ -482,7 +438,7 @@ async function doors(rb, mode, view, tenantId) {
                                { user: alice, reason: "d12" });
   check(tag + "B1. POST /admin-api/users/disable writes the lock and says " +
         "what it ended", function () {
-    assert.strictEqual(acted.status, 200, acted.raw.slice(0, 300));
+    assert.strictEqual(acted.status, HttpStatus.OK, acted.raw.slice(0, 300));
     assert.strictEqual(acted.body.changed, true, acted.raw.slice(0, 300));
     assert.strictEqual(acted.body.disabled, true);
     assert.ok(acted.body.ended && acted.body.ended.terminated > 0,
@@ -561,7 +517,8 @@ async function doors(rb, mode, view, tenantId) {
   check(tag + (P ? "E1. the password grant is still refused, as for " +
                    "everybody" : "E1. the password grant is invalid_grant"),
         function () {
-    assert.strictEqual(grantAfter.status, 400, grantAfter.raw);
+    assert.strictEqual(grantAfter.status, HttpStatus.BAD_REQUEST, grantAfter
+      .raw);
     assert.strictEqual(grantAfter.body.error,
                        P ? "unsupported_grant_type" : "invalid_grant");
   });
@@ -569,7 +526,7 @@ async function doors(rb, mode, view, tenantId) {
     refresh_token: first.tokens.body.refresh_token });
   check(tag + "E2. the refresh token issued before the disable is " +
         "invalid_grant", function () {
-    assert.strictEqual(refreshed.status, 400, refreshed.raw);
+    assert.strictEqual(refreshed.status, HttpStatus.BAD_REQUEST, refreshed.raw);
     assert.strictEqual(refreshed.body.error, "invalid_grant");
   });
 
@@ -593,9 +550,12 @@ async function doors(rb, mode, view, tenantId) {
              "enabled " + apiUser);
     check(tag + "G1. the management API refuses a token issued to a person " +
           "whose account is disabled", function () {
-      assert.strictEqual(apiToken.status, 200, apiToken.raw.slice(0, 300));
-      assert.strictEqual(apiBefore.status, 200, apiBefore.raw.slice(0, 200));
-      assert.strictEqual(apiAfter.status, 401, apiAfter.raw.slice(0, 200));
+      assert.strictEqual(apiToken.status, HttpStatus.OK, apiToken.raw.slice(0,
+        300));
+      assert.strictEqual(apiBefore.status, HttpStatus.OK, apiBefore.raw.slice(0,
+        200));
+      assert.strictEqual(apiAfter.status, HttpStatus.UNAUTHORIZED, apiAfter.raw
+        .slice(0, 200));
       assert.strictEqual(apiAfter.body.error, "invalid_token");
     });
   }
@@ -605,7 +565,7 @@ async function doors(rb, mode, view, tenantId) {
                            encodeURIComponent(alice));
   check(tag + "J1. GET /admin-api/users?user= says the account is disabled",
         function () {
-    assert.strictEqual(shown.status, 200, shown.raw.slice(0, 200));
+    assert.strictEqual(shown.status, HttpStatus.OK, shown.raw.slice(0, 200));
     assert.strictEqual(shown.body.factors.disabled, true,
                        JSON.stringify(shown.body.factors).slice(0, 300));
   });
@@ -620,20 +580,22 @@ async function doors(rb, mode, view, tenantId) {
                                 { user: "anonymous", reason: "d12" });
   check(tag + "H1. enable clears the lock, and they sign in again",
         function () {
-    assert.strictEqual(enabled.status, 200, enabled.raw.slice(0, 200));
+    assert.strictEqual(enabled.status, HttpStatus.OK, enabled.raw.slice(0,
+      200));
     assert.strictEqual(enabled.body.changed, true);
     assert.strictEqual(back.tokens && back.tokens.status, 200,
                        JSON.stringify(back.answer && back.answer.json));
   });
   check(tag + "H2. enabling an enabled account changes nothing and says so",
         function () {
-    assert.strictEqual(twice.status, 200, twice.raw.slice(0, 200));
+    assert.strictEqual(twice.status, HttpStatus.OK, twice.raw.slice(0, 200));
     assert.strictEqual(twice.body.changed, false);
     assert.ok(twice.body.message, twice.raw.slice(0, 200));
   });
   check(tag + "H3. and the anonymous principal cannot be disabled",
         function () {
-    assert.ok(nobody.status >= 400 || (nobody.body && nobody.body.ok ===
+    assert.ok(nobody.status >= HttpStatus.BAD_REQUEST || (nobody.body && nobody
+      .body.ok ===
                                        false), nobody.raw.slice(0, 200));
   });
   log.debug("Leaving doors().");
@@ -643,7 +605,8 @@ async function scimToken(rb) {
   log.debug("Entering scimToken().");
   const t = await form(rb, { grant_type: "client_credentials",
                              scope: "scim:read scim:write" });
-  assert.strictEqual(t.status, 200, "a SCIM token: " + t.raw.slice(0, 300));
+  assert.strictEqual(t.status, HttpStatus.OK, "a SCIM token: " + t.raw.slice(0,
+    300));
   log.debug("Leaving scimToken().");
   return { Authorization: "Bearer " + t.body.access_token };
 }
@@ -683,7 +646,7 @@ async function scim(rb, view, tenantId) {
   const refused = await signIn(rb, who, PW);
   check("[development] I1. SCIM active: false disables the account: the " +
         "session ends and the screen refuses them", function () {
-    assert.strictEqual(off.status, 200, off.raw.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.OK, off.raw.slice(0, 300));
     assert.strictEqual(off.body.active, false);
     assert.ok(/\/authn\/login(\?[^#]*)?[?&#]authn=/.test(ended.location),
               ended.location);
@@ -692,7 +655,7 @@ async function scim(rb, view, tenantId) {
   const on = await scimPatch(rb, auth, id, true);
   const again = await signIn(rb, who, PW);
   check("[development] I2. and active: true is the enable", function () {
-    assert.strictEqual(on.status, 200, on.raw.slice(0, 300));
+    assert.strictEqual(on.status, HttpStatus.OK, on.raw.slice(0, 300));
     assert.strictEqual(on.body.active, true);
     assert.strictEqual(again.tokens && again.tokens.status, 200);
   });
@@ -702,7 +665,8 @@ async function scim(rb, view, tenantId) {
   check("[development] I3. a PATCH with the string \"False\" either " +
         "disables the account or is refused — never 2xx with it enabled",
         function () {
-    assert.ok(str.status >= 400 || (read.body && read.body.active === false),
+    assert.ok(str.status >= HttpStatus.BAD_REQUEST || (read.body && read.body
+      .active === false),
               str.status + " " + read.raw.slice(0, 200));
   });
   await scimPatch(rb, auth, id, true);
@@ -718,7 +682,8 @@ async function scim(rb, view, tenantId) {
   const after = await authorize(rb, APP, g.cookie);
   check("[development] L1. SCIM DELETE answers 204 and the old session no " +
         "longer signs in", function () {
-    assert.strictEqual(deleted.status, 204, deleted.raw.slice(0, 200));
+    assert.strictEqual(deleted.status, HttpStatus.NO_CONTENT, deleted.raw
+      .slice(0, 200));
     assert.ok(/\/authn\/login(\?[^#]*)?[?&#]authn=/.test(after.location),
               after.status + " " + after.location);
   });
@@ -747,12 +712,25 @@ async function passwordlessWithoutKey(rb) {
   const pending = await authorize(rb, APP);
   const r = await authnSignin.submit(rb, pending.location,
     { action: "login", username: who, password: "", webauthn_only: "1" }, {});
+  // A DECOY ASSERTION CEREMONY SINCE ASVS 5.0.0 6.3.8 (2026-11-30): the
+  // browser is not told the person holds no passkey; its declined answer
+  // is refused and STS-AUTHN-0206 recorded.
+  const step = r.next === "mfa" && r.location
+    ? await authnSignin.step(r.location, { cookie: r.cookie }) : null;
+  const done = step ? await authnSignin.passkeyStep(step, function () {
+    return { error: "NotAllowedError", message: "not allowed" };
+  }, {}) : null;
   const after = await codesSettle(rb, "STS-AUTHN-0206", before + 1);
   check("[product] K1. a passwordless sign-in for somebody holding no " +
-        "passkey is refused before the ceremony, STS-AUTHN-0206", function () {
-    assert.strictEqual(r.next, "refused", r.text);
+        "passkey is a decoy assertion, refused when answered, " +
+        "STS-AUTHN-0206", function () {
+    assert.strictEqual(r.next, "mfa", r.text);
+    assert.ok(step && step.view.webauthn.mode === "get",
+              JSON.stringify(step && step.view).slice(0, 300));
+    assert.ok(done && done.next === "refused",
+              JSON.stringify(done || {}).slice(0, 300));
     assert.ok(after > before, before + " -> " + after);
-    assert.ok(codeFree(r.text));
+    assert.ok(codeFree(r.text) && codeFree(String(done.text || "")));
   });
   log.debug("Leaving passwordlessWithoutKey().");
 }

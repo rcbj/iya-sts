@@ -197,16 +197,17 @@ interface LdapClusterConnectionsDeps {
 // A burst of connects and closes publishes once. Longer than the setImmediate
 // the in-container mirror uses, because this one is a sealed database row
 // rather than an IPC message.
-const PUBLISH_DELAY_MS = 250;
+import LdapProperties = require('./properties');
+const PUBLISH_DELAY_MS = LdapProperties.PUBLISH_DELAY_MS;
 // How often a socket-holding process deletes the rows of nodes that are no
 // longer members, and instructions past their lifetime.
-const MAINTAIN_EVERY_MS = 15 * 1000;
+const MAINTAIN_EVERY_MS = LdapProperties.MAINTAIN_EVERY_MS;
 // The maintenance's scheduler job (#49 P5): see armMaintenance().
 const MAINTAIN_JOB = 'ldap.connection-mirror-maintenance';
 // How long an instruction is acted on after it was written. Far longer than
 // any replication delay a live node has, far shorter than a hole that is
 // applied late (ten minutes, persistence_replication.js).
-const INSTRUCTION_TTL_MS = 2 * 60 * 1000;
+const INSTRUCTION_TTL_MS = LdapProperties.INSTRUCTION_TTL_MS;
 
 // The instance the sign-out store's restore hands an arriving row to. Set
 // by `LdapClusterConnections.wire()` when the instance is installed; a

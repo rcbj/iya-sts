@@ -73,6 +73,7 @@ import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
 import stsCrypto = require('../common/crypto');
 import OidfedStore = require('./oidfed_store');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -93,8 +94,9 @@ const ROTATE_NOW_JOB = 'oidfed.key-rotate-now';
 const MINT_SCOPE = 'oidfed.key-mint';
 // How long a request that met another process's mint waits for its row, and
 // how often it looks (see `awaitMinted()`).
-const MINT_WAIT_MS = 15000;
-const MINT_POLL_MS = 100;
+import OidfedProperties = require('./properties');
+const MINT_WAIT_MS = OidfedProperties.MINT_WAIT_MS;
+const MINT_POLL_MS = OidfedProperties.MINT_POLL_MS;
 const DAY_MS = 86400000;
 // The revocation reasons 8.7.3 defines.
 /**
@@ -280,7 +282,7 @@ class FederationKeys {
     log.debug("Entering FederationKeys.sealed().");
     const text = JSON.stringify(Buffer.isBuffer(privateKey)
       ? { b64: privateKey.toString('base64') }
-      : { pem: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+      : { pem: stsCrypto.exportPkcs8Pem(privateKey) });
     if (!keystore.sealed()) {
       log.debug("Leaving FederationKeys.sealed(). No key-encryption key.");
       return { privateKey: text, sealed: false };
@@ -586,13 +588,13 @@ class FederationKeys {
     })[0];
     if (!row) {
       log.debug("Leaving FederationKeys.revoke(). No such key.");
-      return { ok: false, code: 'STS-OIDFED-0041', status: 404,
+      return { ok: false, code: 'STS-OIDFED-0041', status: HttpStatus.NOT_FOUND,
                why: 'this realm holds no Federation Entity Key "' + kid +
                     '".' };
     }
     if (row.state !== 'retired') {
       log.debug("Leaving FederationKeys.revoke(). Not retired.");
-      return { ok: false, code: 'STS-OIDFED-0042', status: 409,
+      return { ok: false, code: 'STS-OIDFED-0042', status: HttpStatus.CONFLICT,
                why: 'the ' + row.state + ' key is revoked by an EMERGENCY ' +
                     'rotation, which replaces it at once; a retired key is ' +
                     'revoked here.' };

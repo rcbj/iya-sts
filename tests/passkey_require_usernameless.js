@@ -35,6 +35,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'passkey_require_usernameless',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -128,7 +129,7 @@ function childMain() {
 
     // 1. Off by default.
     let s = await screenFor('pru-passkey');
-    note(s.opened.status === 200 && s.view.passkey === true &&
+    note(s.opened.status === HttpStatus.OK && s.view.passkey === true &&
          s.view.usernameless === false,
          '1. off by default: the passkey-only application\'s screen asks ' +
          'for a username as before', JSON.stringify(
@@ -213,12 +214,37 @@ function childMain() {
          'Cancel', drawn);
     const boxes = WebAuthnLogin.keyBoxes(Object.assign({}, view,
       { usernameless: false }), t);
-    note(/<label class="chk off"><input type="checkbox" id="use_webauthn"/
+    note(/<label class="chk off"[^>]*><input type="checkbox" id="use_webauthn"/
            .test(boxes) &&
-         /<label class="chk"><input type="checkbox" id="webauthn_only"/
+         /<label class="chk"[^>]*><input type="checkbox" id="webauthn_only"/
            .test(boxes),
          '5b. the unavailable second-step box is greyed; the box a demand ' +
          'checked is not', boxes);
+    // THE BOXES SHARE ONE ROW (2026-12-19): a short label each, and the
+    // whole sentence, with the demand that set the box, as its title.
+    note(/title="authn\.login\.keyOnlyauthn\.login\.keyOnlyRequired[^"]*">/
+           .test(boxes) &&
+         /\[authn\.login\.keyOnlyShort\]<\/label>/.test(boxes) &&
+         /^<div class="chkrow">/.test(WebAuthnLogin.boxes(
+           Object.assign({}, view, { usernameless: false }), t)),
+         '5c. a box is its short label in the row, its sentence the title',
+         boxes);
+    // THE FOOT IS ONE FOLD, DRAWN CLOSED (#3000): the notes and the
+    // request's rows inside it, nothing of them outside.
+    const page = WebAuthnLogin.render(Object.assign({}, view,
+      { usernameless: false, protocol: 'OAuth 2.0 / OIDC',
+        details: [{ label: 'client_id', value: 'pru-client' }] }),
+      { t: t });
+    const fold = (/<details class="meta fold" id="authn-meta">[\s\S]*$/
+      .exec(page) || [''])[0];
+    note(/^<details class="meta fold" id="authn-meta"><summary>\[authn\.login\.metaSummary\]<\/summary>/
+           .test(fold) &&
+         /\[authn\.login\.metaUnchecked\]/.test(fold) &&
+         /pru-client/.test(fold) &&
+         !/pru-client|metaUnchecked/.test(page.slice(0,
+           page.length - fold.length)),
+         '5d. the foot is one closed fold holding the notes and the rows',
+         fold);
   })().catch(function (e) {
     note(false, 'the child ran to the end', e && e.stack);
   }).then(function () {
@@ -235,7 +261,10 @@ function run(t) {
     PRU_ROOT: ROOT, STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

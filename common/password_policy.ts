@@ -242,7 +242,8 @@ interface PolicyResult {
 // asked of each, so a test can supply exactly that and nothing more.
 // The shortest word the context check looks for: a shorter one would refuse
 // good passwords by chance.
-const MIN_CONTEXT_WORD = 4;
+import CommonProperties = require('./properties');
+const MIN_CONTEXT_WORD = CommonProperties.MIN_CONTEXT_WORD;
 
 // What this service is called (#1505).
 const SERVICE_WORDS = ['iya-sts', 'iyasec', 'iya cybersecurity'];
@@ -283,7 +284,7 @@ const NOUN = 'password policy';
  * (the upgrade check asks the profile then). Bounded.
  */
 const MISSING_SAID = new Set<string>();
-const MISSING_SAID_MAX = 1000;
+const MISSING_SAID_MAX = CommonProperties.MISSING_SAID_MAX;
 
 // The two characters the generator leaves out of its symbol pool. See the
 // header.
@@ -358,7 +359,7 @@ class PasswordGenerator {
 // of a single draw passing is well above one in ten, so a thousand failures
 // in a row is not bad luck, it is a profile this function cannot satisfy, and
 // saying so beats a request that never returns.
-const MAX_DRAWS = 1000;
+const MAX_DRAWS = CommonProperties.MAX_DRAWS;
 
 // ---------------------------------------------------------------------------
 // THE FIELDS. ONE TABLE, AND EVERYTHING ELSE IS READ FROM IT: the schema this
@@ -617,6 +618,31 @@ class PasswordPolicy {
     return { value: value };
   }
 
+  // A MINIMUM LENGTH BELOW 8 (ASVS 5.0.0 6.2.1, #2403). The floor is the
+  // model's own `min` on `minLength` (`models/directory/policy_password.tsp`),
+  // so `parseField()` already refuses it; this only says which code the
+  // refusal carries. A stored value below it is read by `read()` AT the
+  // floor (its source `floored`), and the problem is listed.
+  /**
+   * Whether a save names a minimum length below the model's floor.
+   *
+   * @param given - the fields a save was handed
+   * @returns true when `minLength` is a whole number below the floor
+   */
+  static belowLengthFloor(given?: Record<string, any> | null): boolean {
+    log.debug("Entering PasswordPolicy.belowLengthFloor().");
+    const field = FIELDS.filter(function (one) {
+      return one.key === 'minLength';
+    })[0];
+    const text = String(given && given.minLength !== undefined &&
+                        given.minLength !== null ? given.minLength : '')
+      .trim();
+    const below = !!field && /^\d+$/.test(text) &&
+      Number(text) < Number(field.min);
+    log.debug("Leaving PasswordPolicy.belowLengthFloor(). " + below);
+    return below;
+  }
+
   // The rules that relate two fields, which no one field can check.
   private crossFieldProblems(values: Record<string, any>): string[] {
     const { log } = this.deps;
@@ -729,6 +755,22 @@ class PasswordPolicy {
           return;
         }
         const parsed = this.parseField(field, raw);
+        // A STORED MINIMUM LENGTH BELOW THE FLOOR (#2403, ASVS 5.0.0 6.2.1)
+        // is read AT the floor, the nearest value the policy allows, not as
+        // the built-in default: the operator asked for short passwords, and
+        // the floor is the least change that keeps them legal. Its source
+        // is `floored`, not `directory`: the value in force is not the one
+        // the profile holds, and the console says so.
+        if (parsed.problem && PasswordPolicy.belowLengthFloor(
+              { minLength: raw }) && field.key === 'minLength') {
+          values[field.key] = Number(field.min);
+          sources[field.key] = 'floored';
+          problems.push(field.attribute + ' on ' + entry.dn + ' is ' +
+                        String(raw).trim() + ', below the floor of ' +
+                        field.min + ' (STS-AUTHN-0641), and ' + field.min +
+                        ' is in force instead.');
+          return;
+        }
         if (parsed.problem) {
           problems.push(field.attribute + ' on ' + entry.dn + ' is ' +
                         'unreadable (' + parsed.problem + ') and the ' +
@@ -1054,7 +1096,11 @@ class PasswordPolicy {
     if (checked.problems.length) {
       log.debug('Leaving PasswordPolicy.save(). The values were refused.');
       return errorCodes.mark({ ok: false, errors: checked.problems },
-                             'STS-AUTHN-0108');
+        // Its own code only where the short minimum is the save's ONLY
+        // problem; anything else keeps STS-AUTHN-0108.
+        PasswordPolicy.belowLengthFloor(given) &&
+          checked.problems.length === 1
+          ? 'STS-AUTHN-0641' : 'STS-AUTHN-0108');
     }
     if (!this.haveDirectory()) {
       log.debug('Leaving PasswordPolicy.save(). No directory.');
@@ -1150,18 +1196,9 @@ class PasswordPolicy {
   // -------------------------------------------------------------------------
   // CHECKING A PASSWORD.
   // -------------------------------------------------------------------------
-  private countMatching(password: string, pattern: RegExp): number {
-    const { log } = this.deps;
-    log.debug("Entering PasswordPolicy.countMatching().");
-    log.debug("Leaving PasswordPolicy.countMatching().");
-    return Array.from(password).filter(function (ch) {
-      return pattern.test(ch);
-    }).length;
-  }
-
   // A name in a password is the first thing guessed (#1505, ASVS 5.0.0
   // 6.1.2, 6.2.11). The list is the service's own names, this realm's name and
-  // domain, and `security.passwordContextWords`; docs/v1.2.0/password-words.md
+  // domain, and `security.passwordContextWords`; docs/v1.2.x/password-words.md
   // is the documentation of it. Letters swapped for look-alikes count, and `1`
   // is tried as both of the letters it stands for.
   private contextWordIn(password: string): string {

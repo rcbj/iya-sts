@@ -10,7 +10,7 @@
 //
 // The Dockerfile installed node-vault and whatever `STS_CLOUD_SDKS` named
 // with a bare `npm install <name>` into /opt/sts-sdk: no version, no
-// lockfile, install scripts on — while docs/v1.2.0/product-security.md said
+// lockfile, install scripts on — while docs/v1.2.x/product-security.md said
 // the images install exactly what the lockfiles name. They are now `sdk/`,
 // one pinned workspace per SDK and one lockfile, installed with `npm ci
 // --omit=dev --ignore-scripts --workspace=…` (the Dockerfile argues it).
@@ -276,11 +276,18 @@ function run(t) {
           'every `npm ci` of the service and the SDKs passes ' +
           '--ignore-scripts (' + installs.length + ' installs)',
           scripted.join(' / '));
+  // Since #2854 the tree is installed in `modules-npm` (retried, so the
+  // install is followed by `&& break;`), and the dependencies stage takes
+  // it from `modules` and writes the SBOM from the lockfile.
   t.check(installs.some(function (one) {
-    return /npm ci --omit=dev --ignore-scripts && npm cache clean --force/
-      .test(one) && one.indexOf('npm sbom') >= 0;
-  }), 'the dependencies stage installs the service\'s tree with ' +
-      '--ignore-scripts before writing its SBOM');
+    return /npm ci --omit=dev --ignore-scripts && break;/.test(one) &&
+      one.indexOf('${workspaces}') < 0;
+  }) && instructions().some(function (one) {
+    return /^COPY --from=modules \/usr\/src\/sts\/node_modules /.test(one);
+  }) && runs.some(function (one) {
+    return /npm sbom --package-lock-only --omit=dev/.test(one);
+  }), 'modules-npm installs the service\'s tree with --ignore-scripts, and ' +
+      'the dependencies stage takes it and writes its SBOM');
   // What the Dockerfile's dependencies-stage comment argues needs no
   // rebuild. A name added here owes that comment a line saying why.
   const NEEDS_NO_BUILD = ['dtrace-provider', 'protobufjs'];

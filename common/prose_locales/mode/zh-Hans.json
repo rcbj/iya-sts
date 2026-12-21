@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "无法针对本领域签名密钥通过验证、或已被本领域吊销的令牌，会在签发任何东西之前以 invalid_token（HTTP 401）被拒绝。"
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "凭证端点只签发访问令牌所授权的配置"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "本签发方提供的 credential_configuration_id 可凭任何访问令牌签发，因为来自其他授权服务器的令牌未经验证即被读取，其 scope 指的是该服务器的 scope。"
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "令牌的 scope 必须包含该配置的 scope，或其 authorization_details 包含针对该 credential_configuration_id 的 openid_credential 条目；否则请求以 unknown_credential_configuration 被拒绝（HTTP 400，STS-VC-0188），不签发任何内容（#2583）。"
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "签名无法通过验证的已接收 Security Event Token 会被拒绝"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "会被拒绝。通行密钥须在会话保护下于 /portal/keys 上添加，或通过激活链接添加，或由操作员添加。"
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "无密码登录不会透露所输入的名称是否持有通行密钥"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "没有通行密钥的名称会被提供注册流程，因此屏幕会显示哪些名称持有通行密钥，失败的通行密钥会在拒绝时说明失败的检查。"
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "每个名称都会得到一次断言流程：持有者的通行密钥，或由名称派生、任何验证器都不持有的凭据 ID。无论哪种情况，失败的应答都以同一句话拒绝，失败的检查记录在日志和审计日志中。"
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "did:web 自签发主体只能使用登记时固定的密钥登录"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "在 krb5.requireSidFilteringInProduct 开启时（默认如此），关闭 quarantined 的信任记录不引荐任何人，也不接受任何内容（STS-KRB-0229 说明原因）。在领域上关闭该设置，即运营者接受伙伴的 SID。"
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "某人以少于 krb5.s2kIterations 要求的迭代次数派生的 Kerberos 密钥在宽限期后被拒绝"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "使用每个已存储的密钥，无论其以何种迭代次数生成。"
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "自领域首次运行 1.2.0 起经过 krb5.s2kIterationsGraceDays（默认 90）后，将以此类 AES-SHA2 密钥应答的 AS-REQ 会以 KDC_ERR_KEY_EXPIRED (23)、STS-KRB-0268 被拒绝，并提示此人在网页上登录一次，从而重新派生密钥。krb5.allowSha1Enctypes 保留的 AES-SHA1 密钥仍为 4096。"
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "持有或必须持有第二因素的人，仅凭密码无法获得 Kerberos 票据"
@@ -320,8 +356,8 @@
     "text": "从 URL 获取的文档，当其 `resource` 与其来源的 well-known URL 不匹配（第 3.3 节）或不是 https 时，会附带警告导入，并且该 URL 可以解析到环回地址或私有地址。"
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "两者都会被拒绝，并且解析到环回、私有、链路本地或保留地址的 URL 不会被连接——名称只解析一次，连接固定到已检查过的地址。格式错误的文档在两种模式下都会被拒绝。"
+    "en": "521e1874a6929cd3",
+    "text": "两者都会被拒绝。专用、环回、链路本地或保留地址只有在 security.outboundAllowedHosts 允许时才会被连接，并且连接固定到已检查的地址；该列表默认允许专用地址和环回地址。字面公共 IP 地址不会被连接。云元数据地址不会被连接。格式错误的文档在两种模式下都会被拒绝。"
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "mail.transport `default` 是 CAPTURE 传输方式：除非配置了真正的传输方式，否则每封邮件都会连同正文一起保留并显示在“监控 → 邮件”中，而不会被发送。邮件中的链接基于 global.publicBaseUrl 构建，为空时则基于监听器配置的主机和端口——绝不基于请求。"
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` 即为 `off`，`capture` 在写入时和启动时都会被拒绝（STS-MAIL-0003），因为被捕获的密码重置链接就是控制台上的一个凭据。无法构建的已配置传输方式会阻止服务启动（STS-MAIL-0002）。只有设置了 global.publicBaseUrl 时才会通过邮件发送链接（STS-MAIL-0015）。"
+    "en": "921621279cbd2d79",
+    "text": "`default` 为其设置已配置的传输方式，若一个都未配置或配置了不止一个则为 `off`（STS-MAIL-0248）；`capture` 在写入时和启动时都会被拒绝（STS-MAIL-0003），因为被捕获的密码重置链接就是控制台上的一个凭据。无法构建的已指定传输方式会阻止服务启动（STS-MAIL-0002）；`default` 发现的已配置传输方式则改为记录日志（STS-MAIL-0249）。只有设置了 global.publicBaseUrl 时才会通过邮件发送链接（STS-MAIL-0015）。"
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "GNAP 推送完成、SSF 推送投递、联合的反向通道以及 XACML PEP 提醒会遵从各自的 …SkipTlsVerification 设置（关闭验证，每次请求都发出警告）和 …AllowHttp 设置（以纯 http 访问任何主机）。SPIRE 的 spiffe.k8sSkipKubeletVerification 也会被遵从。"
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "每个 …SkipTlsVerification 设置以及 spiffe.k8sSkipKubeletVerification 都会被忽略——连同其代码记录一次日志——并且通过 /admin 和 /admin-api 写入时会被拒绝（STS-CORE-0103）；私有 CA 通过该协议族的 …CaFile 在开启验证的情况下访问。无论 …AllowHttp 如何设置，SSF、联合和 XACML 都拒绝纯 http；GNAP 推送完成只允许对环回地址使用纯 http（RFC 9635 第 2.5.2.1 节）——而出站地址规则会拒绝环回地址，因此不会投递任何纯 http 推送（#1614）。"
+    "en": "628d4a412b5ae28d",
+    "text": "每个 …SkipTlsVerification 设置以及 spiffe.k8sSkipKubeletVerification 都会被忽略——连同其代码记录一次日志——并且通过 /admin 和 /admin-api 写入时会被拒绝（STS-CORE-0103）；私有 CA 通过该协议族的 …CaFile 在开启验证的情况下访问。无论 …AllowHttp 如何设置，SSF、联合和 XACML 都拒绝纯 http；GNAP 推送完成只允许对环回地址使用纯 http（RFC 9635 第 2.5.2.1 节）。当 security.outboundAllowedHosts 允许环回地址时（默认即允许），该环回推送会被投递，否则会被出站地址规则拒绝（#1614，#2587）。"
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "不使用任何已被攻破的算法：签名中的 SHA-1，或 RSA PKCS#1 v1.5 密钥传输"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm 为 rsa-sha1 时，每个 XML 签名都用 SHA-1 签署；saml2.keyTransportAlgorithm 为 rsa-1_5（或应用的 saml2KeyTransportAlgorithm）时，以 RSAES-PKCS1-v1_5 包装加密断言的密钥；saml.allowSha1Signatures 开启时，接受本服务所验证的签名中的 SHA-1；pki.signatureAlgorithm 为 sha1-rsa 或 sha1-ecdsa（或指定其中之一的构建表单）时，证书颁发机构用 SHA-1 签名；以 rsa-1_5 加密给本服务的 XML 元素会被解包；scim.digestMd5 开启时，在 SCIM 的 HTTP Digest 中提供并接受 MD5。除非设置，否则每一项都是关闭的。"
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm 为 rsa-sha1 时，每个 XML 签名都用 SHA-1 签署；saml2.keyTransportAlgorithm 为 rsa-1_5（或应用的 saml2KeyTransportAlgorithm）时，以 RSAES-PKCS1-v1_5 包装加密断言的密钥；saml.allowSha1Signatures 开启时，接受本服务所验证的签名中的 SHA-1；pki.signatureAlgorithm 为 sha1-rsa 或 sha1-ecdsa（或指定其中之一的构建表单）时，证书颁发机构用 SHA-1 签名；以 rsa-1_5 加密给本服务的 XML 元素会被解包；scim.digestMd5 开启时，在 SCIM 的 HTTP Digest 中提供并接受 MD5。除非设置，否则每一项都是关闭的。使用 RIPEMD-160、SHA-224、SHA3-224 的 XML 签名或 DigestMethod 会被接受，并记录为弱算法。带有 SHA-224 或 SHA3-224 签名的 TLS 客户端证书链会通过验证。"
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "每个弱值在读取处都会被忽略（记录一次日志，STS-CORE-0106），写入时会被拒绝（STS-CORE-0103，在应用上为 STS-REG-0193）：XML 以默认的 rsa-sha256 签名，密钥以 rsa-oaep 包装（仅在开启 crypto.allowLegacyHashes 时才以 rsa-oaep-mgf1p 包装），SHA-1 签名会被拒绝，指定 SHA-1 的 CA 构建或密钥对会被拒绝（STS-PKI-0191），从开发模式下构建的分支继承来的会被替换为该密钥的默认值，rsa-1_5 EncryptedKey 会在解包之前被拒绝（STS-KEYS-0070）——XML Encryption 1.1 第 6.1.2 节。scim.digestMd5 无关紧要，因为产品模式根本不提供 Digest（STS-SCIM-0056）。每项设置的较强值仍然可用。JOSE RSA1_5 在两种模式下都会被拒绝。"
+    "en": "c0cfc4877a41d476",
+    "text": "每个弱值在读取处都会被忽略（记录一次日志，STS-CORE-0106），写入时会被拒绝（STS-CORE-0103，在应用上为 STS-REG-0193）：XML 以默认的 rsa-sha256 签名，密钥以 rsa-oaep 包装（仅在开启 crypto.allowLegacyHashes 时才以 rsa-oaep-mgf1p 包装），SHA-1 签名会被拒绝，指定 SHA-1 的 CA 构建或密钥对会被拒绝（STS-PKI-0191），从开发模式下构建的分支继承来的会被替换为该密钥的默认值，rsa-1_5 EncryptedKey 会在解包之前被拒绝（STS-KEYS-0070）——XML Encryption 1.1 第 6.1.2 节。scim.digestMd5 无关紧要，因为产品模式根本不提供 Digest（STS-SCIM-0056）。每项设置的较强值仍然可用。JOSE RSA1_5 在两种模式下都会被拒绝。使用 RIPEMD-160、SHA-224、SHA3-224 的 XML 签名或 DigestMethod 会被拒绝（STS-KEYS-0275），除非 saml.acceptedSignatureAlgorithms 或 saml.acceptedDigestAlgorithms 列出了它；此时它会被接受，并记录一次警告（STS-KEYS-0276）。带有 SHA-224 或 SHA3-224 签名的 TLS 客户端证书链会被视为未验证（STS-TLS-0104），此类 X509-SVID 会被拒绝（STS-SPIFFE-0160），除非开启了 tls.acceptSha224ClientCertificates，此时二者都会被接受，并作为弱证书记录一次日志（STS-TLS-0105）。"
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "小于 2048 位的 RSA 密钥（RFC 7518 第 3.3 节，COSE 参见 RFC 8230 第 5 节）以及短于其哈希输出的 HMAC 密钥（RFC 7518 第 3.2 节）——client_secret_jwt 下的短 client_secret——仍然可以通过验证，以便测试持有此类密钥的客户端。弱于规范：两者都是 MUST 要求。"
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "两者都会在签名检查时被拒绝，包括在共享验证器、verifyJws() 中，以及（RSA）对 WebAuthn 密钥。生成的 client_secret 默认为 48 个随机字节（oauth2.registeredSecretBytes），足够 HS512 使用。在两种模式下，空 HMAC 密钥、小于 3 或为偶数的 RSA 指数（这是伪造而不是弱密钥）、带有 ROCA 指纹的 RSA 模数（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 缺少 \"verify\" 的 JWK，以及不是规范 base64url 的段，都会被拒绝。"
+    "en": "8f5a025a69b5ee60",
+    "text": "两者都会在签名检查时被拒绝，包括共享验证器、verifyJws() 以及（RSA）WebAuthn 密钥。低于 keys.peerRsaMinBits（默认 3072，NIST SP 800-57）的新对方 RSA 密钥同样被拒绝；WebAuthn 密钥和本服务自身的密钥保持在 2048，且至少 2048 位的已注册密钥在 keys.peerRsaHonourGrandfathered 开启期间继续通过验证。签发的 client_secret 默认为 48 个随机字节（oauth2.registeredSecretBytes），长度足以用于 HS512。在两种模式下，空的 HMAC 密钥、小于 3 或为偶数的 RSA 指数（属于伪造，而非弱密钥）、带有 ROCA 指纹的 RSA 模数（CVE-2017-15361）、use 不是 \"sig\" 或 key_ops 不含 \"verify\" 的 JWK，以及不是规范 base64url 的分段都会被拒绝。"
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "只有 P-256、P-384、P-521 以及 brainpoolP256r1 及更大的曲线可以验证，secp256k1 仅在 keys.acceptedSigningAlgorithms 或 keys.signingAlgorithms 列出 ES256K 时可以；其他任何曲线都会被拒绝（STS-KEYS-0077），使用这类曲线的证书不会被登记。"
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "仅使用至少为 saml.xmlSignatureMinRsaBits 的 RSA 密钥验证 XML 签名"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "无下限（saml.xmlSignatureMinRsaBits 为 0），因此可以演练持有 1024 位密钥的合作方。"
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "小于 3072 位的 RSA 密钥会被拒绝（STS-KEYS-0255），带有此类密钥的证书不予注册（STS-KEYS-0256），除非其摘要在 saml.xmlSignatureRsaExemptKeys 中。1.2.0 之前注册的密钥在 saml.xmlSignatureRsaHonourGrandfathered 开启时于 1.2.x 期间仍可验证；每个都列在下方。"
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "未声明授权类型的客户端只能使用 authorization_code 和 refresh_token，除非开启 oauth2.allowUndeclaredGrants（STS-OAUTH-0598）。"
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "未列出响应模式的客户端仅使用其响应类型所需的模式"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "oauthResponseMode 未列出任何内容的客户端可以使用服务器提供的任何响应模式。"
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "oauthResponseMode 未列出任何内容的客户端在授权端点仅限于其响应类型派生的模式（未声明任何响应类型时为 code），与新客户端列表的写法相同，除非开启 oauth2.emptyResponseModesMeanAny（STS-OAUTH-1016）。存储的内容不变。"
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "没有账户使用默认管理员名称"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "除非开启 crypto.allowLegacyHashes，否则它们处于关闭状态。为兼容身份验证器应用，TOTP 默认仍为 HMAC-SHA-1；PKINIT 保留 RFC 4556 定义的 SHA-1 paChecksum。"
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "出站 TLS 连接只提供前向保密套件"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "当 outboundTls.defaultProfile 为 auto 时，没有规则映射的连接提供 Node.js 自身的列表，其中包括 TLS 1.2 的 RSA 密钥交换和 CBC 套件。"
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "当 outboundTls.defaultProfile 为 auto 时，没有规则映射的连接使用内置的 forward-secret 配置文件：TLS 1.2 或 1.3、TLS 1.3 套件和四个 ECDHE AES-GCM TLS 1.2 套件，优先使用混合 ML-KEM 组。对于只支持其他套件的合作方，可在 outboundTls.rules 中将其映射到更宽松的配置文件。"
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "无论策略如何，所有人都需要第二因素，除非开启 authn.allowOptionalSecondFactor。"
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "所有人都需要防钓鱼硬件因素"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "由身份验证策略决定，默认不要求硬件因素。"
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "只要 authn.allowOptionalAttestedHardware 处于开启状态（默认），身份验证策略就像开发模式一样做出决定。关闭后，浏览器登录需要本人操作的通行密钥、安全密钥或智能卡。联合、内置管理员和程序会话不会被要求。"
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "清除第二因素需要说明身份证明"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "重复的令牌参数被拒绝，合作方的注销令牌必须为 logout+jwt 类型（除非开启 federation.allowUntypedLogoutToken），转发地址需要 global.trustedProxies，内部错误文本只保留在日志中。"
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "SAML、WS-Federation 或联合请求的每个参数只提供一次"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "在查询字符串或正文中重复、或在两者中都提供的参数会被合并：正文优先于查询，重复表单字段以最后一个为准。"
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "以 HTTP 400（STS-CORE-0173）拒绝：在有协议错误页的端点上显示该错误页，在反向通道注销端点上作为 invalid_request 返回，在 /saml2、/saml11 和 /wsfed 下的其他所有路径上以纯文本返回。"
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "每个事件是 sts_audit 中的一个密封行，服务的数据库角色可以添加和读取行，除此之外什么也不能做；旧行只能通过表所有者的保留函数离开，该函数在每个领域中至少保留 1000 行。若该角色能够修改此表——它拥有该表，或对其持有 UPDATE、DELETE 或 TRUNCATE——则报告为未满足（STS-AUDIT-0019），服务仍继续运行。"
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "审计日志有一个目标：本服务自身的数据库或服务之外的目标"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "未启用任何审计导出目标时不作提示。"
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "只要 auditExport.localDatabase 处于开启状态（默认），本服务在其自身存储中保存的审计日志就计为目标；只有 postgres 或 MariaDB 存储能在重启后保留它。关闭该设置后，审计导出已关闭或未启用任何目标的领域不会启动，除非开启了 auditExport.allowNone。在该豁免下，此缺口会在此处、审计导出页面以及 GET /admin-api/audit-export（withoutDestination）中报告为未满足，并在每个进程中记录一次日志（STS-AUDIT-0017）。"
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "文件以加密方式到达恶意软件扫描器"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "仅提供或接受 AES-GCM，客户端未指定 enc 时也使用它，除非开启 crypto.allowCbcJwe。"
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "密码运算在经过验证的实现上运行"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "可以使用 HPKE KDF TurboSHAKE128 和 TurboSHAKE256，它们在 JavaScript 中运行，因为 OpenSSL 没有提供。本服务提供的任何 JWE alg 都不使用它们。"
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "在任何机密到达它们之前即被拒绝（STS-KEYS-0281）。此处 JWE alg 所指定的每个 HPKE KDF 都是 OpenSSL 上的 HKDF 或 SHAKE256，因此其他一切不变。"
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "开启（devices.requireCompliantDeviceForAdmin=auto）：签发策略的 device-required-admin 规则在令牌端点拒绝每一个并非来自本人合规已注册设备的控制台令牌和个人 admin:* 令牌（STS-DEVICE-0054）。当某位控制台管理员首次从合规设备获得此类令牌时，它按领域启用；在此之前每位管理员都会被放行，因此没有合规设备的安装永远不会被锁死；一旦启用便保持启用，而程序（部署的管理凭据）是重新进入的途径。目录 > 设备 会显示此领域是否已启用。"
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "撤销角色、成员资格或权限会吊销携带它的未过期令牌"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "关闭（oauth2.revokeOnAuthorizationChange=auto）：令牌在过期前保留签发时的内容，CAEP token-claims-change 是唯一的反应。设置 oauth2.revokeOnAuthorizationChange=on 以在此吊销。"
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "开启（oauth2.revokeOnAuthorizationChange=auto）：从某人处撤销角色或角色成员资格、某人离开组、撤销委托权限、从资源中移除权限或移除允许范围，都会立即吊销受影响的访问令牌和刷新令牌，这些令牌通过令牌登记册的索引查找，因此内省、刷新授权以及本服务自己的资源服务器都会拒绝它们。第三方仅凭签名验证的 JWT 访问令牌无法触及；CAEP 信号仍会发送。"
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

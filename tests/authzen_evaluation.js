@@ -65,6 +65,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHZEN_EVALUATION_CHILD';
@@ -409,25 +410,29 @@ async function childBody() {
   // -------------------------------------------------------------------------
   let since = marks.length;
   let r = await request(port, 'POST', URL, null, evaluation());
-  t.check(r.status === 401 && markedSince(since, 'STS-AUTHZEN-0015') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-AUTHZEN-0015') &&
           !r.headers['www-authenticate'] && r.json && r.json.error &&
-          r.json.error.status === 401,
+          r.json.error.status === HttpStatus.UNAUTHORIZED,
           'M1. no certificate is 401 (STS-AUTHZEN-0015), with no Bearer ' +
           'challenge on a door of certificates alone', brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, strayCred, evaluation());
-  t.check(r.status === 401 && markedSince(since, 'STS-AUTHZEN-0017'),
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-AUTHZEN-0017'),
           'M2. a verified certificate stored on no entry is 401 ' +
           '(STS-AUTHZEN-0017)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, otherCred, evaluation());
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0024') &&
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0024') &&
           /AUTHZEN_PEPS/.test(r.text),
           'M3. a stored certificate whose entry lacks AUTHZEN_PEPS is 403 ' +
           'on the policy (STS-AUTHZEN-0024)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, pepCred, evaluation());
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0026'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0026'),
           'M4. admitted and scoped to no application is 403 ' +
           '(STS-AUTHZEN-0026)', brief(r));
   // The scope an administrator sets (#1162 gives it a door; the attribute
@@ -438,7 +443,8 @@ async function childBody() {
   });
   since = marks.length;
   r = await request(port, 'POST', URL, pepCred, evaluation());
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0027'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0027'),
           'M5. scoped to two and naming neither is 400 (STS-AUTHZEN-0027)',
           brief(r));
 
@@ -453,28 +459,30 @@ async function childBody() {
   };
   r = await request(port, 'POST', URL, pepCred, asked(),
                     { 'x-request-id': 'az-req-1' });
-  t.check(r.status === 200 && r.json && r.json.decision === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === true &&
           r.headers['x-request-id'] === 'az-req-1' && !r.json.context,
           'D1. a Permit is 200 decision true, X-Request-ID is echoed, and ' +
           'no context is sent while authzen.returnReasons is off', brief(r));
   r = await request(port, 'POST', URL, pepCred,
                     asked({ action: { name: 'delete' } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false,
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false,
           'D2. a Deny is 200 decision false', brief(r));
   r = await request(port, 'POST', URL, pepCred,
                     asked({ action: { name: 'archive' } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false,
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false,
           'D3. NotApplicable is 200 decision false', brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, pepCred,
     asked({ resource: { properties: { classification: 'internal',
                                       colour: 'red' } } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0004'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0004'),
           'D4. an undeclared property is 400 (STS-AUTHZEN-0004)', brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, pepCred,
                     evaluation({ context: { application: 'payroll' } }));
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0025'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0025'),
           'D5. an application out of the caller\'s scope is 403 ' +
           '(STS-AUTHZEN-0025)', brief(r));
   r = await request(port, 'POST', URL, pepCred,
@@ -496,7 +504,7 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.returnReasons', false);
   });
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           r.json.context && r.json.context.xacml_decision === 'Deny',
           'D7. with authzen.returnReasons on, the context names the XACML ' +
           'decision', brief(r));
@@ -505,7 +513,8 @@ async function childBody() {
     asked({ action: { name: 'explode' },
             resource: { properties: { classification: 'internal',
                                       tags: ['a', 'b'] } } }));
-  t.check(r.status === 500 && markedSince(since, 'STS-AUTHZEN-0028') &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && markedSince(since,
+    'STS-AUTHZEN-0028') &&
           !(r.json && r.json.decision === false),
           'D8. a processing error the PDP reaches is 500 ' +
           '(STS-AUTHZEN-0028), never decision false', brief(r));
@@ -518,7 +527,8 @@ async function childBody() {
   });
   since = marks.length;
   r = await request(port, 'POST', URL, null, asked());
-  t.check(r.status === 401 && markedSince(since, 'STS-AUTHZEN-0018') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-AUTHZEN-0018') &&
           /^Bearer realm="[^"]+"/.test(String(r.headers['www-authenticate'])),
           'B1. no token is 401 (STS-AUTHZEN-0018) with WWW-Authenticate: ' +
           'Bearer realm="<issuer>" (section 11.3)', brief(r) + ' ' +
@@ -536,7 +546,8 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', URL, null, asked(),
                     { authorization: 'Bearer ' + token });
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0024'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0024'),
           'B2. the client out of authzen-peps is refused on the policy',
           brief(r));
   const entry = inRealm(function () {
@@ -548,13 +559,13 @@ async function childBody() {
   });
   r = await request(port, 'POST', URL, null, asked(),
                     { authorization: 'Bearer ' + token });
-  t.check(r.status === 200 && r.json && r.json.decision === true,
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === true,
           'B3. its own token, with its entry in authzen-peps and scoped to ' +
           'todo-app, is decided: true', brief(r));
   r = await request(port, 'POST', URL, null,
                     evaluation({ context: { application: CLIENT } }),
                     { authorization: 'Bearer ' + token });
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'B4. a client\'s own application is always in its scope',
           brief(r));
   inRealm(function () {
@@ -566,7 +577,7 @@ async function childBody() {
   // -------------------------------------------------------------------------
   r = await request(port, 'POST', URL, pepCred,
                     asked({ action: { name: 'approve' } }));
-  t.check(r.status === 200 && r.json && r.json.decision === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === false &&
           !r.json.context,
           'G1. a Permit with a step-up obligation, asked by a PEP that ' +
           'declared none, is false', brief(r));
@@ -576,7 +587,7 @@ async function childBody() {
                        supported_obligations: ['step-up'] } }));
   const handed = (r.json && r.json.context &&
                   r.json.context.obligations) || [];
-  t.check(r.status === 200 && r.json.decision === true &&
+  t.check(r.status === HttpStatus.OK && r.json.decision === true &&
           handed.length === 1 && handed[0].type === 'step-up' &&
           handed[0].properties.acr_value === 'phr',
           'G2. declared, it is true with the step-up in context.obligations',
@@ -599,7 +610,7 @@ async function childBody() {
   let ids = ((r.json && r.json.results) || []).map(function (one) {
     return one.type + ':' + one.id;
   });
-  t.check(r.status === 200 && ids.indexOf('user:azalice') >= 0 &&
+  t.check(r.status === HttpStatus.OK && ids.indexOf('user:azalice') >= 0 &&
           ids.indexOf('user:azpep') < 0 && r.json.page &&
           typeof r.json.page.next_token === 'string' &&
           Object.keys(r.json)[0] === 'page',
@@ -609,7 +620,7 @@ async function childBody() {
     subject: { type: 'service', id: 'ignored' }, action: { name: 'write' },
     resource: { type: 'document', id: 'doc-1' },
     context: { application: 'todo-app' } });
-  t.check(r.status === 200 && r.json.results.length === 0,
+  t.check(r.status === HttpStatus.OK && r.json.results.length === 0,
           'S2. a subject type this realm does not resolve has no candidates, ' +
           'and an id sent is ignored', brief(r));
   r = await request(port, 'POST', SEARCH + 'resource', pepCred, {
@@ -619,7 +630,7 @@ async function childBody() {
   ids = ((r.json && r.json.results) || []).map(function (one) {
     return one.id;
   });
-  t.check(r.status === 200 && ids.indexOf('azeval-front') >= 0 &&
+  t.check(r.status === HttpStatus.OK && ids.indexOf('azeval-front') >= 0 &&
           ids.indexOf('sts-authzen-api') >= 0 &&
           r.json.results.every(function (one) {
             return one.type === 'application';
@@ -632,13 +643,13 @@ async function childBody() {
   ids = ((r.json && r.json.results) || []).map(function (one) {
     return one.id;
   });
-  t.check(r.status === 200 && ids.indexOf('sts-authzen-api') >= 0 &&
+  t.check(r.status === HttpStatus.OK && ids.indexOf('sts-authzen-api') >= 0 &&
           ids.indexOf('azeval-front') < 0,
           'S4. the api type is the resource-server objects alone', brief(r));
   r = await request(port, 'POST', SEARCH + 'resource', pepCred, {
     subject: { type: 'user', id: 'azalice' }, action: { name: 'follow' },
     resource: { type: 'delegation' }, context: { application: 'todo-app' } });
-  t.check(r.status === 200 && r.json.results.length === 1 &&
+  t.check(r.status === HttpStatus.OK && r.json.results.length === 1 &&
           r.json.results[0].id === 'azeval-front|azeval-back',
           'S5. the delegation type is each declared relationship, ' +
           '<source>|<target>', brief(r));
@@ -650,7 +661,7 @@ async function childBody() {
   const names = ((r.json && r.json.results) || []).map(function (one) {
     return one.name;
   });
-  t.check(r.status === 200 && names.indexOf('read') >= 0 &&
+  t.check(r.status === HttpStatus.OK && names.indexOf('read') >= 0 &&
           names.indexOf('write') >= 0 && names.indexOf('delete') < 0 &&
           names.indexOf('approve') < 0,
           'S6. Action Search answers the policy\'s actions the subject is ' +
@@ -666,7 +677,7 @@ async function childBody() {
   const ignoredNames = ((r.json && r.json.results) || []).map(function (one) {
     return one.name;
   });
-  t.check(r.status === 200 &&
+  t.check(r.status === HttpStatus.OK &&
           ignoredNames.join() === names.join(),
           'S7. an Action Search carrying action, and an unknown member, ' +
           'ignores both and answers what S6 answered', brief(r));
@@ -681,8 +692,8 @@ async function childBody() {
                     first.json.page.next_token;
   const second = await request(port, 'POST', SEARCH + 'resource', pepCred,
     Object.assign({}, paged, { page: { limit: 1, token: pageToken } }));
-  t.check(first.status === 200 && first.json.results.length === 1 &&
-          !!pageToken && second.status === 200 &&
+  t.check(first.status === HttpStatus.OK && first.json.results.length === 1 &&
+          !!pageToken && second.status === HttpStatus.OK &&
           second.json.results.length === 1 &&
           second.json.results[0].id !== first.json.results[0].id &&
           first.json.page.total === second.json.page.total,
@@ -692,7 +703,8 @@ async function childBody() {
   r = await request(port, 'POST', SEARCH + 'resource', pepCred,
     Object.assign({}, paged, { action: { name: 'follow' },
                                page: { limit: 1, token: pageToken } }));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0043'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0043'),
           'S9. a token continued with a changed request is refused ' +
           '(STS-AUTHZEN-0043)', brief(r));
   inRealm(function () {
@@ -704,7 +716,7 @@ async function childBody() {
     config.setOverride('authzen.searchMaxCandidates', 1000);
     config.setOverride('authzen.searchEnabled', false);
   });
-  t.check(r.status === 200 && r.json.context &&
+  t.check(r.status === HttpStatus.OK && r.json.context &&
           r.json.context.incomplete === true,
           'S10. past authzen.searchMaxCandidates the answer says it is ' +
           'incomplete', brief(r));
@@ -716,7 +728,8 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.searchEnabled', true);
   });
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0044'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0044'),
           'S11. authzen.searchEnabled off answers 403', brief(r));
   // A resource type this service has no objects of (#936): the candidates
   // are the resource ids the policy names, each decided as that type.
@@ -726,14 +739,14 @@ async function childBody() {
   ids = ((r.json && r.json.results) || []).map(function (one) {
     return one.type + ':' + one.id;
   });
-  t.check(r.status === 200 && ids.join() === 'record:rec-1',
+  t.check(r.status === HttpStatus.OK && ids.join() === 'record:rec-1',
           'S12. a resource type with no objects here is searched over the ' +
           'resource ids the policy names: rec-1 permitted, rec-2 denied ' +
           'and not a result', brief(r));
   r = await request(port, 'POST', SEARCH + 'resource', pepCred, {
     subject: { type: 'user', id: 'azalice' }, action: { name: 'read' },
     resource: { type: 'record' }, context: { application: 'todo-app' } });
-  t.check(r.status === 200 && r.json.results.length === 0,
+  t.check(r.status === HttpStatus.OK && r.json.results.length === 0,
           'S13. a resource id the policy names is a result only where the ' +
           'policy permits it', brief(r));
 
@@ -756,25 +769,29 @@ async function childBody() {
     since = marks.length;
     r = await request(port, 'POST', kind[1], pepCred, kind[2],
                       { 'content-type': 'text/plain' });
-    t.check(r.status === 415 && markedSince(since, 'STS-AUTHZEN-0117') &&
-            r.json && r.json.error && r.json.error.status === 415,
+    t.check(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && markedSince(since,
+      'STS-AUTHZEN-0117') &&
+            r.json && r.json.error && r.json.error
+              .status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             'C' + (i + 1) + '. a request to the ' + kind[0] + ' endpoint ' +
             'sent as text/plain is 415 (STS-AUTHZEN-0117)', brief(r));
   }
   since = marks.length;
   r = await request(port, 'POST', URL, pepCred, asked(),
                     { 'content-type': null });
-  t.check(r.status === 415 && markedSince(since, 'STS-AUTHZEN-0117'),
+  t.check(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE && markedSince(since,
+    'STS-AUTHZEN-0117'),
           'C4. a request with no Content-Type is 415', brief(r));
   r = await request(port, 'POST', URL, pepCred, asked(),
                     { 'content-type': 'Application/JSON; charset=utf-8' });
-  t.check(r.status === 200 && r.json && r.json.decision === true,
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === true,
           'C5. application/json with a charset, in any case, is answered',
           brief(r));
   since = marks.length;
   r = await request(port, 'POST', URL, null, evaluation(),
                     { 'content-type': 'text/plain' });
-  t.check(r.status === 401 && markedSince(since, 'STS-AUTHZEN-0015') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-AUTHZEN-0015') &&
           !markedSince(since, 'STS-AUTHZEN-0117'),
           'C6. a caller nobody admitted is told 401 before the media type',
           brief(r));
@@ -904,12 +921,13 @@ async function childBody() {
     PREFIX + '/.well-known/authzen-configuration', null);
   const own = 'https://127.0.0.1:' + port + PREFIX;
   const doc = fromRoot.json || {};
-  t.check(fromRoot.status === 200 && doc.policy_decision_point === own &&
+  t.check(fromRoot.status === HttpStatus.OK && doc
+    .policy_decision_point === own &&
           doc.access_evaluation_endpoint === own + '/access/v1/evaluation' &&
           /no-store/.test(String(fromRoot.headers['cache-control'])),
           'W1. the inserted form names the realm\'s PDP by the base it is ' +
           'fetched under (section 9.2.3)', brief(fromRoot));
-  t.check(appended.status === 200 && appended.json &&
+  t.check(appended.status === HttpStatus.OK && appended.json &&
           appended.json.policy_decision_point === own,
           'W2. the appended form answers the same document', brief(appended));
   const advertised = Object.keys(doc).filter(function (key) {
@@ -935,7 +953,7 @@ async function childBody() {
   for (let i = 0; i < advertised.length; i += 1) {
     const at = String(doc[advertised[i]]).replace(/^https?:\/\/[^/]+/, '');
     const answered = await request(port, 'POST', at, null, {});
-    t.check(answered.status !== 404 && answered.status !== 0,
+    t.check(answered.status !== HttpStatus.NOT_FOUND && answered.status !== 0,
             'W4. ' + advertised[i] + ' is a registered route (' + at + ')',
             brief(answered));
   }
@@ -968,7 +986,8 @@ async function childBody() {
           'W8. authzen.signedMetadata off leaves it out', brief(r));
   r = await request(port, 'GET',
                     '/.well-known/authzen-configuration/realm/nowhere', null);
-  t.check(r.status === 404, 'W5. a path naming no realm is a 404', brief(r));
+  t.check(r.status === HttpStatus.NOT_FOUND,
+          'W5. a path naming no realm is a 404', brief(r));
   inRealm(function () {
     config.setOverride('authzen.enabled', false);
   });
@@ -977,7 +996,8 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.enabled', true);
   });
-  t.check(r.status === 403, 'W6. with the API off the document answers ' +
+  t.check(r.status === HttpStatus.FORBIDDEN,
+          'W6. with the API off the document answers ' +
           '403 rather than advertising an endpoint that does not', brief(r));
 
   // -------------------------------------------------------------------------
@@ -1004,10 +1024,11 @@ async function childBody() {
     Object.assign({ evaluations: items(['read', 'delete', 'bad']) }, top),
     { 'x-request-id': 'az-batch-1' });
   const all = (r.json && r.json.evaluations) || [];
-  t.check(r.status === 200 && all.length === 3 && all[0].decision === true &&
+  t.check(r.status === HttpStatus.OK && all.length === 3 &&
+          all[0].decision === true &&
           all[1].decision === false && all[2].decision === false &&
           all[2].context && all[2].context.error &&
-          all[2].context.error.status === 400 &&
+          all[2].context.error.status === HttpStatus.BAD_REQUEST &&
           r.headers['x-request-id'] === 'az-batch-1',
           'E1. execute_all answers every item in order, an item\'s own ' +
           'failure in its context.error and never hidden by the 200',
@@ -1024,18 +1045,20 @@ async function childBody() {
   r = await request(port, 'POST', BATCH, pepCred, Object.assign({
     evaluations: items(['read', 'delete', 'read']),
     options: { evaluations_semantic: 'deny_on_first_deny' } }, top));
-  t.check(r.status === 200 && r.json && r.json.evaluations.length === 2 &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.evaluations
+    .length === 2 &&
           r.json.evaluations[1].decision === false,
           'E3. deny_on_first_deny stops at the first false', brief(r));
   r = await request(port, 'POST', BATCH, pepCred, Object.assign({
     evaluations: items(['delete', 'read', 'delete']),
     options: { evaluations_semantic: 'permit_on_first_permit' } }, top));
-  t.check(r.status === 200 && r.json && r.json.evaluations.length === 2 &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.evaluations
+    .length === 2 &&
           r.json.evaluations[1].decision === true,
           'E4. permit_on_first_permit stops at the first true', brief(r));
   r = await request(port, 'POST', BATCH, pepCred,
                     Object.assign({ action: { name: 'read' } }, top));
-  t.check(r.status === 200 && r.json && r.json.decision === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.decision === true &&
           !r.json.evaluations,
           'E5. no evaluations is one evaluation, answered as the single ' +
           'endpoint answers it', brief(r));
@@ -1043,7 +1066,8 @@ async function childBody() {
   r = await request(port, 'POST', BATCH, pepCred, Object.assign({
     evaluations: items(['read']),
     options: { evaluations_semantic: 'sometimes' } }, top));
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0036'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0036'),
           'E6. an unknown semantic is 400 (STS-AUTHZEN-0036)', brief(r));
   inRealm(function () {
     config.setOverride('authzen.maxEvaluations', 2);
@@ -1055,7 +1079,8 @@ async function childBody() {
     config.setOverride('authzen.maxEvaluations', 64);
     config.setOverride('authzen.maxBodyBytes', 1024);
   });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0038'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0038'),
           'E7. a batch over authzen.maxEvaluations is 400 for the whole ' +
           'batch (STS-AUTHZEN-0038)', brief(r));
   since = marks.length;
@@ -1066,7 +1091,8 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.maxBodyBytes', 262144);
   });
-  t.check(r.status === 400 && markedSince(since, 'STS-AUTHZEN-0037'),
+  t.check(r.status === HttpStatus.BAD_REQUEST && markedSince(since,
+    'STS-AUTHZEN-0037'),
           'E8. a body over authzen.maxBodyBytes is 400 unread ' +
           '(STS-AUTHZEN-0037)', brief(r));
   r = await request(port, 'GET', '/.well-known/authzen-configuration' +
@@ -1085,7 +1111,8 @@ async function childBody() {
   });
   t.check(withBatch.access_evaluations_endpoint === own +
             '/access/v1/evaluations' &&
-          off.status === 403 && markedSince(since, 'STS-AUTHZEN-0039') &&
+          off.status === HttpStatus.FORBIDDEN && markedSince(since,
+            'STS-AUTHZEN-0039') &&
           without.json && !without.json.access_evaluations_endpoint,
           'E9. the metadata names the batch endpoint while it is on, and ' +
           'with authzen.batchEnabled off the route answers 403 and the ' +
@@ -1109,7 +1136,8 @@ async function childBody() {
   });
   since = marks.length;
   r = await request(port, 'GET', CATALOGUE, pullCred);
-  t.check(r.status === 401 && markedSince(since, 'STS-XACML-0289') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-XACML-0289') &&
           /under either/.test(r.text) &&
           /PEP_ASSERTION_KEY/.test(r.text),
           'K0a. under the default an admitted certificate alone is refused ' +
@@ -1120,12 +1148,14 @@ async function childBody() {
   });
   since = marks.length;
   r = await request(port, 'GET', CATALOGUE, null);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0007'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0007'),
           'K1. the catalogue is behind the pull\'s gate: no certificate is ' +
           '403 (STS-XACML-0007)', brief(r));
   since = marks.length;
   r = await request(port, 'GET', CATALOGUE, pepCred);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0009'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0009'),
           'K2. an AuthZEN caller is not a remote PEP: AUTHZEN_PEPS without ' +
           'REMOTE_PEPS is 403 (STS-XACML-0009)', brief(r));
   // #1827's follow-up: the PEP door reads a TOKEN where one is presented.
@@ -1137,7 +1167,8 @@ async function childBody() {
   const notAToken = { Authorization: 'DPoP not.a.token', DPoP: 'x' };
   since = marks.length;
   r = await request(port, 'GET', CATALOGUE, pullCred, undefined, notAToken);
-  t.check(r.status === 401 && markedSince(since, 'STS-XACML-0291') &&
+  t.check(r.status === HttpStatus.UNAUTHORIZED && markedSince(since,
+    'STS-XACML-0291') &&
           /^DPoP /.test(String(r.headers['www-authenticate'] || '')),
           'K2a. a token beside an admitted certificate decides: one that ' +
           'does not verify is 401 with a DPoP challenge (STS-XACML-0291)',
@@ -1149,7 +1180,7 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('xacml.pepAuthentication', 'either');
   });
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'K2b. under xacml.pepAuthentication certificate the header is not ' +
           'read and the certificate admits the pull', brief(r));
   const pulled = await request(port, 'GET', CATALOGUE, pullCred);
@@ -1164,7 +1195,7 @@ async function childBody() {
     return answer.json ? String(answer.json.syncToken || '') : '';
   };
   const firstToken = tokenOf(pulled);
-  t.check(pulled.status === 200 && pulledRows.length === 2 &&
+  t.check(pulled.status === HttpStatus.OK && pulledRows.length === 2 &&
           classification.object === 'resource' &&
           classification.attributeId === 'urn:example:classification' &&
           classification.category ===
@@ -1194,7 +1225,7 @@ async function childBody() {
           'no-store', JSON.stringify(pulled.headers));
   r = await request(port, 'GET', CATALOGUE + '?since=' +
                     encodeURIComponent(firstToken), pullCred);
-  t.check(r.status === 304 && r.text === '',
+  t.check(r.status === HttpStatus.NOT_MODIFIED && r.text === '',
           'K6. ?since=<token> of an unchanged catalogue is 304', brief(r));
   const policiesBefore = await request(port, 'GET',
     PREFIX + '/xacml/pep/policies', pullCred);
@@ -1209,11 +1240,13 @@ async function childBody() {
   const policiesAfter = await request(port, 'GET',
     PREFIX + '/xacml/pep/policies', pullCred);
   const secondToken = tokenOf(r);
-  t.check(r.status === 200 && secondToken && secondToken !== firstToken &&
+  t.check(r.status === HttpStatus.OK && secondToken &&
+          secondToken !== firstToken &&
           ((r.json && r.json.rows) || []).length === 3,
           'K7. a new row moves the token, and ?since= of the old one is ' +
           'answered whole', brief(r));
-  t.check(policiesBefore.status === 200 && policiesAfter.status === 200 &&
+  t.check(policiesBefore.status === HttpStatus.OK && policiesAfter
+    .status === HttpStatus.OK &&
           tokenOf(policiesBefore) === tokenOf(policiesAfter),
           'K8. /xacml/pep/policies\' own token does not move with the ' +
           'catalogue: the two pulls are two contracts',
@@ -1225,7 +1258,7 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.returnReasons', false);
   });
-  t.check(r.status === 200 && tokenOf(r) !== secondToken && r.json &&
+  t.check(r.status === HttpStatus.OK && tokenOf(r) !== secondToken && r.json &&
           r.json.settings.returnReasons === true,
           'K9. a setting that changes the answer moves the token too',
           brief(r));
@@ -1252,19 +1285,19 @@ async function childBody() {
   });
   const fgaAfter = r.json ? r.json.fgaApplications : null;
   t.check(Array.isArray(fgaBefore) &&
-          fgaBefore.indexOf('azeval-front') < 0 && r.status === 200 &&
+          fgaBefore.indexOf('azeval-front') < 0 && r.status === HttpStatus.OK &&
           Array.isArray(fgaAfter) && fgaAfter.indexOf('azeval-front') >= 0 &&
           tokenOf(r) !== thirdToken,
           'K10. the applications that enforce fine-grained authorization ' +
           'are named (fgaApplications), and switching one on moves the ' +
           'token', JSON.stringify([fgaBefore, fgaAfter]));
-  t.check(policiesBeforeFga.status === 200 &&
+  t.check(policiesBeforeFga.status === HttpStatus.OK &&
           tokenOf(policiesBeforeFga) === tokenOf(policiesAfterFga),
           'K11. /xacml/pep/policies\' token does not move with the switch',
           tokenOf(policiesBeforeFga) + ' / ' + tokenOf(policiesAfterFga));
   r = await request(port, 'GET', CATALOGUE + '?since=' +
                     encodeURIComponent(thirdToken), pullCred);
-  t.check(r.status === 304,
+  t.check(r.status === HttpStatus.NOT_MODIFIED,
           'K12. switching it off again restores the catalogue the edge ' +
           'held, token and all', brief(r));
 
@@ -1308,7 +1341,8 @@ async function childBody() {
   r = await request(port, 'GET', CALLERS, null);
   const noCert = r;
   r = await request(port, 'GET', CALLERS, pepCred);
-  t.check(noCert.status === 403 && r.status === 403 &&
+  t.check(noCert.status === HttpStatus.FORBIDDEN && r
+    .status === HttpStatus.FORBIDDEN &&
           markedSince(since, 'STS-XACML-0007') &&
           markedSince(since, 'STS-XACML-0009'),
           'P1. the callers are behind the pull\'s gate: no certificate and ' +
@@ -1320,7 +1354,8 @@ async function childBody() {
   const pepDigests = (pepEntry.certificates || []).map(function (one) {
     return one.sha256;
   });
-  t.check(listed.status === 200 && !!pepName && pepEntry.name === pepName &&
+  t.check(listed.status === HttpStatus.OK && !!pepName && pepEntry
+    .name === pepName &&
           JSON.stringify(pepDigests) === JSON.stringify([hex(pepCred)]) &&
           pepEntry.certificates[0].source === 'stored' &&
           JSON.stringify(pepEntry.applications) ===
@@ -1347,7 +1382,7 @@ async function childBody() {
           JSON.stringify(listed.headers));
   r = await request(port, 'GET', CALLERS + '?since=' +
                     encodeURIComponent(callersToken), pullCred);
-  t.check(r.status === 304 && r.text === '',
+  t.check(r.status === HttpStatus.NOT_MODIFIED && r.text === '',
           'P5. ?since=<token> of an unchanged list is 304', brief(r));
   const policiesToken = tokenOf(await request(port, 'GET',
     PREFIX + '/xacml/pep/policies', pullCred));
@@ -1362,7 +1397,8 @@ async function childBody() {
                     encodeURIComponent(callersToken), pullCred);
   const afterMember = tokenOf(r);
   const otherEntry = callerNamed(r, otherDn) || {};
-  t.check(r.status === 200 && afterMember && afterMember !== callersToken &&
+  t.check(r.status === HttpStatus.OK && afterMember &&
+          afterMember !== callersToken &&
           ((otherEntry.certificates || [])[0] || {}).sha256 ===
             hex(otherCred) &&
           JSON.stringify(otherEntry.applications) === '[]',
@@ -1417,7 +1453,7 @@ async function childBody() {
     ? nodeCrypto.createHash('sha256').update(
       new nodeCrypto.X509Certificate(issued.issued.certificatePem).raw)
       .digest('hex') : '';
-  t.check(issuedAnswer.status === 200 && !!issuedName &&
+  t.check(issuedAnswer.status === HttpStatus.OK && !!issuedName &&
           issuedEntry.name === issuedName && afterIssue !== afterScope &&
           ((issuedEntry.certificates || [])[0] || {}).sha256 ===
             issuedDigest &&
@@ -1443,7 +1479,7 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.callerAuthentication', 'mtls');
   });
-  t.check(r.status === 200 && r.json && r.json.door === 'bearer' &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.door === 'bearer' &&
           r.json.callers.length === 0 && tokenOf(r) !== afterRevoke,
           'P11. a realm whose door is a token lists no caller: a ' +
           'certificate alone does not meet it', brief(r));
@@ -1489,7 +1525,7 @@ async function childBody() {
     ['X6', 'getSettings', '/xacml/pep/settings'],
     ['X7', 'getProxy', '/xacml/pep/proxy']]) {
     r = await request(port, 'GET', PREFIX + one[2], pullCred);
-    t.check(r.status === 200, one[0] + '. ' + one[2] + ' answers 200',
+    t.check(r.status === HttpStatus.OK, one[0] + '. ' + one[2] + ' answers 200',
             brief(r));
     heldToModel(one[0], one[1], r);
   }
@@ -1526,7 +1562,7 @@ async function childBody() {
   });
   r = await request(port, 'GET',
                     PREFIX + '/xacml/pep/policies?pep=azforeign', pullCred);
-  t.check(r.status === 200 && seenOf('azforeign') === foreignSeen &&
+  t.check(r.status === HttpStatus.OK && seenOf('azforeign') === foreignSeen &&
           seenOf('azpull') !== pullSeen,
           'X11. a pull naming another PEP with ?pep= touches the ' +
           'certificate\'s row (azpull) and leaves the named one alone',
@@ -1558,9 +1594,10 @@ async function childBody() {
                                 undefined, { 'if-none-match': '"other"' });
     const since = await request(port, 'GET', PREFIX + one[1] + '?since=' +
                                 encodeURIComponent(bare), pullCred);
-    t.check(full.status === 200 && /^"[^"]+"$/.test(etag) &&
-            answers.join() === '304,304,304,304' && other.status === 200 &&
-            since.status === 304,
+    t.check(full.status === HttpStatus.OK && /^"[^"]+"$/.test(etag) &&
+            answers.join() === '304,304,304,304' && other
+              .status === HttpStatus.OK &&
+            since.status === HttpStatus.NOT_MODIFIED,
             'X12. ' + one[1] + ' answers 304 to If-None-Match (as sent, ' +
             'weak, in a list, *), 200 to another tag, and 304 to ?since=',
             JSON.stringify({ etag: etag, answers: answers,
@@ -1579,7 +1616,8 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'POST', PREFIX + '/xacml/pep/heartbeat', pullCred,
                     beat);
-  t.check(r.status === 404 && markedSince(since, 'STS-XACML-0021'),
+  t.check(r.status === HttpStatus.NOT_FOUND && markedSince(since,
+                                                           'STS-XACML-0021'),
           'X13. a heartbeat from a PEP that is not registered is 404 ' +
           '(STS-XACML-0021)', brief(r));
   heldToModel('X13', 'postHeartbeat', r);
@@ -1592,8 +1630,9 @@ async function childBody() {
   const noDirRegister = await request(port, 'POST',
     PREFIX + '/xacml/pep/register', pullCred, { name: 'azpull' });
   pepRegistry.setDirectory(directoryWas);
-  t.check(noDirBeat.status === 503 && markedSince(since, 'STS-XACML-0026') &&
-          noDirRegister.status === 503 &&
+  t.check(noDirBeat.status === HttpStatus.SERVICE_UNAVAILABLE &&
+          markedSince(since, 'STS-XACML-0026') &&
+          noDirRegister.status === HttpStatus.SERVICE_UNAVAILABLE &&
           markedSince(sinceRegister, 'STS-XACML-0026'),
           'X13. with no directory the heartbeat and the registration are ' +
           '503 (STS-XACML-0026), not 404 and 400',
@@ -1602,7 +1641,8 @@ async function childBody() {
   heldToModel('X13', 'postRegister', noDirRegister);
   r = await request(port, 'POST', PREFIX + '/xacml/pep/register', pullCred,
                     { name: 'azpull' });
-  t.check(r.status === 201, 'X13. and azpull registers again', brief(r));
+  t.check(r.status === HttpStatus.CREATED, 'X13. and azpull registers again',
+          brief(r));
 
   // X14. POST /xacml/pip ANSWERS THE GATE AND THE OFF SWITCH IN ITS OWN XML
   // (#1830), as it does its own refusals; the codes recorded are the same.
@@ -1624,7 +1664,8 @@ async function childBody() {
           'X14. the gate\'s refusal at /xacml/pip is a 403 PIPError, ' +
           'access_denied (STS-XACML-0007)', brief(r));
   r = await request(port, 'GET', PREFIX + '/xacml/pep/policies', null);
-  t.check(r.status === 403 && r.json && r.json.error === 'access_denied',
+  t.check(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+    .error === 'access_denied',
           'X14. and the same refusal on /xacml/pep/* stays JSON', brief(r));
   inRealm(function () {
     config.setOverride('xacml.remotePeps', false);
@@ -1639,7 +1680,8 @@ async function childBody() {
   });
   t.check(pipRefusal(r, 501, 'not_implemented') &&
           markedSince(since, 'STS-XACML-0002') &&
-          offPolicies.status === 501 && offPolicies.json &&
+          offPolicies.status === HttpStatus.NOT_IMPLEMENTED && offPolicies
+            .json &&
           offPolicies.json.error === 'not_implemented',
           'X14. with remote PEPs off /xacml/pip is a 501 PIPError, ' +
           'not_implemented (STS-XACML-0002), and /xacml/pep/* a JSON 501',
@@ -1656,13 +1698,15 @@ async function childBody() {
   inRealm(function () {
     config.setOverride('authzen.enabled', true);
   });
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0013') &&
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0013') &&
           !/STS-/.test(String(r.text || '')),
           'O1. authzen.enabled off is 403 (STS-AUTHZEN-0013, never sent), ' +
           'the route ' +
           'still registered', brief(r));
   r = await request(port, 'POST', '/access/v1/evaluation', pepCred, asked());
-  t.check(r.status === 401 || r.status === 403,
+  t.check(r.status === HttpStatus.UNAUTHORIZED || r
+    .status === HttpStatus.FORBIDDEN,
           'O2. the default realm\'s door is another realm\'s: azpep is ' +
           'nobody there', brief(r));
 

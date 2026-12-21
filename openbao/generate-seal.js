@@ -20,8 +20,9 @@ const path = require('path');
 const FILE = process.env.STS_BAO_SEAL_KEY_FILE ||
   '/openbao/file/seal/seal.key';
 // The server runs as uid 100 in that image, as generate-tls.js says.
-const SERVER_UID = 100;
-const SERVER_GID = 1000;
+const OpenbaoProperties = require('./properties');
+const SERVER_UID = OpenbaoProperties.SERVER_UID;
+const SERVER_GID = OpenbaoProperties.SERVER_GID;
 
 /**
  * Writes the seal key if there is none.

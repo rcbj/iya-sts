@@ -183,9 +183,9 @@ class CertificateDialogView {
   }
 
   // An extension's decoded value, as whatever shape it came in. A list is a
-  // list, an object is its members, and anything else is text — the vendored
-  // `extensionValueText()` is the fallback, so no shape can print as
-  // "[object Object]".
+  // list, an object is its members, and anything else is text —
+  // `x509.extensionValueText()` (this service's own since #1280) is the
+  // fallback, so no shape can print as "[object Object]".
   static valueHtml(value: Json, text: Json, t: Json): string {
     if (Array.isArray(value)) {
       return value.length

@@ -44,7 +44,9 @@
 //   * every fetch goes through `federation/federation_http.ts`'s
 //     `fetchPublished()` — https with the certificate verified, no redirect,
 //     a body cap and a timeout, the outbound kill switch honoured, and in
-//     product mode no internal address (`mode.dialsInternalAddresses()`).
+//     product a private address dialled and pinned when
+//     security.outboundAllowedHosts admits it, with a literal public IP or
+//     cloud metadata address refused.
 //
 // And nothing an UNAUTHENTICATED request asks for starts a walk: the resolve
 // endpoint answers from what is already resolved (18.1's last paragraph);
@@ -57,8 +59,9 @@
 // The default topology (rcbj's answer 1) makes every realm of this service a
 // Subordinate of the default realm, so a chain from one realm to the Trust
 // Anchor passes through entities that are THIS PROCESS. Dialling them would
-// be dialling itself — an internal address, refused in product — and would
-// depend on the public address routing back in. `deps.local(entityId)`
+// be dialling itself — a private address this process already answers —
+// and would depend on the public address routing back in.
+// `deps.local(entityId)`
 // answers for those in process, producing exactly the statement the endpoint
 // would have served, and the chain is validated exactly as a remote one is:
 // the signatures are checked, not assumed.
@@ -67,6 +70,7 @@
 import helpers = require('../common/helpers');
 import EntityStatement = require('./entity_statement');
 import MetadataPolicy = require('./metadata_policy');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -507,7 +511,7 @@ class TrustChain {
     }
     const accept = 'application/entity-statement+jwt';
     const answer = await fetch(url, accept);
-    if (!answer.ok || answer.status !== 200) {
+    if (!answer.ok || answer.status !== HttpStatus.OK) {
       log.debug("Leaving TrustChain.obtain(). Not fetched.");
       return { ok: false, code: CODE_CONFIGURATION, why: url + ' answered ' +
                (answer.status || 'nothing') + (answer.why ? ': ' + answer.why

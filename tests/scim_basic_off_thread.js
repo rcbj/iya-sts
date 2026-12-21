@@ -33,6 +33,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'scim_basic_off_thread',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const credentials = require('../common/credentials');
 const config = require('../common/config');
@@ -83,7 +84,7 @@ async function run(t) {
     poolAnswer = { ok: false, reason: 'wrong-password' };
     const refused = await scimAuth.authenticateSpent(
       basicRequest('scim-caller', 'right'), 'read');
-    t.check(!refused.ok && refused.status === 401,
+    t.check(!refused.ok && refused.status === HttpStatus.UNAUTHORIZED,
             'the decision IS the pool\'s verdict: a refusal from the pool ' +
             'refuses, even for a password the thread would have accepted',
             JSON.stringify({ ok: refused.ok, status: refused.status }));

@@ -61,6 +61,32 @@ then
 fi
 export GNAP_PUSH_HOST="${TASK_IP:-localhost}"
 
+# THE NAME THE JOBS' CRLs ARE SERVED AT (#2403): this task's private DNS name,
+# which the environment's nodes list by its domain in pki.revocationInternalHosts
+# (environment/locals.tf). A product node refuses a revocation address that
+# resolves to a private address it is not told about (STS-PKI-0326), and an
+# address cannot be listed before the task starts. The metadata's name, or
+# the one AWS gives that address in this region; the address when neither.
+TASK_NAME="$(node -e '
+  fetch(process.env.ECS_CONTAINER_METADATA_URI_V4 + "/task")
+    .then(function (r) { return r.json(); })
+    .then(function (t) {
+      process.stdout.write(t.Containers[0].Networks[0].PrivateDNSName || "");
+    }, function () { process.stdout.write(""); });' 2>/dev/null)"
+if [ -z "${TASK_NAME}" ] && [ -n "${TASK_IP}" ];
+then
+  region="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+  if [ "${region}" = "us-east-1" ];
+  then
+    TASK_NAME="ip-${TASK_IP//./-}.ec2.internal"
+  elif [ -n "${region}" ];
+  then
+    TASK_NAME="ip-${TASK_IP//./-}.${region}.compute.internal"
+  fi
+fi
+export TEST_CRL_HOST="${TASK_NAME:-${GNAP_PUSH_HOST}}"
+echo "run-in-task: the jobs' CRLs are served at ${TEST_CRL_HOST}."
+
 deadline=$(( $(date +%s) + ${STS_SUITE_WAIT_SECS:-900} ))
 # VERIFIED (2026-11-20): tests/tools/trust.js's anchorsFor() answers the
 # system roots, or with them the Root the service publishes on its

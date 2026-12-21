@@ -50,6 +50,7 @@ const kit = require('./wallet_kit');
 const log = require('bunyan').createLogger({
   name: 'authn_mechanism_enforcement',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -252,7 +253,8 @@ function childMain() {
     const who = w.browser();
     const screen = await viewAt(who, screenAt);
     const sv = screen.view || {};
-    note(/^\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(screenAt) && screen.status === 200 &&
+    note(/^\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(screenAt) && screen
+      .status === HttpStatus.OK &&
          sv.screen === true && sv.password === false &&
          !sv.email.code && !sv.email.link && !sv.kerberos &&
          sv.wallet && /\/authn\/wallet/.test(sv.wallet.href) &&
@@ -278,13 +280,13 @@ function childMain() {
     const other = w.browser();
     const bare = await viewAt(other, elsewhereAt);
     const bv = bare.view || {};
-    note(bare.status === 200 && bv.screen === false &&
+    note(bare.status === HttpStatus.OK && bv.screen === false &&
          bv.wallet && /\/authn\/wallet/.test(bv.wallet.href),
          'E. nothing on the screen allowed: no username or password, only ' +
          'the doors it allows', elsewhereAt + ' ' + bare.status);
     const refused = await passwordAct(other, elsewhereAt, 'mech-alice');
     note(refused.code === 'STS-AUTHN-0298' && !w.sessionOf(other) &&
-         refused.status === 400 &&
+         refused.status === HttpStatus.BAD_REQUEST &&
          /requires signing in with/.test(refused.text),
          'E. a password posted anyway is refused at the door, the screen ' +
          'drawn again saying what it allows',
@@ -314,7 +316,7 @@ function childMain() {
       '&redirect_uri=' + encodeURIComponent('https://rp.mech.example/cb');
     const reprompt = await w.request('GET', authorize,
                                      { browser: signedIn });
-    note(reprompt.status === 302 &&
+    note(reprompt.status === HttpStatus.FOUND &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(reprompt.headers.location)) &&
          reprompt.code === 'STS-OAUTH-0945',
          'F. an authorization request on a password session, for a client ' +
@@ -323,7 +325,7 @@ function childMain() {
          reprompt.code);
     const passive = await w.request('GET', authorize + '&prompt=none',
                                     { browser: signedIn });
-    note(passive.status === 302 &&
+    note(passive.status === HttpStatus.FOUND &&
          /^https:\/\/rp\.mech\.example\/cb\?.*error=login_required/
            .test(String(passive.headers.location)) &&
          passive.code === 'STS-OAUTH-0946',
@@ -339,7 +341,7 @@ function childMain() {
       '&wtrealm=' + encodeURIComponent('urn:mech:wsfed') +
       '&wreply=' + encodeURIComponent('https://rp.mech.example/wsfed');
     const wsfed = await w.request('GET', signIn, { browser: signedIn });
-    note(wsfed.status === 303 &&
+    note(wsfed.status === HttpStatus.SEE_OTHER &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(wsfed.headers.location)) &&
          wsfed.code === 'STS-WSFED-0017',
          'G. a WS-Federation sign-in on a password session is sent to sign ' +
@@ -347,7 +349,7 @@ function childMain() {
          wsfed.code);
     const back = await w.request('GET', signIn + '&sts_mechanism_retry=1',
                                  { browser: signedIn });
-    note(back.status === 403 && back.code === 'STS-WSFED-0018',
+    note(back.status === HttpStatus.FORBIDDEN && back.code === 'STS-WSFED-0018',
          'G. and refused when it comes back from that trip still unmet',
          back.status + ' ' + back.code);
 

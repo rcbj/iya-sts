@@ -60,9 +60,9 @@ import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import pki = require('../common/pki');
+import stsCrypto = require('../common/crypto');
 import personAssertions = require('../common/person_assertions');
 import tlsClient = require('../common/tls_client_certificates');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -71,9 +71,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // THE TWO PROFILES. Their names on the page are the page's own (the
 // `portal.signingKey.*` catalog); the grant type is what the one-time card
@@ -191,6 +188,85 @@ class AccountSigningKey {
     };
   }
 
+  // THE KEY ALGORITHMS A PROFILE'S FORM OFFERS (#2694): `pki.js`'s
+  // `signingKeyAlgorithms()`, the list the console's leaf form offers, so
+  // the portal offers nothing `issueSigningKeyPair()` would refuse. Without
+  // a certificate authority there is nothing to offer and the form is not
+  // drawn; the list is then empty rather than an error.
+  //
+  // EACH WITH ITS NAME AND ITS FAMILY (#2713), because the select drew the
+  // bare id (`ml-dsa-65`) and a person cannot be expected to know one. The
+  // name is the registry's label, the one the console's leaf form draws, and
+  // a proper noun in every language; the family is `pki.signingKeyFamily()`'s
+  // TOKEN, which the browser draws from its catalog — the API stays
+  // language-free. An algorithm with no family is left out: ML-KEM, which
+  // the console's application forms offer for an encryption certificate and
+  // which can sign no assertion, was on this list with #2694.
+  /**
+   * The key algorithms a signing key pair of one profile may be issued
+   * with, each named and classified.
+   *
+   * @param purpose - the profile's id, `jwt` or `saml`
+   * @returns `[{ id, name, family }]`
+   */
+  keyAlgChoicesFor(purpose: string): Json[] {
+    const { log, pki } = this.deps;
+    log.debug("Entering AccountSigningKey.keyAlgChoicesFor(). " + purpose);
+    // AN RFC 7523 KEY IS A JOSE KEY, so while `keys.postQuantumSigning` is
+    // off its post-quantum and composite choices are not offered (nor, since
+    // the act holds `key_alg` to this list, issued): every assertion such a
+    // key signed would be refused at the JOSE door (STS-KEYS-0157), a
+    // certificate issued to be useless. The DID key (#2714) refuses the
+    // same case; `pki.signingKeyAlgorithms()` is the console's leaf list,
+    // which is not only for JOSE, and is left as it is.
+    const pqOn = stsCrypto.postQuantumSigningOn();
+    let out: Json[] = [];
+    try {
+      out = (pki.signingKeyAlgorithms(undefined, purpose) || [])
+        .map(function (one: Json): Json {
+          return { id: String(one.id),
+                   name: String(one.label || one.id)
+                     .replace(/ \(composite\)$/, ''),
+                   family: pki.signingKeyFamily(String(one.id)) };
+        })
+        .filter(function (one: Json): boolean {
+          return !!one.family &&
+            (purpose !== 'jwt' || one.family === 'classical' || pqOn);
+        });
+    } catch (e) {
+      log.debug("Caught in AccountSigningKey.keyAlgChoicesFor(): " +
+                ((e && e.message) || e));
+      out = [];
+    }
+    log.debug("Leaving AccountSigningKey.keyAlgChoicesFor(). " + out.length);
+    return out;
+  }
+
+  // WHAT THE FORM'S FIRST CHOICE, "the certificate authority's", IS (#2713):
+  // the Issuing CA's key algorithm as `issueSigningKeyPair()` would raise it
+  // for this profile, so the default is named rather than implied. Empty
+  // without a hierarchy, when the form is not drawn anyway.
+  /**
+   * The key algorithm an unnamed request of one profile is issued with.
+   *
+   * @param purpose - the profile's id, `jwt` or `saml`
+   * @returns the id, or ''
+   */
+  defaultKeyAlgFor(purpose: string): string {
+    const { log, pki } = this.deps;
+    log.debug("Entering AccountSigningKey.defaultKeyAlgFor(). " + purpose);
+    let out = '';
+    try {
+      out = String(pki.defaultSigningKeyAlg(undefined, purpose) || '');
+    } catch (e) {
+      log.debug("Caught in AccountSigningKey.defaultKeyAlgFor(): " +
+                ((e && e.message) || e));
+      out = '';
+    }
+    log.debug("Leaving AccountSigningKey.defaultKeyAlgFor(). " + out);
+    return out;
+  }
+
   // The signed-in person's `mail`, off their own entry, for the rfc822Name a
   // certificate picker shows beside the common name. Absent is fine.
   /**
@@ -249,8 +325,10 @@ class AccountSigningKey {
       signIn: helpers.rebaseTo(root, 'authn') + '/tls/sign-in',
       trusted: !!report.trusted, note: String(report.note || ''),
       maxPerPerson: Number(report.maxPerPerson || 0),
-      keyAlgs: (tlsClient.KEY_ALGS || []).slice(0),
-      defaultKeyAlg: tlsClient.DEFAULT_KEY_ALG,
+      // What this realm's RSA floor admits (#2595), from the report.
+      keyAlgs: (report.keyAlgorithms || tlsClient.KEY_ALGS || []).slice(0),
+      defaultKeyAlg: String(report.defaultKeyAlg ||
+                            tlsClient.DEFAULT_KEY_ALG),
       held: held.map(function (one: Json): Json {
         return { label: String(one.label || ''),
                  serialHex: String(one.serialHex || ''),
@@ -305,10 +383,25 @@ class AccountSigningKey {
       reasons: (personAssertions.REVOCATION_REASONS || []).slice(0),
       profiles: SIGNING_KEY_PROFILES.map(function (profile) {
         const mine = self.heldProfile(held, profile);
+        const choices = self.keyAlgChoicesFor(profile.id);
         return { id: profile.id, rfc: profile.rfc,
                  grantType: profile.grantType,
                  held: mine,
-                 atCap: max > 0 && mine.valid >= max };
+                 // What the form may ask for (#2694): every key algorithm
+                 // this realm's floors admit for the profile, post-quantum
+                 // ones among them; the form's first choice, empty, is the
+                 // certificate authority's, as it always was.
+                 keyAlgs: choices.map(function (one: Json): string {
+                   return one.id;
+                 }),
+                 // The same, named and classified, and the default the
+                 // empty choice stands for (#2713).
+                 keyAlgChoices: choices,
+                 defaultKeyAlg: self.defaultKeyAlgFor(profile.id),
+                 // Every unexpired key pair counts, revoked ones too,
+                 // but one a rotation replaced (#2373).
+                 atCap: max > 0 && !!held &&
+                        personAssertions.atCap(username, profile.id) };
       }),
       tls: this.tlsView(username, base),
       fresh: fresh || null
@@ -407,11 +500,14 @@ class AccountSigningKey {
         username: username,
         label: String(body.label || '').trim(),
         keyAlg: body.key_alg,
-        email: this.mailOf(username)
+        email: this.mailOf(username),
+        replaces: Array.isArray(body.replaces) ? body.replaces : undefined
       });
       if (!made.ok) {
         log.debug("Leaving AccountSigningKey.act(). Not issued.");
-        return refuse(400, codeOf(made, 'STS-PORTAL-0041'),
+        // 429 or 503 where the holder's issuance lock said so (#2373).
+        return refuse(Number(made.status) || 400,
+          codeOf(made, 'STS-PORTAL-0041'),
           (made.errors || ['A TLS client certificate could not be ' +
                            'issued.'])[0]);
       }
@@ -498,101 +594,153 @@ class AccountSigningKey {
         log.debug("Leaving AccountSigningKey.act(). Label refused.");
         return refuse(400, 'STS-PKI-0225', labelSaid);
       }
-      if (personAssertions.atCap(username, profile.id)) {
-        log.debug("Leaving AccountSigningKey.act(). At the cap.");
-        return refuse(400, 'STS-PKI-0223', 'You already hold ' +
-          personAssertions.maxPerPerson() + ' ' + profile.rfc + ' signing ' +
-          'key pairs that are still valid, which is the most this service ' +
-          'issues to one person. Revoke one you no longer use and generate ' +
-          'again.');
-      }
-      // RATE LIMITED, two settings since 2026-09-12 whose defaults are the
-      // five it was: per identity, and per address so that everybody behind
-      // one NAT does not share five key generations a window between them.
-      const allowed = await limited();
-      if (!allowed.ok) {
-        log.debug("Leaving AccountSigningKey.act(). Rate limited.");
-        return refuse(429, codeOf(allowed, 'STS-PORTAL-0020'),
-                      allowed.detail);
-      }
-      const issued: Json = await pki.issueSigningKeyPair(undefined, {
-        identifier: username,
-        purpose: profile.id,
-        // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE (a service
-        // account's `urn:sts:sa:<name>`, #1827, `pki.js` decides), and the whole
-        // reason this page may exist: it holds the key to asserting about its
-        // own holder even when it is presented on its `x5c` alone.
-        subjectKind: 'person',
-        commonName: username,
-        days: config.value('pki.leafLifetimeDays')
-      });
-      if (!issued.ok) {
-        log.debug("Leaving AccountSigningKey.act(). The issue failed.");
-        return refuse(400, codeOf(issued, 'STS-PORTAL-0029'),
-          (issued.errors || ['A key pair could not be issued.'])[0]);
-      }
-      const record = issued.issued;
-      const written: Json = personAssertions.write(username, record,
-        { purpose: profile.id, label: label, initiatingEntity: 'user',
-          via: 'portal' });
-      if (!written.ok) {
-        // THE KEY PAIR IS GONE AND THE PAGE SAYS SO. `common/pki.js` hands
-        // one over ONCE and keeps no copy, so a failed write is not a state
-        // to retry from.
-        log.error(ctx.errorCodes.tag('STS-PORTAL-0030') +
-                  'portal: a signing key pair was issued to ' + username +
-                  ' and could not be written: ' +
-                  (written.errors || []).join(' '));
-        log.debug("Leaving AccountSigningKey.act(). Not written.");
-        return refuse(500, codeOf(written, 'STS-PORTAL-0030'),
-          (written.errors || ['It could not be written to your entry.'])[0]);
-      }
-      audit.record({
-        category: 'authentication', action: 'portal.signing-key.issued',
-        actor: username, outcome: 'success',
-        summary: username + ' issued themselves an ' + profile.rfc +
-                 ' signing key pair',
-        detail: { purpose: profile.id, kid: record.kid, label: label,
-                  thumbprint: record.certificateThumbprint,
-                  notAfter: record.notAfter, keyAlg: record.keyAlg,
-                  address: websecurity.addressOf(req) }
-      });
-      log.info('portal: ' + username + ' issued themselves an ' +
-               profile.rfc + ' signing key pair, ' +
-               (profile.id === 'saml'
-                 ? 'thumbprint=' + record.certificateThumbprint
-                 : 'kid=' + record.kid) +
-               ', valid until ' + record.notAfter + '. The private half was ' +
-               'offered to them once and is not readable again.');
-      log.debug("Leaving AccountSigningKey.act(). Issued and showing.");
-      // The files are named for the person, the profile and the label, as a
-      // TLS client certificate's are for the person and the device — two
-      // key pairs of one profile are two pairs of files a person can tell
-      // apart in a downloads folder.
-      const stem = (String(username + (label ? '-' + label : ''))
-        .replace(/[^A-Za-z0-9._-]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'person') + '-' + profile.id + '-signing';
-      const chain = [record.certificatePem].concat(record.chainPem || [])
+      // ONLY WHAT THE FORM OFFERS IS ISSUED (#2713). `issueSigningKeyPair()`
+      // takes any key algorithm the registry can generate, ML-KEM among
+      // them, because the console issues encryption certificates through
+      // it; a signing key pair that signs nothing is no use to anybody who
+      // asked here. So the act holds `key_alg` to `keyAlgChoicesFor()`, the
+      // same list the view sends, before the lock, the cap and the rate
+      // limit — a refusal generates nothing and spends no generation.
+      // Empty is the certificate authority's, as it always was.
+      const keyAlg = String(body.key_alg || '').trim();
+      const offered = self.keyAlgChoicesFor(profile.id)
         .map(function (one: Json): string {
-          return String(one).trim() + '\n';
-        }).join('');
-      return ctx.json(res, 200, { ok: true, view: this.view(caller, base, {
-        purpose: profile.id,
-        // WHICH ROW OF THE LIST IS THE NEW ONE (#1290): the page draws the
-        // two downloads in that key pair's own row.
-        handle: profile.id === 'saml' ? record.certificateThumbprint || ''
-                                      : record.kid || '',
-        label: label,
-        files: {
-          key: AccountSigningKey.pemFile(stem + '-key.pem',
-                                         record.privateKeyPem),
-          chain: AccountSigningKey.pemFile(stem + '-chain.pem', chain)
-        },
-        kid: record.kid || '',
-        thumbprint: record.certificateThumbprint || '',
-        jwsAlg: record.jwsAlg || '',
-        issuer: username
-      }) });
+          return String(one.id);
+        });
+      if (keyAlg && offered.indexOf(keyAlg) < 0) {
+        log.debug("Leaving AccountSigningKey.act(). Key algorithm refused.");
+        return refuse(400, 'STS-PORTAL-0643', '"' + keyAlg + '" is not a ' +
+          'key algorithm this ' + profile.rfc + ' signing key may be issued ' +
+          'with here. Choose one the form offers, or leave it empty for ' +
+          'the certificate authority\'s.');
+      }
+      // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): the
+      // count below and the write that follows it are not raced by another
+      // door — another tab, `/admin/pki`, a remote PEP's rotation.
+      const lock: Json = await personAssertions.holderLock(username,
+                                                           profile.id);
+      if (!lock.ok) {
+        log.debug("Leaving AccountSigningKey.act(). The lock was not taken.");
+        return refuse(Number(lock.refusal.status) || 429,
+                      String(lock.refusal.errorCode || 'STS-PKI-0317'),
+                      String((lock.refusal.errors || [])[0] || ''));
+      }
+      try {
+        if (personAssertions.atCap(username, profile.id)) {
+          log.debug("Leaving AccountSigningKey.act(). At the cap.");
+          return refuse(400, 'STS-PKI-0223', 'You already hold ' +
+            personAssertions.maxPerPerson() + ' ' + profile.rfc + ' signing ' +
+            'key pairs that have not expired, revoked ones included, ' +
+            'which is ' +
+            'the most this service issues to one person. A revoked key pair ' +
+            'stops counting when it expires.');
+        }
+        // RATE LIMITED, two settings since 2026-09-12 whose defaults are the
+        // five it was: per identity, and per address so that everybody behind
+        // one NAT does not share five key generations a window between them.
+        const allowed = await limited();
+        if (!allowed.ok) {
+          log.debug("Leaving AccountSigningKey.act(). Rate limited.");
+          return refuse(429, codeOf(allowed, 'STS-PORTAL-0020'),
+                        allowed.detail);
+        }
+        // A MARKER FOR CRASH RECOVERY (#2373's review): a key pair issued
+        // and never written is revoked, by this door on a refusal and by
+        // the next issuance after a crash.
+        personAssertions.issuanceBegun(username, profile.id);
+        const issued: Json = await pki.issueSigningKeyPair(undefined, {
+          identifier: username,
+          purpose: profile.id,
+          // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE (a service
+          // account's `urn:sts:sa:<name>`, #1827, `pki.js` decides), and the
+          // whole reason this page may exist: it holds the key to asserting
+          // about its own holder even when it is presented on its `x5c`
+          // alone.
+          subjectKind: 'person',
+          commonName: username,
+          // THE PERSON'S CHOICE OF KEY (#2694), an ML-DSA or composite key
+          // among them; empty is the certificate authority's, as before.
+          // `pki.js` refuses an unknown one (STS-PKI-0002) or one under the
+          // realm's floor (STS-PKI-0328).
+          keyAlg: keyAlg || undefined,
+          days: config.value('pki.leafLifetimeDays')
+        });
+        if (!issued.ok) {
+          personAssertions.issuanceEnded(username, profile.id);
+          log.debug("Leaving AccountSigningKey.act(). The issue failed.");
+          return refuse(400, codeOf(issued, 'STS-PORTAL-0029'),
+            (issued.errors || ['A key pair could not be issued.'])[0]);
+        }
+        const record = issued.issued;
+        const written: Json = personAssertions.write(username, record,
+          { purpose: profile.id, label: label, initiatingEntity: 'user',
+            via: 'portal', lock: lock });
+        if (!written.ok) {
+          personAssertions.revokeOrphan('', record, username,
+            String((written.errors || [])[0] || 'the write was refused'));
+          personAssertions.issuanceEnded(username, profile.id);
+          // THE KEY PAIR IS GONE AND THE PAGE SAYS SO. `common/pki.js` hands
+          // one over ONCE and keeps no copy, so a failed write is not a state
+          // to retry from.
+          log.error(ctx.errorCodes.tag('STS-PORTAL-0030') +
+                    'portal: a signing key pair was issued to ' + username +
+                    ' and could not be written: ' +
+                    (written.errors || []).join(' '));
+          log.debug("Leaving AccountSigningKey.act(). Not written.");
+          return refuse(500, codeOf(written, 'STS-PORTAL-0030'),
+            (written.errors || ['It could not be written to your entry.'])[0]);
+        }
+        personAssertions.issuanceEnded(username, profile.id);
+        audit.record({
+          category: 'authentication', action: 'portal.signing-key.issued',
+          actor: username, outcome: 'success',
+          summary: username + ' issued themselves an ' + profile.rfc +
+                   ' signing key pair',
+          detail: { purpose: profile.id, kid: record.kid, label: label,
+                    thumbprint: record.certificateThumbprint,
+                    notAfter: record.notAfter, keyAlg: record.keyAlg,
+                    address: websecurity.addressOf(req) }
+        });
+        log.info('portal: ' + username + ' issued themselves an ' +
+                 profile.rfc + ' signing key pair, ' +
+                 (profile.id === 'saml'
+                   ? 'thumbprint=' + record.certificateThumbprint
+                   : 'kid=' + record.kid) +
+                 ', valid until ' + record.notAfter + '. The private half ' +
+                 'was ' +
+                 'offered to them once and is not readable again.');
+        log.debug("Leaving AccountSigningKey.act(). Issued and showing.");
+        // The files are named for the person, the profile and the label, as a
+        // TLS client certificate's are for the person and the device — two
+        // key pairs of one profile are two pairs of files a person can tell
+        // apart in a downloads folder.
+        const stem = (String(username + (label ? '-' + label : ''))
+          .replace(/[^A-Za-z0-9._-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'person') + '-' + profile.id + '-signing';
+        const chain = [record.certificatePem].concat(record.chainPem || [])
+          .map(function (one: Json): string {
+            return String(one).trim() + '\n';
+          }).join('');
+        return ctx.json(res, 200, { ok: true, view: this.view(caller, base, {
+          purpose: profile.id,
+          // WHICH ROW OF THE LIST IS THE NEW ONE (#1290): the page draws the
+          // two downloads in that key pair's own row.
+          handle: profile.id === 'saml' ? record.certificateThumbprint || ''
+                                        : record.kid || '',
+          label: label,
+          files: {
+            key: AccountSigningKey.pemFile(stem + '-key.pem',
+                                           record.privateKeyPem),
+            chain: AccountSigningKey.pemFile(stem + '-chain.pem', chain)
+          },
+          kid: record.kid || '',
+          thumbprint: record.certificateThumbprint || '',
+          jwsAlg: record.jwsAlg || '',
+          issuer: username
+        }) });
+      } finally {
+        await personAssertions.releaseHolderLock(lock);
+      }
     }
 
     // An `action` the schema allowed and this door does not know is not

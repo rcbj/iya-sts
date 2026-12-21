@@ -29,6 +29,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'risk_fingerprinting',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -141,7 +142,7 @@ function childMain() {
     const off = await screen(browser(port));
     const offScript = await browser(port).go('GET', '/authn/fingerprint.js');
     note(!/fingerprint\.js/.test(off.text) && off.view.fingerprint === false &&
-         offScript.status === 404,
+         offScript.status === HttpStatus.NOT_FOUND,
          'A1. off (the default): the view asks for no fingerprint, the ' +
          'shell names no fingerprint script, and the script is not served',
          offScript.status + ' ' + off.headers['content-security-policy']);
@@ -158,13 +159,13 @@ function childMain() {
          /src="\/web\/browser-check\.js"/.test(scripts[0]) &&
          /src="\/authn\/signin\.js"/.test(scripts[1]) &&
          on.view.fingerprint === true &&
-         /script-src 'self'/.test(csp) && /frame-ancestors/.test(csp),
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && /frame-ancestors/.test(csp),
          'B1. on: the view asks for the fingerprint (the screen\'s script ' +
          'loads /authn/fingerprint.js beside it, #571), under script-src ' +
          '\'self\' with frame-ancestors kept',
          csp + ' ' + JSON.stringify(scripts));
     const script = await browser(port).go('GET', '/authn/fingerprint.js');
-    note(script.status === 200 &&
+    note(script.status === HttpStatus.OK &&
          /javascript/.test(String(script.headers['content-type'])) &&
          /FingerprintJS\.load\(\{ monitoring: false \}\)/.test(script.text),
          'B2. the script is FingerprintJS with its usage ping turned off',
@@ -228,7 +229,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RF_ROOT: ROOT, RF_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

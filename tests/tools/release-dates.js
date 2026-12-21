@@ -10,7 +10,7 @@
 //
 // tests/long_unreleased_packages.js fails when a package the images install
 // has had no release for more than three years and
-// docs/v1.2.0/risky-components.md does not list it with the reason it is
+// docs/v1.2.x/risky-components.md does not list it with the reason it is
 // kept. That test runs in process with no network, so the dates it reads are
 // in a committed file, tests/package_release_dates.json, which this script
 // writes: for every registry package in the two lockfiles the images install
@@ -36,6 +36,11 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const log = {
   debug: function (message) {
@@ -124,7 +129,7 @@ function lastRelease(name) {
       });
       res.on('end', function () {
         try {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             throw new Error('HTTP ' + res.statusCode);
           }
           const doc = JSON.parse(text);

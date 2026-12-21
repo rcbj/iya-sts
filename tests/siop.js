@@ -35,8 +35,9 @@
 //      on first use;
 //  10. a did:web enrolled by proof, inside its own enrolment only, once, and
 //      proved again to re-pin a changed key;
-//  11. what a fetch may reach: an internal address refused in product, and
-//      a by-value did:web with no key to pin refused.
+//  11. what a fetch may reach: a loopback address refused in product when
+//      security.outboundAllowedHosts does not admit it, and a by-value
+//      did:web with no key to pin refused.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -266,12 +267,15 @@ async function prerequisites(t, expect) {
   const insideDid = 'did:web:127.0.0.1%3A9:inside';
   const insidePair = keyPair();
   config.setOverride('global.mode', 'product');
+  // A list admitting private and not loopback (#2587).
+  config.setOverride('security.outboundAllowedHosts', 'private');
   let inside;
   try {
     inside = await real.verifyIdToken(tokenFor(insidePair, insideDid),
                                       enrolling('siop-dave').expect);
   } finally {
     config.clearOverride('global.mode');
+    config.clearOverride('security.outboundAllowedHosts');
   }
   t.check(!inside.ok && inside.errorCode === 'STS-VC-0128' &&
           inside.checks.some(function (c) {
@@ -560,7 +564,10 @@ async function body(t) {
   const didHeader = headerOf(byDidReq.requestObject);
   t.check(/^decentralized_identifier:did:web:sts\.test$/.test(
             byDidReq.clientId) &&
-          didHeader.kid === 'did:web:sts.test#' + helpers.STS.kid,
+          // The kid of the key that signs the request's alg: ES384's on a
+          // new install since #2529, the RSA key's (helpers.STS) before it.
+          didHeader.kid === 'did:web:sts.test#' +
+            helpers.signingKeyFor(didHeader.alg).kid,
           '7c. decentralized_identifier: the realm\'s did:web, and a DID URL ' +
           'kid', byDidReq.clientId + ' ' + didHeader.kid);
   config.setOverride('oid4vp.clientIdPrefix', 'verifier_attestation');
@@ -571,7 +578,7 @@ async function body(t) {
   t.check(/^verifier_attestation:/.test(attested.clientId) &&
           headerOf(attHeader.jwt).typ === 'verifier-attestation+jwt' &&
           attested.clientId === 'verifier_attestation:' + attestation.sub &&
-          attestation.cnf && attestation.cnf.jwk.n,
+          attestation.cnf && (attestation.cnf.jwk.n || attestation.cnf.jwk.x),
           '7d. verifier_attestation: a self-attestation in the jwt header, ' +
           'its sub the Client Identifier and its cnf the signing key');
   config.setOverride('oid4vp.verifierAttestation', idToken(other,

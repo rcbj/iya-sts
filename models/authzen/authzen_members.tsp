@@ -372,7 +372,10 @@ model Display {
 /** The CATALOG companion's section 6. */
 @members(#{ id: "catalogs-document", cite: "AuthZEN Access Request Catalog Profile section 6", members: "closed" })
 model CatalogsDocument {
-  /** JSON Pointer → Catalog Reference: here, the one entitlement field. */
+  /**
+   * JSON Pointer → Catalog Reference: the entitlement field, and its
+   * dependent field when the advice gives one (#2022).
+   */
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
   fields: Record<CatalogReference>;
 }
@@ -385,6 +388,13 @@ model CatalogReference {
 
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
   search_param?: string;
+
+  /**
+   * Query parameter → JSON Pointer into the form data (#2022): here only
+   * `entitlement`, the dependent catalog's one scope parameter.
+   */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
+  scope_params?: Record<string>;
 }
 
 /** The CATALOG companion's section 8. */
@@ -400,7 +410,11 @@ model CatalogResponse {
   total?: int32;
 }
 
-/** One Catalog Item (section 8): the value and its label, nothing else. */
+/**
+ * One Catalog Item (section 8): the value and its label, and, while
+ * `authzen.accessRequestCatalogItemFields` is on (#2022), the well-known
+ * members the advice gives or the store answers.
+ */
 @members(#{ id: "catalog-item", cite: "AuthZEN Access Request Catalog Profile section 8", members: "closed" })
 model CatalogItem {
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
@@ -408,6 +422,18 @@ model CatalogItem {
 
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
   label?: string;
+
+  /** The advice's `entitlement-risk` for this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  risk_level?: string;
+
+  /** The advice's `entitlement-owner` for this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  owner?: string;
+
+  /** True when the subject already holds a live approval of this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  granted?: boolean;
 }
 
 /** What a registered callback is sent, once. */

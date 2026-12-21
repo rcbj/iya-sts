@@ -129,8 +129,11 @@ const EVENTS: Record<string, [string, string]> = {
 const FORMATS = ['jwt-signed', 'jwt-encrypted', 'macaroon', 'biscuit', 'zcap'];
 
 // The store stays a module-scope declaration (see the header).
+// `independent` (#1590 P2): `oauth2_monitor.ts`'s reason.
 const counters = realms.map({ persist: 'gnap_monitor.counters',
-                              merge: 'own' });
+                              merge: 'own',
+                              independent: 'a count is of what was asked, ' +
+                                'whatever became of the request' });
 
 /**
  * Counts what GNAP is doing, per client instance or resource server, since the

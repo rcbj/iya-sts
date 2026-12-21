@@ -116,7 +116,7 @@
 //     assigned last.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
+import HttpStatus = require('../common/http_status');
 
 // THE DOOR A TRUST ANCHOR GOES IN BY, as this surface's prose names it: the
 // management API's gated operation, in every mode since #597 deleted the
@@ -432,6 +432,13 @@ const REMOTE_PEP_ROLE = 'REMOTE_PEPS';
 // A REMOTE PEP'S ACCESS TOKEN (#1827's follow-up): the path its audience
 // names and the scope it carries, at every `/xacml/pep/*` call and `POST
 // /xacml/pip`. `pep_token.ts` reads it.
+// THE HEADER THAT CARRIES THE REPOSITORY'S REVISION ON A PULL (#2352), on
+// the 304 as on the 200: a 304 has no body, and a PEP whose set did not move
+// while the repository did — another application's policy, a withheld one —
+// learns the revision it now holds from here, or a PEP that reports
+// `policyRevision` would never be current again until its own set changed.
+const REVISION_HEADER = 'Policy-Revision';
+
 const PEP_TOKEN_PATH = '/xacml/pep';
 const PEP_TOKEN_SCOPE = 'xacml:pep';
 
@@ -495,7 +502,9 @@ const PIP_NS = 'urn:sts:xacml:pip:1.0';
 // one query, so they are the two halves of what one enforcement point may cost.
 // This constant is the default, read per query so a change reaches the next
 // one.
-const PIP_MAX_DESIGNATORS = 50;
+import XacmlProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const PIP_MAX_DESIGNATORS = XacmlProperties.PIP_MAX_DESIGNATORS;
 
 /**
  * The XACML protocol surface: the decision endpoint, the policy
@@ -670,6 +679,62 @@ class XacmlSurface {
     log.debug("Leaving XacmlSurface.fail().");
   }
 
+  // -------------------------------------------------------------------------
+  // AN ANSWER THAT REPORTS A REVISION WAITS FOR THE REVISIONS (#2352). The
+  // pull in every scope and `GET /xacml/policies` settle the realm's
+  // revisions before they read: a change through any door, and an entry from
+  // before revisions, is numbered before anybody is told a number
+  // (`XacmlStore.settleRevisions()`, which never rejects and is a resolved
+  // promise when nothing needs numbering — a PEP's 304 costs no round trip).
+  // The handler runs after the turn, so a throw in it is answered here, 500
+  // STS-XACML-0351, rather than lost as an unhandled rejection.
+  // -------------------------------------------------------------------------
+  /**
+   * Runs `answer` once the realm's policy revisions are settled, or answers
+   * 503 with Retry-After (STS-XACML-0352) when they could not be: a
+   * revision is never answered with content it does not describe.
+   *
+   * @param res - the response, answered 500 if `answer` throws
+   * @param what - the route, for the log
+   * @param answer - the handler's body
+   */
+  afterRevisions(res: Res, what: string, answer: () => void): void {
+    const self = this;
+    const { log, store } = this.deps;
+    log.debug('Entering XacmlSurface.afterRevisions(). ' + what);
+    store.settleForAnswer().then(function (settled: any) {
+      if (!settled || !settled.settled) {
+        // NO NUMBER RATHER THAN THE OLD ONE (#2352): the change this
+        // content carries is being numbered elsewhere and did not land
+        // within the answer's bound (#2376: three seconds, the flight goes
+        // on in the background), or the counter could not be asked while a
+        // change is pending. A PEP treats a 503 as a failed pull and polls
+        // again.
+        log.info('xacml: ' + what + ' answered 503: the policy ' +
+                 'repository\'s revision is not settled yet.');
+        errorCodes.mark(res, 'STS-XACML-0352');
+        res.set('Retry-After', '5');
+        self.fail(res, 503, 'temporarily_unavailable', 'The policy ' +
+                  'repository changed and its revision is still being ' +
+                  'assigned. Retry shortly.');
+        return;
+      }
+      answer();
+    }).then(null, function (e) {
+      log.debug('Caught in XacmlSurface.afterRevisions(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-XACML-0351') + 'xacml: ' + what +
+                ' failed after the policy revisions were settled: ' +
+                ((e && e.message) || e));
+      if (!res.headersSent) {
+        errorCodes.mark(res, 'STS-XACML-0351');
+        self.fail(res, 500, 'server_error', 'The policy repository could ' +
+                  'not be read.');
+      }
+    });
+    log.debug('Leaving XacmlSurface.afterRevisions().');
+  }
+
   // `fail()`, or `pipFail()` for `POST /xacml/pip` (#1830): the off switches
   // and the gate are shared with the JSON endpoints, and the PIP answers
   // every refusal in its own XML whoever made it.
@@ -823,7 +888,7 @@ class XacmlSurface {
    * @returns the PDP's response
    */
   decide(request: any, options?: { resolve?: boolean }): any {
-    const { log, config, errorCodes, model, pdp, store, pip } = this.deps;
+    const { log, errorCodes, model, store } = this.deps;
     log.debug('Entering XacmlSurface.decide().');
     const root = store.root();
     if (!root) {
@@ -1579,7 +1644,7 @@ class XacmlSurface {
              'token there (the default since 1.1.0), so it was refused. ' +
              'Set xacml.pepAuthentication to either while the realm\'s ' +
              'PEPs move to their assertion key (PEP_ASSERTION_KEY, issued ' +
-             'by issue-pep-credential); docs/v1.2.0/remote-pep.md says how.');
+             'by issue-pep-credential); docs/v1.2.x/remote-pep.md says how.');
     log.debug('Leaving XacmlSurface.warnCertificateRefused().');
   }
 
@@ -1958,18 +2023,25 @@ class XacmlSurface {
     self.notePull(name, 'bound-application');
     const pulled = peps.boundPull(bound);
     self.notePepPulled(name, 'policies', pulled.token, bound);
+    const revision = this.deps.store.revision();
     if (self.unchanged(req, pulled.token)) {
-      res.status(304)
+      res.status(HttpStatus.NOT_MODIFIED)
          .set('Cache-Control', 'no-store')
          .set('ETag', '"' + pulled.token + '"')
+         .set(REVISION_HEADER, String(revision))
          .end();
       log.debug('Leaving XacmlSurface.scopedPull(). Unchanged.');
       return;
     }
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .set('ETag', '"' + pulled.token + '"')
+       .set(REVISION_HEADER, String(revision))
        .send(JSON.stringify({
          syncToken: pulled.token,
+         // #2352: the REPOSITORY's revision, in this scope as in every
+         // other: what a PEP's reported revision is compared with.
+         revision: revision,
          scope: 'bound-application',
          application: bound,
          source: pulled.source,
@@ -2166,7 +2238,7 @@ class XacmlSurface {
         const retryAfterS = Number(within.retryAfterS) || 1;
         res.set('Retry-After', String(retryAfterS));
         errorCodes.mark(res, 'STS-XACML-0215');
-        res.status(429).type('application/json')
+        res.status(HttpStatus.TOO_MANY_REQUESTS).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'too_many_requests',
              error_description: 'Too many validation calls from this ' +
@@ -2202,7 +2274,7 @@ class XacmlSurface {
       if (answer.code) {
         errorCodes.mark(res, answer.code);
       }
-      if (answer.status === 429 && answer.body &&
+      if (answer.status === HttpStatus.TOO_MANY_REQUESTS && answer.body &&
           answer.body.retryAfterS) {
         res.set('Retry-After', String(answer.body.retryAfterS));
       }
@@ -2649,6 +2721,17 @@ class XacmlSurface {
   // A dispatched pool's worker waits the same way (below). Everywhere else
   // (one process, the cluster off) the nudge goes at once.
   // ---------------------------------------------------------------------------
+  private afterOperation(dispatch: () => void): void {
+    const { log } = this.deps;
+    log.debug("Entering XacmlSurface.afterOperation().");
+    // AND NEVER FOR AN OPERATION THAT IS ROLLED BACK (#1590): the unit the
+    // change was made in commits first, then the wait below.
+    writeScope.afterCommit(() => {
+      this.afterCommit(dispatch);
+    });
+    log.debug("Leaving XacmlSurface.afterOperation().");
+  }
+
   private afterCommit(dispatch: () => void): void {
     const { log, errorCodes, loadBarrier, loadPersistence } = this.deps;
     log.debug("Entering XacmlSurface.afterCommit().");
@@ -2711,7 +2794,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.nudgeRegisteredPeps(). Turned off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       self.dispatchNudge(what);
     });
     log.debug('Leaving XacmlSurface.nudgeRegisteredPeps().');
@@ -2763,7 +2846,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.notePepPolicies(). Remote PEPs off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       log.debug('Entering notePepPoliciesNow().');
       try {
         self.checkPepPolicies(what);
@@ -2889,7 +2972,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.nudgePeps(). Nobody, or off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       self.dispatchNudge(what, wanted);
     });
     log.debug('Leaving XacmlSurface.nudgePeps(). ' + wanted.length);
@@ -2957,8 +3040,9 @@ class XacmlSurface {
   // ---------------------------------------------------------------------------
   /**
    * Returns what `GET /xacml/pep/policies` sends: every enabled policy
-   * except this service's own two (by setting) and every policy an
-   * application owns (`xacmlApplication`), and the names of those withheld.
+   * except this service's own four (by setting: access, issuance, risk
+   * response and signal response) and every policy an application owns
+   * (`xacmlApplication`), and the names of those withheld.
    *
    * @returns `{ root, policies, withheld }`
    */
@@ -2966,8 +3050,16 @@ class XacmlSurface {
     const { log, config, store } = this.deps;
     log.debug("Entering XacmlSurface.pepPull().");
     const root = store.root();
+    // The four lists of this service's own policies — here, the bound pull
+    // (`xacml_pep_registry.ts`), a route's choice
+    // (`xacml_pep_route_policies.ts`) and AuthZEN's repository
+    // (`fga_pep.ts`) — name the same four settings (#2662).
     const internal = [config.value('xacml.accessPolicy') || 'access-control',
-                      config.value('xacml.issuancePolicy') || 'role-issuance']
+                      config.value('xacml.issuancePolicy') || 'role-issuance',
+                      config.value('xacml.riskResponsePolicy') ||
+                        'risk-response',
+                      config.value('xacml.signalResponsePolicy') ||
+                        'signal-response']
       .map(function (one) { return String(one).toLowerCase(); });
     const withheld = [];
     const policies = store.all().filter(function (row) {
@@ -2981,7 +3073,10 @@ class XacmlSurface {
       return { name: row.name, policyId: row.id, kind: row.kind,
                version: row.version, combiningAlgId: row.combiningAlgId,
                isRoot: !!(root && root.name === row.name),
-               description: row.description, document: row.document };
+               description: row.description, document: row.document,
+               // #2352: absent only for a change another process is still
+               // numbering (`XacmlStore.settleRevisions()`).
+               revision: row.revision || undefined };
     });
     log.debug("Leaving XacmlSurface.pepPull(). " + policies.length +
               " sent, " + withheld.length + " withheld.");
@@ -3113,7 +3208,7 @@ class XacmlSurface {
    */
   registerRoutes(app: RouteTable): void {
     const self = this;
-    const { log, xmlEscape, baseUrlOf, parseBody, validation, websecurity,
+    const { log, baseUrlOf, parseBody, validation, websecurity,
             config, audit, errorCodes, model, json, store, pip, datatypes,
             xml, validate, peps, pepHttp, monitor, accessGate } = this.deps;
     log.debug("Entering XacmlSurface.registerRoutes().");
@@ -3182,7 +3277,8 @@ class XacmlSurface {
         protocol: 'XACML',
         detail: 'POST /xacml/pdp decided ' + answer.decision + '.'
       });
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(json.writeResponse(answer), null, 2));
       log.debug('Leaving POST /xacml/pdp. ' + answer.decision);
     });
@@ -3210,11 +3306,15 @@ class XacmlSurface {
         log.debug('Leaving GET /xacml/policies. The access policy refused.');
         return;
       }
+      self.afterRevisions(res, 'GET /xacml/policies', function () {
       const root = store.root();
       const rows = store.all().map(function (row) {
         const view: Record<string, unknown> = {
           name: row.name, policyId: row.id, kind: row.kind,
           version: row.version,
+          // #2352: the server-assigned revision of its last change, null
+          // until numbered.
+          revision: row.revision,
           combiningAlgId: row.combiningAlgId,
           enabled: row.enabled,
           isRoot: !!(root && root.name === row.name),
@@ -3237,17 +3337,21 @@ class XacmlSurface {
         }
         return view;
       });
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify({
            root: root ? root.name : null,
            rootNote: root ? undefined
              : 'No policy is marked as the root, so every decision is ' +
                'NotApplicable. A PDP evaluates one document and reaches the ' +
                'rest through PolicyIdReference.',
+           // #2352: the repository's revision.
+           revision: store.revision(),
            policies: rows
          }, null, 2));
       log.debug('Leaving GET /xacml/policies. ' + rows.length +
                 ' policy(ies).');
+      });
     });
 
     // -------------------------------------------------------------------------
@@ -3365,9 +3469,10 @@ class XacmlSurface {
         // is: every one was 400 until then, so a service with no directory
         // or a full ou=peps told the PEP its request was malformed. The
         // statuses are argued at `PepResult` in `xacml_pep_registry.ts`.
-        const status = result.status || 400;
+        const status = result.status || HttpStatus.BAD_REQUEST;
         errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-XACML-0019');
-        self.fail(res, status, status >= 500 ? 'server_error'
+        self.fail(res, status, status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+                  'server_error'
                                              : 'invalid_request', result.why);
         return;
       }
@@ -3388,7 +3493,8 @@ class XacmlSurface {
       });
       const notifyProblem = pepHttp.urlProblem(String(body.notifyUrl ||
                                                       body.notify_url || ''));
-      res.status(result.created ? 201 : 200).type('application/json')
+      res.status(result.created ? HttpStatus.CREATED : HttpStatus.OK)
+        .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
            registered: true,
@@ -3475,6 +3581,9 @@ class XacmlSurface {
                   'refused.');
         return;
       }
+      // THE REVISIONS FIRST (#2352): every change numbered before a PEP is
+      // told a number, the 304 included — `afterRevisions()`.
+      self.afterRevisions(res, 'GET /xacml/pep/policies', function () {
       // THE SCOPE (#2027): none, or `repository`, is the pull below as it
       // always was; `bound-application` is a local embedded PEP's, answered
       // by `scopedPull()`; anything else is refused.
@@ -3520,9 +3629,10 @@ class XacmlSurface {
         // time. The token goes in an ETag as well so that an ordinary HTTP
         // cache — or a client library that already speaks conditional requests
         // — behaves correctly without knowing anything about XACML.
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + token + '"')
+           .set(REVISION_HEADER, String(store.revision()))
            .end();
         log.debug('Leaving GET /xacml/pep/policies. Unchanged.');
         return;
@@ -3532,8 +3642,8 @@ class XacmlSurface {
       // THIS SERVICE'S OWN POLICIES ARE NOT PUSHED (2026-09-06), AND THEY ARE
       // THE ONLY THINGS EVER WITHHELD FROM A PEP.
       //
-      // Two documents in this repository are not about somebody else's boundary
-      // at all — they are how THIS SERVICE decides its own questions:
+      // Four documents in this repository are not about somebody else's
+      // boundary at all — they are how THIS SERVICE decides its own questions:
       //
       //   * `xacml.accessPolicy` (`access-control`) decides who reaches the
       //     admin console, the management API, the User Portal, SCIM, the SPIRE
@@ -3541,13 +3651,25 @@ class XacmlSurface {
       //     since 2026-09-06, these very endpoints;
       //   * `xacml.issuancePolicy` (`role-issuance`) decides whether this
       //     service issues a token, an assertion or a ticket at its nine
-      //     issuance sites.
+      //     issuance sites;
+      //   * `xacml.riskResponsePolicy` (`risk-response`, #62) decides how
+      //     this service reacts when a person's risk level changes
+      //     (`xacml_risk_pep.ts`);
+      //   * `xacml.signalResponsePolicy` (`signal-response`, #62) decides
+      //     whether this service's own console or portal ends its sessions on
+      //     a received CAEP or RISC event (`xacml_signal_pep.ts`).
       //
-      // **A REMOTE PEP MUST NOT ENFORCE EITHER, AND THE REASON IS NOT
+      // The last two are built in and never seeded, so only a realm's
+      // OVERRIDE is a repository entry — and until #2662 an override was
+      // sent to every remote PEP, because this filter named only the first
+      // two.
+      //
+      // **A REMOTE PEP MUST NOT ENFORCE ANY OF THEM, AND THE REASON IS NOT
       // SECRECY.** A PEP evaluates what it pulls against ITS OWN requests, and
-      // those two documents are written against attributes only this process
+      // those documents are written against attributes only this process
       // can supply — `urn:sts:xacml:attribute:required-role` off an application
-      // entry, the resource owner off a portal session. Enforced out there they
+      // entry, the resource owner off a portal session, a change of risk, a
+      // received event. Enforced out there they
       // would answer NotApplicable to everything a remote PEP ever asks, and a
       // deny-biased PEP turns NotApplicable into a refusal: shipping them would
       // silently make every remote decision a Deny, which is the exact shape of
@@ -3560,11 +3682,12 @@ class XacmlSurface {
       // reads the repository and where "a rule nobody can check is a rule
       // nobody can trust" still applies.
       //
-      // FILTERED BY NAME AND NOT BY A FLAG ON THE ENTRY, because the two names
-      // are SETTINGS: an operator who points `xacml.accessPolicy` at a document
-      // of their own has made THAT one internal, and a stored flag would still
-      // be on the old one. Reading the settings is reading the same answer
-      // `xacml_access_pep.ts` and `xacml_role_pep.ts` read.
+      // FILTERED BY NAME AND NOT BY A FLAG ON THE ENTRY, because the four
+      // names are SETTINGS: an operator who points `xacml.accessPolicy` at a
+      // document of their own has made THAT one internal, and a stored flag
+      // would still be on the old one. Reading the settings is reading the
+      // same answer `xacml_access_pep.ts`, `xacml_role_pep.ts`,
+      // `xacml_risk_pep.ts` and `xacml_signal_pep.ts` read.
       //
       // **AND EVERY POLICY AN APPLICATION OWNS (#564), BY ITS FLAG**, which
       // is the opposite choice for the opposite reason: ownership is not a
@@ -3575,17 +3698,23 @@ class XacmlSurface {
       // authorization is decided here, at the AuthZEN endpoint); a remote PEP
       // that loaded it beside the root would hold a document it is never
       // asked to evaluate, and a PolicySet root there could reference it by
-      // a PolicyId an application's administrator chose. Named, as the two
+      // a PolicyId an application's administrator chose. Named, as the four
       // above are. An embedded FGA PDP in the remote PEP is future work and
       // would be a pull of its own, not this one.
       // =======================================================================
       const pulled = self.pepPull();
       const rows = pulled.policies;
       const withheld = pulled.withheld;
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      const revision = store.revision();
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + token + '"')
+         .set(REVISION_HEADER, String(revision))
          .send(JSON.stringify({
            syncToken: token,
+           // #2352: the repository's revision as this set was read. A PEP
+           // never installs a set whose revision is below the one it holds.
+           revision: revision,
            root: root ? root.name : null,
            rootNote: root ? undefined
              : 'No policy is marked as the root, so a PEP loading this ' +
@@ -3602,10 +3731,12 @@ class XacmlSurface {
            note: 'Every ENABLED policy EXCEPT this service\'s own. A ' +
                  'disabled policy is left out rather than sent with a flag, ' +
                  'because a PEP that loaded one would enforce a policy this ' +
-                 'service does not — and the access-control and ' +
-                 'role-issuance documents are left out because they decide ' +
-                 'THIS service\'s questions against attributes only this ' +
-                 'process can supply. Enforced elsewhere they would answer ' +
+                 'service does not — and the access-control, ' +
+                 'role-issuance, risk-response and signal-response ' +
+                 'documents (by their settings) are left out because they ' +
+                 'decide THIS service\'s questions against attributes only ' +
+                 'this process can supply. Enforced elsewhere they would ' +
+                 'answer ' +
                  'NotApplicable to everything, which a deny-biased PEP turns ' +
                  'into a refusal of everything. They are readable at GET ' +
                  '/xacml/policies. So is every policy an application owns ' +
@@ -3618,6 +3749,7 @@ class XacmlSurface {
          }, null, 2));
       log.debug('Leaving GET /xacml/pep/policies. ' + rows.length +
                 ' policy(ies).');
+      });
     });
 
     // -------------------------------------------------------------------------
@@ -3658,7 +3790,7 @@ class XacmlSurface {
         // catalogue naming no enforcing application would have the edge
         // decide those from the root. A 500 keeps the edge on what it holds.
         errorCodes.mark(res, 'STS-FGA-0108');
-        res.status(500).type('application/json')
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({
              error: 'server_error',
@@ -3671,14 +3803,15 @@ class XacmlSurface {
         return;
       }
       if (self.unchanged(req, catalogue.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + catalogue.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/authzen-catalogue. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + catalogue.token + '"')
          .send(JSON.stringify(catalogue.body, null, 2));
       log.debug('Leaving GET /xacml/pep/authzen-catalogue. ' +
@@ -3710,14 +3843,15 @@ class XacmlSurface {
       }
       const callers = self.authzenCallers();
       if (self.unchanged(req, callers.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + callers.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/authzen-callers. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + callers.token + '"')
          .send(JSON.stringify(callers.body, null, 2));
       log.debug('Leaving GET /xacml/pep/authzen-callers. ' +
@@ -3750,14 +3884,15 @@ class XacmlSurface {
       const row = name ? pepClusters.effectiveRow(peps.read(name)) : null;
       const pulled = self.deps.pepProxy.pull(baseUrlOf(req), row, name);
       if (self.unchanged(req, pulled.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + pulled.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/proxy. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + pulled.token + '"')
          .send(JSON.stringify(pulled.body, null, 2));
       log.debug('Leaving GET /xacml/pep/proxy. configured=' +
@@ -3792,14 +3927,15 @@ class XacmlSurface {
       const row = name ? pepClusters.effectiveRow(peps.read(name)) : null;
       const pulled = self.deps.pepSettings.pull(row, name);
       if (self.unchanged(req, pulled.token)) {
-        res.status(304)
+        res.status(HttpStatus.NOT_MODIFIED)
            .set('Cache-Control', 'no-store')
            .set('ETag', '"' + pulled.token + '"')
            .end();
         log.debug('Leaving GET /xacml/pep/settings. Unchanged.');
         return;
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .set('ETag', '"' + pulled.token + '"')
          .send(JSON.stringify(pulled.body, null, 2));
       log.debug('Leaving GET /xacml/pep/settings. configured=' +
@@ -3839,7 +3975,8 @@ class XacmlSurface {
             errorCodes.mark(res, errorCodes.codeOf(result) ||
                                  'STS-XACML-0253');
             self.fail(res, result.status || 400,
-                      result.status === 500 ? 'server_error'
+                      result.status === HttpStatus.INTERNAL_SERVER_ERROR ?
+                        'server_error'
                                             : 'invalid_request',
                       result.why);
             log.debug('Leaving POST /xacml/pep/listener-certificate. ' +
@@ -3852,7 +3989,7 @@ class XacmlSurface {
           // only `fullChainPem`.
           const answer = Object.assign({}, result);
           delete answer.ok;
-          res.status(200).type('application/json')
+          res.status(HttpStatus.OK).type('application/json')
              .set('Cache-Control', 'no-store')
              .send(JSON.stringify(answer, null, 2));
           log.debug('Leaving POST /xacml/pep/listener-certificate. ' +
@@ -3987,6 +4124,9 @@ class XacmlSurface {
         policyEvents: said.policyEvents,
         syncToken: body.syncToken === undefined ? undefined : body.syncToken,
         policyCount: body.policyCount,
+        // The repository revision the PEP holds (#2352). Absent from an
+        // older PEP, which keeps the row's and is current by token alone.
+        policyRevision: body.policyRevision,
         decisions: body.decisions,
         allowed: body.allowed,
         refused: body.refused,
@@ -4016,18 +4156,23 @@ class XacmlSurface {
         // directory and 507 when the directory refused the write — the
         // last two were 404 until then, telling a PEP it was not registered
         // when the fault was this service's. Argued at `PepResult`.
-        const status = result.status || 404;
+        const status = result.status || HttpStatus.NOT_FOUND;
         errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-XACML-0021');
-        self.fail(res, status, status >= 500 ? 'server_error'
+        self.fail(res, status, status >= HttpStatus.INTERNAL_SERVER_ERROR ?
+                  'server_error'
                                              : 'invalid_request', result.why);
         return;
       }
       const row = peps.read(name);
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify({
            acknowledged: true,
            name: name,
            syncToken: result.current,
+           // #2352: the repository's revision, which a PEP that reports
+           // `policyRevision` must hold to be current.
+           revision: store.revision(),
            // TOLD RATHER THAN LEFT TO BE COMPARED. A PEP that has to diff two
            // strings to find out it is behind is a PEP that will get it wrong
            // once; this service has both values in front of it here.
@@ -4351,7 +4496,8 @@ class XacmlSurface {
                   return one.attributeId;
                 }).join(', ') + '.'
       });
-      res.status(200).type('application/xml').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/xml').set('Cache-Control',
+        'no-store')
          .send(self.writePipResponse(answers, unresolved));
       log.debug('Leaving POST /xacml/pip. ' + answers.length + ' resolved, ' +
                 unresolved.length + ' not.');
@@ -4375,14 +4521,14 @@ class XacmlSurface {
       if (!askedFormat.ok) {
         log.debug('Leaving the XACML page. ' + askedFormat.detail);
         errorCodes.mark(res, 'STS-XACML-0016');
-        return res.status(400).type('text/plain')
+        return res.status(HttpStatus.BAD_REQUEST).type('text/plain')
                   .send(askedFormat.detail + '\n');
       }
       // THE JSON FORM, to the byte as before — `?format=json` — or by an
       // Accept preferring JSON where the query names no format (#584).
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug('Leaving GET /xacml. JSON.');
         return;
       }

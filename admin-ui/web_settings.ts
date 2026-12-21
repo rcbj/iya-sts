@@ -220,7 +220,46 @@ class SettingsForms {
   // whether everything it would tick is ticked. With nothing ticked the
   // section's Save is disabled and `cfg-ordered-none` says why; the
   // server's refusal of an empty list (STS-ADMIN-0840) is still the check.
+  //
+  // UNLESS EMPTY IS THE ROW'S OWN VALUE (2026-12-09). The refusal was
+  // written for `webauthn.algorithms`, whose empty list would fall back to
+  // a default nobody chose. The pickers that followed (#2527, #2546) took
+  // it over unchanged, and most of them are rows whose DEFAULT is empty —
+  // `keys.signingAlgorithms`, `keys.encryptionKemAlgs`, every signature
+  // policy list — so on a default install no section holding one could be
+  // saved at all, where the text box they replaced saved empty without a
+  // word. `emptyAllowed()` is the one rule, asked here and by the server's
+  // fold (`AdminActions.foldOrderedChoices()`), so the two cannot differ.
   // ---------------------------------------------------------------------------
+  // WHETHER NOTHING TICKED IS A VALUE THIS ROW MAY HOLD. Read off the row
+  // as it is described, never off a list of keys: its DEFAULT is empty
+  // (the row's own statement that empty is a value it means something
+  // by; a row whose readers cannot take an empty list has a default that
+  // is not), or the value it holds NOW is empty — an install that saved
+  // an empty list through the text box before the picker existed keeps
+  // being able to save its section, which it could do until 2026-12-08
+  // (backwards compatibility). Not an explicit row member: a new member of
+  // the described setting would change the closed answer every settings
+  // operation is held to (`models/api/*.tsp`), and `default` and `text`
+  // are already in every one of them.
+  /**
+   * Answers whether an ordered choice with nothing ticked may be saved as
+   * the empty value.
+   *
+   * @param setting - the described setting (`default`, `text`)
+   * @returns true where the row's default, or its value now, is empty
+   */
+  static emptyAllowed(setting: any): boolean {
+    // Only an empty string or an empty list is empty: a description that
+    // carries no `default` (or no `text`) says nothing, and refuses as
+    // every picker did before.
+    const blank = function (v: any): boolean {
+      return Array.isArray(v) ? v.length === 0
+        : typeof v === 'string' && v.trim() === '';
+    };
+    return !!setting && (blank(setting['default']) || blank(setting.text));
+  }
+
   /**
    * The values an ordered choice's Select all ticks (#1130): every value,
    * less those an `onlyWhileOn` rule governs while its switch is off, and
@@ -266,11 +305,29 @@ class SettingsForms {
    */
   static orderedChoiceControl(setting, id, t?) {
     t = t || kit.context().t;
-    const chosen = String(setting.text || '').split(',')
+    // AN ORDERED `string` ROW IS A COLON LIST (2026-12-08): OpenSSL's
+    // form, `tls.signatureAlgorithms`. The separator rides in the marker's
+    // value, so `foldOrderedChoices()` joins the choice back the same way
+    // without a second reading of the row.
+    const separator = SettingsForms.separatorOf(setting);
+    // A COLON LIST IS SPLIT ON "/" TOO (#2546, 2026-12-09): `tls.groups`
+    // holds OpenSSL's tuples (`X25519MLKEM768:… / X25519:P-256`), and the
+    // picker draws their order, not their boundaries.
+    const text = String(setting.text || '');
+    const entries = text.split(separator === ':' ? /[:/]/ : separator)
       .map(function (one) { return one.trim(); })
-      .filter(function (one) {
-        return one !== '' && setting.csvValues.indexOf(one) >= 0;
-      });
+      .filter(function (one) { return one !== ''; });
+    const chosen = entries.filter(function (one) {
+      return setting.csvValues.indexOf(one) >= 0;
+    });
+    // WHAT THE BOXES CANNOT SHOW IS SAID, NEVER DROPPED (#2546): an entry
+    // outside the list (an OpenSSL keyword such as HIGH, an exclusion such
+    // as !aNULL, a group the list does not offer) or the tuples of a group
+    // list. The value is drawn as it is set, beside the boxes. Such a row
+    // is restart-only (`tls.ciphers`, `tls.groups`), so its boxes post
+    // nothing and a Save cannot replace the value with what they show.
+    const asSet = text.trim() !== '' &&
+      text.replace(/\s+/g, '') !== chosen.join(separator);
     const rest = setting.csvValues.filter(function (one) {
       return chosen.indexOf(one) < 0;
     });
@@ -307,17 +364,65 @@ class SettingsForms {
       kit.esc(JSON.stringify(setting.selectAll || {})) + '"' +
       (allOn ? ' checked' : '') + off + '> <span>' +
       t.html('consoleSettings.ordered.selectAll') + '</span></label>';
+    // THE MARKER IS DISABLED WITH THE BOXES (2026-12-08): a restart-only
+    // row (`tls.signatureAlgorithms`, `tls.certificateAlgorithms`) draws
+    // its boxes disabled, and they post nothing, so a marker that still
+    // posted would make every Save of the section a refusal
+    // (STS-ADMIN-0840) for a row nobody could change.
+    // WHAT NOTHING TICKED MEANS, said under the switch while it is the
+    // case. A row that refuses an empty list draws `cfg-ordered-none`,
+    // which holds the section's Save (`wireOrderedChoices()`) and stops
+    // `submit()`; a row where empty is a value (`emptyAllowed()`) draws
+    // `cfg-ordered-empty` instead, which holds nothing and says the list is
+    // saved empty — what that means is the row's description, its tooltip.
+    // A row that cannot be changed here draws neither: a note telling an
+    // operator to tick a box that is disabled would hold a Save for a row
+    // the Save does not post, and nothing ticked there saves nothing.
+    const emptyOk = SettingsForms.emptyAllowed(setting);
+    const noneNote = !setting.editable ? ''
+      : emptyOk
+      ? '<p class="note cfg-ordered-empty" data-ordered-empty="' +
+          kit.esc(key) + '"' + (chosen.length ? ' hidden' : '') + '>' +
+          t.html('consoleSettings.ordered.emptyAllowed') +
+          // "(empty — the default)" where it is: the rule asked of the
+          // default alone.
+          (SettingsForms.emptyAllowed({ 'default': setting['default'] })
+            ? ' ' + t.html('consoleSettings.row.emptyDefault') : '') +
+          '</p>'
+      : '<p class="cfg-ordered-none" data-ordered-none="' + kit.esc(key) +
+          '"' + (chosen.length ? ' hidden' : '') + '>' +
+          t.html('consoleSettings.ordered.chooseOne') + '</p>';
     return '<input type="hidden" name="' + kit.esc(key + '.ordered') +
-      '" value="1">' + toggle +
-      '<p class="cfg-ordered-none" data-ordered-none="' + kit.esc(key) +
-      '"' + (chosen.length ? ' hidden' : '') + '>' +
-      t.html('consoleSettings.ordered.chooseOne') + '</p>' +
+      '" value="' + (separator === ':' ? ':' : '1') + '"' + off + '>' +
+      toggle + noneNote +
       '<table class="cfg-ordered"><tr><th>' +
       t.html('consoleSettings.ordered.request') + '</th><th>' +
       t.html('consoleSettings.ordered.order') + '</th>' +
       '<th>' + t.html('consoleSettings.ordered.value') + '</th><th></th></tr>' +
       rows + '</table>' +
-      kit.note(t.html('consoleSettings.ordered.note'));
+      // A paragraph of its own rather than `kit.note()`, which folds a long
+      // line and would hide the value inside the fold.
+      (asSet
+        ? '<p class="note cfg-ordered-as-set">' +
+            kit.esc(t.text('consoleSettings.ordered.asSet')) +
+            ' <code>' + kit.esc(text) + '</code></p>'
+        : '') +
+      // THE NOTE SAYS WHAT THE ORDER IS FOR: an authenticator's choice on
+      // `webauthn.algorithms`, a preference on every other row.
+      kit.note(t.html(key === 'webauthn.algorithms'
+        ? 'consoleSettings.ordered.note'
+        : 'consoleSettings.ordered.noteList'));
+  }
+
+  /**
+   * The separator an ordered choice's value is written with: a colon for an
+   * ordered `string` row (OpenSSL's lists), a comma for a `csv` row.
+   *
+   * @param setting - the described setting (`type`)
+   * @returns `:` or `,`
+   */
+  static separatorOf(setting: any): string {
+    return setting && setting.type === 'string' ? ':' : ',';
   }
 
   /**
@@ -347,8 +452,8 @@ class SettingsForms {
     const input = setting.editable &&
                   CertSignInEditors.kindOf(String(setting.key))
       ? CertSignInEditors.control(setting, id, t)
-      : setting.type === 'csv' && setting.ordered &&
-                  Array.isArray(setting.csvValues)
+      : (setting.type === 'csv' || setting.type === 'string') &&
+                  setting.ordered && Array.isArray(setting.csvValues)
       ? SettingsForms.orderedChoiceControl(setting, id, t)
       : setting.type === 'enum'
       ? '<select name="' + kit.esc(setting.key) + '" id="' + kit.esc(id) +
@@ -453,7 +558,7 @@ class SettingsForms {
     // rather than an oversight — see the paragraph in `admin-ui/CLAUDE.md` that
     // used to say the opposite. What pays for it is that a setting's
     // description is also on `/admin/config`'s own JSON view, in
-    // `GET /admin-api/config`, and in docs/v1.2.0/configuration.md's table, so
+    // `GET /admin-api/config`, and in docs/v1.2.x/configuration.md's table, so
     // the text has three other doors that a keyboard or a screen reader can
     // reach. A field whose prose has NO other door does not get this
     // treatment.
@@ -549,10 +654,15 @@ class SettingsForms {
    *   puts each of its groups on a tab of its own (/admin/listeners, #423)
    * @param t - the page's translator (#539); optional, the default when
    *   omitted — a page passes its `ctx.t`
+   * @param draw - optional; draws the groups in place of one frame and
+   *   form per group. Portal pages is the caller: its one group is the
+   *   user portal's column, and the lead notes above stay this method's.
+   *   A caller owes one form that still posts set-many and a control for
+   *   every setting. It is handed `{ groups, context, path, t }`.
    * @returns the block as HTML, or an empty string when the page owns no
    *   settings group (or none of `only`)
    */
-  static forms(settings, path, only?, t?) {
+  static forms(settings, path, only?, t?, draw?) {
     t = t || kit.context().t;
     const groups = (settings.groups || []).filter(function (group) {
       return !Array.isArray(only) || only.indexOf(group.group) >= 0;
@@ -654,9 +764,14 @@ class SettingsForms {
           t.html('consoleSettings.forms.overriddenEnd') + '</div>'
         : '') +
 
-      groups.map(function (group) {
-        return kit.frame(SettingsForms.section(group, path, context, t));
-      }).join('') +
+      // Portal pages draws its group as the user portal's column. The
+      // lead notes stay here so that page cannot word persistence on
+      // its own and disagree with every other settings page.
+      (typeof draw === 'function'
+        ? draw({ groups: groups, context: context, path: path, t: t })
+        : groups.map(function (group) {
+          return kit.frame(SettingsForms.section(group, path, context, t));
+        }).join('')) +
 
       kit.note('<a href="/admin/config">' +
       t.html('consoleSettings.configuration') + '</a>' +

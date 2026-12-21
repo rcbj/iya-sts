@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "Die öffentlichen Schlüssel des Partners als JWKS-Dokument, wortgetreu. Gelesen VOR fedJwksUri und nie aufgefrischt, sodass eine Beziehung, die dies trägt, überhaupt keine ausgehende Anfrage nach Schlüsseln stellt."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "NUR EINFACHES OAUTH 2.0, UND ERFORDERLICH, WO fedJwks ODER fedJwksUri GESETZT IST (#2980). Der Bezeichner, den diese Beziehung für sich selbst im aud-Claim eines JWT-Zugriffstokens erwartet: RFC 9068 Abschnitt 4 macht die vertrauende Partei zum Ressourcenserver des Tokens, und ein Ressourcenserver MUSS ein Token ablehnen, dessen aud seinen eigenen Bezeichner nicht enthält (STS-FED-0273), sowie eines, dessen Header-typ nicht at+jwt ist (STS-FED-0272). Ohne ihn würde ein Token, das der Partner für eine seiner anderen APIs ausgestellt hat, hier eine Person anmelden; eine Beziehung, die JWT-Zugriffstoken liest, ist daher erst bereit, wenn er gesetzt ist. Ein absoluter URI wird außerdem als resource-Parameter nach RFC 8707 in der Autorisierungs- und der Token-Anfrage gesendet, der Standardweg, den Partner um diese Zielgruppe zu bitten; jeder andere Wert (ein Partner, der Token an den Namen einer API oder an einen Scope adressiert) wird geprüft und nicht gesendet, weil RFC 8707 nur einen absoluten URI annimmt. Opake Zugriffstoken, die über fedUserinfoUrl gelesen werden, sind nicht betroffen."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "NUR OPENID CONNECT. Die Entity Identifier eines der Trust Anchors dieses Vertrauensbereichs (/admin/oidfed). Gesetzt wird der von fedPeer benannte OP über seine Trust Chain bis zu diesem Anker aufgelöst, seine Endpunkte und Schlüssel sind die openid_provider-Metadaten, für die die Kette bürgt, und dieser Dienst registriert sich bei ihm AUTOMATISCH unter seiner eigenen Entity Identifier, wobei er seine Anfragen und die Authentifizierung am Token-Endpunkt mit seinem ES256-Schlüssel signiert — sodass fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId und fedClientSecret nicht gelesen werden. Leer wird die Beziehung wie immer von Hand konfiguriert."
@@ -324,8 +328,8 @@
     "text": "Der Algorithmus, mit dem ein Request Object signiert wird: RS256 (der Standard), PS256 oder ES256 unter dem Schlüssel dieses Vertrauensbereichs, oder none — ein UNSIGNIERTES, das Core 6.2 nur als Verweis über https zulässt; eine Warnung: Der Partner hat dann nur das TLS des Abrufs, um zu erkennen, dass dieser Dienst es geschrieben hat."
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "NUR OPENID CONNECT, mit fedDiscovery. TRUE beantwortet /federation/webfinger/{id}, wo eine PERSON eine Kennung eintippt (acct:user@host oder eine URL) und dieser Dienst diesen Host fragt, wer der OpenID Provider der Person ist (OpenID Connect Discovery 1.0 Abschnitt 2, RFC 7033). EINE WARNUNG: Der angewählte Host ist einer, den ein Aufrufer gewählt hat — die eine begründete Ausnahme dieser Art unter den Föderationsanfragen dieses Dienstes, unter der Ausgangsrichtlinie (keine interne Adresse im Produktmodus, keine Weiterleitung, die Obergrenze). Der gefundene Issuer muss mit fedPeer beginnen, was ihn auf den von einem Administrator konfigurierten Partner begrenzt; der Person wird der Issuer gezeigt, und sie setzt nur fort, indem sie eine Schaltfläche drückt. FALSE, der Standard, lehnt ab."
+    "en": "216a338e617c8ac5",
+    "text": "NUR OPENID CONNECT, mit fedDiscovery. TRUE beantwortet /federation/webfinger/{id}, wo eine PERSON eine Kennung eintippt (acct:user@host oder eine URL) und dieser Dienst diesen Host fragt, wer der OpenID Provider der Person ist (OpenID Connect Discovery 1.0 Abschnitt 2, RFC 7033). EINE WARNUNG: Der angewählte Host ist einer, den ein Aufrufer gewählt hat — die eine begründete Ausnahme dieser Art unter den Föderationsanfragen dieses Dienstes, unter der Ausgangsrichtlinie (eine private Adresse im Produktmodus gewählt und festgehalten, wenn security.outboundAllowedHosts sie zulässt, und eine wörtliche öffentliche IP oder Cloud-Metadatenadresse abgelehnt, keine Weiterleitung, die Obergrenze). Der gefundene Issuer muss mit fedPeer beginnen, was ihn auf den von einem Administrator konfigurierten Partner begrenzt; der Person wird der Issuer gezeigt, und sie setzt nur fort, indem sie eine Schaltfläche drückt. FALSE, der Standard, lehnt ab."
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",
@@ -334,6 +338,14 @@
   "fed.schema.attributes.fedFapi.what": {
     "en": "f2b7f8d0b97ba58f",
     "text": "NUR OPENID CONNECT. Das FAPI-Clientprofil, das verwendet wird, wenn dieser Dienst eine Person beim Partner anmeldet (#931). Leer, der Standard, ist die heutige Relying Party von OpenID Connect. 1-advanced (FAPI 1.0 Advanced) erzwingt den Response-Typ code id_token, PKCE S256 und ein Request Object PS256 als Wert, legt das TLS-Clientzertifikat der Beziehung (fedClientCertificate) an den Token- und UserInfo-Endpunkten vor, damit der Partner seine Access Tokens daran binden kann (RFC 8705), authentifiziert mit private_key_jwt oder, wo fedTokenAuth tls_client_auth ist, mit diesem Zertifikat und verwendet kein DPoP. 2-security (FAPI 2.0 Security Profile) erzwingt Discovery, eine Pushed Authorization Request, den Response-Typ code, PKCE S256, private_key_jwt und DPoP. 2-message-signing fügt in diesen Push ein Request Object PS256 und eine signierte Autorisierungsantwort (JARM) ein. Ein Profil 2.x erzwingt private_key_jwt, was auch immer fedTokenAuth sagt. Dieser Dienst tritt nicht als CIBA-Client auf, und nur 1-advanced legt ein Clientzertifikat vor."
+  },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "NUR OPENID CONNECT, NUR fedFapi (#2694). Der Algorithmus, mit dem dieser Dienst sein private_key_jwt und sein Request Object signiert, mit dem Schlüssel dieses Bereichs: PS256 (leer, der Standard) oder ES256, die beiden, die FAPI 1.0 Advanced und FAPI 2.0 nennen; oder ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) oder einer der sieben zusammengesetzten ML-DSA-Algorithmen, die kein FAPI-Profil nennt und die für einen Partner gedacht sind, der erklärt hat, dass er sie annimmt. Der beim Partner registrierte Schlüssel (fedRegister) sowie token_endpoint_auth_signing_alg und request_object_signing_alg folgen ihm. Eine Post-Quanten-Auswahl bei ausgeschaltetem keys.postQuantumSigning signiert mit PS256, einmal gemeldet (STS-KEYS-0178)."
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security UND 2-message-signing, UND EINE BLUESKY-BEZIEHUNG (atproto-oauth) (#2694). Der Algorithmus des für jede Anmeldung erzeugten Schlüssels, mit dem ihre DPoP-Nachweise (RFC 9449) signiert werden: ES256 (leer, der Standard), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 oder einer der sieben zusammengesetzten ML-DSA-Algorithmen. Ein Bluesky-Server, dessen Metadaten dpop_signing_alg_values_supported ohne ihn auflisten, lehnt die Anmeldung unter Nennung des Algorithmus ab (STS-FED-0270); die Server des AT Protocol listen nur ES256 auf. Eine Post-Quanten-Auswahl bei ausgeschaltetem keys.postQuantumSigning erzeugt einen ES256-Schlüssel, einmal gemeldet (STS-KEYS-0178)."
   },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
@@ -362,6 +374,10 @@
   "fed.schema.attributes.fedAutocreateUsers.what": {
     "en": "bfd1076470982a0d",
     "text": "DYNAMISCHE BEREITSTELLUNG: einen Verzeichniseintrag anlegen, wenn dieser Partner jemanden zum ersten Mal anmeldet. TRUE, wenn eine Beziehung in der Entwicklung erstellt wird, und FALSE im Produkt (mode.defaultsFederatedAutocreate()); eine Beziehung, die keines von beiden speichert, wird genauso gelesen. AUS bedeutet, die Person muss hier BEREITS einen Eintrag haben — im Voraus bereitgestellt, per SCIM oder von Hand —, und eine Anmeldung für jemanden ohne Eintrag wird abgelehnt, weil eine Sitzung einen Eintrag braucht, dessen Subjekt sie ist. (Bis zum 2026-09-14 ergab AUS eine Sitzung ohne Eintrag; ein stabiles Subjekt hat diesen Zustand unmöglich gemacht.)"
+  },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
   },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
@@ -464,8 +480,8 @@
     "text": "VERLANGEN, DASS LogoutRequest UND LogoutResponse DES PARTNERS NACH SAML SIGNIERT SIND, wie saml-profiles-2.0-os Abschnitt 4.4.4.1 sagt, dass sie es MUST sind. Standardmäßig AN und im Produktmodus IMMER an; das Ausschalten wird dort abgelehnt (STS-FED-0132). Aus — nur Entwicklung — nimmt eine UNSIGNIERTE Logout-Nachricht an, wodurch jeder, der die Partnersitzung einer Person benennen kann, sie beenden kann: Ein Partner im Test, der noch nicht signieren kann, ist der einzige Grund dafür. Eine Signatur, die VORLIEGT, wird so oder so geprüft."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "DIE ART DES SCHLÜSSELS, FÜR DEN EIN PARTNER VERSCHLÜSSELT: rsa-3072 (der Standard für SAML 2.0 und WS-Federation) oder ec-p256 (der Standard für OpenID Connect) — oder, nur für OpenID Connect, einen Post-Quantum-Schlüssel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) oder ml-kem-768 (ML-KEM-768), ein AKP-Schlüssel, der in der JWKS der Beziehung ohne Zertifikat veröffentlicht wird, aus Internet-Drafts, die erst wenige Partner umsetzen. Eine Änderung stellt sofort einen neuen Schlüssel dieser Art aus und behält den alten für federation.encryptionKeyGraceS, so wie eine Rotation es tut."
+    "en": "3c1a87044ac471e4",
+    "text": "DIE ART DES SCHLÜSSELS, FÜR DEN EIN PARTNER VERSCHLÜSSELT: rsa-3072 (der Standard für SAML 2.0 und WS-Federation) oder ec-p256 (der Standard für OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — oder, nur für OpenID Connect, einen Post-Quantum-Schlüssel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) oder ml-kem-768 (ML-KEM-768), ein AKP-Schlüssel, der in der JWKS der Beziehung ohne Zertifikat veröffentlicht wird, aus Internet-Drafts, die erst wenige Partner umsetzen. Eine Änderung stellt sofort einen neuen Schlüssel dieser Art aus und behält den alten für federation.encryptionKeyGraceS, so wie eine Rotation es tut."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

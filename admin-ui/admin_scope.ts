@@ -159,6 +159,12 @@ const SERVICE_SETTING_PREFIXES = [
  */
 const SERVICE_SETTING_KEYS = [
   'global.logLevel', 'global.mode', 'global.trustProxy', 'global.publicBaseUrl',
+  // The direct name for mutual TLS (#1342): a door on the process's listener
+  // that every realm's RFC 8705 aliases point at. `perProcess` on its row
+  // already makes it the service's (#2478); it is named here as well so
+  // that this list, read alone, is the whole of what a realm administrator
+  // may not write beside the public base it pairs with.
+  'global.mtlsBaseUrl',
   'pki.revocationCrlIssuersFile', 'pki.revocationLdapCaFile',
   'pki.revocationHttpsCaFile',
   // The four outbound CA files (#171) name a file on the SERVICE'S host, as
@@ -243,7 +249,9 @@ class AdminScope {
         log.debug("Entering the PKI action rule.");
         const action = String((body && body.action) || '').trim();
         const scope = String((body && body.scope) || '').trim();
-        if (action === 'build-root') {
+        if (action === 'build-root' ||
+            (action === 'rekey-ca-into-hsm' &&
+             String((body && body.tier) || '').trim() === 'root')) {
           log.debug("Leaving the PKI action rule. The Root.");
           return 'Replacing the service Root re-certifies every realm\'s ' +
                  'branch, so it is a service administrator\'s act.';

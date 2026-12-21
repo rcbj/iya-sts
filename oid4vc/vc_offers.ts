@@ -90,12 +90,12 @@ import stsCrypto = require('../common/crypto');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never written into a response.
 import errorCodes = require('../common/error_codes');
-import vcConfigs = require('./vc_configs');
 // THE CLUSTER CLAIM (2026-09-14, #46): the atomic "once" a pre-authorized
 // code is spent through and a Transaction Code failure is counted with — see
 // spendPreAuthorizedCode() and checkTxCode(). A LIBRARY that registers no
 // route and requires persistence lazily, so it closes no cycle.
 import clusterClaims = require('../cluster/cluster_claims');
+import HttpStatus = require('../common/http_status');
 
 
 // The parts of a `realms.map()` store this module uses.
@@ -447,7 +447,8 @@ const signingAlgTokenStore =
 // `oid4vci.offerTtlS` since 2026-09-12. The constant is the default and keeps
 // its name because `vc_issuer.ts` imports it; `offerTtlMs()` is the live value
 // and what every reader here uses.
-const OFFER_TTL_MS = 10 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const OFFER_TTL_MS = Oid4vcProperties.OFFER_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // ONE WRONG TRANSACTION CODE, COUNTED ATOMICALLY ACROSS THE CLUSTER (#46).
@@ -478,7 +479,7 @@ const OFFER_TTL_MS = 10 * 60 * 1000;
 // `{ failures }`, or `{ store: true }` when the store cannot be asked — the
 // caller refuses the attempt rather than letting it go uncounted.
 // ---------------------------------------------------------------------------
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
 
 /**
  * Credential Offer (OID4VCI section 4), the issuer-initiated half of issuance:
@@ -976,7 +977,7 @@ class VcOffers {
                          mode: string, options?: { user?: any;
                                                    signingAlg?: string;
                                                    sessionId?: string }) {
-    const { log, logArtifact, baseUrlOf, randomId, userFor, config,
+    const { log, logArtifact, baseUrlOf, randomId, userFor,
             issuerStates, preAuthorizedCodes } = this.deps;
     log.debug("Entering VcOffers.buildCredentialOffer(). mode=" + mode);
     const base = baseUrlOf(req);
@@ -1226,7 +1227,8 @@ class VcOffers {
         return vciError(res, 404, 'invalid_request', 'No such Credential ' +
                         'Offer, or it has expired.');
       }
-      res.status(200).type('application/json').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+        'no-store')
          .send(JSON.stringify(record.offer, null, 2));
       log.debug("Leaving the credential offer retrieval endpoint.");
     });

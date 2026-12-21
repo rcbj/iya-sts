@@ -44,6 +44,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -121,7 +122,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -222,7 +223,8 @@ async function declarations() {
   check("in product an access token for an application declared for SAML " +
         "2.0 alone is refused, the issuance policy's protocol rule on the " +
         "audit row (STS-XACML-0084, then STS-OAUTH-0191)", function () {
-    assert.strictEqual(saml.status, 400, saml.raw.slice(0, 300));
+    assert.strictEqual(saml.status, HttpStatus.BAD_REQUEST, saml.raw.slice(0,
+      300));
     assert.strictEqual(saml.body.error, "access_denied");
     assert.ok(policyRow, JSON.stringify(rows.map(function (row) {
       return row.errorCode;
@@ -238,14 +240,14 @@ async function declarations() {
   const none = await token(PRODUCT, "pd-none");
   check("one declared for OAuth and one declared for nothing are issued",
         function () {
-    assert.strictEqual(oauth.status, 200, oauth.raw.slice(0, 300));
+    assert.strictEqual(oauth.status, HttpStatus.OK, oauth.raw.slice(0, 300));
     assert.ok(oauth.body.access_token);
-    assert.strictEqual(none.status, 200, none.raw.slice(0, 300));
+    assert.strictEqual(none.status, HttpStatus.OK, none.raw.slice(0, 300));
   });
   await client(DEVELOPMENT, "pd-saml2", ["saml2"]);
   const dev = await token(DEVELOPMENT, "pd-saml2");
   check("in development the SAML 2.0 one is issued", function () {
-    assert.strictEqual(dev.status, 200, dev.raw.slice(0, 300));
+    assert.strictEqual(dev.status, HttpStatus.OK, dev.raw.slice(0, 300));
   });
   log.debug("Leaving declarations().");
 }
@@ -262,7 +264,7 @@ async function endpoints() {
     const r = await send(api + "/" + page);
     check("GET /admin-api/" + page + " answers its page's endpoints",
           function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
       assert.ok(Array.isArray(r.body.protocolEndpoints) &&
                 r.body.protocolEndpoints.length > 0, page);
     });
@@ -294,7 +296,8 @@ async function endpoints() {
     const r = await send(row.url);
     // Express's own 404 body, whole: a report that QUOTES the phrase (the
     // RFC 9700 one does) is not an unrouted path.
-    if (r.status === 404 && /<pre>Cannot GET [^<]*<\/pre>/.test(r.raw)) {
+    if (r.status === HttpStatus.NOT_FOUND &&
+        /<pre>Cannot GET [^<]*<\/pre>/.test(r.raw)) {
       unrouted.push(row.page + " " + row.url);
     }
   }
@@ -329,7 +332,7 @@ async function endpoints() {
   const users = await send(api + "/users");
   check("an operation mirroring a page outside Protocols carries none",
         function () {
-    assert.strictEqual(users.status, 200);
+    assert.strictEqual(users.status, HttpStatus.OK);
     assert.ok(!("protocolEndpoints" in users.body));
   });
   log.debug("Leaving endpoints().");

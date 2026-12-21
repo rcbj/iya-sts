@@ -118,6 +118,7 @@
   "title.ssf-transmitters": "साझेदारों से सिग्नल",
   "title.tls-connection": "TLS कनेक्शन",
   "title.csp-reports": "CSP रिपोर्टें",
+  "title.account-review": "खाता समीक्षा",
   "title.pki-trust": "PKI विश्वास",
   "title.tls-trust": "क्लाइंट-प्रमाणपत्र ट्रस्टस्टोर",
   "title.token-lifetimes": "टोकन जीवनकाल",
@@ -163,5 +164,7 @@
   "title.devices-new": "डिवाइस पंजीकृत करें",
   "title.attribute-sources-new": "एट्रिब्यूट स्रोत जोड़ें",
   "title.secret-destinations-new": "सीक्रेट गंतव्य जोड़ें",
-  "title.policies-new": "नई नीति"
+  "title.policies-new": "नई नीति",
+  "title.ssf-overview": "Shared Signals अवलोकन",
+  "title.ssf-stream": "Shared Signals स्ट्रीम"
 }

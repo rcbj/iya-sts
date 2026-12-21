@@ -67,6 +67,7 @@ const registry = require("./sts_applications.js");
 const consentScreen = require("./consent_screen.js");
 const PORTAL_SIGNIN = require("./portal_signin.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -219,7 +220,7 @@ function pkce() {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -324,7 +325,7 @@ async function drain(token, streamId) {
   const auth = { Authorization: "Bearer " + token };
   const r = await hop(null, "POST", base + "/ssf/poll", { headers: auth,
     json: { stream_id: streamId, returnImmediately: true, maxEvents: 100 } });
-  assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0, 300));
   const sets = (r.json && r.json.sets) || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -429,7 +430,8 @@ async function test() {
                                CAEP + "credential-change"] } });
   check("a poll stream takes session-presented and credential-change",
         function () {
-    assert.strictEqual(stream.status, 201, stream.text.slice(0, 400));
+    assert.strictEqual(stream.status, HttpStatus.CREATED, stream.text.slice(0,
+      400));
     const delivered = stream.json.events_delivered || [];
     assert.ok(urls.holds(delivered, CAEP + "session-presented") &&
               urls.holds(delivered, CAEP + "credential-change"),
@@ -456,7 +458,7 @@ async function test() {
   check("the code grant returns a device_secret, and the ID Token its " +
         "ds_hash and sid", function () {
     assert.ok(firstGrant.tokens, "no code: " + firstGrant.landed);
-    assert.strictEqual(firstGrant.tokens.status, 200,
+    assert.strictEqual(firstGrant.tokens.status, HttpStatus.OK,
                        firstGrant.tokens.text.slice(0, 300));
     assert.ok(/^[A-Za-z0-9_-]{43}$/.test(secret), firstGrant.tokens.text);
     const expected = crypto.createHash("sha256").update(secret).digest()
@@ -491,7 +493,8 @@ async function test() {
     payloadOf(exchanged.json.id_token) : {};
   check("the second app exchanges the ID Token and the device secret for " +
         "tokens of its own, in the same session", function () {
-    assert.strictEqual(exchanged.status, 200, exchanged.text.slice(0, 400));
+    assert.strictEqual(exchanged.status, HttpStatus.OK, exchanged.text.slice(0,
+      400));
     assert.ok(exchanged.json.access_token && exchanged.json.id_token);
     assert.strictEqual(exchanged.json.issued_token_type, ACCESS);
     assert.strictEqual(exchanged.json.device_secret, secret);
@@ -563,7 +566,8 @@ async function test() {
     const after = await codesSettle(one[1], before + 1);
     check("refused invalid_request and recorded " + one[1] + ": " + one[0],
           function () {
-      assert.strictEqual(got.status, 400, got.text.slice(0, 300));
+      assert.strictEqual(got.status, HttpStatus.BAD_REQUEST, got.text.slice(0,
+        300));
       assert.strictEqual(got.json.error, "invalid_request",
                          got.text.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(got.text), got.text.slice(0, 300));
@@ -593,7 +597,8 @@ async function test() {
   for (const one of refusals) {
     const got = await exchange(one[1], one[2]);
     check("refused: " + one[0], function () {
-      assert.strictEqual(got.status, 400, got.text.slice(0, 300));
+      assert.strictEqual(got.status, HttpStatus.BAD_REQUEST, got.text.slice(0,
+        300));
       assert.strictEqual(got.json.error, one[3], got.text.slice(0, 300));
     });
   }
@@ -627,7 +632,8 @@ async function test() {
     actor_token: secret, actor_token_type: DEVICE, audience: issuer });
   check("once the session has ended, the device secret exchanges nothing",
         function () {
-    assert.strictEqual(after.status, 400, after.text.slice(0, 300));
+    assert.strictEqual(after.status, HttpStatus.BAD_REQUEST, after.text.slice(0,
+      300));
     assert.strictEqual(after.json.error, "invalid_request");
   });
 
@@ -644,9 +650,10 @@ async function test() {
   held = await devicesOf();
   check("/oauth2/revoke takes the secret away and the device stays",
         function () {
-    assert.strictEqual(fresh.tokens.status, 200, fresh.tokens.text);
-    assert.strictEqual(revoked.status, 200, revoked.text.slice(0, 300));
-    assert.strictEqual(afterRevoke.status, 400,
+    assert.strictEqual(fresh.tokens.status, HttpStatus.OK, fresh.tokens.text);
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text.slice(0,
+      300));
+    assert.strictEqual(afterRevoke.status, HttpStatus.BAD_REQUEST,
                        afterRevoke.text.slice(0, 300));
     assert.strictEqual(held.length, 1);
     assert.strictEqual(held[0].nativeSso, false);
@@ -668,7 +675,7 @@ async function test() {
     { cookie: browser.header() });
   const page = await portal.draw("/portal/devices");
   check("/portal/devices lists the device, with a Remove", function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
                        JSON.stringify(page.json).slice(0, 300));
     assert.ok(page.html.indexOf(held[0].id) >= 0, "the device is listed");
     assert.ok(/value="remove"/.test(page.html), "no Remove form");

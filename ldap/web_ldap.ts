@@ -67,7 +67,7 @@ class LdapPage {
       // shows them, and the column heading below says so.
       const attrs = Object.keys(row.attributes).sort().map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(row.attributes[name]) + '</div>';
+          kit.maskedValues(name, row.attributes[name], row.dn, t) + '</div>';
       }).join('') +
         // A CREDENTIAL IS MASKED HERE (#446, rcbj 2026-10-05): no answer
         // carries one. What can be used is revealed on the application's own
@@ -224,7 +224,8 @@ class LdapPage {
       const attrs = Object.keys(row.entryAttributes).sort()
         .map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(row.entryAttributes[name]) + '</div>';
+          kit.maskedValues(name, row.entryAttributes[name], row.dn,
+                           t) + '</div>';
       }).join('');
       const readiness = { ready: row.ready, missing: row.missing };
       return '<tr><td>' + kit.clipped(row.fedId, 40) +
@@ -535,7 +536,7 @@ class LdapPage {
       const a = entry.attributes;
       const attrs = Object.keys(a).map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(a[name]) + '</div>';
+          kit.maskedValues(name, a[name], entry.dn, t) + '</div>';
       }).join('');
       const id = String((a.cn || [])[0] || '');
       // The owner's KIND is a value of the entry (`person`, `application`),
@@ -638,7 +639,7 @@ class LdapPage {
     const roleRows = json.roles.map(function (row) {
       const attrs = Object.keys(row.attributes).sort().map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(row.attributes[name]) + '</div>';
+          kit.maskedValues(name, row.attributes[name], row.dn, t) + '</div>';
       }).join('');
       const held = function (name) {
         const value = row.attributes[name];
@@ -773,7 +774,7 @@ class LdapPage {
     const policyRows = json.policies.map(function (row) {
       const attrs = Object.keys(row.attributes).sort().map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(row.attributes[name]) + '</div>';
+          kit.maskedValues(name, row.attributes[name], row.dn, t) + '</div>';
       }).join('');
       // 'FALSE' AND 'TRUE', not 'false' and 'true'. RFC 4517's Boolean syntax
       // is upper case and `xacml_store.js` writes it that way, so this reads it
@@ -922,7 +923,7 @@ class LdapPage {
     const pepRows = json.peps.map(function (row) {
       const attrs = Object.keys(row.attributes).sort().map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(row.attributes[name]) + '</div>';
+          kit.maskedValues(name, row.attributes[name], row.dn, t) + '</div>';
       }).join('');
       // 'FALSE', for the reason the policies page above states.
       const enabled = first(row, 'xacmlPepEnabled') !== 'FALSE';
@@ -1055,7 +1056,8 @@ class LdapPage {
     const rows = json.entries.map(function (entry) {
       const attrs = Object.keys(entry.attributes).sort().map(function (name) {
         return '<div><code>' + kit.esc(name) + '</code>: ' +
-          kit.clippedValues(entry.attributes[name]) + '</div>';
+          kit.maskedValues(name, entry.attributes[name], entry.dn, t) +
+          '</div>';
       }).join('');
       return '<tr><td class="dn">' + kit.clipped(entry.dn, 60) +
         '</td><td class="from">' + kit.esc(entry.origin) +

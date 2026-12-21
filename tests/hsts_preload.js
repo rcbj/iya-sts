@@ -13,6 +13,7 @@
 // TLS; every setting is put back.
 
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
 
@@ -50,7 +51,7 @@ async function run(t) {
     CookieWire.middleware()(req, res, function () {
       nexted = true;
     });
-    res.writeHead(200);
+    res.writeHead(HttpStatus.OK);
     return { header: set['strict-transport-security'], nexted: nexted };
   };
   const restore = function () {

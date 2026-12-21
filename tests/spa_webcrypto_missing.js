@@ -35,6 +35,7 @@ const SpaClient = require('../common/web_spa_client');
 
 const log = require('bunyan').createLogger({ name: 'spa_webcrypto_missing',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const LOCALES = path.join(__dirname, '..', 'common', 'locales');
 const NAMESPACES = ['consoleRuntime', 'portal', 'report'];
@@ -60,12 +61,13 @@ function envFor(languages, serve) {
       const m = /\/web\/locales\/(.+?)(\?.*)?$/.exec(String(url));
       const file = m ? path.join(LOCALES, decodeURIComponent(m[1])) : '';
       if (!serve || !file || !fs.existsSync(file)) {
-        return Promise.resolve({ status: 404, json: function () {
+        return Promise.resolve({ status: HttpStatus.NOT_FOUND, json:
+                               function () {
           return Promise.resolve(null);
         } });
       }
       const body = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Promise.resolve({ status: 200, json: function () {
+      return Promise.resolve({ status: HttpStatus.OK, json: function () {
         return Promise.resolve(body);
       } });
     }

@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 // The legend for the above, on the page, because a reader cannot see the
 // comment this file opens the section with and a table whose columns shift
 // meaning between rows has to say so where the rows are.

@@ -67,6 +67,7 @@
 
 import kit = require('./web_kit');
 import WebSafeDom = require('../common/web_safe_dom');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -109,9 +110,12 @@ const POLICY_PRESETS = [
 ];
 
 // `common/listener_map.js`'s members of a listener.
+// `certificateAlgorithms` (#2681) is a list like `hostnames`: the editor
+// holds it as an array and its box splits on commas, the values being
+// short names with none in them.
 const LISTENER_MEMBERS = ['id', 'label', 'port', 'publicBaseUrl',
                           'hostnames', 'certificateFile', 'privateKeyFile',
-                          'clientAuth', 'tls'];
+                          'certificateAlgorithms', 'clientAuth', 'tls'];
 const CLIENT_AUTH = ['none', 'optional', 'required'];
 
 const OID = /^[0-2](\.(0|[1-9][0-9]*))+$/;
@@ -216,7 +220,7 @@ class CertSignInEditors {
     let list: Json = null;
     try {
       list = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: the box shows it as it is, and the save refuses it.
       return { ok: false, profiles: [], problem: 'notJson' };
     }
@@ -443,7 +447,7 @@ class CertSignInEditors {
     let list: Json = null;
     try {
       list = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: left to the box, which the save refuses (STS-CORE-0153).
       return { ok: false, listeners: [], problem: 'notJson' };
     }
@@ -460,6 +464,12 @@ class CertSignInEditors {
           (one.hostnames !== undefined && (!Array.isArray(one.hostnames) ||
             one.hostnames.some(function (h: Json) {
               return typeof h !== 'string';
+            }))) ||
+          (one.certificateAlgorithms !== undefined &&
+           typeof one.certificateAlgorithms !== 'string' &&
+           (!Array.isArray(one.certificateAlgorithms) ||
+            one.certificateAlgorithms.some(function (a: Json) {
+              return typeof a !== 'string';
             }))) ||
           (one.tls !== undefined && (!one.tls ||
             typeof one.tls !== 'object' || Array.isArray(one.tls))) ||
@@ -480,6 +490,8 @@ class CertSignInEditors {
         hostnames: (one.hostnames || []).slice(0),
         certificateFile: String(one.certificateFile || ''),
         privateKeyFile: String(one.privateKeyFile || ''),
+        certificateAlgorithms: CertSignInEditors.algorithmList(
+          one.certificateAlgorithms),
         clientAuth: String(one.clientAuth || ''),
         tls: Object.keys(tls).map(function (name) {
           return { name: name, value: tls[name] };
@@ -505,9 +517,9 @@ class CertSignInEditors {
       const was = had.indexOf(m) >= 0;
       if (m === 'id' || m === 'port') {
         out[m] = l[m];
-      } else if (m === 'hostnames') {
-        if (was || l.hostnames.length) {
-          out[m] = l.hostnames.slice(0);
+      } else if (m === 'hostnames' || m === 'certificateAlgorithms') {
+        if (was || l[m].length) {
+          out[m] = l[m].slice(0);
         }
       } else if (m === 'tls') {
         if (was || l.tls.length) {
@@ -524,6 +536,22 @@ class CertSignInEditors {
       }
     });
     return out;
+  }
+
+  /**
+   * A listener's `certificateAlgorithms` as the editor holds it (#2681):
+   * the setting takes an array or a comma-separated string, and the editor
+   * writes back an array.
+   *
+   * @param value - as the setting holds it
+   * @returns the names
+   */
+  static algorithmList(value: Json): string[] {
+    const list = Array.isArray(value) ? value
+      : String(value == null ? '' : value).split(',');
+    return list.map(function (a: Json) {
+      return String(a).trim();
+    }).filter(Boolean);
   }
 
   /**
@@ -568,6 +596,7 @@ class CertSignInEditors {
     const list = listeners.map(function (l) {
       return Object.assign({}, l, {
         members: l.members.slice(0), hostnames: l.hostnames.slice(0),
+        certificateAlgorithms: l.certificateAlgorithms.slice(0),
         tls: l.tls.map(function (row: Json) {
           return Object.assign({}, row);
         }) });
@@ -576,7 +605,8 @@ class CertSignInEditors {
     if (act.op === 'add') {
       list.push({ members: [], id: '', label: '', port: '',
                   publicBaseUrl: '', hostnames: [], certificateFile: '',
-                  privateKeyFile: '', clientAuth: '', tls: [] });
+                  privateKeyFile: '', certificateAlgorithms: [],
+                  clientAuth: '', tls: [] });
       return list;
     }
     const l = list[i];
@@ -600,6 +630,8 @@ class CertSignInEditors {
         l.hostnames = v.split(',').map(function (h) {
           return h.trim();
         }).filter(Boolean);
+      } else if (act.field === 'certificateAlgorithms') {
+        l.certificateAlgorithms = CertSignInEditors.algorithmList(v);
       } else if (LISTENER_MEMBERS.indexOf(String(act.field)) >= 0 &&
                  act.field !== 'tls') {
         l[act.field] = v;
@@ -631,7 +663,7 @@ class CertSignInEditors {
     let map: Json = null;
     try {
       map = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       // Not JSON: left to the box, which the save refuses (STS-CORE-0154).
       return { ok: false, entries: [], problem: 'notJson' };
     }
@@ -1054,6 +1086,9 @@ class CertSignInEditors {
           l.certificateFile) + '</div><div class="formrow">' +
         field('privateKeyFile', 40, l.privateKeyFile) + '</div>' +
         kit.note(t.html(K + 'listener.filesNote')) +
+        '<div class="formrow">' + field('certificateAlgorithms', 40,
+          l.certificateAlgorithms.join(', ')) + '</div>' +
+        kit.note(t.html(K + 'listener.certificateAlgorithmsNote')) +
         '<h4>' + t.html(K + 'listener.tlsHeading') + '</h4>' +
         kit.note(t.html(K + 'listener.tlsNote')) +
         (tlsRows ? '<table class="grid"><thead><tr><th>' +
@@ -1288,7 +1323,7 @@ class CertSignInEditors {
       if (!anchors) {
         anchors = Promise.resolve(api('GET', TRUSTSTORE))
           .then(function (answer: Json) {
-            return answer && answer.status === 200 && answer.json &&
+            return answer && answer.status === HttpStatus.OK && answer.json &&
               Array.isArray(answer.json.anchors) ? answer.json.anchors : [];
           }, function () {
             // No truststore to offer: a hash is typed or read from a CA's
@@ -1453,16 +1488,21 @@ class CertSignInEditors {
       state.problem = '';
       state.note = '';
       state.detail = '';
-      if (kind === 'profiles') {
-        const out = CertSignInEditors.applyProfile(state.profiles, act);
-        state.profiles = out.profiles;
-        state.problem = out.problem;
-      } else if (kind === 'listeners') {
-        state.listeners = CertSignInEditors.applyListener(state.listeners,
-                                                          act);
-      } else if (kind === 'applications') {
-        state.entries = CertSignInEditors.applyApplication(state.entries,
-                                                           act);
+      switch (kind) {
+        case 'profiles': {
+          const out = CertSignInEditors.applyProfile(state.profiles, act);
+          state.profiles = out.profiles;
+          state.problem = out.problem;
+          break;
+        }
+        case 'listeners':
+          state.listeners = CertSignInEditors.applyListener(state.listeners,
+                                                            act);
+          break;
+        case 'applications':
+          state.entries = CertSignInEditors.applyApplication(state.entries,
+                                                             act);
+          break;
       }
       write();
     };
@@ -1536,75 +1576,87 @@ class CertSignInEditors {
       const act = String(el.getAttribute('data-cs-act'));
       const index = indexOf(el);
       const scope = el.closest('.cs-card') || place;
-      if (act === 'add' || act === 'remove' || act === 'tls-add' ||
-          act === 'tls-remove') {
-        if (kind === 'pems' && act === 'remove') {
-          state.blocks.splice(index, 1);
-          if (Array.isArray(state.facts)) {
-            state.facts.splice(index, 1);
-          }
-          write();
-        } else {
-          apply({ op: act, index: index,
-                  row: el.getAttribute('data-cs-row') });
-        }
-      } else if (act === 'move') {
-        apply({ op: 'move', index: index,
-                delta: Number(el.getAttribute('data-cs-delta')) });
-      } else if (act === 'remove-value') {
-        apply({ op: 'toggle', index: index,
-                field: el.getAttribute('data-cs-list'),
-                value: el.getAttribute('data-cs-value'), on: false });
-      } else if (act === 'add-value') {
-        const list = String(el.getAttribute('data-cs-list'));
-        const input = scope.querySelector('[data-cs-new="' + list + '"]');
-        apply({ op: 'value', index: index, field: list,
-                value: input ? input.value : '' });
-      } else if (act === 'add-pick') {
-        const pick = scope.querySelector('[data-cs-pick]');
-        apply({ op: 'value', index: index, field: 'issuers',
-                value: pick ? pick.value : '' });
-      } else if (act === 'read-pem' || act === 'add-pems') {
-        const area = scope.querySelector('[data-cs-pem]');
-        const text = area ? String(area.value || '') : '';
-        if (act === 'add-pems') {
-          const out = CertSignInEditors.addPems(state.blocks, text);
-          state.problem = out.added ? '' : 'notPem';
-          state.blocks = out.blocks;
-          if (out.added) {
+      switch (act) {
+        case 'add':
+        case 'remove':
+        case 'tls-add':
+        case 'tls-remove':
+          if (kind === 'pems' && act === 'remove') {
+            state.blocks.splice(index, 1);
+            if (Array.isArray(state.facts)) {
+              state.facts.splice(index, 1);
+            }
             write();
-            inspect();
+          } else {
+            apply({ op: act, index: index,
+                    row: el.getAttribute('data-cs-row') });
           }
-          draw();
+          break;
+        case 'move':
+          apply({ op: 'move', index: index,
+                  delta: Number(el.getAttribute('data-cs-delta')) });
+          break;
+        case 'remove-value':
+          apply({ op: 'toggle', index: index,
+                  field: el.getAttribute('data-cs-list'),
+                  value: el.getAttribute('data-cs-value'), on: false });
+          break;
+        case 'add-value': {
+          const list = String(el.getAttribute('data-cs-list'));
+          const input = scope.querySelector('[data-cs-new="' + list + '"]');
+          apply({ op: 'value', index: index, field: list,
+                  value: input ? input.value : '' });
+          break;
+        }
+        case 'add-pick': {
+          const pick = scope.querySelector('[data-cs-pick]');
+          apply({ op: 'value', index: index, field: 'issuers',
+                  value: pick ? pick.value : '' });
+          break;
+        }
+        case 'read-pem':
+        case 'add-pems': {
+          const area = scope.querySelector('[data-cs-pem]');
+          const text = area ? String(area.value || '') : '';
+          if (act === 'add-pems') {
+            const out = CertSignInEditors.addPems(state.blocks, text);
+            state.problem = out.added ? '' : 'notPem';
+            state.blocks = out.blocks;
+            if (out.added) {
+              write();
+              inspect();
+            }
+            draw();
+            return;
+          }
+          // A CA'S CERTIFICATE, READ BY THE SERVER: its SubjectPublicKeyInfo's
+          // SHA-256 is what the profile names it by.
+          Promise.resolve(api('POST', INSPECT, { pem: text }))
+            .then(function (answer: Json) {
+              const json = answer && answer.json;
+              if (!json || json.ok !== true) {
+                state.problem = 'inspect';
+                state.detail = ((json && json.errors) || []).join(' ');
+                draw();
+                return;
+              }
+              const certs: Json[] = json.certificates || [];
+              const cas = certs.filter(function (c) { return c.ca; });
+              (cas.length ? cas : certs).forEach(function (c) {
+                apply({ op: 'value', index: index, field: 'issuers',
+                        value: c.spkiSha256 });
+              });
+              state.note = t.text(K + 'issuers.readNote', {
+                n: String((cas.length ? cas : certs).length) });
+              draw();
+            }, function () {
+              state.problem = 'inspect';
+              draw();
+            });
           return;
         }
-        // A CA'S CERTIFICATE, READ BY THE SERVER: its SubjectPublicKeyInfo's
-        // SHA-256 is what the profile names it by.
-        Promise.resolve(api('POST', INSPECT, { pem: text }))
-          .then(function (answer: Json) {
-            const json = answer && answer.json;
-            if (!json || json.ok !== true) {
-              state.problem = 'inspect';
-              state.detail = ((json && json.errors) || []).join(' ');
-              draw();
-              return;
-            }
-            const certs: Json[] = json.certificates || [];
-            const cas = certs.filter(function (c) { return c.ca; });
-            (cas.length ? cas : certs).forEach(function (c) {
-              apply({ op: 'value', index: index, field: 'issuers',
-                      value: c.spkiSha256 });
-            });
-            state.note = t.text(K + 'issuers.readNote', {
-              n: String((cas.length ? cas : certs).length) });
-            draw();
-          }, function () {
-            state.problem = 'inspect';
-            draw();
-          });
-        return;
-      } else {
-        return;
+        default:
+          return;
       }
       draw();
     });

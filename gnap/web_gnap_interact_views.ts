@@ -35,6 +35,7 @@
 // ---------------------------------------------------------------------------
 
 import WebLimitsForm = require('../common/web_limits_form');
+import WebLocalized = require('../common/web_localized');
 import WebSaid = require('../common/web_said');
 
 type Json = any;
@@ -153,9 +154,18 @@ class WebGnapInteractViews {
     if (r.identifier) {
       parts.push('identifier: ' + r.identifier);
     }
-    return '<code>' + esc(r.type) + '</code><span>' +
-      (parts.length ? esc(parts.join('; '))
-                    : t.html('gnap.right.everyAction')) + '</span>';
+    // #1329: the type's translation in the page's language, then the
+    // request's own dimensions. The catalog sentence stays the fallback
+    // when neither was given. The sentence is escaped here; the catalog
+    // sentence is already HTML.
+    const sentence = WebLocalized.text(r.descriptions, t);
+    const joined = parts.join('; ');
+    const meaning = sentence && joined
+      ? esc(sentence) + ' — ' + esc(joined)
+      : sentence ? esc(sentence)
+      : joined ? esc(joined)
+      : t.html('gnap.right.everyAction');
+    return '<code>' + esc(r.type) + '</code><span>' + meaning + '</span>';
   }
 
   /**
@@ -181,6 +191,7 @@ class WebGnapInteractViews {
         ? '<li><strong>' + t.html('gnap.approve.token',
             { label: token.label || String(token.number) }) + '</strong>' +
           (token.bearer ? ' ' + t.html('gnap.approve.bearer') : '') + '</li>'
+        : token.bearer ? '<li>' + t.html('gnap.approve.bearer') + '</li>'
         : '';
       (token.rights || []).forEach(function (one: Json) {
         rows += '<li><label><input type="checkbox" name="right" value="' +
@@ -223,6 +234,8 @@ class WebGnapInteractViews {
           'rel="noreferrer">' + esc(client.uri) + '</a>' +
         (client.uriDeclared ? unverified : '') : '') + '</p>' +
       '<form method="post" action="/gnap/approve/' + esc(view.id) + '">' +
+      '<input type="hidden" name="shown" value="' + esc(view.shown || '') +
+      '">' +
       (narrowed ? '<p class="sub">' + t.html('gnap.approve.narrowedIntro') +
         '</p><ul class="rights">' + narrowed + '</ul>' : '') +
       '<ul class="rights">' + (rows || '<li>' +
@@ -261,11 +274,8 @@ class WebGnapInteractViews {
     const name = String(view.name || '');
     return '<h1>' + (view.approved ? t.html('gnap.done.approved')
                                    : t.html('gnap.done.denied')) +
-      '</h1><p class="sub">' + (view.pushed === true
-        ? t.html('gnap.done.told', { name: name })
-        : (view.pushed === false
-          ? t.html('gnap.done.notTold', { name: name })
-          : t.html('gnap.done.returnTo', { name: name }))) + '</p>';
+      '</h1><p class="sub">' + t.html('gnap.done.returnTo', { name: name }) +
+      '</p>';
   }
 
   /**

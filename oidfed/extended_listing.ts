@@ -59,6 +59,7 @@ import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
 import PagePointer = require('./page_pointer');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -207,7 +208,8 @@ class ExtendedListing {
     if (limit === null) {
       log.debug("Leaving ExtendedListing.answer(). A bad limit.");
       return this.refuse('STS-OIDFED-0060', 'limit is a positive integer ' +
-                         '(draft 03, table 1).', 'invalid_request', 400);
+                         '(draft 03, table 1).', 'invalid_request',
+                           HttpStatus.BAD_REQUEST);
     }
     const time = function (name: string): number | null | undefined {
       log.debug("Entering time(). " + name);
@@ -225,7 +227,8 @@ class ExtendedListing {
       log.debug("Leaving ExtendedListing.answer(). A bad time.");
       return this.refuse('STS-OIDFED-0060', 'updated_after and ' +
                          'updated_before are NumericDates (draft 03, ' +
-                         'table 1).', 'invalid_request', 400);
+                         'table 1).', 'invalid_request',
+                           HttpStatus.BAD_REQUEST);
     }
     const bool = function (name: string): boolean | null | undefined {
       log.debug("Entering bool(). " + name);
@@ -244,7 +247,7 @@ class ExtendedListing {
       log.debug("Leaving ExtendedListing.answer(). A bad boolean.");
       return this.refuse('STS-OIDFED-0060', 'audit_timestamps, ' +
                          'trust_marked and intermediate are true or false.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const types = ExtendedListing.values(q.entity_type);
     const markTypes = ExtendedListing.values(q.trust_mark_type);
@@ -294,7 +297,7 @@ class ExtendedListing {
       log.debug("Leaving ExtendedListing.answer(). Unknown pointer.");
       return this.refuse('STS-OIDFED-0059', 'from is not a pointer this ' +
                          'entity returned as next (draft 03, table 1).',
-                         'page_not_found', 404);
+                         'page_not_found', HttpStatus.NOT_FOUND);
     }
     const out: Json[] = [];
     for (let i = 0; i < paged.page.length; i++) {

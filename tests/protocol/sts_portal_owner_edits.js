@@ -36,6 +36,7 @@ const assert = require("assert");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
 const consoleSignin = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -100,7 +101,7 @@ async function admin(method, path, payload) {
 async function adminOk(path, payload, what) {
   log.debug("Entering adminOk().");
   const r = await admin("POST", path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api" + path + " should have " + what + "; it answered " +
     r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving adminOk().");
@@ -109,14 +110,16 @@ async function adminOk(path, payload, what) {
 
 function refused(answer, what) {
   log.debug("Entering refused().");
-  assert.strictEqual(answer.status, 403, what + ": " + answer.status + " " +
+  assert.strictEqual(answer.status, HttpStatus.FORBIDDEN, what + ": " + answer
+    .status + " " +
                      String(answer.text || "").slice(0, 400));
   log.debug("Leaving refused().");
 }
 
 function answered(answer, what) {
   log.debug("Entering answered().");
-  assert.ok(answer.status === 200 && answer.json && answer.json.ok !== false,
+  assert.ok(answer.status === HttpStatus.OK && answer.json && answer.json
+    .ok !== false,
             what + ": " + answer.status + " " +
             String(answer.text || "").slice(0, 400));
   log.debug("Leaving answered().");
@@ -163,7 +166,7 @@ async function test() {
   const role = await p.ownerApi("GET", "/admin-api/roles?role=" +
                                 encodeURIComponent(ROLE));
   check("they read it, and only it", function () {
-    assert.strictEqual(role.status, 200, role.text.slice(0, 400));
+    assert.strictEqual(role.status, HttpStatus.OK, role.text.slice(0, 400));
     assert.ok(role.json.role && role.json.role.name === ROLE,
               role.text.slice(0, 300));
     assert.strictEqual(role.json.roles, undefined,
@@ -208,7 +211,7 @@ async function test() {
   const g = await p.ownerApi("GET", "/admin-api/groups?group=" +
                              encodeURIComponent(groupDn));
   check("they read it, and only it", function () {
-    assert.strictEqual(g.status, 200, g.text.slice(0, 400));
+    assert.strictEqual(g.status, HttpStatus.OK, g.text.slice(0, 400));
     assert.ok(g.json.group && g.json.group.dn, g.text.slice(0, 300));
     assert.strictEqual(g.json.groups, undefined,
                        "the realm's other groups are not answered");
@@ -221,7 +224,7 @@ async function test() {
   const a = await p.ownerApi("GET", "/admin-api/applications?application=" +
                              encodeURIComponent(APP));
   check("they read its owner fields, and not the console's tabs", function () {
-    assert.strictEqual(a.status, 200, a.text.slice(0, 400));
+    assert.strictEqual(a.status, HttpStatus.OK, a.text.slice(0, 400));
     assert.strictEqual(a.json.identifier, APP);
     assert.strictEqual(a.json.page, undefined);
     assert.ok(Array.isArray(a.json.owners) && a.json.owners.length === 1,
@@ -244,7 +247,7 @@ async function test() {
   const s = await p.ownerApi("GET", "/admin-api/service-accounts?account=" +
                              encodeURIComponent(SVC));
   check("they read it", function () {
-    assert.strictEqual(s.status, 200, s.text.slice(0, 400));
+    assert.strictEqual(s.status, HttpStatus.OK, s.text.slice(0, 400));
     assert.ok(s.json.found && s.json.account.username === SVC,
               s.text.slice(0, 300));
   });

@@ -17,7 +17,9 @@
 //   A. S4U2SELF: forwardable for a service allowing impersonation, not for
 //      one that does not, not for a protected user; PA-S4U-X509-USER by
 //      name — answered in the reply — and refused with a bad checksum, the
-//      wrong nonce, no user, and a certificate this realm did not issue.
+//      wrong nonce, no user, and a certificate this realm did not issue;
+//      keyed by the Authenticator's subkey when one is sent, as MIT's
+//      `kvno -U` does, and answered under it (#2704).
 //   B. S4U2PROXY: classic to the back end it names, refused to one it does
 //      not (and the refusal names the entries' attributes); resource-based
 //      with PA-PAC-OPTIONS and refused without; non-forwardable evidence
@@ -197,6 +199,59 @@ async function selfSection(t, tgts) {
   t.check(refused(r, 41) && /checksum/.test(r.error.eText),
           'A5. a PA-S4U-X509-USER checksum that does not verify: ' +
           'KRB_AP_ERR_MODIFIED (STS-KRB-0171)', String(r.error));
+  // #2704: [MS-SFU] 2.2.2 keys the checksum with the Authenticator's
+  // SUBKEY when the TGS-REQ carries one — what MIT's `kvno -U` always
+  // sends — and the reply's with the same key. One key, chosen by the
+  // request: with a subkey present the session key is refused.
+  const bySubkey = function (user, keyOf) {
+    log.debug("Entering bySubkey().");
+    log.debug("Leaving bySubkey().");
+    return wire.tgsExchange(T, tgts.front, tgts.front.client, REALM, {
+      subkeyEtype: tgts.front.etype,
+      padata: async function (nonce, subkey) {
+        return [await wire.paS4uX509User(tgts.front,
+          Object.assign({ nonce: nonce, realm: REALM }, user), false,
+          keyOf(subkey))];
+      }
+    });
+  };
+  r = await bySubkey({ name: 'alice' }, function (subkey) {
+    return subkey;
+  });
+  let reply = r.ok ? await wire.s4uReplyVerifies(r, r.subkey) : null;
+  let underSession = r.ok ? await wire.s4uReplyVerifies(r,
+    { etype: tgts.front.etype, key: tgts.front.sessionKey }) : null;
+  t.check(forwardable(r) && r.client.name.join('/') === 'alice' &&
+          reply.present && reply.verifies && reply.usage === 26 &&
+          !underSession.verifies,
+          'A5b. keyed by the Authenticator\'s subkey (MIT kvno -U): a ' +
+          'forwardable ticket for alice, and the reply\'s checksum is under ' +
+          'the subkey at usage 26, not under the session key (#2704)',
+          JSON.stringify(r.ok ? [r.flagNames, reply, underSession]
+                              : String(r.error)));
+  r = await bySubkey({ name: 'alice', replyKeyUsage: true },
+                     function (subkey) {
+                       return subkey;
+                     });
+  reply = r.ok ? await wire.s4uReplyVerifies(r, r.subkey) : null;
+  t.check(r.ok && reply.verifies && reply.usage === 27,
+          'A5c. and with KERB_S4U_OPTIONS_use_reply_key_usage: the reply ' +
+          'under the subkey at usage 27 (#2704)',
+          JSON.stringify(r.ok ? reply : String(r.error)));
+  r = await bySubkey({ name: 'alice' }, function () {
+    return null;
+  });
+  t.check(refused(r, 41) && /subkey/.test(r.error.eText),
+          'A5d. a subkey sent but the checksum keyed by the TGT session ' +
+          'key: KRB_AP_ERR_MODIFIED (STS-KRB-0171), naming the subkey — ' +
+          'never whichever key verifies (#2704)', String(r.error));
+  r = await x509({ name: 'alice' });
+  reply = r.ok ? await wire.s4uReplyVerifies(r,
+    { etype: tgts.front.etype, key: tgts.front.sessionKey }) : null;
+  t.check(r.ok && reply.verifies,
+          'A5e. with no subkey, the session key keys the request and the ' +
+          'reply, as before (#2704)',
+          JSON.stringify(r.ok ? reply : String(r.error)));
   r = await wire.tgsExchange(T, tgts.front, tgts.front.client, REALM, {
     padata: async function (nonce) {
       return [await wire.paS4uX509User(tgts.front,

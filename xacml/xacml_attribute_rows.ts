@@ -154,17 +154,18 @@ const SEGMENT = /^[A-Za-z0-9_$@:-]{1,64}$/;
 
 // The deepest a dotted path may go, and the longest identifier a row may
 // carry. Generous; a bound because rows are walked per request.
-const MAX_DEPTH = 6;
-const MAX_ID_LENGTH = 512;
+import XacmlProperties = require('./properties');
+const MAX_DEPTH = XacmlProperties.MAX_DEPTH;
+const MAX_ID_LENGTH = XacmlProperties.MAX_ID_LENGTH;
 
 // The deepest `walk()` descends into objects no row maps whole.
-const MAX_NESTING = 8;
+const MAX_NESTING = XacmlProperties.MAX_NESTING;
 
 // The longest a string value may be.
-const MAX_VALUE = 8192;
+const MAX_VALUE = XacmlProperties.MAX_VALUE;
 
 // The most values a bag may carry.
-const MAX_BAG = 256;
+const MAX_BAG = XacmlProperties.MAX_BAG;
 
 /**
  * Tells whether a value is a JSON object (not an array, not null).

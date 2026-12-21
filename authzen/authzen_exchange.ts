@@ -49,7 +49,7 @@
 //
 // **THE CONVERSION RULES ARE FIXED** (decision 2), like the five fixed
 // AuthZEN members: `FIXED_RULES` below is the whole table, published on
-// `docs/v1.2.0/authzen.md`, and `authzen_catalogue.ts` refuses a row naming any
+// `docs/v1.2.x/authzen.md`, and `authzen_catalogue.ts` refuses a row naming any
 // context member they read (BINDING_CONTEXT). A realm's catalogue may ADD
 // rows — a `context.tenant` — and their attributes reach the exchange
 // question beside the fixed facts.
@@ -107,6 +107,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import ownMembers = require('../common/own_members');
 import catalogue = require('./authzen_catalogue');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -194,7 +195,7 @@ const PARTY_REFUSALS = Object.freeze(['intermediary', 'semantics', 'target',
                                       'may-act']);
 
 // THE FIXED CONVERSION RULES (decision 2), as published. Each is a rule of
-// this file, and `docs/v1.2.0/authzen.md`'s table is this one;
+// this file, and `docs/v1.2.x/authzen.md`'s table is this one;
 // `tests/authzen_token_exchange.js` F holds the two together.
 const FIXED_RULES = Object.freeze([
   { member: 'resource.type = audience, action.name = ' +
@@ -669,24 +670,31 @@ class AuthzenTokenExchange {
     const typed = function (type: string, value: unknown): boolean {
       log.debug("Entering typed(). " + type);
       let ok: boolean;
-      if (type === 'string') {
-        ok = typeof value === 'string' && value.length <= 2048;
-      } else if (type === 'strings') {
-        ok = Array.isArray(value) && value.length <= 64 &&
-          value.every(function (one: unknown) {
-            return typeof one === 'string' && one.length <= 256;
-          });
-      } else if (type === 'string-or-strings') {
-        ok = typed('string', value) || typed('strings', value);
-      } else if (type === 'integer') {
-        ok = typeof value === 'number' && Number.isSafeInteger(value);
-      } else if (type === 'objects') {
-        ok = Array.isArray(value) && value.length <= 64 &&
-          value.every(function (one: unknown) {
-            return isObject(one);
-          });
-      } else {
-        ok = isObject(value);
+      switch (type) {
+        case 'string':
+          ok = typeof value === 'string' && value.length <= 2048;
+          break;
+        case 'strings':
+          ok = Array.isArray(value) && value.length <= 64 &&
+            value.every(function (one: unknown) {
+              return typeof one === 'string' && one.length <= 256;
+            });
+          break;
+        case 'string-or-strings':
+          ok = typed('string', value) || typed('strings', value);
+          break;
+        case 'integer':
+          ok = typeof value === 'number' && Number.isSafeInteger(value);
+          break;
+        case 'objects':
+          ok = Array.isArray(value) && value.length <= 64 &&
+            value.every(function (one: unknown) {
+              return isObject(one);
+            });
+          break;
+        default:
+          ok = isObject(value);
+          break;
       }
       log.debug("Leaving typed().");
       return ok;
@@ -1106,7 +1114,7 @@ class AuthzenTokenExchange {
     log.debug("Entering AuthzenTokenExchange.answer(). " + entry.kind);
     const out: Answer = { decision: false, code: '', why: '', issuance: null,
                           semantics: '', decidedBy: '', xacmlDecision: '',
-                          fault: false, status: 200, httpCode: '' };
+                          fault: false, status: HttpStatus.OK, httpCode: '' };
     const fixedFalse = function (code: string, why: string): Answer {
       log.debug("Entering fixedFalse(). " + code);
       log.debug("Leaving fixedFalse().");
@@ -1462,7 +1470,8 @@ class AuthzenTokenExchange {
     }
     const fga = errorCodes.codeOf(refusal) || 'STS-FGA-0015';
     log.debug("Leaving AuthzenTokenExchange.detailVerdict(). A fault.");
-    return { fault: true, status: 500, httpCode: 'STS-AUTHZEN-0046',
+    return { fault: true, status: HttpStatus.INTERNAL_SERVER_ERROR, httpCode:
+      'STS-AUTHZEN-0046',
              code: fga, decidedBy: 'fine-grained authorization',
              why: 'The application\'s fine-grained authorization policy ' +
                   'cannot be used, so the request could not be evaluated.' };

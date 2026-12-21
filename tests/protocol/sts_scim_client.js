@@ -18,7 +18,9 @@
 //     credential in both modes, so a confidential client is registered there
 //     (client_credentials, client_secret_basic) and declared for scim:read
 //     and scim:write (#110: the SCIM scopes are issued only to a client whose
-//     oauthAllowedScope declares them) — what sts_scim_conformance.js does;
+//     oauthAllowedScope declares them) — what sts_scim_conformance.js does —
+//     and made a member of the realm's ADMIN_WRITE role, because a group's
+//     members are a protected field (#2971);
 //   * the SOURCE realm holds a person, a group with that person in it, and a
 //     scim-client application entry (POST /admin-api/scim/clients/add-client)
 //     pointed at the target's /scim/v2, authenticating with OAuth 2.0
@@ -30,10 +32,26 @@
 //      /scim/v2 holds a User whose externalId is the source entry's UUID
 //      (the person's `sub` is urn:uuid:<that>) and a Group naming that
 //      User's id as a member;
-//   3. a change (`title`) propagates;
+//   3. a change (`title`) propagates; and the realm's CUSTOM ATTRIBUTE
+//      (#2732): both realms define `costCenter` (an integer) before the
+//      client exists, so the target's /ResourceTypes lists the
+//      CustomAttributes extension and its /Schemas defines the member at
+//      whichever node reads the discovery; a value set in the source
+//      arrives at the target as a number, and a changed value replaces it;
+//      and before those (#1590 P6), a REFUSED field-grid save carrying a
+//      new title — refused whole for two values of an attribute that
+//      holds one — never reaches the target: each costCenter delivery after it
+//      finds the title step 3 set;
 //   4. a disable propagates as `active: false` (#552: a disabled account is
 //      always active false there, whatever deprovisioning says);
-//   5. the client's queue drains: nothing queued or retrying, no dead letter.
+//   5. the client's queue drains: nothing queued or retrying, no dead letter;
+//   6. ADMINISTRATORS ARE KEPT OUT (#2733): a person granted Admin Write in
+//      the source realm, in the client's scope with the Admin Write group
+//      among the groups it would push, is never pushed, nor is that group;
+//      both are listed on the client's page; and a SCIM PATCH of the
+//      target's own Admin Write group, with the very token the client
+//      pushes with (scim:write), is refused 403 by the target
+//      (scim.protectAdministrators, on by default).
 //
 // THE CLIENT REQUIRES TLS WITH THE SERVER IDENTITY CHECKED (RFC 7644 section
 // 7.2) in both modes, and it does not take this service's own certificate on
@@ -73,6 +91,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const cellsKit = require("./cells_kit.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -106,7 +125,13 @@ const targetApi = targetBase + "/admin-api";
 const TARGET_SCIM = targetBase + "/scim/v2";
 const PERSON = names.usernameFor("scimc-pat");
 const GROUP = "scimc-group-" + TAG;
+const ADMIN = names.usernameFor("scimc-adm");
 const CLIENT = "scimc-push-" + TAG;
+// The custom attribute both realms define (#2732).
+const CUSTOM = "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:" +
+  "CustomAttributes";
+const COST_CENTER = { name: "costCenter", label: "Cost center",
+                      syntax: "integer" };
 // How long one propagation may take: the act sends at once (deliver-now),
 // and the scim-client.deliver sweep (scimClient.sweepS, 15 s) is the net.
 const WAIT_MS = 120000;
@@ -148,7 +173,7 @@ async function call(method, url, options) {
 async function ok(url, json, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, { json: json });
-  assert.ok(r.status === 200 || r.status === 201,
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.CREATED,
     what + ": " + r.status + " " + r.text.slice(0, 600));
   log.info("  " + what);
   log.debug("Leaving ok().");
@@ -195,11 +220,15 @@ async function setUpTarget() {
   await ok(targetApi + "/config/set",
            { key: "scim.inventOnCreate", value: false },
            "a SCIM create in " + TARGET + " invents nothing");
+  // THE TARGET MUST DEFINE THE ATTRIBUTE TO ACCEPT IT (#2732): its
+  // /ResourceTypes lists the extension only where one is defined.
+  await ok(targetApi + "/policies/define-person-attribute", COST_CENTER,
+           "defined the custom attribute costCenter in " + TARGET);
   const reg = await call("POST", targetBase + "/oauth2/register", { json: {
     grant_types: ["client_credentials"],
     token_endpoint_auth_method: "client_secret_basic",
     client_name: "The source realm's outbound SCIM client" } });
-  assert.strictEqual(reg.status, 201, "registration: " +
+  assert.strictEqual(reg.status, HttpStatus.CREATED, "registration: " +
                      reg.text.slice(0, 300));
   for (const scope of ["scim:read", "scim:write"]) {
     await ok(targetApi + "/applications/add",
@@ -207,6 +236,18 @@ async function setUpTarget() {
                attribute: "oauthAllowedScope", value: scope },
              "declared " + scope + " on " + reg.json.client_id);
   }
+  // A GROUP'S MEMBERS ARE A PROTECTED FIELD (#2971): a SCIM PATCH of
+  // `members` needs a caller holding ADMIN_WRITE, whatever its scope, so a
+  // provisioning application is a member of the realm's ADMIN_WRITE role —
+  // docs/v1.2.x/scim.md, *Setting up a provisioning application*. Without it
+  // the group's push is refused 403 (STS-SCIM-0093) and dead-lettered.
+  // Step 6 still holds: scim.protectAdministrators keeps the realm's own
+  // Admin Write group out of its reach whatever role it is in.
+  await ok(targetApi + "/roles/add-member",
+           { role: "ADMIN_WRITE", kind: "application",
+             member: reg.json.client_id },
+           "made " + reg.json.client_id + " a member of ADMIN_WRITE in " +
+           TARGET);
   log.debug("Leaving setUpTarget().");
   return { id: reg.json.client_id, secret: reg.json.client_secret };
 }
@@ -219,7 +260,8 @@ async function targetToken(client) {
       client.secret).toString("base64") },
     form: { grant_type: "client_credentials", scope: "scim:read scim:write",
             resource: targetBase + "/resource" } });
-  assert.strictEqual(token.status, 200, "token: " + token.text.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, "token: " + token.text
+    .slice(0, 300));
   log.debug("Leaving targetToken().");
   return token.json.access_token;
 }
@@ -231,7 +273,8 @@ async function targetList(token, type, filter) {
                        encodeURIComponent(filter),
                        { headers: { Authorization: "Bearer " + token,
                                     Accept: "application/scim+json" } });
-  assert.strictEqual(r.status, 200, "GET " + type + " at the target: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + type +
+                     " at the target: " +
                      r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving targetList().");
   return (r.json && r.json.Resources) || [];
@@ -242,7 +285,7 @@ async function clientView() {
   log.debug("Entering clientView().");
   const r = await call("GET", sourceApi + "/scim/clients?client=" +
                        encodeURIComponent(CLIENT));
-  assert.strictEqual(r.status, 200, "GET /admin-api/scim/clients: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/scim/clients: " +
                      r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving clientView().");
   return r.json.client;
@@ -289,6 +332,8 @@ async function test() {
   await ok(root + "/admin-api/realms/create", { id: SOURCE,
     domain: SOURCE + ".example.net", name: "SCIM client source " + SOURCE },
     "created the source realm " + SOURCE);
+  await ok(sourceApi + "/policies/define-person-attribute", COST_CENTER,
+           "defined the custom attribute costCenter in " + SOURCE);
   await ok(sourceApi + "/users/create", { username: PERSON, invent: false,
     attributes: { cn: "Pat " + PERSON, givenName: "Pat", sn: PERSON,
                   mail: PERSON + "@scim-client.test" } },
@@ -353,7 +398,8 @@ async function test() {
   check("test-connection reads the target's /ServiceProviderConfig over " +
         "verified TLS with a token from the target's token endpoint",
         function () {
-    assert.strictEqual(tested.status, 200, tested.text.slice(0, 1000));
+    assert.strictEqual(tested.status, HttpStatus.OK, tested.text.slice(0,
+      1000));
     assert.ok(tested.json.discovery && tested.json.discovery.ok &&
               tested.json.discovery.filter,
               JSON.stringify(tested.json).slice(0, 1000));
@@ -410,6 +456,107 @@ async function test() {
         function () {
     assert.strictEqual(changed.id, user.id, JSON.stringify(changed));
   });
+  // Discovery is kept per process, so in `cluster` the node answering the
+  // page may not have read it; where it has, it says what goes.
+  const view = await clientView();
+  check("the client's view says costCenter is sent, and nothing is left " +
+        "out (where the answering node holds the discovery)", function () {
+    if (!view || !view.discovery) {
+      log.info("  (this node has not read the discovery; not asserted)");
+      return;
+    }
+    const custom = view.discovery.customAttributes;
+    assert.ok(custom && custom.offered === true &&
+              custom.sent.indexOf("costCenter") >= 0 &&
+              custom.notDefined.length === 0,
+              JSON.stringify(view && view.discovery));
+  });
+  // A REFUSED SAVE SENDS NOTHING (#1590 P6, rcbj 2026-12-14). A tab save
+  // that sets a new title and two values of an attribute that holds one is
+  // refused whole; the title it set first is rolled back, and so is
+  // anything that change queued for this client. The costCenter deliveries
+  // below come after it, and each holds the target's title to step 3's —
+  // so the refused title never reached the other party.
+  const editorRows = ((await call("GET", sourceApi + "/users?user=" +
+                                  encodeURIComponent(PERSON))).json || {})
+    .attributeEditor;
+  const single = ((editorRows && editorRows.attributes) || [])
+    .filter(function (one) {
+      return one.editable === true && one.multi === false &&
+        ["title", "mail", "uid", "cn", "sn", "givenName", "costCenter"]
+          .indexOf(one.name) < 0;
+    })[0];
+  assert.ok(single, "the editor lists no attribute that holds one value: " +
+            JSON.stringify(editorRows).slice(0, 2000));
+  // THE TARGET IS NOT WRITTEN AT ALL (the review of #2930): the queue is
+  // drained, a second passes (meta.lastModified has a resolution of one),
+  // and after the refused save and a delivery asked for at once the
+  // resource's lastModified is the one before. WHAT THIS CANNOT TELL
+  // APART: a build without P7's savepoints. Its by-hand put-back (#1555)
+  // writes the entry twice in the one request, but the client delivers
+  // the entry's STATE, which is unchanged, so nothing reaches the target
+  // there either (tried on 2026-12-18: green with P7 taken out on both
+  // nodes). What it holds is a refused save whose value, or a send of
+  // it, would reach the other party; `sts_unit_atomicity.js` section B
+  // is the check that goes red without P7 (the entry's modifyTimestamp).
+  const queueDrained = async function (what) {
+    return waitFor("the client's queue to drain " + what, async function () {
+      const view = await clientView();
+      const counts = view && view.queues && view.queues.counts;
+      return counts && counts.queued === 0 && counts.retrying === 0
+        ? counts : null;
+    });
+  };
+  await queueDrained("before the refused save");
+  const lastModified = async function () {
+    const one = await theUser(token, uuid);
+    return String((one && one.meta && one.meta.lastModified) || "");
+  };
+  const modifiedBefore = await lastModified();
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 1100);
+  });
+  const refusedFields = { title: "Refused " + title };
+  refusedFields[single.name] = ["refused-1-" + TAG, "refused-2-" + TAG];
+  const refusedSave = await call("POST", sourceApi + "/users/update-fields",
+                                 { json: { user: PERSON,
+                                           fields: refusedFields } });
+  check("a save setting title and two values of " + single.name +
+        " is refused with nothing changed", function () {
+    assert.strictEqual(refusedSave.status, HttpStatus.BAD_REQUEST,
+                       refusedSave.text.slice(0, 600));
+    assert.ok(refusedSave.json && refusedSave.json.ok === false &&
+              (refusedSave.json.changed || []).length === 0,
+              refusedSave.text.slice(0, 600));
+  });
+  await ok(sourceApi + "/scim/clients/deliver-now", { id: CLIENT },
+           "asked for delivery now, after the refused save");
+  await queueDrained("after the refused save");
+  const modifiedAfter = await lastModified();
+  check("the refused save sent nothing: the target's resource was not " +
+        "written (meta.lastModified unchanged)", function () {
+    assert.ok(modifiedBefore && modifiedAfter === modifiedBefore,
+              JSON.stringify({ before: modifiedBefore,
+                               after: modifiedAfter }));
+  });
+  for (const value of [4711, 815]) {
+    await ok(sourceApi + "/users/set-attribute", { user: PERSON,
+      attribute: "costCenter", value: String(value) },
+      "set " + PERSON + "'s costCenter to " + value);
+    await ok(sourceApi + "/scim/clients/deliver-now", { id: CLIENT },
+             "asked for delivery now");
+    const carried = await waitFor("costCenter " + value + " at the target",
+                                  async function () {
+      const one = await theUser(token, uuid);
+      return one && one[CUSTOM] && one[CUSTOM].costCenter === value
+        ? one : null;
+    });
+    check("the custom attribute costCenter " + value + " is at the " +
+          "target, as a number, on the same resource", function () {
+      assert.strictEqual(carried.id, user.id, JSON.stringify(carried));
+      assert.strictEqual(carried.title, title, JSON.stringify(carried));
+    });
+  }
 
   log.info("=== 4. a disable propagates as active false ===");
   await ok(sourceApi + "/users/disable", { user: PERSON },
@@ -441,6 +588,87 @@ async function test() {
               JSON.stringify(drained.queues.counts));
     assert.ok(!drained.pausedUntil, "paused until " + drained.pausedUntil);
   });
+  log.info("=== 6. administrators are kept out, at both ends ===");
+  const writeGroup = String(await cellsKit.settingAt(sourceBase,
+                                                     "admin.writeGroup") ||
+                            "admin-write");
+  await ok(sourceApi + "/users/create", { username: ADMIN, invent: false,
+    attributes: { cn: "Ada " + ADMIN, givenName: "Ada", sn: ADMIN,
+                  mail: ADMIN + "@scim-client.test" } },
+    "created " + ADMIN + " in the source realm");
+  await ok(sourceApi + "/rbac/grant", { username: ADMIN, role: "write" },
+           "granted " + ADMIN + " Admin Write in the source realm");
+  const adminWho = await call("GET", sourceApi + "/users?user=" +
+                              encodeURIComponent(ADMIN));
+  const adminUuid = String((adminWho.json && adminWho.json.subject) || "")
+    .slice("urn:uuid:".length);
+  await ok(sourceApi + "/scim/clients/update-client", { id: CLIENT,
+    scopeMode: "filter", scopeFilter: "(|(uid=" + PERSON + ")(uid=" + ADMIN +
+                                      "))",
+    groupMode: "member-groups" },
+    "widened the client's scope to " + ADMIN + " and every group of theirs");
+  await ok(sourceApi + "/scim/clients/reconcile", { id: CLIENT },
+           "reconciled " + CLIENT + " again");
+  const kept = await waitFor("the administrator and the Admin Write group " +
+                             "listed as kept out", async function () {
+    const view = await clientView();
+    const rows = (view && view.keptOut) || [];
+    const user = rows.some(function (r) {
+      return r.type === "User" && r.uuid === adminUuid &&
+             r.reason === "console-role";
+    });
+    const roleGroup = rows.some(function (r) {
+      return r.type === "Group" && r.name === writeGroup &&
+             r.reason === "role-group";
+    });
+    // In cells the page lists this cell's records only, and the person
+    // may be homed in the other cell: the role group is kept out in both.
+    return (user || cells) && roleGroup ? view : null;
+  });
+  check("the client's page lists both as kept out, with why", function () {
+    assert.ok(kept.keptOut.length >= (cells ? 1 : 2),
+              JSON.stringify(kept.keptOut));
+  });
+  await waitFor("the client's queue to drain again", async function () {
+    const view = await clientView();
+    const counts = view && view.queues && view.queues.counts;
+    return counts && counts.queued === 0 && counts.retrying === 0;
+  });
+  const pushedAdmin = await theUser(token, adminUuid);
+  check("the administrator was never pushed to the target", function () {
+    assert.strictEqual(pushedAdmin, null, JSON.stringify(pushedAdmin));
+  });
+  const targetGroups = await targetList(token, "Groups", "displayName eq " +
+                                        JSON.stringify(writeGroup));
+  check("the target's own Admin Write group names nobody the client " +
+        "pushed", function () {
+    (targetGroups[0] ? targetGroups[0].members || [] : [])
+      .forEach(function (m) {
+        assert.notStrictEqual(m.value, user.id, JSON.stringify(m));
+      });
+  });
+  if (targetGroups[0]) {
+    const r = await fetch(TARGET_SCIM + "/Groups/" +
+                          encodeURIComponent(targetGroups[0].id), {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + token,
+                 "Content-Type": "application/scim+json",
+                 Accept: "application/scim+json" },
+      body: JSON.stringify({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        Operations: [{ op: "add", path: "members",
+                       value: [{ value: user.id }] }] }) });
+    const text = await r.text();
+    check("a SCIM PATCH of the target's Admin Write group with the " +
+          "client's scim:write token is refused 403", function () {
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN, text.slice(0, 600));
+      assert.ok(/scim\.protectAdministrators/.test(text), text.slice(0, 600));
+    });
+  } else {
+    log.info("  the target realm has no " + writeGroup + " group to patch; " +
+             "the refusal is held by tests/scim_protect_administrators.js");
+  }
+
   await ok(sourceApi + "/scim/clients/remove-client", { id: CLIENT },
            "removed " + CLIENT);
 

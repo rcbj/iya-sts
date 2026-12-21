@@ -1,11 +1,27 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "निष्क्रिय और अक्षम खाते हटाए गए"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "तब तक बंद जब तक account.deleteDormantAfterDays 0 से ऊपर न हो (डिफ़ॉल्ट रूप से 0)। निष्क्रिय या अक्षम के रूप में सूचीबद्ध हर उस खाते को हटाता है जो इतने और दिनों तक सूचीबद्ध रहा है, व्यवस्थापक के अपने हटाने के ज़रिए और अपेक्षित विषय का नाम देकर, कभी कोई सेवा खाता या सत्र या टोकन रखने वाला कोई व्यक्ति नहीं, और कोई व्यवस्थापक, SCIM द्वारा प्रावधानित या फ़ेडरेटेड व्यक्ति भी नहीं जब तक account.deleteIncludes उनका नाम न ले, और रन का ऑडिट करता है। केवल समीक्षा अनुक्रमणिका की पंक्तियाँ पढ़ता है, कभी निर्देशिका नहीं।"
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "खाता समीक्षा: 1.2.0 से पहले के लोग"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "उन लोगों को दर्ज करता है जो खाता समीक्षा अनुक्रमणिका से पहले मौजूद थे, कुंजी क्रम में हर रन एक हिस्सा, उनके अंतिम मल्टी-फ़ैक्टर साइन-इन या बनाए जाने के समय पर, ताकि निष्क्रिय और अक्षम सूचियाँ उनका नाम ले सकें, और विफल हुए किसी भी अनुक्रमणिका लेखन को फिर से आज़माता है। हर व्यक्ति पढ़ लिए जाने के बाद कुछ और नहीं करता।"
+  },
   "sched.jobs.admin.dual-control.title": {
     "en": "4a848357fc83f6c6",
     "text": "दो-व्यक्ति अनुमोदनों की समाप्ति"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "दूसरे व्यवस्थापक के लिए रोके गए हर व्यवस्थापक कार्य (#2166) को, जिसकी समय-सीमा बीत चुकी है, समाप्त में बदलता है और उसकी ऑडिट पंक्ति लिखता है, पूरा हुआ कार्य पूरा होने के एक सप्ताह बाद हटाता है, और लंबित कार्यों की सूची ठीक करता है। पढ़ना स्वयं समय-सीमा लागू करता है, इसलिए यह अभिलेख और सफ़ाई है, निर्णय करने वाला कभी नहीं।"
+    "en": "09aece75f51ba3f5",
+    "text": "दूसरे व्यवस्थापक के लिए रोके गए हर व्यवस्थापक कार्य (#2166) को, जिसकी समय-सीमा बीत चुकी है, समाप्त में बदलता है और उसकी ऑडिट पंक्ति लिखता है, जिस कार्य का नोड उसके चलते समय रुक गया उसे विफल के रूप में समाप्त करता है, और पूरा हुआ कार्य पूरा होने के एक सप्ताह बाद हटाता है। पढ़ना स्वयं समय-सीमा लागू करता है, इसलिए समाप्त कार्य दो रन के बीच कभी नहीं चलता।"
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -103,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "हर साझा सीक्रेट को, जो एक कुंजी है (CSRF, ACME नॉन्स, Shared Signals रिसीवर, OpenID Federation पेज, साइन-आउट परिणाम और DBSC कुंजियाँ), हर cluster.secretRotationDays पर घुमाता है: अगला मान प्रकाशित होता है, दस मिनट बाद वर्तमान बनता है, और पुराना cluster.secretOverlapS तक स्वीकार रहता है। pairwise सब्जेक्ट और बूटस्ट्रैप नाम सीक्रेट पहचानकर्ता हैं और कभी नहीं घुमाए जाते।"
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "सशर्त पहुँच की सफ़ाई"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "conditionalAccess.signalTtlMinutes से पुराने सशर्त पहुँच संकेत हटाता है, उन सत्र सीमाओं को हटाता है जिनकी नीति बदली या हटाई गई, और प्रतिधारण या सीमा से आगे की निर्णय पंक्तियाँ हटाता है, हर realm में।"
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Android सत्यापन पुनःजाँच"
@@ -183,6 +207,14 @@
     "en": "bbcb6fbdb123f2c7",
     "text": "हार्डवेयर टोकन रजिस्टर और OATH तथा YubiKey OTP सूचियाँ लोगों की प्रविष्टियों पर मौजूद टोकनों से फिर से लिखता है, जो मुख्य स्रोत हैं: पुनर्स्थापना के बाद या जब कोई इंडेक्स किसी प्रविष्टि से मेल न खाए, तब हाथ से चलाएँ।"
   },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "पहचान सत्यापन साक्ष्य का प्रतिधारण"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "oauth2.idaEvidenceRetentionDays से पुराने हर पहचान सत्यापन से साक्ष्य (दस्तावेज़ संख्याएँ, जारीकर्ता, सीरियल, किसी रिकॉर्ड या ज़मानतदार का विवरण) हटाता है, उसका ट्रस्ट फ़्रेमवर्क, आश्वासन स्तर, समय, प्रक्रिया और सत्यापित दावे रखते हुए, और हर व्यक्ति का ऑडिट करता है। केवल साक्ष्य सूचकांक की देय पंक्तियाँ पढ़ता है, कभी निर्देशिका नहीं, सिवाय हर रन में धारकों के एक हिस्से के जब तक सूचकांक से पहले दर्ज सत्यापन व्यवस्थित न हो जाएँ।"
+  },
   "sched.jobs.keys.credential-signer-rotate.title": {
     "en": "1b6cffa22d5fa379",
     "text": "क्रेडेंशियल हस्ताक्षरकर्ता का रोटेशन"
@@ -223,6 +255,14 @@
     "en": "a4d23163545ebff6",
     "text": "अब प्रत्येक संग्रहीत डेटा एन्क्रिप्शन कुंजी का चक्रण करता है — या एक विश्वास क्षेत्र की, या एक वर्ग की; जिन कुंजियों को वे बदलती हैं वे सील सामग्री को तब तक खोलती रहती हैं जब तक वह पुनः सील न हो।"
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "उपयोग के अनुसार डेटा एन्क्रिप्शन कुंजी रोटेशन"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "हर उस AES-GCM डेटा एन्क्रिप्शन कुंजी को उत्तराधिकारी देता है जिसके keys.dataKeyMaxEncryptions का तीन-चौथाई आरक्षित हो चुका है, इससे पहले कि उसके एन्क्रिप्शन उस सीमा तक पहुँचें जो NIST SP 800-38D यादृच्छिक IV के लिए तय करता है; कोई आरक्षण उस निशान को पार करते ही कतार में डाला जाता है, और इसके अलावा हर घंटे चलता है।"
+  },
   "sched.jobs.keys.encryption-key-rotate.title": {
     "en": "519aa9c557fa082b",
     "text": "अनुरोध डिक्रिप्शन कुंजियों का रोटेशन"
@@ -231,6 +271,14 @@
     "en": "292c187290e7f89f",
     "text": "अनुरोध ऑब्जेक्ट एन्क्रिप्शन कुंजियों, OpenID4VCI अनुरोध-एन्क्रिप्शन कुंजी और KEM डिक्रिप्शन कुंजियों को बदलता है जब वे keys.encryptionKeyRotationIntervalDays पुरानी हो जाती हैं। नई कुंजी तुरंत प्रकाशित होती है; बदली गई कुंजी keys.encryptionKeyOverlapDays तक डिक्रिप्ट करती रहती है।"
   },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "कुंजी-एन्क्रिप्शन कुंजी की आयु"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "कुंजी प्रबंधन सेवा की कुंजी-एन्क्रिप्शन कुंजी को तब घुमाता है जब इस सेवा ने उसे keys.kekMaxAgeDays तक देखा हो। शून्य घुमाव को ऑपरेटर पर छोड़ता है। प्रक्रिया में पढ़ी गई कुंजी और PKCS#11 कुंजी छोड़ दी जाती हैं और चलन दर्ज होता है।"
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "कुंजी-एन्क्रिप्शन कुंजी चक्रण, हाथ से"
@@ -238,6 +286,22 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "अपनी कुंजी प्रबंधन सेवा में कुंजी-एन्क्रिप्शन कुंजी का नया संस्करण बनाता है और प्रत्येक डेटा एन्क्रिप्शन कुंजी को उसके नीचे पुनः लपेटता है। केवल KMS की कुंजी के लिए।"
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "कुंजी निवास"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "इस प्रक्रिया की मेमोरी से हर वह डेटा एन्क्रिप्शन कुंजी हटाता है जो keys.dataKeyIdleS तक अप्रयुक्त रही (हर एक अगले उपयोग पर फिर से अनरैप होती है), हर वह अनसील की गई प्रमाणपत्र प्राधिकरण कुंजी फिर से सील करता है जो keys.caKeyIdleS तक अप्रयुक्त रही, और OpenSSL का सुरक्षित हीप 80 % भरने पर एक बार चेतावनी देता है (ASVS 5.0.0 11.7.2)।"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "ऑडिट लॉग से keytab निर्यात पढ़े गए"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "प्रति realm एक बार, ऑडिट लॉग की krb5.keytab.person पंक्तियों से हर उस व्यक्ति को चिह्नित करता है जिसकी 1.2.0 से पहले निर्यात की गई keytab में अब भी वर्तमान कुंजी संस्करण है, ताकि अगले साइन इन से पहले उसे चेतावनी मिले; realm पूरा होने के बाद बंद (#2404)।"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -255,6 +319,14 @@
     "en": "6fffa44535aa160d",
     "text": "विश्वास क्षेत्र की krbtgt कुंजी का अब चक्रण करता है। invalidate के साथ कोई पिछला संस्करण नहीं रखता: इससे पहले जारी प्रत्येक TGT अस्वीकार होता है, और एक Shared Signals घटना ऐसा बताती है।"
   },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "पुरानी पुनरावृत्ति संख्या वाली Kerberos कुंजियों की छूट अवधि"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "प्रति realm, एक बार दर्ज करता है कि krb5.s2kIterations से नीचे व्युत्पन्न Kerberos कुंजियों की छूट अवधि कब शुरू हुई, और दिन में एक बार गिनता है कि किसके पास अभी भी ऐसी कुंजी है; krb5.s2kIterationsGraceDays के बाद प्रोडक्ट KDC इन कुंजियों को अस्वीकार करता है (#2618)।"
+  },
   "sched.jobs.krb5.service-key-rotate.title": {
     "en": "16aadd75f4f7e6ab",
     "text": "Kerberos सेवा कुंजी रोटेशन"
@@ -262,6 +334,14 @@
   "sched.jobs.krb5.service-key-rotate.describe": {
     "en": "11521ab3fb58060c",
     "text": "इस सेवा द्वारा अपने स्वयं के acceptor के लिए बनाई गई कुंजी को krb5.serviceKeyRotationIntervalDays पुरानी होने पर अगले kvno पर एक नई यादृच्छिक कुंजी से बदलता है, बदली गई कुंजी को उतने समय तक रखता है जितना उसके अंतर्गत कोई टिकट जीवित रह सकता है, और वह विंडो खुली रहते कभी नहीं। जिस कुंजी का keytab दे दिया गया है उसे रोटेट करने के बजाय देय बताया जाता है: उसकी सेवा को नया keytab स्थापित करना होगा।"
+  },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "डायरेक्टरी बैक-लिंक मरम्मत"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "हर प्रविष्टि के memberOf और stsMemberOfRole को उन समूहों पर सेट करता है जो उसे सूचीबद्ध करते हैं और उन भूमिकाओं पर जो उसका नाम लेती हैं, और वह हटाता है जो किसी विफल लेखन या एक साथ चल रहे दो नोड्स ने छोड़ा। #1622 के बाद किसी रीयल्म का पहला रन हर वह memberOf मान हटा देता है जो किसी प्रविष्टि ने अपने लिए लिखा था और जिसे उसका समूह सूचीबद्ध नहीं करता, और हर एक को ऑडिट लॉग में दर्ज करता है ताकि कोई वास्तविक सदस्यता फिर से जोड़ी जा सके।"
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
@@ -286,6 +366,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "प्रत्येक देय कतारबद्ध संदेश भेजता है — वह पुनःप्रयास जिसका बैकऑफ़ बीत चुका हो, वह लीज़ जो समाप्त हो गई हो, पुनःप्रारंभ के बाद बहाल पंक्ति — mail.retentionS के बाद भी लंबित किसी को डेड-लेटर करता है, और उसके बाद की समाप्त पंक्तियाँ हटाता है।"
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "प्राधिकरण परिवर्तन के बाद टोकन निरस्तीकरण"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "उन लोगों और क्लाइंट के बकाया टोकन निरस्त करता है जिनसे किसी बड़े प्राधिकरण परिवर्तन ने कुछ छीन लिया, एक बार में एक खंड, जब राइट ने स्वयं पहला खंड निरस्त कर दिया हो (oauth2.revokeOnAuthorizationChange)। हर खंड पर दावा किया जाता है और कर्सर compare-and-set से आगे बढ़ाया जाता है, इसलिए जो परिवर्तन किसी नोड ने पूरा नहीं किया उसे किसी भी नोड पर अगला रन पूरा करता है। जिस रियल्म में कुछ प्रतीक्षा में नहीं है वहाँ बंद।"
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -350,6 +438,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "उन टोकन अभिलेखों को मिटाता है जो अपनी समाप्ति और oauth2.expiredTokenRetentionS के बाद हैं, तथा समाप्त हो चुके टोकनों के निरसन।"
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: निरस्त अनुदानों के टोकन"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "निरस्त OAuth अनुदान के अंतर्गत अब भी मान्य के रूप में दर्ज प्रत्येक टोकन को निरस्त करता है, ताकि स्थिति सूची में उसका नाम आए।"
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
@@ -439,6 +535,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "सेल के रूप में परिनियोजित सेवा में, वैश्विक स्तर के डेटाबेस से निर्मित पंक्ति के वही तीन प्रकार मिटाता है, उन्हीं बैचों में; इसका रन वैश्विक स्तर में दावा किया जाता है, इसलिए एक सेल प्रत्येक स्लॉट चलाता है। एक डेटाबेस वाली सेवा में बंद, जहाँ दूसरा निष्कासन इसे कवर करता है।"
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "अन्य पक्षों के यहाँ दर्ज न हुए बदलाव"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "वह खोजता है जो यह सेवा किसी साझेदार के यहाँ बदलने चली थी (क्लाइंट पंजीकरण, Shared Signals स्ट्रीम) और जिसका परिणाम कभी दर्ज नहीं हुआ, क्योंकि कोई प्रोसेस रुक गई या कमिट विफल हो गया, और उसे वहाँ वापस लेता है।"
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "अवधि-समाप्त टॉम्बस्टोन सफ़ाई"
@@ -455,6 +559,14 @@
     "en": "98370fb755b4ba95",
     "text": "सेल के रूप में परिनियोजित सेवा में, वैश्विक स्तर के डेटाबेस से समाप्त निर्मित पंक्तियों के persistence.mintedRetention से पुराने टॉम्बस्टोन मिटाता है, उन्हीं बैचों में; इसका रन वैश्विक स्तर में दावा किया जाता है, इसलिए एक सेल प्रत्येक स्लॉट चलाता है। एक डेटाबेस वाली सेवा में बंद, जहाँ दूसरी सफ़ाई इसे कवर करती है।"
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
   "sched.jobs.pki.ca-renew.title": {
     "en": "cc4113b60886af6d",
     "text": "CA प्रमाणपत्र नवीनीकरण"
@@ -463,6 +575,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Root, फिर हर Intermediate, फिर हर Issuing CA को उसकी अग्रिम अवधि (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) के भीतर उसी कुंजी और subject पर नवीनीकृत करता है, ताकि उसके हस्ताक्षरित सब कुछ का सत्यापन होता रहे। नवीनीकृत Root उस Root के बगल में प्रकाशित होता है जिसे वह बदलता है, जब तक वह समाप्त न हो। आयातित CA का नवीनीकरण ऑपरेटर करता है।"
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "HSM में बदली गई CA कुंजियों का विनाश"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "HSM में ऐसी CA कुंजी को नष्ट करता है जिसे अब कोई CA नहीं रखता (एक पुनः जारी की गई Issuing CA, एक फिर से बनाई गई शाखा, एक बदला गया Root, एक हटाया गया ट्रस्ट रियल्म), जब pki.hsmKeyDestroyGraceDays बीत चुके हों और कुंजी पर बना अंतिम प्रमाणपत्र समाप्त हो चुका हो, ताकि टोकन भर न जाए। हर विनाश ऑडिट किया जाता है और अपरिवर्तनीय है।"
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "पिन किए प्रमाणपत्रों का ऑडिट"
@@ -470,6 +590,22 @@
   "sched.jobs.pki.pins.audit.describe": {
     "en": "e5cc243756f71f7e",
     "text": "विश्वास क्षेत्र के प्रत्येक पिन किए प्रमाणपत्र और प्रत्येक हस्ताक्षरकर्ता ट्रस्टस्टोर प्रविष्टि को paranoid PKI मोड की जाँचों के अधीन रखता है, वह परिणाम रखता है जिसे /admin/pki/trust दिखाता है, और जो बदला उसे लॉग करता है और मेल करता है।"
+  },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "बदले गए कुंजी युग्मों की CRL सूचीकरण"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "रोटेशन द्वारा बदले गए उन हस्ताक्षर कुंजी युग्मों को उनके प्राधिकरण की CRL पर डालता है जिनका सूचीकरण उस समय विफल हुआ था, ताकि CRL पढ़ने वाली या OCSP रिस्पॉन्डर से पूछने वाली भरोसा करने वाली पार्टी को बताया जाए कि वे निरस्त हैं, बिना व्यक्ति के फिर से कुछ किए।"
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "बकाया TLS प्रमाणपत्र निरसन"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "उन TLS क्लाइंट और संदेश-हस्ताक्षर प्रमाणपत्रों को निरस्त करता है जिन्हें किसी रोटेशन ने बदला, या जिन्हें किसी जारीकरण ने बनाया और रख नहीं सका, और जिनका निरसन उस समय नहीं हुआ, और उस जारीकरण को निपटाता है जिसकी प्रक्रिया रुक गई, ताकि धारक के फिर से कुछ किए बिना कोई भी मान्य न रहे।"
   },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
@@ -494,6 +630,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "इस प्रक्रिया में रन का सार उसकी भूमिका और मेमोरी के साथ दर्ज करता है: रेज़िडेंट आकार, उपयोग किया और कुल हीप, हीप सीमा, बाहरी मेमोरी और ऐरे बफ़र। लॉग पंक्ति debug है (#341)।"
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -556,8 +708,8 @@
     "text": "प्रभावी हो रहे RISC ऑप्ट-आउट"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है।"
+    "en": "ce7e6c2ec269fec6",
+    "text": "प्रत्येक खाते के लिए RISC opt-out-effective भेजता है जिसके धारक ने /portal/signals पर कम से कम risc.optOutDelayHours पहले ऑप्ट आउट किया और रद्द नहीं किया (RISC 1.0 section 2.8), जिससे खाता ऑप्ट-आउट स्थिति में जाता है। यह पहले रजिस्टर के एक दिन पुराने मार्कर हटाता है।"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -588,8 +740,8 @@
     "text": "जोखिम प्रतिधारण"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "risk.supersededRetentionDays से अधिक पहले प्रतिस्थापित डेटासेट संस्करणों और अस्वीकृत संस्करणों की पंक्तियाँ मिटाता है, risk.failureRetentionDays से पुरानी विफलताएँ, तथा risk.assessmentRetentionDays के बाद के आकलन और risk.historyRetentionDays के बाद का मॉडल इतिहास।"
+    "en": "85af10e4bd909eed",
+    "text": "risk.supersededRetentionDays से अधिक पहले प्रतिस्थापित डेटासेट संस्करणों और अस्वीकृत संस्करणों की पंक्तियाँ मिटाता है, प्रत्येक डेटासेट को risk.maxVersionsKept के भीतर रखता है (सबसे पुराना प्रतिस्थापित पहले, फिर सबसे पुराना तैयार), risk.failureRetentionDays से पुरानी विफलताएँ, तथा risk.assessmentRetentionDays के बाद के आकलन और risk.historyRetentionDays के बाद का मॉडल इतिहास।"
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",
@@ -606,6 +758,14 @@
   "sched.jobs.risk.upload-cleanup.describe": {
     "en": "758dfacad5326b05",
     "text": "प्रत्येक प्रक्रिया में: उन डेटासेट अपलोड को ताज़ा रखता है जिन्हें यह प्रक्रिया आयात कर रही है, और risk.uploadDirectory से उस अपलोड को मिटाता है जिसे किसी सक्रिय प्रक्रिया ने risk.importStallMinutes तक नहीं छुआ — जो आयात बीच में रोक देने वाली प्रक्रिया पीछे छोड़ गई।"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "RSA न्यूनतम से कम XML हस्ताक्षर कुंजियाँ दर्ज"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "प्रति realm एक बार, उसके SAML एप्लिकेशन, फ़ेडरेशन भागीदारों और संग्रहीत प्रमाणपत्रों की 3072 बिट से कम RSA कुंजियाँ दर्ज करता है, ताकि saml.xmlSignatureRsaHonourGrandfathered चालू रहने तक वे 1.2.x के दौरान XML हस्ताक्षर सत्यापित करती रहें; realm दर्ज होने के बाद बंद (#2404)।"
   },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
@@ -724,8 +884,8 @@
     "text": "फ़ेडरेशन साझेदारों का Shared Signals पोल"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "प्रत्येक फ़ेडरेशन संबंध का पोल करता है जिसकी साझेदार की Shared Signals स्ट्रीम पोल स्ट्रीम है (RFC 8936): उसमें रखे Security Event Tokens सत्यापित किए जाते हैं, उन पर कार्रवाई होती है और उन्हें स्वीकृति दी जाती है।"
+    "en": "82fb8976a2ca5609",
+    "text": "प्रत्येक फ़ेडरेशन संबंध का पोल करता है जिसकी साझेदार की Shared Signals स्ट्रीम पोल स्ट्रीम है (RFC 8936): उसमें रखे Security Event Tokens सत्यापित किए जाते हैं, उन पर कार्रवाई होती है और उन्हें स्वीकृति दी जाती है। यह पहले एक दिन पहले भुलाए गए संबंधों के स्ट्रीम मार्कर हटाता है।"
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
@@ -782,6 +942,38 @@
   "sched.jobs.tls.ticket-key-rotate.describe": {
     "en": "d685d1a2ff40e09e",
     "text": "सक्रिय-सक्रिय क्लस्टर में प्रत्येक नोड के TLS लिसनरों की साझा सत्र-टिकट कुंजी को बदलता है, ताकि एक नोड का जारी किया टिकट दूसरे पर फिर शुरू हो सके। जिस कुंजी को वह बदलती है वह मिटा दी जाती है, जिससे यह सीमित होता है कि पुनः आरंभ सत्र के रहस्य टिकट से कितनी देर तक वापस लिए जा सकते हैं।"
+  },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "लेन-देन की समाप्ति"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "स्थापना जिस एक रजिस्ट्री को साझा करती है, उसमें उन जारी लेन-देन पहचानों को समाप्त चिह्नित करता है जिनका जीवनकाल बीत चुका है।"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "लेन-देन निकायों की सफाई"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "उन अंतिम लेन-देन पंक्तियों को, जिनकी निकाय-अवधि बीत चुकी है, एक हैश समाधि से बदल देता है। जो भुनाई अभी लंबित है, वह कभी नहीं चुनी जाती।"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "लेन-देन समाधियों की सफाई"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "अपनी अवधारण अवधि पार कर चुके लेन-देन समाधि-चिह्न, और transactions.maxTombstones से अधिक सबसे पुराने चिह्न हटाता है, ताकि रजिस्ट्री जगह की कमी के कारण कभी नया पहचानकर्ता अस्वीकार न करे। सक्रिय पहचानकर्ता कभी नहीं हटाया जाता।"
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "छोड़ी गई लेन-देन भुनाइयों को सेवानिवृत्त करें"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "भुनाए गए लेन-देन का परिणाम अज्ञात दर्ज करता है जब वह transactions.pendingRetireS से अधिक समय तक लंबित रहा हो, क्योंकि उसकी प्रतिक्रिया कभी निपटी नहीं। पहचानकर्ता प्रयुक्त ही रहता है।"
   },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",

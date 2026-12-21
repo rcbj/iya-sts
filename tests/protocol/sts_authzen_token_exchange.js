@@ -68,6 +68,7 @@ const https = require("https");
 const K = require("./oauth_wire_kit.js").kit("sts_authzen_token_exchange");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -286,17 +287,17 @@ async function fixedRules(r) {
   // four 400s are asked as single evaluations, and each batch's item is
   // held to its in-band status beside it.
   const bad = function (a) {
-    assert.strictEqual(a.status, 400, shown(a));
+    assert.strictEqual(a.status, HttpStatus.BAD_REQUEST, shown(a));
   };
   const isFalse = function (i) {
     return function (a) {
-      assert.strictEqual(a.status, 200, shown(a));
+      assert.strictEqual(a.status, HttpStatus.OK, shown(a));
       assert.strictEqual(a.answers[i].decision, false, shown(a));
     };
   };
   const inBand = function (a) {
     const one = a.answers[0] || {};
-    assert.strictEqual(a.status, 200, shown(a));
+    assert.strictEqual(a.status, HttpStatus.OK, shown(a));
     assert.strictEqual(one.decision, false, shown(a));
     assert.strictEqual(((one.context || {}).error || {}).status, 400,
                        shown(a));
@@ -376,7 +377,8 @@ async function catalogue(r) {
         object: "context", property: member,
         attributeId: "urn:example:azx-" + member.replace(/\W/g, "-") } });
     }, function (a) {
-      assert.ok(a.status >= 400 || (a.json && a.json.ok === false),
+      assert.ok(a.status >= HttpStatus.BAD_REQUEST || (a.json && a.json
+        .ok === false),
                 K.shown(a));
     });
   }
@@ -384,7 +386,7 @@ async function catalogue(r) {
     object: "context", property: "tenant",
     attributeId: "urn:example:tenant" } });
   check(r.mode + ": C3. a row of the realm's own is accepted", function () {
-    assert.ok(own.status === 200 && own.json && own.json.ok !== false,
+    assert.ok(own.status === HttpStatus.OK && own.json && own.json.ok !== false,
               K.shown(own));
   });
   log.debug("Leaving catalogue().");
@@ -617,13 +619,13 @@ async function details(r) {
               function () {
     return askOne(r, alone);
   }, function (one) {
-    assert.strictEqual(one.status, 400, shown(one));
+    assert.strictEqual(one.status, HttpStatus.BAD_REQUEST, shown(one));
   });
   const batched = await ask(r, { evaluations: [alone] });
   check(r.mode + ": D3 in a batch: the item's context.error is 400 and " +
         "its decision false", function () {
     const one = batched.answers[0] || {};
-    assert.strictEqual(batched.status, 200, shown(batched));
+    assert.strictEqual(batched.status, HttpStatus.OK, shown(batched));
     assert.strictEqual(one.decision, false, shown(batched));
     assert.strictEqual(((one.context || {}).error || {}).status, 400,
                        shown(batched));
@@ -649,7 +651,7 @@ async function metadata(r) {
                                { client_id: 7 }));
   check(r.mode + ": M2. off, a gate tuple is the root policy's: the " +
         "binding's type rule (0100) no longer refuses it", function () {
-    assert.strictEqual(a.status, 200, shown(a));
+    assert.strictEqual(a.status, HttpStatus.OK, shown(a));
   });
   log.debug("Leaving metadata().");
 }

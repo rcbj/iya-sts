@@ -77,8 +77,9 @@ const API_MODULE = 'mgmt-api/admin_api.ts';
 //
 // `xacmlPages` is in BOTH lists and that is not a mistake: the actions
 // dispatch on it and the views draw from it, so one statement in the console's
-// setter now has three destinations — its own variable and one in each half.
-// Still one writer, which is the only property that matters.
+// setter has two destinations, one in each half (the console's own copy went
+// in #2744: nothing read it). Still one writer, which is the only property
+// that matters.
 //
 // `truststore` (2026-09-12) is in both for the same reason: the actions add and
 // remove through it and the view lists through it. It is the one collaborator
@@ -549,6 +550,18 @@ function checkNothingRequiresItEarly(t) {
                    // `common/protocol_stack.ts`, after 18 and 19, so the
                    // require is a cache hit and moves no route.
                    'uma/uma_console.ts',
+                   // The optional delete of dormant and disabled accounts
+                   // (ASVS 5.0.0 14.2.7), which deletes through the
+                   // administrator's own `usersAction()` so every refusal
+                   // and clean-up is the same: required LAZILY, inside a
+                   // scheduler job's run, long after 18 and 19, so the
+                   // require is a cache hit and moves no route.
+                   'common/account_review.ts',
+                   // The registration expiry and retention deletes (#1395),
+                   // which delete through the same `usersAction()`:
+                   // required LAZILY inside the job, after the console, so
+                   // the require is a cache hit and moves no route.
+                   'common/registration_jobs.ts',
                    // The composition root (#50, R2), which builds every
                    // converted module's instance — these two layers
                    // included — after the require step that loaded them,
@@ -640,7 +653,6 @@ function checkEveryNameResolves(t) {
 
   LAYERS.forEach(function (layer) {
     const src = read(layer);
-    const code = codeOf(src);
     // PER FUNCTION, which is the only version of this that works.
     //
     // The first attempt collected every declaration in the file and treated a

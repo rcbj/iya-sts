@@ -39,9 +39,10 @@ import InstanceSlot = require('../common/instance_slot');
 // EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE IS IN ONE MODULE SINCE
 // 2026-08-27, and this file is where two of the four families used to live.
 //
-// The SIGNING moved out and is now the parent project's own signer, vendored
-// and shared, so both ends of a SAML exchange canonicalize with the same code —
-// see `common/crypto.js` for why that is worth having. The ENCRYPTION moved
+// The SIGNING moved out to `common/crypto.js`, over
+// `common/crypto_impl/xmldsig.js` (this service's own since #363), so both
+// ends of a SAML exchange canonicalize with the same code — see
+// `common/crypto.js` for why that is worth having. The ENCRYPTION moved
 // with it unchanged, code and comments both: it was already one implementation
 // with two callers, and what it has that a shared one did not is the diagnosis
 // a mock exists to give. It is re-exported at the bottom of this file, so
@@ -68,6 +69,8 @@ import authnContext = require('./authn_context');
 // The vocabularies and the assertion's order are the model's (#1579):
 // `models/saml/saml2.tsp`. A leaf.
 import SamlModel = require('./saml_model');
+// What a signature that could not be made is thrown as (#1865). A leaf.
+import SigningFailure = require('./signing_failure');
 /**
  * The XML Encryption content ciphers, `common/crypto.js`'s table.
  */
@@ -377,7 +380,8 @@ class Saml2Assertions {
     } catch (e) {
       log.debug("Caught in Saml2Assertions.buildSamlAssertion(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving Saml2Assertions.buildSamlAssertion().");
+      log.debug("Leaving Saml2Assertions.buildSamlAssertion(). Not signed, " +
+                "so not returned.");
       return this.signingFailed(draft, e);
     }
   }
@@ -413,27 +417,32 @@ class Saml2Assertions {
     } catch (e) {
       log.debug("Caught in Saml2Assertions.buildSamlAssertionAsync(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving Saml2Assertions.buildSamlAssertionAsync().");
+      log.debug("Leaving Saml2Assertions.buildSamlAssertionAsync(). Not " +
+                "signed, so not returned.");
       return this.signingFailed(draft, e);
     }
   }
 
-  // A signature that failed: the assertion goes out unsigned, and the record
-  // says so.
-  private signingFailed(draft: any, e: any): string {
-    const { errorCodes } = this.deps;
+  // A signature that failed: the assertion is NOT returned (#1865). Until
+  // #1865 it went out unsigned in every mode, on the argument that a relying
+  // party would reject it; the profiles require the signature exactly because
+  // one may not, so the builder throws, in every mode, and each caller's door
+  // answers in its own protocol (`saml/CLAUDE.md`, *A SIGNATURE THAT FAILED
+  // IS NOT A SIGNATURE SWITCHED OFF*). `sign: false` stays the one way to an
+  // unsigned assertion.
+  private signingFailed(draft: any, e: any): never {
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Assertions.signingFailed().");
     // The record is corrected rather than left as it was, because the console
-    // now SHOWS whether an assertion was signed and an unsigned one is the
-    // single most useful thing that column can say. Counting it as signed
-    // because it was counted before the attempt would be a page that agrees
-    // with itself and not with what went out.
+    // SHOWS whether an assertion was signed: one counted as signed because it
+    // was counted before the attempt would be a page that agrees with itself
+    // and not with what happened.
     draft.record.signed = false;
-    log.error(errorCodes.tag('STS-SAML-0023') + 'sign failed, returning ' +
-                                                'unsigned: ' + e.message);
-    log.debug("Leaving Saml2Assertions.signingFailed().");
-    return draft.xml;
+    const failure = SigningFailure.refuse('STS-SAML-0023',
+      'SAML 2.0 assertion', e,
+      { protocol: 'SAML 2.0', target: draft.audience || '' });
+    log.debug("Leaving Saml2Assertions.signingFailed(). Not sent.");
+    throw failure;
   }
 
   // Everything `buildSamlAssertion()` does but the signature: the assertion,
@@ -637,10 +646,12 @@ class Saml2Assertions {
       record.signed = false;
       log.debug("Leaving Saml2Assertions.draftSamlAssertion(). Unsigned, " +
                 "because the caller asked for that.");
-      return { xml: xml, record: record, unsigned: true };
+      return { xml: xml, record: record, unsigned: true,
+               audience: audience };
     }
     log.debug("Leaving Saml2Assertions.draftSamlAssertion().");
-    return { xml: xml, record: record, unsigned: false };
+    return { xml: xml, record: record, unsigned: false,
+             audience: audience };
   }
 
   // ---------------------------------------------------------------------------
@@ -656,7 +667,7 @@ class Saml2Assertions {
   // have meant "all of it except that one" — which is the shape of exception
   // that stops being true.
   //
-  // **IT WAS NOT REPLACED BY THE VENDORED `encryptXml()`/`decryptXml()`, and
+  // **IT WAS NOT REPLACED BY `xmldsig.js`'s `encryptXml()`/`decryptXml()`, and
   // that is argued at the top of Section 2 over there rather than here** —
   // briefly, the two produce byte-compatible documents so there was no interop
   // gap to close, and this one answers rather than throwing, checks the

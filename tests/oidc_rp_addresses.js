@@ -49,6 +49,7 @@ delete process.env.CONFIG_FILE;
 const urls = require('./protocol/url_match.js');
 const config = require('../common/config');
 const applications = require('../common/applications');
+const HttpStatus = require('../common/http_status');
 // The registry's store is the directory, and requiring this is what fills the
 // slot and seeds `sts-admin-console`. It binds no port (the root CLAUDE.md's
 // *Socket owners start their listeners from `listen()`* rule).
@@ -242,7 +243,7 @@ function run(t) {
     const res = fakeRes();
     const started = oidcRp.beginSignIn(fakeReq(learnHost), res, 'admin',
                                        { returnTo: '/admin' });
-    t.check(started.ok && res.statusCode === 303,
+    t.check(started.ok && res.statusCode === HttpStatus.SEE_OTHER,
             'development mode with nothing pinned starts the flow as it ' +
             'always did', started.why);
     t.check(urls.holds(redirectUris(), learnt),

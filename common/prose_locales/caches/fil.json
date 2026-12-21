@@ -607,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Hanggang masulatan ang directory sa paraang hindi kayang isama ng index; pagkatapos ay bubuuin itong muli ng susunod na lookup. Isang index bawat realm."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Mga memberOf claim, ayon sa group"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Para sa bawat group, ang mga entry na ang sariling memberOf ay nagpapangalan dito, para hindi dumaan sa realm nang isang beses bawat group ang mga page ng groups at roster (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Istruktural: isang index bawat realm, isang row bawat memberOf value."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Hanggang sa susunod na pagsulat sa directory, saanman."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Mga tao, bilang naka-sort na key"
@@ -1255,6 +1239,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 minuto"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "Ipinapatupad: selfService.maxSignupsPerHour bawat realm at selfService.maxSignupsPerHourPerClient bawat client sa anumang oras, kaya ang hangganan bawat oras para sa bawat oras na buhay ang isang link; tinatanggihan sa pagpasok lampas doon; tatlo bawat address."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "Mga na-fetch na issuer certificate"
@@ -1563,6 +1563,22 @@
     "en": "33e19c1540ed3a70",
     "text": "Walang expiry: binibilang muli sa bawat dead-letter sweep, isang entry bawat stream."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "Mga inisyung SSH user certificate"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "Isang hilera bawat OpenSSH user certificate na inisyu ng SSH user CA ng realm na ito, ayon sa serial: kanino ito (urn:uuid), ang fingerprint ng key, ang mga principal nito, ang tagal nito at kung na-revoke ito. Kailanman ay hindi isang key."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "Ipinapatupad: ang mga hanay na hawak ng isang proseso ay isang on-demand na window ng 5,000 bawat realm; umaalis ang isang hanay sa store kapag nag-expire ang sertipiko nito."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "Hanggang mag-expire ang certificate."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "Mga identity ng client certificate"
@@ -1786,21 +1802,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "stale: na-disown na ang credential"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "Mga inisyung SSH user certificate"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "Isang hilera bawat OpenSSH user certificate na inisyu ng SSH user CA ng realm na ito, ayon sa serial: kanino ito (urn:uuid), ang fingerprint ng key, ang mga principal nito, ang tagal nito at kung na-revoke ito. Kailanman ay hindi isang key."
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "Ipinapatupad: ang mga hanay na hawak ng isang proseso ay isang on-demand na window ng 5,000 bawat realm; umaalis ang isang hanay sa store kapag nag-expire ang sertipiko nito."
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "Hanggang mag-expire ang certificate."
   }
 }

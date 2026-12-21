@@ -77,6 +77,7 @@ const os = require('os');
 const path = require('path');
 const requestPool = require('../common/request_pool');
 const app = require('../common/app');
+const HttpStatus = require('../common/http_status');
 // Loading a module registers nothing since #50's R1, so the page's route is
 // registered here. The console shell comes first, as in the composition root.
 require('../admin-ui/admin').registerRoutes(app);
@@ -409,6 +410,21 @@ async function checkUnavailable(t) {
           'an ECS endpoint that does not answer is said, and its code ' +
           '(STS-CORE-0125, logged) is not in the answer',
           JSON.stringify(view.ecs));
+  // #2481: the agent's own address and nothing else link-local.
+  let fetched = 0;
+  view = await anInstance(aCgroup(), {
+    ecsUri: function () {
+      return 'http://169.254.169.254/latest';
+    },
+    fetchJson: function () {
+      fetched += 1;
+      return Promise.resolve({});
+    } }).instance.nodeHealthView();
+  t.check(view.ecs.available === false && fetched === 0 &&
+          /did not answer/.test(view.ecs.unavailableText),
+          'an ECS variable naming another metadata address is not read ' +
+          '(STS-CORE-0189, logged), and is said as no answer',
+          JSON.stringify({ fetched: fetched, ecs: view.ecs }));
   t.check(view.machine && /NOT the container/.test(view.machine.text),
           'the machine\'s own figures are labelled as not the container\'s',
           view.machine && view.machine.text);
@@ -735,7 +751,7 @@ async function checkTheChannelAndThePage(t) {
             JSON.stringify(collectedThere));
     const pressed = await nodeHealthAdmin.collectGarbage(
       { action: 'collect-garbage', target: 'all' }, 'tester');
-    t.check(pressed.ok && pressed.status === 200 &&
+    t.check(pressed.ok && pressed.status === HttpStatus.OK &&
             pressed.rows.length === 2 && pressed.rows[0].kind === 'process' &&
             pressed.rows[0].pid === process.pid && pressed.rows[0].ok &&
             pressed.rows[1].kind === 'thread' &&
@@ -783,7 +799,8 @@ async function checkTheChannelAndThePage(t) {
           'its own isolate, under its thread\'s id (#611)', '');
 
   const page = await draw({});
-  t.check(!!page && page.status === 200 && /id="cpu"/.test(page.body) &&
+  t.check(!!page && page.status === HttpStatus.OK && /id="cpu"/.test(page
+    .body) &&
           /id="memory"/.test(page.body) && /id="processes"/.test(page.body) &&
           /id="ecs"/.test(page.body) && /id="machine"/.test(page.body),
           'the page draws its five sections', page ? page.body.slice(0, 300)
@@ -1071,7 +1088,7 @@ async function checkTheCollection(t) {
   let made = aCollectingInstance();
   let r = await made.instance.collectGarbage({ action: 'collect-garbage' },
                                              'alice');
-  t.check(r.ok && r.status === 200 && r.target === 'all' &&
+  t.check(r.ok && r.status === HttpStatus.OK && r.target === 'all' &&
           made.seen.asked.length === 1 &&
           made.seen.asked[0].ids.join(',') === '7,9' &&
           made.seen.asked[0].ms === 10000 && made.seen.fronts === 1,
@@ -1148,7 +1165,8 @@ async function checkTheCollection(t) {
   made = aCollectingInstance(aCollection(0, false));
   r = await made.instance.collectGarbage({ action: 'collect-garbage',
                                            target: 'front' }, 'alice');
-  t.check(!r.ok && r.status === 500 && r.errorCode === 'STS-CORE-0158' &&
+  t.check(!r.ok && r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+    .errorCode === 'STS-CORE-0158' &&
           /gc could not be obtained/.test(r.errors[0]) &&
           made.seen.rows[0].errorCode === 'STS-CORE-0158',
           'a front process that cannot collect, alone: 500, STS-CORE-0158, ' +
@@ -1156,7 +1174,7 @@ async function checkTheCollection(t) {
   made = aCollectingInstance(aCollection(0, false));
   r = await made.instance.collectGarbage({ action: 'collect-garbage' },
                                          'alice');
-  t.check(r.ok && r.status === 200 && !r.rows[0].ok &&
+  t.check(r.ok && r.status === HttpStatus.OK && !r.rows[0].ok &&
           r.rows[1].ok && made.seen.rows[0].errorCode === 'STS-CORE-0158',
           'with the workers asked too: 200, the front\'s row says why, the ' +
           'row is STS-CORE-0158', JSON.stringify(r.rows));

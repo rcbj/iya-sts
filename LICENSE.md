@@ -112,18 +112,20 @@ release and commit published before that is under the MIT licence it was
 published with, and stays so.
 
 The byte-identical copies of the parent project's files (below) are MIT.
-Four things in this repository were written by somebody else and keep their
-own licences. `REUSE.toml` declares each of them in machine-readable form and
-`LICENSES/` holds the texts:
+What was written by somebody else keeps its own licence. `REUSE.toml`
+declares each path in machine-readable form and `LICENSES/` holds the texts:
 
 | Path | From | Licence |
 |---|---|---|
 | `xacml/conformance/` | The OASIS XACML 3.0 conformance test suite, taken from [`authzforce/core`](https://github.com/authzforce/core). `xacml/conformance/PROVENANCE.md` records the full chain — OASIS XACML TC, then AT&T (April 2014, MIT), then AuthzForce — together with the one link in that chain that public sources do not establish. Its own `LICENSE` file sits beside it. | Apache-2.0 |
 | `xacml/pep-corpus/oasis/` | The embedded PEP corpus's cases (#2024): the OASIS suite's mandatory cases above, converted by `rust/crates/sts-xacml/tests/pep_corpus.rs` (the policies verbatim, the request as attributes, the expected answer the reference engine's). A modified form of the suite, so under its licence; `xacml/pep-corpus/README.md` says what changed. The manifest, `enforcement.json` and the README beside them are MIT, so the MIT `iya-pep-<lang>` packages can vendor the whole corpus. | Apache-2.0 (cases), MIT (the rest) |
 | `spiffe/protos/` | The SPIRE API SDK's protobuf definitions, the SPIFFE Workload API and the SPIFFE Broker API, copied verbatim. | Apache-2.0 |
+| `common/specification_schemas/openapi-3.1-schema-2025-09-15.json` | The OpenAPI 3.1 meta-schema, iteration 2025-09-15, as [spec.openapis.org](https://spec.openapis.org/oas/3.1/schema/2025-09-15) publishes it from the OpenAPI Initiative's [`OAI/OpenAPI-Specification`](https://github.com/OAI/OpenAPI-Specification) (copyright The Linux Foundation), copied byte for byte (#2672). The response check holds the pieces of an OpenAPI document an answer relays to it. | Apache-2.0 |
 | `common/crypto_impl/contexts/credentials_v1.json`, `credentials_v2.json` | The W3C Verifiable Credentials JSON-LD contexts. | W3C Software and Document License |
 | `admin-ui/natural_earth/` | Country outlines derived from Natural Earth's 1:50m Admin 0 – Countries by `tests/tools/natural-earth.js`. | Public domain |
 | `tests/client-lab/patches/pivapplet-yubikey-attestation.patch` | A patch to [`arekinath/PivApplet`](https://github.com/arekinath/PivApplet)'s `PivApplet.java` (#2056) that makes the client lab's virtual PIV card attest as a YubiKey 5. It is a modified form of that file, so it is under that file's licence. It is applied to the pinned upstream source only when the TEST image `tests/client-lab/` is built. That build also fetches PivApplet, SmartPGP (GPL-2.0), jcardsim (Apache-2.0) and Oracle's Java Card API jar, and installs vsmartcard's vpcd (GPL-3.0). None of these is in this repository or in the service image. | MPL-2.0 |
+| `tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key` | The Shibboleth Consortium's package-signing OpenPGP public key, as [shibboleth.net](https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key) publishes it, unchanged, so the TEST image `tests/saml-peers/shibboleth/` checks the Consortium's packages against a pinned key. | A published public key (`LicenseRef-Published-Public-Key`) |
+| `docs/assets/fonts/` | Latin subsets of [Inter](https://github.com/rsms/inter) (variable weight) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (regular), as packaged by fontsource, for the documentation theme (#2312). The font names are the upstream names. | SIL Open Font License 1.1 |
 
 The Business Source License above covers every other file, with one
 exception. The rest of `common/crypto_impl/` (all but `pqc.js`, `pqc_x509.js` and
@@ -161,10 +163,10 @@ directory:
 
 | Licence | Packages |
 |---|---|
-| MIT | @dagrejs/dagre, @fingerprintjs/fingerprintjs, @noble/curves, @noble/hashes, @noble/post-quantum, @xmldom/xmldom, ajv, ajv-formats, body-parser, bowser, bunyan, busboy, croner, express, jsonwebtoken, knex, ldapjs (the `node-ldapjs` submodule, fork `rcbj/node-ldapjs`), pg, qrcode, scimmy, xml-crypto, yauzl, zod |
+| MIT | @dagrejs/dagre, @fingerprintjs/fingerprintjs, @noble/hashes, @noble/post-quantum, @xmldom/xmldom, ajv, ajv-formats, body-parser, bowser, bunyan, busboy, croner, express, jsonwebtoken, knex, ldapjs (the `node-ldapjs` submodule, fork `rcbj/node-ldapjs`), pg, qrcode, scimmy, xml-crypto, yauzl, zod |
 | MIT-0 | nodemailer |
-| BSD-3-Clause | @digitalbazaar/bbs-signatures, @digitalbazaar/ed25519-signature-2020, @digitalbazaar/ed25519-verification-key-2020, @digitalbazaar/security-context, @digitalbazaar/zcap, asn1js, jsonld, jsonld-signatures, macaroon, pkijs |
-| Apache-2.0 | @biscuit-auth/biscuit-wasm, @grpc/grpc-js, @grpc/proto-loader |
+| BSD-3-Clause | @digitalbazaar/bbs-signatures, @digitalbazaar/ed25519-signature-2020, @digitalbazaar/ed25519-verification-key-2020, @digitalbazaar/security-context, @digitalbazaar/zcap, asn1js, jsonld, jsonld-signatures, pkijs |
+| Apache-2.0 | @grpc/grpc-js, @grpc/proto-loader |
 | BSD-3-Clause OR GPL-2.0 | node-forge, used under BSD-3-Clause |
 | Unlicense | isbot |
 | LGPL-3.0-or-later | openpgp (openpgp.js, #1955), used unmodified as a separate npm module that can be replaced in `node_modules/` |
@@ -302,6 +304,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### The bundled list of common passwords (SecLists)
+
+`common/common_passwords.txt` is the list breached-password screening checks
+without a network (#3040): [SecLists](https://github.com/danielmiessler/SecLists)'
+`Passwords/Common-Credentials/10k-most-common.txt`, copied byte for byte from
+commit `e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9`, and shipped in the image.
+It is under the MIT licence below. It is not Pwned Passwords, and nothing of
+Have I Been Pwned's is in it.
+
+```
+MIT License
+
+Copyright (c) 2018 Daniel Miessler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### Risk-scoring datasets are not distributed
 
 Risk scoring (issue #62) reads geolocation, ASN, Tor exit, IP reputation, FIDO
@@ -320,4 +355,6 @@ in the deployment's database and audit log (`risk/risk_terms.ts`). IPinfo
 data in particular must remain isolated in that database and must not be
 bundled with a software distribution. The fixtures in `tests/` are synthetic:
 documentation address ranges and invented names in each provider's format.
-`tests/no_third_party_datasets.js` fails if a provider's file is ever added.
+`tests/no_third_party_datasets.js` fails if a provider's file is ever added. The
+bundled list of common passwords above is not one of these providers' data:
+it is SecLists', under the MIT licence, which permits redistribution.

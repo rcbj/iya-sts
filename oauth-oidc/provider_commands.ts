@@ -89,6 +89,8 @@ import fedHttp = require('../federation/federation_http');
 import clusterClaims = require('../cluster/cluster_claims');
 import outbound = require('./outbound_delivery');
 import Classes = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 type Req = import('express').Request;
@@ -161,8 +163,27 @@ const ERROR_CODES = {
 const deliveries = realms.map({ persist: 'oauth2.commandDeliveries',
                                 tombstone: true,
                                 mergeRow: outbound.mergeRow });
-const accounts = realms.map({ persist: 'oauth2.commandAccounts' });
-const learned = realms.map({ persist: 'oauth2.commandMetadata' });
+// THE REGISTER AND WHAT A CLIENT SUPPORTS ARE WRITTEN WHOLE, by whichever
+// node recorded a delivery's answer, so two nodes' answers for one account
+// (or one client's two `metadata` answers) committing out of order left the
+// older one standing (#2903). Each row is the LATER RECORDED of the two
+// copies (`updatedAt`, `learnedAt`), which is the one a node already keeps
+// when both answers reach it; a tie is broken on the row's text, so every
+// node keeps the same one. The time is each node's WALL CLOCK, so a node
+// whose clock runs ahead wins against a later answer recorded at a node
+// whose clock is right, for as long as the skew lasts; nothing here
+// corrects for that, and the next answer recorded at the slow node after
+// the skew has passed replaces it.
+const accounts = realms.map({ persist: 'oauth2.commandAccounts',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ProviderCommands.laterRow(mine, theirs, 'updatedAt');
+  },
+  mergeOnApply: true });
+const learned = realms.map({ persist: 'oauth2.commandMetadata',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ProviderCommands.laterRow(mine, theirs, 'learnedAt');
+  },
+  mergeOnApply: true });
 // The issuer the realm last used, in a store of its own. It was a row of
 // `learned` under a key beginning with a NUL — chosen so no client_id could
 // meet it — and PostgreSQL text cannot hold a NUL, so in single-node mode
@@ -386,6 +407,35 @@ class ProviderCommands {
     log.debug("Entering ProviderCommands.setting(). " + key);
     log.debug("Leaving ProviderCommands.setting().");
     return Number(config.value(key));
+  }
+
+  /**
+   * Of two copies of one row, the one recorded later by `field`; a tie is
+   * broken on the row's JSON text, so the answer is the same whichever
+   * side is `mine` (#2903). The `mergeRow` of the register and of what each
+   * client supports.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @param field - the time the row was recorded, in milliseconds
+   * @returns the later copy
+   */
+  static laterRow(mine: Json, theirs: Json, field: string): Json {
+    helpers.log.debug("Entering ProviderCommands.laterRow(). " + field);
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving ProviderCommands.laterRow(). One side.");
+      return mine || theirs;
+    }
+    const a = Number(mine[field]) || 0;
+    const b = Number(theirs[field]) || 0;
+    if (a !== b) {
+      helpers.log.debug("Leaving ProviderCommands.laterRow(). By time.");
+      return a > b ? mine : theirs;
+    }
+    const ta = JSON.stringify(mine);
+    const tb = JSON.stringify(theirs);
+    helpers.log.debug("Leaving ProviderCommands.laterRow(). By text.");
+    return ta >= tb ? mine : theirs;
   }
 
   /**
@@ -836,11 +886,11 @@ class ProviderCommands {
       body = null;
     }
     const isAccount = ProviderCommands.isAccountCommand(row.command);
-    if (status === 202 && /_async$/.test(String(row.command))) {
+    if (status === HttpStatus.ACCEPTED && /_async$/.test(String(row.command))) {
       log.debug("Leaving ProviderCommands.judge(). Accepted; a callback.");
       return { ok: true, patch: { awaitingCallback: true } };
     }
-    if (status === 200 || status === 204) {
+    if (status === HttpStatus.OK || status === HttpStatus.NO_CONTENT) {
       if (row.command === 'metadata') {
         if (!body || !Array.isArray(body.commands_supported) ||
             body.commands_supported.indexOf('metadata') < 0 ||
@@ -1085,16 +1135,20 @@ class ProviderCommands {
     }
     runs.set(run.id, run);
     const realm = realms.current();
-    this.afterMintedCommit(function () {
-      realms.run(realm, function () {
-        return self.executeRun(run.id).catch(function (e) {
-          log.debug("Caught in ProviderCommands.startTenant(): " +
-                    ((e && e.message) || e));
+    // Once the act that started it has committed (#1590), then once the row
+    // is in the store; never for one that is rolled back.
+    writeScope.afterCommit(function () {
+      return self.afterMintedCommit(function () {
+        realms.run(realm, function () {
+          return self.executeRun(run.id).catch(function (e) {
+            log.debug("Caught in ProviderCommands.startTenant(): " +
+                      ((e && e.message) || e));
+          });
         });
+      }).catch(function (e) {
+        log.debug("Caught in ProviderCommands.startTenant(): " +
+                  ((e && e.message) || e));
       });
-    }).catch(function (e) {
-      log.debug("Caught in ProviderCommands.startTenant(): " +
-                ((e && e.message) || e));
     });
     audit.audit({
       action: 'oauth2.command.tenant', actor: run.actor,
@@ -1185,7 +1239,7 @@ class ProviderCommands {
         log.debug("Leaving ProviderCommands.executeRun(). " + run.state);
         return run;
       }
-      if (!result.ok && result.status && result.status !== 200) {
+      if (!result.ok && result.status && result.status !== HttpStatus.OK) {
         let body: Json = null;
         try {
           body = result.body ? JSON.parse(String(result.body)) : null;
@@ -1307,7 +1361,8 @@ class ProviderCommands {
     const held: Json = key ? callbacks.get(key) : null;
     if (!held || Number(held.expiresAt) <= now()) {
       log.debug("Leaving ProviderCommands.acceptCallback(). Invalid token.");
-      return { status: 401, error: 'invalid_token', code: 'STS-OAUTH-0779',
+      return { status: HttpStatus.UNAUTHORIZED, error: 'invalid_token', code:
+        'STS-OAUTH-0779',
                description: 'The callback token is unknown or expired.' };
     }
     const b = body || {};
@@ -1315,7 +1370,7 @@ class ProviderCommands {
       const asked = String(b.command_requested);
       if (asked !== 'metadata' && asked !== 'audit_tenant') {
         log.debug("Leaving ProviderCommands.acceptCallback(). Unknown ask.");
-        return { status: 400, error: 'invalid_request',
+        return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request',
                  code: 'STS-OAUTH-0780', description: 'command_requested ' +
                  'must be metadata or audit_tenant.' };
       }
@@ -1326,8 +1381,9 @@ class ProviderCommands {
             actor: '', trigger: 'the relying party asked' });
       log.debug("Leaving ProviderCommands.acceptCallback(). Requested " +
                 asked);
-      return started.ok ? { status: 204 }
-        : { status: 400, error: 'invalid_request', code: 'STS-OAUTH-0780',
+      return started.ok ? { status: HttpStatus.NO_CONTENT }
+        : { status: HttpStatus.BAD_REQUEST, error: 'invalid_request', code:
+          'STS-OAUTH-0780',
             description: String(started.message || '') };
     }
     if (held.purpose === 'result' &&
@@ -1339,10 +1395,11 @@ class ProviderCommands {
       // Once: the result is in.
       callbacks.delete(key);
       log.debug("Leaving ProviderCommands.acceptCallback(). A result.");
-      return { status: 204 };
+      return { status: HttpStatus.NO_CONTENT };
     }
     log.debug("Leaving ProviderCommands.acceptCallback(). Malformed.");
-    return { status: 400, error: 'invalid_request', code: 'STS-OAUTH-0780',
+    return { status: HttpStatus.BAD_REQUEST, error: 'invalid_request', code:
+      'STS-OAUTH-0780',
              description: held.purpose === 'result'
                ? 'An async result names the command\'s sub and an ' +
                  'account_state of ' + STATES.join(', ') + '.'
@@ -1368,15 +1425,16 @@ class ProviderCommands {
     const answer = this.enabled()
       ? this.acceptCallback(bearer ? bearer[1] : '', body || {},
                             helpers.baseUrlOf(req))
-      : { status: 404, error: 'invalid_request', code: 'STS-OAUTH-0776',
+      : { status: HttpStatus.NOT_FOUND, error: 'invalid_request', code:
+        'STS-OAUTH-0776',
           description: 'OpenID Provider Commands are off.' };
-    if (answer.status === 204) {
+    if (answer.status === HttpStatus.NO_CONTENT) {
       log.debug("Leaving ProviderCommands.callbackRoute(). 204.");
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
       return undefined;
     }
     errorCodes.mark(res, answer.code);
-    if (answer.status === 401) {
+    if (answer.status === HttpStatus.UNAUTHORIZED) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token", ' +
               'error_description="' + answer.description + '"');
     }
@@ -1713,23 +1771,28 @@ class ProviderCommands {
     const actions = ['send-account', 'send-tenant', 'retry-delivery'];
     const action = String(b.action || '');
     let result: Json;
-    if (action === 'send-account') {
-      result = this.send(String(b.clientId || ''), String(b.command || ''),
-                         String(b.username || '').trim(),
-                         { actor: c.actor, base: c.base,
-                           trigger: 'an administrator (' +
-                                    (c.via || 'console') + ')' });
-    } else if (action === 'send-tenant') {
-      result = this.startTenant(String(b.clientId || ''),
-                                String(b.command || ''),
-                                { actor: c.actor, base: c.base });
-    } else if (action === 'retry-delivery') {
-      result = this.retryDelivery(String(b.delivery || ''), c.actor);
-    } else {
-      result = errorCodes.mark({ ok: false, message: 'Unknown action "' +
-        action + '". The ' + actions.length + ' are: ' +
-        actions.slice(0, -1).join(', ') + ' and ' +
-        actions[actions.length - 1] + '.' }, 'STS-OAUTH-0776');
+    switch (action) {
+      case 'send-account':
+        result = this.send(String(b.clientId || ''), String(b.command || ''),
+                           String(b.username || '').trim(),
+                           { actor: c.actor, base: c.base,
+                             trigger: 'an administrator (' +
+                                      (c.via || 'console') + ')' });
+        break;
+      case 'send-tenant':
+        result = this.startTenant(String(b.clientId || ''),
+                                  String(b.command || ''),
+                                  { actor: c.actor, base: c.base });
+        break;
+      case 'retry-delivery':
+        result = this.retryDelivery(String(b.delivery || ''), c.actor);
+        break;
+      default:
+        result = errorCodes.mark({ ok: false, message: 'Unknown action "' +
+          action + '". The ' + actions.length + ' are: ' +
+          actions.slice(0, -1).join(', ') + ' and ' +
+          actions[actions.length - 1] + '.' }, 'STS-OAUTH-0776');
+        break;
     }
     if (!result.ok && !result.errors) {
       result.errors = [String(result.message || 'refused')];

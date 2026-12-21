@@ -185,6 +185,9 @@ import passkeyClients = require('./passkey_clients');
 // ENUMERABLY, so `errorCodes.codeOf(verdict)` reads it and a verdict handed
 // whole to `/admin-api` as JSON carries no trace of it.
 import errorCodes = require('./error_codes');
+// Pending registration is not a disabled account (#1395). Asked beside
+// accountDisabled(), and not folded into it. A leaf over the policy.
+import RegistrationGate = require('./registration_gate');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2). Every
 // single-use credential this file holds — a TOTP step, a recovery code, a
 // WebAuthn signature counter and ceremony, an activation or reset link, the
@@ -238,7 +241,8 @@ import cacheRegistry = require('./cache_registry');
 // verdict is about THIS process's keys, so another process's answer would be
 // the wrong one to share, and no write anywhere can change it.
 // ===========================================================================
-const TOTP_VERDICTS_MAX = 20000;
+import CommonProperties = require('./properties');
+const TOTP_VERDICTS_MAX = CommonProperties.TOTP_VERDICTS_MAX;
 const totpVerdicts = new Map<string, { epoch: number; opens: boolean }>();
 const totpVerdictCount = cacheRegistry.register({
   name: 'credentials.totp-verdicts',
@@ -619,6 +623,8 @@ class Credentials {
       try {
         one = JSON.parse(raw[i]);
       } catch (e) {
+        log.debug("Caught in Credentials.renewAttestationEvidence(): " +
+                  ((e && e.message) || e));
         // A value this service cannot parse is outside evidence renewal's
         // ownership. Preserve it exactly, as keysOfValues() does for reads.
         kept.push(raw[i]);
@@ -1003,6 +1009,88 @@ class Credentials {
     log.debug("Entering Credentials.coded().");
     log.debug("Leaving Credentials.coded().");
     return errorCodes.mark(verdict, code);
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT A PERSON'S SEALED SECRET IS BOUND TO (2026-12-02).
+  //
+  // A sealed TOTP, HOTP or YubiKey OTP secret, recovery-code vault or set of
+  // identity verifications is sealed BOUND to its record: the realm, the
+  // person's entryUUID and the kind of secret (`keystore.seal()`'s
+  // `binding`), and opened only for that record (`keystore.open()`'s
+  // `binding` and `realm`). The entryUUID and not the name, because a rename
+  // (`modifyDN`) keeps the entryUUID and changes the name, and a re-homing
+  // carries it (`ldap/CLAUDE.md`). Every value the entry is known by — its
+  // entryUUID and any alias a create race left (`stsEntryUuidAlias`) — is
+  // accepted on a read; the first is what a write binds to.
+  //
+  // **A VALUE SEALED BEFORE THIS DATE IS UNBOUND AND STILL OPENS**, and is
+  // sealed bound the next time its record is written — which for the three
+  // one-time-code secrets is every successful use (the counter is written
+  // back), and for recovery codes every code spent.
+  //
+  // Null where the directory cannot say (an older directory without
+  // `entryUuidsOf`, or no entry): the value is then sealed and opened as it
+  // was before, bound to nothing but its data key.
+  // ---------------------------------------------------------------------------
+  private secretBindings(username, purpose): string[] | null {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.secretBindings().");
+    if (!directory || typeof directory.entryUuidsOf !== 'function') {
+      log.debug("Leaving Credentials.secretBindings(). No directory.");
+      return null;
+    }
+    let uuids = [];
+    try {
+      uuids = directory.entryUuidsOf(String(username || '').trim()) || [];
+    } catch (e) {
+      log.debug("Caught in Credentials.secretBindings(): " +
+                ((e && e.message) || e));
+      uuids = [];
+    }
+    if (!uuids.length) {
+      log.debug("Leaving Credentials.secretBindings(). No entry.");
+      return null;
+    }
+    const realm = this.secretRealm();
+    log.debug("Leaving Credentials.secretBindings().");
+    return uuids.map(function (uuid) {
+      return 'person|' + realm + '|' + String(uuid).toLowerCase() + '|' +
+             String(purpose);
+    });
+  }
+
+  // The realm a person's secret is sealed in: the ambient one, as
+  // `keystore.seal()` chooses it, named as the keystore names a data key's.
+  private secretRealm(): string {
+    const { log, realms } = this.deps;
+    log.debug("Entering Credentials.secretRealm().");
+    const id = realms && typeof realms.currentId === 'function'
+      ? String(realms.currentId() || '') : '';
+    log.debug("Leaving Credentials.secretRealm().");
+    return id || 'default';
+  }
+
+  // `keystore.seal()`'s options for a person's secret: bound where the
+  // directory can name the record.
+  private sealOptions(username, purpose) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.sealOptions().");
+    const bindings = this.secretBindings(username, purpose);
+    log.debug("Leaving Credentials.sealOptions().");
+    return bindings ? { binding: bindings[0] } : undefined;
+  }
+
+  // `keystore.open()`'s options for a person's secret: the record's bindings
+  // and its realm, where the directory can name the record.
+  private openOptions(username, purpose) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.openOptions().");
+    const bindings = this.secretBindings(username, purpose);
+    log.debug("Leaving Credentials.openOptions().");
+    return bindings ? { binding: bindings, realm: this.secretRealm() }
+                    : undefined;
   }
 
   // The attribute. RFC 4519 section 2.41 — the standard name, so an entry this
@@ -1444,6 +1532,26 @@ class Credentials {
       // wrong password does, so its timing does not say the name exists.
       return { name: name, decoy: mode.verifiesCredentials(),
                done: this.disabledRefusal(name, via) };
+    }
+
+    // A REGISTRATION STATUS THAT BLOCKS (#1395), beside the disability
+    // test and not inside it. The public failure is the disabled door's:
+    // the screen still says authentication failed. The code on the verdict
+    // is STS-SREG-0014, which the door copies onto its audit row. This
+    // file does not require audit.js (the header above error_codes).
+    if (name && RegistrationGate.blocks(name)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'credentials: ' + name +
+               ' has a registration status that blocks authentication ' +
+               'and was refused (via ' + via + ').');
+      log.debug('Leaving Credentials.verifyPrepare(). Registration ' +
+                'status.');
+      return { name: name, decoy: mode.verifiesCredentials(),
+               done: coded('STS-SREG-0014', { ok: false,
+                 reason: 'account-disabled',
+                 detail: 'the account "' + name + '" has a registration ' +
+                         'status that blocks authentication, so it is ' +
+                         'refused at ' + (via || 'every door') +
+                         ' until that status allows it' }) };
     }
 
     // A SERVICE ACCOUNT AT A DOOR ITS POLICY DOES NOT OPEN (#221), in BOTH
@@ -1973,8 +2081,14 @@ class Credentials {
   //     previous password during its rotation overlap.
   //   * COMPARE AND SET. The write happens only while the entry still holds
   //     the hash that verified, read with no await between it and the
-  //     write: a password changed in the meantime, here or on another node,
-  //     is never overwritten by a rehash of the old one.
+  //     write: a password changed in the meantime in THIS process is never
+  //     overwritten by a rehash of the old one. One changed in another
+  //     request worker or on another node is not in this process's copy
+  //     yet, so the compare is finished by the store (#2503): the write is
+  //     guarded on `userPassword` (`guardWrite`, `persistence.js`'s *A
+  //     guarded directory write*), and where the stored hash had moved the
+  //     upgrade does not hold, the newer password stands here too, and the
+  //     Kerberos keys are not re-stamped.
   //   * THE HASH ALONE. `writePassword()` without a history: `pwdHistory` and
   //     `pwdChangedTime` are untouched, because the password did not change.
   //     No credential-change signal and no "your password was changed"
@@ -2011,10 +2125,13 @@ class Credentials {
     return spec;
   }
 
-  // The compare-and-set write, with no await between the read and the write.
-  private rehashWrite(name, password, stored, hash) {
+  // The compare-and-set write, with no await between the read and the write;
+  // answers null when nothing was written, or a promise of whether the store
+  // let it stand (#2503) — the Kerberos re-stamp waits for that answer.
+  private rehashWrite(name, password, stored, hash): Promise<boolean> | null {
     const { log, crypto, errorCodes } = this.deps;
     log.debug('Entering Credentials.rehashWrite().');
+    let decided: Promise<any> | null = null;
     try {
       const now = String(this.directory.readPassword(name) || '');
       if (now !== String(stored)) {
@@ -2022,14 +2139,19 @@ class Credentials {
                  ' changed while it was being upgraded, so the upgrade was ' +
                  'dropped; the newer password stands.');
         log.debug('Leaving Credentials.rehashWrite(). Superseded.');
-        return false;
+        return null;
       }
       if (!this.directory.writePassword(name, hash)) {
         log.warn(errorCodes.tag('STS-AUTHN-0409') +
                  'credentials: the upgraded password hash for ' + name +
                  ' could not be written (no entry); the sign-in stands.');
         log.debug('Leaving Credentials.rehashWrite(). Not written.');
-        return false;
+        return null;
+      }
+      // IN THE SAME TURN AS THE WRITE (#2503): the store decides whether
+      // the hash compared above was still the stored one everywhere.
+      if (typeof this.directory.guardWrite === 'function') {
+        decided = this.directory.guardWrite(name, ['userPassword']);
       }
     } catch (e) {
       log.debug('Caught in Credentials.rehashWrite(): ' +
@@ -2039,22 +2161,36 @@ class Credentials {
                 ' threw, and the sign-in stands: ' +
                 ((e && e.message) || e));
       log.debug('Leaving Credentials.rehashWrite(). The store threw.');
-      return false;
+      return null;
     }
     const from = crypto.storedSecretParameters(stored);
     const to = crypto.storedSecretParameters(hash);
-    log.info('credentials: the stored password hash for ' + name + ' was ' +
-             'upgraded at a verified sign-in, from ' +
-             (from ? from.algorithm : 'an unknown form') + ' to ' +
-             (to ? to.algorithm : 'an unknown form') + ' at the password ' +
-             'policy\'s parameters.');
-    // THE HASH IT REPLACED GOES WITH IT (2026-10-22, #820): the Kerberos
-    // keys were stamped with that one, and are the same keys under the new
-    // one, since the password did not change. krb5_person_keys.ts re-stamps
-    // them instead of deriving them again.
-    this.notifyPassword(name, password, 'rehash', hash, 0, stored);
-    log.debug('Leaving Credentials.rehashWrite(). Written.');
-    return true;
+    log.debug('Leaving Credentials.rehashWrite(). Written, decided at the ' +
+              'commit.');
+    return Promise.resolve(decided || { held: true }).then((verdict) => {
+      if (!verdict || !verdict.held) {
+        log.info('credentials: the upgraded password hash for ' + name +
+                 ' did not hold: another process changed the password ' +
+                 'while it was being upgraded, and the newer password ' +
+                 'stands (#2503).');
+        return false;
+      }
+      log.info('credentials: the stored password hash for ' + name + ' was ' +
+               'upgraded at a verified sign-in, from ' +
+               (from ? from.algorithm : 'an unknown form') + ' to ' +
+               (to ? to.algorithm : 'an unknown form') + ' at the password ' +
+               'policy\'s parameters.');
+      // THE HASH IT REPLACED GOES WITH IT (2026-10-22, #820): the Kerberos
+      // keys were stamped with that one, and are the same keys under the new
+      // one, since the password did not change. krb5_person_keys.ts re-stamps
+      // them instead of deriving them again.
+      this.notifyPassword(name, password, 'rehash', hash, 0, stored);
+      return true;
+    }, (e) => {
+      log.debug('Caught in Credentials.rehashWrite(): ' +
+                ((e && e.message) || e));
+      return false;
+    });
   }
 
   /**
@@ -2088,7 +2224,10 @@ class Credentials {
       log.debug('Leaving Credentials.upgradeHash(). The hash failed.');
       return false;
     }
-    const written = this.rehashWrite(name, password, stored, hash);
+    // WRITTEN NOW; whether it stands is the store's answer (#2503), which
+    // this synchronous door does not wait for: the re-stamp of the Kerberos
+    // keys follows that answer on its own.
+    const written = this.rehashWrite(name, password, stored, hash) !== null;
     log.debug('Leaving Credentials.upgradeHash(). ' + written);
     return written;
   }
@@ -2112,7 +2251,7 @@ class Credentials {
     }
     log.debug('Leaving Credentials.upgradeHashAsync(). On libuv.');
     return crypto.hashPasswordAsync(password, spec).then((hash) => {
-      return this.rehashWrite(name, password, stored, hash);
+      return this.rehashWrite(name, password, stored, hash) || false;
     }, (e) => {
       log.debug('Caught in Credentials.upgradeHashAsync(): ' +
                 ((e && e.message) || e));
@@ -2550,7 +2689,10 @@ class Credentials {
   }
 
   // What the door's Pwned Passwords screen said about this password (#62
-  // P6): 'breached', 'clean', 'unscreened' (logged), or 'off'. Required
+  // P6): 'breached', 'clean', 'unanswered' (the range API did not answer,
+  // #3040), 'unscreened' (no screen at all; logged), or 'off'. A password on
+  // the bundled list of common passwords is 'breached' whether or not the
+  // door screened it (#3040). Required
   // LAZILY — `breached_passwords.ts` is built by the root long after this
   // file — and a process without it screens nothing.
   private breachVerdictOf(password, via) {
@@ -2569,6 +2711,10 @@ class Credentials {
       log.debug("Leaving Credentials.breachVerdictOf(). Off.");
       return 'off';
     }
+    if (breached.listed(password)) {
+      log.debug("Leaving Credentials.breachVerdictOf(). Listed.");
+      return 'breached';
+    }
     const verdict = breached.verdictOf(password);
     if (!verdict) {
       log.warn(errorCodes.tag('STS-AUTHN-0223') + 'credentials: a password ' +
@@ -2577,6 +2723,10 @@ class Credentials {
                'first.');
       log.debug("Leaving Credentials.breachVerdictOf(). Unscreened.");
       return 'unscreened';
+    }
+    if (verdict.unanswered) {
+      log.debug("Leaving Credentials.breachVerdictOf(). Unanswered.");
+      return 'unanswered';
     }
     log.debug("Leaving Credentials.breachVerdictOf().");
     return verdict.breached ? 'breached' : 'clean';
@@ -2617,22 +2767,17 @@ class Credentials {
    */
   /**
    * Says whether a person is a service account whose password the realm
-   * rotates through a push destination (#221): rotation on in the policy, and
-   * a destination named on the account.
+   * rotates through a push destination (#221, #2556): a destination named
+   * on the account. The profile's rotation switch does not decide it.
    *
    * @param username - the person
    * @returns true when only the rotation may set its password
    */
   rotatesThroughDestination(username) {
-    const { log, serviceAccounts, serviceAccountPolicy } = this.deps;
+    const { log, serviceAccounts } = this.deps;
     log.debug('Entering Credentials.rotatesThroughDestination().');
     const facts = username ? serviceAccounts.of(username) : null;
-    // THE ACCOUNT'S OWN PROFILE (#1240): the one its facts name.
-    const out = !!facts && !!facts.destination &&
-                serviceAccountPolicy.rotation(
-                  serviceAccountPolicy.profileForReference(facts.policy,
-                                                           facts.username))
-                  .enabled;
+    const out = !!facts && !!facts.destination;
     log.debug('Leaving Credentials.rotatesThroughDestination(). ' + out);
     return out;
   }
@@ -2651,11 +2796,12 @@ class Credentials {
       return coded('STS-AUTHN-0055', { ok: false, errors: [Sentence.say(
         'refusals.password.missing', { attribute: PASSWORD_ATTRIBUTE })] });
     }
-    // A ROTATING SERVICE ACCOUNT'S PASSWORD IS SET BY ITS ROTATION ONLY
-    // (#221), at every door that sets a password — the console, the API, an
-    // LDAP modify — in both modes: the push destination is the source of
-    // truth, and a password set by hand would never reach it, so whatever
-    // reads it there would be refused at once.
+    // A SERVICE ACCOUNT THAT NAMES A DESTINATION HAS ITS PASSWORD SET BY
+    // ITS ROTATION ONLY (#221, #2556), at every door that sets a password —
+    // the console, the API, an LDAP modify — in both modes: the push
+    // destination is the source of truth, and a password set by hand would
+    // never reach it, so whatever reads it there would be refused at once.
+    // The profile's switch does not decide it.
     if (!options.rotation && this.rotatesThroughDestination(name)) {
       log.info('credentials: a password for ' + name + ' was refused: it ' +
                'is a service account whose password rotates through its ' +
@@ -2692,9 +2838,15 @@ class Credentials {
     // not), and the verdict is read here, beside the policy it sits with. A
     // door that did not screen is named in the log (STS-AUTHN-0223) and the
     // password is set: an unreachable breach service is not a reason nobody
-    // can change their password. A generated password is not asked about.
+    // can change their password — UNLESS the operator turned on
+    // `risk.breachCheckFailClosed` (#3040, off by default in every mode),
+    // when a password the range API could not be asked about is refused
+    // with a sentence saying to try again (STS-AUTHN-0646). The bundled list
+    // of common passwords is checked here whatever the API did. A generated
+    // password is not asked about.
     // -----------------------------------------------------------------------
     if (enforced && !options.generated) {
+      const { config } = this.deps;
       const breach = this.breachVerdictOf(password, options.via);
       if (breach === 'breached') {
         log.info('credentials: a password for ' + name + ' was refused: it ' +
@@ -2702,6 +2854,16 @@ class Credentials {
         log.debug('Leaving Credentials.preparePassword(). Breached.');
         return coded('STS-AUTHN-0222', { ok: false, reason: 'breached',
           errors: [Sentence.say('refusals.password.breached')] });
+      }
+      if (breach === 'unanswered' &&
+          config.value('risk.breachCheckFailClosed') === true) {
+        log.info('credentials: a password for ' + name + ' was refused: ' +
+                 'the breached-password service did not answer, and ' +
+                 'risk.breachCheckFailClosed is on.');
+        log.debug('Leaving Credentials.preparePassword(). Unscreened.');
+        return coded('STS-AUTHN-0646', { ok: false,
+          reason: 'breach-unscreened',
+          errors: [Sentence.say('refusals.password.breachUnscreened')] });
       }
     }
     const current = options.current !== undefined
@@ -2875,7 +3037,7 @@ class Credentials {
 
   // Is there an entry for them at all, credential or not? Asked only by the
   // bootstrap, which has to tell "nobody has a password" from "nobody exists".
-  private hasEntry(username) {
+  private hasEntry(_username) {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug("Entering Credentials.hasEntry().");
@@ -3608,8 +3770,12 @@ class Credentials {
   static readonly WEBAUTHN_PQC_USER_HANDLE_ATTRIBUTE =
     'stsWebauthnPqcUserHandle';
 
-  /** The two lanes (#643), in the order a page offers them. */
-  static readonly LANES: ReadonlyArray<string> = ['classical', 'pqc'];
+  /**
+   * The two lanes (#643), in the order a page offers them: `primary`, the
+   * person's own handle (`classical` until #2444, still read as it through
+   * `webauthnPolicy.laneOf()`), and `pqc`.
+   */
+  static readonly LANES: ReadonlyArray<string> = ['primary', 'pqc'];
 
   /**
    * What the post-quantum lane appends to `user.name` at creation (#643),
@@ -3643,27 +3809,29 @@ class Credentials {
 
   /**
    * The lane a stored key was created in (#643): its row's `lane`, and
-   * `classical` for a row with none — every key enrolled before the lanes.
+   * `primary` (#2444; `classical` until then) for a row with none — every
+   * key in the person's own lane, and every key enrolled before the lanes.
    *
    * @param key - the stored key row
-   * @returns `classical` or `pqc`
+   * @returns `primary` or `pqc`
    */
   static keyLane(key: any): string {
     helpers.log.debug("Entering Credentials.keyLane().");
-    const lane = key && key.lane === 'pqc' ? 'pqc' : 'classical';
+    const lane = key && key.lane === 'pqc' ? 'pqc' : 'primary';
     helpers.log.debug("Leaving Credentials.keyLane(). " + lane);
     return lane;
   }
 
   /**
    * The `user.name` and `user.displayName` a registration in a lane sends
-   * (#643): as given for the classical lane; `<username>+ml-dsa` and the
+   * (#643): as given for the primary lane; `<username>+ml-dsa` and the
    * display name with ` (ML-DSA)` for the post-quantum one, within the 64
    * characters the display name is held to.
    *
    * @param username - the person
    * @param display - the display name the door would send
-   * @param lane - `classical` or `pqc`
+   * @param lane - `primary` or `pqc` (`classical`, its name until #2444,
+   *   is read as `primary`)
    * @returns `{ name, displayName }`
    */
   static laneUser(username: string, display: string,
@@ -3683,14 +3851,15 @@ class Credentials {
 
   /**
    * The name and display name the Signal API sends for a lane (#643): the
-   * classical lane's as given; the post-quantum lane's naming its algorithm
+   * primary lane's as given; the post-quantum lane's naming its algorithm
    * — `<username>+ml-dsa-65`, `<display> (ML-DSA-65)` — where every key of
    * that lane the person holds uses one algorithm, and the creation name
    * (`laneUser()`) where they use more than one, or none is recorded.
    *
    * @param username - the person
    * @param display - the display name the door would send
-   * @param lane - `classical` or `pqc`
+   * @param lane - `primary` or `pqc` (`classical`, its name until #2444,
+   *   is read as `primary`)
    * @param keys - the person's stored keys (every lane; filtered here)
    * @returns `{ name, displayName }`
    */
@@ -3821,7 +3990,7 @@ class Credentials {
     const { log, errorCodes } = this.deps;
     const directory = this.directory;
     const name = String(username || '').trim();
-    const lane = opts && opts.lane === 'pqc' ? 'pqc' : 'classical';
+    const lane = opts && opts.lane === 'pqc' ? 'pqc' : 'primary';
     log.debug("Entering Credentials.userHandleOf(). username=" + name +
               ", lane=" + lane);
     if (!directory || typeof directory.readWebauthnUserHandle !== 'function') {
@@ -3897,7 +4066,7 @@ class Credentials {
     }
     const out = found && found.owner
       ? { username: String(found.owner),
-          lane: found.lane === 'pqc' ? 'pqc' : 'classical' }
+          lane: found.lane === 'pqc' ? 'pqc' : 'primary' }
       : null;
     log.debug("Leaving Credentials.userHandleHolder(). " +
               (out ? 'Found, ' + out.lane + '.' : 'Nobody.'));
@@ -4057,8 +4226,9 @@ class Credentials {
     // THE LANE (#643), asked here for the same reason: the enforcement is
     // at the one writer, so a switch turned off while somebody was touching
     // their key refuses the post-quantum one here whatever door began it. A
-    // key written with no lane is classical, as every key before #643 is.
-    const lane = String((credential || {}).lane || 'classical');
+    // key written with no lane is in the primary lane, as every key before
+    // #643 is; `classical`, its name until #2444, is read as it.
+    const lane = webauthnPolicy.laneOf((credential || {}).lane) || 'primary';
     const laneAllowed = webauthnPolicy.laneRefusal(lane);
     if (!laneAllowed.ok) {
       log.info('credentials: a passkey in the "' + lane + '" lane was NOT ' +
@@ -4335,8 +4505,8 @@ class Credentials {
         ? String(credential.userHandle) : undefined,
       // THE LANE IT WAS CREATED IN (#643), as the enrolment was begun —
       // never the browser's say: `pqc` for the post-quantum lane, and absent
-      // for the classical one, which is what every key before the lanes
-      // records and what `keyLane()` reads as classical. So with the switch
+      // for the primary one, which is what every key before the lanes
+      // records and what `keyLane()` reads as primary (#2444). So with the switch
       // off a row is written exactly as it was.
       lane: lane === 'pqc' ? 'pqc' : undefined,
       // WHO ENROLLED IT, WHERE AN ADMINISTRATOR DID (#945): `{ username,
@@ -5935,7 +6105,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.secret, 'totp-secret');
+      const opened = keystore.open(parsed.secret, 'totp-secret',
+                                   this.openOptions(name, 'totp-secret'));
       if (!opened) {
         log.warn('credentials: the authenticator secret for ' + name + ' is ' +
                  'sealed and will not open under this process\'s ' +
@@ -5985,7 +6156,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const verdict = this.sealedSecretVerdict(parsed.secret);
+      const verdict = this.sealedSecretVerdict(parsed.secret, 'totp-secret',
+                                               name);
       if (!verdict.opens) {
         // SAID ONCE PER SECRET AND KEY SET, when it is found — not on every
         // page view that counts it, which is the flood `totpOf()`'s own
@@ -6043,7 +6215,7 @@ class Credentials {
   // `kekEpoch()` (a test's stub) is asked every time, which is the old cost
   // and never a wrong answer. `remembered` says whether the verdict was
   // already known, so a caller reports a finding once.
-  private sealedSecretVerdict(ciphertext, purpose?) {
+  private sealedSecretVerdict(ciphertext, purpose?, username?) {
     const { log, keystore } = this.deps;
     log.debug('Entering Credentials.sealedSecretVerdict().');
     const epoch = typeof keystore.kekEpoch === 'function'
@@ -6052,8 +6224,12 @@ class Credentials {
     // since #1955 P4), which is part of what it opens under, so part of the
     // remembered key.
     const sealedFor = String(purpose || 'totp-secret');
+    // The PERSON is part of the remembered key since a secret is bound to
+    // its record (2026-12-02): one text opens for one person and not for
+    // another. The binding is asked only on a miss.
+    const who = username === undefined ? '' : String(username).trim();
     const key = (sealedFor === 'totp-secret' ? '' : sealedFor + '\n') +
-                String(ciphertext);
+                (who ? who + '\n' : '') + String(ciphertext);
     const held = epoch >= 0 ? totpVerdicts.get(key) : undefined;
     if (held && held.epoch === epoch) {
       totpVerdictCount.hit();
@@ -6061,7 +6237,9 @@ class Credentials {
       return { opens: held.opens, remembered: true };
     }
     totpVerdictCount.miss();
-    const opens = !!keystore.open(ciphertext, sealedFor);
+    const opens = !!keystore.open(ciphertext, sealedFor,
+                                  who ? this.openOptions(who, sealedFor)
+                                      : undefined);
     if (epoch >= 0) {
       if (!held) {
         cacheRegistry.makeRoom(totpVerdicts, TOTP_VERDICTS_MAX,
@@ -6103,7 +6281,9 @@ class Credentials {
     if (keystore.persists()) {
       // Under the CELL's key where there is one (#98): a person's secret is
       // theirs and lives only in their home cell.
-      const sealedSecret = keystore.seal(out.secret, 'totp-secret', 'cell');
+      const sealedSecret = keystore.seal(out.secret, 'totp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'totp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-AUTHN-0072') +
                   'credentials: the authenticator secret for ' + name + ' ' +
@@ -6673,7 +6853,8 @@ class Credentials {
       return { unusable: true, why: 'the stored value is not readable' };
     }
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.secret, 'hotp-secret');
+      const opened = keystore.open(parsed.secret, 'hotp-secret',
+                                   this.openOptions(name, 'hotp-secret'));
       if (!opened) {
         log.warn('credentials: the HOTP secret of ' + name + ' will not ' +
                  'open under this process\'s key-encryption key; reported ' +
@@ -6711,7 +6892,8 @@ class Credentials {
     }
     const out = Object.assign({}, parsed);
     if (parsed && parsed.sealed &&
-        !this.sealedSecretVerdict(parsed.secret, 'hotp-secret').opens) {
+        !this.sealedSecretVerdict(parsed.secret, 'hotp-secret',
+                                  name).opens) {
       log.debug("Leaving Credentials.hotpStatusOf(). Unusable.");
       return { unusable: true, why: 'the stored secret is sealed under a ' +
                                     'different key-encryption key' };
@@ -6749,7 +6931,9 @@ class Credentials {
     }
     const out = Object.assign({}, record);
     if (keystore.persists()) {
-      const sealedSecret = keystore.seal(out.secret, 'hotp-secret', 'cell');
+      const sealedSecret = keystore.seal(out.secret, 'hotp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'hotp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-OATH-0010') + 'credentials: the HOTP ' +
                   'secret of ' + name + ' could not be sealed, so it was ' +
@@ -7388,7 +7572,8 @@ class Credentials {
       return parsed;
     }
     if (parsed.sealed &&
-        !this.sealedSecretVerdict(parsed.secret, 'yubiotp-secret').opens) {
+        !this.sealedSecretVerdict(parsed.secret, 'yubiotp-secret',
+                                  name).opens) {
       log.debug("Leaving Credentials.yubiStatusOf(). Will not open.");
       return { unusable: true, publicId: parsed.publicId || '',
                id: parsed.id || '',
@@ -7417,7 +7602,8 @@ class Credentials {
     }
     let text = String(parsed.secret || '');
     if (parsed.sealed) {
-      const opened = keystore.open(text, 'yubiotp-secret');
+      const opened = keystore.open(text, 'yubiotp-secret',
+                                   this.openOptions(name, 'yubiotp-secret'));
       if (!opened) {
         log.warn('credentials: the YubiKey OTP secret of ' + name +
                  ' will not open under this process\'s key-encryption key.');
@@ -7462,7 +7648,9 @@ class Credentials {
     delete out.p;
     const clear = JSON.stringify({ k: record.k, p: record.p });
     if (keystore.persists()) {
-      const sealedSecret = keystore.seal(clear, 'yubiotp-secret', 'cell');
+      const sealedSecret = keystore.seal(clear, 'yubiotp-secret', 'cell',
+                                         this.sealOptions(name,
+                                                          'yubiotp-secret'));
       if (!sealedSecret) {
         log.error(errorCodes.tag('STS-YUBIOTP-0009') + 'credentials: the ' +
                   'YubiKey OTP secret of ' + name + ' could not be sealed, ' +
@@ -9241,7 +9429,8 @@ class Credentials {
     }
     let vault = parsed.vault;
     if (parsed && parsed.sealed) {
-      const opened = keystore.open(parsed.vault, 'recovery-codes');
+      const opened = keystore.open(parsed.vault, 'recovery-codes',
+                                   this.openOptions(name, 'recovery-codes'));
       if (!opened) {
         log.warn('credentials: the recovery codes for ' + name + ' are ' +
                  'sealed and will not open under this process\'s ' +
@@ -9359,7 +9548,9 @@ class Credentials {
     let vault = plain;
     let sealedVault = false;
     if (legacy && keystore.persists()) {
-      const sealedText = keystore.seal(plain, 'recovery-codes', 'cell');
+      const sealedText = keystore.seal(plain, 'recovery-codes', 'cell',
+                                       this.sealOptions(name,
+                                                        'recovery-codes'));
       if (!sealedText) {
         log.error(errorCodes.tag('STS-AUTHN-0195') +
                   'credentials: the legacy recovery codes for ' + name +
@@ -10404,7 +10595,8 @@ class Credentials {
     // SEALED SINCE 2026-10-01 (see writeIdaVerifications()); a value written
     // before then, or without a durable key, is the JSON as it is.
     if (crypto.isEncryptedWithKek(value)) {
-      const opened = this.deps.keystore.open(value, IDA_SEAL_LABEL);
+      const opened = this.deps.keystore.open(value, IDA_SEAL_LABEL,
+        this.openOptions(username, IDA_SEAL_LABEL));
       if (!opened) {
         log.warn(this.deps.errorCodes.tag('STS-OAUTH-0788') + 'credentials: ' +
                  'the identity verifications of ' + username + ' are sealed ' +
@@ -10444,7 +10636,8 @@ class Credentials {
     const keystore = this.deps.keystore;
     if (stored && keystore.persists() && keystore.sealed() &&
         !keystore.hasEphemeralKek()) {
-      const sealed = keystore.seal(stored, IDA_SEAL_LABEL, 'cell');
+      const sealed = keystore.seal(stored, IDA_SEAL_LABEL, 'cell',
+        this.sealOptions(username, IDA_SEAL_LABEL));
       if (!sealed) {
         log.error(this.deps.errorCodes.tag('STS-OAUTH-0788') +
                   'credentials: the identity verifications of ' + username +
@@ -11203,7 +11396,7 @@ class Credentials {
    * @returns `{ username, password, primaryKeys, mfaKeys, keys, totp, … }`
    */
   mechanismsFor(username, opts?) {
-    const { log, totp, backupCodes } = this.deps;
+    const { log, backupCodes } = this.deps;
     log.debug("Entering Credentials.mechanismsFor().");
     const name = String(username || '').trim();
     const keys = this.keysOf(name);
@@ -11511,7 +11704,7 @@ class Credentials {
     // offers it — where the realm forbids a classical passkey (pqcOnly, or
     // a post-quantum passkey required at registration): STS-AUTHN-0420.
     // Allowed, it is carried on the pending record, so the finish holds the
-    // credential to the retry's list, and it is made in the classical lane
+    // credential to the retry's list, and it is made in the primary lane
     // while both lanes are on.
     const classicalOnly = options.classicalOnly === true;
     if (classicalOnly) {
@@ -11629,7 +11822,7 @@ class Credentials {
     pendingKeys.set(name.toLowerCase(), record);
     log.info('credentials: ' + name + ' started enrolling a ' +
              'passkey' + (kind ? ' (' + kind + ')' : '') +
-             (lane !== 'classical' ? ' in the ' + lane + ' lane' : '') + '. ' +
+             (lane !== 'primary' ? ' in the ' + lane + ' lane' : '') + '. ' +
              record.exclude.length +
              ' authenticator(s) already enrolled are excluded.');
     log.debug('Leaving Credentials.beginKeyEnrolment(). Challenge minted ' +
@@ -11760,7 +11953,7 @@ class Credentials {
         })[0] || null : null;
       webauthnCeremonies.record({
         ceremony: 'registration', door: door, username: name,
-        lane: String((held && held.lane) || 'classical'),
+        lane: webauthnPolicy.laneOf(held && held.lane) || 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(this.deps.errorCodes.codeOf(answer) ||
@@ -11770,7 +11963,7 @@ class Credentials {
         offered: held && Array.isArray(held.offered) && held.offered.length
           ? held.offered
           : this.deps.webauthnPolicy.algorithmIds(
-            (held && held.lane) || 'classical'),
+            webauthnPolicy.laneOf(held && held.lane) || 'primary'),
         algorithm: key ? Credentials.keyAlgorithm(key).name : '',
         posted: credential, attestation: key ? key.attestation : null,
         narrowed: held && held.clientRule
@@ -11793,7 +11986,7 @@ class Credentials {
   }
 
   private checkKeyEnrolment(username, enrolmentId, credential, opts) {
-    const { log, webauthnPolicy, webauthnVerifier } = this.deps;
+    const { log } = this.deps;
     const coded = this.coded.bind(this);
     log.debug("Entering Credentials.checkKeyEnrolment().");
     const name = String(username || '').trim();
@@ -11882,7 +12075,7 @@ class Credentials {
         // WebAuthn Level 3 section 7.1: the credential's alg must be one of
         // the pubKeyCredParams this realm offered (#105) — IN THE LANE THE
         // ENROLMENT WAS BEGUN IN (#643), so an ML-DSA key answering the
-        // classical lane, or a classical key the post-quantum one, is refused
+        // primary lane, or a classical key the post-quantum one, is refused
         // as an algorithm that was not offered (STS-AUTHN-0228).
         // The classical retry's list where it was begun as one (#944).
         // And no wider than what the begin offered under the person's
@@ -11997,7 +12190,7 @@ class Credentials {
       // The handle the page created it under (#474), and its lane (#643),
       // both off the pending record.
       userHandle: held.userHandle,
-      lane: held.lane || 'classical',
+      lane: webauthnPolicy.laneOf(held.lane) || 'primary',
       // WHO ENROLLED IT, where an administrator did (#945): off the pending
       // record that door minted, never off the browser's answer.
       enrolledBy: held.enrolledBy || undefined
@@ -12066,7 +12259,7 @@ class Credentials {
   //      that write, so any refusal leaves it as it was.
   //
   // **THE DEVICE IS NOT THIS SERVICE'S TO PROTECT, AND IT IS SAID**: in
-  // place, the registration is made under the classical lane's user handle,
+  // place, the registration is made under the primary lane's user handle,
   // so an authenticator replaces the classical credential it holds as soon
   // as it makes the new one — before this service has seen the answer. A
   // write refused after that (the cap reached in another tab, a policy row
@@ -12279,7 +12472,7 @@ class Credentials {
       // registration asks for the same kind (`creationOptions()`).
       kind: Credentials.keyGroup(key) === 'security-key' ? 'security-key'
                                                          : 'passkey',
-      lane: mode === 'alongside' ? 'pqc' : 'classical',
+      lane: mode === 'alongside' ? 'pqc' : 'primary',
       classicalOnly: false,
       // ITS NAME, which the upgraded key keeps.
       label: String(Credentials.keyName(key) || '').slice(0, 60),
@@ -12366,7 +12559,7 @@ class Credentials {
       log.debug("Entering proveKeyUpgrade() note().");
       webauthnCeremonies.record({
         ceremony: 'assertion', door: 'upgrade', username: name,
-        lane: key ? Credentials.keyLane(key) : 'classical',
+        lane: key ? Credentials.keyLane(key) : 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(errorCodes.codeOf(answer) || ''),
@@ -12471,7 +12664,7 @@ class Credentials {
       // the device replaces it; the post-quantum lane's beside it, so it
       // does not. The exclude list is the lane's keys LESS the classical
       // one, so the authenticator that holds it may answer.
-      const lane = String(held.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
       const own = Credentials.isUserHandle(key.userHandle) && lane !==
         'pqc' ? String(key.userHandle) : '';
       held.userHandle = own ||
@@ -12670,7 +12863,8 @@ class Credentials {
              previousCredentialId: held.upgrade.credentialId,
              previousAlgorithm: held.upgrade.previousAlgorithm,
              algorithm: Credentials.keyAlgorithm(now).name,
-             mode: held.upgrade.mode, lane: String(held.lane || 'classical'),
+             mode: held.upgrade.mode,
+             lane: webauthnPolicy.laneOf(held.lane) || 'primary',
              held: this.keysOf(name).length };
   }
 
@@ -12895,7 +13089,7 @@ class Credentials {
     pendingAdminKeys.set(adminEnrolmentKey(by.username, name), record);
     log.info('credentials: ' + by.username + ' started enrolling a ' +
              'passkey for ' + name +
-             (lane !== 'classical' ? ' in the ' + lane + ' lane' : '') +
+             (lane !== 'primary' ? ' in the ' + lane + ' lane' : '') +
              ', in their own browser. ' + record.exclude.length +
              ' authenticator(s) already enrolled are excluded.');
     log.debug("Leaving Credentials.beginAdminKeyEnrolment(). Challenge " +
@@ -12995,7 +13189,7 @@ class Credentials {
         })[0] || null : null;
       webauthnCeremonies.record({
         ceremony: 'registration', door: 'admin-enrolment', username: name,
-        lane: String((held && held.lane) || 'classical'),
+        lane: webauthnPolicy.laneOf(held && held.lane) || 'primary',
         outcome: answer && answer.ok ? 'success' : 'refused',
         errorCode: answer && answer.ok ? ''
           : String(this.deps.errorCodes.codeOf(answer) ||
@@ -13987,7 +14181,7 @@ class Credentials {
    * @returns `{ required, byUser, byRealm, … }`
    */
   mfaRequirementFor(username) {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     const directory = this.directory;
     log.debug("Entering Credentials.mfaRequirementFor().");
     const name = String(username || '').trim();
@@ -14405,33 +14599,75 @@ class Credentials {
   // store without the hook, no name — because a directory that does not exist
   // has disabled nobody; every door that authenticates in product mode has
   // already failed closed on the missing store for its own reason.
+  //
+  // **A DIRECTORY THAT EXISTS AND CANNOT BE READ IS ANOTHER MATTER (#2865,
+  // 2026-12-17), AND IT ANSWERS DISABLED.** Until then the throw was caught
+  // and answered false, so while the read failed every disabled account was
+  // enabled at every door: the sign-in screen, the grants, an LDAP bind, the
+  // KDC, which all ask this method or `AccountState.isDisabled()` over it.
+  // A door that cannot tell does not open, so `accountDisabled()` answers
+  // TRUE and the door gives its own disabled refusal; the read failure is
+  // logged under STS-AUTHN-0642 here, once per question, and never sent.
+  // **The cost is stated rather than hidden: while the directory cannot be
+  // read, everybody is refused at every door that asks, until it answers.**
+  //
+  // A caller for whom "disabled" is not a refusal but a reason to ACT — skip
+  // a write that is "already done", end a session for good, lift or impose a
+  // lock — must not read "could not tell" as "disabled". It asks
+  // `accountDisabledState()`, which keeps `unknown` apart; so do
+  // `AccountState.disabledState()` and the callers that need it.
   // ---------------------------------------------------------------------------
   /**
-   * Says whether a person's account is disabled (`pwdAccountLockedTime`).
+   * Says whether a person's account is disabled (`pwdAccountLockedTime`),
+   * failing closed.
    *
    * @param username - the person
-   * @returns true when disabled; false where nothing can be asked
+   * @returns true when disabled, or when the directory could not be read;
+   *   false where nothing can be asked
    */
   accountDisabled(username) {
     const { log } = this.deps;
-    const directory = this.directory;
     log.debug("Entering Credentials.accountDisabled().");
+    const disabled = this.accountDisabledState(username) !== 'enabled';
+    log.debug("Leaving Credentials.accountDisabled(). " + disabled);
+    return disabled;
+  }
+
+  /**
+   * Whether a person's account is disabled, with "could not tell" kept
+   * apart (#2865).
+   *
+   * @param username - the person
+   * @returns `disabled`; `enabled`, also where nothing can be asked; or
+   *   `unknown` when the directory's read threw (logged, STS-AUTHN-0642)
+   */
+  accountDisabledState(username): 'disabled' | 'enabled' | 'unknown' {
+    const { log, errorCodes } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.accountDisabledState().");
     const name = String(username == null ? '' : username).trim();
     if (!name || !directory ||
         typeof directory.readAccountDisabled !== 'function') {
-      log.debug("Leaving Credentials.accountDisabled(). Nothing to ask.");
-      return false;
+      log.debug("Leaving Credentials.accountDisabledState(). Nothing to " +
+                "ask.");
+      return 'enabled';
     }
     let disabled = false;
     try {
       disabled = !!directory.readAccountDisabled(name);
     } catch (e) {
-      log.debug("Caught in Credentials.accountDisabled(): " +
+      log.debug("Caught in Credentials.accountDisabledState(): " +
                 ((e && e.message) || e));
-      disabled = false;
+      log.error(errorCodes.tag('STS-AUTHN-0642') + 'credentials: whether ' +
+                'the account "' + name + '" is disabled could not be read ' +
+                'from the directory (' + ((e && e.message) || e) + '); it ' +
+                'is treated as disabled, and refused, until the directory ' +
+                'answers.');
+      log.debug("Leaving Credentials.accountDisabledState(). Unknown.");
+      return 'unknown';
     }
-    log.debug("Leaving Credentials.accountDisabled(). " + disabled);
-    return disabled;
+    log.debug("Leaving Credentials.accountDisabledState(). " + disabled);
+    return disabled ? 'disabled' : 'enabled';
   }
 
   // The refusal every door gives a disabled account, with its code. The detail
@@ -14586,7 +14822,7 @@ class Credentials {
    * @returns `{ ok: true, username, removed }`, or a refusal
    */
   removeSecondFactors(username) {
-    const { log, totp, backupCodes, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const directory = this.directory;
     const coded = this.coded.bind(this);
     log.debug("Entering Credentials.removeSecondFactors().");
@@ -14922,6 +15158,7 @@ export = {
   passwordResetPending: slot.forward('passwordResetPending'),
   mfaRequirementFor: slot.forward('mfaRequirementFor'),
   accountDisabled: slot.forward('accountDisabled'),
+  accountDisabledState: slot.forward('accountDisabledState'),
   disabledRefusal: slot.forward('disabledRefusal'),
   setAccountDisabled: slot.forward('setAccountDisabled'),
   setMfaRequired: slot.forward('setMfaRequired'),

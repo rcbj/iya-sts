@@ -156,6 +156,8 @@ import transport = require('./ssf_http');
 import errorCodes = require('../common/error_codes');
 // A session as the model says it means (#1579).
 import DomainClasses = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
+import perfHooks = require('perf_hooks');
 
 // ---------------------------------------------------------------------------
 // THE SURFACES. This table is the whole register — there is no second list
@@ -252,8 +254,9 @@ SURFACES.forEach(function (one) {
 // are read through the index (`keysFor()`), trimmed to the cap every
 // INBOX_TRIM_EVERY records rather than at each, and gone after
 // INBOX_KEEP_MS whatever the cap.
-const INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
-const INBOX_TRIM_EVERY = 50;
+import SsfProperties = require('./properties');
+const INBOX_KEEP_MS = SsfProperties.INBOX_KEEP_MS;
+const INBOX_TRIM_EVERY = SsfProperties.INBOX_TRIM_EVERY;
 const inbox = realms.map({
   persist: 'ssf_receivers.inbox',
   onDemand: { maxEntries: 20000 },
@@ -287,6 +290,41 @@ const recordedSinceTrim = new Map<string, number>();
 // failing every second is logged when it starts failing and when it stops,
 // and not between (#771). This process's own; never persisted.
 const pollOutcomes = new Map<string, string>();
+
+// ---------------------------------------------------------------------------
+// WHERE ONE RUN OF THE INTERNAL POLL SPENT ITS THREAD (#2614, second part,
+// 2026-12-19). Over thirteen cluster runs the block report (STS-STORE-0192)
+// named this job's body in 215 of 222 blocks of a request worker's loop:
+// runs in flight for 50–520 s, each ten-second window blocked ~10 s. Which
+// step was the cost — the walk that finds what is waiting, or a SET taken
+// (read and verified, acted on, recorded, audited) — was not in any log.
+// So each run adds up the time its SYNCHRONOUS steps held the thread, and a
+// run whose steps held it for POLL_REPORT_MS or more says so at info, with
+// the step that cost most and the longest single SET. What it awaited (the
+// loopback poll, the change-log catch-up) is counted apart as waiting,
+// which leaves the loop free. Figures, never a SET or who it named; this
+// thread's own, reset per run.
+// ---------------------------------------------------------------------------
+interface PollFigures {
+  started: number;
+  scanMs: number;
+  surfaces: number;
+  waitingMax: number;
+  requests: number;
+  waitMs: number;
+  sets: number;
+  takeMs: number;
+  verifyMs: number;
+  actMs: number;
+  recordMs: number;
+  auditMs: number;
+  longestSetMs: number;
+  longestSetWhere: string;
+}
+const POLL_REPORT_MS = SsfProperties.POLL_REPORT_MS;
+let pollFigures: PollFigures | null = null;
+// The last finished run's, for `lastPollFigures()` (a test reads it).
+let lastFigures: PollFigures | null = null;
 
 // ---------------------------------------------------------------------------
 // THE BEARER TOKEN ON A SEEDED STREAM, AND WHY IT IS DERIVED RATHER THAN
@@ -324,7 +362,6 @@ const pollOutcomes = new Map<string, string>();
 // half still holds; the first changed with #46, below — on a store several
 // nodes share, the secret is kept there, sealed, so every node agrees on it.
 // ---------------------------------------------------------------------------
-const SECRET_VAR = 'STS_SSF_RECEIVER_SECRET';
 
 // A received entry, a status and a drawn row are open records: members are
 // added to each after it is built, as the JavaScript did.
@@ -796,6 +833,7 @@ class SsfReceivers {
       return false;
     }
     record.delivery = { method: streams.DELIVERY_POLL };
+    streams.revised(record, ['delivery']);
     // A PAUSE FOR HEALTH WAS ABOUT PUSHES, and a poll stream is never pushed
     // to (#771's follow-up): on 8081 the console's stream had been paused
     // over 404s from a receive path #446 removed, with 356,000 SETs queued,
@@ -808,11 +846,13 @@ class SsfReceivers {
       record.nextProbeAtMs = 0;
       record.deadReason = '';
       record.failingSinceMs = 0;
+      record.healthAtMs = Date.now();
       record.pausedForHealth = false;
       if (forHealth && record.status === 'paused') {
         record.status = 'enabled';
         record.statusReason = 'enabled when it moved to poll delivery: its ' +
           'pause was for pushes that were failing';
+        streams.revised(record, ['status']);
       }
     }
     streams.note(record, 'delivery', 'Moved from RFC 8935 push to RFC 8936 ' +
@@ -876,6 +916,7 @@ class SsfReceivers {
     if (delivered.indexOf(uri) < 0) {
       record.events_delivered = delivered.concat([uri]);
     }
+    streams.revised(record, ['events']);
     streams.note(record, 'events', 'Now asks for this service\'s own ' +
       'announcement event (#1086), so that an administrator\'s broadcast ' +
       'reaches the ' + surface.label + '.');
@@ -936,7 +977,7 @@ class SsfReceivers {
    * @returns `{ status, body, entry }`: 202 with the entry on success
    */
   accept(surfaceId?, req?): Loose {
-    const { log, audit, config, errorCodes, events, iso, randomId, realms,
+    const { log, audit, config, errorCodes, realms,
       transport } = this.deps;
     log.debug("Entering SsfReceivers.accept(). " + surfaceId);
     const surface = this.surfaceOf(surfaceId);
@@ -950,7 +991,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). No such surface.");
       errorCodes.mark(req && req.res, 'STS-SSF-0064');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 500, entry: null,
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, entry: null,
         body: { err: 'invalid_request',
           description: 'There is no internal receiver called "' +
                        String(surfaceId) + '".' } };
@@ -959,7 +1000,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Off.");
       errorCodes.mark(req && req.res, 'STS-SSF-0065');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 501, entry: null,
+      return { status: HttpStatus.NOT_IMPLEMENTED, entry: null,
         body: { err: 'invalid_request',
           description: 'This service is not running its own receivers (' +
             (config.value('ssf.enabled') ? 'ssf.internalReceivers'
@@ -973,7 +1014,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). No stream.");
       errorCodes.mark(req && req.res, 'STS-SSF-0066');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 404, entry: null,
+      return { status: HttpStatus.NOT_FOUND, entry: null,
         body: { err: 'invalid_request',
           description: 'The ' + surface.label + ' has no stream in the "' +
             realms.currentId() + '" realm, so nothing is agreed to be ' +
@@ -985,7 +1026,7 @@ class SsfReceivers {
     if ((record.delivery || {}).method !== this.deps.streams.DELIVERY_PUSH) {
       log.debug("Leaving SsfReceivers.accept(). A poll stream.");
       errorCodes.mark(req && req.res, 'STS-SSF-0146');
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: 'The ' + surface.label + '\'s stream in the "' +
             realms.currentId() + '" realm is delivered by RFC 8936 poll: ' +
@@ -1003,9 +1044,8 @@ class SsfReceivers {
     // token this service minted for this stream, and which nothing but this
     // service's own transmitter has ever been given.
     //
-    // `timingSafeEqual` needs equal lengths, so the lengths are compared first
-    // and a mismatch is refused without the comparison. That leaks the LENGTH
-    // of a 32-character random identifier, which is not a secret.
+    // `constantTimeEquals` compares at the longer length and folds the
+    // length in afterwards, so a mismatch does not skip the compare.
     // -------------------------------------------------------------------------
     const presented = String((req.headers || {}).authorization || '');
     const expected = String((record.delivery || {}).authorization_header || '');
@@ -1025,7 +1065,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Refused on the credential.");
       errorCodes.mark(req.res, 'STS-SSF-0067');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 401, entry: null,
+      return { status: HttpStatus.UNAUTHORIZED, entry: null,
         body: { err: 'access_denied',
           // WHICH OF THE TWO IT WAS, and it is deliberately said out loud.
           // "No header" and "the wrong header" send somebody to two different
@@ -1055,7 +1095,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.accept(). Empty body.");
       errorCodes.mark(req.res, 'STS-SSF-0068');
       log.debug("Leaving SsfReceivers.accept().");
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: 'The body is empty. RFC 8935 section 2.1 puts the ' +
             'Security Event Token in the body as application/secevent+jwt, ' +
@@ -1087,8 +1127,22 @@ class SsfReceivers {
     log.debug("Entering SsfReceivers.take(). " + surface.id);
     const res = how.res;
     const contentType = how.contentType;
+    // The internal poll's figures (#2614), for a SET it collected.
+    const figures = how.via === 'poll' ? pollFigures : null;
+    let stepFrom = perfHooks.performance.now();
+    // Hot path: four calls per SET a poll takes. No Entering/Leaving pair,
+    // which would put eight debug lines on every SET for a clock read.
+    const step = function (): number {
+      const now = perfHooks.performance.now();
+      const spent = now - stepFrom;
+      stepFrom = now;
+      return spent;
+    };
     const read = events.readSet(token);
     const verdict = events.verifySet(token, read.header);
+    if (figures) {
+      figures.verifyMs += step();
+    }
     const claims = read.claims || {};
     const entry: Loose = {
       surface: surface.id,
@@ -1145,9 +1199,18 @@ class SsfReceivers {
     entry.typOk = !read.problem && SsfReceivers.isSetTyp(read.header);
     // WHAT THE SURFACE DOES WITH IT (#62), decided before the row is written
     // so the row says it: rows are written once and never rewritten.
+    if (figures) {
+      step();
+    }
     entry.reactions = this.actOn(surface, entry);
+    if (figures) {
+      figures.actMs += step();
+    }
     this.record_(surface.id, entry);
     this.keepAnnouncement(surface, entry);
+    if (figures) {
+      figures.recordMs += step();
+    }
     audit.audit({ action: 'ssf.event.receive', category: 'signals',
       protocol: 'SSF', channel: how.via === 'poll' ? 'poll' : 'http',
       outcome: (read.problem || !entry.audienceOk || !entry.issuerOk ||
@@ -1163,12 +1226,15 @@ class SsfReceivers {
         types: Object.keys(claims.events || {}),
         audienceOk: entry.audienceOk, contentType: contentType,
         via: how.via } });
+    if (figures) {
+      figures.auditMs += step();
+    }
 
     if (read.problem) {
       log.debug("Leaving SsfReceivers.take(). Malformed.");
       errorCodes.mark(res, 'STS-SSF-0069');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_request',
           description: read.problem +
             ' It has been recorded anyway and is on ' + surface.inboxPath +
@@ -1178,7 +1244,7 @@ class SsfReceivers {
     if (!entry.typOk) {
       log.debug("Leaving SsfReceivers.take(). Not explicitly typed.");
       errorCodes.mark(res, 'STS-SSF-0104');
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_request',
           description: 'This Security Event Token\'s header has typ ' +
             JSON.stringify((read.header || {}).typ || null) + '. SSF 1.0 ' +
@@ -1188,7 +1254,7 @@ class SsfReceivers {
     if (!entry.issuerOk) {
       log.debug("Leaving SsfReceivers.take(). Wrong issuer.");
       errorCodes.mark(res, 'STS-SSF-0105');
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_issuer',
           description: 'This Security Event Token\'s iss is ' +
             JSON.stringify(claims.iss || null) + ' and the stream it arrived ' +
@@ -1204,7 +1270,7 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.take(). Wrong audience.");
       errorCodes.mark(res, 'STS-SSF-0070');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_audience',
           description: 'This receiver is "' + surface.audience + '" and that ' +
             'name is not in the `aud` of this Security Event Token. It has ' +
@@ -1215,14 +1281,14 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.take(). Signature required.");
       errorCodes.mark(res, 'STS-SSF-0071');
       log.debug("Leaving SsfReceivers.take().");
-      return { status: 400, entry: entry,
+      return { status: HttpStatus.BAD_REQUEST, entry: entry,
         body: { err: 'invalid_key', description: entry.verificationNote } };
     }
     // 202 with an EMPTY body, which is what RFC 8935 section 2.3 says. A
     // document here would be something a transmitter could come to depend on
     // that no receiver has to send.
     log.debug("Leaving SsfReceivers.take(). Accepted.");
-    return { status: 202, entry: entry, body: null };
+    return { status: HttpStatus.ACCEPTED, entry: entry, body: null };
   }
 
   // ---------------------------------------------------------------------------
@@ -1270,7 +1336,7 @@ class SsfReceivers {
                      this.deps.streams.DELIVERY_POLL || !text) {
       log.debug("Leaving SsfReceivers.acceptPolled(). Nothing to take.");
       // error-code: none — the poll loop's own; it goes back in setErrs
-      return { status: 400, entry: null,
+      return { status: HttpStatus.BAD_REQUEST, entry: null,
         body: { err: 'invalid_request',
           description: !text ? 'The poll answer carried an empty SET.'
             : 'This receiver has no poll stream in this realm.' } };
@@ -1310,8 +1376,14 @@ class SsfReceivers {
       if (Object.keys(setErrs).length) {
         asked.setErrs = setErrs;
       }
+      const askedAt = perfHooks.performance.now();
       const answer = await transport.pollOwn(url, asked,
         this.receiverToken(surface), batch);
+      const figures = pollFigures;
+      if (figures) {
+        figures.requests++;
+        figures.waitMs += perfHooks.performance.now() - askedAt;
+      }
       out.requests++;
       out.acknowledged += ack.length;
       ack = [];
@@ -1323,12 +1395,28 @@ class SsfReceivers {
       }
       const sets = (answer.json && answer.json.sets) || {};
       if (Object.keys(sets).length) {
+        const caughtFrom = perfHooks.performance.now();
         await this.catchUpBeforeTaking();
+        if (pollFigures) {
+          pollFigures.waitMs += perfHooks.performance.now() - caughtFrom;
+        }
       }
       Object.keys(sets).forEach((jti) => {
+        const takenFrom = perfHooks.performance.now();
         const taken = this.acceptPolled(surface.id, sets[jti]);
+        const figures = pollFigures;
+        if (figures) {
+          const spent = perfHooks.performance.now() - takenFrom;
+          figures.sets++;
+          figures.takeMs += spent;
+          if (spent > figures.longestSetMs) {
+            figures.longestSetMs = spent;
+            figures.longestSetWhere = surface.id + ' in realm ' +
+              realms.currentId();
+          }
+        }
         out.received++;
-        if (taken.status === 202) {
+        if (taken.status === HttpStatus.ACCEPTED) {
           ack.push(jti);
         } else {
           out.refused++;
@@ -1393,9 +1481,17 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.pollAll(). Off.");
       return total;
     }
+    const figures: PollFigures = {
+      started: perfHooks.performance.now(), scanMs: 0, surfaces: 0,
+      waitingMax: 0, requests: 0, waitMs: 0, sets: 0, takeMs: 0,
+      verifyMs: 0, actMs: 0, recordMs: 0, auditMs: 0, longestSetMs: 0,
+      longestSetWhere: '' };
+    pollFigures = figures;
     for (const realm of realms.list()) {
       await realms.run(realm, async () => {
         for (const surface of SURFACES) {
+          const scanFrom = perfHooks.performance.now();
+          figures.surfaces++;
           let record = this.streamFor(surface.id);
           // MOVED HERE AS WELL AS AT SEEDING (#771's follow-up). On 8081 the
           // two streams were still push after the build that seeds them as
@@ -1412,6 +1508,7 @@ class SsfReceivers {
           }
           if (!record || (record.delivery || {}).method !==
                          streams.DELIVERY_POLL) {
+            figures.scanMs += perfHooks.performance.now() - scanFrom;
             continue;
           }
           // AND THE ANNOUNCEMENT EVENT, for the same reason (#1091): a
@@ -1422,6 +1519,8 @@ class SsfReceivers {
           // applied is collected by the next run; an empty stream is not
           // dialled at all, which is what keeps a realm nobody uses free.
           const waiting = streams.queueOf(record).length;
+          figures.scanMs += perfHooks.performance.now() - scanFrom;
+          figures.waitingMax = Math.max(figures.waitingMax, waiting);
           if (!waiting) {
             continue;
           }
@@ -1454,8 +1553,68 @@ class SsfReceivers {
         }
       });
     }
+    if (pollFigures === figures) {
+      pollFigures = null;
+    }
+    lastFigures = figures;
+    this.reportPollFigures(figures);
     log.debug("Leaving SsfReceivers.pollAll(). " + JSON.stringify(total));
     return total;
+  }
+
+  /**
+   * The figures of this thread's last finished run of the internal poll
+   * (#2614), or null before one has run.
+   *
+   * @returns a copy of the figures
+   */
+  lastPollFigures(): PollFigures | null {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.lastPollFigures().");
+    log.debug("Leaving SsfReceivers.lastPollFigures().");
+    return lastFigures ? Object.assign({}, lastFigures) : null;
+  }
+
+  /**
+   * Says, at info, where one run of the internal poll spent its thread,
+   * when its synchronous steps held it for `POLL_REPORT_MS` or more (#2614).
+   *
+   * @param figures - the run's figures
+   * @returns the line logged, or '' when the run was below the bound
+   */
+  reportPollFigures(figures: PollFigures): string {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.reportPollFigures().");
+    const held = figures.scanMs + figures.takeMs;
+    if (held < POLL_REPORT_MS) {
+      log.debug("Leaving SsfReceivers.reportPollFigures(). Below the bound.");
+      return '';
+    }
+    const ms = function ms(n: number): string {
+      log.debug("Entering ms().");
+      log.debug("Leaving ms().");
+      return Math.round(n) + ' ms';
+    };
+    const other = figures.takeMs - figures.verifyMs - figures.actMs -
+      figures.recordMs - figures.auditMs;
+    const line = 'ssf: a run of the internal poll held its thread for ' +
+      ms(held) + ' of synchronous work in ' +
+      ms(perfHooks.performance.now() - figures.started) + ': finding what ' +
+      'was waiting on ' + figures.surfaces + ' stream(s) ' +
+      ms(figures.scanMs) + ' (the most waiting on one, ' +
+      figures.waitingMax + '); taking ' + figures.sets + ' SET(s) ' +
+      ms(figures.takeMs) + ' — reading and verifying ' +
+      ms(figures.verifyMs) + ', acting on them ' + ms(figures.actMs) +
+      ', recording them ' + ms(figures.recordMs) + ', auditing ' +
+      ms(figures.auditMs) + ', the rest ' + ms(Math.max(0, other)) +
+      (figures.sets ? '; the longest SET ' + ms(figures.longestSetMs) +
+        ' (' + figures.longestSetWhere + ')' : '') +
+      '. It waited ' + ms(figures.waitMs) + ' on ' + figures.requests +
+      ' poll request(s) and change-log catch-ups, which leaves the loop ' +
+      'free (#2614).';
+    log.info(line);
+    log.debug("Leaving SsfReceivers.reportPollFigures().");
+    return line;
   }
 
   // ---------------------------------------------------------------------------
@@ -1824,23 +1983,31 @@ class SsfReceivers {
         return;
       }
       const format = String(subject.format || subject.subject_type || '');
-      if (format === 'aliases') {
-        (Array.isArray(subject.identifiers) ? subject.identifiers : [])
-          .forEach((one: Loose) => {
-            collect(one, depth + 1);
-          });
-      } else if (format === 'iss_sub') {
-        values.push(String(subject.sub || ''));
-      } else if (format === 'opaque') {
-        values.push(String(subject.id || ''));
-      } else if (format === 'email') {
-        values.push(String(subject.email || ''));
-      } else if (format === 'account') {
-        values.push(String(subject.uri || '').replace(/^acct:/i, ''));
-      } else if (format === 'uri') {
-        values.push(String(subject.uri || '').split('/users/')[1] || '');
-      } else if (format === 'did') {
-        values.push(String(subject.url || '').split(':').pop() || '');
+      switch (format) {
+        case 'aliases':
+          (Array.isArray(subject.identifiers) ? subject.identifiers : [])
+            .forEach((one: Loose) => {
+              collect(one, depth + 1);
+            });
+          break;
+        case 'iss_sub':
+          values.push(String(subject.sub || ''));
+          break;
+        case 'opaque':
+          values.push(String(subject.id || ''));
+          break;
+        case 'email':
+          values.push(String(subject.email || ''));
+          break;
+        case 'account':
+          values.push(String(subject.uri || '').replace(/^acct:/i, ''));
+          break;
+        case 'uri':
+          values.push(String(subject.uri || '').split('/users/')[1] || '');
+          break;
+        case 'did':
+          values.push(String(subject.url || '').split(':').pop() || '');
+          break;
       }
     };
     collect(claims.sub_id, 0);
@@ -2674,6 +2841,8 @@ export = {
   acceptPolled: slot.forward('acceptPolled'),
   authorizesPoll: slot.forward('authorizesPoll'),
   pollAll: slot.forward('pollAll'),
+  lastPollFigures: slot.forward('lastPollFigures'),
+  reportPollFigures: slot.forward('reportPollFigures'),
   listFor: slot.forward('listFor'),
   announcementsFor: slot.forward('announcementsFor'),
   askForAnnouncements: slot.forward('askForAnnouncements'),

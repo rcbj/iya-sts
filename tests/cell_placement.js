@@ -116,6 +116,15 @@ function helpers(t) {
           'the key set is served where it arrives');
   t.equal(placement.rowFor('/oauth2/authorize').strategy, 'artifact',
           'the authorization endpoint looks for a pushed request');
+  ['/authn/certificate/continue', '/authn/certificate/accept',
+   '/authn/certificate/holder'].forEach(function (path) {
+    const row = placement.rowFor(path);
+    t.equal(row && row.strategy, 'artifact',
+            path + ' is placed by its stamp');
+    t.equal(row && row.browser, false, path + ' is not a browser row');
+    t.ok(row && row.query && row.query.indexOf('h') >= 0,
+         path + ' reads h');
+  });
   t.equal(placement.rowFor('/scim/v2/Schemas/x').strategy, 'local',
           'the longest prefix wins over /scim');
   t.equal(placement.rowFor('/.well-known/est/simpleenroll').strategy,

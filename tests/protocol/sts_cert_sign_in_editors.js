@@ -81,6 +81,7 @@ const credentials = require("../tools/pep-credential.js");
 const consoleSteps = require("./console_steps.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -88,7 +89,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -164,7 +165,7 @@ async function api(method, p, payload) {
 async function apiOk(method, p, payload) {
   log.debug("Entering apiOk(). " + method + " " + p);
   const r = await api(method, p, payload);
-  assert.ok(r.status === 200 && !(r.json && r.json.ok === false),
+  assert.ok(r.status === HttpStatus.OK && !(r.json && r.json.ok === false),
             method + " " + p + " answered " + r.status + " " +
             r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
@@ -305,6 +306,10 @@ async function signIn(driver) {
 
 // What the page shows when a press was never answered: the URL, the flash
 // strip and any error box.
+//
+// The script is a template literal, which drops a lone backslash: written
+// `\s` it reached the browser as `/s+/g` and collapsed runs of the letter s,
+// not whitespace (found by the linter, #2744). `\\s` sends `\s`.
 async function evidence(driver) {
   log.debug("Entering evidence().");
   const shown = await driver.executeScript(`
@@ -316,7 +321,7 @@ async function evidence(driver) {
       '[data-structured-for], [data-cert-binding]')).map(function (e) {
         return (e.getAttribute('data-structured-for') ||
                 e.getAttribute('data-cert-binding')) + ': ' +
-               e.textContent.replace(/\s+/g, ' ').trim().slice(0, 400);
+               e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 400);
       }).join(' || ');
     return location.href + ' ' + strip.slice(0, 600) + ' EDITORS: ' +
            editors;
@@ -1180,7 +1185,8 @@ async function theStrayPost(driver, value) {
   check("a POST to the default realm's /admin/users, with the browser's " +
         "cookies, is answered 404 text/plain by the static console and " +
         "acts on nothing", function () {
-          assert.strictEqual(fetched.status, 404, JSON.stringify(fetched));
+          assert.strictEqual(fetched.status, HttpStatus.NOT_FOUND, JSON
+            .stringify(fetched));
           assert.ok(/^text\/plain/.test(String(fetched.type)),
                     JSON.stringify(fetched));
           assert.ok(/nothing is posted here/.test(fetched.text),
@@ -1400,7 +1406,7 @@ async function restore(snapshot) {
   for (const key of keys) {
     const r = await api("POST", realmPath("/admin-api/config/reset"),
                         { key: key });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       problems.push(key + ": " + r.status + " " + r.raw.slice(0, 200));
     }
   }

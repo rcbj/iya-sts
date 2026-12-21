@@ -54,6 +54,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_uma_codes");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -77,7 +78,7 @@ async function coded(code, what, act, verdict) {
   const c = await K.coded(realm, code, act);
   check(what + " (" + code + ")", function () {
     (verdict || function (r) {
-      assert.ok(r.status >= 400, K.shown(r));
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST, K.shown(r));
     })(c.answer);
     assert.ok(c.rose >= 1, code + " rose " + c.rose);
   });
@@ -114,7 +115,7 @@ async function patOf(id) {
   log.debug("Entering patOf(). " + id);
   const r = await tokenAs(id, { grant_type: "client_credentials",
     scope: "uma_protection", resource: K.rb(realm) + "/uma" });
-  assert.ok(r.status === 200 && r.json && r.json.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.access_token,
             "a PAT for " + id + ": " + K.shown(r));
   log.debug("Leaving patOf().");
   return r.json.access_token;
@@ -157,7 +158,7 @@ async function protection(pat) {
     return withPat(pat.slice(0, -6) + "AAAAAA", "GET", "/uma/rreg");
   });
   const other = await tokenAs(RS, { grant_type: "client_credentials" });
-  if (other.status === 200 && other.json && other.json.access_token) {
+  if (other.status === HttpStatus.OK && other.json && other.json.access_token) {
     // Asked with no resource, the token is not audienced to /uma, which
     // is the check met first (STS-UMA-0102).
     await coded("STS-UMA-0102", "P3. a token without uma_protection, not " +
@@ -169,7 +170,7 @@ async function protection(pat) {
     scope: "uma_protection", resource: K.rb(realm) + "/uma" });
   log.info("the PAT asked by a client not declared for UMA answered " +
            plainPat.status);
-  if (plainPat.status === 200 && plainPat.json.access_token) {
+  if (plainPat.status === HttpStatus.OK && plainPat.json.access_token) {
     await coded("STS-UMA-0104", "P4. a PAT from a client not declared for " +
                 "UMA is refused", function () {
       return withPat(plainPat.json.access_token, "GET", "/uma/rreg");
@@ -199,7 +200,7 @@ async function protection(pat) {
                              { resource_scopes: ["read", "write"],
                                name: "umc doc" });
   check("P9. a well-formed registration is 201 with an _id", function () {
-    assert.strictEqual(made.status, 201, K.shown(made));
+    assert.strictEqual(made.status, HttpStatus.CREATED, K.shown(made));
     assert.ok(made.json && made.json._id, made.text);
   });
   await coded("STS-UMA-0114", "P10. a resource this server did not " +
@@ -236,7 +237,7 @@ async function protection(pat) {
   });
   check("P16. a discovery path naming no realm is refused (STS-UMA-0120)",
         function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1, "STS-UMA-0120 rose " + c.rose);
   });
   log.debug("Leaving protection().");
@@ -251,7 +252,8 @@ async function grant(pat, resource) {
     const r = await withPat(pat, "POST", "/uma/perm",
                             [{ resource_id: resource,
                                resource_scopes: scopes }]);
-    assert.ok(r.status === 201 && r.json && r.json.ticket, K.shown(r));
+    assert.ok(r.status === HttpStatus.CREATED && r.json && r.json.ticket, K
+      .shown(r));
     log.debug("Leaving ticketFor().");
     return r.json.ticket;
   };
@@ -336,7 +338,7 @@ async function off(pat) {
               "501", function () {
     return withPat(pat, "GET", "/uma/rreg");
   }, function (r) {
-    assert.strictEqual(r.status, 501, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.NOT_IMPLEMENTED, K.shown(r));
   });
   await K.set(realm, "uma.enabled", true);
   log.debug("Leaving off().");

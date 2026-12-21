@@ -64,6 +64,7 @@ const nodeCrypto = require("crypto");
 const forge = require("node-forge");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -157,7 +158,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -209,21 +210,6 @@ function browser(name) {
   return self;
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
 async function signIn(b, location, who) {
   log.debug("Entering signIn(). who=" + who);
   // THE SCREEN OVER `/authn-api` (#571), through the one helper, with this
@@ -242,7 +228,7 @@ async function follow(b, first, who) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
@@ -271,7 +257,9 @@ function pkce() {
 // ---------------------------------------------------------------------------
 // THE ATTESTER, made here: a root and an attester certificate it issued (RSA,
 // which is what forge makes), and a stranger's root beside it. Nothing is
-// kept on disk.
+// kept on disk. Both keys are 3072 bits: product holds a peer's RSA key to
+// keys.peerRsaMinBits (3072, #2479), and an attestation signed with a
+// 2048-bit attester key is refused STS-OAUTH-0726 there.
 // ---------------------------------------------------------------------------
 function certificate(subject, publicKey, issuer, signingKey, ca, usage) {
   log.debug("Entering certificate(). " + subject);
@@ -299,10 +287,10 @@ function certificate(subject, publicKey, issuer, signingKey, ca, usage) {
 
 function attesterOf(rootName, usage) {
   log.debug("Entering attesterOf(). " + rootName);
-  const rootKeys = forge.pki.rsa.generateKeyPair(2048);
+  const rootKeys = forge.pki.rsa.generateKeyPair(3072);
   const root = certificate(rootName, rootKeys.publicKey, rootName,
                            rootKeys.privateKey, true);
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forge.pki.rsa.generateKeyPair(3072);
   const leaf = certificate(rootName + " attester", leafKeys.publicKey,
                            rootName, rootKeys.privateKey, false, usage);
   log.debug("Leaving attesterOf().");
@@ -419,7 +407,7 @@ async function test() {
   });
   let r = await postForm(base + R + "/oauth2/challenge", {});
   check("POST /oauth2/challenge refuses", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
 
   log.info("=== b. the anchor configured ===");
@@ -448,7 +436,7 @@ async function test() {
   r = await postForm(disco.challenge_endpoint, {});
   check("the challenge endpoint answers a fresh challenge, uncacheable",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.ok(/no-store/.test(r.cacheControl), r.cacheControl);
     assert.ok(/^[A-Za-z0-9_-]{16,}$/.test(r.body.attestation_challenge),
               r.raw);
@@ -463,7 +451,8 @@ async function test() {
     response_types: ["code"], scope: SCOPE,
     client_name: "attested wallet " + STAMP });
   check("a client registers attest_jwt_client_auth", function () {
-    assert.strictEqual(registered.status, 201, registered.raw.slice(0, 400));
+    assert.strictEqual(registered.status, HttpStatus.CREATED, registered.raw
+      .slice(0, 400));
   });
   const clientId = registered.body.client_id;
   for (const one of SCOPE.split(" ")) {
@@ -483,7 +472,7 @@ async function test() {
   };
   r = await postForm(parUrl, params);
   check("a push with no attestation is refused invalid_client", function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client");
   });
   r = await postForm(parUrl, params, {
@@ -494,20 +483,20 @@ async function test() {
       k1.privateKey) });
   check("a PoP without a challenge is 400 use_attestation_challenge, with " +
         "a fresh one in the header (section 6.1)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "use_attestation_challenge");
     assert.ok(r.challenge, "no OAuth-Client-Attestation-Challenge");
   });
   r = await postForm(parUrl, params, attested(k1,
     attestationFor(stranger, clientId, k1)));
   check("an attester nobody trusts is refused invalid_client", function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client");
   });
   r = await postForm(parUrl, params, attested(k1));
   check("an attested push with the challenge is accepted, and hands out " +
         "the next challenge", function () {
-    assert.strictEqual(r.status, 201, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
     assert.ok(r.challenge, "no fresh challenge on the success");
   });
   const requestUri = r.body.request_uri;
@@ -528,7 +517,7 @@ async function test() {
   r = await postForm(tokenUrl, redeem, attested(k2));
   check("the code redeemed by another client instance key is refused " +
         "invalid_grant (section 10.4)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_grant");
   });
   // That refusal SPENT the code in product mode: a code is presented once,
@@ -546,7 +535,7 @@ async function test() {
   const proof = attested(k1);
   r = await postForm(tokenUrl, redeem, proof);
   check("and by the instance it was pushed by, issued", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 400));
     assert.ok(r.body.refresh_token, "no refresh token");
     assert.ok(r.challenge, "no fresh challenge on the token response");
   });
@@ -556,7 +545,7 @@ async function test() {
                      proof);
   check("the same PoP a second time is a replay, refused invalid_client",
         function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_client");
   });
 
@@ -566,19 +555,20 @@ async function test() {
   r = await postForm(tokenUrl, refresh);
   check("a refresh with no attestation is refused (section 10.3) — " +
         "invalid_grant, since nothing names the client", function () {
-    assert.ok(r.status === 400 || r.status === 401, r.raw.slice(0, 300));
+    assert.ok(r.status === HttpStatus.BAD_REQUEST || r
+      .status === HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
     assert.ok(["invalid_grant", "invalid_client"].indexOf(r.body.error) >= 0,
               r.raw.slice(0, 300));
   });
   r = await postForm(tokenUrl, refresh, attested(k2));
   check("a refresh by another instance key is refused invalid_grant",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.strictEqual(r.body.error, "invalid_grant");
   });
   r = await postForm(tokenUrl, refresh, attested(k1));
   check("a refresh by the bound instance key is accepted", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   });
   const accessToken = r.body.access_token;
 
@@ -588,7 +578,7 @@ async function test() {
                      Object.assign({ Accept: "application/json" },
                                    attested(k1)));
   check("an attested caller introspects the token it holds", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     assert.strictEqual(r.body.active, true, r.raw.slice(0, 300));
   });
 
@@ -599,7 +589,7 @@ async function test() {
     grant_types: ["client_credentials"],
     scope: "profile", client_name: "combined wallet " + STAMP });
   check("a client registers attest_jwt_client_auth_dpop", function () {
-    assert.strictEqual(combinedRegistration.status, 201,
+    assert.strictEqual(combinedRegistration.status, HttpStatus.CREATED,
                        combinedRegistration.raw.slice(0, 400));
   });
   const combinedId = combinedRegistration.body.client_id;
@@ -609,7 +599,7 @@ async function test() {
     DPoP: dpopProof(k2, tokenUrl) });
   check("a DPoP proof by another key than the attested one is refused",
         function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
   });
   r = await postForm(tokenUrl, cc, {
     "OAuth-Client-Attestation": attestationFor(attester, combinedId, k1),
@@ -617,14 +607,14 @@ async function test() {
     DPoP: dpopProof(k1, tokenUrl) });
   check("a PoP JWT beside the DPoP proof is refused: the client declared " +
         "the combined mode", function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
   });
   r = await postForm(tokenUrl, cc, {
     "OAuth-Client-Attestation": attestationFor(attester, combinedId, k1),
     DPoP: dpopProof(k1, tokenUrl) });
   check("the attested key's DPoP proof alone authenticates the client, and " +
         "the token is DPoP-bound (section 5.2)", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 400));
     assert.strictEqual(r.body.token_type, "DPoP");
   });
 
@@ -695,7 +685,8 @@ async function test() {
       });
       n = await codeCount(code);
     }
-    if (answer.status < 400 || (error && answer.body.error !== error) ||
+    if (answer.status < HttpStatus.BAD_REQUEST || (error && answer.body
+      .error !== error) ||
         n <= before || /STS-[A-Z]+-\d{4}/.test(answer.raw)) {
       problems.push(label + " (" + code + "): " + answer.status + " " +
                     answer.raw.slice(0, 200) + " rows " + before + "->" + n);
@@ -809,7 +800,8 @@ async function test() {
         "invalid_client; an attestation older than " +
         "clientAttestationMaxAgeS is 400 use_fresh_attestation (0730)",
         function () {
-    assert.strictEqual(firstPop.status, 201, firstPop.raw.slice(0, 300));
+    assert.strictEqual(firstPop.status, HttpStatus.CREATED, firstPop.raw
+      .slice(0, 300));
     assert.deepStrictEqual(problems.filter(function (one) {
       return !/^(attestation|PoP):/.test(one);
     }), []);
@@ -834,19 +826,19 @@ async function test() {
   r = await asAttester(mayNotSign);
   check("in force, an attester whose keyUsage forbids signing is refused",
         function () {
-    assert.strictEqual(r.status, 401, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.raw.slice(0, 300));
   });
   r = await asAttester(attester);
   check("and one that may sign, whose chain names no list, is accepted",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 400));
   });
   await ok(realmApi + "/config/set",
            { key: "pki.paranoidClientAttestation", value: false },
            "turned the client attestation row off");
   r = await asAttester(mayNotSign);
   check("with the row off the first is accepted again", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 400));
   });
 
   assert.ok(checks >= FLOOR, "only " + checks + " checks ran; a section " +

@@ -105,6 +105,7 @@ import peps = require('./xacml_pep_registry');
 // The listeners defined for a PEP (#1760): which of them a certificate may be
 // issued for, and the register slot each is filed under. A LIBRARY.
 import pepListeners = require('./xacml_pep_listeners');
+import HttpStatus = require('../common/http_status');
 
 // The part of a register row this module reads.
 interface PepRowNames {
@@ -590,7 +591,8 @@ class PepTls {
                    'issued for.'
                  : 'No Policy Enforcement Point is registered as "' + name +
                    '" in this realm. Register first.',
-               status: row ? 400 : 404 }, 'STS-XACML-0253');
+               status: row ? HttpStatus.BAD_REQUEST : HttpStatus.NOT_FOUND },
+                 'STS-XACML-0253');
     }
     const text = typeof b.csr === 'string' ? b.csr : '';
     const der = Buffer.from(text.replace(/-----[A-Z ]+-----/g, '')
@@ -605,7 +607,7 @@ class PepTls {
                  : 'Send `csr`, a PKCS #10 request (PEM or base64 DER) ' +
                    'signed with a key of ' + pepListeners.KEY_ALGS.join(', ') +
                    '.',
-               status: 400 }, 'STS-XACML-0254');
+               status: HttpStatus.BAD_REQUEST }, 'STS-XACML-0254');
     }
     const slot = pepListeners.slotOf(name, id);
     const derived = this.derivedNames(row);
@@ -652,7 +654,8 @@ class PepTls {
       log.debug("Leaving PepTls.issueForListener(). Not issued.");
       return errorCodes.mark({ ok: false,
                why: (result.errors || []).join(' ') ||
-                    'The certificate could not be issued.', status: 500 },
+                    'The certificate could not be issued.', status:
+                      HttpStatus.INTERNAL_SERVER_ERROR },
                'STS-XACML-0255');
     }
     const issued = result.issued;

@@ -1097,9 +1097,9 @@ preflight || exit 1
 # THE SECOND KNOB IS THE APPCONFIG FILE, AND WITHOUT IT THIS WOULD LOOK LIKE IT
 # WORKED WHILE DOING ALMOST NOTHING. STS_LOG_LEVEL reaches the loggers
 # config.js registers — its own, and the `sts` logger in helpers.js that every
-# protocol module destructures. It does NOT reach the VENDORED modules under
+# protocol module destructures. It does NOT reach the modules under
 # common/crypto_impl/, which each build a bunyan logger at load from
-# `require(process.env.CONFIG_FILE).logLevel` and cannot be edited here. On the
+# `require(process.env.CONFIG_FILE).logLevel` and do not register it. On the
 # run that measured this, the level alone left 3,869 debug lines of 3,951 —
 # 3,582 of them from `xmldsig`, which is every canonicalization of every signed
 # document. `common/config.js`'s registerLogger() header says the same thing
@@ -1116,7 +1116,7 @@ preflight || exit 1
 # EVERY APPCONFIG FILE IN env/ IS AT `info` SINCE 2026-09-12, env/local.js and
 # env/docker-tests.js included, because every function now logs its entry and
 # exit at debug. So the file this block picks no longer changes the level: a
-# trace or debug run raises what STS_LOG_LEVEL reaches, and the vendored
+# trace or debug run raises what STS_LOG_LEVEL reaches, and the crypto_impl
 # modules stay at info unless CONFIG_FILE names a file that says otherwise.
 #
 # The branches rather than a `:-`: an EMPTY STS_LOG_LEVEL is not a harmless
@@ -1240,6 +1240,46 @@ esac
 STS_SERVICE_EXTRA_IPS="${STS_NETWORK_PREFIX}.11/${STS_NETWORK_BITS}"
 STS_SERVICE_EXTRA_IPS="${STS_SERVICE_EXTRA_IPS} ${STS_NETWORK_PREFIX}.12/${STS_NETWORK_BITS}"
 STS_SERVICE_EXTRA_IPS="${STS_SERVICE_EXTRA_IPS} ${STS_NETWORK_PREFIX}.13/${STS_NETWORK_BITS}"
+
+# THE HOSTS A PRODUCT MODE'S SERVICE DIALS (#2481), for
+# STS_SECURITY_OUTBOUND_ALLOWED_HOSTS in "A PRODUCT-MODE MODE" below. Each is
+# a name the service reaches something by on this stack's network:
+#   tests                   the runner: every job's own listeners
+#                           (OUTBOUND_TEST_HOST / GNAP_PUSH_HOST /
+#                           CONFORMANCE_CALLBACK_HOST), partners, SCIM
+#                           providers, audit sinks, the ICAP stand-in
+#   test-peer               the test peer (#586)
+#   sts, sts2, sts-lb, localhost
+#                           the service itself, a cluster node, the balancer
+#                           (a SCIM client into another realm, a partner
+#                           that is this service)
+#   xacml-pep, pep-cluster-1, pep-cluster-2, pep-cluster-lb
+#                           the remote PEPs' notify URLs
+#   mailpit, client-lab     the SMTP relays (MAILPIT_SMTP_HOST,
+#                           CLIENT_LAB_SMTP_HOST)
+#   companion               the demonstration companion
+#   openbao                 a secret destination on the stack's OpenBao
+#   postgres, mariadb       the attribute-source databases
+#                           (STS_TEST_ATTRIBUTE_DB_URL, _MYSQL_URL)
+#   localhost.emobix.co.uk  the OpenID conformance suite
+#   saml-shib, saml-ssp, saml-pysaml2, saml-keycloak
+#                           the SAML peers
+#   private, loopback       the addresses those names resolve to on this
+#                           stack's network, and this host (#2587): since
+#                           the list names internal addresses too, a list
+#                           without them refuses every name above in
+#                           product. They are the product default's two
+#                           groups, which a written list replaces.
+STS_TEST_OUTBOUND_HOSTS="private,loopback"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},tests,test-peer,sts,sts2"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},sts-lb,localhost"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},xacml-pep,pep-cluster-1"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},pep-cluster-2,pep-cluster-lb"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},mailpit,client-lab,companion"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},openbao,postgres,mariadb"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},localhost.emobix.co.uk"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},saml-shib,saml-ssp"
+STS_TEST_OUTBOUND_HOSTS="${STS_TEST_OUTBOUND_HOSTS},saml-pysaml2,saml-keycloak"
 
 COMPOSE_ENV=(
   "COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT}"
@@ -2087,6 +2127,13 @@ then
     echo "Nothing was run." >&2
     exit 1
   fi
+  # The Maven drivers' deps image (#2264): offline when ghcr.io has it for
+  # this tree's poms, online with backoff when not. tests/tools/compose.sh.
+  mavenDepsEnv
+  # And every apt and npm stage's image (2026-12-09, #2854): no apt mirror
+  # or npm registry is asked when ghcr.io has the stage's result for this
+  # tree, in-line when not.
+  dependencyImagesEnv
   if ! docker_compose "${COMPOSE_FILE_ARGS[@]}" build;
   then
     echo "" >&2
@@ -2638,6 +2685,18 @@ do
     then
       MODE_ENV+=("STS_SCHEMATHESIS_SURFACES=${STS_SCHEMATHESIS_SURFACES}")
     fi
+    # The measurements that record and never fail (#1394), forwarded the
+    # same way and for the same reason.
+    if [ -n "${STS_SCHEMATHESIS_MEASURE:-}" ];
+    then
+      MODE_ENV+=("STS_SCHEMATHESIS_MEASURE=${STS_SCHEMATHESIS_MEASURE}")
+    fi
+    # The lanes one runner takes (#3022): CI splits the mode across runners
+    # by lane. Forwarded the same way and for the same reason.
+    if [ -n "${STS_SCHEMATHESIS_LANES:-}" ];
+    then
+      MODE_ENV+=("STS_SCHEMATHESIS_LANES=${STS_SCHEMATHESIS_LANES}")
+    fi
   fi
   if stsModeIsCells "${MODE}";
   then
@@ -2703,12 +2762,35 @@ do
   # Only for a mode that is product: the development modes keep the fixture
   # passwords their Kerberos jobs are written against, and learn their
   # address as they always did.
+  #
+  #   STS_SECURITY_OUTBOUND_ALLOWED_HOSTS
+  #                         every outbound call asks the list since #2481,
+  #                         and a fresh product store's list is empty, so the
+  #                         partners, receivers, relays, PEPs and databases
+  #                         this stack runs are named, by the names the
+  #                         service dials them by — exactly those, never `*`,
+  #                         so the jobs still exercise the list. A port is not
+  #                         part of an entry, so the runner's listeners on
+  #                         random ports are `tests`. Set it on the host to
+  #                         replace the list.
+  #
+  # STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false: product asks before a
+  # protocol redirect leaves (ASVS 5.0.0 3.7.3). navigation()'s jobs send
+  # a browser's document headers and follow the 302, so the suite turns
+  # the notice off. The deployed test environments set it off in their
+  # tfvars (deploy/*/envs), for the same jobs and the conformance runs.
   if printf '%s\n' "${MODE_ENV[@]}" | grep -qx 'STS_MODE=product';
   then
     MODE_ENV+=(
       "STS_PUBLIC_BASE_URL=$(serviceUrl)"
       "KRB5_KRBTGT_PASSWORD=$(freshSecret)"
       "KRB5_SERVICE_PASSWORD=$(freshSecret)"
+      # The suite has no SIEM. Product mode refuses to start until an
+      # audit export destination is enabled (ASVS 5.0.0 16.4.3). This
+      # waiver is the run's, and a deployment leaves it off.
+      "AUDIT_EXPORT_ALLOW_NONE=true"
+      "STS_SECURITY_OUTBOUND_ALLOWED_HOSTS=${STS_SECURITY_OUTBOUND_ALLOWED_HOSTS:-${STS_TEST_OUTBOUND_HOSTS}}"
+      "STS_SECURITY_PROTOCOL_LEAVING_NOTICE=false"
     )
   fi
 

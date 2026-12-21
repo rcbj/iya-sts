@@ -65,6 +65,7 @@
 import helpers = require('../common/helpers');
 import exchange = require('./authzen_exchange');
 import OutboundTls = require('../common/outbound_tls');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -87,6 +88,8 @@ const CLIENT_SENTENCE_FAULT = 'The authorization server could not complete ' +
 
 interface DialOptions {
   method?: string;
+  // What a POST is instead of a write (`federation_http.ts`, #1590).
+  exchange?: string;
   headers?: Record<string, string>;
   body?: string;
   ca?: string;
@@ -290,6 +293,7 @@ class AuthzenExternalPdp {
                                                               : 5000;
     const options: DialOptions = {
       method: 'POST',
+      exchange: 'an authorization decision asked for',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(built.body),
       timeoutMs: timeoutMs,
@@ -590,7 +594,8 @@ class AuthzenExternalPdp {
       return AuthzenExternalPdp.fault('STS-AUTHZEN-0123');
     }
     const status = Number(given.status) || 0;
-    const answered = status >= 200 && status < 300;
+    const answered = status >= HttpStatus.OK &&
+      status < HttpStatus.MULTIPLE_CHOICES;
     if (!answered) {
       logger.error(errorCodes.tag('STS-AUTHZEN-0124') +
                    'the external AuthZEN PDP did not answer (' +
@@ -780,7 +785,7 @@ class AuthzenExternalPdp {
     return {
       ok: false,
       code: code,
-      status: refused ? 400 : 503,
+      status: refused ? HttpStatus.BAD_REQUEST : HttpStatus.SERVICE_UNAVAILABLE,
       error: refused ? (error === 'invalid_target' ? 'invalid_target'
                                                    : 'invalid_grant')
                      : 'temporarily_unavailable',
@@ -819,20 +824,26 @@ class AuthzenExternalPdp {
   static fits(type: string, value: Json): boolean {
     log.debug("Entering AuthzenExternalPdp.fits().");
     let ok = false;
-    if (type === 'string') {
-      ok = typeof value === 'string' && value.length <= 2048;
-    } else if (type === 'strings') {
-      ok = Array.isArray(value) && value.length <= 64 &&
-        value.every(function (one: Json) {
-          return typeof one === 'string' && one.length <= 256;
-        });
-    } else if (type === 'string-or-strings') {
-      ok = AuthzenExternalPdp.fits('string', value) ||
-        AuthzenExternalPdp.fits('strings', value);
-    } else if (type === 'integer') {
-      ok = typeof value === 'number' && Number.isSafeInteger(value);
-    } else {
-      ok = !!value && typeof value === 'object' && !Array.isArray(value);
+    switch (type) {
+      case 'string':
+        ok = typeof value === 'string' && value.length <= 2048;
+        break;
+      case 'strings':
+        ok = Array.isArray(value) && value.length <= 64 &&
+          value.every(function (one: Json) {
+            return typeof one === 'string' && one.length <= 256;
+          });
+        break;
+      case 'string-or-strings':
+        ok = AuthzenExternalPdp.fits('string', value) ||
+          AuthzenExternalPdp.fits('strings', value);
+        break;
+      case 'integer':
+        ok = typeof value === 'number' && Number.isSafeInteger(value);
+        break;
+      default:
+        ok = !!value && typeof value === 'object' && !Array.isArray(value);
+        break;
     }
     log.debug("Leaving AuthzenExternalPdp.fits().");
     return ok;

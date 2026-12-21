@@ -234,7 +234,7 @@ function childMain() {
          JSON.stringify(retired.map(function (r) {
            return [r.kid, r.retiredUntil];
          })));
-    own.retireDue(REALM, { nowMs: function () {
+    await own.retireDue(REALM, { nowMs: function () {
       return oldestUntil + 1;
     } });
     const aged0 = await verifySet(gen0);

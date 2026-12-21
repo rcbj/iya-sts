@@ -166,6 +166,31 @@ start. `foundation/kek.tf` and `environment/kek.tf` argue it in full.
   `keyrotationpolicies/read`**, so `/admin/secrets` shows an error where the
   rotation policy would be; the key itself is reported. A custom role (read,
   wrap, unwrap, rotation-policy read) would be exact.
+* **And rotation, since 2026-11-30** (`foundation/`'s `kek_rotation_grant`,
+  default true): a custom role, `<name> key-encryption key rotator`, of the
+  ONE data action `Microsoft.KeyVault/vaults/keys/rotate/action`, assigned to
+  each unit's node identity on the key, beside Crypto User
+  (`nodes_kek_rotate`). `keystore.rotateKek()` makes one call for
+  `azure-keys` (`common/secrets.js`), `KeyClient.rotateKey` (`POST
+  {vault}/keys/{name}/rotate`), and re-wraps every data key under the new
+  version at once. Crypto User lacks the action; Crypto Officer has it with
+  delete and purge. Without it the daily `keys.kek-age` job (365 days by
+  default since #2342) logged STS-KEYS-0219 every day once the key was due.
+  **Before rotating, the job reads the current version's `createdOn`**
+  (`getKey`, Crypto User's keys/read), so the rotation policy's yearly
+  version, another cell's rotation or an operator's restarts its clock
+  instead of being followed by a second one. **And it reads the key's
+  rotation policy** (`getKeyRotationPolicy`), and with a `Rotate` action no
+  less often than `keys.kekMaxAgeDays` (the policy above, `P1Y`) it leaves
+  rotation to Key Vault. That read needs `keyrotationpolicies/read`, which
+  Crypto User lacks, so a second custom role carries that one data action,
+  assigned on the key to every unit's nodes WHATEVER the toggle
+  (`nodes_kek_rotation_policy`); it also fixes `/admin/secrets`' rotation
+  policy row. **Both roles are defined whatever the toggle says** and named
+  with a digest of the subscription id: a custom role's name is unique in
+  the tenant, so two subscriptions applying this foundation with one `name`
+  collided. Only the rotate assignment follows the toggle (the review of
+  #2347). `false` withdraws the rotate assignment.
 * **Rotation is a policy:** a new version a year after the last, each
   version expiring after two years, with notice 30 days before. The service
   re-wraps, at its next start, any data key wrapped under a version that is

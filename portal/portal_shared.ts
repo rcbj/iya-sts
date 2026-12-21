@@ -32,8 +32,8 @@
 import errorCodes = require('../common/error_codes');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -42,11 +42,9 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const vz = validation.z;
-const vt = validation.types;
-
 // Rows per page.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 const QUERY = ModelZod.query('account', 'getShared');
 
@@ -177,10 +175,12 @@ class PortalShared {
       log.debug("Caught in PortalShared.view(): " + ((e && e.message) || e));
       enabled = false;
     }
+    const alfaEditing = !!doc.alfaEditing &&
+      require('../common/config').value('xacml.enabled') !== false;
     log.debug("Leaving PortalShared.view(). " + resources.length);
     return { ok: true, enabled: enabled, resources: paged.rows,
              paging: paged.paging, custom: doc.custom, pending: pending,
-             alfaEditing: doc.alfaEditing, alfa: doc.alfa,
+             alfaEditing: alfaEditing, alfa: doc.alfa,
              version: doc.version, recipients: ['person', 'group', 'realm',
                                                 'claim'] };
   }
@@ -252,35 +252,43 @@ class PortalShared {
     let result: Json;
     let message = '';
     let kind = '';
-    if (body.action === 'share') {
-      result = policy.share(owner, {
-        resource: body.resource, scopes: body.scope,
-        recipientKind: body.recipientKind, recipient: body.recipient,
-        claim: body.claim, expires: body.expires, acr: body.acr,
-        askMe: body.askMe });
-      message = t.text('portalShared.doneShared');
-      kind = 'uma.share.add';
-    } else if (body.action === 'unshare') {
-      result = policy.unshare(owner, String(body.share || ''));
-      message = t.text('portalShared.doneRemoved',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.share.remove';
-    } else if (body.action === 'approve' || body.action === 'refuse') {
-      result = this.deps.loadClaims().answer(owner, String(body.pending || ''),
-                                             body.action === 'approve');
-      message = t.text(body.action === 'approve' ? 'portalShared.doneApproved'
-                                                 : 'portalShared.doneRefused');
-      kind = 'uma.approval.answer';
-    } else {
-      result = policy.setAlfa(owner, String(body.alfa || ''));
-      message = t.text('portalShared.doneAlfa',
-                       { revoked: (result && result.revoked) || 0 });
-      kind = 'uma.policy.alfa';
+    switch (body.action) {
+      case 'share':
+        result = policy.share(owner, {
+          resource: body.resource, scopes: body.scope,
+          recipientKind: body.recipientKind, recipient: body.recipient,
+          claim: body.claim, expires: body.expires, acr: body.acr,
+          askMe: body.askMe });
+        message = t.text('portalShared.doneShared');
+        kind = 'uma.share.add';
+        break;
+      case 'unshare':
+        result = policy.unshare(owner, String(body.share || ''));
+        message = t.text('portalShared.doneRemoved',
+                         { revoked: (result && result.revoked) || 0 });
+        kind = 'uma.share.remove';
+        break;
+      case 'approve':
+      case 'refuse':
+        result = this.deps.loadClaims().answer(owner, String(body.pending ||
+          ''),
+                                               body.action === 'approve');
+        message = t.text(body.action === 'approve' ? 'portalShared.doneApproved'
+                                                   : 'portalShared.doneRefused');
+        kind = 'uma.approval.answer';
+        break;
+      default:
+        result = policy.setAlfa(owner, String(body.alfa || ''));
+        message = t.text('portalShared.doneAlfa',
+                         { revoked: (result && result.revoked) || 0 });
+        kind = 'uma.policy.alfa';
+        break;
     }
     if (!result || !result.ok) {
       const code = String((result && result.code) || 'STS-UMA-0309');
-      const status = code === 'STS-UMA-0306' ? 403
-        : (code === 'STS-UMA-0309' ? 500 : 400);
+      const status = code === 'STS-UMA-0306' ? HttpStatus.FORBIDDEN
+        : (code === 'STS-UMA-0309' ? HttpStatus.INTERNAL_SERVER_ERROR :
+           HttpStatus.BAD_REQUEST);
       log.debug("Leaving PortalShared.act(). " + code);
       // error-code: none — the owner policy's own code, marked by refuse().
       return ctx.refuse(res, status, code,

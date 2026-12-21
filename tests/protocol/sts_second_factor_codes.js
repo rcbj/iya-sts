@@ -78,6 +78,7 @@ const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
 const portal = require("./portal_signin.js");
 const passkeys = require("./passkey_wire_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -163,7 +164,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -273,7 +274,7 @@ async function wsTrust(realm, who, password) {
     '</wst:RequestSecurityToken></soap:Body></soap:Envelope>';
   const r = await send(realm.base + "/sts", { method: "POST",
     headers: { "Content-Type": "application/soap+xml" }, body: rst });
-  const accepted = r.status === 200 && /Assertion/.test(r.raw);
+  const accepted = r.status === HttpStatus.OK && /Assertion/.test(r.raw);
   log.debug("Leaving wsTrust(). " + r.status);
   return { accepted: accepted,
            answer: r.status + " " + String(r.raw)
@@ -288,7 +289,8 @@ async function scim(realm, who, password) {
     { headers: { Authorization: basic(who, password),
                  Accept: "application/scim+json" } });
   log.debug("Leaving scim(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 async function ssf(realm, who, password) {
@@ -296,7 +298,8 @@ async function ssf(realm, who, password) {
   const r = await send(realm.base + "/ssf/stream",
     { headers: { Authorization: basic(who, password) } });
   log.debug("Leaving ssf(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 // A body that is not a certificate request: an authenticated caller is
@@ -308,7 +311,8 @@ async function est(realm, who, password) {
                                "Content-Type": "application/pkcs10" },
     body: "not-a-certificate-request" });
   log.debug("Leaving est(). " + r.status);
-  return { accepted: r.status !== 401, answer: r.status + " " + r.raw };
+  return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r.status +
+    " " + r.raw };
 }
 
 const DOOR = { ldap: ldapBind, wstrust: wsTrust, scim: scim, ssf: ssf,
@@ -391,7 +395,7 @@ async function enrolTotp(realm, who) {
   const s = await portal.signInToThePortal(realm.base, who, null,
                                            { password: PASSWORD });
   const started = await s.act("/portal/mfa", { action: "start" });
-  assert.ok(started.status === 200, "start: " + started.status + " " +
+  assert.ok(started.status === HttpStatus.OK, "start: " + started.status + " " +
             String(started.text).slice(0, 300));
   const view = await s.page("/portal/mfa");
   const secret = (view.json && view.json.setup &&
@@ -400,7 +404,7 @@ async function enrolTotp(realm, who) {
             JSON.stringify(view.json).slice(0, 300));
   const confirmed = await s.act("/portal/mfa", { action: "confirm",
                                                  code: totpCode(secret) });
-  assert.ok(confirmed.status === 200 && confirmed.json &&
+  assert.ok(confirmed.status === HttpStatus.OK && confirmed.json &&
             confirmed.json.ok !== false, "confirm: " + confirmed.status +
             " " + String(confirmed.text).slice(0, 300));
   log.debug("Leaving enrolTotp().");
@@ -413,7 +417,7 @@ async function enrolPasskey(realm, who) {
   const s = await portal.signInToThePortal(realm.base, who, null,
                                            { password: PASSWORD });
   const e = await k.enrol(s, k.authenticator({}), {});
-  assert.ok(e.done && e.done.status === 200 && e.done.json &&
+  assert.ok(e.done && e.done.status === HttpStatus.OK && e.done.json &&
             e.done.json.ok !== false, "the passkey enrolment: " +
             JSON.stringify(e.done && e.done.json).slice(0, 300) + " " +
             JSON.stringify(e.begun && e.begun.json).slice(0, 300));
@@ -506,7 +510,8 @@ async function makeRefused(realm, body, code, what) {
   const r = await postJson(realm.api + "/users/create-app-password", body);
   const got = await gained(realm, code, before);
   check("D. " + what + " is refused (" + code + ")", function () {
-    assert.ok(r.status >= 400 && r.status < 500,
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST && r
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               r.status + " " + r.raw.slice(0, 300));
     assert.ok(!(r.body && r.body.appPassword), "an app password was made");
     assert.ok(got >= 1, code + " rows gained: " + got);
@@ -544,7 +549,7 @@ async function test() {
   await enrolTotp(DEV, TOTP);
   await enrolPasskey(PROD, KEYED);
   const view = await send(EVERY.api + "/policies");
-  assert.ok(view.status === 200 && view.body && view.body.authn,
+  assert.ok(view.status === HttpStatus.OK && view.body && view.body.authn,
             "GET /admin-api/policies: " + view.raw.slice(0, 300));
   const profile = {};
   view.body.authn.fields.forEach(function (f) {
@@ -600,7 +605,7 @@ async function test() {
   const bogus = await setting(PROD, "authn.passwordAloneDoors", "ldap,bogus");
   check("C. a door name outside the five is refused at the write",
         function () {
-    assert.ok(bogus.status === 400, bogus.status + " " +
+    assert.ok(bogus.status === HttpStatus.BAD_REQUEST, bogus.status + " " +
               bogus.raw.slice(0, 300));
   });
   await ok(base + "/admin-api/realms/set", { id: PROD.id,
@@ -689,7 +694,8 @@ async function test() {
     { user: APPU, name: "kdc", doors: ["ldap", "kerberos"] });
   check("D. a door outside the five is refused by the request schema",
         function () {
-    assert.strictEqual(kerberos.status, 400, kerberos.raw.slice(0, 300));
+    assert.strictEqual(kerberos.status, HttpStatus.BAD_REQUEST, kerberos.raw
+      .slice(0, 300));
     assert.ok(!(kerberos.body && kerberos.body.appPassword));
   });
   await makeRefused(PROD, { user: "nobody-" + STAMP, name: "ghost",
@@ -723,7 +729,8 @@ async function test() {
   const got19 = await gained(PROD, "STS-AUTHN-0219", before19);
   check("D. revoking an id the person does not hold is refused " +
         "(STS-AUTHN-0219)", function () {
-    assert.ok(revokeNone.status >= 400 && revokeNone.status < 500,
+    assert.ok(revokeNone.status >= HttpStatus.BAD_REQUEST && revokeNone
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               revokeNone.status + " " + revokeNone.raw.slice(0, 300));
     assert.ok(got19 >= 1, "STS-AUTHN-0219 rows gained: " + got19);
   });
@@ -739,7 +746,8 @@ async function test() {
   const again = await postJson(PROD.api + "/users/revoke-app-password",
                                { user: APPU, id: made.id });
   check("D. revoking it a second time is refused", function () {
-    assert.ok(again.status >= 400 && again.status < 500,
+    assert.ok(again.status >= HttpStatus.BAD_REQUEST && again
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               again.status + " " + again.raw.slice(0, 300));
   });
   await refusedAt(PROD, "scim", APPU, made.appPassword, "STS-AUTHN-0054",
@@ -762,7 +770,8 @@ async function test() {
   // named by its identifier is no entry under people, so it is 0061.
   check("D. an application is not given an app password: its name is no " +
         "person in the realm (STS-AUTHN-0061)", function () {
-    assert.ok(appMade.status >= 400 && appMade.status < 500,
+    assert.ok(appMade.status >= HttpStatus.BAD_REQUEST && appMade
+      .status < HttpStatus.INTERNAL_SERVER_ERROR,
               appMade.status + " " + appMade.raw.slice(0, 300));
     assert.ok(got61 >= 1, "0221: " + got21 + ", 0061: " + got61);
   });

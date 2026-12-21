@@ -37,6 +37,7 @@ const log = require('bunyan').createLogger({
   name: 'model_enrollment',
   level: process.env.LOG_LEVEL || 'info'
 });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const ModelTables = require('../common/model_tables');
@@ -287,7 +288,7 @@ function answered(t) {
           'C. all eight ACME answers were recorded and held',
           JSON.stringify(held));
   const nonces = wire.filter(function (one) {
-    return one.family === 'est' && one.status === 200 &&
+    return one.family === 'est' && one.status === HttpStatus.OK &&
            /^nonce/.test(one.step);
   });
   // Recorded as the text it was sent as: its media type is not `json`.
@@ -301,7 +302,7 @@ function answered(t) {
           'C. every recorded EST nonce answer is the model\'s',
           nonceProblems.join(' | '));
   const caps = wire.filter(function (one) {
-    return one.family === 'scep' && one.status === 200 &&
+    return one.family === 'scep' && one.status === HttpStatus.OK &&
            /GetCACaps/.test(one.step);
   });
   t.check(caps.length >= 1 && caps.every(function (one) {

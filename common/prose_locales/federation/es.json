@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "Las claves públicas del socio como documento JWKS, textualmente. Se lee ANTES que fedJwksUri y nunca se actualiza, así que una relación que lleva esto no hace ninguna solicitud saliente de claves."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "SOLO OAUTH 2.0 SIMPLE, Y OBLIGATORIO CUANDO fedJwks O fedJwksUri ESTÁ DEFINIDO (#2980). El identificador que esta relación espera para sí misma en el claim aud de un token de acceso JWT: la sección 4 de RFC 9068 convierte a la parte que confía en el servidor de recursos del token, y un servidor de recursos DEBE rechazar un token cuyo aud no contenga su propio identificador (STS-FED-0273), y uno cuyo typ de cabecera no sea at+jwt (STS-FED-0272). Sin él, un token que el socio emitió para cualquiera de sus otras API iniciaría aquí la sesión de una persona, así que una relación que lee tokens de acceso JWT no está lista hasta que se define. Un URI absoluto se envía además como parámetro resource de RFC 8707 en las solicitudes de autorización y de token, la forma estándar de pedir al socio esa audiencia; cualquier otro valor (un socio que dirige los tokens al nombre de una API o a un scope) se comprueba y no se envía, porque RFC 8707 solo admite un URI absoluto. Los tokens de acceso opacos leídos mediante fedUserinfoUrl no se ven afectados."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "SOLO OPENID CONNECT. El Entity Identifier de uno de los Trust Anchors de este dominio (/admin/oidfed). Si se establece, el OP nombrado por fedPeer se resuelve a través de su Trust Chain hasta ese ancla, sus endpoints y claves son los metadatos openid_provider que avala la cadena, y este servicio se registra con él AUTOMÁTICAMENTE con su propio Entity Identifier, firmando sus solicitudes y su autenticación en el endpoint de token con su clave ES256 — así que fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId y fedClientSecret no se leen. Si está vacío, la relación se configura a mano como siempre."
@@ -324,8 +328,8 @@
     "text": "El algoritmo con el que se firma un objeto de solicitud: RS256 (el valor predeterminado), PS256 o ES256 con la clave de este dominio, o none: uno SIN FIRMAR, que Core 6.2 solo permite por referencia y en https; una advertencia: el socio solo tiene entonces el TLS de la obtención para saber que lo escribió este servicio."
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "SOLO OPENID CONNECT, con fedDiscovery. TRUE atiende /federation/webfinger/{id}, donde una PERSONA escribe un identificador (acct:user@host o una URL) y este servicio pregunta a ese host cuál es el proveedor OpenID de la persona (OpenID Connect Discovery 1.0 sección 2, RFC 7033). UNA ADVERTENCIA: el host al que se llama lo eligió quien llama; es la única excepción argumentada de ese tipo de este servicio entre las solicitudes de federación, bajo la política saliente (ninguna dirección interna en modo producto, ninguna redirección, el límite). El emisor encontrado debe empezar por fedPeer, lo que lo limita al socio que configuró un administrador; a la persona se le muestra el emisor y solo continúa pulsando un botón. FALSE, el valor predeterminado, lo rechaza."
+    "en": "216a338e617c8ac5",
+    "text": "SOLO OPENID CONNECT, con fedDiscovery. TRUE atiende /federation/webfinger/{id}, donde una PERSONA escribe un identificador (acct:user@host o una URL) y este servicio pregunta a ese host cuál es el proveedor OpenID de la persona (OpenID Connect Discovery 1.0 sección 2, RFC 7033). UNA ADVERTENCIA: el host al que se llama lo eligió quien llama; es la única excepción argumentada de ese tipo de este servicio entre las solicitudes de federación, bajo la política saliente (una dirección privada marcada y fijada en modo producto cuando security.outboundAllowedHosts la admite, y una IP pública literal o una dirección de metadatos de nube rechazada, ninguna redirección, el límite). El emisor encontrado debe empezar por fedPeer, lo que lo limita al socio que configuró un administrador; a la persona se le muestra el emisor y solo continúa pulsando un botón. FALSE, el valor predeterminado, lo rechaza."
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",
@@ -334,6 +338,14 @@
   "fed.schema.attributes.fedFapi.what": {
     "en": "f2b7f8d0b97ba58f",
     "text": "SOLO OPENID CONNECT. El perfil de cliente FAPI que se usa cuando este servicio inicia la sesión de una persona en el socio (#931). Vacío, el valor predeterminado, es la parte de confianza de OpenID Connect actual. 1-advanced (FAPI 1.0 Advanced) impone el tipo de respuesta code id_token, PKCE S256 y un objeto de solicitud PS256 por valor, presenta el certificado de cliente TLS de la relación (fedClientCertificate) a los extremos de tokens y UserInfo para que el socio pueda vincular a él sus tokens de acceso (RFC 8705), se autentica con private_key_jwt o, cuando fedTokenAuth es tls_client_auth, con ese certificado, y no usa DPoP. 2-security (FAPI 2.0 Security Profile) impone el descubrimiento, una solicitud de autorización enviada (push), el tipo de respuesta code, PKCE S256, private_key_jwt y DPoP. 2-message-signing añade un objeto de solicitud PS256 dentro de esa solicitud enviada y una respuesta de autorización firmada (JARM). Un perfil 2.x impone private_key_jwt, diga lo que diga fedTokenAuth. Este servicio no actúa como cliente CIBA, y solo 1-advanced presenta un certificado de cliente."
+  },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "SOLO OPENID CONNECT, SOLO fedFapi (#2694). El algoritmo con el que este servicio firma su private_key_jwt y su objeto de solicitud, con la clave de este dominio: PS256 (vacío, el valor predeterminado) o ES256, los dos que nombran FAPI 1.0 Advanced y FAPI 2.0; o ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) o uno de los siete algoritmos ML-DSA compuestos, que ningún perfil FAPI nombra y que son para un socio que haya dicho que los acepta. La clave registrada en el socio (fedRegister) y token_endpoint_auth_signing_alg y request_object_signing_alg lo siguen. Una opción poscuántica con keys.postQuantumSigning desactivado firma con PS256, lo que se indica una vez (STS-KEYS-0178)."
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security Y 2-message-signing, Y UNA RELACIÓN CON BLUESKY (atproto-oauth) (#2694). El algoritmo de la clave creada para cada inicio de sesión con la que se firman sus pruebas DPoP (RFC 9449): ES256 (vacío, el valor predeterminado), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 o uno de los siete algoritmos ML-DSA compuestos. Un servidor de Bluesky cuyos metadatos enumeran dpop_signing_alg_values_supported sin él rechaza el inicio de sesión nombrándolo (STS-FED-0270); los servidores del AT Protocol enumeran solo ES256. Una opción poscuántica con keys.postQuantumSigning desactivado crea una clave ES256, lo que se indica una vez (STS-KEYS-0178)."
   },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
@@ -362,6 +374,10 @@
   "fed.schema.attributes.fedAutocreateUsers.what": {
     "en": "bfd1076470982a0d",
     "text": "APROVISIONAMIENTO DINÁMICO: crear una entrada de directorio la primera vez que este socio inicia la sesión de alguien. Se escribe TRUE cuando se crea una relación en desarrollo y FALSE en producto (mode.defaultsFederatedAutocreate()); una relación que no almacena ninguno de los dos se lee igual. DESACTIVADO significa que la persona YA debe tener una entrada aquí — aprovisionada de antemano, por SCIM o a mano — y un inicio de sesión de alguien que no la tiene se rechaza, porque una sesión necesita una entrada de la que ser sujeto. (Hasta el 2026-09-14, DESACTIVADO daba una sesión sin entrada; un sujeto estable hizo imposible ese estado.)"
+  },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
   },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
@@ -464,8 +480,8 @@
     "text": "EXIGIR QUE EL LogoutRequest Y EL LogoutResponse SAML DEL SOCIO ESTÉN FIRMADOS, como saml-profiles-2.0-os sección 4.4.4.1 dice que DEBEN estarlo. ACTIVADO de forma predeterminada y SIEMPRE activado en modo producto, donde se rechaza desactivarlo (STS-FED-0132). Desactivado — solo en desarrollo — acepta un mensaje de cierre de sesión SIN FIRMAR, lo que permite a cualquiera que pueda nombrar la sesión de socio de una persona terminarla: un socio en pruebas que todavía no puede firmar es la única razón para hacerlo. Una firma que SÍ está presente se verifica en cualquier caso."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "EL TIPO DE CLAVE PARA LA QUE CIFRA UN SOCIO: rsa-3072 (el predeterminado para SAML 2.0 y WS-Federation) o ec-p256 (el predeterminado para OpenID Connect) — o, solo para OpenID Connect, uno poscuántico (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), una clave AKP publicada en el JWKS de la relación sin certificado, de Internet-Drafts que pocos socios implementan todavía. Cambiarlo emite de inmediato una clave nueva de ese tipo y conserva la anterior durante federation.encryptionKeyGraceS, como hace una rotación."
+    "en": "3c1a87044ac471e4",
+    "text": "EL TIPO DE CLAVE PARA LA QUE CIFRA UN SOCIO: rsa-3072 (el predeterminado para SAML 2.0 y WS-Federation) o ec-p256 (el predeterminado para OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — o, solo para OpenID Connect, uno poscuántico (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), una clave AKP publicada en el JWKS de la relación sin certificado, de Internet-Drafts que pocos socios implementan todavía. Cambiarlo emite de inmediato una clave nueva de ese tipo y conserva la anterior durante federation.encryptionKeyGraceS, como hace una rotación."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

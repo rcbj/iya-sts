@@ -580,8 +580,9 @@ ECDSA, EdDSA and the post-quantum families, and TPM 2.0 `tpmKdfa()` and
 `tpmMakeCredential()`). What stays here is `spiffe_tpm.ts`, a CODEC for the
 TPM's byte layout that hands every signature and derivation to `crypto.js`,
 and `spiffe_agent_path.ts`, which is SPIRE's template language and no kind of
-crypto. The vendored `x509.js` is where the chain signatures are finally
-checked, and it is not edited here. Six things were decided rather than
+crypto. Chain signatures are finally checked in `common/crypto_impl/x509.js`,
+this service's own since #1280 (previously a copy of the parent's, and not
+re-synced). Six things were decided rather than
 copied, and each is the place to look first:
 
 * **A TRUST ANCHOR IS PEM TEXT IN A SETTING, NOT A FILE PATH.** SPIRE takes
@@ -646,15 +647,17 @@ into `common/pki_cloud_anchors.json`). Five decisions:
   server, Google certificate URL, Microsoft discovery document and AIA
   intermediate is the ADMINISTRATOR'S kind of URL — a setting, or SPIRE's
   constant made settable — and goes through `federation_http.ts`'s
-  `requestConfigured()` (`fetchJson()`'s argument: no internal-address
-  refusal, because an API server lives on one; https, with a cluster's own CA
+  `requestConfigured()` (`fetchJson()`'s argument: a private address is
+  dialled, because an API server lives on one; https, with a cluster's own CA
   as the roots; plain http only for a `signedArtifact`, the intermediate,
   whose signature is checked before a byte is believed). `http_challenge` is
   the CALLER'S kind and is the root `CLAUDE.md`'s sixth exception:
   `fetchHttpChallenge()`, only after the host matched
   `spiffe.httpChallengeAllowedDnsPatterns` — **empty refuses every agent,
   stricter than SPIRE**, whose empty list allows any name — with the
-  internal-address refusal and pinning in product mode, no redirect and 64
+  private address dialled and pinned in product when
+  `security.outboundAllowedHosts` admits it, a literal public IP or cloud
+  metadata address refused, no redirect and 64
   bytes.
 * **NO CREDENTIAL IS EVER A SETTING.** A setting is drawn on the console,
   returned by `/admin-api` and persisted — and `secret: true` on a row is read
@@ -1263,6 +1266,42 @@ and an attestation that throws after the claim (the CSR, a ban recorded
 between) gives it back. (This read "Development mode checks no join token and
 claims none"; the predicate has never distinguished the modes.)
 
+## ONE CALL IS ONE UNIT OF WORK (#1590, 2026-12-16)
+
+**A commit that fails rolls the call back** (`commitAnswered(arrival, {
+rollBackOnFailure: true })`, the review of #2911). HTTP keeps a change whose
+commit failed and retries it (#351), because a retried request there is
+answered as done. A SPIFFE client retries an UNAVAILABLE, and a kept
+AttestAgent had spent its join token, so the retry was refused; a kept
+BatchCreateEntry was made twice. `tests/unit_spiffe_calls.js` G.
+
+A gRPC answer passes neither `app.js` nor ldapjs, so until this date a call
+opened no unit: an `Entry.BatchCreateEntry` that broke at its thirteenth
+entry left twelve, and an attestation that broke after its token was spent
+left an agent nobody had an SVID for. `SpiffeGrpc.asUnit()` runs each UNARY
+method as one, in the process that runs it (the front, or a request worker
+through `performMethod()`), through the KDC's door in `cluster_barrier.js`.
+
+* **A failure of this service rolls the call back** (UNKNOWN, INTERNAL,
+  UNAVAILABLE, DATA_LOSS, DEADLINE_EXCEEDED, UNIMPLEMENTED); a refusal keeps
+  what it wrote, as a 4xx does. A batch still answers per item.
+* **The answer waits for the commit**, so the caller's next call finds it at
+  any node. A commit that fails is UNAVAILABLE (`STS-SPIFFE-0159`); a value
+  the store dropped is INTERNAL (`STS-STORE-0183`).
+* **A STREAM IS NOT A UNIT.** It is open for as long as its client is, and a
+  unit that long would hold everything it wrote. What a Workload API stream
+  records of an SVID it pushed is nobody's operation.
+* **`AttestAgent` is the one stream that changes anything**, so its writing
+  half is a unit, opened after the attestor has answered: an attestor may
+  dial a cloud or wait for the client's challenge response, and no remote
+  call is made inside a unit. A join token spent by an attestation that was
+  then rolled back is held again, and its claim is given back with it
+  (`release()` after `commit()`).
+* **A realm's trust material is built in nobody's unit**: every caller
+  meanwhile waits on that one build.
+
+`tests/unit_spiffe_calls.js` holds it.
+
 ## THE SPIRE SERVER API ASKS THE ACCESS POLICY, AFTER SPIRE'S OWN TABLE (2026-09-06)
 
 In `spiffe_grpc.ts`'s `prepareCall()`, as `auth.authorize(caller, method) ||
@@ -1312,6 +1351,14 @@ two-certificate path to `pki.pathRuleProblem()` with this surface's own
 cRLSign). Either refusal is `STS-SPIFFE-0144`. Still ONE HOP, as argued above:
 this CA signs leaves directly. C2SP x509-limbo is driven through the same door by
 `tests/x509_limbo.js` (`common/CLAUDE.md`, *3w, ONE SET OF PATH RULES*).
+
+**A leaf signed over SHA-224 or SHA3-224 is refused in product before any of
+that (#3070, `STS-SPIFFE-0160`)**, as every other listener demotes such a
+client chain (`tls/CLAUDE.md`). These sockets belong to grpc-js and never pass
+`tls_server.js`'s guard, and OpenSSL's handshake and node's `verify()` both
+accept the hash. Only the leaf, since nothing here walks further.
+`tls.acceptSha224ClientCertificates` (#3081) admits it, as at every other
+door, through `crypto.admit224BitClientSignature()` (`tls/CLAUDE.md`).
 
 ## THE TCP LISTENERS TRUST THE FEDERATED TRUST DOMAINS AT THE HANDSHAKE (#438, 2026-10-13)
 
@@ -1716,3 +1763,14 @@ live conversation recorded no gap. `tests/model_spiffe.js` holds the build's
 refusals, that no modelled sentence, bound, character class, leaf rule, key
 use or unimplemented reason is written in `spiffe/` but the model, that
 every recorded answer and status is its model's, and the holding.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`SpiffeProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

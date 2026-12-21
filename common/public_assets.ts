@@ -73,8 +73,10 @@ import errorCodes = require('./error_codes');
 import version = require('./version');
 import mode = require('./mode');
 import ShellDocument = require('./shell_document');
+import ScriptIntegrity = require('./script_integrity');
 import WebCardCss = require('./web_card_css');
 import WebFooter = require('./web_footer');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -226,7 +228,7 @@ class PublicAssets {
   sendJson(req: Json, res: Json, body: Json): void {
     const { log } = this.deps;
     log.debug("Entering PublicAssets.sendJson().");
-    res.status(200).type('application/json')
+    res.status(HttpStatus.OK).type('application/json')
        .set('Cache-Control', this.cachingFor(req));
     ShellDocument.sendCompressed(req, res, JSON.stringify(body), null, null);
     log.debug("Leaving PublicAssets.sendJson().");
@@ -287,25 +289,26 @@ class PublicAssets {
       const file = self.faviconFile();
       if (!file.built) {
         errorCodes.mark(res, 'STS-CORE-0166');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('There is no icon.');
         log.debug("Leaving GET " + PATHS.favicon + ". Not in this image.");
         return;
       }
-      res.status(200).type('image/x-icon')
+      res.status(HttpStatus.OK).type('image/x-icon')
          .set('Cache-Control', 'public, max-age=86400').send(file.raw);
       log.debug("Leaving GET " + PATHS.favicon + ".");
     });
     app.get(PATHS.card, function (req: Json, res: Json) {
       log.debug("Entering GET " + PATHS.card + ".");
-      res.status(200).type('text/css')
+      res.status(HttpStatus.OK).type('text/css')
          .set('Cache-Control', self.cachingFor(req));
       ShellDocument.sendCompressed(req, res, WebCardCss.CARD_CSS, null, null);
       log.debug("Leaving GET " + PATHS.card + ".");
     });
     app.get(PATHS.footer, function (req: Json, res: Json) {
       log.debug("Entering GET " + PATHS.footer + ".");
-      res.status(200).type('text/css')
+      res.status(HttpStatus.OK).type('text/css')
          .set('Cache-Control', self.cachingFor(req));
       ShellDocument.sendCompressed(req, res, WebFooter.CSS, null, null);
       log.debug("Leaving GET " + PATHS.footer + ".");
@@ -313,6 +316,11 @@ class PublicAssets {
     // THE BROWSER CHECK (#2220): `no-cache` as every surface's script is
     // (`ShellDocument.sendFile()`), so a new build is picked up on the next
     // load; compressed where the request accepts it.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(PATHS.browserCheck, function () {
+      return self.checkFile().raw;
+    });
     app.get(PATHS.browserCheck, function (req: Json, res: Json) {
       log.debug("Entering GET " + PATHS.browserCheck + ".");
       ShellDocument.sendFile(req, res, self.checkFile(),
@@ -330,7 +338,8 @@ class PublicAssets {
                                  req.params && req.params.file);
       if (!found) {
         errorCodes.mark(res, 'STS-I18N-0012');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('There is no such catalog file.');
         log.debug("Leaving GET " + PATHS.catalog + ". Not found.");
         return;

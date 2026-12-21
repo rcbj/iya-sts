@@ -1,0 +1,20 @@
+{%- comment -%}
+  minima 2.5's head, which has no hook for a page's own lines, with one
+  added: a page whose front matter says `unlisted: true` asks search engines
+  not to index it, and .github/scripts/docs-search-index.js leaves it out of
+  the site's own search. Such a page is linked from nowhere on the site.
+{%- endcomment -%}
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {%- if page.unlisted %}
+  <meta name="robots" content="noindex, nofollow">
+  {%- endif -%}
+  {%- seo -%}
+  <link rel="stylesheet" href="{{ "/assets/main.css" | relative_url }}">
+  {%- feed_meta -%}
+  {%- if jekyll.environment == 'production' and site.google_analytics -%}
+    {%- include google-analytics.html -%}
+  {%- endif -%}
+</head>

@@ -78,6 +78,8 @@ import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
 import WebFooter = require('./web_footer');
 import WebSaid = require('./web_said');
+import WebLeaving = require('./web_leaving');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -118,6 +120,12 @@ interface SurfaceOptions {
   frame?: (body: string, ctx: Json) => string;
   // What follows a title in the document's title.
   brand?: string;
+  // Whether a link that leaves this service asks first (ASVS 5.0.0 3.7.3,
+  // `common/web_leaving.ts`). Off for the sign-in surfaces, whose links to
+  // a wallet or a partner are a protocol's own hand-off; there only the
+  // page's own outside links — a client's documents, the realm logo's link —
+  // carry `data-sts-leaving="ask"` and ask (`WebLeaving.installMarked()`).
+  leavingNotice?: boolean;
 }
 
 /**
@@ -504,14 +512,14 @@ class WebSurface extends WebPage {
     }
     // ANOTHER PAGE INSTEAD (#571: a chooser with fewer than two partners
     // left is the sign-in screen): the address is replaced, not added to.
-    if (json.go && answer.status === 200 && this.env.history) {
+    if (json.go && answer.status === HttpStatus.OK && this.env.history) {
       this.env.history.replaceState(null, '', this.prefix + String(json.go));
       await this.route();
       return;
     }
     // A REFUSED VIEW IS A PROBLEM PAGE: with no view there is nothing for
     // the page's renderer to draw (#571: a pending id that expired).
-    if ((answer.status !== 200 || json.ok === false) && !json.view) {
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !json.view) {
       this.view = null;
       this.drawProblem(this.refusal('refusals.web.notDrawnTitle', {},
                                     'This page could not be drawn'),
@@ -528,7 +536,7 @@ class WebSurface extends WebPage {
       this.t = await this.i18n.load({ uiLocales: ui,
                                       own: json.preferredLanguage });
     }
-    if (answer.status !== 200 || json.ok === false) {
+    if (answer.status !== HttpStatus.OK || json.ok === false) {
       this.flash = { error: this.said(json) ||
                             this.answeredStatus(answer.status) };
     }
@@ -564,7 +572,7 @@ class WebSurface extends WebPage {
       return true;
     }
     const index = await this.publicJson('GET', this.options.api);
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     const table: Json = {};
@@ -644,13 +652,20 @@ class WebSurface extends WebPage {
    * @returns nothing
    */
   async answered(path: string | null, answer: Json): Promise<void> {
-    const json = answer.json || { ok: answer.status < 400 };
+    const json = answer.json || { ok: answer.status < HttpStatus.BAD_REQUEST };
     const said = json.ok === false
       ? { error: this.said(json) ||
                  this.refusal('refusals.web.refusedStatus',
                               { status: String(answer.status) },
                               'Refused (' + answer.status + ').') }
       : { message: String(json.message || '') };
+    // A HOP THAT LEAVES, WHERE PRODUCT ASKS FIRST (#2518, ASVS 5.0.0
+    // 3.7.3): the server marks it `leaving`, and the page asks in the
+    // dialog its own outside links use instead of going.
+    if (json.location && json.leaving === true) {
+      WebLeaving.show(this.env, this.t, String(json.location), '');
+      return;
+    }
     if (json.location) {
       this.env.location.assign(String(json.location));
       return;
@@ -749,6 +764,17 @@ class WebSurface extends WebPage {
    */
   async start(): Promise<void> {
     const self = this;
+    if (this.options.leavingNotice) {
+      WebLeaving.install(this.env, function (): Json {
+        return self.t;
+      });
+    } else {
+      // The page's own outside links only (ASVS 5.0.0 3.7.3): a protocol's
+      // hand-off on the same page is not marked and is not held.
+      WebLeaving.installMarked(this.env, function (): Json {
+        return self.t;
+      });
+    }
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });
@@ -805,7 +831,8 @@ class WebSurface extends WebPage {
       WebSurface.esc(b.logo) + '" alt="' + WebSurface.esc(b.alt) + '">' : '';
     const linked = image && /^https:\/\//.test(b.link)
       ? '<a class="sts-brand-link" href="' + WebSurface.esc(b.link) +
-        '" rel="noopener noreferrer">' + image + '</a>'
+        '" rel="noopener noreferrer" ' + WebLeaving.MARK_ATTRIBUTE + '="' +
+        WebLeaving.MARK_VALUE + '">' + image + '</a>'
       : image;
     return '<header class="sts-brand" id="sts-brand">' + linked +
       (b.name ? '<span class="sts-brand-name">' + WebSurface.esc(b.name) +

@@ -58,8 +58,9 @@
 //       (STS-OAUTH-0986) a token whose audience no application object holds
 //       — an unknown resource, in development too — and plans the default
 //       audience, a client's own client_id and an own API; once
-//       `sts-report-api` and `sts-resource` are deleted, /report-api and
-//       the default audience are refused.
+//       `sts-report-api` and `sts-resource` are absent, the way a restored
+//       directory that never held them is, /report-api and the default
+//       audience are refused. An operator cannot delete them (#1393).
 //
 // IN PROCESS, in a throwaway realm, because the cases are product's and
 // development's both and a job over HTTP runs in one mode.
@@ -69,6 +70,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 require('../ldap/ldap_server');
@@ -129,7 +131,7 @@ function request(query, form) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', locals: {} };
   res.status = function (n) {
     res.statusCode = n;
     return res;
@@ -149,7 +151,7 @@ function fakeRes() {
     return res;
   };
   res.redirect = function (n, where) {
-    res.statusCode = typeof n === 'number' ? n : 302;
+    res.statusCode = typeof n === 'number' ? n : HttpStatus.FOUND;
     res.headers.location = String(typeof n === 'number' ? where : n);
     return res;
   };
@@ -363,7 +365,7 @@ async function token(t, f, base, server) {
                    await ask('product', code(f.seen)),
                    await ask('development', code(NOBODY))];
   t.check(refused.every(function (r) {
-    return r.status === 400 && r.code === 'STS-OAUTH-0951' &&
+    return r.status === HttpStatus.BAD_REQUEST && r.code === 'STS-OAUTH-0951' &&
       /invalid_target/.test(r.body);
   }), 'T4. product: a token request whose resource names no registered ' +
           'target is a 400 invalid_target (STS-OAUTH-0951)',
@@ -389,7 +391,7 @@ async function token(t, f, base, server) {
   log.debug("Leaving token().");
 }
 
-async function gnap(t, f, base) {
+async function gnap(t, f, _base) {
   log.debug("Entering gnap().");
   const grantsModule = require('../gnap/gnap_grants');
   const grants = new grantsModule.GnapGrants(
@@ -419,7 +421,7 @@ async function gnap(t, f, base) {
                    await judge('development', [right([f.seen])])];
   t.check(refused.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0903' &&
-      r.error === 'invalid_request' && r.status === 400;
+      r.error === 'invalid_request' && r.status === HttpStatus.BAD_REQUEST;
   }), 'T5. product: a right whose location names no registered resource ' +
           'server (unknown, seen-only, or one of two) is refused ' +
           'invalid_request (STS-GNAP-0903)', JSON.stringify(refused));
@@ -476,7 +478,7 @@ async function nobody(t) {
   refused.push(await judge('development', one([photos(null)])));
   t.check(refused.every(function (r) {
     return !r.ok && r.code === 'STS-GNAP-0904' &&
-      r.error === 'invalid_request' && r.status === 400;
+      r.error === 'invalid_request' && r.status === HttpStatus.BAD_REQUEST;
   }), 'T6. an access token request naming no resource server — an unknown ' +
           'reference in either mode, an uncatalogued ' +
           'type with no location — is refused invalid_request ' +
@@ -535,13 +537,17 @@ function plan(t, f, base, server) {
   }), 'T7b. the default audience, a client\'s own client_id, a registered ' +
           'application\'s audience and an own API are planned',
           JSON.stringify(planned));
+  // An operator's delete is refused (#1393). The absence this plan is
+  // specified to refuse is a restored directory that never held the entry,
+  // and absentForReseed is that stand-in. It is not an operator door.
   const gone = ['sts-report-api', 'sts-resource'].map(function (id) {
-    return applications.deleteApplication(id, { actor: 'test' });
+    return applications.absentForReseed(id);
   });
   t.check(gone.every(function (one) {
-    return one && one.ok;
-  }), 'precondition: the reports API\'s and the default resource\'s objects ' +
-          'were deleted in the throwaway realm', JSON.stringify(gone));
+    return one === true;
+  }), 'precondition: the reports API\'s and the default resource\'s ' +
+          'entries are absent, as a restored directory that never held ' +
+          'them would', JSON.stringify(gone));
   const after = [ask('development', [base + '/report-api']),
                  ask('development', [])];
   t.check(after.every(function (r) {

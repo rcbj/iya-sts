@@ -111,6 +111,7 @@ delete process.env.CONFIG_FILE;
 const urls = require('./protocol/url_match.js');
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -273,7 +274,8 @@ function inBothModes(t) {
 
     let r = ask('wj-alice', BACK, '', JWT);
     let j = jwtOf(r);
-    t.check(r.status === 200 && j.verified && j.header.typ === 'at+jwt' &&
+    t.check(r.status === HttpStatus.OK && j.verified && j.header
+      .typ === 'at+jwt' &&
             j.claims.iss === issuer && j.claims.sub === aliceSub &&
             /^urn:uuid:/.test(String(j.claims.sub)) &&
             j.claims.aud === BACK && typeof j.claims.iat === 'number' &&
@@ -287,7 +289,7 @@ function inBothModes(t) {
 
     r = ask('wj-front', BACK, '', JWT);
     j = jwtOf(r);
-    t.check(r.status === 200 && j.verified &&
+    t.check(r.status === HttpStatus.OK && j.verified &&
             j.claims.client_id === 'wj-front-client' &&
             j.claims.act === undefined,
             'J2 (' + m + '). an application\'s own JWT: client_id its ' +
@@ -295,7 +297,8 @@ function inBothModes(t) {
 
     r = ask('wj-front', BACK, actAs(signed('wj-alice', 'wj-front')), JWT);
     j = jwtOf(r);
-    t.check(r.status === 200 && j.verified && j.header.typ === 'at+jwt' &&
+    t.check(r.status === HttpStatus.OK && j.verified && j.header
+      .typ === 'at+jwt' &&
             j.claims.sub === aliceSub && j.claims.aud === BACK &&
             j.claims.client_id === 'wj-front-client' &&
             JSON.stringify(j.claims.act) ===
@@ -312,13 +315,14 @@ function inBothModes(t) {
     for (let d = re.exec(hop1); d; d = re.exec(hop1)) {
       named.push(d[1]);
     }
-    t.check(r.status === 200 && JSON.stringify(named) === '["wj-front"]',
+    t.check(r.status === HttpStatus.OK && JSON
+      .stringify(named) === '["wj-front"]',
             'J6 (' + m + '). the SAML assertion an ActAs asks for is ' +
             'untouched: its Delegation Restriction names the bare ' +
             'identifier', JSON.stringify(named));
     r = ask('wj-back', FINAL, actAs(hop1), JWT);
     j = jwtOf(r);
-    t.check(r.status === 200 && j.verified &&
+    t.check(r.status === HttpStatus.OK && j.verified &&
             j.claims.client_id === 'wj-back' &&
             JSON.stringify(j.claims.act) === JSON.stringify(
               { sub: back, iss: issuer, act: { sub: front, iss: issuer } }),
@@ -329,7 +333,7 @@ function inBothModes(t) {
     r = ask('wj-front', BACK, onBehalfOf(signed('wj-alice', 'wj-front')),
             JWT);
     j = jwtOf(r);
-    t.check(r.status === 200 && j.verified &&
+    t.check(r.status === HttpStatus.OK && j.verified &&
             j.claims.sub === aliceSub &&
             j.claims.client_id === 'wj-front-client' &&
             j.claims.act === undefined,
@@ -390,7 +394,7 @@ function jwtInside(t) {
       log.debug("Leaving consumed().");
       return row.length;
     };
-    t.check(r.status === 200 && hop1.verified &&
+    t.check(r.status === HttpStatus.OK && hop1.verified &&
             hop1.claims.sub === aliceSub && hop1.claims.aud === BACK &&
             JSON.stringify(hop1.claims.act) ===
               JSON.stringify({ sub: front, iss: issuer }),
@@ -400,7 +404,7 @@ function jwtInside(t) {
             hop1.body.slice(0, 400));
     r = ask('wj-back', FINAL, actAs(bst(hop1.token)), JWT);
     const hop2 = jwtOf(r);
-    t.check(r.status === 200 && hop2.verified &&
+    t.check(r.status === HttpStatus.OK && hop2.verified &&
             hop2.claims.sub === aliceSub &&
             JSON.stringify(hop2.claims.act) === JSON.stringify(
               { sub: back, iss: issuer, act: { sub: front, iss: issuer } }),
@@ -417,7 +421,7 @@ function jwtInside(t) {
     for (let d = re.exec(xml); d; d = re.exec(xml)) {
       named.push(d[1]);
     }
-    t.check(r.status === 200 &&
+    t.check(r.status === HttpStatus.OK &&
             JSON.stringify(named) === '["wj-front","wj-back"]' &&
             xml.indexOf('<saml:NameID') >= 0,
             'K1d (' + m + '). a SAML assertion asked for with a JWT inside ' +
@@ -455,13 +459,14 @@ function jwtInside(t) {
     cases.forEach(function (one) {
       r = ask('wj-front', BACK, actAs(bst(one[2])), JWT);
       if (product) {
-        t.check(r.status === 500 && r.errorCode === one[3] &&
+        t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+          .errorCode === one[3] &&
                 new RegExp('wst:' + one[4] + '<').test(String(r.body)),
                 one[0] + ' (product). ' + one[1] + ' is refused: ' + one[3] +
                 ', wst:' + one[4], r.status + ' ' + r.errorCode + ' ' +
                 String(r.body).slice(0, 400));
       } else if (one[0] === 'K2a') {
-        t.check(r.status === 200,
+        t.check(r.status === HttpStatus.OK,
                 'K2a (development). a tampered JWT is believed, as a NameID ' +
                 'is', r.status + ' ' + String(r.body).slice(0, 300));
       }
@@ -528,7 +533,8 @@ function mayActInside(t) {
       [['a JWT', JWT], ['a SAML assertion', '']].forEach(function (asked) {
         let r = ask(wrap(bst(jwt(via + '-1' + asked[1], elsewhere))),
                     asked[1]);
-        t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0033' &&
+        t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+          .errorCode === 'STS-WSTRUST-0033' &&
                 /wst:RequestFailed</.test(String(r.body)),
                 'M1 (' + m + ', ' + via + ', ' + asked[0] + '). a JWT ' +
                 'whose may_act names somebody other than the requester is ' +
@@ -540,14 +546,14 @@ function mayActInside(t) {
           .forEach(function (named) {
             r = ask(wrap(bst(jwt(via + '-2' + named[0] + asked[1],
                                  named[1]))), asked[1]);
-            t.check(r.status === 200,
+            t.check(r.status === HttpStatus.OK,
                     'M2 (' + m + ', ' + via + ', ' + asked[0] + '). a ' +
                     'may_act naming the requester by ' + named[0] + ' is ' +
                     'accepted', r.status + ' ' + r.errorCode + ' ' +
                     String(r.body).slice(0, 400));
           });
         r = ask(wrap(bst(jwt(via + '-3' + asked[1], null))), asked[1]);
-        t.check(r.status === 200,
+        t.check(r.status === HttpStatus.OK,
                 'M3 (' + m + ', ' + via + ', ' + asked[0] + '). a JWT with ' +
                 'no may_act is decided as before', r.status + ' ' +
                 r.errorCode + ' ' + String(r.body).slice(0, 400));
@@ -558,7 +564,8 @@ function mayActInside(t) {
       let r = ask(wrap(bst(jwt(via + '-4', { sub: 'wj-front-client',
                                              iss: 'https://other.example' }))),
                   JWT);
-      t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0033',
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+        .errorCode === 'STS-WSTRUST-0033',
               'M4 (' + m + ', ' + via + '). a may_act whose iss is not the ' +
               'actor\'s is refused', r.status + ' ' + r.errorCode);
       // An UNVERIFIED JWT's may_act is nobody's word: development reads the
@@ -570,8 +577,9 @@ function mayActInside(t) {
         Buffer.from('not-the-signature').toString('base64url');
       r = ask(wrap(bst(forged)), JWT);
       t.check(m === 'product'
-        ? (r.status === 500 && r.errorCode === 'STS-WSTRUST-0026')
-        : r.status === 200,
+        ? (r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+          .errorCode === 'STS-WSTRUST-0026')
+        : r.status === HttpStatus.OK,
               'M5 (' + m + ', ' + via + '). an unverified JWT\'s may_act ' +
               'is not read: ' + (m === 'product'
                 ? 'the token is refused (STS-WSTRUST-0026)'
@@ -581,7 +589,7 @@ function mayActInside(t) {
     });
     // And a SAML assertion inside the element carries no may_act: unchanged.
     const r = ask(actAs(signed('wj-alice', 'wj-front')), JWT);
-    t.check(r.status === 200,
+    t.check(r.status === HttpStatus.OK,
             'M6 (' + m + '). a SAML assertion inside ActAs is unchanged',
             r.status + ' ' + r.errorCode);
   });
@@ -638,7 +646,7 @@ function jwtCredential(t) {
       .forEach(function (kind) {
         const r = ask(bst(own.token), BACK, about, kind[1]);
         const body = String(r.body || '');
-        let ok = r.status === 200;
+        let ok = r.status === HttpStatus.OK;
         if (kind[1] === JWT) {
           const out = jwtOf(r);
           ok = ok && out.verified && out.claims.sub === aliceSub &&
@@ -653,7 +661,7 @@ function jwtCredential(t) {
                 r.status + ' ' + r.errorCode + ' ' + body.slice(0, 400));
       });
     let r = ask(bst(own.token), FRONT, '', SAML2);
-    t.check(r.status === 200 &&
+    t.check(r.status === HttpStatus.OK &&
             /classes:PreviousSession</.test(String(r.body)),
             'R2 (' + m + '). a SAML assertion issued on a JWT credential ' +
             'states PreviousSession', String(r.body).slice(0, 400));
@@ -684,13 +692,14 @@ function jwtCredential(t) {
       'STS-WSTRUST-0028', 'FailedAuthentication']].forEach(function (one) {
       r = ask(bst(one[2]), BACK, about, JWT);
       if (product) {
-        t.check(r.status === 500 && r.errorCode === one[3] &&
+        t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+          .errorCode === one[3] &&
                 new RegExp('wst:' + one[4] + '<').test(String(r.body)),
                 one[0] + ' (product). ' + one[1] + ' as the credential is ' +
                 'refused: ' + one[3] + ', wst:' + one[4], r.status + ' ' +
                 r.errorCode + ' ' + String(r.body).slice(0, 400));
       } else if (one[0] === 'R3a') {
-        t.check(r.status === 200,
+        t.check(r.status === HttpStatus.OK,
                 'R3a (development). a tampered JWT credential is believed, ' +
                 'as a NameID is', r.status + ' ' +
                 String(r.body).slice(0, 300));
@@ -698,7 +707,8 @@ function jwtCredential(t) {
     });
     if (product) {
       r = ask('', BACK, onBehalfOf(bst(own.token)), JWT);
-      t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0009',
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+        .errorCode === 'STS-WSTRUST-0009',
               'R4 (product). a JWT inside OnBehalfOf is not the requester\'s ' +
               'credential', r.status + ' ' + r.errorCode + ' ' +
               String(r.body).slice(0, 300));
@@ -754,7 +764,7 @@ function applicationCredential(t) {
     const clientSub = product ? 'urn:sts:client:wj-mid' : 'wj-mid';
     let r = ask(ut('wj-mid', SECRET), MID, '', JWT);
     const own = jwtOf(r);
-    t.check(r.status === 200 && own.verified &&
+    t.check(r.status === HttpStatus.OK && own.verified &&
             own.claims.sub === clientSub && own.claims.aud === MID &&
             own.claims.client_id === 'wj-mid',
             'S1 (' + m + '). the application\'s client secret in a ' +
@@ -763,13 +773,15 @@ function applicationCredential(t) {
             ' ' + String(r.body).slice(0, 300));
     if (product) {
       r = ask(ut('wj-mid', 'not-the-secret'), MID, '', JWT);
-      t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0003' &&
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+        .errorCode === 'STS-WSTRUST-0003' &&
               /wst:FailedAuthentication</.test(String(r.body)),
               'S2 (product). a wrong client secret is refused as a wrong ' +
               'password is', r.status + ' ' + r.errorCode);
     }
     r = ask(ut('wj-mid', 'invalid'), MID, '', JWT);
-    t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0003',
+    t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+      .errorCode === 'STS-WSTRUST-0003',
             'S2 (' + m + '). the reserved password is refused',
             r.status + ' ' + r.errorCode);
     const about = onBehalfOf(saml2.buildSamlAssertion('wj-alice', 'wj-mid',
@@ -782,7 +794,7 @@ function applicationCredential(t) {
       .forEach(function (one) {
         r = ask(one[1], FINAL, about, JWT);
         const out = jwtOf(r);
-        t.check(r.status === 200 &&
+        t.check(r.status === HttpStatus.OK &&
                 out.claims.sub === helpers.subjectForName('wj-alice') &&
                 out.claims.client_id === 'wj-mid',
                 'S3 (' + m + '). ' + one[0] + ' authenticates the ' +
@@ -817,13 +829,14 @@ function credentialAudience(t) {
     // alice's token for wj-front, presented by somebody as alice.
     let r = ask(saml2.buildSamlAssertion('wj-alice', FRONT, 5), BACK, JWT);
     if (product) {
-      t.check(r.status === 500 && r.errorCode === 'STS-WSTRUST-0032' &&
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r
+        .errorCode === 'STS-WSTRUST-0032' &&
               /wst:FailedAuthentication</.test(String(r.body)),
               'T1 (product). a token about wj-alice addressed to wj-front is ' +
               'not her credential', r.status + ' ' + r.errorCode + ' ' +
               String(r.body).slice(0, 300));
     } else {
-      t.check(r.status === 200,
+      t.check(r.status === HttpStatus.OK,
               'T1 (development). it is accepted: development verifies no ' +
               'credential', r.status + ' ' + r.errorCode);
     }
@@ -836,7 +849,7 @@ function credentialAudience(t) {
       const asked = ask(saml2.buildSamlAssertion('wj-alice', IDP, 5), name,
                         '');
       const xml = assertionOf(asked);
-      t.check(asked.status === 200 &&
+      t.check(asked.status === HttpStatus.OK &&
               xml.indexOf('<saml:Audience>' + name + '</saml:Audience>') > 0,
               'T2 (' + m + ', ' + ['/sts', 'OAuth issuer',
                                     'IssuerNames.issuer()'][i] +
@@ -845,7 +858,7 @@ function credentialAudience(t) {
               String(asked.body).slice(0, 300));
       if (i === 1) {
         r = ask(xml, BACK, JWT);
-        t.check(r.status === 200 &&
+        t.check(r.status === HttpStatus.OK &&
                 jwtOf(r).claims.sub === helpers.subjectForName('wj-alice'),
                 'T3 (' + m + '). a token about wj-alice addressed to the IdP ' +
                 'is her credential', r.status + ' ' + r.errorCode + ' ' +
@@ -904,7 +917,7 @@ function registerRows(t) {
         const consumed = String(((act.consumed || []).filter(function (c) {
           return c.kind === 'delegated token';
         })[0] || {}).note || '');
-        t.check(r.status === 200 && (m === 'product'
+        t.check(r.status === HttpStatus.OK && (m === 'product'
           ? /VERIFIED against this realm's own signing certificate/
             .test(consumed)
           : /NOT verified/.test(consumed)),
@@ -913,14 +926,15 @@ function registerRows(t) {
         const element = one[0] === 'ActAs' ? '<wst14:ActAs>'
                                            : '<wst:OnBehalfOf>';
         const said = String(act.authorizedBy || '');
-        t.check(r.status === 200 &&
+        t.check(r.status === HttpStatus.OK &&
                 said.indexOf('", the application the AppliesTo names (the ' +
                              'token inside ' + element + ' was issued for ' +
                              '"wj-front")') > 0 &&
                 said.indexOf('subject token') < 0,
                 'N4 (' + m + ', ' + one[0] + '). authorizedBy names the ' +
                 'AppliesTo and the token inside ' + element, said);
-        t.check(r.status === 200 && one[2].test(String(act.note || '')),
+        t.check(r.status === HttpStatus.OK && one[2].test(String(act.note ||
+          '')),
                 (one[0] === 'ActAs' ? 'N1' : 'N2') + ' (' + m + ', ' +
                 (one[1] ? 'JWT' : 'SAML') + '). the ' + one[0] + ' act\'s ' +
                 'note says what the token issued carries',

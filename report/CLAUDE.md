@@ -52,9 +52,12 @@ browser that refuses session storage is told so (`browser.noStorage.*`).
 In product that `resource` is a registered target because `/report-api`
 is one of this service's own resource servers
 (`common/registered_targets.ts`), compared whole, as `/account-api` is.
-`sts-report` declares the two words on its registration `scope` and
-`oauthGlobalConsent`, which is how `admin:read` and `admin:write` sit on
-`sts-admin-console`, and the browser asks for the words. **Until #1030
+`sts-report`'s registration `scope` is `openid profile`.
+`oauthGlobalConsent` carries `openid`, `profile`, `report:use`,
+`report:admin` and `report:read`, which is how `admin:read` and
+`admin:write` sit on `sts-admin-console`. The browser's first request
+asks `openid profile report:read`. A client already seeded keeps the
+scopes it was given. **Until #1030
 (2026-10-27) a resource application `sts-report-api` defined the two as
 delegated permissions and `sts-report` held the grant**; the bare words
 with `resource` never consult a grant, so it decided nothing and both
@@ -72,7 +75,7 @@ resource objects). The machine caller is `sts-api-client`, seeded a member
 of REPORT_USE (`common/roles.js`) and declaring `report:use`; as an
 application it reaches only what it defined (`ownerKind`, below), and its
 `client_credentials` token is unbound, so it arrives as `Bearer`.
-`docs/v1.2.0/reporting.md`'s *From another program* is the operator's half.
+`docs/v1.2.x/reporting.md`'s *From another program* is the operator's half.
 With `authn.multipleAccounts` on, the account control is the console's
 menu: the summary is the account this tab is, and the panel lists the
 browser's other signed-in accounts as switch buttons, plus a sign-in as
@@ -83,8 +86,8 @@ tab leaves stays signed in. Off, the control is not drawn.
 The shell's policy is `script-src 'self'`, `style-src 'self'`, and
 `connect-src` the origins of the authorization server and the sign-in
 screen, through `app.contentSecurityPolicy()`. The front door links to it
-(`home/home.ts`). `docs/v1.2.0/reporting.md` is the operator's page. The caps are the Reporting group in `common/config.js`
-and `docs/v1.2.0/configuration.md`.
+(`home/home.ts`). `docs/v1.2.x/reporting.md` is the operator's page. The caps are the Reporting group in `common/config.js`
+and `docs/v1.2.x/configuration.md`.
 
 | File | What it is |
 |---|---|
@@ -101,6 +104,7 @@ and `docs/v1.2.0/configuration.md`.
 | `passkey_history.ts` | The `passkeyHistory` source's projection (#1109): one stored day of `passkey_report.history` into a row per `scope`. A library; reaches `common/passkey_report` lazily. |
 | `rights.ts` | The caller as held ∩ carried, and every question about the API, a definition or a job put to `common/access_gate.ts`. It decides nothing (#1030). |
 | `jobs.ts` | Definitions, the queue, the six scheduler jobs, and the registration of `staging.ts`'s seventh. |
+| `holdings.ts` | **The finished results each person holds** (ASVS 5.0.0 5.2.4, #2321): a tally per owner in `report.control` (`holdings:<owner>`, the job ids and their sizes), written by the drain and the retention pass and rebuilt by the latter, read at the queue, the start and the store. |
 | `staging.ts` | A job's report built as a file in `risk.uploadDirectory`, its room checked first, removed when the job ends; the per-process `report.build-cleanup` job (#1045). |
 | `stores.ts` | Realm maps for definitions, jobs and the reporter stamp. Artifact bytes go beside them, in sealed pieces since #1045. |
 
@@ -551,7 +555,7 @@ under 100 ms. Six things were wrong, and each is fixed where it lives:
   `mechanism` alone, filtered on nothing but mechanisms
   (`reportOnlyMechanisms()`), takes the password's row from
   `holderCountAsync()`'s counter through `Rows.takeCounted()` and reads the
-  other mechanisms as before. `docs/v1.2.0/reporting.md` had promised it since
+  other mechanisms as before. `docs/v1.2.x/reporting.md` had promised it since
   #1019 and nothing did it.
 * **A first page answers a read that wants any rows.** A lookup at
   `CANDIDATE_CAP` hands back its first page when the plan has no order and
@@ -1231,7 +1235,10 @@ it: 429 `too_many_requests`, `Retry-After`, `STS-REPORT-0062`, and
 `messages` beside `error_description`, which the page draws through
 `refusalSaid()`. A job's status, the lists and the edits are not counted:
 the page polls status while it waits, and must not spend the download's
-budget doing so. `tests/subject_act_budgets.js`.
+budget doing so. A burst bound sits beside the window (ASVS 2.4.2's human
+timing): `report.burstActsPerSubject` (10 in product, 0 in development) in
+`report.burstWindowS` (10 s), the same refusal, asked only while the window
+budget is on. `tests/subject_act_budgets.js`.
 
 An enqueue is refused (`STS-REPORT-0023`, HTTP 429) when the subject
 already has more queued and running jobs than
@@ -1239,6 +1246,21 @@ already has more queued and running jobs than
 `max(32, maxConcurrentPerRealm * 8)`. The settings themselves cap jobs
 actually running, applied at claim. When both ceilings are full the
 refusal is the realm's. The call does not answer 503.
+
+**A person's finished results are bounded (#2321, ASVS 5.0.0 5.2.4)**:
+`report.artifactsPerPerson` (20) and `report.artifactBytesPerPerson`
+(256 MB), from `holdings.ts`'s tally rather than a walk of the jobs.
+`reportSubmit()` refuses when the results held plus the owner's queued and
+running jobs reach the count, or the bytes held reach the cap;
+`reportRunOne()` fails a job before it reads (`quota_exceeded`), and again
+before it stores a result whose own size would pass the bytes, removing
+the build file. All three are `STS-REPORT-0063`, HTTP 429 at the API. The
+tally has one writer (the drain's fence) and is keyed by job, so a retry
+counts once; `reportRetainWork()` releases what it expires or drops and
+then `rewriteFromJobs()` rewrites every owner from the rows it walked, which
+mends a crash between a store and its tally within one pass. No delete of a
+result exists yet, so a person at the limit waits for
+`report.artifactRetentionS`. `tests/user_upload_quotas.js` E.
 
 `sources.ts` walks people only through `reportEachEntry`, and only when
 the directory is not windowed. The windowed path is a page after a cursor.
@@ -1381,4 +1403,65 @@ the register. It does not run SQL and it does not read the remote table.
 Connection details and secrets are not fields. `serviceMetrics` is one level of
 numeric leaves from `admin_stats.snapshot({ withoutUsers: true })`. It is not a
 time series, and it is not the per-route or per-kind tables. `/admin/metrics`
-and `/admin-api/metrics` stay. `docs/v1.2.0/reporting.md` is the migration note.
+and `/admin-api/metrics` stay. `docs/v1.2.x/reporting.md` is the migration note.
+
+## Transaction replay protection (#2447)
+
+`report_transactions.ts` is create, status and revoke for the report
+document. Besides the two probes, the definition writes (create,
+replace, delete, share) and the job writes (queue, cancel) are marked
+since #2491. `GET /report-api` lists `operations`, each with
+`transaction`, `{ type }` or `null`. The binding rules are `common/CLAUDE.md`. The operation ids are
+`postReportTransactions`, `postReportTransactionsStatus`,
+`postReportTransactionsRevoke`, `postReportTransactionsProbe` and
+`postReportTransactionsProbeNavigation`. The row stores the operation
+id and not the document, so they are not the account or management ids.
+
+Status is a read. `report:read` is not stripped from it, and it is not
+an expensive act. Create, revoke and the probes keep `report:use` or
+`report:admin`. The registry calls pass `requiredScopes: []`. The
+report gate already requires one of those scopes, and the registry ANDs
+every scope it is given, so naming both would refuse a token that holds
+only one.
+
+`reportRoute()` redeems after the shape check and the expensive-act
+budget, and before the handler, for the first declared row whose method
+and path match and whose `operationId` is set. The probes have no body.
+A later decoration of an operation that carries a body has to redeem
+after that body is accepted, or a schema refusal would consume the
+identifier. These five bodies are not run through `ModelZod`. The
+report body's refusal code is the unregistered string `invalid`, and a
+new code is not added. A body the registry does not understand is its
+own refusal: `STS-TXN-0004` when a create names no protected operation,
+and unknown for a bad status handle.
+
+The caller is the report caller. The realm is left empty, and the
+registry uses the ambient realm. `jti` comes from
+`res.locals.reportTokenJti`, which `reportAuthenticateToken` already
+resolved a live session from. `jti` is not a member of `ReportCaller`
+or of `GET /me`.
+
+The registry is required inside `reportRedeem`. When that require
+fails, every declared report operation, including a GET, is 503
+`STS-TXN-0014` in the report `Error` shape (`error`,
+`error_description`), through `reportSend`. A 503 that also carried
+`ok` and `errors` would not match that schema. The five doors' own
+answers are `{ ok, errors, error }`, which is the model those five
+declare. The runtime branches on `error`.
+
+`sendOnce()` in `web_report_pages.ts` loads `GET /report-api` once,
+through `dispatch` rather than itself, and sends `Iya-Transaction-ID`
+only when that index marks the call. Create and status are unmarked, so
+the helper does not recurse. A lost fetch is `transaction_outcome`. The
+announcement poll is a GET and stays one.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`ReportProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

@@ -54,6 +54,7 @@ delete process.env.CONFIG_FILE;
 
 const realms = require('../common/realms');
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const authn = require('../authn/authn');
 const AccountSets = require('../authn/account_sets');
@@ -77,7 +78,7 @@ const log = require('bunyan').createLogger({
 function fakeRes() {
   log.debug("Entering fakeRes().");
   const res = { cookies: [], locals: {}, headersSent: false,
-                statusCode: 200, body: null, where: '' };
+                statusCode: HttpStatus.OK, body: null, where: '' };
   res.set = function (name, value) {
     if (String(name).toLowerCase() === 'set-cookie') {
       res.cookies = [String(value)];
@@ -352,7 +353,8 @@ function partSelections(t) {
     // carries the retired handle: it is refused and its picker drawn again
     // (STS-AUTHN-0348) — never a second set, never the other account.
     t.check(/client_id=one/.test(String(a1.location)) &&
-            a2.next === 'refused' && actTwo.res.statusCode === 409 &&
+            a2.next === 'refused' && actTwo.res
+              .statusCode === HttpStatus.CONFLICT &&
             !actTwo.res.cookies.length,
             '2. the first select answers its flow; the second, carrying the ' +
             'handle the first retired, is refused (409) and writes nothing' +

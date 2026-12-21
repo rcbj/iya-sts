@@ -92,11 +92,7 @@ import config = require('../common/config');
 // only what config.js's neighbours already loaded, and this module is built
 // at 18s, long after them — `encryption_admin.ts`'s arrangement.
 import serverProse = require('../common/server_prose');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import WorkerPoolsPage = require('./web_worker_pools');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -566,25 +562,13 @@ class WorkerPoolsAdmin {
     return snapshots().scrub(answer);
   }
 
-  // DRAWN BY `web_worker_pools.ts` (#446): this page is converted for the
-  // static console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private clusterHtml(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering WorkerPoolsAdmin.clusterHtml().");
-    const drawn = WorkerPoolsPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving WorkerPoolsAdmin.clusterHtml().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/worker-pools`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin, errorCodes } = this.deps;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering WorkerPoolsAdmin.registerRoutes().");
     // THIS NODE'S VIEW FOR THE OTHER NODES (#332): the job that writes it

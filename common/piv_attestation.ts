@@ -30,7 +30,7 @@
 //      AttestationStatementSet is empty — so the type is THIS SERVICE'S
 //      CHOICE, Yubico's own OID for "attestation certificate" under its PIV
 //      arc (developers.yubico.com/PIV/Introduction/Yubico_Attestation_OID),
-//      and `docs/v1.2.0/hardware-tokens.md` says so to a client author. It
+//      and `docs/v1.2.x/hardware-tokens.md` says so to a client author. It
 //      reaches EST, SCEP and ACME alike, because all three read a request
 //      through `cert_enrollment.parseCsr()`, which already lifts the
 //      attribute out (#164 phase 2's TPM statement uses the same bundle);
@@ -99,6 +99,7 @@ import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import CertificateTrust = require('./certificate_trust');
 import truststores = require('./truststores');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -136,7 +137,8 @@ const SIGN_IN_PROFILES = ['tls-client', 'tls-server-client',
 // key).
 const CARD_AUTH_SLOT = '9e';
 const CARD_UUID = /^urn:uuid:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
-const MAX_CERTS = 8;
+import CommonProperties = require('./properties');
+const MAX_CERTS = CommonProperties.MAX_CERTS;
 
 interface PivAttestationDeps {
   log: typeof helpers.log;
@@ -196,7 +198,8 @@ class PivAttestation {
     log.debug("Entering PivAttestation.refuse(). " + code);
     log.debug("Leaving PivAttestation.refuse().");
     // error-code: none — the caller's code, passed in as `code`
-    return codes.mark({ ok: false, status: 400, error: why, errors: [why],
+    return codes.mark({ ok: false, status: HttpStatus.BAD_REQUEST, error: why,
+                      errors: [why],
                         why: why }, code);
   }
 
@@ -339,18 +342,21 @@ class PivAttestation {
       return this.refuse('STS-PIV-0004', 'The PIV attestation\'s slot ' +
                          'certificate is not a certificate.');
     }
-    let requestJwk: Json = null;
-    try {
-      requestJwk = c.publicKeyOf(String(s.publicKeyPem || ''))
-        .export({ format: 'jwk' });
-    } catch (e) {
-      log.debug("Caught in PivAttestation.verify(): " +
-                ((e && e.message) || e));
-      requestJwk = null;
-    }
-    if (!requestJwk || !slot.publicKeyJwk ||
-        PivAttestation.thumbprint(requestJwk) !==
-          PivAttestation.thumbprint(slot.publicKeyJwk)) {
+    // The slot certificate's key and the request's key are the same
+    // SubjectPublicKeyInfo, compared as those bytes. A JWK thumbprint is
+    // the wrong comparison: node cannot export an ML-DSA or SLH-DSA key,
+    // and a thumbprint helper that catches that and returns '' would
+    // treat two different unreadable keys as the same one (#2318).
+    // Each in its canonical encoding (`crypto.js`'s `canonicalSpki()`): an
+    // open-source card writes an RSA modulus as a negative INTEGER, the same
+    // key in bytes OpenSC's request does not use, which 1.1.0's thumbprint
+    // comparison accepted and a byte comparison alone refused.
+    const requestSpki = c.canonicalSpki(
+      c.spkiFromPublicKeyPem(String(s.publicKeyPem || '')));
+    const slotSpki = statement.slotDer
+      ? c.canonicalSpki(p.spkiOf({ der: statement.slotDer })) : null;
+    if (!requestSpki || !slotSpki ||
+        !c.bytesEqualConstantTime(requestSpki, slotSpki)) {
       log.debug("Leaving PivAttestation.verify(). Another key.");
       return this.refuse('STS-PIV-0005', 'The PIV attestation certifies a ' +
         'different public key from the one in the request, so it says ' +
@@ -445,20 +451,6 @@ class PivAttestation {
     log.debug("Leaving PivAttestation.verify(). Verified, serial " +
               out.serial + ".");
     return { ok: true, facts: out };
-  }
-
-  // A key's RFC 7638 thumbprint, or '' for one that cannot be read.
-  private static thumbprint(jwk: Json): string {
-    helpers.log.debug("Entering PivAttestation.thumbprint().");
-    try {
-      helpers.log.debug("Leaving PivAttestation.thumbprint().");
-      return stsCrypto.jwkThumbprint(jwk);
-    } catch (e) {
-      helpers.log.debug("Caught in PivAttestation.thumbprint(): " +
-                        ((e && e.message) || e));
-      helpers.log.debug("Leaving PivAttestation.thumbprint(). Unreadable.");
-      return '';
-    }
   }
 
   /**

@@ -1110,11 +1110,13 @@ has.
 Four things about their behaviour are decided in that module and are worth
 knowing before calling either:
 
-* **A member that names nothing is WRITTEN, not refused.** This directory does
-  no referential integrity in either direction — deleting a person leaves their
-  DN in every group that listed them — so refusing here would make the dangling
-  state `/admin/groups` exists to report impossible to produce from this door.
-  `create` returns them in `dangling`; `add-member` returns `present: false`.
+* **A member that names nothing is REFUSED** (`STS-LDAP-0212`, since
+  2026-11-10, #1612). The directory keeps group membership to entries that
+  exist in both directions — a delete takes the DN out of every group, and a
+  write may not add one that names nothing — and `GET /admin/ldap/service`
+  says `referentialIntegrity: true` (#1671). It was WRITTEN, not refused,
+  until then; `/admin/groups` still reports a dangling member an older store
+  holds.
 * **An empty group is allowed and RFC 4519 says it should not be.** `member` is
   MUST on `groupOfNames`. SCIM already creates one, and an API stricter than
   SCIM about the same store would be two doors disagreeing about what this
@@ -1124,10 +1126,9 @@ knowing before calling either:
   its second one. Membership is asked across `member`, `uniqueMember` and
   `memberUid` together, which is how `/admin/groups` and the groups claim ask
   it.
-* **Nothing is ever written onto the PERSON.** `memberOf` is maintained by
-  nothing in this service and is not even a standard attribute; a value written
-  there is one no other door here can take away, which is why `admin_rbac.js`
-  REFUSES a revoke of a membership held that way.
+* **The door writes nothing onto the PERSON itself.** Since #1622 the
+  group's write puts the group's DN in the person's `memberOf`, for every door
+  alike (`ldap/CLAUDE.md`, *The back-links*).
 
 **REMOVING a member and DELETING a group are deliberately not here.** Both doors
 exist — an `ldapmodify` or a SCIM `PATCH` for a membership, an `ldapdelete` or a
@@ -1727,6 +1728,16 @@ stays synchronous while no budget applies. `docker-compose-run-tests.yml`
 sets `ADMIN_API_WRITES_PER_SUBJECT=0`, as it does #2167's.
 `tests/admin_api_write_budget.js` holds it.
 
+**A PERSON IS ALSO HELD TO A BURST BOUND (ASVS 5.0.0 2.4.2's human
+timing)**: `adminApi.burstWritesPerSubject` (40 in product, 0 in
+development) in `adminApi.burstWindowS` (10 s), both `perProcess`, counted
+beside the window by `subjectActShared()`'s `burst` argument (its comment
+argues two fixed windows over a token bucket). Same refusal and code; asked
+only while the window budget is on. **A program is never passed a burst**:
+rcbj's "the 'admin writes are unlimited by default' stays" — a program's
+writes are uncounted while `adminApi.programWritesPerSubject` is 0, and
+never burst-bound when it is set (`admin_api_write_budget.js` 3d-3f).
+
 
 ## `GET /admin-api/tls-connection` — MONITORING → TLS CONNECTION (#597, 2026-10-12)
 
@@ -2203,6 +2214,33 @@ the roster. Now:
 
 `sts_admin_api_operations.js`'s `theAdminRolesRoundTrip()` asserts all three.
 
+## `POST /admin-api/console/directory/reveal-value`: A CONSOLE FORM HELPER THAT ONLY RECORDS (ASVS 5.0.0 14.2.6)
+
+The console's Show on a masked value (`common/CLAUDE.md`,
+`sensitive_values.ts`). A `console` row whose action DECLARES
+`writesNothing` and **`readsOnly`**, and the marker is what the gate and the
+budget read — never a path written in the gate:
+
+* **the gate asks ADMIN_READ of a `readsOnly` POST** rather than a form
+  helper's ADMIN_WRITE, and the access policy is asked for a read
+  (`AdminApi.readsOnlyAction()` finds the row the way express will):
+  whoever may read the page may see what it already holds;
+* **the write budget still counts it**, in a bucket of its own
+  (`admin-read-act`) to the same `adminApi.writesPerSubject` and burst
+  numbers, refused 429 `STS-API-0148`, so a stolen token cannot walk every
+  person's masked values at a script's rate; a plain `writesNothing` form
+  helper is still not counted. No recent sign-in, never held.
+
+It returns no value and changes nothing in the directory; it writes
+`directory.value-revealed` unless the entry is the caller's own
+(`callerPersonOf()`). **That row records a Show pressed in the console, not
+access to the data**: the page, every API answer, the exports and the
+reports already carry the value, so a missing row does not mean nobody saw
+it. Refusals: STS-ADMIN-0995 (400), 0996 (400), 0997 (404). `GET
+/admin-api/me` and `GET /account-api/me` answer `masking`.
+`tests/admin_api_write_budget.js` section 5 holds the marker and the
+bucket.
+
 ## `issue-pep-credential`: A PEP'S KEY FROM ITS OWN REQUEST (#1827's follow-up, phase 3)
 
 `POST /admin-api/xacml/issue-pep-credential` takes `name` (a username under
@@ -2273,8 +2311,8 @@ both are refused (STS-AUTHN-0161) where the person has no password and a
 passkey is their way in. `begin-passkey-enrolment` still ACCEPTS a `role`
 and ignores it, and `savePostLoginPolicy` still accepts `noPasskeyRole`
 and ignores it — each declared in its schema as ignored, because
-`additionalProperties: false` would otherwise refuse a body written before,
-and the vendored protocol jobs must never be edited. No answer carries a
+`additionalProperties: false` would otherwise refuse a body written before
+#1135. The protocol jobs are maintained here since #430. No answer carries a
 key's `role` any more; `primaryKeys` and `mfaKeys` on the user and MFA
 views are the same keys counted by what the realm lets a key do.
 
@@ -2551,12 +2589,36 @@ off the data (`protocol`, `origin` on the directory, the logout `family`).
 
 **ONE MARKER KEEPS AN ENUM PUBLISHED AND LEAVES IT TO THE HANDLER**:
 `x-refused-by-handler: true` on the property (`REFUSED_BY_HANDLER` in
-`admin_api.ts`, honoured by `closed_sets.ts` and both tests). One property
-carries it: `spiffe/entries/update`'s `field`, whose handler refuses a field
-that records what HAPPENED differently from one that does not exist, and
+`admin_api.ts`, honoured by `closed_sets.ts` and both tests). The first was
+`spiffe/entries/update`'s `field`, whose handler refuses a field that records
+what HAPPENED differently from one that does not exist, and
 `sts_admin_api_operations.js` asserts which a caller met. It is not a way to
 switch the check off where a handler also refuses — nearly every handler does;
-a use needs a refusal the validator cannot say.
+a use needs a refusal the validator cannot say. **#1394 added four**
+(`groups/set-policy`'s `attribute`, `hardware-tokens/enrol-piv`'s `profile`,
+`truststores/create`'s `kind`, `xacml/authzen/set-attribute`'s `dataType`):
+sets the document had not stated at all, published under the rule below.
+
+**A REQUEST SCHEMA STATES WHAT ITS HANDLER REFUSES, AND A RULE THE HANDLER
+STATES IN ITS OWN WORDS STAYS THE HANDLER'S** (#1394, rcbj's decision of
+2026-12-12). The fuzz gate's measurement (`STS_SCHEMATHESIS_MEASURE=conforming`,
+`tests/CLAUDE.md`) found bodies that conformed to the published schemas and
+were refused 400; the schemas were tightened to say what the handlers refuse —
+a blank name (`pattern: "\\S"`), an identifier's syntax, a length, a range, a
+list's length, a policy's yes-or-no text (`SwitchText` in
+`models/api/common.tsp`). **Each such keyword is named in the node's
+`x-handler-refuses` list** (`HANDLER_REFUSES` in `admin_api.ts`), and
+`structureOnly()` drops it, as it drops `required`: the behaviour is the
+handler's, with its sentence, exactly as before the document said so, and a
+pattern written wrongly misdescribes a request rather than refusing a good one.
+A rule that hangs on the mode, a setting, stored state or two members at once
+("exactly one of", "product mode requires") is a sentence in the description
+instead. `tests/request_schema_rules.js` holds the marker to keywords a node
+carries, and the openapi-breaking gate passes each tightening only as a row of
+`tests/tools/oasdiff-tightened.txt` (`tests/tools/oasdiff-gate.sh`'s header).
+**A new rule in a request schema follows the same test**: if the handler already
+refuses it in words a caller can act on, publish it with the marker; if it is
+new, the door may enforce it.
 
 **THE PKI PANE IS THE ONE CONSOLE FORM THE REGISTER CANNOT HOLD**: it posts no
 `action` (the pressed button is the action) and its API schema takes any
@@ -2748,7 +2810,14 @@ per attribute, so every rule those hold still holds, and an unchanged attribute
 is not written. `protocols` replaces the declared families and is written
 first, so a family-scoped attribute can be set in the same call. Neither given
 is `STS-ADMIN-0835`; an empty list box `0834`; a partial save `0836`, naming
-what was saved and what was refused. Its resource's `mirrors` names three
+what was saved and what was refused. **Each attribute is a savepoint of
+the request's unit (#1590 P7, rcbj's Q4)**: the partial save stays, and an
+attribute it refused is exactly as it was. Its removes are written before its
+adds, so a refused add used to leave the list with values taken out and
+nothing put in. `users/update-fields` is the same, with the whole save a
+savepoint around them, because #1555 made it all or nothing: a refusal rolls
+it back, which replaced #1555's putting back by hand inside a unit (still the
+path outside one). `tests/unit_field_grid.js`. Its resource's `mirrors` names three
 console paths (`/admin/applications`, `/admin/applications/new`,
 `/admin/applications/edit`).
 
@@ -2777,7 +2846,7 @@ on the BODY, so the OpenAPI document says `admin:security` only for
 description names the rest. `/me` answers `security`. `sts-api-client` and
 `sts-admin-console` declare it; **an entry seeded before #645 is not
 migrated** (no migrations), and needs a delegated permission grant of
-`urn:sts:admin-api:admin:security` — `docs/v1.2.0/security-administrator.md` says
+`urn:sts:admin-api:admin:security` — `docs/v1.2.x/security-administrator.md` says
 so. The harness's token asks for it (`tests/tools/admin-api-token.js`).
 `admin-ui/CLAUDE.md` 8a-ii has the role.
 
@@ -3224,7 +3293,9 @@ calling `common/branding.ts` in the AMBIENT realm:
 * `GET /admin-api/branding` (`getBranding`): `Branding.describe()`, plus
   `realm`, `previewUrl` and `logo.src` under the realm's own prefix (the
   core's addresses are unprefixed, which in a realm would name the default
-  realm's), and the page's `settings`.
+  realm's), and the page's `settings`. `colours` is the light palette;
+  `dark` is the dark one, the same `colours`, `derived` and `contrast`
+  shape (#1324).
 * `POST /admin-api/branding/logo` (`uploadBrandingLogo`): THE BODY IS THE
   IMAGE, `handlerOwnsBody`, `requestBodyTypes` image/png, image/jpeg,
   image/webp and application/octet-stream, `alt` a query parameter. ABOVE
@@ -3233,10 +3304,12 @@ calling `common/branding.ts` in the AMBIENT realm:
   parser's Buffer, an `image/*` type the text parser's string with the
   BYTES kept in `req.rawBody` — the string is not the image. The
   `branding.logoMaxBytes` cap (2 MiB at most) is then the core's.
-* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the eight
-  realm-carried `branding.*` keys, `additionalProperties: false`, no colour
-  `pattern` so the core's `color` type is the one judge and its code is the
-  one recorded) and `remove-logo` (`removeBrandingLogo`). `action` and the
+* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the thirteen
+  realm-carried `branding.*` keys — the eight of #717, the four dark
+  colours of #1324 and `hideProduct` of #3010 —
+  `additionalProperties: false`, no colour `pattern` so
+  the core's `color` type is the one judge and its code is the one
+  recorded) and `remove-logo` (`removeBrandingLogo`). `action` and the
   gate's `actor` are taken out of the body before `saveSettings()`, which
   refuses any key that is not an appearance setting.
 
@@ -3290,6 +3363,20 @@ an unknown name. `tests/admin_api_request_names.js` holds the rules, the
 wrapper and every `x-sts-` name; `schemathesis_kit.js`'s
 `probeStrictRequests()` holds the running service.
 
+**A family of names is ONE parameter: an object, `style: form`, `explode:
+true`, with `patternProperties`** (#3025, 2026-12-19). `GET /admin-api/pki`
+pages and searches each authority's two lists by names of their own
+(`ca-<scope segment>-<ca>-issuedPage`, `…-issuedq`, `…-orphansPage`,
+`…-orphansq`), which no list of exact names can declare; they are
+`revocationLists`, whose name is never on the wire.
+`ClosedSets.memberOfExploded()` takes a name a pattern matches as a parameter
+of the type that pattern gives it, and the console forwards the family
+because the page's row names it (`exploded` in `admin-ui/web_pages.ts`).
+They were refused as undeclared from #1476 until then, and the console
+dropped them without a word, so no authority's list could be searched or
+turned past its first page — `tests/protocol/sts_pki_revocation.js` was the
+first caller to send one.
+
 ## `/admin-api/openpgp` — DIRECTORY → OpenPGP KEYS (#1955 P6, 2026-11-20)
 
 `mgmt-api/openpgp_api.ts`, spread into the table as the hardware tokens'
@@ -3321,3 +3408,121 @@ most 262144 characters and 64 certificates; none, or a block that is not a
 certificate, is a 400 (`STS-ADMIN-0953`, `STS-ADMIN-0954`). What it leads to
 stays a management operation: `config/set` and `users/add-attribute`.
 `GET /admin-api/tls/trust`'s rows carry `spkiSha256` since the same change.
+
+## A protected directory field needs `admin:write` AND ADMIN_WRITE (#2971)
+
+The gate runs each operation under `writePrincipalFor()`'s principal
+(`ProtectedFields.as()`): it holds ADMIN_WRITE only when the token carries
+`admin:write` and its subject holds the role now (`effectiveRoles()`, asked
+at the write). So development's open API changes no protected field (a
+membership, a name; `ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), and an
+owner's token (`owner:write`) changes one kind only, below. **A Security Administrator's token (`admin:security`)
+changes exactly one thing that is protected: who holds SECURITY_ADMIN**
+(rcbj, 2026-12-19, on #2978) — the change #645 reserves to that role, which
+Admin Write does not reach, so refusing it left nobody able to make it.
+SECURITY_ADMIN is held in two entries: the role entry's three member lists
+(applications, groups) and, for PEOPLE, the roster's Security Administrator
+group's `member` (`admin.securityGroup`; `roles.write()` refuses a person on
+a console role, so `/admin/rbac`'s grant is how a person comes to hold it).
+`writePrincipalFor()`'s `mayChange` states both
+(`AdminApi.isSecurityAdminMembers()`: those two DNs, those fields only), and
+asks SECURITY_ADMIN at the write as
+`holdsAdminWrite()` asks ADMIN_WRITE. Another role, another group (the
+Admin Write group included) or a name is still refused;
+`tests/protected_fields.js` D3–D9. **rcbj confirmed it on 2026-12-19**: "the
+security administrator should be able to add other security
+administrators", and "a security admin should be able to remove other
+security admins from the group as well" — with no Admin Write, each audited
+as `admin.role.change` naming the actor; the gate's #645 rule refuses Admin
+Write alone either way (`STS-API-0138`). **The last one is never removed**
+(`admin-ui/admin_rbac.ts`, `revoke()` and `revokeOnce()`, `STS-ADMIN-1135`
+and `STS-ADMIN-1136`; `admin-ui/CLAUDE.md` 8a-ii), which is why
+`/rbac/:action` answers from a promise. **A realm's Security
+Administrator acts in that realm only**: the grant also requires the token's
+realm to be the default realm (the service roster) or the realm being
+written, asked at the write beside the gate's `realmTokenRefusal()`
+(D18–D24).
+
+**AN OWNER CHANGES THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19, after
+#2978).** #2978 left the portal's owner edits (#607) refused for every role,
+a role's three member lists being protected; rcbj's decision was that a
+role's owners keep adding and removing its members, and that ONLY the
+Security Administrator role's membership stays Admin Write's (and, above,
+its own holders'). So `mayChange` also answers yes for an `owner:write`
+token whose subject is a person, when the write changes only
+`roleMemberUser`, `roleMemberGroup` and `roleMemberApplication` of one entry
+in this realm's `ou=roles` (`AdminApi.ownedRoleOf()`), the role is not
+SECURITY_ADMIN — refused BY NAME, for everyone, its owners included, so the
+exception does not rest on the role being native — the subject owns it now
+(`ownership.owns()`, directly or through a group) and it is open to its
+owners now (`ownership.protectionOf()` empty: not native or built in, not
+authorizing a protected permission, not marked). The gate's owner policy
+decided the same before the handler ran; it is asked again at the write, so
+an owner taken off or a mark set while the request waits is refused its
+write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
+`uniqueMember` and `memberUid` of one entry in this realm's `ou=groups`
+(`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
+open to its owners now — and never a console roster group (read, write,
+or the Security Administrator's, refused by DN: `ownership.protectionOf()`
+names `admin.readGroup` and `admin.writeGroup` but NOT
+`admin.securityGroup`). A role's or a group's name is not covered.
+`tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
+over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
+4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
+caller is told it was not allowed rather than given the action's own 400.
+
+## Transaction replay protection (#2447)
+
+`admin_transactions.ts` is create, status and revoke for the management
+document. Its probes are `postAdminTransactionsProbe` (`api`) and
+`postAdminTransactionsProbeNavigation` (`navigation`). **Since #2491 the
+sensitive acts are marked in `management.tsp`** — passwords, second
+factors, deletions, console roles, signing-key and KEK rotation, client
+secrets, krbtgt, role members, grants; `tests/transaction_protection.js`
+holds the list. The route table is hand-built, so `wire()` derives each
+marked row's (or action's) `Iya-Transaction-ID` parameter from
+`transactions.json` (`declareTransactionHeaders()`) rather than 35 rows
+carrying it by hand. `GET /admin-api` and
+`GET /admin-api/console/operations` both add `transaction` on every
+row, `{ type }` or `null`. The console document declares no transaction
+operations of its own. The binding rules are `common/CLAUDE.md`.
+
+The operation ids are this document's own. The registry stores the
+operation id and not the document, so an account probe's id is not a
+management declaration.
+
+The management gate refuses a missing scope before the route wrapper.
+Create, revoke and the probes need `admin:write`. Status is
+`readsOnly`, so it needs `admin:read` and is counted as an admin read.
+A token that lacks the scope never creates an identifier. The account
+API counts the write before the handler challenges the target scope;
+this gate does not.
+
+`proceed()` calls `enforce()` after a dual-control hold returns false
+and before the handler. A 202 hold does not redeem. `replayHeld()`
+calls the handler directly and bypasses the wrapper. A marked act that is
+dual-controlled (a held 202) therefore leaves its identifier issued, to
+expire; the approval's replay is the second administrator's act, not the
+first one's call.
+
+The probes declare `Iya-Transaction-ID` on the route. `queryRefused`
+runs before `enforce`, and an undeclared header is `STS-API-0144`.
+Create, status and revoke are unmarked, so they do not declare it. The
+body is checked before `proceed()`. A schema 400 does not redeem.
+
+The registry is required inside the handler. When that require fails,
+every POST that reached `proceed()` is 503 `STS-TXN-0014`. A GET is
+not. A throw from create itself, once the module has loaded, is
+`STS-TXN-0001`; status and revoke throw as `STS-TXN-0014`. The
+sentences are
+`{ ok: false, errors, error }`. They are not catalog keys.
+`requiredScopes` on create is `['admin:write']`, a backstop behind the
+gate. The caller is the token's subject, realm, client and scopes, and
+`jti` from `res.locals.apiTokenClaims`. An empty subject is
+`STS-TXN-0004` before anything is written. Development with
+`adminApi.authRequired` off has no caller and no `jti`, so create
+refuses the same way. Nothing invents a `jti`.
+
+The five routes have no console page. `mirrors` says the console calls
+the path. `tests/protocol/admin_api.js` accepts that string. The
+console's helper is `admin-ui/CLAUDE.md`.

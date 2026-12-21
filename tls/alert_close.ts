@@ -80,13 +80,14 @@ config.registerLogger(log);
 
 // LDAPS's ERROR_CLOSE_MS, for its measurement: under load 18 of 18 runs kept
 // the alert with two seconds, against 5 of 8 losing it with none.
-const CLOSE_DELAY_MS = 2000;
+import TlsProperties = require('./properties');
+const CLOSE_DELAY_MS = TlsProperties.CLOSE_DELAY_MS;
 // How many failed connections one listener holds at once. A flood of bad
 // records costs at most this many descriptors for CLOSE_DELAY_MS.
-const MAX_HELD = 256;
+const MAX_HELD = TlsProperties.MAX_HELD;
 // The bound reached is what a flood does: the first, then a count at most
 // once a minute (`connect_refusal.ts`'s arrangement).
-const LOG_EVERY_MS = 60000;
+const LOG_EVERY_MS = TlsProperties.LOG_EVERY_MS;
 
 // Per listener: what it holds and its bounds.
 interface Listener {

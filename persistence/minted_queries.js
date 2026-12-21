@@ -193,15 +193,16 @@ function positional(text, values) {
 }
 
 // The most rows one page answers.
-const PAGE_LIMIT = 500;
+const PersistenceProperties = require('./properties');
+const PAGE_LIMIT = PersistenceProperties.PAGE_LIMIT;
 
 // The most rows `minted.newest` answers: a console list, not a walk.
-const NEWEST_LIMIT = 1000;
+const NEWEST_LIMIT = PersistenceProperties.NEWEST_LIMIT;
 
 // The most rows one index key answers. An index key is a family, a person:
 // a few rows, and a bound keeps a key that collects thousands from holding
 // the bridge.
-const BY_INDEX_LIMIT = 10000;
+const BY_INDEX_LIMIT = PersistenceProperties.BY_INDEX_LIMIT;
 
 /**
  * Builds one named statement, for PostgreSQL unless `engine` says MariaDB.

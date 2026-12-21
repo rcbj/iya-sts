@@ -488,7 +488,11 @@ encrypted to by ECDH-ES key agreement** (ConcatKDF, `kw-aes256`; XML Encryption
 1.1 section 5.6.4) whatever the key transport says; until #168 that certificate
 made the encryption throw and the assertion went out in clear
 (`STS-SAML-0012`). The default key transport is still `rsa-oaep-mgf1p`, which
-is what most deployed service providers read.
+is what most deployed service providers read. **One whose encryption
+certificate is ML-KEM is encapsulated to** (#2601; `common/CLAUDE.md`, *XML
+Encryption with ML-KEM*): `sp_metadata.ts`' `certificateProblem()` takes RSA
+or ML-KEM and nothing else, so an ML-DSA or EC key in an unqualified
+KeyDescriptor is still a signing key only.
 
 **`rsa-1_5` IS BLEICHENBACHER-BROKEN AND IS OFFERED ANYWAY — IN DEVELOPMENT
 MODE**, because a great many deployed service providers accept nothing else and
@@ -1300,9 +1304,11 @@ consumption; with none, halfway to validUntil), or **fresh**.
   entry with no URL refreshes from MDQ. **In product what an answer may
   REGISTER depends on who started the lookup** (#112) — see the last section.
 * **The address rule now applies here too**: every fetch asks
-  `federation_http.ts`'s `vetHost()`, so product mode refuses a host that
-  resolves to an internal address (`STS-SAML-0079`) and pins the connection to
-  the address it checked. The SP-metadata fetcher had never asked.
+  `federation_http.ts`'s `vetHost()`, so product mode dials a private
+  address and pins the connection to the address it checked, when
+  `security.outboundAllowedHosts` admits it (`STS-SAML-0079`). A literal
+  public IP or cloud metadata address is refused. The SP-metadata fetcher
+  had never asked.
 
 ### The artifact's caller (SAML 2.0 and 1.1)
 
@@ -1447,6 +1453,10 @@ that answered the AuthnRequest and read by whichever answers `GET
 /admin-api/saml2`, and as a map per process it was empty on the others
 (`sts_saml_unregistered`, single-node). The log-once and hourly-summary state
 stays per process.
+Two nodes refusing one entityID each wrote the row they read plus one, so
+the rows MERGE (`SpMetadata.mergeRefusal()`, #2903): the larger count, the
+earlier first and the later last refusal, and the later reason. Display
+only; nothing decides on it.
 
 **"Registered" means a provider of that profile** — an entry of the kind, or
 one declared for the family in `appAllowedProtocol` — not any application whose
@@ -1934,3 +1944,79 @@ provider's `AuthnRequestsSigned` and `WantAssertionsSigned`; so did an
 `AssertionConsumerService`'s `isDefault` in `sp_metadata.ts`, and WS-Trust's
 `Forwardable` and `Delegatable` (`ws-trust/CLAUDE.md`).
 
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`SamlProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.
+
+## A SIGNATURE THAT FAILED IS NOT A SIGNATURE SWITCHED OFF (#1865, 2026-12-19)
+
+**Until #1865 seven signers here caught a signing failure, logged it, and
+sent the document UNSIGNED, in every mode**: both assertion builders
+(`STS-SAML-0023`, `0024`), both profiles' `<samlp:Response>` (`0013`,
+`0033`), the LogoutRequest and the LogoutResponse (`0013`), and the
+realm's one metadata document (`0014`). The comments argued that "an
+unsigned response that a relying party rejects is a diagnosable failure".
+That assumes the relying party checks, and the profiles require the
+signature exactly because one may not: sstc-saml-bindings-1.1 section
+4.1.2.4 (the Browser/POST Response MUST be signed), saml-profiles-2.0-os
+section 4.1.3.5 (every assertion protected by a signature on it or on the
+Response; with the signer broken, both fell back together), section 4.4
+(Single Logout's front-channel messages authenticated, which is the
+signature). And it was the one road to an unsigned document that product
+mode never saw: `saml11.signResponse` off is refused in product, a signer
+that FAILED reached the same wire in any mode.
+
+**Every one of them now THROWS `SigningFailure` (`signing_failure.ts`)**,
+which writes the `log.error` under the signer's code and a
+`protocol.failure` audit row where the failure is detected, so a caller
+that only catches and answers records nothing twice. **No mode predicate
+weakens it.** `sign: false`, `saml2.signResponse` / `saml11.signResponse`
+off and the assertion-signing settings stay the only ways to an unsigned
+document, so the unsigned case is still testable on purpose.
+
+**The door decides the answer, and each was chosen from what the
+specification gives it and what can still be said:**
+
+| Where | The answer | Why |
+|---|---|---|
+| SAML 2.0 SSO, the assertion or the Response (`issueSignInResponse()`) | a Response carrying `Responder` and NO assertion, delivered to the ACS, signed as every Response for that SP is (`signingFailedAnswer()`); if that cannot be signed either, the error page, nothing posted | saml-core-2.0-os 3.2.2 gives an identity provider that cannot do what was asked `Responder`; the ACS is known here, so the protocol's own answer comes first. With one key signing both, the page is the usual outcome |
+| SAML 2.0 refusal Responses elsewhere on `/saml2/sso` and `/saml2/unsolicited` | the error page (the route's `SigningFailure.guard()`) | the Response that could not be signed already WAS the protocol's error |
+| `/saml2/slo` | the error page, no LogoutResponse posted or redirected | an unsigned front-channel logout message is what 4.4 forbids, and an unsigned "Success" would be worse than none |
+| a LogoutRequest in `logoutTargetsFor()` | the row kept with `url: ''` and `notSigned: <code>`; the IdP-initiated page says why | the session is ended either way; the SP is named, and no unsigned request is offered |
+| SAML 1.1 Browser/POST (`/saml11/sso`) | the error page, nothing posted | there is no request, so no error Response exists to send |
+| the SOAP back channels (`/saml2/aa`, `/saml11/responder`) | `soapSigningFailed()`: an UNSIGNED Response, `Responder`, NO assertion, InResponseTo from the request | the channel is the caller's own connection, authenticated before anything was built; a Response with nothing in it carries nothing a signature protects, and signing it would fail the same way. A spent artifact stays spent: the assertion is not released unsigned on a retry |
+| the metadata (`/saml2/metadata`, `/saml11/metadata`, `wsfed.sendMetadata()`) | `metadataSigningFailed()`: 500, `text/plain`, no document | an unsigned document in place of the signed one is one nothing vouches for; a consumer keeps the copy it holds |
+| WS-Federation (`tokenNotSigned()`) | its error page, no wresult | section 13 has no error message to post; the same answer as a token that cannot be encrypted |
+| WS-Trust | the `soap:Receiver` fault it always gave an exception, marked with the builder's code instead of `STS-WSTRUST-0015` | the fault is already the protocol's answer |
+| the PEP proxy (`pepProxyResponse()`) | `{ ok: false, policy: false, errorCode }` | the proxy's own refusal (`STS-XACML-0235`) |
+| GNAP's SAML assertion, federation's SP-side AuthnRequest and SLO messages, `/crypto/metadata` signed.xml, WS-Trust's message signature | unchanged: none of them ever caught the failure, so it already propagated to a 500 or to the family's own refusal (`STS-WSTRUST-0086`) | nothing unsigned left by those roads before #1865 |
+
+**`SigningFailure.guard()` wraps a route**: a signing failure it throws or
+rejects with is marked and answered; every other error goes on exactly as
+before, and a handler that answers synchronously still does (the in-process
+tests read the response without awaiting). **The pages show no code and no
+library message**: the code is marked on the response and the reason is in
+the log under it, as `wsfed.refuseUnencrypted()` already argued. The page's
+sentence is `samlErrors.refusal.signingFailed` and its background
+`samlErrors.background.signingFailed` alone (`caseBackgroundOnly`), because
+the profile's own background ("the request never named somewhere to send
+one") is not why.
+
+The assertion record (`admin_stats.recordAssertion()`) is made before the
+attempt and corrected to `signed: false`, as before. A SAML 2.0 session
+records no sign-in to a service provider before both signatures exist; a
+SAML 1.1 session has recorded the relying party (`saml11RelyingParties`,
+which only the console reads) before `deliver()` signs the Browser/POST
+Response, and keeps that row when it cannot.
+
+`tests/saml_signing_fail_closed.js` drives every row above with a signer that
+throws, handed to each instance through its deps, in development and in
+product.

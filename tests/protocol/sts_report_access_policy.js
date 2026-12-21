@@ -61,6 +61,7 @@ const names = require("./random_username.js");
 const consoleSignin = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -183,7 +184,7 @@ async function api(session, method, path, body) {
       json = null;
     }
     r = { status: raw.status, text: text, json: json };
-    if (!(raw.status === 401 && /use_dpop_nonce/.test(
+    if (!(raw.status === HttpStatus.UNAUTHORIZED && /use_dpop_nonce/.test(
       String(raw.headers.get("www-authenticate") || "") + text))) {
       break;
     }
@@ -356,7 +357,8 @@ async function signInScoped(rb, user, scope) {
         new URL(location, rb + "/").toString(), cookies.header());
       cookies.keep(answered);
       at = authnSignin.responseLike(answered);
-    } else if (at.status === 302 || at.status === 303) {
+    } else if (at.status === HttpStatus.FOUND || at
+      .status === HttpStatus.SEE_OTHER) {
       at = await hop(new URL(location, rb + "/").toString());
     } else {
       break;
@@ -383,11 +385,13 @@ async function signInScoped(rb, user, scope) {
         .toString() });
     key.keepNonce(r);
     issued = { status: r.status, json: await r.json() };
-    if (!(r.status === 400 && issued.json.error === "use_dpop_nonce")) {
+    if (!(r.status === HttpStatus.BAD_REQUEST && issued.json
+      .error === "use_dpop_nonce")) {
       break;
     }
   }
-  assert.strictEqual(issued.status, 200, "the report code of " + user +
+  assert.strictEqual(issued.status, HttpStatus.OK, "the report code of " +
+                     user +
     " should redeem; it answered " + JSON.stringify(issued.json));
   log.debug("Leaving signInScoped().");
   return { scope: String(issued.json.scope || ""),
@@ -410,12 +414,13 @@ async function machineToken(rb, id, scope) {
         resource: rb + "/report-api" }).toString() });
     key.keepNonce(r);
     issued = { status: r.status, json: await r.json() };
-    if (!(r.status === 400 && issued.json.error === "use_dpop_nonce")) {
+    if (!(r.status === HttpStatus.BAD_REQUEST && issued.json
+      .error === "use_dpop_nonce")) {
       break;
     }
   }
   log.debug("Leaving machineToken(). " + issued.status);
-  return issued.status === 200
+  return issued.status === HttpStatus.OK
     ? { scope: String(issued.json.scope || ""),
         token: issued.json.access_token, key: key, rb: rb }
     : { error: issued.json.error, status: issued.status };
@@ -579,18 +584,18 @@ async function test() {
   };
   let r = await at(tOwner, "GET", "");
   check("C1. a report user reaches the API", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
   });
   r = await at(tNone, "GET", "");
   check("C3. a token with no report scope is 403 insufficient_scope",
         function () {
-    assert.strictEqual(r.status, 403, brief(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, brief(r));
     assert.strictEqual(r.json.error, "insufficient_scope");
   });
   r = await at(tApp, "GET", "");
   check("C4. an application's own token reaches the API (STS-REPORT-0016 " +
         "is retired)", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
   });
   const document = { source: "users", select: ["username"], limit: 3 };
   const define = async function (session, name) {
@@ -623,7 +628,7 @@ async function test() {
   check("C7. the owner shares it with the group (found through " +
         "/report-api/groups)", function () {
     assert.ok(groupDn, brief(groups));
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
   });
   const get = async function (session, id) {
     return (await at(session, "GET", "/definitions/" + id)).status;
@@ -722,9 +727,10 @@ async function test() {
   check("C30-C31. a direct member reaches the API, and the same token is " +
         "refused 403 on the next call once the role is gone: held and " +
         "carried (STS-REPORT-0018)", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(d4, "the definition before the role went");
-    assert.strictEqual(afterRole.status, 403, brief(afterRole));
+    assert.strictEqual(afterRole.status, HttpStatus.FORBIDDEN,
+                       brief(afterRole));
     assert.ok(/holds no role/.test(afterRole.text), brief(afterRole));
   });
   log.info("=== C. the reports application's Shared Signals inbox ===");
@@ -756,7 +762,7 @@ async function test() {
     assert.strictEqual(signals.shared.json.scope, "own",
                        brief(signals.shared));
     assert.ok(!signals.shared.text.includes(ownerSub), brief(signals.shared));
-    assert.strictEqual(signals.app.status, 200, brief(signals.app));
+    assert.strictEqual(signals.app.status, HttpStatus.OK, brief(signals.app));
     assert.strictEqual(signals.app.json.total, 0, brief(signals.app));
   });
 
@@ -766,7 +772,7 @@ async function test() {
     p_permitReportSharing: "no" });
   check("precondition: an access-control override built with " +
         "permitReportSharing no is in force", function () {
-    assert.strictEqual(built.status, 200, brief(built));
+    assert.strictEqual(built.status, HttpStatus.OK, brief(built));
   });
   const without = [await get(tOwner, D1), await get(tShared, D1),
                    await get(tAdmin, D1), await get(tApp2, D3)];
@@ -781,7 +787,7 @@ async function test() {
   const restored = [await get(tShared, D1), await get(tAdmin, D1)];
   check("E5. with the override gone the built-in document decides again",
         function () {
-    assert.strictEqual(removed.status, 200, brief(removed));
+    assert.strictEqual(removed.status, HttpStatus.OK, brief(removed));
     assert.deepStrictEqual(restored, [200, 200], JSON.stringify(restored));
   });
 
@@ -791,13 +797,14 @@ async function test() {
   check("F12-F13. Admin Write's token reaches the realm's report API and " +
         "is believed in no other realm (401 at the default realm's)",
         function () {
-    assert.strictEqual(elsewhere.status, 401, brief(elsewhere));
+    assert.strictEqual(elsewhere.status, HttpStatus.UNAUTHORIZED,
+                       brief(elsewhere));
   });
   const cwHere = await api(tCw, "GET", "/definitions");
   const crHere = await api(tCr, "GET", "/definitions");
   check("F1. Admin Write lists every definition as a report administrator; " +
         "Admin Read only its own", function () {
-    assert.strictEqual(cwHere.status, 200, brief(cwHere));
+    assert.strictEqual(cwHere.status, HttpStatus.OK, brief(cwHere));
     assert.ok(cwHere.json.total >= 2, brief(cwHere));
     assert.strictEqual(crHere.json.total, 0, brief(crHere));
   });

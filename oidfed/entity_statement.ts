@@ -91,10 +91,6 @@ const CODE_TYP = 'STS-OIDFED-0011';
 const CODE_ALG = 'STS-OIDFED-0012';
 const CODE_KID = 'STS-OIDFED-0013';
 const CODE_SIGNATURE = 'STS-OIDFED-0014';
-const CODE_CLAIM = 'STS-OIDFED-0015';
-const CODE_TIME = 'STS-OIDFED-0016';
-const CODE_CRIT = 'STS-OIDFED-0017';
-const CODE_PLACEMENT = 'STS-OIDFED-0018';
 const CODE_METADATA = 'STS-OIDFED-0019';
 
 interface Read {
@@ -121,7 +117,8 @@ interface Signer {
  * always the caller's decision. A library of static methods.
  */
 // ECMA-262's limit on a time value.
-const MAX_DATE_MS = 8.64e15;
+import OidfedProperties = require('./properties');
+const MAX_DATE_MS = OidfedProperties.MAX_DATE_MS;
 
 class EntityStatement {
   /**

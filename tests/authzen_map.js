@@ -49,6 +49,7 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'authzen_map',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const catalogue = require('../authzen/authzen_catalogue');
 const map = require('../authzen/authzen_map');
@@ -525,10 +526,10 @@ function theDecision(t) {
 // says — true for a staff subject, false otherwise.
 function thePublishedExample(t) {
   log.debug("Entering thePublishedExample().");
-  t.log.info('=== X. docs/v1.2.0/authzen.md\'s worked example ===');
+  t.log.info('=== X. docs/v1.2.x/authzen.md\'s worked example ===');
   const fs = require('fs');
   const text = fs.readFileSync(require('path').join(__dirname, '..', 'docs',
-                                                     'v1.2.0', 'authzen.md'),
+                                                     'v1.2.x', 'authzen.md'),
                                'utf8');
   const start = text.indexOf('namespace docs {');
   const block = start >= 0 ? text.slice(start, text.indexOf('```', start))
@@ -688,7 +689,7 @@ function theSharedTable(t) {
     const read = map.read(one.body, shared);
     const code = read.refusal ? read.refusal.code : '';
     if (code !== one.code ||
-        (read.refusal && read.refusal.status !== 400)) {
+        (read.refusal && read.refusal.status !== HttpStatus.BAD_REQUEST)) {
       different.push(one.what + ': expected "' + one.code + '", got "' +
                      code + '"');
       return;

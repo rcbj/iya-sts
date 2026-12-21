@@ -64,7 +64,7 @@ async function primitivesMatchPublishedVectors(t) {
              'published vectors ===');
   const cryptoLib = require('../common/crypto');
   const kcrypto = require('../kerberos/krb5_crypto.js');
-  const prim = require('../kerberos/krb5_primitives.js');
+  const kbytes = require('../kerberos/krb5_bytes.js');
   const hex = function (b) {
     log.debug("Entering hex().");
     log.debug("Leaving hex().");
@@ -111,8 +111,8 @@ async function primitivesMatchPublishedVectors(t) {
     20: '67f6ea530aea85a37dcbb23349ea52dcc61ca8493ff557252327fd8304341584' };
   for (const etype of [17, 18, 23, 19, 20]) {
     const profile = kcrypto.etypeById(etype);
-    const k1 = await profile.stringToKey('key1', prim.utf8('key1'), null);
-    const k2 = await profile.stringToKey('key2', prim.utf8('key2'), null);
+    const k1 = await profile.stringToKey('key1', kbytes.utf8('key1'), null);
+    const k2 = await profile.stringToKey('key2', kbytes.utf8('key2'), null);
     const out = cryptoLib.krbFxCf2({ etype: etype, key: k1 },
                                    { etype: etype, key: k2 }, 'a', 'b');
     t.check(hex(out.key) === cf2[etype] && out.etype === etype,
@@ -309,7 +309,7 @@ async function productChild() {
   const service = require(R + '/kerberos/krb5_service.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const asn1 = require(R + '/kerberos/krb5_asn1.js');
   const gss = require(R + '/kerberos/krb5_gss.js');
   const directory = require(R + '/ldap/ldap_server');
@@ -360,7 +360,7 @@ async function productChild() {
     const etype = 18;
     const profile = kcrypto.etypeById(etype);
     const key = o.key || await profile.stringToKey(password,
-      prim.utf8(REALM + (Array.isArray(name) ? name.join('') : name)), null);
+      kbytes.utf8(REALM + (Array.isArray(name) ? name.join('') : name)), null);
     const padata = [];
     if (!o.bare) {
       const now = new Date();
@@ -419,7 +419,7 @@ async function productChild() {
     const body = { kdcOptions: [], cname: { type: 1, name: [name] },
                    realm: REALM, sname: { type: 2, name: ['krbtgt', REALM] },
                    till: new Date(Date.now() + 3600000), nonce: nonce,
-                   etypes: [18] };
+                   etypes: o.etypes || [18] };
     const raw = msgs.encKdcReqBody(body);
     const inner = await build(armorKey);
     const fastBytes = codec.encFastReq({ fastOptions: o.fastOptions || [],
@@ -507,7 +507,7 @@ async function productChild() {
 
   const ltkOf = async function (name, password) {
     return { etype: 18, key: await kcrypto.etypeById(18).stringToKey(
-      password, prim.utf8(REALM + name), null) };
+      password, kbytes.utf8(REALM + name), null) };
   };
   const encChallenge = function (name, password) {
     return async function (armorKey) {
@@ -540,7 +540,8 @@ async function productChild() {
   const PW = 'Correct-Horse-Battery-9!';
   // The realm's attribute policy (#396) requires givenName, sn and mail of
   // every person in product mode.
-  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit'].forEach(function (who) {
+  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit',
+   'kfotp20'].forEach(function (who) {
     directory.createUser(who, { invent: false, attributes: {
       givenName: 'Fast', sn: who, mail: who + '@example.test' } });
     credentials.setPassword(who, PW);
@@ -552,6 +553,13 @@ async function productChild() {
   const confirmCode = codeAt(began, confirmAt);
   out.steps.confirmed = credentials.confirmTotpEnrolment('kfotp',
                                                          confirmCode).ok;
+  // A SECOND HOLDER, for the PIN over an RFC 8009 enctype (#2404): their
+  // aes256-cts-hmac-sha384-192 key is made at krb5.s2kIterations' 600000 in
+  // product, and the PIN must be derived at that count to match it.
+  const began20 = credentials.beginTotpEnrolment('kfotp20', {});
+  const confirm20At = Date.now();
+  out.steps.confirmed20 = credentials.confirmTotpEnrolment('kfotp20',
+    codeAt(began20, confirm20At)).ok;
   out.steps.required = credentials.setMfaRequired('kfreq', true).ok;
   out.demand = {
     otp: personKeys.personSecondFactor('kfotp'),
@@ -671,6 +679,76 @@ async function productChild() {
                   strengthened: good.strengthened, flags: good.flags };
   out.otpReplay = brief(await fastReq('kfotp',
     otpRequest(challenge, cookie, PW, nextCode)));
+  // --- 4d-i. the cheap refusals come before the PIN's PBKDF2 (#2488) ---
+  // Every string-to-key the KDC makes is counted, so "refused before the
+  // PIN" is observed rather than inferred from a code.
+  let derivations = 0;
+  const wrapped = [17, 18, 19, 20].map(function (id) {
+    const e = kcrypto.etypeById(id);
+    const original = e.stringToKey;
+    e.stringToKey = function () {
+      derivations += 1;
+      return original.apply(this, arguments);
+    };
+    return function () {
+      e.stringToKey = original;
+    };
+  });
+  const derivedFor = async function (fn) {
+    const before = derivations;
+    const r = brief(await fn());
+    r.derivations = derivations - before;
+    return r;
+  };
+  try {
+    out.otpNotACode = await derivedFor(function () {
+      return fastReq('kfotp', otpRequest(challenge, cookie, PW,
+                                         'not-a-code'));
+    });
+    const demand = credentials.secondFactorDemand;
+    credentials.secondFactorDemand = function (name) {
+      return Object.assign({}, demand(name), { totp: false });
+    };
+    try {
+      out.otpNoCodeHeld = await derivedFor(function () {
+        return fastReq('kfotp', otpRequest(challenge, cookie, PW,
+                                           '123456'));
+      });
+    } finally {
+      credentials.secondFactorDemand = demand;
+    }
+    out.otpShapedWrongPin = await derivedFor(function () {
+      return fastReq('kfotp', otpRequest(challenge, cookie,
+                                         'Not-The-Password-1!', '123 456'));
+    });
+  } finally {
+    wrapped.forEach(function (restore) {
+      restore();
+    });
+  }
+  // --- 4d-ii. the PIN over enctype 20, whose key is at a raised count ---
+  const keys20 = personKeys.personKeys('kfotp20');
+  out.otp20Iterations = keys20 && keys20.iterations
+    ? keys20.iterations[20] : null;
+  const first20 = await fastReq('kfotp20', async function () {
+    return [];
+  }, { etypes: [20] });
+  const challenge20Pa = (first20.padata || []).filter(function (p) {
+    return p.type === codec.PA.OTP_CHALLENGE;
+  })[0];
+  const cookie20 = (first20.padata || []).filter(function (p) {
+    return p.type === codec.PA.FX_COOKIE;
+  })[0];
+  const challenge20 = challenge20Pa
+    ? codec.readOtpChallenge(challenge20Pa.value) : null;
+  const next20 = codeAt(began20, confirm20At + began20.period * 1000);
+  out.otp20WrongPin = challenge20 ? brief(await fastReq('kfotp20',
+    otpRequest(challenge20, cookie20, 'Not-The-Password-1!', next20),
+    { etypes: [20] })) : null;
+  const good20 = challenge20 ? await fastReq('kfotp20',
+    otpRequest(challenge20, cookie20, PW, next20), { etypes: [20] }) : null;
+  out.otp20Good = good20 ? { ok: good20.ok, code: good20.code,
+    eText: good20.eText, finishedOk: good20.finishedOk } : null;
   // THE SAME REQUEST, BYTE FOR BYTE: the armor opens (its Authenticator is
   // not what is checked for replay), and the encrypted challenge inside it is
   // the ciphertext the KDC has already spent.
@@ -715,7 +793,7 @@ async function productChild() {
   }
   // What a service ticket's authorization data holds, opened with the key
   // the service holds — the test reads the CAMMAC itself, with the codec,
-  // and checks the svc-verifier with the vendored checksum.
+  // and checks the svc-verifier with the codec's checksum.
   async function indicatorsIn(ticket, key) {
     const part = msgs.readEncTicketPart(await kcrypto.etypeById(
       ticket.encPart.etype).decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET,
@@ -818,7 +896,7 @@ function inAProductChild(t) {
   const run = childProcess.spawnSync(process.execPath, ['-e', script], {
     env: Object.assign(clean, {
       LOG_LEVEL: 'fatal', KF_ROOT: ROOT, KF_OUT: outFile,
-      STS_MODE: 'product', STS_TOTP_WINDOW: '1', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
+      STS_MODE: 'product', STS_TOTP_WINDOW: '1', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
       KRB5_KRBTGT_PASSWORD: 'fast-otp-' +
                             nodeCrypto.randomBytes(12).toString('hex'),
       STS_KEYS_SOURCE: 'persisted', STS_KEYS_KEK_PROVIDER: 'file',
@@ -1002,6 +1080,33 @@ function otpPreauthentication(t, r) {
   t.check(!r.otpReplay.ok && r.otpReplay.code === 24,
           'the same code a second time is refused',
           JSON.stringify(r.otpReplay));
+  t.check(!r.otpNotACode.ok && r.otpNotACode.code === 24 &&
+          r.otpNotACode.derivations === 0,
+          'A VALUE THAT CANNOT BE A CODE IS REFUSED BEFORE THE PIN: ' +
+          'PREAUTH_FAILED and no string-to-key (#2488)',
+          JSON.stringify(r.otpNotACode));
+  t.check(!r.otpNoCodeHeld.ok && r.otpNoCodeHeld.code === 24 &&
+          r.otpNoCodeHeld.derivations === 0,
+          'a principal holding no one-time code is refused before the PIN: ' +
+          'PREAUTH_FAILED and no string-to-key (#2488)',
+          JSON.stringify(r.otpNoCodeHeld));
+  t.check(!r.otpShapedWrongPin.ok && r.otpShapedWrongPin.code === 24 &&
+          r.otpShapedWrongPin.derivations > 0,
+          'the control: a code-shaped value (spaces allowed) with a wrong ' +
+          'PIN still derives the PIN and is PREAUTH_FAILED',
+          JSON.stringify(r.otpShapedWrongPin));
+  t.check(r.steps.confirmed20 === true && r.otp20Iterations === 600000,
+          'a holder\'s aes256-cts-hmac-sha384-192 key is made at 600000 ' +
+          'iterations in product (#2404)', JSON.stringify({
+            confirmed: r.steps.confirmed20, iterations: r.otp20Iterations }));
+  t.check(!!r.otp20WrongPin && !r.otp20WrongPin.ok &&
+          r.otp20WrongPin.code === 24,
+          'over enctype 20 a wrong PIN is still PREAUTH_FAILED',
+          JSON.stringify(r.otp20WrongPin));
+  t.check(!!r.otp20Good && r.otp20Good.ok && r.otp20Good.finishedOk,
+          'and the RIGHT password as the PIN signs in: it is derived at the ' +
+          'held key\'s 600000 iterations, not the RFC default (#2404)',
+          JSON.stringify(r.otp20Good));
   log.debug("Leaving otpPreauthentication().");
 }
 

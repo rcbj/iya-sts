@@ -64,15 +64,19 @@ import config = require('./config');
 import hardwareTokens = require('./hardware_tokens');
 import errorCodes = require('./error_codes');
 import audit = require('./audit');
+import holderLock = require('./holder_lock');
 
 type Json = any;
 
 // The defaults of the two lifetime settings: what the code held until the
 // #1955 review.
-const SOFTWARE_LIFETIME_S = 300;
-const HARDWARE_LIFETIME_S = 3600;
+import CommonProperties = require('./properties');
+const SOFTWARE_LIFETIME_S = CommonProperties.SOFTWARE_LIFETIME_S;
+const HARDWARE_LIFETIME_S = CommonProperties.HARDWARE_LIFETIME_S;
+// pki.personSshCertificateMax's default, where the setting cannot be asked.
+const DEFAULT_PERSON_MAX = CommonProperties.DEFAULT_PERSON_MAX;
 const KRL_JOB = 'ssh-user-ca.krl';
-const KRL_EVERY_MS = 5 * 60 * 1000;
+const KRL_EVERY_MS = CommonProperties.KRL_EVERY_MS;
 
 // Names that are never a GROUP principal (header): the system accounts a
 // Unix host has, whose certificate would be a root shell or a service's.
@@ -84,7 +88,7 @@ const RESERVED = ['root', 'toor', 'daemon', 'bin', 'sys', 'sync', 'adm',
 
 // The largest challenge accepted beside an attestation: `ssh-keygen`
 // writes 32 random bytes unless given a file.
-const MAX_CHALLENGE = 1024;
+const MAX_CHALLENGE = CommonProperties.MAX_CHALLENGE;
 
 const BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -580,13 +584,80 @@ class SshUserCa {
         'The requested lifetime exceeds the limit for this key\'s evidence (' +
         maximum + ' seconds).');
     }
+    // HOW MANY ONE PERSON MAY HOLD (ASVS 5.0.0 5.2.4, #2321). Each issuance
+    // adds rows that stay until they expire, revoked or not, so the rate
+    // limit alone bounded a person's total only by time. Counted from the
+    // register's owner index (`sshUserCertificatesOfAsync()`, the person's
+    // own rows and nothing else), and asked of the person's door and an
+    // administrator's alike.
+    //
+    // **NAMED, COUNTED WHOLE, AND UNDER THE HOLDER'S LOCK** (#2373's review):
+    // an issuance names its subject or is refused (STS-SSHCA-0013), where
+    // one with none skipped the cap; it counts the ML-DSA twin
+    // `pki.sshUserCaPqcAlongsideClassical` issues beside the classical one,
+    // where a person at 19 of 20 ended at 21; and the count and the issuance
+    // run under `holder_lock.js`, so two at once on two nodes cannot both
+    // pass it. An issuance that outlasted the lock revokes what it made
+    // (STS-PKI-0319).
+    if (!s.subject) {
+      log.debug("Leaving SshUserCa.issue(). No subject.");
+      return this.refuse('STS-SSHCA-0013', 'An SSH user certificate is ' +
+        'issued to a person named by their subject, and none was named.');
+    }
+    const lock: Json = await holderLock.acquire({ realm: s.realm,
+      kind: 'ssh', purpose: 'user', holderKind: 'person',
+      holder: String(s.subject), noun: 'SSH user certificate' });
+    if (!lock.ok) {
+      log.debug("Leaving SshUserCa.issue(). The holder's lock was not " +
+                "taken.");
+      return lock.refusal;
+    }
+    let issued: Json = null;
+    try {
+      const most = Math.floor(Number(this.setting(
+        'pki.personSshCertificateMax', DEFAULT_PERSON_MAX)));
+      const held: Json[] =
+        typeof certificate.sshUserCertificatesOfAsync === 'function'
+        ? await certificate.sshUserCertificatesOfAsync(s.realm,
+                                                       String(s.subject))
+        : [];
+      const twin = this.setting('pki.sshUserCaPqcAlongsideClassical',
+                                false) === true &&
+                   this.setting('pki.sshUserCaPqcOnly', false) !== true;
+      const adds = twin ? 2 : 1;
+      if (Number.isFinite(most) && most > 0 && held.length + adds > most) {
+        log.info(this.deps.errorCodes.tag('STS-SSHCA-0012') +
+                 'ssh-user-ca: ' + s.username + ' holds ' + held.length +
+                 ' unexpired SSH user certificates, and ' + adds + ' more ' +
+                 'would pass pki.personSshCertificateMax (' + most + '); ' +
+                 'the issuance was refused.');
+        log.debug("Leaving SshUserCa.issue(). At the per-person cap.");
+        return this.refuse('STS-SSHCA-0012', 'This account already holds ' +
+          held.length + ' unexpired SSH certificates, and this issuance ' +
+          'would add ' + adds + ', past the most it may hold ' +
+          '(pki.personSshCertificateMax). A certificate stops counting ' +
+          'when it expires.');
+      }
+      issued = await certificate.issueSshUserCertificateAsync(s.realm, {
+        subjectBlob: key.blob, principals: principals,
+        ownerSubject: String(s.subject || ''), lifetimeS: lifetimeS,
+        hardwareBound: !!hardwareEvidence,
+        evidence: hardwareEvidence ? String(hardwareEvidence.source) : ''
+      });
+      if (issued && issued.ok && !holderLock.stillHeld(lock)) {
+        for (const serial of [issued.serialHex, issued.pqcSerialHex]) {
+          if (serial) {
+            await certificate.revokeSshUserCertificateAsync(
+              s.realm, serial, String(s.subject || ''));
+          }
+        }
+        log.debug("Leaving SshUserCa.issue(). The holder's lock ran out.");
+        return holderLock.lapsedRefusal('SSH user certificate');
+      }
+    } finally {
+      await holderLock.release(lock);
+    }
     const fingerprint = certificate.sshFingerprint(key);
-    const issued = await certificate.issueSshUserCertificateAsync(s.realm, {
-      subjectBlob: key.blob, principals: principals,
-      ownerSubject: String(s.subject || ''), lifetimeS: lifetimeS,
-      hardwareBound: !!hardwareEvidence,
-      evidence: hardwareEvidence ? String(hardwareEvidence.source) : ''
-    });
     if (!issued || !issued.ok) {
       log.debug("Leaving SshUserCa.issue(). PKI refused.");
       return issued;

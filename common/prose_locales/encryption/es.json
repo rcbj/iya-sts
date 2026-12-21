@@ -128,12 +128,12 @@
     "text": "Quien las tenga puede crear, modificar y eliminar cuentas en el proveedor de identidad remoto. Selladas en reposo cuando las claves persisten y OCULTAS a todo lector, como la credencial de un destino de secretos: solo se abren para la solicitud que las usa."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Los pares de claves de firma de aserciones que `/admin/pki` emite a una PERSONA — `stsAssertionPrivateKey` (2026-09-11) y, para RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "La mitad privada de un par de claves de firma de aserciones que una versión ANTERIOR emitió a una PERSONA — `stsAssertionPrivateKey` y, para RFC 7522, `stsSamlAssertionPrivateKey`. Desde #3036 el par de claves de una persona se entrega una vez y su mitad privada no se guarda"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "El mismo mecanismo que el de la aplicación de arriba y deliberadamente no uno nuevo, con una diferencia que es un hecho sobre los dos titulares: la clave privada de una aplicación se ABRE para un lector que llegó a través de `applications.js`, y nada dibuja la entrada de una persona a través de un módulo que abriría la suya — así que esta se entrega UNA VEZ, por el acto que la crea, y es texto cifrado en todas partes después. La alternativa era una página de la consola que imprimiera la clave privada de una persona en cada visita."
+    "en": "872f5df65ed47dd8",
+    "text": "El mismo mecanismo que el de la aplicación de arriba. Nada la abre para usarla: solo las puertas de emisión y revocación, para saber a qué par de claves pertenece un valor y así conservarlo o descartarlo. Una copia se deja en su sitio en vez de borrarse al actualizar, por decisión del propietario en #3036, y se va con su par de claves."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",
@@ -192,8 +192,8 @@
     "text": "En claro solo donde el proceso no tiene una clave de cifrado de claves duradera — el modo de desarrollo, o un dominio en modo producto en un contenedor de desarrollo — porque sellar con una clave efímera dejaría una credencial que no se abre con nada tras un reinicio. Con una clave duradera los tres se sellan: vea sus filas arriba."
   },
   "encryption.classes.24.what": {
-    "en": "17eed1879e4edb92",
-    "text": "Las once claves poscuánticas por dominio, el certificado de servidor TLS y las autoridades SPIFFE"
+    "en": "a361dd5841f3a5f5",
+    "text": "Las claves poscuánticas por dominio, el certificado de servidor TLS y las autoridades SPIFFE"
   },
   "encryption.classes.24.why": {
     "en": "3d4cea483bdd4763",
@@ -236,12 +236,16 @@
     "text": "HAY UNA CLAVE DE CIFRADO DE CLAVES PARA ESTE SERVICIO, NO UNA POR DOMINIO DE CONFIANZA, Y UNA CLAVE DE CIFRADO DE DATOS POR DOMINIO POR CLASE DE DATOS (#391). Ninguna clave de cifrado de datos se comparte entre dominios, así que un valor de un dominio nunca se sella con una clave con la que se sellan los valores de otro dominio. Pero todas las claves de cifrado de datos se envuelven con la única clave de cifrado de claves, así que un dominio NO es un límite independiente en reposo: quien pueda leer esa clave puede desenvolver las claves de datos de todos los dominios, y rotarla vuelve a envolver las de todos los dominios a la vez."
   },
   "encryption.notes.storage": {
-    "en": "d32a3c6122f1dbc4",
-    "text": "TODO LO QUE NO ESTÁ EN LA TABLA DE ARRIBA ES TEXTO PLANO EN EL ALMACÉN — las entradas del directorio, los grupos, las aplicaciones, los dominios y la configuración, y en modo de desarrollo casi todo. Este servicio sella credenciales y claves privadas y nada más, deliberadamente: el cifrado a nivel de columna deja el texto plano en el registro de escritura anticipada, en archivos temporales cuando un ordenamiento se desborda, en un pg_dump, en las réplicas y en los registros de consultas, así que la capa que cubre todo un almacén va DEBAJO de la base de datos y no dentro de ella. Esa capa es del operador — LUKS o un dataset ZFS cifrado bajo PGDATA, un disco en la nube con una clave administrada por el cliente, o una de las bifurcaciones de PostgreSQL que tiene TDE, ya que la compilación comunitaria no tiene ninguna. docs/v1.2.0/encryption-at-rest.md es la descripción de las opciones de este repositorio."
+    "en": "dfdf2347542c87cf",
+    "text": "TODO LO QUE NO ESTÁ EN LA TABLA DE ARRIBA ES TEXTO PLANO EN EL ALMACÉN — las entradas del directorio, los grupos, las aplicaciones, los dominios y la configuración, y en modo de desarrollo casi todo. Este servicio sella credenciales y claves privadas y nada más, deliberadamente: el cifrado a nivel de columna deja el texto plano en el registro de escritura anticipada, en archivos temporales cuando un ordenamiento se desborda, en un pg_dump, en las réplicas y en los registros de consultas, así que la capa que cubre todo un almacén va DEBAJO de la base de datos y no dentro de ella. Esa capa es del operador — LUKS o un dataset ZFS cifrado bajo PGDATA, un disco en la nube con una clave administrada por el cliente, o una de las bifurcaciones de PostgreSQL que tiene TDE, ya que la compilación comunitaria no tiene ninguna. docs/v1.2.x/encryption-at-rest.md es la descripción de las opciones de este repositorio."
   },
   "encryption.notes.keyResidency": {
     "en": "612d0883b63631fd",
     "text": "Y LA CLAVE NO DEBE VIVIR EN EL DISCO QUE PROTEGE. Un archivo de clave en el mismo volumen sin cifrar que el almacén entrega ambas mitades a quien se lleve el volumen; eso está bien para una pila de desarrollo y es por qué el proveedor `file` es el predeterminado, y no es un despliegue. keys.kekProvider selecciona en su lugar un almacén de secretos."
+  },
+  "encryption.notes.memory": {
+    "en": "af6cfb8292b93dc6",
+    "text": "LO QUE HAY EN MEMORIA, EN EL PROCESO QUE DIBUJÓ ESTA PÁGINA (ASVS 11.7.2). Las claves privadas que OpenSSL analiza se guardan en su montón seguro donde hay uno activado; la clave de cifrado de claves y cada clave de datos se guardan como KeyObjects, nunca como texto; una clave de datos sin usar durante keys.dataKeyIdleS se descarta y se desenvuelve de nuevo en su siguiente uso; y los volcados de memoria están desactivados. La clave de cifrado de claves permanece en este proceso toda su vida salvo que esté en un servicio de gestión de claves o un HSM, y una clave en memoria se libera, no se borra, al descartarse: esto reduce lo que contiene una instantánea de la memoria, no saca las claves de ella."
   },
   "encryption.notes.signingKeys": {
     "en": "42b4a12838250b88",

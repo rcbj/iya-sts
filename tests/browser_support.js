@@ -9,7 +9,7 @@
 // EVERY PAGE SAYS WHAT THIS BROWSER LACKS, IN THE READER'S LANGUAGE (#2220,
 // ASVS 5.0.0 3.1.1).
 //
-// `docs/v1.2.0/browser-requirements.md` listed nine gaps; each is closed and
+// `docs/v1.2.x/browser-requirements.md` listed nine gaps; each is closed and
 // each is held here, in process with stand-ins for a browser, and over HTTP
 // in a child with the whole stack:
 //
@@ -63,6 +63,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'browser_support',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const LOCALES = path.join(ROOT, 'common', 'locales');
@@ -320,8 +321,10 @@ function checkShell(t) {
   };
   const de = i18n.translator(['de'], 'en');
   const html = ShellDocument.document(spec({ translator: de }));
-  const check = html.indexOf('<script src="/web/browser-check.js" defer>');
-  const own = html.indexOf('<script src="/x.js" defer>');
+  // Each tag carries its integrity value and the response's nonce after
+  // `defer` (#2402).
+  const check = html.indexOf('<script src="/web/browser-check.js" defer ');
+  const own = html.indexOf('<script src="/x.js" defer ');
   t.check(check > 0 && own > check,
           'C1. the shell runs /web/browser-check.js, deferred, before its ' +
           'own script');
@@ -332,7 +335,7 @@ function checkShell(t) {
           html.indexOf('<span id="sts-browser-missing"></span>') > 0,
           'C2. the notice is drawn hidden after the opening markup, in the ' +
           'translator\'s language and marked lang="de"', notice && notice[1]);
-  const link = 'href="https://rcbj.github.io/iya-sts/v1.2.0/' +
+  const link = 'href="https://rcbj.github.io/iya-sts/v1.2.x/' +
     'browser-requirements.html#for-people-using-this-service" ' +
     'rel="noopener noreferrer">' + words.requirements + '</a>';
   t.check(/<noscript lang="de"><p>N<\/p><p class="sts-browser-support">/
@@ -355,10 +358,19 @@ function checkShell(t) {
   t.check(refused.indexOf('<script') < 0 &&
           refused.indexOf('sts-browser-check') < 0,
           'C6. a refusal draws no script at all, the check included');
+  // Its scripts by hash and the document's nonce, never 'self' (#2402).
+  const drawnSet = ShellDocument.scripts();
+  const drawn = ShellDocument.document(spec({ translator: de,
+                                              scripts: drawnSet }));
   const policy = ShellDocument.policy({ contentSecurityPolicy: function (d) {
     return d['script-src'];
-  } });
-  t.equal(policy, "'self'", 'C7. the shell\'s script-src is still \'self\'');
+  } }, undefined, drawnSet);
+  // No route registered the check's bytes in this process, so its tag
+  // carries the nonce alone (STS-CORE-0185); a hash is never required.
+  t.check(/^'nonce-[\w-]+'( 'sha384-[\w+/=]+')*$/.test(policy) &&
+          drawn.indexOf(policy.split(' ')[0].slice(7, -1)) > 0,
+          'C7. the shell\'s script-src is the document\'s nonce and its ' +
+          'hashes, never \'self\'', policy);
   const spnego = fs.readFileSync(path.join(ROOT, 'kerberos',
                                            'spnego_authn.ts'), 'utf8');
   t.check(/browserCheck: false/.test(spnego),
@@ -404,12 +416,13 @@ function i18nEnv(languages) {
       const m = /\/web\/locales\/(.+?)(\?.*)?$/.exec(String(url));
       const file = m ? path.join(LOCALES, decodeURIComponent(m[1])) : '';
       if (!file || !fs.existsSync(file)) {
-        return Promise.resolve({ status: 404, json: function () {
+        return Promise.resolve({ status: HttpStatus.NOT_FOUND, json:
+                               function () {
           return Promise.resolve(null);
         } });
       }
       const body = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return Promise.resolve({ status: 200, json: function () {
+      return Promise.resolve({ status: HttpStatus.OK, json: function () {
         return Promise.resolve(body);
       } });
     }
@@ -477,7 +490,11 @@ async function checkStorage(t) {
   const wrong = starts.filter(function (one) {
     const text = fs.readFileSync(path.join(ROOT, one[0]), 'utf8');
     const start = text.indexOf('async start(): Promise<void> {');
-    const body = text.slice(start, start + 1600);
+    // The window is the start of `start()`, not a fixed length of it: the
+    // two checks come first and return, and what runs between them and the
+    // first listener (the leaving notice, the masked values' Show) grows.
+    // The ORDER is the claim; 4000 characters is room for that prologue.
+    const body = text.slice(start, start + 4000);
     const crypto = body.indexOf('webCryptoMissing(this.env)');
     const storage = body.indexOf('sessionStorageMissing(this.env)');
     const wired = body.indexOf('addEventListener(');
@@ -790,7 +807,7 @@ function checkWords(t) {
           'I2. every WebI18n loads them, and catalogData() gives them with ' +
           'the console\'s');
   const WebDocLinks = require('../common/web_doc_links');
-  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.0',
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
     'browser-requirements.md'), 'utf8');
   t.check(/\/browser-requirements\.html#for-people-using-this-service$/
             .test(WebDocLinks.browserSupport()) &&
@@ -848,7 +865,7 @@ function childMain() {
       const ns = /<noscript([^>]*)>([\s\S]*?)<\/noscript>/.exec(text);
       const words = one[1] === null ? de['noscript.home'].split('<code>')[0]
                                     : one[1].split('<code>')[0];
-      note(r.status === 200 && ns && / lang="de"/.test(ns[1]) &&
+      note(r.status === HttpStatus.OK && ns && / lang="de"/.test(ns[1]) &&
            ns[2].indexOf(words) >= 0 &&
            ns[2].indexOf('#for-people-using-this-service') > 0,
            'J1. ' + one[0] + ' for Accept-Language: de answers its ' +
@@ -857,20 +874,21 @@ function childMain() {
       note(text.indexOf('<div id="sts-browser-check" role="alert" hidden ' +
                         'lang="de"><div class="err"><p><strong>' +
                         de['unsupported.title']) > 0 &&
-           text.indexOf('<script src="/web/browser-check.js" defer>') > 0,
+           text.indexOf('<script src="/web/browser-check.js" defer ') > 0,
            'J2. ' + one[0] + '\'s shell runs the check and holds its ' +
            'notice hidden, in German');
       const csp = String(r.headers['content-security-policy'] || '');
-      note(/script-src 'self'/.test(csp) && !/unsafe-inline/.test(
+      note(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) && !/unsafe-inline/.test(
         /script-src[^;]*/.exec(csp)[0]),
-           'J3. ' + one[0] + '\'s policy is still script-src \'self\'', csp);
+           'J3. ' + one[0] + '\'s policy names its scripts by hash and ' +
+           'nonce', csp);
     }
     const en = await get('/portal', { accept: 'text/html' });
     note(/<noscript><div class="err">This portal is a script/.test(en.text),
          'J4. with no Accept-Language the portal\'s notice is the English ' +
          'it always was, with no lang', String(en.text).slice(0, 200));
     const script = await get('/web/browser-check.js');
-    note(script.status === 200 &&
+    note(script.status === HttpStatus.OK &&
          /javascript/.test(String(script.headers['content-type'])) &&
          /no-cache/.test(String(script.headers['cache-control'])),
          'J5. /web/browser-check.js is served as a script, no-cache',
@@ -899,7 +917,10 @@ function checkOverHttp(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   BS_ROOT: ROOT, BS_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

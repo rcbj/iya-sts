@@ -58,7 +58,8 @@ const ERROR_CODES = new Set<string>(MODEL.errors.map(function (one: Json) {
 }));
 
 // The most gaps `gaps()` keeps, newest last: what a test reads back.
-const GAPS_KEPT = 100;
+import GnapProperties = require('./properties');
+const GAPS_KEPT = GnapProperties.GAPS_KEPT;
 
 const GAPS: string[] = [];
 

@@ -35,9 +35,9 @@
 //
 // WHAT IS NOT READ: `tests/` (fixtures spell the forms on purpose, to check
 // what the service wrote), `docs/`, the build output `debugger/embedded/`,
-// the vendored `common/crypto_impl/`, the `node-ldapjs` submodule, `rust/`,
-// and `common/subject_urn.ts` itself. EXEMPT, each with its reason, is the
-// table below.
+// `common/crypto_impl/` (outside this scan; its own since #1280), the
+// `node-ldapjs` submodule, `rust/`, and `common/subject_urn.ts` itself.
+// EXEMPT, each with its reason, is the table below.
 // ===========================================================================
 
 const fs = require('fs');

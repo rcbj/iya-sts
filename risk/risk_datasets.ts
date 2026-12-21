@@ -97,7 +97,9 @@ const CATALOGUE: Record<string, Json> = {
     provider: 'firehol',
     what: 'A curated reputation list (FireHOL level 1, say). A score input ' +
           'and never a deny list: these lists are built from many sources of ' +
-          'uneven quality.' },
+          'uneven quality. Never counted for a private, loopback, ' +
+          'link-local or reserved address: FireHOL\'s level 1 lists the ' +
+          'bogons.' },
   'iplist.operator-deny': { kind: 'iplist', title: 'Operator deny list',
     category: 'operator-deny', stale: 'never', perRealm: true,
     formats: ['ip-list'], provider: 'operator',
@@ -187,12 +189,13 @@ const FORMATS: Record<string, Json> = {
 };
 
 // Rows written to the store in one statement.
-const BATCH_ROWS = 5000;
+import RiskProperties = require('./properties');
+const BATCH_ROWS = RiskProperties.BATCH_ROWS;
 // Rows deleted in one statement when a version goes.
-const DELETE_BATCH = 20000;
+const DELETE_BATCH = RiskProperties.DELETE_BATCH;
 // How many lookups a process keeps; the oldest go first. Cleared whenever a
 // version is activated anywhere.
-const MAX_CACHED_LOOKUPS = 10000;
+const MAX_CACHED_LOOKUPS = RiskProperties.MAX_CACHED_LOOKUPS;
 // The two scheduler jobs.
 /** The id of the dataset-directory import job. */
 const DIRECTORY_JOB = 'risk.dataset-directory';
@@ -204,9 +207,9 @@ const RETENTION_JOB = 'risk.retention';
 /** The id of the FIDO MDS3 download job. */
 const MDS_JOB = 'risk.mds-refresh';
 // BLOB entries made rows between two turns of the loop (#704; importMds()).
-const MDS_ENTRY_SLICE = 100;
-const MDS_OVERDUE_EVERY_MS = 60 * 60 * 1000;
-const RETENTION_EVERY_MS = 60 * 60 * 1000;
+const MDS_ENTRY_SLICE = RiskProperties.MDS_ENTRY_SLICE;
+const MDS_OVERDUE_EVERY_MS = RiskProperties.MDS_OVERDUE_EVERY_MS;
+const RETENTION_EVERY_MS = RiskProperties.RETENTION_EVERY_MS;
 // A VERSION LEFT `loading` BY A PROCESS THAT STOPPED (#215): marked refused
 // by this cluster job once it has made no progress for
 // `risk.importStallMinutes`. See `abandonStalled()`.
@@ -231,7 +234,7 @@ const STALLED_JOB = 'risk.stalled-imports';
 // store at all (no NUL, no lone surrogate): they are free text and stay so.
 // The value is never repeated back.
 // ---------------------------------------------------------------------------
-const VERSION_MAX = 200;
+const VERSION_MAX = RiskProperties.VERSION_MAX;
 const VERSION_FORBIDDEN = new RegExp(
   '[\\u0000-\\u001f\\u007f-\\u009f]|' +
   '[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|' +
@@ -948,6 +951,14 @@ class RiskDatasets {
                                           version, now());
       activated = !!(answer && answer.activated);
     }
+    try {
+      await this.trimVersions(realm, o.dataset);
+    } catch (e) {
+      // The version is loaded. The hourly job trims again; failing the
+      // request would report a success as a failure.
+      log.debug("Caught in RiskDatasets.importVersion(): " +
+                ((e && e.message) || e));
+    }
     this.auditRow('risk.dataset.import', o, version, 'success', '',
                   rows + ' row(s) of ' + o.dataset + ' ' + version +
                   ' loaded' + (activated ? ' and activated' : ''));
@@ -1134,7 +1145,10 @@ class RiskDatasets {
       ? { status: 'unchecked (signature overridden)' }
       : await require('../common/revocation_status').verdictFor({
         leaf: verified.chainPems[0], chain: verified.chainPems.slice(1),
-        verified: true }, { external: 'fetch' });
+        // The chain's own CRL and OCSP hosts (#3009): GlobalSign's, which
+        // product's outbound list does not name, so every genuine BLOB was
+        // "of unknown status" under hard-fail until an operator listed them.
+        verified: true }, { external: 'fetch', admitChainHosts: true });
     // Under the override, a chain whose revocation status could not be
     // ESTABLISHED is loaded as an unverifiable signature is — the checkbox
     // says "its signature or signing chain" — and recorded the same way. A
@@ -1568,7 +1582,11 @@ class RiskDatasets {
   // THE LIST, DOWNLOADED (#256), as `refreshMds()` downloads a BLOB: the
   // operator's address (`devices.androidStatusUrl`), which no request can
   // name, through `federation_http.fetchPublished()` — the outbound kill
-  // switch, https only, internal addresses refused in product, no redirect,
+  // switch, https only, its host admitted for this download by the setting
+  // itself (`ownDownload`, #2619) whether or not
+  // `security.outboundAllowedHosts` names it, a private address only when
+  // the list admits it,
+  // pinned in product, a cloud metadata address refused, no redirect,
   // a timeout — with a cap of its own. A list identical to the active one is
   // a duplicate version (the version is its digest) and loads nothing.
   // -------------------------------------------------------------------------
@@ -1587,7 +1605,8 @@ class RiskDatasets {
     }
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
       accept: 'application/json',
-      maxBytes: Number(config.value('devices.androidStatusMaxBytes')) });
+      maxBytes: Number(config.value('devices.androidStatusMaxBytes')),
+      ownDownload: 'devices.androidStatusUrl' });
     if (!fetched.ok) {
       log.warn(errorCodes.tag('STS-RISK-0046') + 'risk: the Android ' +
                'attestation status list could not be downloaded from ' + url +
@@ -2117,7 +2136,11 @@ class RiskDatasets {
   // argument the root CLAUDE.md's "dial a URL a caller supplied" row makes
   // for `saml2.mdqBaseUrl`, and it is dialled through
   // `federation_http.fetchPublished()` — the outbound kill switch, https
-  // only, internal addresses refused in product, no redirect, a timeout —
+  // only, its host admitted for this download by the setting itself
+  // (`ownDownload`, #2619) whether or not `security.outboundAllowedHosts`
+  // names it, a private address only when the list admits it, pinned in
+  // product, a cloud metadata
+  // address refused, no redirect, a timeout —
   // with a size cap of its own, since a BLOB is megabytes.
   //
   // What arrives is believed of nothing: `importVersion()` refuses it
@@ -2153,7 +2176,8 @@ class RiskDatasets {
       ? Number(active.parameters.mdsNo) || 0 : 0;
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
       accept: 'application/jwt, application/octet-stream, */*',
-      maxBytes: Number(config.value('risk.mdsMaxBytes')) });
+      maxBytes: Number(config.value('risk.mdsMaxBytes')),
+      ownDownload: 'risk.mdsUrl' });
     if (!fetched.ok) {
       log.warn(errorCodes.tag('STS-RISK-0027') + 'risk: the FIDO MDS3 BLOB ' +
                'could not be downloaded from ' + url + ': ' +
@@ -2306,6 +2330,12 @@ class RiskDatasets {
                   version, 'success', '', dataset + ' version ' + version +
                   ' is active' + (answer.previous ? ', replacing ' +
                                   answer.previous : ''));
+    try {
+      await this.trimVersions(String(realm || ''), dataset);
+    } catch (e) {
+      log.debug("Caught in RiskDatasets.activateVersion(): " +
+                ((e && e.message) || e));
+    }
     log.debug("Leaving RiskDatasets.activateVersion(). Active.");
     return { ok: true, dataset: dataset, version: version,
              previous: answer.previous || '',
@@ -2418,7 +2448,10 @@ class RiskDatasets {
     }
     const url = String(config.value(how.setting) || '');
     const fetched = await this.deps.federationHttp().fetchPublished(url, {
-      accept: how.accept, maxBytes: Number(config.value(how.cap)) });
+      accept: how.accept, maxBytes: Number(config.value(how.cap)),
+      // The same download from the same setting's URL (`reloadable()`
+      // insists on it), so the same admission (#2619).
+      ownDownload: how.setting });
     if (!fetched.ok) {
       log.debug("Leaving RiskDatasets.reloadVersion(). Not fetched.");
       return errorCodes.mark({ ok: false, errors: [
@@ -2851,13 +2884,61 @@ class RiskDatasets {
     return out;
   }
 
+  // Keeps the active version, superseded ones and ready ones, up to
+  // `risk.maxVersionsKept`. Oldest superseded first, so the version
+  // rollback returns to is the last superseded one dropped; then oldest
+  // ready. Loading, refused and deleted versions are outside the count.
+  // The incoming upload is never the one refused.
+  private async trimVersions(realm: string, dataset: string): Promise<void> {
+    const { log, config, store, now } = this.deps;
+    log.debug("Entering RiskDatasets.trimVersions(). " + dataset);
+    const cap = Number(config.value('risk.maxVersionsKept'));
+    const entry = CATALOGUE[dataset];
+    if (!entry || !(cap > 0)) {
+      log.debug("Leaving RiskDatasets.trimVersions(). No cap.");
+      return;
+    }
+    const versions = await store.listVersions(String(realm || ''), dataset);
+    const held = versions.filter(function (v: Json): boolean {
+      return v.state === 'active' || v.state === 'superseded' ||
+             v.state === 'ready';
+    });
+    if (held.length <= cap) {
+      log.debug("Leaving RiskDatasets.trimVersions(). Within the cap.");
+      return;
+    }
+    const superseded = held.filter(function (v: Json): boolean {
+      return v.state === 'superseded';
+    });
+    const ready = held.filter(function (v: Json): boolean {
+      return v.state === 'ready';
+    });
+    // listVersions is newest first. Reverse so the oldest goes first.
+    const queue = superseded.slice().reverse().concat(ready.slice().reverse());
+    let over = held.length - cap;
+    const at = now();
+    while (over > 0 && queue.length) {
+      const v = queue.shift();
+      await this.dropRows(RiskDatasets.rowKindOf(entry), String(realm || ''),
+                          dataset, v.version);
+      await store.markRowsDeleted(String(realm || ''), dataset, v.version,
+                                  at);
+      over -= 1;
+    }
+    log.debug("Leaving RiskDatasets.trimVersions().");
+  }
+
   // ===== RETENTION =========================================================
 
   // Superseded versions past `risk.supersededRetentionDays` lose their rows
   // (their record stays); refused ones lose whatever rows a failure left.
+  // Then each dataset is held to `risk.maxVersionsKept`: active, superseded
+  // and ready only, oldest superseded first so rollback's previous version
+  // is the last of those to go.
   /**
    * Deletes the rows of superseded versions past
-   * `risk.supersededRetentionDays`, and whatever rows a refused one left.
+   * `risk.supersededRetentionDays`, and whatever rows a refused one left,
+   * then holds each dataset to `risk.maxVersionsKept`.
    *
    * @returns what was deleted
    */
@@ -2869,6 +2950,7 @@ class RiskDatasets {
     const at = now();
     const out = { versions: 0, rows: 0 };
     const realmsSeen = new Set<string>(['']);
+    const seenDataset = new Set<string>();
     const rows = await store.listDatasets();
     rows.forEach(function (row: Json): void {
       realmsSeen.add(row.realm);
@@ -2876,6 +2958,7 @@ class RiskDatasets {
     for (const realm of realmsSeen) {
       const versions = await store.listVersions(realm, '');
       for (const v of versions) {
+        seenDataset.add(realm + '\n' + v.dataset);
         const entry = CATALOGUE[v.dataset];
         const due = (v.state === 'superseded' &&
                      at - Number(v.supersededAt || 0) >= keepMs) ||
@@ -2890,6 +2973,10 @@ class RiskDatasets {
           out.versions += 1;
         }
       }
+    }
+    for (const key of seenDataset) {
+      const split = key.indexOf('\n');
+      await this.trimVersions(key.slice(0, split), key.slice(split + 1));
     }
     log.debug("Leaving RiskDatasets.retainVersions(). " + out.versions +
               " version(s).");
@@ -2980,9 +3067,11 @@ class RiskDatasets {
       title: 'Risk retention',
       describe: 'Deletes the rows of dataset versions superseded more than ' +
                 'risk.supersededRetentionDays ago and of refused versions, ' +
-                'the failures older than risk.failureRetentionDays, and the ' +
-                'assessments and the model\'s history past ' +
-                'risk.assessmentRetentionDays and risk.historyRetentionDays.',
+                'holds each dataset to risk.maxVersionsKept (oldest ' +
+                'superseded first, then oldest ready), the failures older ' +
+                'than risk.failureRetentionDays, and the assessments and ' +
+                'the model\'s history past risk.assessmentRetentionDays ' +
+                'and risk.historyRetentionDays.',
       owner: 'risk/risk_datasets.ts',
       kind: 'cluster',
       everyMs: function (): number {

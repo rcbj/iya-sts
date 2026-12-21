@@ -75,6 +75,7 @@
   "cellHeading": "单元 <code>{cell}</code>（{jurisdiction}）",
   "cellNoAnswer": "<strong>此单元没有回答。</strong>{error} 其成员可能正在运行；单元间通道无法询问它们。",
   "cellNotClustered": "在 {ms}ms 内回答；它未加入集群（<code>cluster.mode</code> {mode}）。",
+  "cellOtherBuild": "在 {ms}ms 内回答，但它运行的是构建 <code>{build}</code>，而不是此构建，因此不显示其集群摘要：此构建的摘要模型不是那个构建的。两个单元运行同一构建后会再次显示。",
   "cellSummary": "模式 {mode}；在 {ms}ms 内回答。时间是该单元的数据库时钟，相对于其作答时刻。",
   "labelCellRunning": "单元 {cell} 中运行中的成员",
   "labelCellGone": "单元 {cell} 中已离开或已过期的成员",

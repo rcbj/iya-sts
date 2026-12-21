@@ -148,8 +148,10 @@ resource "aws_kms_alias" "global" {
 #
 # ROTATED BY AWS (`enable_key_rotation`), behind the one key ID: KMS keeps
 # every backing key and decrypts with the one a ciphertext names, so nothing
-# is asked of the service. ENCRYPT_DECRYPT and SYMMETRIC_DEFAULT, which the
-# service checks with kms:DescribeKey at start and refuses otherwise.
+# is asked of the service. The service may also rotate it on demand
+# (kms:RotateKeyOnDemand on this primary, iam_deployer.tf's boundary and
+# ../environment/iam.tf; the `keys.kek-age` job). ENCRYPT_DECRYPT and
+# SYMMETRIC_DEFAULT, which the service checks with kms:DescribeKey at start and refuses otherwise.
 # ---------------------------------------------------------------------------
 data "aws_iam_policy_document" "kek_kms" {
   statement {

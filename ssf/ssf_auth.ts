@@ -123,6 +123,7 @@ import scopePolicy = require('../common/scope_policy');
 // colon names and the profile names, and which of them covers a read.
 // A library requiring only `config` and `helpers`.
 import ssfScopes = require('../common/ssf_scopes');
+import HttpStatus = require('../common/http_status');
 
 interface Scheme {
   id: string;
@@ -544,7 +545,7 @@ class SsfAuth {
                 'it.');
       // The shared check may have named the condition itself; its code wins.
       return this.refusal(errorCodes.codeOf(shim.res) || 'STS-SSF-0002',
-        shim.captured.status || 401,
+        shim.captured.status || HttpStatus.UNAUTHORIZED,
         capturedDescription(shim.captured) ||
         'This access token could not be accepted.', shim.captured.headers);
     }
@@ -552,7 +553,7 @@ class SsfAuth {
     if (!presented.verified) {
       log.debug("Leaving SsfAuth.attemptOAuth(). Not a token this service " +
                 'signed.');
-      return this.refusal('STS-SSF-0003', 401,
+      return this.refusal('STS-SSF-0003', HttpStatus.UNAUTHORIZED,
         'This access token was not issued by this service, or its signature ' +
         'does not verify against the key at /oauth2/jwks. A scope on a ' +
         'token nobody verified is a permission its holder wrote for ' +
@@ -563,7 +564,7 @@ class SsfAuth {
     }
     if (claims.typ !== 'Bearer') {
       log.debug("Leaving SsfAuth.attemptOAuth(). Wrong token type.");
-      return this.refusal('STS-SSF-0004', 401,
+      return this.refusal('STS-SSF-0004', HttpStatus.UNAUTHORIZED,
         'This is a "' + (claims.typ || 'unknown') + '" token, not an access ' +
         'token. Every token this service issues is signed with the same ' +
         'key, so the typ claim is the only thing that tells a refresh token ' +
@@ -575,7 +576,7 @@ class SsfAuth {
       const accepted = this.acceptedFor(need);
       log.debug('Leaving SsfAuth.attemptOAuth(). Missing a "' + need +
                 '" scope.');
-      return this.refusal('STS-SSF-0005', 403,
+      return this.refusal('STS-SSF-0005', HttpStatus.FORBIDDEN,
         'This access token carries ' + (scopes
           ? 'the scope(s) "' + scopes + '"' : 'no scope at all') +
         ' and this operation needs one of "' + accepted.join('", "') +
@@ -598,7 +599,8 @@ class SsfAuth {
     const principal = SsfAuth.principalOfClaims(claims);
     const clientId = String(claims.client_id || '');
     log.debug("Leaving SsfAuth.attemptOAuth(). Accepted.");
-    return { ok: true, status: 200, scheme: presented.scheme === 'dpop'
+    return { ok: true, status: HttpStatus.OK, scheme: presented
+      .scheme === 'dpop'
       ? 'dpop' : 'bearer',
       principal: principal,
       scopes: scopes, err: '', description: '', headers: {},
@@ -635,7 +637,7 @@ class SsfAuth {
       return null;
     }
     log.debug("Leaving SsfAuth.undeclaredRefusal(). Not declared.");
-    return this.refusal('STS-SSF-0107', 403,
+    return this.refusal('STS-SSF-0107', HttpStatus.FORBIDDEN,
       'This token carries a Shared Signals scope this operation needs, and ' +
       'the client it was issued to, "' + client + '", no longer declares ' +
       'that permission in its oauthAllowedScope. A read stays honoured ' +
@@ -757,7 +759,7 @@ class SsfAuth {
     }
     if (!this.gnapOffered()) {
       log.debug("Leaving SsfAuth.attemptGnap(). GNAP is not offered.");
-      return this.refusal('STS-SSF-0077', 401,
+      return this.refusal('STS-SSF-0077', HttpStatus.UNAUTHORIZED,
         'The GNAP scheme is not offered on these endpoints because GNAP is ' +
         'switched off in this realm (gnap.enabled). The WWW-Authenticate ' +
         'header says what to send instead.',
@@ -773,7 +775,7 @@ class SsfAuth {
                 ((e && e.message) || e));
       log.debug("Leaving SsfAuth.attemptGnap(). GNAP is not loaded: " +
                 e.message);
-      return this.refusal('STS-SSF-0077', 401,
+      return this.refusal('STS-SSF-0077', HttpStatus.UNAUTHORIZED,
         'The GNAP scheme cannot be judged in this process.',
         { 'WWW-Authenticate': this.challenges(req) });
     }
@@ -800,7 +802,7 @@ class SsfAuth {
       if (this.ssfCluster().sharedStore()) {
         log.debug("Leaving SsfAuth.attemptGnap(). No spend on a shared " +
                   'store.');
-        return this.refusal('STS-SSF-0099', 401,
+        return this.refusal('STS-SSF-0099', HttpStatus.UNAUTHORIZED,
           'This GNAP key proof could not be confirmed unused across the ' +
           'cluster: the request did not reach the step that spends it.',
           { 'WWW-Authenticate': this.challenges(req) }, 'invalid_token');
@@ -809,7 +811,7 @@ class SsfAuth {
     }
     if (!presented) {
       log.debug("Leaving SsfAuth.attemptGnap(). The presentation threw.");
-      return this.refusal('STS-SSF-0078', 401,
+      return this.refusal('STS-SSF-0078', HttpStatus.UNAUTHORIZED,
         'This GNAP access token could not be accepted.',
         { 'WWW-Authenticate': this.challenges(req) }, 'invalid_token');
     }
@@ -817,7 +819,8 @@ class SsfAuth {
         !(prepared.spent && prepared.spent.ok)) {
       log.debug("Leaving SsfAuth.attemptGnap(). Refused at the spend.");
       return this.refusal(
-        errorCodes.codeOf(prepared.spent) || 'STS-SSF-0099', 401,
+        errorCodes.codeOf(prepared.spent) || 'STS-SSF-0099',
+          HttpStatus.UNAUTHORIZED,
         'This GNAP access token could not be accepted: ' +
         String((prepared.spent && prepared.spent.why) ||
                'its key proof could not be spent'),
@@ -826,7 +829,7 @@ class SsfAuth {
     if (!presented.ok) {
       log.debug("Leaving SsfAuth.attemptGnap(). Refused: " + presented.why);
       return this.refusal(errorCodes.codeOf(presented) || 'STS-SSF-0078',
-        401,
+        HttpStatus.UNAUTHORIZED,
         'This GNAP access token could not be accepted: ' + presented.why,
         { 'WWW-Authenticate': this.challenges(req) },
         presented.gnapError || 'invalid_token');
@@ -835,7 +838,7 @@ class SsfAuth {
     if ((record.rsIdentifiers || []).length) {
       log.debug("Leaving SsfAuth.attemptGnap(). Issued for a named resource " +
                 'server.');
-      return this.refusal('STS-SSF-0079', 401,
+      return this.refusal('STS-SSF-0079', HttpStatus.UNAUTHORIZED,
         'This GNAP access token was issued for the resource server "' +
         record.rsIdentifiers.join('", "') + '", and this transmitter is ' +
         'not it. Ask the grant endpoint for a token whose access names "' +
@@ -846,7 +849,7 @@ class SsfAuth {
     if (need !== 'none' && !this.gnapCovers(record.access, need)) {
       const accepted = this.acceptedFor(need);
       log.debug("Leaving SsfAuth.attemptGnap(). Missing SSF access.");
-      return this.refusal('STS-SSF-0080', 403,
+      return this.refusal('STS-SSF-0080', HttpStatus.FORBIDDEN,
         'This GNAP access token\'s access does not include "' +
         accepted.join('" or "') +
         '". Write includes read. Ask for one as ' +
@@ -871,7 +874,7 @@ class SsfAuth {
     });
     log.debug("Leaving SsfAuth.attemptGnap(). Accepted " +
               record.instanceId + '.');
-    return { ok: true, status: 200, scheme: 'gnap',
+    return { ok: true, status: HttpStatus.OK, scheme: 'gnap',
       principal: String(record.instanceId || ''),
       scopes: granted.join(' '), err: '', description: '', headers: {},
       owner: { kind: 'gnap' },
@@ -908,7 +911,7 @@ class SsfAuth {
     }
     if (!this.basicOffered()) {
       log.debug("Leaving SsfAuth.attemptBasic(). Basic is not offered.");
-      return this.refusal('STS-SSF-0006', 401,
+      return this.refusal('STS-SSF-0006', HttpStatus.UNAUTHORIZED,
         'HTTP Basic is not offered on these endpoints (ssf.authBasic is ' +
         'off). Present an OAuth 2.0 access token carrying the read scope ' +
         '(ssf.read) or the write scope (ssf.manage), which includes read; ' +
@@ -935,7 +938,7 @@ class SsfAuth {
       log.debug("Leaving SsfAuth.attemptBasic(). No username.");
       // Per mode (#543 round 2): "accepts any username with any password"
       // was the answer in product too, where the password is verified.
-      return this.refusal('STS-SSF-0007', 401,
+      return this.refusal('STS-SSF-0007', HttpStatus.UNAUTHORIZED,
         'The Basic credential did not decode to "user:password". It is ' +
         'base64 of those two joined by a colon, and ' +
         (mode.verifiesCredentials()
@@ -949,7 +952,8 @@ class SsfAuth {
     const websecurity = require('../common/websecurity');
     if (websecurity.doorBlocked('ssf-basic', req, user)) {
       log.debug("Leaving SsfAuth.attemptBasic(). Too many failures.");
-      return this.refusal('STS-SSF-0156', 401, 'Too many failed attempts. Wait and ' +
+      return this.refusal('STS-SSF-0156', HttpStatus.UNAUTHORIZED,
+                          'Too many failed attempts. Wait and ' +
         'try again.', { 'WWW-Authenticate': this.challenges() });
     }
     const checked = credentials.verify(user, password,
@@ -963,7 +967,7 @@ class SsfAuth {
       return this.refusal(checked.reason === 'reserved-refusal'
         ? 'STS-SSF-0008'
         : (checked.reason === 'second-factor-required' ? 'STS-AUTHN-0213'
-                                                       : 'STS-SSF-0009'), 401,
+          : 'STS-SSF-0009'), HttpStatus.UNAUTHORIZED,
         checked.reason === 'reserved-refusal'
         ? 'The password "' + REFUSED_PASSWORD + '" is reserved and always ' +
           'refused, so that a wrong-credential path exists at all. In ' +
@@ -992,13 +996,14 @@ class SsfAuth {
       });
       if (!writes) {
         log.debug("Leaving SsfAuth.attemptBasic(). No console role.");
-        return this.refusal('STS-SSF-0157', 403, 'This credential carries no scope, ' +
+        return this.refusal('STS-SSF-0157', HttpStatus.FORBIDDEN,
+                            'This credential carries no scope, ' +
           'and the person it names does not hold Admin Write. Use an OAuth ' +
           'access token.', {});
       }
     }
     log.debug("Leaving SsfAuth.attemptBasic(). Accepted " + user + '.');
-    return { ok: true, status: 200, scheme: 'basic', principal: user,
+    return { ok: true, status: HttpStatus.OK, scheme: 'basic', principal: user,
       scopes: this.scopeRead() + ' ' + this.scopeWrite(), err: '',
       description: '',
       headers: {},
@@ -1119,7 +1124,7 @@ class SsfAuth {
       }
       log.debug("Leaving SsfAuth.attemptClientCertificate(). Refused on " +
                 "revocation.");
-      return decides ? this.refusal('STS-SSF-0150', 401,
+      return decides ? this.refusal('STS-SSF-0150', HttpStatus.UNAUTHORIZED,
         'The TLS client certificate on this connection was refused on ' +
         'revocation (' + String(revocation.why || 'revoked') + '), so it ' +
         'authenticates no receiver. Present a certificate this realm ' +
@@ -1145,7 +1150,8 @@ class SsfAuth {
       log.debug("Leaving SsfAuth.attemptClientCertificate(). An outside " +
                 "certificate, not stored on one entry.");
       return decides ? this.refusal(twice ? 'STS-SSF-0152' : 'STS-SSF-0151',
-        401, 'The TLS client certificate on this connection is from an ' +
+        HttpStatus.UNAUTHORIZED,
+          'The TLS client certificate on this connection is from an ' +
         'outside certificate authority and ' + (twice
           ? 'is stored on more than one entry here, so it names no ' +
             'receiver. Store it on the application\'s entry alone.'
@@ -1169,7 +1175,7 @@ class SsfAuth {
           'authenticated by its certificate is an application';
       log.debug("Leaving SsfAuth.attemptClientCertificate(). Not an " +
                 "application of this realm: " + why);
-      return decides ? this.refusal('STS-SSF-0147', 401,
+      return decides ? this.refusal('STS-SSF-0147', HttpStatus.UNAUTHORIZED,
         'The TLS client certificate on this connection does not authenticate ' +
         'a Shared Signals receiver here: ' + why + '. A receiver presents a ' +
         'TLS client certificate this realm issued to its application, or an ' +
@@ -1188,7 +1194,7 @@ class SsfAuth {
     if (!held) {
       log.debug("Leaving SsfAuth.attemptClientCertificate(). No longer " +
                 "held.");
-      return decides ? this.refusal('STS-SSF-0148', 401,
+      return decides ? this.refusal('STS-SSF-0148', HttpStatus.UNAUTHORIZED,
         'The TLS client certificate on this connection was issued to the ' +
         'application "' + identifier + '" (serial ' +
         String(identity.serialHex || '') + '), and its record no longer ' +
@@ -1213,7 +1219,7 @@ class SsfAuth {
         const accepted = this.acceptedFor(need);
         log.debug("Leaving SsfAuth.attemptClientCertificate(). The " +
                   "application holds no \"" + need + "\" permission.");
-        return this.refusal('STS-SSF-0149', 403,
+        return this.refusal('STS-SSF-0149', HttpStatus.FORBIDDEN,
           'The TLS client certificate authenticates the application "' +
           identifier + '", which ' + (declared.length
             ? 'declares ' + declared.join(', ') + ' and is authorized ' +
@@ -1230,7 +1236,7 @@ class SsfAuth {
     }
     log.debug("Leaving SsfAuth.attemptClientCertificate(). Accepted " +
               identifier + '.');
-    return { ok: true, status: 200, scheme: 'clientcert',
+    return { ok: true, status: HttpStatus.OK, scheme: 'clientcert',
       principal: identifier, scopes: scopes, err: '', description: '',
       headers: {},
       owner: { kind: 'application', name: identifier },
@@ -1285,7 +1291,8 @@ class SsfAuth {
     }
     if (!this.authRequired()) {
       log.debug("Leaving SsfAuth.authenticate(). Nothing required.");
-      return { ok: true, status: 200, scheme: 'anonymous', principal: '',
+      return { ok: true, status: HttpStatus.OK, scheme: 'anonymous', principal:
+        '',
         scopes: this.scopeRead() + ' ' + this.scopeWrite(), anonymous: true,
         err: '',
         description: '', headers: {},
@@ -1293,13 +1300,14 @@ class SsfAuth {
     }
     if (wanted === 'none') {
       log.debug("Leaving SsfAuth.authenticate(). Open endpoint.");
-      return { ok: true, status: 200, scheme: 'anonymous', principal: '',
+      return { ok: true, status: HttpStatus.OK, scheme: 'anonymous', principal:
+        '',
         scopes: '', anonymous: true, err: '', description: '', headers: {},
         note: 'this endpoint is open — a receiver has to be able to read ' +
               'what the endpoints are before it can authenticate to one' };
     }
     log.debug("Leaving SsfAuth.authenticate(). Nothing was presented.");
-    return this.refusal('STS-SSF-0010', 401,
+    return this.refusal('STS-SSF-0010', HttpStatus.UNAUTHORIZED,
       'These endpoints decide what this transmitter delivers and to whom, ' +
       'so they require a credential. ' + (mode.verifiesCredentials()
         ? 'Send an access token from this service\'s own token endpoint ' +

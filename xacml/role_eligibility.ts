@@ -59,7 +59,8 @@ import InstanceSlot = require('../common/instance_slot');
 const { log } = helpers;
 
 // The longest slug kept in an entry name, which the store bounds at 128.
-const MAX_SLUG = 80;
+import XacmlProperties = require('./properties');
+const MAX_SLUG = XacmlProperties.MAX_SLUG;
 
 // One role row, as `roles.read()` answers it (the members this reads).
 interface RoleRow {

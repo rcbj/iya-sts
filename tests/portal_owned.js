@@ -43,6 +43,7 @@ const kit = require('../admin-ui/web_kit');
 
 const log = require('bunyan').createLogger({ name: 'portal_owned',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const PASSWORD = 'P0rtal-Own3d-Pa55word!x';
 
@@ -199,7 +200,8 @@ function theOwnerPages(t) {
   const owners = [{ dn: 'uid=a,ou=users,dc=x', kind: 'person', name: 'a' },
                   { dn: 'uid=b,ou=users,dc=x', kind: 'person', name: 'b' }];
   const role = function (canWrite, ownerList) {
-    return OwnedPages.render({ owned: { status: 200, canWrite: canWrite,
+    return OwnedPages.render({ owned: { status: HttpStatus.OK, canWrite:
+                             canWrite,
       query: { name: 'r' }, answer: { role: { name: 'r', users: ['bob'],
         groups: [], applications: [], owners: ownerList } } } },
       ctx('/portal/owned/roles?name=r'));
@@ -216,14 +218,16 @@ function theOwnerPages(t) {
   t.check(!has(role(true, owners.slice(0, 1)),
                'data-admin="/admin-api/roles/remove-owner"'),
           'D4. the last owner has no Remove');
-  const refused = OwnedPages.render({ owned: { status: 403, canWrite: true,
+  const refused = OwnedPages.render({ owned: { status: HttpStatus.FORBIDDEN,
+                                    canWrite: true,
     query: { name: 'r' }, answer: { errors: ['The owner rule refused it.'] }
   } }, ctx('/portal/owned/roles?name=r'));
   t.check(has(refused, 'class="err"') &&
           has(refused, 'The owner rule refused it.') &&
           !has(refused, 'data-admin='),
           'D5. a refusal is drawn, and nothing else', refused);
-  const app = OwnedPages.render({ owned: { status: 200, canWrite: true,
+  const app = OwnedPages.render({ owned: { status: HttpStatus.OK, canWrite:
+                                true,
     query: { name: 'urn:x' }, answer: { identifier: 'urn:x',
       fields: { oauthRedirectUri: ['https://x.example/cb'] },
       owners: owners } } }, ctx('/portal/owned/applications?name=urn%3Ax'));
@@ -234,7 +238,7 @@ function theOwnerPages(t) {
           'D6. an application\'s page edits its owner fields and makes a ' +
           'new secret', app.slice(0, 600));
   const account = function (destination) {
-    return OwnedPages.render({ owned: { status: 200, canWrite: true,
+    return OwnedPages.render({ owned: { status: HttpStatus.OK, canWrite: true,
       query: { name: 'svc' }, answer: { found: true, account: {
         username: 'svc', destination: destination, secretName: 's',
         owners: owners } } } }, ctx('/portal/owned/service-accounts?name=svc'));

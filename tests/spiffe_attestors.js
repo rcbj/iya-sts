@@ -463,16 +463,23 @@ async function childMain(packageRoot) {
   const devidCert = await issue('CN=device-42', pemOf(devidKey.publicKey),
     { alg: 'sha256-ecdsa', cert: devidCa.pem,
       key: pemOf(devidCaKey.privateKey, 'private') }, 'digital-signature');
-  function certify(certifiedArea) {
+  // `signer` is { area, pss }: the AK public area the attestation names
+  // (always akKey's key), and whether it signs TPM_ALG_RSAPSS (salt as long
+  // as the digest, as a TPM makes it) rather than TPM_ALG_RSASSA.
+  function certify(certifiedArea, signer) {
+    const by = signer || { area: akArea, pss: false };
     const attest = Buffer.concat([u32(0xff544347), u16(0x8017),
-      tpm2b(nameOf(akArea)), tpm2b(Buffer.alloc(0)), Buffer.alloc(17),
+      tpm2b(nameOf(by.area)), tpm2b(Buffer.alloc(0)), Buffer.alloc(17),
       Buffer.alloc(8), tpm2b(nameOf(certifiedArea)),
       tpm2b(nameOf(certifiedArea))]);
-    const sig = nodeCrypto.sign('sha256', attest, { key: akKey.privateKey,
-      padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
+    const sig = nodeCrypto.sign('sha256', attest, by.pss
+      ? { key: akKey.privateKey, saltLength: 32,
+          padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING }
+      : { key: akKey.privateKey,
+          padding: nodeCrypto.constants.RSA_PKCS1_PADDING });
     return { attest: attest,
-             signature: Buffer.concat([u16(0x0014), u16(0x000b),
-                                       tpm2b(sig)]) };
+             signature: Buffer.concat([u16(by.pss ? 0x0016 : 0x0014),
+                                       u16(0x000b), tpm2b(sig)]) };
   }
   config.setOverride('spiffe.tpmDevidCaBundle', devidCa.pem);
   config.setOverride('spiffe.tpmEndorsementCaBundle', mfr.pem);
@@ -489,11 +496,11 @@ async function childMain(packageRoot) {
     }, overrides || {})));
   }
   // TPM2_ActivateCredential, in software.
-  function activate(credential, secret) {
+  function activate(credential, secret, activatingAk) {
     const seed = nodeCrypto.privateDecrypt({ key: ekKey.privateKey,
       padding: nodeCrypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256',
       oaepLabel: Buffer.from('IDENTITY\0', 'latin1') }, secret);
-    const akName = nameOf(akArea);
+    const akName = nameOf(activatingAk || akArea);
     const hmacSize = credential.readUInt16BE(0);
     const hmac = credential.subarray(2, 2 + hmacSize);
     const encIdentity = credential.subarray(2 + hmacSize);
@@ -508,11 +515,12 @@ async function childMain(packageRoot) {
                                  decipher.final()]);
     return plain.subarray(2, 2 + plain.readUInt16BE(0));
   }
-  function tpmAnswer(wrongSecret) {
+  function tpmAnswer(wrongSecret, activatingAk) {
     return function (challengeBytes) {
       const challenge = JSON.parse(challengeBytes.toString('utf8'));
       const recovered = activate(b(challenge.CredActivation.Credential),
-                                 b(challenge.CredActivation.Secret));
+                                 b(challenge.CredActivation.Secret),
+                                 activatingAk);
       out.tpmActivated = !!recovered;
       return Buffer.from(JSON.stringify({
         DevID: nodeCrypto.sign('sha256', b(challenge.DevID),
@@ -549,6 +557,76 @@ async function childMain(packageRoot) {
   config.setOverride('spiffe.tpmEndorsementCaBundle', mfr.pem);
   out.tpmTpm2b = await attest('tpm_devid', tpmPayload({
     DevIDPub: tpm2b(devidArea).toString('base64') }), tpmAnswer());
+  // The AK certifies a key of its own TPM's that is NOT the DevID
+  // certificate's, and the DevID challenge is answered with the
+  // certificate's key: the certified area and the certificate must be one
+  // key.
+  const unboundCertify = certify(otherArea);
+  out.tpmDevidUnbound = await attest('tpm_devid', tpmPayload({
+    DevIDPub: otherArea.toString('base64'),
+    CertifiedDevID: unboundCertify.attest.toString('base64'),
+    CertificationSignature: unboundCertify.signature.toString('base64') }),
+    tpmAnswer());
+  // An RSA DevID: the certificate's key and the area's are compared by
+  // modulus and exponent.
+  const rsaDevidKey = nodeCrypto.generateKeyPairSync('rsa',
+                                                     { modulusLength: 2048 });
+  const rsaDevidCert = await issue('CN=device-rsa',
+    pemOf(rsaDevidKey.publicKey), { alg: 'sha256-ecdsa', cert: devidCa.pem,
+      key: pemOf(devidCaKey.privateKey, 'private') }, 'digital-signature');
+  const rsaDevidArea = rsaPublicArea(rsaDevidKey.publicKey, 0x00040072,
+    u16(0x0010), Buffer.concat([u16(0x0014), u16(0x000b)]));
+  const rsaCertify = certify(rsaDevidArea);
+  function rsaDevidAnswer(challengeBytes) {
+    const challenge = JSON.parse(challengeBytes.toString('utf8'));
+    const recovered = activate(b(challenge.CredActivation.Credential),
+                               b(challenge.CredActivation.Secret));
+    return Buffer.from(JSON.stringify({
+      DevID: nodeCrypto.sign('sha256', b(challenge.DevID),
+                             rsaDevidKey.privateKey).toString('base64'),
+      CredActivation: recovered.toString('base64') }));
+  }
+  out.tpmRsaDevid = await attest('tpm_devid', tpmPayload({
+    DevIDCert: [Buffer.from(rsaDevidCert.der).toString('base64')],
+    DevIDPub: rsaDevidArea.toString('base64'),
+    CertifiedDevID: rsaCertify.attest.toString('base64'),
+    CertificationSignature: rsaCertify.signature.toString('base64') }),
+    rsaDevidAnswer);
+  out.tpmRsaDevidUnbound = await attest('tpm_devid', tpmPayload({
+    DevIDCert: [Buffer.from(rsaDevidCert.der).toString('base64')],
+    DevIDPub: devidArea.toString('base64') }), rsaDevidAnswer);
+  // The AK is an attestation key: sign, restricted (0x00010000), fixedTPM
+  // (0x00000002) and fixedParent (0x00000010). Each one dropped in turn,
+  // with the same key signing the certification.
+  function akAttempt(attributes) {
+    const area = rsaPublicArea(akKey.publicKey, attributes, u16(0x0010),
+                               Buffer.concat([u16(0x0014), u16(0x000b)]));
+    const c = certify(devidArea, { area: area, pss: false });
+    return attest('tpm_devid', tpmPayload({
+      AKPub: area.toString('base64'),
+      CertifiedDevID: c.attest.toString('base64'),
+      CertificationSignature: c.signature.toString('base64') }),
+      tpmAnswer(false, area));
+  }
+  out.tpmAkUnrestricted = await akAttempt(0x00050072 & ~0x00010000);
+  out.tpmAkNotFixedTpm = await akAttempt(0x00050072 & ~0x00000002);
+  out.tpmAkNotFixedParent = await akAttempt(0x00050072 & ~0x00000010);
+  // An AK whose scheme is RSAPSS, certifying with TPM_ALG_RSAPSS.
+  const pssAkArea = rsaPublicArea(akKey.publicKey, 0x00050072, u16(0x0010),
+                                  Buffer.concat([u16(0x0016), u16(0x000b)]));
+  const pssCertify = certify(devidArea, { area: pssAkArea, pss: true });
+  out.tpmPss = await attest('tpm_devid', tpmPayload({
+    AKPub: pssAkArea.toString('base64'),
+    CertifiedDevID: pssCertify.attest.toString('base64'),
+    CertificationSignature: pssCertify.signature.toString('base64') }),
+    tpmAnswer(false, pssAkArea));
+  const pssTampered = Buffer.from(pssCertify.signature);
+  pssTampered[pssTampered.length - 1] ^= 0x01;
+  out.tpmPssTampered = await attest('tpm_devid', tpmPayload({
+    AKPub: pssAkArea.toString('base64'),
+    CertifiedDevID: pssCertify.attest.toString('base64'),
+    CertificationSignature: pssTampered.toString('base64') }),
+    tpmAnswer(false, pssAkArea));
   out.state = instance.nodeAttestationState();
   return out;
 }
@@ -729,6 +807,32 @@ function run(t) {
   t.check(out.tpmTpm2b.ok,
           'a DevID public area with its TPM2B size prefix is read too',
           show(out.tpmTpm2b));
+  t.check(refused(out.tpmDevidUnbound, INVALID_ARGUMENT) &&
+          /DevID certificate differs/.test(out.tpmDevidUnbound.message),
+          'a DevID public area the AK certified that is not the DevID ' +
+          'certificate\'s key is refused (STS-SPIFFE-0157)',
+          show(out.tpmDevidUnbound));
+  t.check(out.tpmRsaDevid.ok,
+          'an RSA DevID whose public area is its certificate\'s key attests',
+          show(out.tpmRsaDevid));
+  t.check(refused(out.tpmRsaDevidUnbound, INVALID_ARGUMENT) &&
+          /DevID certificate differs/.test(out.tpmRsaDevidUnbound.message),
+          'and an RSA DevID certificate beside an EC public area is refused',
+          show(out.tpmRsaDevidUnbound));
+  [['tpmAkUnrestricted', 'restricted'], ['tpmAkNotFixedTpm', 'fixedTPM'],
+   ['tpmAkNotFixedParent', 'fixedParent']].forEach(function (row) {
+    const result = out[row[0]];
+    t.check(refused(result, INVALID_ARGUMENT) &&
+            new RegExp('is not ' + row[1] + '$').test(result.message),
+            'an AK that is not ' + row[1] + ' is refused (STS-SPIFFE-0158)',
+            show(result));
+  });
+  t.check(out.tpmPss.ok && out.tpmPss.path === out.tpmExpectedPath,
+          'a certification signed TPM_ALG_RSAPSS verifies as RSA-PSS',
+          show(out.tpmPss));
+  t.check(refused(out.tpmPssTampered, INVALID_ARGUMENT),
+          'and a tampered RSAPSS certification signature is refused',
+          show(out.tpmPssTampered));
 
   t.log.info('=== the table ===');
   const types = ((out.state || {}).attestors || []).map(function (a) {

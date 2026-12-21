@@ -65,11 +65,12 @@ const CLEANUP_JOB = 'report.build-cleanup';
 // A write to the file, and a piece of the stored artifact, in bytes. One
 // MiB keeps a 32 MB report to thirty-odd rows and the heap to a piece or
 // two whatever the report's size.
-const PIECE_BYTES = 1024 * 1024;
+import ReportProperties = require('./properties');
+const PIECE_BYTES = ReportProperties.PIECE_BYTES;
 
 // Beyond the longest a job may run: what a live build cannot reach before
 // it is touched again, so only a stopped process's file grows this old.
-const STALE_GRACE_MS = 15 * 60 * 1000;
+const STALE_GRACE_MS = ReportProperties.STALE_GRACE_MS;
 
 // The files this process is writing or storing now, by path.
 const held = new Set<string>();

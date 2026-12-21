@@ -82,8 +82,26 @@ function sealMap(map, realmId) {
     const value = map[key];
     if (seal && keys.has(key) && typeof value === 'string' && value !== '' &&
         !require('../common/crypto').isEncryptedWithKek(value)) {
-      out[key] = keystore().seal(value, LABEL, undefined,
-                                 { realm: realmId || '' });
+      const ks = keystore();
+      const sealed = ks.seal(value, LABEL, undefined,
+                             { realm: realmId || '' });
+      // A REFUSED SEAL (ASVS 5.0.0 11.3.4: no encryptions held under the
+      // data key) REFUSES THE WRITE. Writing the null would put nothing
+      // over the operator's secret in the store, and every other node would
+      // take the nothing; so the save throws (STS-KEYS-0245), the flush
+      // fails and is retried, the request that wrote it is answered 503,
+      // and the stored value is unchanged.
+      if (sealed === null || sealed === undefined) {
+        const refused = typeof ks.sealWasRefused === 'function' &&
+          ks.sealWasRefused();
+        throw new Error(errorCodes.tag('STS-KEYS-0245') + 'the secret ' +
+                        'setting ' + key + ' was not saved: ' +
+                        (refused ? 'its data key has no encryptions held ' +
+                                   'here'
+                                 : 'it could not be sealed') +
+                        '; the stored value is unchanged');
+      }
+      out[key] = sealed;
     } else {
       out[key] = value;
     }
@@ -167,9 +185,55 @@ async function adoptDataKeysFor(maps) {
 }
 
 /**
- * Wraps a persistence driver's four settings methods so that secret settings
- * are sealed on the way in and opened on the way out. The driver is changed
- * in place and returned.
+ * The service settings' arguments of a save, sealed: the whole map and the
+ * delta's `set` and `live`. Throws as `sealMap()` does.
+ *
+ * @param map - the whole map (none is an empty one)
+ * @param delta - the delta, or null
+ * @returns `{ map, delta }`, new objects; the caller's are not changed
+ */
+function sealOverridesArgs(map, delta) {
+  log.debug("Entering sealOverridesArgs().");
+  const sealedDelta = delta
+    ? Object.assign({}, delta, { set: sealMap(delta.set, ''),
+                                 live: sealMap(delta.live, '') })
+    : delta;
+  const sealedMap = sealMap(map, '');
+  log.debug("Leaving sealOverridesArgs().");
+  return { map: sealedMap, delta: sealedDelta };
+}
+
+/**
+ * A realms save's arguments, sealed: each row's overrides and each upsert's
+ * row and `set`, under that realm's data key. Throws as `sealMap()` does.
+ *
+ * @param rows - the realm rows
+ * @param delta - the delta, or null
+ * @returns `{ rows, delta }`, new objects; the caller's are not changed
+ */
+function sealRealmsArgs(rows, delta) {
+  log.debug("Entering sealRealmsArgs().");
+  const sealRow = function (row) {
+    return row ? Object.assign({}, row, {
+      overrides: sealMap(row.overrides, row.id) }) : row;
+  };
+  const sealedDelta = delta && Array.isArray(delta.upserts)
+    ? Object.assign({}, delta, {
+      upserts: delta.upserts.map(function (one) {
+        return Object.assign({}, one, {
+          row: sealRow(one.row),
+          set: sealMap(one.set, one.row && one.row.id) });
+      }) })
+    : delta;
+  const sealedRows = Array.isArray(rows) ? rows.map(sealRow) : rows;
+  log.debug("Leaving sealRealmsArgs().");
+  return { rows: sealedRows, delta: sealedDelta };
+}
+
+/**
+ * Wraps a persistence driver's four settings methods, and `saveTogether()`,
+ * so that secret settings are sealed on the way in and opened on the way
+ * out. The driver is changed in place and returned.
  *
  * @param driver - the driver `persistence.js` opened
  * @returns the same driver
@@ -187,12 +251,19 @@ function wrap(driver) {
   if (typeof saveOverrides === 'function') {
     driver.saveOverrides = function (map, delta) {
       log.debug("Entering sealed saveOverrides().");
-      const sealedDelta = delta
-        ? Object.assign({}, delta, { set: sealMap(delta.set, ''),
-                                     live: sealMap(delta.live, '') })
-        : delta;
+      let sealed = null;
+      try {
+        sealed = sealOverridesArgs(map, delta);
+      } catch (e) {
+        // A refused seal (`sealMap()`) is the save's failure, answered as
+        // a rejection like any other a driver gives.
+        log.debug("Caught in sealed saveOverrides(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving sealed saveOverrides(). Not sealed.");
+        return Promise.reject(e);
+      }
       log.debug("Leaving sealed saveOverrides().");
-      return saveOverrides.call(driver, sealMap(map, ''), sealedDelta);
+      return saveOverrides.call(driver, sealed.map, sealed.delta);
     };
   }
   if (typeof loadOverrides === 'function') {
@@ -210,20 +281,52 @@ function wrap(driver) {
   if (typeof saveRealms === 'function') {
     driver.saveRealms = function (rows, delta) {
       log.debug("Entering sealed saveRealms().");
-      const sealRow = function (row) {
-        return row ? Object.assign({}, row, {
-          overrides: sealMap(row.overrides, row.id) }) : row;
-      };
-      const sealedDelta = delta && Array.isArray(delta.upserts)
-        ? Object.assign({}, delta, {
-          upserts: delta.upserts.map(function (one) {
-            return Object.assign({}, one, {
-              row: sealRow(one.row),
-              set: sealMap(one.set, one.row && one.row.id) });
-          }) })
-        : delta;
+      let sealed = null;
+      try {
+        sealed = sealRealmsArgs(rows || [], delta);
+      } catch (e) {
+        // A refused seal (`sealMap()`) is the save's failure, answered as
+        // a rejection like any other a driver gives.
+        log.debug("Caught in sealed saveRealms(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving sealed saveRealms(). Not sealed.");
+        return Promise.reject(e);
+      }
       log.debug("Leaving sealed saveRealms().");
-      return saveRealms.call(driver, (rows || []).map(sealRow), sealedDelta);
+      return saveRealms.call(driver, sealed.rows, sealed.delta);
+    };
+  }
+  // THE FIFTH WAY IN (#1590 P4a review): `saveTogether()` writes the realms
+  // and the settings in the directory's transaction, so it is sealed the
+  // same way, or a flush that held a secret setting and a directory write
+  // wrote the secret in the clear.
+  const saveTogether = driver.saveTogether;
+  if (typeof saveTogether === 'function') {
+    driver.saveTogether = function (plan) {
+      log.debug("Entering sealed saveTogether().");
+      const p = plan || {};
+      let sealedPlan = null;
+      try {
+        const realmsArgs = p.realms
+          ? sealRealmsArgs(p.realms.rows, p.realms.delta) : null;
+        const overridesArgs = p.overrides
+          ? sealOverridesArgs(p.overrides.map, p.overrides.delta) : null;
+        sealedPlan = Object.assign({}, p, {
+          realms: realmsArgs ? Object.assign({}, p.realms, {
+            rows: realmsArgs.rows, delta: realmsArgs.delta }) : p.realms,
+          overrides: overridesArgs ? Object.assign({}, p.overrides, {
+            map: overridesArgs.map, delta: overridesArgs.delta })
+            : p.overrides
+        });
+      } catch (e) {
+        // A refused seal is the save's failure, as for the other two.
+        log.debug("Caught in sealed saveTogether(): " +
+                  ((e && e.message) || e));
+        log.debug("Leaving sealed saveTogether(). Not sealed.");
+        return Promise.reject(e);
+      }
+      log.debug("Leaving sealed saveTogether().");
+      return saveTogether.call(driver, sealedPlan);
     };
   }
   if (typeof loadRealms === 'function') {

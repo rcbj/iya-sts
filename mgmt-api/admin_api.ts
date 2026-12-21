@@ -162,6 +162,9 @@ import createClaims = require('../ldap/directory_create_claims');
 // The username an LDIF import names, which it claims as a create does.
 import personLdif = require('../ldap/person_ldif');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
+import AdminCoreProperties = require('../admin-core/properties');
+const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
 const { log, parseBody, baseUrlOf, STS } = helpers;
 // BOTH ARE LIBRARIES (rule 3): they register no route, so requiring them here
 // cannot move one or join a cycle. `crypto.js` is THE one place this service
@@ -175,8 +178,7 @@ import scopePolicy = require('../common/scope_policy');
 // (#302, #303) — what the gate hands the access-control policy. A library
 // (rule 3).
 import rolePermissions = require('../common/role_permissions');
-// The member types a role may be restricted to (#93), for the enum below.
-import roles = require('../common/roles');
+import ProtectedFields = require('../common/protected_fields');
 // The password policy's FIELD TABLE, which the request schema of
 // `save-password-policy` is generated from — for `narrowDoorProperties()`'s
 // reason: a hand-written list of what an operation accepts is a second
@@ -232,6 +234,10 @@ import certificateViews = require('../admin-core/certificate_views');
 // them in `respond()`; this file adds the same member to the GET that
 // `mirrors` that page — see the registration loop and sendJson().
 import protocolEndpoints = require('../admin-core/protocol_endpoints');
+// Which directory values the console draws masked, and its audited Show
+// (ASVS 5.0.0 14.2.6). A LIBRARY: it registers nothing and reaches the
+// directory and the audit log lazily, so this require moves nothing.
+import SensitiveValues = require('../common/sensitive_values');
 // Two-person approval for high-risk acts (#2166). A LIBRARY in `admin-core/`,
 // built by the composition root at 18i-ii, before this file at 19, so this
 // require is a cache hit and moves nothing.
@@ -321,8 +327,6 @@ import riskDatasets = require('../risk/risk_datasets');
 import mailTemplates = require('../common/mail_templates');
 import identityAssurance = require('../common/identity_assurance');
 import federation = require('../federation/federation');
-// The consumer provider catalogue (#565): the enum of `create`'s `provider`.
-import consumerProviders = require('../federation/consumer_providers');
 // THE OPENID4VP VERIFIER (#587): `POST /verifications/start` builds its
 // request through the Verifier's own `startVerification()`, and the
 // document's closed sets are its START_VOCABULARY. A converted route module
@@ -339,6 +343,7 @@ import vcIssuer = require('../oid4vc/vc_issuer');
 // nothing; `xacml_model` is the XACML family's table and loads here earlier
 // than the family does (23c), which moves no route because it has none.
 import audit = require('../common/audit');
+import RegistrationGate = require('../common/registration_gate');
 import delegation = require('../common/delegation');
 import usedAssertions = require('../common/used_assertions');
 import issuanceGate = require('../common/issuance_gate');
@@ -392,113 +397,6 @@ const addFormats: any = addFormatsModule;
 const ajv = new Ajv({ strict: false, allErrors: true, coerceTypes: false,
                       verbose: true });
 addFormats(ajv);
-
-// THE FIELD GRID'S OWN SHAPE (#446), which the two `update-fields` actions
-// read beside a JSON `fields` object (`applicationFieldsFrom()`,
-// `fieldsCoveredBy()`): one box per value, `field.<attribute>.<n>`, or one
-// `field.<attribute>` holding a value per line, and `present` naming every
-// field the form drew so an emptied one is cleared. Declared so the static
-// console can send its form as drawn — a member a closed schema does not
-// name is one the console would have to leave out, and a box left out is a
-// value the reader typed and lost.
-const FIELD_GRID_MEMBERS = {
-  present: { type: ['string', 'array'], items: { type: 'string' },
-             description: 'The fields the console\'s form drew, by ' +
-                          'attribute name, space or comma separated or as a ' +
-                          'list: each one is cleared when the form carries ' +
-                          'no value for it.' }
-};
-// THE KERBEROS TRUST RECORD'S FIELDS (#430 Phase 4), the request body of
-// `add` and `update` on `/admin-api/kerberos/trusts`: what the Trusts tab's
-// form posts, under the names `kerberos/krb5_trusts.ts` reads. The lists take
-// a JSON array or the form's text (comma- or line-separated); a checkbox
-// column named `attribute` arrives as `attributes`, and `attributesShown`
-// says the form drew it, so none ticked is an empty list rather than none
-// sent. `forestTrustInfo` is the object, or the form's two text areas.
-const TRUST_FIELDS = {
-    type: 'object',
-    properties: {
-      partnerRealm: { type: 'string',
-                      description: 'The partner Kerberos realm, ' +
-                                   'PARTNER.EXAMPLE.' },
-      netbiosName: { type: 'string',
-                     description: 'Its NetBIOS (flat) name; the realm\'s ' +
-                                  'first label by default.' },
-      partnerSid: { type: 'string',
-                    description: 'Its domain SID, S-1-5-21-a-b-c; a ' +
-                                 'trust realm\'s own by default.' },
-      type: { type: 'string', enum: ['external', 'trust-realm'],
-              description: '`external` — a KDC elsewhere — or ' +
-                           '`trust-realm`, another trust realm of this ' +
-                           'service.' },
-      partnerTrustRealm: { type: 'string',
-                           description: 'For `trust-realm`: that trust ' +
-                                        'realm\'s id.' },
-      direction: { type: 'string',
-                   enum: ['bidirectional', 'inbound', 'outbound'],
-                   description: 'Which keys the record holds.' },
-      keySource: { type: 'string', enum: ['password', 'generate'],
-                   description: 'Where a key it does not hold yet comes ' +
-                                'from.' },
-      password: { type: 'string',
-                  description: 'The shared trust password, for ' +
-                               '`keySource: "password"`. Never shown back.' },
-      attributes: { type: 'array', items: { type: 'string' },
-                    description: '[MS-ADTS] 6.1.6.7.9\'s bits by name.' },
-      attributesShown: { type: 'string',
-                         description: 'Set by the console\'s form: the ' +
-                                      'attribute boxes were drawn.' },
-      suffixes: { type: ['array', 'string'], items: { type: 'string' },
-                  description: 'The DNS suffixes routed to the partner.' },
-      enctypes: { type: ['array', 'string'],
-                  items: { type: ['integer', 'string'] },
-                  description: 'The enctypes its keys are made for, by ' +
-                               'number; AES by default.' },
-      claimsTransformation: { type: 'string',
-                              enum: ['drop-all', 'allow-all'],
-                              description: 'What becomes of a claims set ' +
-                                           'arriving across it.' },
-      forestTrustInfo: { type: ['object', 'string', 'null'],
-                         description: 'A cross-forest trust\'s { domains: ' +
-                                      '[{ sid, dnsName, netbiosName, ' +
-                                      'sidEnabled }], topLevelNames: ' +
-                                      '[{ name, enabled }] }.' },
-      forestDomains: { type: 'string',
-                       description: 'The form\'s text: a domain per line, ' +
-                                    '`<sid> <dns name> <netbios name> ' +
-                                    '[disabled]`.' },
-      forestNames: { type: 'string',
-                     description: 'The form\'s text: a top-level name per ' +
-                                  'line, `<name> [disabled]`.' },
-      enabled: { type: 'boolean',
-                 description: 'Whether it is used; true by default.' }
-    },
-    required: ['partnerRealm'],
-    examples: [{ partnerRealm: 'PARTNER.EXAMPLE', direction: 'bidirectional',
-                 keySource: 'generate', attributes: ['quarantined'],
-                 suffixes: ['partner.example'] }],
-    additionalProperties: false
-};
-
-// The body of the acts that name a trust and nothing else.
-const TRUST_PARTNER_ONLY = {
-  type: 'object',
-  properties: {
-    partnerRealm: { type: 'string',
-                    description: 'The partner Kerberos realm.' }
-  },
-  required: ['partnerRealm'],
-  examples: [{ partnerRealm: 'PARTNER.EXAMPLE' }],
-  additionalProperties: false
-};
-
-const FIELD_GRID_PATTERN = {
-  '^field\\.': { type: ['string', 'array'], items: { type: 'string' },
-                   description: 'The console form\'s boxes: ' +
-                                '`field.<attribute>.<n>` one value each, in ' +
-                                'box order, or `field.<attribute>` with a ' +
-                                'value per line. Merged over `fields`.' }
-};
 
 // ---------------------------------------------------------------------------
 // THE COMPONENTS THE DOCUMENT DEFINES, SO A `$ref` INTO THEM RESOLVES.
@@ -579,8 +477,25 @@ const NOT_ENFORCED_HERE = ['required'];
 // vendor extension (OpenAPI's `x-`), so the document says out loud which
 // sets are the handler's to refuse. A new use needs that argument made for
 // it — "the handler refuses it too" is not one; nearly every handler does.
+// #1394 made it for four sets the document had never stated at all, under
+// HANDLER_REFUSES's rule below: published so a caller can read them, and left
+// to the handler that already refused them in its own words.
 // ---------------------------------------------------------------------------
 const REFUSED_BY_HANDLER = 'x-refused-by-handler';
+
+// ---------------------------------------------------------------------------
+// THE RULES A HANDLER STATES IN ITS OWN WORDS, PUBLISHED AND LEFT TO IT
+// (#1394, rcbj's decision of 2026-12-12). A request schema that said less
+// than its handler refused was tightened to say it: a blank name, a pattern,
+// a bound, a list's length. Each such keyword is named in the node's
+// `x-handler-refuses` list, and is NOT enforced here, for `required`'s
+// reason above: the handler's refusal says which thing to fix (*Name the
+// service provider by its entityID, in `sp`*), where this validator's would
+// say only that a pattern failed. So the document says what a caller must
+// send and the behaviour is the handler's, as it was before the document
+// said so. A keyword NOT in the list is enforced as it always was.
+// ---------------------------------------------------------------------------
+const HANDLER_REFUSES = 'x-handler-refuses';
 
 // ---------------------------------------------------------------------------
 // A ROW OF THE TABLE IS TYPED BY THE MODEL (#1579). A row naming one
@@ -711,12 +626,16 @@ interface AdminApiDeps {
   // Directory → Post-login activities' operations (#1111).
   loadPostLoginActivitiesApi(): typeof import('./post_login_activities_api');
   loadHardwareTokensApi(): typeof import('./hardware_tokens_api');
+  // Directory → Registration's operations (#1395).
+  loadRegistrationApi(): typeof import('./registration_api');
   // Directory → OpenPGP keys' operations (#1955 P6).
   loadOpenPgpApi(): typeof import('./openpgp_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
   loadBrandingApi(): typeof import('./branding_api');
+  // Conditional access documents (#1396). The switch is a XACML setting.
+  loadConditionalAccessApi(): typeof import('./conditional_access_api');
   // The outbound SCIM clients' operations (#552).
   loadScimClientsApi(): typeof import('./scim_clients_api');
   loadProviderCommandsApi(): typeof import('../oauth-oidc/provider_commands_api');
@@ -904,6 +823,9 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
   '/audit-export/:action'];
 const RECENT_SIGN_IN_ACTIONS = {
+  // #1395: deciding who joins a realm is an administrator's act on a
+  // person. One row of two actions since #3064.
+  '/registration/:action': ['approve', 'reject'],
   '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
     'reset-person-keytab'],
   // #2247
@@ -1034,6 +956,9 @@ class AdminApi {
       loadHardwareTokensApi: function () {
         return require('./hardware_tokens_api');
       },
+      loadRegistrationApi: function () {
+        return require('./registration_api');
+      },
       loadOpenPgpApi: function () {
         return require('./openpgp_api');
       },
@@ -1042,6 +967,9 @@ class AdminApi {
       },
       loadBrandingApi: function () {
         return require('./branding_api');
+      },
+      loadConditionalAccessApi: function () {
+        return require('./conditional_access_api');
       },
       loadScimClientsApi: function () {
         return require('./scim_clients_api');
@@ -1075,6 +1003,7 @@ class AdminApi {
     log.debug("Entering AdminApi.wire().");
     PROTOCOL_SETTINGS_OPERATIONS = instance.buildProtocolSettingsOperations();
     ROUTES = spec.named(instance.buildRoutes());
+    instance.declareTransactionHeaders(ROUTES);
     instance.declareImplicitParameters(ROUTES);
     instance.compileRequestSchemas();
     instance.registerConsoleClosedSets();
@@ -1103,8 +1032,11 @@ class AdminApi {
       return node;
     }
     const out: any = {};
+    const handlerRefuses = Array.isArray(node[HANDLER_REFUSES]) ?
+      node[HANDLER_REFUSES] : [];
     Object.keys(node).forEach(function (key) {
-      if (NOT_ENFORCED_HERE.indexOf(key) >= 0) {
+      if (NOT_ENFORCED_HERE.indexOf(key) >= 0 ||
+          handlerRefuses.indexOf(key) >= 0) {
         return;
       }
       if (key === 'enum' && node[REFUSED_BY_HANDLER] === true) {
@@ -1444,6 +1376,80 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // THE HEADER A MARKED OPERATION REDEEMS (#2491). Which operations redeem a
+  // transaction identifier is the model's (`@transactionProtection` in
+  // `models/api/management.tsp`, compiled to `transactions.json`), so the
+  // route table takes the header from there rather than from a second list
+  // kept by hand beside 600 rows: a row whose operation the model marks,
+  // or an action of a row, declares `Iya-Transaction-ID` as the probes do.
+  // Declared, not required, here: whether its absence is refused is the
+  // realm's `transactions.enforce`, asked by the registry.
+  // ---------------------------------------------------------------------------
+  /**
+   * Adds the transaction header to every operation the model marks.
+   *
+   * @param routes - the route table
+   */
+  declareTransactionHeaders(routes: any[]): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.declareTransactionHeaders().");
+    const map = ModelTables.file('transactions.json') || {};
+    const header = AdminApi.transactionHeader();
+    const marked = function (entry, operationId): boolean {
+      const document = entry.kind === 'console' ? 'console' : 'management';
+      const row = map[document] && map[document][String(operationId)];
+      return !!row && row.exception !== true;
+    };
+    const add = function (holder): void {
+      const own = holder.parameters || [];
+      if (!own.some(function (p) {
+        return p.in === 'header' && p.name === header.name;
+      })) {
+        holder.parameters = own.concat([header]);
+      }
+    };
+    let count = 0;
+    routes.forEach(function (entry) {
+      if (entry.actions) {
+        entry.actions.forEach(function (action) {
+          if (marked(entry, action.operationId)) {
+            add(action);
+            count++;
+          }
+        });
+      } else if (marked(entry, entry.operationId)) {
+        add(entry);
+        count++;
+      }
+    });
+    log.debug("Leaving AdminApi.declareTransactionHeaders(). " + count);
+  }
+
+  /**
+   * The `Iya-Transaction-ID` parameter, as the model's decorator states it.
+   *
+   * @returns the OpenAPI parameter object
+   */
+  static transactionHeader(): any {
+    log.debug("Entering AdminApi.transactionHeader().");
+    log.debug("Leaving AdminApi.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // WHAT EVERY OPERATION TAKES WITHOUT SAYING SO (#1476). Declared here, once
   // for the whole table, so that the document and the refusals read the same
   // `parameters`: `DPoP` (RFC 9449), which the console sends on every call,
@@ -1602,7 +1608,8 @@ class AdminApi {
       res.setHeader('Retry-After', '5');
       // STS-LDAP-0130, STS-LDAP-0131, STS-LDAP-0139, STS-LDAP-0175.
       errorCodes.mark(res, code);
-      this.sendJson(res, 503, { error: 'temporarily_unavailable',
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { error:
+                    'temporarily_unavailable',
         error_description: 'The directory could not be read; try again ' +
           'shortly.' });
       log.debug("Leaving AdminApi.answerDirectoryFailure(). Unavailable.");
@@ -1612,7 +1619,8 @@ class AdminApi {
               ' could not be drawn: ' + ((e && e.stack) || e));
     // The rejection's own code, or `fallback` (STS-LDAP-0176).
     errorCodes.mark(res, code || fallback);
-    this.sendJson(res, 500, { error: 'server_error',
+    this.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR, { error:
+                  'server_error',
       error_description: require('../common/mode').hidesFailureDetail()
         ? 'The request could not be completed.'
         : String((e && e.message) || e) });
@@ -1665,10 +1673,24 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.sendJson(). status=" + status);
     let body = answer;
+    // A PROTECTED FIELD THE DIRECTORY REFUSED (#2971): whatever answer the
+    // action built around the refusal, the caller is told it was not
+    // allowed, and why, as every other refusal of this gate is — a 403.
+    const principal = ProtectedFields.principal();
+    if (principal && principal.refused && status >= HttpStatus.BAD_REQUEST &&
+        status < HttpStatus.INTERNAL_SERVER_ERROR) {
+      errorCodes.mark(res, 'STS-API-0152');
+      status = HttpStatus.FORBIDDEN;
+      body = { error: 'forbidden', errors: [principal.refused.sentence +
+        ' Ask with a token carrying admin:write whose subject holds ' +
+        'ADMIN_WRITE (grant the console role on /admin/rbac, or make an ' +
+        'application a member of ADMIN_WRITE on /admin/roles).'] };
+    }
     // A 500 is by definition something nobody planned to say, so product mode
     // says nothing of it to the caller (ASVS 5.0.0 16.5.1). The sites that send
     // one log it.
-    if (status === 500 && body && typeof body === 'object' &&
+    if (status === HttpStatus.INTERNAL_SERVER_ERROR && body &&
+        typeof body === 'object' &&
         require('../common/mode').hidesFailureDetail()) {
       const generic = 'The request could not be completed.';
       body = Object.assign({}, body,
@@ -1680,7 +1702,7 @@ class AdminApi {
     // the member is added to a successful object answer the way the console's
     // `respond()` adds it to the page's JSON. Every other answer is untouched.
     const rows = res.locals && res.locals.protocolEndpoints;
-    if (rows && status === 200 && body && typeof body === 'object' &&
+    if (rows && status === HttpStatus.OK && body && typeof body === 'object' &&
         !Array.isArray(body)) {
       body = Object.assign({}, body, { protocolEndpoints: rows });
     }
@@ -1689,12 +1711,14 @@ class AdminApi {
     // console twin answers them (`withConsoleRoutes()`).
     // AN OWNER'S READ (#607): the one object, not the register around it.
     const ownerProjection = res.locals && res.locals.ownerProjection;
-    if (typeof ownerProjection === 'function' && status === 200 && body &&
+    if (typeof ownerProjection === 'function' && status === HttpStatus.OK &&
+        body &&
         typeof body === 'object' && !Array.isArray(body)) {
       body = ownerProjection(body);
     }
     const consoleMembers = res.locals && res.locals.consoleMembers;
-    if (consoleMembers && status === 200 && body && typeof body === 'object' &&
+    if (consoleMembers && status === HttpStatus.OK && body &&
+        typeof body === 'object' &&
         !Array.isArray(body)) {
       body = Object.assign({}, body);
       consoleMembers.forEach(function (name) {
@@ -1706,7 +1730,8 @@ class AdminApi {
     // console sends the locale it negotiated — and never in an OpenAPI
     // document, which stays English (rcbj's answers 1 and 2). A caller that
     // names no language reads exactly what it read before.
-    if (status >= 200 && status < 300 && this.translatesAnswer(res.req)) {
+    if (status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES && this
+      .translatesAnswer(res.req)) {
       // THE PICTURE WAS DRAWN BEFORE THIS TRANSLATION (#1768). Redraw it
       // from the translated graph when that graph is what the picture
       // reads, so `svg` and `picture.svg` are the console's drawing. An
@@ -1775,7 +1800,7 @@ class AdminApi {
     if (typeof res.vary === 'function') {
       res.vary('Accept-Language');
     }
-    res.status(200).set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
        .type('image/svg+xml').send(view && view.svg);
     log.debug("Leaving AdminApi.sendPicture().");
   }
@@ -2024,7 +2049,11 @@ class AdminApi {
   //     a policy built rule by rule, a group's members added one by one, a
   //     hundred users' fields corrected — which is a few hundred at the very
   //     busiest; 1200 leaves that room four times over and still stops a
-  //     script driving a stolen token at the rate a script runs.
+  //     script driving a stolen token at the rate a script runs. And no
+  //     more than `adminApi.burstWritesPerSubject` in
+  //     `adminApi.burstWindowS` (40 in ten seconds in product): the
+  //     window budget alone could be spent in one burst, and ASVS 2.4.2
+  //     asks for human timing.
   //   * A PROGRAM — a `client_credentials` token, or a service account's
   //     (#221: a person entry carrying `stsServiceAccount`) — is not a
   //     person and is counted only against
@@ -2039,6 +2068,68 @@ class AdminApi {
   // `STS-API-0148`, in this API's refusal shape. 0 counts nothing, and both
   // are off in development, as the address ceiling is.
   // ---------------------------------------------------------------------------
+  /**
+   * Redeems a protected POST, or lets an unprotected one through. False
+   * means the refusal is already sent. The registry is required here, at
+   * the request. A console operation is looked up in the console
+   * document; every other row is management. An action's operation id is
+   * the matched action's.
+   *
+   * @param entry - the route table's row
+   * @param req - the request
+   * @param res - the response
+   * @returns whether the handler may run
+   */
+  async redeemTransaction(entry, req, res): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AdminApi.redeemTransaction().");
+    const asked = String((req.params && req.params.action) || '');
+    const matched = (entry && entry.actions || []).filter(function (one) {
+      return one && one.action === asked;
+    })[0];
+    const operationId = String((matched && matched.operationId) ||
+      (entry && entry.operationId) || '');
+    const document = entry && entry.kind === 'console' ? 'console'
+                                                       : 'management';
+    let tx = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      // The module not loading is the registry not being there. Fail
+      // closed on every POST that reached here, protected or not. A GET
+      // never calls this.
+      log.debug("Caught in AdminApi.redeemTransaction(): " +
+                ((err && err.message) || err));
+      errorCodes.mark(res, 'STS-TXN-0014');
+      // The registry's refusal, held to the `default` model (#2491).
+      res.locals.transactionRefusal = true;
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, { ok: false, error:
+                    'transaction_unavailable',
+        errors: ['The transaction registry could not be reached. Try ' +
+                 'the same identifier again.'] });
+      log.debug("Leaving AdminApi.redeemTransaction(). Not loaded.");
+      return false;
+    }
+    const doors = require('./admin_transactions');
+    const self = this;
+    const allowed = await tx.enforce({
+      document: document, operationId: operationId, method: req.method,
+      req: req, res: res, caller: doors.AdminTransactions.callerOf(res),
+      refuse: function (response, status, code, errors, extra) {
+        // error-code: none — the code is the registry's, passed in `code`.
+        errorCodes.mark(response, String(code || 'STS-TXN-0014'));
+        self.sendJson(response, Number(status) || 500, {
+          ok: false,
+          errors: errors ||
+            ['The transaction registry could not be reached.'],
+          error: (extra && extra.error) || 'transaction_unavailable'
+        });
+      }
+    });
+    log.debug("Leaving AdminApi.redeemTransaction(). " + allowed);
+    return !!allowed;
+  }
+
   /**
    * Counts a write against its caller's budget, and refuses one over it
    * (#2247).
@@ -2059,8 +2150,17 @@ class AdminApi {
     const declared = (entry && entry.actions || []).filter(function (one) {
       return one.action === asked;
     })[0];
+    // A POST THAT ONLY READS (`readsOnly`, the console's Show on a masked
+    // value) writes nothing and is still counted, in a bucket of its own
+    // and to the same numbers, so a stolen token cannot walk every person's
+    // masked values at a script's rate. Any other form helper is not.
+    // A route with no actions is a read when the row itself says so
+    // (#2447, POST /admin-api/transactions/status). An action is a read
+    // only when that action says so.
+    const readsOnly = !!(declared && declared.readsOnly === true) ||
+      (!declared && !!(entry && entry.readsOnly));
     if (!caller || req.__dualControlReplay ||
-        (declared && declared.writesNothing)) {
+        (declared && declared.writesNothing && !readsOnly)) {
       log.debug("Leaving AdminApi.overWriteBudget(). Not counted.");
       return null;
     }
@@ -2083,10 +2183,17 @@ class AdminApi {
         ? 'client:' + String(caller.clientId || caller.name || '')
         : String(caller.sub || caller.name || ''));
     const websecurity = require('../common/websecurity');
+    // A PERSON's writes are also bounded in a few seconds (ASVS 5.0.0
+    // 2.4.2's human timing), a program's never: its burst is the point.
+    const burst = program ? null : {
+      most: Number(config.value('adminApi.burstWritesPerSubject')),
+      windowS: Number(config.value('adminApi.burstWindowS'))
+    };
     log.debug("Leaving AdminApi.overWriteBudget(). Counting.");
     return websecurity.subjectActShared(
-      program ? 'admin-program-write' : 'admin-write', req, who, most,
-      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148')
+      readsOnly ? 'admin-read-act'
+        : (program ? 'admin-program-write' : 'admin-write'), req, who, most,
+      Number(config.value('adminApi.writeWindowS')), 'STS-API-0148', burst)
       .then(function (counted) {
         if (counted.ok) {
           return false;
@@ -2096,8 +2203,10 @@ class AdminApi {
         res.set('Retry-After', String(seconds));
         errorCodes.mark(res, 'STS-API-0148');
         self.sendJson(res, 429, { ok: false, errors: [
-          'Too many changes through the management API in a short ' +
-          'while. Wait ' + seconds + ' seconds and try again.'] });
+          (readsOnly ? 'Too many values shown'
+                     : 'Too many changes through the management API') +
+          ' in a short while. Wait ' + seconds + ' seconds and try ' +
+          'again.'] });
         return true;
       });
   }
@@ -2105,6 +2214,14 @@ class AdminApi {
   // Whether the caller is a program rather than a person, for the write
   // budget above: a `client_credentials` token, or a service account's.
   // An entry that cannot be read is a person, the stricter budget.
+  //
+  // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767), as the gate resolved
+  // the subject, and never in the realm the request administers: the same
+  // username in another realm is somebody else. Until then a default-realm
+  // administrator calling `/realm/{id}/admin-api` took the answer of that
+  // realm's service account of their name, and so was never asked for a
+  // recent sign-in, while a default-realm service account was not found
+  // there and was asked for one. A token whose realm is gone is a person's.
   /**
    * Says whether an API caller is a program (#2247).
    *
@@ -2119,7 +2236,10 @@ class AdminApi {
     }
     let service = false;
     try {
-      service = serviceAccounts.isServiceAccountName(caller.name) === true;
+      const issuedIn = realms.get(String(caller.realm || ''));
+      service = !!issuedIn && realms.run(issuedIn, function () {
+        return serviceAccounts.isServiceAccountName(caller.name) === true;
+      });
     } catch (e) {
       log.debug("Caught in AdminApi.callerIsProgram(): " +
                 ((e && e.message) || e));
@@ -2133,6 +2253,12 @@ class AdminApi {
   // Whether the PERSON behind the token signed in longer ago than
   // `account.recentAuthMinutes` allows. Zero (development's default) asks
   // nobody; a program is never asked.
+  //
+  // A PROGRAM IS `callerIsProgram()`, NOT `kind !== 'person'` (#2762). A
+  // service account is a directory person, so its caller's kind is
+  // `person`, and its client-credentials token carries no `auth_time`:
+  // asked, it was always stale, and every embedded PEP's `pep-audit` in
+  // product mode was refused 401 `insufficient_user_authentication`.
   /**
    * Whether the caller must sign in again before a sensitive act.
    *
@@ -2143,7 +2269,8 @@ class AdminApi {
     log.debug("Entering AdminApi.signInIsStale().");
     const limit = Number(require('../common/config')
       .value('account.recentAuthMinutes')) * 60;
-    if (!limit || !caller || caller.kind !== 'person') {
+    if (!limit || !caller || caller.kind !== 'person' ||
+        AdminApi.callerIsProgram(caller)) {
       log.debug("Leaving AdminApi.signInIsStale(). Not asked.");
       return false;
     }
@@ -2162,7 +2289,7 @@ class AdminApi {
     res.set('WWW-Authenticate', scheme +
             ' error="insufficient_user_authentication", max_age=' + limit);
     errorCodes.mark(res, 'STS-API-0145');
-    this.sendJson(res, 401, { ok: false,
+    this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
       errors: ['Sign in again to make this change.'] });
     log.debug("Leaving AdminApi.refuseStaleSignIn().");
@@ -2242,7 +2369,8 @@ class AdminApi {
       authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
     if (result.refused) {
       errorCodes.mark(res, result.code || 'STS-ADMIN-0975');
-      this.sendJson(res, 400, { ok: false, errors: result.errors });
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: result
+        .errors });
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Refused.");
       return true;
     }
@@ -2252,7 +2380,7 @@ class AdminApi {
     }
     res.set('Location', BASE + '/approvals?id=' +
             encodeURIComponent(result.request.id));
-    this.sendJson(res, 202, { ok: true, pending: true,
+    this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
       message: row.what + ' is waiting for a second administrator: ' +
                'two-person approval is on in this realm. Another ' +
                'administrator holding ' + result.request.authority +
@@ -2319,7 +2447,8 @@ class AdminApi {
     }
     if (body.action !== 'approve') {
       log.debug("Leaving AdminApi.decideHeld(). Unknown action.");
-      return { ok: false, status: 400, errorCode: 'STS-ADMIN-0970',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-ADMIN-0970',
                errors: ['Unknown action "' + body.action + '". The three ' +
                         'are: approve, refuse, withdraw.'] };
     }
@@ -2335,19 +2464,25 @@ class AdminApi {
     const result = await dualControl.approve(id, caller, function (row) {
       return self.replayHeld(row, caller);
     });
-    if (result.approval === undefined) {
-      log.debug("Leaving AdminApi.decideHeld(). Refused.");
+    if (result.approval === undefined ||
+        result.errorCode === 'STS-ADMIN-0987') {
+      log.debug("Leaving AdminApi.decideHeld(). Refused, or still running.");
       return result;
     }
     log.debug("Leaving AdminApi.decideHeld(). Approved, " + result.status +
               ".");
+    // A FAILED act answers 409 as a refused one does, never 5xx: the
+    // approval and its record stand, and only the act was undone.
+    const failed = result.recorded === 'STS-ADMIN-0988';
     return { ok: result.ok,
-             status: result.ok ? 200 : 409,
-             errorCode: result.ok ? '' : 'STS-ADMIN-0980',
+             status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
+             errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
                ? 'Approved: ' + result.approval.what + ' ran as ' +
                  result.approval.requester + '\'s act.'
-               : 'Approved, and the act was refused when it ran.',
+               : (failed ? 'Approved, and the act failed when it ran; what ' +
+                           'it changed was undone.'
+                         : 'Approved, and the act was refused when it ran.'),
              errors: result.ok ? undefined
                : [].concat((result.body && result.body.errors) || [
                  'The act was refused when it ran.']),
@@ -2365,7 +2500,7 @@ class AdminApi {
    * @param approver - the approver, as the gate named them
    * @returns `{ status, body }`
    */
-  replayHeld(row, approver): Promise<{ status: number; body: any }> {
+  replayHeld(row, approver): Promise<any> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
@@ -2374,7 +2509,8 @@ class AdminApi {
     })[0];
     if (!entry) {
       log.debug("Leaving AdminApi.replayHeld(). No such route.");
-      return Promise.resolve({ status: 404, body: { ok: false, errors: [
+      return Promise.resolve({ status: HttpStatus.NOT_FOUND, body: { ok: false,
+                             errors: [
         'The operation ' + row.operationId + ' is no longer served.'] } });
     }
     const url = String(row.route).replace(':action', row.action);
@@ -2390,7 +2526,7 @@ class AdminApi {
     const checked = self.checkRequestBody(req);
     if (!checked.ok) {
       log.debug("Leaving AdminApi.replayHeld(). The body no longer passes.");
-      return Promise.resolve({ status: 400,
+      return Promise.resolve({ status: HttpStatus.BAD_REQUEST,
                                body: { ok: false, errors: checked.errors } });
     }
     const requester = row.requester || {};
@@ -2405,7 +2541,25 @@ class AdminApi {
       approvedBy: approver && approver.name
     };
     req.adminApiCaller = caller;
-    return new Promise(function (resolve) {
+    // TWO ANSWERS (#1590): what the handler answered, whenever it does, and
+    // the one this returns, which at the time limit is `timedOut` with the
+    // first still to come. The act is NOT given up on: a handler past the
+    // limit may still be writing, so undoing what it wrote so far would
+    // leave half an act (`dual_control.ts`'s `approve()`).
+    let finish: (answer: { status: number; body: any }) => void = null;
+    const finished = new Promise<{ status: number; body: any }>(
+      function (resolveFinished) {
+        finish = resolveFinished;
+      });
+    return new Promise(function (resolveFirst) {
+      let first = false;
+      const resolve = function (answer) {
+        finish(answer);
+        if (!first) {
+          first = true;
+          resolveFirst(answer);
+        }
+      };
       const captured = { status: 0, text: '' };
       let settled = false;
       // A PER-REQUEST TIMEOUT, not periodic work: a handler that never
@@ -2426,9 +2580,10 @@ class AdminApi {
           body = JSON.parse(captured.text || '{}');
         } catch (e) {
           log.debug("Caught in done(): " + ((e && e.message) || e));
-          body = { ok: captured.status < 400 };
+          body = { ok: captured.status < HttpStatus.BAD_REQUEST };
         }
-        resolve({ status: captured.status || 500, body: body });
+        resolve({ status: captured.status || HttpStatus.INTERNAL_SERVER_ERROR,
+                body: body });
         log.debug("Leaving done().");
       };
       // THE STAND-IN RESPONSE: what a handler and `sendJson()` call on a
@@ -2487,7 +2642,7 @@ class AdminApi {
         log.debug("Entering next().");
         log.debug("Caught in next(): " + ((e && e.message) || e));
         if (!captured.status) {
-          captured.status = 500;
+          captured.status = HttpStatus.INTERNAL_SERVER_ERROR;
           captured.text = JSON.stringify({ ok: false, errors: [
             'The held act failed when it was run.'] });
         }
@@ -2495,8 +2650,13 @@ class AdminApi {
         log.debug("Leaving next().");
       };
       timer = setTimeout(function () {
-        next(new Error('the held act did not answer within 120 seconds'));
-      }, 120000);
+        log.debug("The held act has not answered within the time limit.");
+        if (!first) {
+          first = true;
+          resolveFirst({ status: 0, body: null, timedOut: true,
+                         finished: finished });
+        }
+      }, HELD_ACT_ANSWER_MS);
       if (timer && typeof timer.unref === 'function') {
         timer.unref();
       }
@@ -2584,9 +2744,9 @@ class AdminApi {
   // --------------------------------------
   //
   // Two per kind in `admin-core/policy_kinds.ts`, the save's body built from
-  // the kind's own FIELDS. The prose of the two kinds this service defines is
-  // written out; a kind registered later gets the generic sentences, which
-  // are true of every kind because every kind implements the same interface.
+  // the kind's own FIELDS. Each operation's prose is its entry in
+  // `models/api/management.tsp` (#1390); the copy written out here had no
+  // reader left and was deleted (#2744).
   /**
    * Returns the policies resource's action rows, two per policy kind in
    * `admin-core/policy_kinds.ts`, their bodies built from each kind's fields.
@@ -2596,252 +2756,6 @@ class AdminApi {
   policyKindActions() {
     const { log } = this.deps;
     log.debug("Entering AdminApi.policyKindActions().");
-    const PROSE = {
-      password: {
-        save: 'Writes `cn=<profile>,ou=passwordPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there: `default`, or a named ' +
-              'policy, created by its first save (#1236). ' +
-              '`generatedLength` must be at least `minLength`, and ' +
-              '`minSymbols`, `requireUppercase` and `requireDigit` may only ' +
-              'be 0 or false (ASVS 5.0.0 6.2.5). An application ' +
-              '(`appPasswordPolicy`) and a group (`stsPasswordPolicy`) name ' +
-              'a named policy; of those naming one for a person the lowest ' +
-              '`precedence` applies (ties by name), else `default`, and a ' +
-              'reference to a policy the realm does not hold names ' +
-              'nothing, and the rest still rank (STS-AUTHN-0539). A named ' +
-              'policy still named is not removed (STS-AUTHN-0540). **A ' +
-              'change applies to the NEXT password set in this realm and ' +
-              'to nothing already stored**, ' +
-              'which is a hash and cannot be re-checked.',
-        example: { minLength: 14 }
-      },
-      authn: {
-        save: 'Writes `cn=default,ou=authnPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there — in the DEFAULT realm, ' +
-              'the profile every realm without its own follows. At least ' +
-              'one mechanism must be a first factor, and with ' +
-              '`requireSecondFactor: always` at least one a second. ' +
-              '**An email mechanism cannot be turned on while this realm ' +
-              'cannot send mail** (`STS-AUTHN-0244`), and NIST SP 800-63B-4 ' +
-              'section 3.1.3.1 advises against email as an authenticator ' +
-              'at all, which is why both are off by default. There is no ' +
-              '`never`: a person who holds a second factor is always asked ' +
-              'for it.',
-        example: { emailCodeTtlS: 240 }
-      },
-      // #221: the third kind.
-      serviceAccount: {
-        save: 'Writes `cn=default,ou=serviceAccountPolicies` in this ' +
-              'realm\'s directory, REPLACING what is there; a realm with no ' +
-              'entry of its own follows the default realm\'s. Every default ' +
-              'is the more secure one: no second-factor exemption, no ' +
-              'browser sign-in, no rotation, an owner required. Two rules ' +
-              'read other registers: `generatedLength` may not be below the ' +
-              'password policy\'s `minLength`, and `rotationEnabled` is ' +
-              'refused while the realm has no push destination. The seven ' +
-              '`allow*` door fields say which password doors a service ' +
-              'account may use. **A NAMED profile (#1240)** — `profile` of ' +
-              'lower-case letters, digits and hyphens, with `precedence` — ' +
-              'is this realm\'s own and governs every service account ' +
-              'whose `stsServiceAccountPolicy` names it (set on the ' +
-              'person\'s Policies tab or by `POST ' +
-              '/admin-api/users/set-attribute`; only a service account may ' +
-              'hold it, STS-SVCACCT-0048). A reference the realm does not ' +
-              'hold gets `default` and is logged (STS-SVCACCT-0047), and a ' +
-              'named profile an account still names is not deleted ' +
-              '(STS-SVCACCT-0049).',
-        example: { rotationEnabled: false, allowBrowserSignIn: false }
-      },
-      // #527: the fourth kind.
-      passkey: {
-        save: 'Writes `cn=default,ou=passkeyPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no entry of ' +
-              'its own follows the default realm\'s. `allowUsernameless` ' +
-              '(on by default) offers a passkey sign-in with no username. ' +
-              '`requireUsernameless` (off, #608) makes it the only way in ' +
-              'for an application whose named authentication policy ' +
-              '(`appAuthnPolicy`) lists `webauthn` alone as its first ' +
-              'factor: no username field, and a sign-in naming a person ' +
-              'refused; it needs `allowUsernameless`, and the `default` ' +
-              'profile never applies it to the admin console, the debugger ' +
-              'or the user portal. ' +
-              'While it is off, "Use a security key" asks the authenticator ' +
-              'for a discoverable credential (`residentKey: required`), as ' +
-              '"Create a passkey" always does; while it is on, it asks ' +
-              '`securityKeyResidentKey` (`discouraged`, `preferred` or ' +
-              '`required`, default `required`). `backupEligibility` ' +
-              '(`allow` by default) set to `disallow` refuses a synced ' +
-              '(backup-eligible) passkey at registration and at sign-in. ' +
-              '`enforcePinLength` (off) asks a key for its minimum PIN ' +
-              'length (CTAP 2.1 minPinLength) and holds it to ' +
-              '`minPinLength` (4 to 63); `pinLengthOnlyIfSupported` (off) ' +
-              'accepts a key that does not report. ' +
-              '`enforceAttestationAtSignIn` (off) holds every passkey ' +
-              'sign-in to the attestation rules in force. ' +
-              '`passkeyHints`, `securityKeyHints` and `signInHints` are ' +
-              'the WebAuthn hints each ceremony sends, in order, or `none`. ' +
-              '`enterpriseSerialAttribute` (empty) names the attribute of ' +
-              'a person\'s entry holding their security-key serials, which ' +
-              'a registration\'s trusted enterprise attestation must name. ' +
-              '`userDisplayName`, `rpNameExtras` and `credentialLabel` ' +
-              'are the names a passkey prompt and a new key show. ' +
-              '`aggregateDevices` (on) offers a person\'s passkeys as one ' +
-              'sign-in choice; off, one per passkey. ' +
-              '`postQuantumRequired` (`off`, #718) set to `sign-in` lets ' +
-              'only a post-quantum (ML-DSA) passkey sign a person in, as ' +
-              'the first credential or the second factor, and ' +
-              '`registration-and-sign-in` refuses a classical one at ' +
-              'registration too; refused while the realm offers no ML-DSA ' +
-              '(STS-AUTHN-0357). ' +
-              '`attestationAlgorithms` (`none`, #941, optional) lists the ' +
-              'algorithms a passkey\'s ATTESTATION must be signed with, ' +
-              'statement and every certificate leaf to anchor: ' +
-              '`post-quantum`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, ' +
-              '`slh-dsa`, `composite-ml-dsa`; set, it demands a trusted ' +
-              'statement and refuses any other at registration ' +
-              '(STS-AUTHN-0411), and at sign-in while ' +
-              '`enforceAttestationAtSignIn` is on (STS-AUTHN-0412). ' +
-              '`postQuantumAllowCredentials` (`realm`, ' +
-              '#946; optional) chooses how the passkey step names the ' +
-              'keys while one is required: `narrow` the post-quantum ones ' +
-              'only, `list-and-refuse` every one, a classical assertion ' +
-              'then refused after the ceremony with a page saying why, ' +
-              'and `realm` the realm\'s ' +
-              'webauthn.postQuantumAllowCredentials. ' +
-              '`registrationAlgorithms` (`realm`, #940; optional) is the ' +
-              'ordered list a registration offers this profile\'s people ' +
-              'in place of the realm\'s webauthn.algorithms, and ' +
-              '`registrationMode` (`realm`, #940; optional) is `pq-only` ' +
-              '(ML-DSA only, no classical retry), `pq-first` (ML-DSA, then ' +
-              'the classical algorithms, whatever the realm\'s pqcOnly), ' +
-              '`classical-only` (no ML-DSA, no post-quantum lane) or ' +
-              '`realm` (webauthn.pqcOnly and ' +
-              'webauthn.pqcAlongsideClassical); a passkey outside what the ' +
-              'profile offers is refused at registration (STS-AUTHN-0432). ' +
-              '`clientRules` (empty, #1112; optional) names the clients — ' +
-              '`<browser> on <system>`, each a family or `*` with an ' +
-              'optional major-version range, `;` between rules — whose ' +
-              'registrations offer the list less ML-DSA, where a classical ' +
-              'passkey is allowed. ' +
-              '`credProtect` (`none`, #1955; optional) asks a ' +
-              'registration\'s authenticator for CTAP 2.1 credential ' +
-              'protection at `userVerificationOptional`, ' +
-              '`userVerificationOptionalWithCredentialIDList` or ' +
-              '`userVerificationRequired`, and records the level the ' +
-              'key reports; `enforceCredProtect` (off; optional) asks ' +
-              'the browser to enforce it and refuses a key reporting a ' +
-              'lower level (STS-AUTHN-0559), and is refused on while ' +
-              '`credProtect` is `none` (STS-AUTHN-0560). ' +
-              'Refused: `classical-only` with `postQuantumRequired` not ' +
-              '`off` or with `attestationAlgorithms` set (STS-AUTHN-0430), ' +
-              'and `pq-only` or `pq-first` where the list offered names no ' +
-              'ML-DSA (STS-AUTHN-0431).',
-        example: { allowUsernameless: false, requireUsernameless: false,
-                   securityKeyResidentKey: 'required',
-                   backupEligibility: 'allow',
-                   enforcePinLength: false, minPinLength: 4,
-                   pinLengthOnlyIfSupported: false,
-                   enforceAttestationAtSignIn: false,
-                   passkeyHints: 'client-device,hybrid',
-                   securityKeyHints: 'security-key', signInHints: 'none',
-                   enterpriseSerialAttribute: '',
-                   userDisplayName: 'displayName, givenName sn',
-                   rpNameExtras: 'none', credentialLabel: '',
-                   aggregateDevices: true, postQuantumRequired: 'off',
-                   attestationAlgorithms: 'none',
-                   postQuantumAllowCredentials: 'realm',
-                   registrationAlgorithms: 'realm',
-                   registrationMode: 'realm', lanes: 'realm',
-                   clientRules: '', credProtect: 'none',
-                   enforceCredProtect: false }
-      },
-      // #539: the fifth kind, with named profiles an application or a
-      // group names (#1238).
-      locale: {
-        save: 'Writes `cn=<profile>,ou=localePolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no ' +
-              '`default` of its own follows the default realm\'s, and named ' +
-              'profiles are the realm\'s own. `defaultLocale` (`en`) is a ' +
-              'BCP 47 language tag: the language a page falls back to, and ' +
-              'mail to a person who names none is written in. ' +
-              '`populatePreferredLanguage` (on) gives a person created ' +
-              'without a `preferredLanguage` that tag. A named profile ' +
-              'carries a `precedence` (1 to 1000, 100 when left out) and ' +
-              'lists nothing: an application names it in ' +
-              '`appLocalePolicy` and a group in `stsLocalePolicy`, and of ' +
-              'those naming one for a page the lowest precedence applies, ' +
-              'else `default`. A named profile something names is not ' +
-              'deleted (STS-I18N-0014).',
-        example: { defaultLocale: 'fr-CA', populatePreferredLanguage: true }
-      },
-      // #396: the sixth kind, with two acts of its own for the realm's
-      // custom attributes.
-      attributes: {
-        save: 'Writes `cn=default,ou=attributePolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no entry of ' +
-              'its own follows the default realm\'s, and the built-in ' +
-              'default is `givenName, sn, mail`. `requiredAttributes` is ' +
-              'the list (an array, or comma-separated) of attributes every ' +
-              'person must hold besides `uid`, `cn` and `sn`, which are ' +
-              'always required; a name a person here cannot be given a ' +
-              'value for — `userPassword`, a binary attribute, `memberOf`, ' +
-              'an `sts` attribute, or a custom attribute this realm does ' +
-              'not define — is refused (STS-LDAP-0166). **Enforced in ' +
-              'product mode**: a create without one is refused at every ' +
-              'door (STS-LDAP-0162), and an edit may not take one away ' +
-              '(STS-LDAP-0164). `GET /admin-api/policies?missing=count` ' +
-              'counts the people who lack one, where the directory is held ' +
-              'in memory.',
-        example: { requiredAttributes: ['givenName', 'sn', 'mail'] }
-      },
-      // #1096: the seventh kind, with named profiles chosen by group.
-      postLogin: {
-        save: 'Writes `cn=<profile>,ou=postLoginPolicies` in this realm\'s ' +
-              'directory, REPLACING what is there; a realm with no ' +
-              '`default` of its own follows the default realm\'s, and named ' +
-              'profiles are the realm\'s own. **Off by default** ' +
-              '(`enabled`). On, a person the profile reaches who is due the ' +
-              '`activity` is asked after signing in, before being sent back ' +
-              'to the application: `pqc-passkey-migration` asks a person ' +
-              'holding a classical passkey and no post-quantum one to ' +
-              'register an ML-DSA passkey, and — per `noPasskey` — a ' +
-              'person holding none to register one. A passkey has no role ' +
-              '(#1135): `noPasskeyRole` is accepted and ignored. Skip puts ' +
-              'it off ' +
-              '`snoozeDays`; once `graceDays` (0 = never) have passed since ' +
-              'the person\'s first invitation Skip is refused ' +
-              '(STS-AUTHN-0474) and the sign-in is held until it is done, ' +
-              'and a door that cannot ask for it refuses the sign-in ' +
-              '(STS-AUTHN-0473). A named profile carries a ' +
-              '`precedence` and nothing else: a group names it in ' +
-              '`stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) ' +
-              'and an application in `appPostLoginPolicy` ' +
-              '(`POST /admin-api/applications/set`). Of the profile the ' +
-              'application signed in to names and those the person\'s ' +
-              'groups name the lowest `precedence` wins, so a named ' +
-              'profile with `enabled` off excludes them; a started ' +
-              'activity\'s mail and the progress report know no ' +
-              'application and select by the groups alone. A profile ' +
-              'something names is not deleted (STS-AUTHN-0543). ' +
-              '`method` (#1100) is how a classical passkey is migrated: ' +
-              '`upgrade` (proved once, then replaced ' +
-              'in place on its authenticator), `alongside` (an ML-DSA ' +
-              'passkey beside it) or `automatic` (the lanes decide). ' +
-              '`attestation` (#1102): `post-quantum` counts an ML-DSA ' +
-              'passkey as migrated only where its recorded attestation is ' +
-              'post-quantum too. `noPasskeyFallback` (#1103): `classical` ' +
-              'offers a person with no passkey a classical retry where ' +
-              'their device cannot make ML-DSA. The mail-encryption ' +
-              'activity (#2009) is a block of its own with its own switch ' +
-              '(`mailEnabled`, off by default), which a save may leave ' +
-              'out to keep what the profile stored; so is the PIV ' +
-              're-issue (#2009, `pivEnabled`).',
-        example: { enabled: true, activity: 'pqc-passkey-migration',
-                   snoozeDays: 7, graceDays: 30, noPasskey: 'invite',
-                   method: 'automatic',
-                   attestation: 'any', noPasskeyFallback: 'none' }
-      }
-    };
     const cap = function (text) {
       log.debug("Entering cap().");
       log.debug("Leaving cap().");
@@ -2854,11 +2768,6 @@ class AdminApi {
     const out: Array<IyaApi.ActionOf<AdminOps>> = [];
     policyKinds.list().forEach(function (kind) {
       const module = kind.module;
-      const prose = PROSE[kind.id] || {
-        save: 'Writes this kind\'s `cn=default` under `' + kind.container +
-              '`, REPLACING what is there.',
-        example: {}
-      };
       // A KIND WITH NAMED PROFILES (#535, the passkey policy) takes any
       // profile name and the selectors; the others have `default` only.
       const named = Array.isArray(module.SELECTORS);
@@ -3059,8 +2968,6 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.claimSetActions(). " + family.sets.length +
               " set(s).");
-    const noun = family.noun;
-    const setField = { type: 'string', enum: family.sets.slice() };
     const rows: Array<IyaApi.ActionOf<AdminOps, K>> = [
       { action: 'add', operationId: family.ids.add },
       { action: 'add-attribute-claim', operationId: family.ids.addAttribute },
@@ -3438,21 +3345,22 @@ class AdminApi {
    * @returns the table
    */
   buildRoutes(): any[] {
-    const { log, baseUrlOf, config, spec, adminViews, errorCodes,
+    const { log, baseUrlOf, spec, adminViews, errorCodes,
             encryptionAdmin, databaseAdmin, secretsAdmin, debuggerAdmin,
             cachesAdmin, parseBody, loadApiExplorer, admin, adminActions, rbac, helpers,
             realms, stats, resourceMetadata, applications, loadGnapConsole, pki,
-            pkiAdmin, certificateViews, passwordPolicy, loadAcmeApi, loadEstApi,
+            pkiAdmin, certificateViews, loadAcmeApi, loadEstApi,
             loadScepApi, loadOidfedApi, loadOauth2MonitorApi,
             loadGrantManagementApi, loadClaimsProvidersApi,
             loadAttributeSourcesApi, loadSecretDestinationsApi, loadAuthzenApi,
             loadUmaApi,
             loadPasskeyReportApi, loadPostLoginActivitiesApi,
-            loadHardwareTokensApi, loadOpenPgpApi,
+            loadHardwareTokensApi, loadRegistrationApi,
+            loadOpenPgpApi,
             loadAuditExportApi, loadBrandingApi,
+            loadConditionalAccessApi,
             loadScimClientsApi,
-            loadProviderCommandsApi, loadSsfTransmittersApi,
-            federation } = this.deps;
+            loadProviderCommandsApi, loadSsfTransmittersApi } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.buildRoutes().");
     const closed = this.closedLists();
@@ -3537,6 +3445,23 @@ class AdminApi {
       log.debug("Leaving withDelegationQuery().");
       return out;
     };
+    // The header a protected operation redeems (#2447). The text matches
+    // the model's decorator, which is what the document comparison holds
+    // equal. The runtime's header check reads this row, not the model.
+    const transactionHeader = {
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
+    };
     const ROUTES: AdminRow[] = [
       { method: 'GET', path: BASE, tag: 'Service',
         operationId: 'getIndex',
@@ -3594,6 +3519,82 @@ class AdminApi {
           });
           log.debug("Leaving the management API index.");
         } },
+
+      // TRANSACTION REPLAY PROTECTION (#2447). Create, status and revoke
+      // are not themselves protected. The probes, and the operations the
+      // model marks (#2491), redeem an identifier. The operation
+      // ids are this document's own: the row stores the operation id and
+      // not the document. `mirrors` is a sentence rather than a console
+      // page: the parity check wants a truthy string, and these doors
+      // have no page.
+      { method: 'POST', path: BASE + '/transactions', tag: 'Transactions',
+        operationId: 'postAdminTransactions',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions (#2447)',
+        handler: function (req, res) {
+          // TYPED, so tsc checks each call against the door's own
+          // parameters: status and revoke were called with a `req` they
+          // do not take, and answered on the request (run 48402535067).
+          const doors: typeof import('./admin_transactions') =
+            require('./admin_transactions');
+          return doors.AdminTransactions.create(self, req, res,
+            parseBody(req));
+        } },
+      // AN ACTION RESOURCE (2026-12-08), for `/cells/:action`'s reason:
+      // `sts_admin_api_operations.js` probes every POST resource with an
+      // action nobody has heard of and requires a 400 naming the ones that
+      // exist, and four literal paths answered Express's 404. The document
+      // is unchanged: each action is still its own operation, and the gate
+      // reads `readsOnly` off the status action (`readsOnlyAction()`).
+      ApiRows.actions({ method: 'POST',
+        route: BASE + '/transactions/:action', tag: 'Transactions',
+        mirrors: 'no console page — the console calls POST ' +
+                 '/admin-api/transactions/{action} (#2447)',
+        handler: function (req, res) {
+          log.debug("Entering the management API transactions action.");
+          // TYPED, so tsc checks each call against the door's own
+          // parameters: status and revoke were called with a `req` they
+          // do not take, and answered on the request (run 48402535067).
+          const doors: typeof import('./admin_transactions') =
+            require('./admin_transactions');
+          const action = String((req.params && req.params.action) || '');
+          if (action === 'status') {
+            log.debug("Leaving the management API transactions action. " +
+                      "Status.");
+            return doors.AdminTransactions.status(self, res, parseBody(req));
+          }
+          if (action === 'revoke') {
+            log.debug("Leaving the management API transactions action. " +
+                      "Revoke.");
+            return doors.AdminTransactions.revoke(self, res, parseBody(req));
+          }
+          if (action === 'probe' || action === 'probe-navigation') {
+            self.sendJson(res, 200, { ok: true });
+            log.debug("Leaving the management API transactions action. " +
+                      "Probe.");
+            return undefined;
+          }
+          // The sentence the suite reads — `/cells/:action`'s shape.
+          errorCodes.mark(res, 'STS-TXN-0028');
+          self.sendJson(res, 400, { ok: false, errors: [
+            'Unknown action "' + action + '". The four are: status, ' +
+            'revoke, probe, probe-navigation.'] });
+          log.debug("Leaving the management API transactions action. " +
+                    "Unknown action.");
+          return undefined;
+        },
+        actions: [
+          // `readsOnly`: the gate asks admin:read and ADMIN_READ of it,
+          // and the write budget counts it in the read bucket.
+          { action: 'status', operationId: 'postAdminTransactionsStatus',
+            readsOnly: true },
+          { action: 'revoke', operationId: 'postAdminTransactionsRevoke' },
+          { action: 'probe', operationId: 'postAdminTransactionsProbe',
+            parameters: [transactionHeader] },
+          { action: 'probe-navigation',
+            operationId: 'postAdminTransactionsProbeNavigation',
+            parameters: [transactionHeader] }
+        ] }),
 
       // THE SERVICE METADATA PAGE (#446): what `/admin/sts-metadata` is
       // drawn from. LAZILY REQUIRED, like the explorer: `sts_metadata.ts` is
@@ -4055,6 +4056,61 @@ class AdminApi {
           log.debug("Leaving the management API CSP reports endpoint.");
         } },
 
+      // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): Directory > Account review, a
+      // page of the realm's dormant or disabled accounts out of
+      // `common/account_review.ts`'s index (never a walk), and the page's
+      // settings. A read: the page has no control but its settings forms,
+      // which post `set-many` to `/admin/config`.
+      { method: 'GET', path: BASE + '/account-review', tag: 'Directory',
+        operationId: 'getAccountReview',
+        mirrors: 'GET /admin/account-review',
+        parameters: [
+          { name: 'list', in: 'query', required: false,
+            schema: { type: 'string', enum: ['dormant', 'disabled'] },
+            description: 'Which list: `dormant` (the default) or ' +
+                         '`disabled`.' },
+          { name: 'per', in: 'query', required: false,
+            schema: { type: 'integer', minimum: 1, maximum: 500 },
+            description: 'Rows per page, 50 by default.' },
+          { name: 'after', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 256 },
+            description: 'Where the page starts: the `next` the page ' +
+                         'before answered.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API account review endpoint.");
+          const review = require('../common/account_review');
+          const q = req.query || {};
+          Promise.resolve().then(function () {
+            return review.view({ list: q.list, per: q.per,
+                                 after: q.after });
+          }).then(function (view) {
+            if (!view.ok) {
+              // error-code: none — the view's own code, read off its answer
+              errorCodes.mark(res, view.code || 'STS-RETAIN-0008');
+              self.sendJson(res, 400, { ok: false, errors: [view.error] });
+              log.debug("Leaving the management API account review " +
+                        "endpoint. Refused.");
+              return;
+            }
+            delete view.ok;
+            self.sendJson(res, 200, Object.assign(view, {
+              settings: require('../admin-ui/admin')
+                .configSettingsJson(review.PAGE)
+            }));
+            log.debug("Leaving the management API account review endpoint.");
+          }, function (e) {
+            log.error(errorCodes.tag('STS-RETAIN-0007') + 'account review: ' +
+                      'the list could not be read: ' +
+                      ((e && e.message) || e));
+            errorCodes.mark(res, 'STS-RETAIN-0007');
+            self.sendJson(res, 503, { ok: false, errors: ['The account ' +
+              'review list could not be read just now; try again.'] });
+            log.debug("Leaving the management API account review endpoint. " +
+                      "Failed.");
+          });
+        } },
+
       // MALWARE SCANNING (#1501).
       { method: 'GET', path: BASE + '/malware-scanning', tag: 'Service',
         operationId: 'getMalwareScanning',
@@ -4064,6 +4120,17 @@ class AdminApi {
           self.sendJson(res, 200, require('../admin-ui/malware_scan_admin')
             .view());
           log.debug("Leaving the management API malware scanning endpoint.");
+        } },
+
+      // PORTAL PAGES (#2452).
+      { method: 'GET', path: BASE + '/portal-pages', tag: 'Service',
+        operationId: 'getPortalPages',
+        mirrors: 'GET /admin/portal-pages',
+        handler: function (req, res) {
+          log.debug("Entering the management API portal pages endpoint.");
+          self.sendJson(res, 200, require('../admin-ui/portal_pages_admin')
+            .view());
+          log.debug("Leaving the management API portal pages endpoint.");
         } },
 
       ApiRows.actions({ method: 'POST',
@@ -4151,15 +4218,20 @@ class AdminApi {
       ApiRows.actions({ method: 'POST', route: BASE + '/vc-status/:action',
         tag: 'Credential status',
         mirrors: 'POST /admin/vc/monitor',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API credential status action.");
-          const result = vcStatusAdmin.statusAction(
+          const result = await vcStatusAdmin.statusAction(
             self.withAction(req, parseBody(req)),
             'the management API at /admin-api/vc-status');
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-VC-0082');
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          const status = result.ok ? HttpStatus.OK
+            : (result.status || HttpStatus.BAD_REQUEST);
+          if (!result.ok) {
+            delete result.status;
+          }
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API credential status action.");
         },
         // The publish action below carries a body of another shape; each
@@ -5138,7 +5210,7 @@ class AdminApi {
                       "endpoint. None held.");
             return;
           }
-          res.status(200)
+          res.status(HttpStatus.OK)
              .set('Content-Type', 'application/pem-certificate-chain')
              .set('Cache-Control', 'no-store')
              .set('Content-Disposition', 'attachment; filename="' +
@@ -5939,6 +6011,10 @@ class AdminApi {
 
           { action: 'set-pseudonyms', operationId: 'setUserPseudonyms' },
 
+          // A language of a name, address, profile or website (#1328).
+          { action: 'set-localized-claims',
+            operationId: 'setUserLocalizedClaims' },
+
           { action: 'set-attribute', operationId: 'setUserAttribute' },
 
           { action: 'add-attribute', operationId: 'addUserAttributeValue' },
@@ -6283,11 +6359,21 @@ class AdminApi {
                          'counts of the WHOLE list and not of the page — a ' +
                          'group whose seven members resolve to five is the ' +
                          'fact this resource exists to report, and a ' +
-                         'per-page count would not be an answer to it.' },
-          { name: 'claimed',
-            description: 'Entries whose own memberOf names this group while ' +
-                         'it does not list them back.' }
-        ])),
+                         'per-page count would not be an answer to it.' }
+        ])).concat(this.detailPagingParameters([
+          // RETIRED (#1622) AND STILL ACCEPTED, so a caller that sends it is
+          // not refused: the list it paged, the entries whose own memberOf
+          // named the group, went when such a value stopped being a
+          // membership. Its own sentence replaces the drill-down's.
+          { name: 'claimed', description: '' }
+        ]).map(function (parameter) {
+          return Object.assign(parameter, {
+            description: 'Retired and ignored (#1622). It paged the ' +
+                         'entries whose own memberOf named this group ' +
+                         'while it did not list them; a memberOf is the ' +
+                         'directory\'s back-link now and grants nothing, so ' +
+                         'there is no such list.' });
+        })),
         handler: function (req, res) {
           log.debug("Entering the management API groups endpoint.");
           self.sendJson(res, 200, adminViews.groupsJson(req));
@@ -6712,13 +6798,27 @@ class AdminApi {
           // passes its signed-in user here; this API passes the subject of
           // the token its gate verified (#446), and nobody where no token was
           // required.
-          const result = adminActions.rbacAction(self.withAction(req, body),
-            { via: 'api', actor: self.callerNameOf(res) });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0034');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API admin roles action endpoint.");
+          // A revoke answers a promise (`revokeOnce()`), a grant a value.
+          return Promise.resolve(adminActions.rbacAction(
+            self.withAction(req, body),
+            { via: 'api', actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                'STS-API-0034');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint.");
+            }, function (e) {
+              log.error(errorCodes.tag('STS-API-0034') + 'admin-api: an ' +
+                        'admin role action threw: ' + ((e && e.stack) || e));
+              errorCodes.mark(res, 'STS-API-0034');
+              self.sendJson(res, 400, { ok: false, errors: ['That could not ' +
+                'be done: the service failed.'] });
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint. Threw.");
+            });
         },
         actions: [
           { action: 'grant', operationId: 'grantAdminRole' },
@@ -6767,7 +6867,7 @@ class AdminApi {
               }
               const answer = Object.assign({}, result);
               const status = Number(answer.status) ||
-                (answer.ok ? 200 : 400);
+                (answer.ok ? HttpStatus.OK : HttpStatus.BAD_REQUEST);
               delete answer.status;
               delete answer.errorCode;
               self.sendJson(res, status, answer);
@@ -8067,6 +8167,30 @@ class AdminApi {
             operationId: 'uploadSaml2Metadata' }
         ] }),
 
+      // WS-FEDERATION'S ACTIONS (#2993): one, a relying party's metadata,
+      // consumed onto its application. The console's form on the
+      // application's WS-Federation tab posts to `/admin/wsfed`, which this
+      // mirrors (rule 7). Synchronous: nothing here dials out.
+      ApiRows.actions({ method: 'POST', route: BASE + '/wsfed/:action',
+        tag: 'WS-Federation',
+        mirrors: 'POST /admin/wsfed',
+        handler: function (req, res) {
+          log.debug("Entering the management API WS-Federation action " +
+                    "endpoint.");
+          const body = parseBody(req);
+          const result = adminActions.wsfedAction(self.withAction(req, body),
+            { via: 'api', actor: self.callerNameOf(res) });
+          if (!result.ok) {
+            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0153');
+          }
+          self.sendJson(res, result.ok ? 200 : 400, result);
+          log.debug("Leaving the management API WS-Federation action " +
+                    "endpoint.");
+        },
+        actions: [
+          { action: 'upload-metadata', operationId: 'uploadWsFedMetadata' }
+        ] }),
+
       { method: 'GET', path: BASE + '/saml11', tag: 'SAML 1.1',
         operationId: 'getSaml11RelyingParties',
         mirrors: 'GET /admin/saml2',
@@ -8149,15 +8273,19 @@ class AdminApi {
         route: BASE + '/authorization-servers/:action',
         tag: 'Authorization servers',
         mirrors: 'POST /admin/authorization-servers',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API authorization servers " +
                     "action endpoint.");
           const body = parseBody(req);
-          const result = adminActions.asAction(self.withAction(req, body));
+          const result: any =
+            await adminActions.asAction(self.withAction(req, body));
+          const status = result.ok ? HttpStatus.OK
+            : (result.status || HttpStatus.BAD_REQUEST);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0049');
+            delete result.status;
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API authorization servers action " +
                     "endpoint.");
         },
@@ -9425,7 +9553,7 @@ class AdminApi {
                         'the mdoc authority could not be minted: ' +
                         ((e && e.message) || e));
               errorCodes.mark(res, 'STS-PKI-0288');
-              res.status(500).type('text/plain')
+              res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
                 .send('The mdoc authority could not be minted.\n');
               log.debug("Leaving the management API mdoc IACA " +
                         "endpoint. Not minted.");
@@ -9486,7 +9614,40 @@ class AdminApi {
                          'case-insensitive substring of the username, either ' +
                          'key handle or an issuer either profile asserts as. ' +
                          '`personsPaging.total` is then the count that ' +
-                         'matched, and `personsSearch` echoes it.' }
+                         'matched, and `personsSearch` echoes it.' },
+          // EACH AUTHORITY'S TWO LISTS, BY NAMES THAT ARE A PATTERN (#3025).
+          // One name per authority (`ca-<scope segment>-<ca>-issuedPage`),
+          // so they are declared the way OpenAPI declares a family of names:
+          // one object, exploded into the query, its members matched by
+          // `patternProperties` (`ClosedSets.memberOfExploded()`). Until
+          // this they were refused as undeclared (STS-API-0142), and the
+          // console dropped them, so no authority's list could be searched
+          // or turned past its first page. The `as any` is the same
+          // WIDENING as the first row's: the rows before it carry no
+          // `style` or `explode`, and TypeScript took the type from them.
+          { name: 'revocationLists', in: 'query', required: false,
+            style: 'form', explode: true,
+            // The patterns are `admin-ui/web_pki.ts`'s
+            // REVOCATION_LIST_PARAM, split by what the name holds.
+            schema: { type: 'object',
+              patternProperties: {
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)Page$':
+                  { type: 'integer', minimum: 1 },
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)q$':
+                  { type: 'string', maxLength: 200,
+                    pattern: '^[^\\u0000-\\u001F\\u007F]*$' } },
+              additionalProperties: false },
+            description: 'Each authority\'s two revocation lists, paged ' +
+                         'and searched by names of their own: ' +
+                         '`ca-<scope segment>-<ca>-issuedPage` and ' +
+                         '`…-orphansPage` (which page, five rows a page), ' +
+                         'and `ca-<scope segment>-<ca>-issuedq` and ' +
+                         '`…-orphansq` (a case-insensitive substring of ' +
+                         'the serial, the subject, the name or the reason, ' +
+                         'applied before the paging). The list\'s name is ' +
+                         'each authority\'s `listName`. This parameter\'s ' +
+                         'own name is never sent: its members are the ' +
+                         'query\'s names.' } as any
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API PKI endpoint.");
@@ -9588,6 +9749,54 @@ class AdminApi {
         actions: [
           { action: 'inspect', operationId: 'inspectCertificates',
             writesNothing: true }
+        ] }),
+
+      // ---------------------------------------------------------------------
+      // A MASKED VALUE SHOWN (ASVS 5.0.0 14.2.6): a console form helper
+      // (3cc) the console posts when an administrator presses Show on a
+      // masked value of somebody's entry. It changes nothing in the
+      // directory and returns no value — the page already holds it, as every
+      // API answers it whole — and records `directory.value-revealed`, who,
+      // which entry and which attribute (`common/sensitive_values.ts`). The
+      // administrator's own entry records nothing. `writesNothing`, so the
+      // write budget and the recent sign-in are not asked of a reader, and
+      // ADMIN_READ is enough (the gate's `requiredAllRoles`): whoever may
+      // read the page may see what it holds.
+      // ---------------------------------------------------------------------
+      ApiRows.actions({ method: 'POST',
+        route: BASE + '/console/directory/:action',
+        kind: 'console', tag: 'Directory',
+        mirrors: 'GET /admin/users',
+        handler: function (req, res) {
+          log.debug("Entering the console masked value endpoint.");
+          const asked = String((req.params && req.params.action) || '');
+          if (asked !== 'reveal-value') {
+            errorCodes.mark(res, 'STS-ADMIN-0995');
+            self.sendJson(res, 400, { ok: false, errors: [
+              'Unknown action "' + asked + '". The one is: reveal-value.'] });
+            log.debug("Leaving the console masked value endpoint. Unknown " +
+                      "action.");
+            return;
+          }
+          const answer: any = SensitiveValues.reveal(parseBody(req), {
+            actor: self.callerNameOf(res), via: 'api',
+            admin: self.callerPersonOf(res) });
+          if (!answer.ok) {
+            const code = errorCodes.codeOf(answer) || 'STS-ADMIN-0995';
+            errorCodes.mark(res, code);
+            self.sendJson(res, code === 'STS-ADMIN-0997' ? 404 : 400, answer);
+            log.debug("Leaving the console masked value endpoint. Refused.");
+            return;
+          }
+          self.sendJson(res, 200, answer);
+          log.debug("Leaving the console masked value endpoint.");
+        },
+        actions: [
+          // `readsOnly`: the gate asks ADMIN_READ of it rather than a
+          // form helper's ADMIN_WRITE, and the write budget counts it in a
+          // bucket of its own (`overWriteBudget()`).
+          { action: 'reveal-value', operationId: 'revealMaskedValue',
+            writesNothing: true, readsOnly: true }
         ] }),
 
       // #1360. Paranoid PKI mode, the signer truststore and what is pinned.
@@ -9821,6 +10030,9 @@ class AdminApi {
           { action: 'pin-key', operationId: 'pinPkiKeyPair' },
 
           { action: 'unpin-key', operationId: 'unpinPkiKeyPair' },
+
+          // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3, 2026-11-30).
+          { action: 'rekey-ca-into-hsm', operationId: 'rekeyPkiCaIntoHsm' },
 
           // ---------------------------------------------------------------
           // THE REVOCATION PANE'S TWO, SINCE 2026-09-11.
@@ -10260,7 +10472,7 @@ class AdminApi {
             schema: { type: 'string' },
             description: 'The FRONT of an error code: a whole code is one ' +
                          'failure condition and `STS-OAUTH` every failure in ' +
-                         'that subsystem. docs/v1.2.0/error-codes.md lists ' +
+                         'that subsystem. docs/v1.2.x/error-codes.md lists ' +
                          'them. ' +
                          'Every refused or failed request ' +
                          'carries a code; no code is ' +
@@ -10271,7 +10483,15 @@ class AdminApi {
                          'case-insensitive: a whole address is one client ' +
                          'and `10.0.` every client in that range. A prefix ' +
                          'rather than a substring, so `10.0.0.1` cannot ' +
-                         'match inside `110.0.0.12`.' }
+                         'match inside `110.0.0.12`.' },
+          { name: 'session', in: 'query', required: false,
+            schema: { type: 'string' },
+            description: 'The session\'s stable id, exactly: ' +
+                         '`detail.sessionId` on the row. It is the ' +
+                         'OpenID Connect `sid`, never the cookie ' +
+                         'handle. Empty matches every row. A value ' +
+                         'that names no session matches none, which ' +
+                         'is an empty list rather than an error.' }
         ].concat(this.pagingParameters()),
         handler: function (req, res, next) {
           log.debug("Entering the management API audit endpoint.");
@@ -11630,6 +11850,10 @@ class AdminApi {
       // DIRECTORY → HARDWARE TOKENS (#1955 P1): the register and its
       // lost-key act (`mgmt-api/hardware_tokens_api.ts`).
       ...loadHardwareTokensApi().ROUTES,
+      // DIRECTORY → REGISTRATION (#1395): pending people, approve and
+      // reject, and the links an administrator revokes
+      // (`mgmt-api/registration_api.ts`).
+      ...loadRegistrationApi().ROUTES,
       // DIRECTORY → OpenPGP KEYS (#1955 P6): one person's key, publication
       // and mail encryption, and the portal's seven acts for them
       // (`mgmt-api/openpgp_api.ts`).
@@ -11641,6 +11865,10 @@ class AdminApi {
       // colours, layout and logo, and their three acts
       // (`mgmt-api/branding_api.ts`).
       ...loadBrandingApi().ROUTES,
+      // CONDITIONAL ACCESS (#1396): the documents. The switch is
+      // conditionalAccess.enabled on /admin/xacml, not a page of its own
+      // (`mgmt-api/conditional_access_api.ts`).
+      ...loadConditionalAccessApi().ROUTES,
       // THE OUTBOUND SCIM CLIENTS (#552): Protocols → SCIM → Clients' twin,
       // the clients and their ten acts (`mgmt-api/scim_clients_api.ts`).
       ...loadScimClientsApi().ROUTES,
@@ -11798,7 +12026,12 @@ class AdminApi {
       // The remote PEPs' monitor (#1760) draws GET /admin-api/xacml/peps,
       // which `mirrors` names in a sentence of four pages; the index reads
       // one page per `mirrors`, so the drawing is named here as well.
-      getXacmlPeps: ['/admin/xacml/pep/monitor']
+      getXacmlPeps: ['/admin/xacml/pep/monitor'],
+      // Monitoring → Shared Signals → Overview (#3002) draws the answer of
+      // GET /admin-api/ssf, composed with /admin-api/caep and /admin-api/risc
+      // (`admin-ui/web_pages.ts`); its `mirrors` is Protocols' page, so the
+      // drawing is named here — no new operation reads the same counters.
+      getSsf: ['/admin/ssf/overview']
     };
     Object.keys(DRAWN_ON).forEach(function (id) {
       byId(id).drawnOn = DRAWN_ON[id].slice(0);
@@ -11848,6 +12081,52 @@ class AdminApi {
     return answer;
   }
 
+  // WHETHER A POST'S ACTION DECLARES `readsOnly` (ASVS 5.0.0 14.2.6). The
+  // gate runs before the route, so it finds the row the way express will:
+  // the route's `:params` as one path segment each, and the action the
+  // `:action` segment names. A row that names no such action, or no row,
+  // is not one.
+  /**
+   * Says whether the POST at a path names an action declared `readsOnly`.
+   *
+   * @param path - the request's path under the API's base
+   * @returns true when the route table declares it so
+   */
+  static readsOnlyAction(path: string): boolean {
+    log.debug("Entering AdminApi.readsOnlyAction().");
+    const wanted = BASE + String(path || '').replace(/\/+$/, '');
+    let answer = false;
+    (ROUTES || []).forEach(function (entry) {
+      const route = String((entry && (entry.route || entry.path)) || '');
+      if (answer || entry.method !== 'POST' || !route) {
+        return;
+      }
+      const names: string[] = [];
+      const shape = new RegExp('^' + route.replace(/[.*+?^${}()|[\]\\]/g,
+        '\\$&').replace(/:([A-Za-z]+)/g, function (all, name) {
+          names.push(name);
+          return '([^/]+)';
+        }) + '$');
+      const matched = shape.exec(wanted);
+      if (!matched) {
+        return;
+      }
+      // A route with no actions is a read when the row itself says so
+      // (#2447, the transaction status). An action row is a read only
+      // when the named action says so.
+      if (!Array.isArray(entry.actions)) {
+        answer = entry.readsOnly === true;
+        return;
+      }
+      const action = matched[names.indexOf('action') + 1] || '';
+      answer = entry.actions.some(function (one) {
+        return one && one.action === action && one.readsOnly === true;
+      });
+    });
+    log.debug("Leaving AdminApi.readsOnlyAction(). " + answer);
+    return answer;
+  }
+
   // Every operation, flattened, for the index. The same walk buildSpec() does,
   // and deliberately not a second list: an index that could disagree with the
   // document would be the first thing to go stale.
@@ -11865,15 +12144,43 @@ class AdminApi {
     // THE MANAGEMENT OPERATIONS unless `all` is asked for (#454): the index
     // and the banner count what an integrator may rely on; the console's
     // form table (`GET /admin-api/console/operations`) wants both kinds.
+    // THE TRANSACTION MARK (#2447) is read at the request. The registry is
+    // already built by the time a request arrives. A require that fails
+    // leaves every mark null, which is the unmarked answer.
+    let tx: any = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (err) {
+      log.debug("Caught in AdminApi.operationSummaries(): " +
+                ((err && err.message) || err));
+    }
+    const markOf = function (document: string, operationId: string): any {
+      log.debug("Entering markOf().");
+      if (!tx) {
+        log.debug("Leaving markOf(). No registry.");
+        return null;
+      }
+      const decl = tx.declaration(document, String(operationId || ''));
+      const mark = decl && decl.type;
+      if (mark !== 'api' && mark !== 'navigation') {
+        log.debug("Leaving markOf(). Unmarked.");
+        return null;
+      }
+      log.debug("Leaving markOf(). " + mark);
+      return { type: mark };
+    };
     const wanted = kind || 'management';
     ROUTES.filter(function (entry) {
       return wanted === 'all' || (entry.kind || 'management') === wanted;
     }).forEach(function (entry) {
       const rowKind = entry.kind || 'management';
+      const document = rowKind === 'console' ? 'console' : 'management';
       if (!entry.actions) {
         const row: any = { method: entry.method, path: entry.path,
                            operationId: entry.operationId,
-                           mirrors: entry.mirrors || '', kind: rowKind };
+                           mirrors: entry.mirrors || '', kind: rowKind,
+                           transaction: markOf(document,
+                             entry.operationId) };
         // The pages whose console operation draws this one's data (#454).
         if (entry.drawnOn) {
           row.drawnOn = entry.drawnOn.slice(0);
@@ -11894,9 +12201,10 @@ class AdminApi {
       entry.actions.forEach(function (action) {
         out.push({ method: entry.method,
                    path: entry.route.replace(':action', action.action),
-                   operationId: action.operationId, 
+                   operationId: action.operationId,
                    mirrors: action.mirrors || entry.mirrors || '',
-                   kind: rowKind });
+                   kind: rowKind,
+                   transaction: markOf(document, action.operationId) });
       });
     });
     log.debug("Leaving AdminApi.operationSummaries(). " + out.length +
@@ -12785,7 +13093,7 @@ class AdminApi {
     const tag = asked ? i18n.canonical(asked) : '';
     if (asked && (!tag || !i18n.answers(tag))) {
       errorCodes.mark(res, 'STS-I18N-0008');
-      this.sendJson(res, 400, { ok: false, errors: ['"' +
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: ['"' +
         asked.slice(0, 64) + '" is not a language this service has a ' +
         'catalog for.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Not offered.");
@@ -12793,7 +13101,8 @@ class AdminApi {
     }
     if (!caller || caller.kind !== 'person') {
       errorCodes.mark(res, 'STS-I18N-0010');
-      this.sendJson(res, 400, { ok: false, errors: ['Only a person signed ' +
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors:
+                    ['Only a person signed ' +
         'in to the console has a language of their own to set.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Not a person.");
       return;
@@ -12813,7 +13122,7 @@ class AdminApi {
         : { ok: true });
     if (!written || !written.ok) {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-I18N-0009');
-      this.sendJson(res, 400, { ok: false,
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
         errors: (written && written.errors) ||
                 ['The language could not be written.'] });
       log.debug("Leaving AdminApi.consoleSetLanguage(). Refused.");
@@ -12822,7 +13131,8 @@ class AdminApi {
     if (tag) {
       res.append('Set-Cookie', PageLocale.cookieLine(tag));
     }
-    this.sendJson(res, 200, { ok: true, locale: this.consoleLocale(req, res) });
+    this.sendJson(res, HttpStatus.OK, { ok: true, locale: this
+      .consoleLocale(req, res) });
     log.debug("Leaving AdminApi.consoleSetLanguage(). " + (tag || 'removed'));
   }
 
@@ -12934,7 +13244,12 @@ class AdminApi {
       // snapshot for them, on every console page.
       pages: admin.consolePages().filter(function (path) {
         return adminScope.pageVisible(scopeState, path);
-      })
+      }),
+      // WHICH VALUES THE CONSOLE DRAWS MASKED (ASVS 5.0.0 14.2.6), in the
+      // realm this request was read in: the one answer every page of the
+      // console reads before it draws, so the mark reaches every renderer
+      // without a member on any page's answer (`common/web_mask.ts`).
+      masking: SensitiveValues.policy()
     };
     log.debug("Leaving AdminApi.meJson(). " +
               (caller ? caller.kind + ' ' + caller.name : 'no caller') +
@@ -13071,7 +13386,7 @@ class AdminApi {
    * @param app - the express app
    */
   registerGate(app: RouteApp): void {
-    const { log, errorCodes, realms, STS, stsCrypto, jwtAccessToken,
+    const { log, errorCodes, realms, jwtAccessToken,
             mtls, dpop, senderConstraints, accessGate,
             rolePermissions } = this.deps;
     const self = this;
@@ -13110,11 +13425,19 @@ class AdminApi {
         // Kept for the route wrapper: a security change is one of the
         // families that need a recent sign-in (#2161).
         res.locals.securityChange = securityChange;
+        // A POST THE ROUTE TABLE MARKS `readsOnly` (#2447) is asked for
+        // what a read is: admin:read, ADMIN_READ, and the read bucket.
+        // Computed once; `admit` closes over both. The path is under the
+        // mount, and `readsOnlyAction` puts the API base back on.
+        const path = String(req.path || '').replace(/\/+$/, '');
+        const readingPost = req.method === 'POST' &&
+          AdminApi.readsOnlyAction(path);
         const scopesWanted = mdmFeed ? 'device:compliance'
           : pepFeed ? 'xacml:pep-audit'
           : (consoleOp ? 'admin:console'
             : (securityChange ? 'admin:security'
-              : (req.method === 'GET' ? 'admin:read' : 'admin:write')));
+              : (req.method === 'GET' || readingPost ? 'admin:read'
+                                                     : 'admin:write')));
         const presentation = self.presentedTokenOf(req);
         const presented = presentation.token;
         if (!presented) {
@@ -13244,28 +13567,42 @@ class AdminApi {
             const hereIssues = realms.currentId() === realms.DEFAULT_ID
               ? defIssues : opaqueAccessToken.issuesOpaque();
             if (defIssues || hereIssues) {
-              const limited = hereIssues
-                ? opaqueAccessToken.noteMiss(req)
+              // COUNTED IN THE WINDOW EVERY NODE SHARES (#2903), so this
+              // refusal is answered when the count is: either way it is a
+              // refusal, and nothing below it runs.
+              const counting = hereIssues
+                ? opaqueAccessToken.noteMissShared(req)
                 : realms.run(realms.get(realms.DEFAULT_ID), function () {
-                    return opaqueAccessToken.noteMiss(req);
+                    return opaqueAccessToken.noteMissShared(req);
                   });
-              if (limited) {
-                res.set('Retry-After', String(limited.retryAfterS));
+              return counting.then(function (limited) {
+                if (limited) {
+                  res.set('Retry-After', String(limited.retryAfterS));
+                  res.set('WWW-Authenticate',
+                          'Bearer error="invalid_token", scope="' +
+                          scopesWanted + '"');
+                  errorCodes.mark(res, 'STS-OAUTH-0983');
+                  return self.sendJson(res, 429, { error: 'invalid_token',
+                    errors: [
+                      'Too many attempts. Wait ' + limited.retryAfterS +
+                      ' seconds and try again.'] });
+                }
+                errorCodes.mark(res, 'STS-OAUTH-0980');
                 res.set('WWW-Authenticate',
                         'Bearer error="invalid_token", scope="' +
                         scopesWanted + '"');
-                errorCodes.mark(res, 'STS-OAUTH-0983');
-                return self.sendJson(res, 429, { error: 'invalid_token',
-                  errors: [
-                    'Too many attempts. Wait ' + limited.retryAfterS +
-                    ' seconds and try again.'] });
-              }
-              errorCodes.mark(res, 'STS-OAUTH-0980');
-              res.set('WWW-Authenticate',
-                      'Bearer error="invalid_token", scope="' +
-                      scopesWanted + '"');
-              return self.sendJson(res, 401, { error: 'invalid_token',
-                errors: ['That access token is not valid.'] });
+                return self.sendJson(res, 401, { error: 'invalid_token',
+                  errors: ['That access token is not valid.'] });
+              }, function (e) {
+                log.debug("Caught in AdminApi.registerGate(): " +
+                          ((e && e.message) || e));
+                errorCodes.mark(res, 'STS-OAUTH-0980');
+                res.set('WWW-Authenticate',
+                        'Bearer error="invalid_token", scope="' +
+                        scopesWanted + '"');
+                return self.sendJson(res, 401, { error: 'invalid_token',
+                  errors: ['That access token is not valid.'] });
+              });
             }
           }
         }
@@ -13308,12 +13645,34 @@ class AdminApi {
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
         const { accountState } = self.deps;
         const person = String(claims.sub || '');
-        if ((claims.jti && self.deps.stats.isRevoked(String(claims.jti))) ||
-            (person && person !== String(claims.client_id || '') &&
-             accountState.isDisabled(person))) {
-          errorCodes.mark(res, 'STS-API-0122');
+        const revoked = !!(claims.jti &&
+          self.deps.stats.isRevoked(String(claims.jti)));
+        const account = !!(person &&
+          person !== String(claims.client_id || ''));
+        const disabled = !!(account && accountState.isDisabled(person));
+        // Beside the disability test (#1395). The JSON sentence stays the
+        // one this gate already sends. The registration case is not
+        // collapsed into STS-API-0122.
+        const registrationBlocked = !!(account &&
+          RegistrationGate.blocks(person));
+        if (revoked || disabled || registrationBlocked) {
+          const code = !revoked && registrationBlocked
+            ? 'STS-SREG-0014' : 'STS-API-0122';
+          errorCodes.mark(res, code);
+          if (code === 'STS-SREG-0014') {
+            audit.audit({
+              action: 'authentication.refused', actor: person,
+              errorCode: 'STS-SREG-0014', protocol: 'Management API',
+              channel: 'http', target: person,
+              summary: 'a management API token was refused: the account ' +
+                       'it was issued to has a registration status that ' +
+                       'blocks authentication',
+              detail: { door: 'admin-api' }
+            });
+          }
           res.set('WWW-Authenticate',
                   'Bearer error="invalid_token", scope="' + scopesWanted + '"');
+          // STS-SREG-0014 or STS-API-0122, marked above.
           return self.sendJson(res, 401, { error: 'invalid_token', errors: [
             'That access token has been revoked, or the account it was ' +
             'issued to is disabled.'] });
@@ -13752,7 +14111,6 @@ class AdminApi {
         // to be told so — ADMIN_READ for a read or ADMIN_WRITE for a form
         // helper. `/me` is either kind's: who-am-I is the console's first
         // question and an integrator's.
-        const path = String(req.path || '').replace(/\/+$/, '');
         // `/console/language` (#539) is the caller's own preferredLanguage,
         // and shows no realm data: the frame's terms.
         const frameOnly = path === '/console' ||
@@ -13762,9 +14120,17 @@ class AdminApi {
           : (consoleOp ? ['ADMIN_CONSOLE']
             : (path === '/me' ? ['ADMIN_READ', 'ADMIN_CONSOLE']
               : (securityChange ? ['SECURITY_ADMIN']
-                : (req.method === 'GET' ? ['ADMIN_READ'] : ['ADMIN_WRITE']))));
+                : (req.method === 'GET' || readingPost ? ['ADMIN_READ']
+                                                      : ['ADMIN_WRITE']))));
+        // A POST THAT ONLY READS (ASVS 5.0.0 14.2.6's Show): an action that
+        // DECLARES `readsOnly` in the route table, and a route the row
+        // itself marks `readsOnly` (#2447), are asked for what a read is,
+        // because whoever may read the page may see what it already
+        // holds. `readingPost` was computed with `scopesWanted`. Read off
+        // the table, never off a path written here.
         const requiredAllRoles = consoleOp && !frameOnly
-          ? [req.method === 'GET' ? 'ADMIN_READ' : 'ADMIN_WRITE'] : [];
+          ? [req.method === 'GET' || readingPost ? 'ADMIN_READ'
+                                                 : 'ADMIN_WRITE'] : [];
         // THE OWNER RULE'S QUESTION (#607), on an owner's token: the object,
         // the action, the attributes it writes, the person, and the owner
         // role it needs. The administrator's requirement above is still
@@ -13778,8 +14144,8 @@ class AdminApi {
         } : null;
         const policy = accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
-          action: req.method === 'GET' ? accessGate.ACTION.READ
-                                       : accessGate.ACTION.WRITE,
+          action: req.method === 'GET' || readingPost
+            ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,
           ownedObject: ownedObject,
           // THE REQUIREMENT IS STATED HERE AND ENFORCED THERE. `requiredRoles`
           // travels in the REQUEST — the `access-control` document is written
@@ -13856,7 +14222,7 @@ class AdminApi {
                                           : 'admin:write (ADMIN_WRITE)') : '')
                 : (securityChange
                   ? 'This change needs admin:security (SECURITY_ADMIN)'
-                  : 'A ' + (req.method === 'GET'
+                  : 'A ' + (req.method === 'GET' || readingPost
                     ? 'read needs admin:read (ADMIN_READ)'
                     : 'write needs admin:write (ADMIN_WRITE)')))) +
             '. The document is on /admin/xacml and xacml.enforceAccess turns ' +
@@ -13943,7 +14309,12 @@ class AdminApi {
               admit();
             }
             if (admitted.yes) {
-              next();
+              // WHO IS WRITING (#2971), for the directory's protected-field
+              // question at every write this request makes: a token
+              // carrying admin:write whose subject holds ADMIN_WRITE when
+              // the write is made (`writePrincipalFor()`).
+              ProtectedFields.as(self.writePrincipalFor(res, claims,
+                                                        tokenRealm), next);
             }
           } catch (err) {
             log.debug("Caught in AdminApi.registerGate(): " +
@@ -13971,10 +14342,263 @@ class AdminApi {
       // the signed-in person's own token, so there is no console session to
       // fall back to, and a setting that opened this gate would open the
       // console with it. `common/mode.js`'s `opensManagementApi()` argues it.
+      //
+      // **AN OPEN API HOLDS NO ROLE (#2971)**: nobody is asking, so a change
+      // to a protected field is refused here as development's
+      // unauthenticated SCIM's is, in every mode; the rest of the API is as
+      // open as it was.
       // ---------------------------------------------------------------------
-      return next();
+      return ProtectedFields.as({ door: 'admin-api', who: '',
+        holdsAdminWrite: function () {
+          return false;
+        } }, next);
     });
     log.debug("Leaving AdminApi.registerGate().");
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER THE MANAGEMENT API (#2971, rcbj 2026-12-19). A
+  // change to a field the model marks `@protectedField` — a group's or a
+  // role's members, a person's uid, cn or sn, the name of an entry — needs a
+  // token carrying `admin:write` whose subject holds ADMIN_WRITE. An owner's
+  // token (`owner:write`, #607) reaches other operations on the same objects
+  // and is refused this one.
+  //
+  // **THE ONE NARROWER GRANT (rcbj, 2026-12-19, on #2978)**: a token
+  // carrying `admin:security` whose subject holds SECURITY_ADMIN may add
+  // and remove who holds SECURITY_ADMIN — the role entry's members and the
+  // roster's Security Administrator group's, the change #645 reserves to a
+  // Security Administrator, which Admin Write does not reach — and nothing
+  // else protected: no other role, no other group, no name. `mayChange` states it; the directory asks it only after
+  // ADMIN_WRITE answered no.
+  //
+  // **AND AN OWNER'S, ON THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19,
+  // after #2978).** #2978 turned the portal's owner edits (#607) off for
+  // every role, because a role's three member lists are protected. rcbj's
+  // decision: a role's owners keep adding and removing its members; ONLY
+  // the Security Administrator role, SECURITY_ADMIN, stays Admin Write's
+  // (and its own holders', above) — for everyone, an owner of it included.
+  // So a token carrying `owner:write` may change `roleMemberUser`,
+  // `roleMemberGroup` and `roleMemberApplication` of one role entry, and
+  // nothing else protected, when — asked again AT THE WRITE, like
+  // ADMIN_WRITE — its subject owns that role (`ownership.owns()`, directly
+  // or through a group) and the role is not closed to its owners
+  // (`ownership.protectionOf()`: native, built-in, authorizing a protected
+  // permission, or marked). The gate's policy decided the same before the
+  // handler ran; the question is asked again because an owner taken off, or
+  // a mark set, while the request waits is taken off for its write.
+  // `ownedRoleOf()` names the role, and refuses SECURITY_ADMIN by name, so
+  // the one exception does not rest on its being native.
+  //
+  // All are asked AT THE WRITE: the subject's roles are read again then,
+  // so a role taken away while the request waits is taken away for its
+  // write.
+  // ---------------------------------------------------------------------------
+  writePrincipalFor(res: any, claims: any, tokenRealm: string): any {
+    log.debug("Entering AdminApi.writePrincipalFor().");
+    const caller = (res && res.locals && res.locals.apiCaller) || {};
+    const scopes: string[] = (caller.scopes || []).slice(0);
+    const holdsNow = function (role: string): boolean {
+      const now = rolePermissions.effectiveRoles(claims, scopes, tokenRealm);
+      return !!now && (now.roles || []).indexOf(role) >= 0;
+    };
+    log.debug("Leaving AdminApi.writePrincipalFor().");
+    return {
+      door: 'admin-api',
+      who: String(caller.name || ''),
+      holdsAdminWrite: function (): boolean {
+        if (scopes.indexOf('admin:write') < 0) {
+          return false;
+        }
+        return holdsNow('ADMIN_WRITE');
+      },
+      mayChange: function (dn: string, fields: string[]): boolean {
+        // A realm's Security Administrator adds and removes them in that
+        // realm only; the default realm's roster is the service's, over
+        // every realm (rcbj, 2026-12-19). The gate's `realmTokenRefusal()`
+        // says the same; this is asked again at the write.
+        const inRealm = tokenRealm === realms.DEFAULT_ID ||
+          tokenRealm === realms.currentId();
+        if (scopes.indexOf('admin:security') >= 0 && inRealm &&
+            AdminApi.isSecurityAdminMembers(dn, fields) &&
+            holdsNow(SecurityOperations.REGISTER_ROLE)) {
+          return true;
+        }
+        if (scopes.indexOf('owner:write') < 0 || caller.kind !== 'person') {
+          return false;
+        }
+        return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
+                                                  dn, fields) ||
+          AdminApi.ownerMayChangeGroupMembers(String(caller.name || ''),
+                                              dn, fields);
+      }
+    };
+  }
+
+  /**
+   * The role whose members, and only whose members, one write changes:
+   * the entry must be a role in this realm's `ou=roles` and every field
+   * one of its three member lists. SECURITY_ADMIN is never one (rcbj,
+   * 2026-12-19): its members stay Admin Write's.
+   *
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns the role's name, or '' when the write is not that
+   */
+  static ownedRoleOf(dn: string, fields: string[]): string {
+    log.debug("Entering AdminApi.ownedRoleOf().");
+    const members = ['rolememberuser', 'rolemembergroup',
+                     'rolememberapplication'];
+    if (!fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). Not only members.");
+      return '';
+    }
+    const ldap = require('../ldap/ldap_server');
+    const target = ldap.normalizeDn(String(dn));
+    const under = ldap.normalizeDn('ou=roles,' + ldap.baseDn());
+    // A role name holds no comma (`roles.checkName()`), so the entry is
+    // `cn=<name>,ou=roles,<base>` exactly; the name is read from the
+    // register, which keeps its case.
+    const roles = require('../common/roles');
+    const found = (roles.all() || []).filter(function (row: any) {
+      return ldap.normalizeDn('cn=' + String(row.name) + ',' + under) ===
+        target;
+    })[0];
+    const name = found ? String(found.name) : '';
+    if (!name || name.toUpperCase() === SecurityOperations.REGISTER_ROLE) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). " +
+                (name ? "SECURITY_ADMIN." : "Not a role."));
+      return '';
+    }
+    log.debug("Leaving AdminApi.ownedRoleOf(). " + name);
+    return name;
+  }
+
+  /**
+   * Whether an owner may make this change to a role's members now: the
+   * write changes only one role's members (`ownedRoleOf()`), the person
+   * owns that role, and the role is open to its owners. A fact that cannot
+   * be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own role
+   */
+  static ownerMayChangeRoleMembers(username: string, dn: string,
+                                   fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeRoleMembers().");
+    const name = username ? AdminApi.ownedRoleOf(dn, fields) : '';
+    if (!name) {
+      log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). No.");
+      return false;
+    }
+    let answer = false;
+    try {
+      answer = ownership.owns(username, 'role', name) === true &&
+        ownership.protectionOf('role', name).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeRoleMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). " + answer);
+    return answer;
+  }
+
+  /**
+   * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
+   * changes only `member`, `uniqueMember` and `memberUid` of one entry in
+   * this realm's `ou=groups`; the group is not a console roster group (the
+   * Security Administrator's included, which `ownership.protectionOf()`
+   * does not name), the person owns it now and it is open to its owners
+   * now. A fact that cannot be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own group
+   */
+  static ownerMayChangeGroupMembers(username: string, dn: string,
+                                    fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeGroupMembers().");
+    const members = ['member', 'uniquemember', 'memberuid'];
+    if (!username || !fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). Not " +
+                "only members.");
+      return false;
+    }
+    let answer = false;
+    try {
+      const ldap = require('../ldap/ldap_server');
+      const target = ldap.normalizeDn(String(dn));
+      const parent = target.slice(target.indexOf(',') + 1);
+      // A roster group is known by its cn in every realm's tree, as
+      // `ownership`'s granting groups are.
+      const rosters = ['read', 'write', SecurityOperations.ROSTER_ROLE]
+        .map(function (role) {
+          const roster = rbac.rosterFor(role);
+          return roster && roster.cn
+            ? ldap.normalizeDn('cn=' + roster.cn + ',' + ldap.groupsDn())
+            : '';
+        });
+      answer = target.indexOf(',') > 0 &&
+        parent === ldap.normalizeDn(ldap.groupsDn()) &&
+        rosters.indexOf(target) < 0 &&
+        ownership.owns(username, 'group', String(dn)) === true &&
+        ownership.protectionOf('group', String(dn)).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeGroupMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). " + answer);
+    return answer;
+  }
+
+  /**
+   * Whether one write changes only who holds SECURITY_ADMIN, which is held
+   * in two places: the role entry `cn=SECURITY_ADMIN,ou=roles,<base>`, whose
+   * three member lists name its applications (and groups), and the
+   * console roster's Security Administrator group (`admin.securityGroup`),
+   * whose `member` names its PEOPLE — `roles.write()` refuses a person on
+   * a console role, so a grant on `/admin/rbac` is the only way a person
+   * comes to hold it. Both are the change #645 reserves to a Security
+   * Administrator; any other entry, or any other field of these two, is
+   * not.
+   *
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is exactly that
+   */
+  static isSecurityAdminMembers(dn: string, fields: string[]): boolean {
+    log.debug("Entering AdminApi.isSecurityAdminMembers().");
+    const ldap = require('../ldap/ldap_server');
+    const only = function (names: string[]): boolean {
+      return fields.length > 0 && fields.every(function (one) {
+        return names.indexOf(String(one).toLowerCase()) >= 0;
+      });
+    };
+    const target = ldap.normalizeDn(String(dn));
+    const entry = ldap.normalizeDn('cn=' + SecurityOperations.REGISTER_ROLE +
+                                   ',ou=roles,' + ldap.baseDn());
+    if (target === entry) {
+      const answer = only(['rolememberuser', 'rolemembergroup',
+                           'rolememberapplication']);
+      log.debug("Leaving AdminApi.isSecurityAdminMembers(). The role " +
+                "entry: " + answer);
+      return answer;
+    }
+    const roster = rbac.rosterFor(SecurityOperations.ROSTER_ROLE);
+    const group = roster && roster.dn ? ldap.normalizeDn(roster.dn) : '';
+    const answer = !!group && target === group && only(['member']);
+    log.debug("Leaving AdminApi.isSecurityAdminMembers(). The roster " +
+              "group: " + answer);
+    return answer;
   }
 
   // THE TABLE'S ROUTES, registered by the exported `registerRoutes(app)`
@@ -14166,27 +14790,51 @@ class AdminApi {
           // before the handler, so the console's forms and a program's
           // calls meet the one check. An approved act's replay calls its
           // handler directly (`replayHeld()`), with the approver's sign-in
-          // time, and is never held again.
+          // time, and is never held again. A 202 does not redeem: the
+          // identifier stays issued. A later decoration of a held act
+          // would have to redeem on the replay path, which does not pass
+          // through this wrapper. The probes are not held.
           if (!req.__dualControlReplay &&
               self.holdForSecondAdministrator(entry, path, req, res)) {
             return undefined;
           }
-          // WHO IS ACTING is not put into the body: each handler hands its
-          // action `callerNameOf(res)` in the action's context (rcbj on
-          // #1579, 2026-11-11), and a caller's own `actor` is refused by
-          // the closed schema above like any member the model does not
-          // declare.
-          return entry.handler(req, res);
+          // THE TRANSACTION IDENTIFIER (#2447), after the hold returns
+          // false and before the handler. A schema refusal, a stale
+          // sign-in and a write-budget refusal all return before this, so
+          // none of them consumes an identifier. The registry not loading
+          // refuses every POST that reached here. A GET never does. An
+          // operation the document does not protect passes through.
+          return self.redeemTransaction(entry, req, res).then(
+            function (allowed) {
+              if (!allowed) {
+                return undefined;
+              }
+              // WHO IS ACTING is not put into the body: each handler
+              // hands its action `callerNameOf(res)` in the action's
+              // context (rcbj on #1579, 2026-11-11), and a caller's own
+              // `actor` is refused by the closed schema above like any
+              // member the model does not declare.
+              return entry.handler(req, res);
+            });
         };
         // THE WRITE BUDGET (#2247), last of the checks and before a hold,
         // so a refused or stale request spends nothing and a held one is
         // counted once. Synchronous while no budget is set, as before.
+        // `proceed` returns a promise once it asks the registry. Express
+        // does not await the wrapper, so a rejection is handed to `next`.
         const budget = self.overWriteBudget(entry, asked, req, res);
+        const run = function () {
+          return Promise.resolve().then(proceed).catch(function (e) {
+            log.debug("Caught in the management API's POST wrapper: " +
+                      ((e && e.message) || e));
+            next(e);
+          });
+        };
         if (!budget) {
-          return proceed();
+          return run();
         }
         return budget.then(function (refused) {
-          return refused ? undefined : proceed();
+          return refused ? undefined : run();
         }).catch(function (e) {
           log.debug("Caught in the management API's POST wrapper: " +
                     ((e && e.message) || e));

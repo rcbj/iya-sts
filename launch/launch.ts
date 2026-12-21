@@ -37,11 +37,13 @@ import applications = require('../common/applications');
 import realms = require('../common/realms');
 import authn = require('../authn/authn');
 import LaunchLinks = require('../common/launch_links');
+import RedirectNotice = require('../common/redirect_notice');
 // The one error page (#1327): a library requiring `audit`, `realms` and the
 // page's language, none of which requires this module.
 import ErrorPage = require('../common/error_page');
 import PageLocale = require('../common/page_locale');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -182,14 +184,14 @@ class Launch {
     if (asked) {
       if (!LaunchLinks.protocol(asked)) {
         log.debug("Leaving Launch.chooseProtocol(). Not a protocol.");
-        return { code: 'STS-LAUNCH-0002', status: 400,
+        return { code: 'STS-LAUNCH-0002', status: HttpStatus.BAD_REQUEST,
                  title: 'Not a protocol a sign-in can be started in',
                  detail: 'protocol="' + asked + '": a launch starts ' +
                    'saml2, saml11, wsfed or oidc.' };
       }
       if (possible.indexOf(asked) < 0) {
         log.debug("Leaving Launch.chooseProtocol(). Not declared for it.");
-        return { code: 'STS-LAUNCH-0003', status: 404,
+        return { code: 'STS-LAUNCH-0003', status: HttpStatus.NOT_FOUND,
                  title: 'This application does not sign in that way',
                  detail: 'The application is not declared for ' +
                    LaunchLinks.protocol(asked).label + '.' };
@@ -214,14 +216,14 @@ class Launch {
     }
     if (on.length > 1) {
       log.debug("Leaving Launch.chooseProtocol(). Several, none preferred.");
-      return { code: 'STS-LAUNCH-0004', status: 409,
+      return { code: 'STS-LAUNCH-0004', status: HttpStatus.CONFLICT,
                title: 'Which protocol?',
                detail: 'Identity-provider-initiated sign-in is on for this ' +
                  'application in ' + on.join(', ') + '. Name one with ' +
                  '?protocol=, or set appLaunchProtocol on the application.' };
     }
     log.debug("Leaving Launch.chooseProtocol(). None switched on.");
-    return { code: 'STS-LAUNCH-0005', status: 403,
+    return { code: 'STS-LAUNCH-0005', status: HttpStatus.FORBIDDEN,
              title: 'This application cannot be started from here',
              detail: 'Identity-provider-initiated sign-in is off for this ' +
                'application. Start the sign-in at the application.' };
@@ -242,7 +244,7 @@ class Launch {
     if (!view) {
       errorCodes.mark(res, 'STS-LAUNCH-0001');
       log.debug("Leaving Launch.launch(). No such application.");
-      return this.refuse(res, 404, 'No such application',
+      return this.refuse(res, HttpStatus.NOT_FOUND, 'No such application',
         'There is no application "' + identifier + '" in this realm.',
         { app: identifier });
     }
@@ -261,7 +263,7 @@ class Launch {
     if (!LaunchLinks.enabled(view.identifier, protocol)) {
       errorCodes.mark(res, 'STS-LAUNCH-0005');
       log.debug("Leaving Launch.launch(). Switched off.");
-      return this.refuse(res, 403,
+      return this.refuse(res, HttpStatus.FORBIDDEN,
         'This application cannot be started from here',
         'Identity-provider-initiated sign-in is off for this application ' +
         'in ' + row.label + ' (' + row.attribute + ', else ' + row.setting +
@@ -272,7 +274,8 @@ class Launch {
     if (missing.length) {
       errorCodes.mark(res, 'STS-LAUNCH-0006');
       log.debug("Leaving Launch.launch(). Missing " + missing.join(', '));
-      return this.refuse(res, 409, 'There is nowhere to send you',
+      return this.refuse(res, HttpStatus.CONFLICT,
+                         'There is nowhere to send you',
         'The application has no registered ' + missing.join(', ') +
         ', so a ' + row.label + ' sign-in started here has nowhere to go.',
         { app: identifier, protocol: protocol });
@@ -289,7 +292,8 @@ class Launch {
                ', to ' + there + '.');
       log.debug("Leaving Launch.launch(). To the " + row.label +
                 " endpoint.");
-      return res.set('Cache-Control', 'no-store').redirect(303, there);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           there);
     }
     // A TARGET IS ONE OF THE CLIENT'S REGISTERED ADDRESSES OR IT IS REFUSED
     // (rcbj on #714), in every mode, before any sign-in: refused rather than
@@ -302,7 +306,8 @@ class Launch {
       log.info('launch: refused "' + view.identifier + '" in OpenID ' +
                'Connect — the target is not a registered address.');
       log.debug("Leaving Launch.launch(). Unregistered target.");
-      return this.refuse(res, 400, 'That address is not registered',
+      return this.refuse(res, HttpStatus.BAD_REQUEST,
+                         'That address is not registered',
         'A launch of this application may send you on only to an https ' +
         'address registered on it (oauthRedirectUri, oauthInitiateLoginUri ' +
         'or appHomePageUrl), and the link named another. Remove target ' +
@@ -353,7 +358,8 @@ class Launch {
         ]
       });
       log.debug("Leaving Launch.launchOidc(). To the sign-in screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
     let issuer = '';
     try {
@@ -376,7 +382,8 @@ class Launch {
     if (!url) {
       errorCodes.mark(res, 'STS-LAUNCH-0006');
       log.debug("Leaving Launch.launchOidc(). No section 4 address.");
-      return this.refuse(res, 409, 'There is nowhere to send you',
+      return this.refuse(res, HttpStatus.CONFLICT,
+                         'There is nowhere to send you',
         'The client has no usable initiate_login_uri.',
         { app: clientId, protocol: 'oidc' });
     }
@@ -387,7 +394,14 @@ class Launch {
              'authorization request is answered for ' +
              config.value('oauth2.launchWindowS') + ' s.');
     log.debug("Leaving Launch.launchOidc(). To initiate_login_uri.");
-    return res.set('Cache-Control', 'no-store').redirect(303, url);
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops
+    // until Continue. Off, or not a browser, the 303 is Core section 4.
+    // Cancel does not start the client's authorization request.
+    if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, url)) {
+      return;
+    }
+    return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                         url);
   }
 }
 

@@ -34,7 +34,10 @@
 //      realm's Admin Write roster is told as well. Since #2162 also a
 //      SIGN-IN THAT SUCCEEDED LOOKING UNUSUAL and a RUN OF REFUSED
 //      PASSWORDS, each at most once in `mail.signInAlertWindowS` per kind
-//      (`signInAlert()`, `refusedAttempts()`).
+//      (`signInAlert()`, `refusedAttempts()`); and (ASVS 5.0.0 6.3.5,
+//      2026-11-30) a SECOND FACTOR REFUSED after a first one was accepted,
+//      at most once in `mail.secondFactorAlertWindowS`
+//      (`secondFactorRefused()`).
 //   5. **AN ACCESS REQUEST WAITING FOR ITS OWNER** (#432 phase 6), a
 //      notification a person may decline: a GNAP grant a client asked for
 //      while they were not there, waiting on /portal/ciba.
@@ -102,6 +105,14 @@ const SIGN_INS_PATH = '/portal/sign-ins';
 const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
                              'after-refusals', 'unusual'];
 
+// A REFUSED SECOND FACTOR WHOSE NOTICE THE CHANNEL REFUSED (ASVS 5.0.0
+// 6.3.5): realm and person -> when, so the window holds without an outbox
+// row. Process-local and bounded; see `secondFactorRefused()`.
+const refusedSecondFactor = new Map<string, number>();
+import CommonProperties = require('./properties');
+import RegistrationLock = require('./registration_lock');
+const REFUSED_SECOND_FACTOR_CAP = CommonProperties.REFUSED_SECOND_FACTOR_CAP;
+
 // Where an expiry reminder sends the person (#2247): their portal, whose
 // pages each line of the message names.
 const PORTAL_PATH = '/portal';
@@ -149,10 +160,12 @@ const CREDENTIAL_KINDS: Record<string, string> = {
 };
 
 // The kinds a door may name directly (`credentialChanged()`), beside those:
-// the ones held only as directory attributes, told by `ldap_server.js`.
+// the ones held only as directory attributes, told by `ldap_server.js` —
+// since 2026-11-30 (ASVS 5.0.0 6.3.7) the person's username renamed and
+// their other sign-in names (`stsPseudonym`) changed as well.
 const OWN_KINDS = ['passkey', 'totp', 'app-password', 'hotp', 'yubiotp',
                    'recovery-codes', 'certificate', 'certificate-binding',
-                   'smime', 'openpgp'];
+                   'smime', 'openpgp', 'username', 'sign-in-names'];
 
 // One change, as a notice line.
 interface CredentialChangeItem {
@@ -544,6 +557,36 @@ class MailUses {
   // `{ ok, message }` or a coded refusal.
   // -------------------------------------------------------------------------
   /**
+   * Why a verification link could not be mailed in this realm whoever it
+   * were for, or null: no transport, or no `global.publicBaseUrl` to build
+   * the link on. The refusal is the one `send()` and startVerification()
+   * give for the same reason, word for word.
+   *
+   * NATIVE SELF-REGISTRATION ASKS IT (#1395, email-first): its first step
+   * mails a link, so a realm where this answers cannot be given native
+   * registration (`RegistrationPolicy.nativeMailRule()`, STS-SREG-0033),
+   * and a registration is refused while it answers (STS-SREG-0034).
+   *
+   * @returns a coded refusal, or null
+   */
+  verificationBlocked(): Json {
+    const { log, mail, errorCodes } = this.deps;
+    log.debug("Entering MailUses.verificationBlocked().");
+    if (!mail.available()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No transport.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: no mail transport is configured.'] }, 'STS-MAIL-0001');
+    }
+    if (!mail.linkBase()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No link base.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: global.publicBaseUrl is not set.'] }, 'STS-MAIL-0015');
+    }
+    log.debug("Leaving MailUses.verificationBlocked().");
+    return null;
+  }
+
+  /**
    * Mails a single-use verification link, bound to the address the account has
    * now, to that address.
    *
@@ -554,31 +597,110 @@ class MailUses {
    * coded refusal
    */
   startVerification(username: string, via: string, actor?: string): Json {
-    const { log, config, mail, crypto, errorCodes, now } = this.deps;
+    const { log, crypto } = this.deps;
     log.debug("Entering MailUses.startVerification(). " + username);
+    const target = this.verificationTarget(username);
+    if (target.done) {
+      log.debug("Leaving MailUses.startVerification(). Nothing to send.");
+      return target.done;
+    }
+    const token = stsCrypto.randomBytes(32).toString('base64url');
+    // BOUND TO THE ADDRESS THE ACCOUNT HAS NOW (#64): the hash is of the
+    // token AND `mail`, so a link outlives no change of address by anybody.
+    const hashed = crypto.hashSecret(this.boundToken(token,
+      target.who.address));
+    log.debug("Leaving MailUses.startVerification().");
+    return this.recordVerification(username, via, actor, target.who, token,
+      hashed);
+  }
+
+  /**
+   * `startVerification()` with the token's scrypt hash taken on libuv's
+   * thread pool (`crypto.hashSecretAsync()`) instead of on this thread
+   * (#1395, round eight). The self-registration resend runs it after its
+   * answer, and a synchronous hash there held the event loop ~70 ms, which
+   * any request answered meanwhile could time. The caller holds the
+   * person's registration lock across the await.
+   *
+   * @param username - the person
+   * @param via - the surface it came through
+   * @param actor - who asked, when not the person
+   * @returns a promise of what `startVerification()` answers
+   */
+  async startVerificationAsync(username: string, via: string,
+                               actor?: string): Promise<Json> {
+    const { log, crypto } = this.deps;
+    log.debug("Entering MailUses.startVerificationAsync(). " + username);
+    const target = this.verificationTarget(username);
+    if (target.done) {
+      log.debug("Leaving MailUses.startVerificationAsync(). Nothing to " +
+                "send.");
+      return target.done;
+    }
+    const token = stsCrypto.randomBytes(32).toString('base64url');
+    const hashed = await crypto.hashSecretAsync(this.boundToken(token,
+      target.who.address));
+    // Asked again after the wait: the address may have changed meanwhile.
+    const again = this.verificationTarget(username);
+    if (again.done || again.who.address !== target.who.address) {
+      log.debug("Leaving MailUses.startVerificationAsync(). Changed.");
+      return again.done || { ok: false };
+    }
+    log.debug("Leaving MailUses.startVerificationAsync().");
+    return this.recordVerification(username, via, actor, again.who, token,
+      hashed);
+  }
+
+  /**
+   * Who a verification link would go to, or the answer when none goes.
+   *
+   * @param username - the person
+   * @returns `{ who }`, or `{ done }` with the answer
+   */
+  private verificationTarget(username: string): Json {
+    const { log, mail, errorCodes } = this.deps;
+    log.debug("Entering MailUses.verificationTarget(). " + username);
     const dir = mail.directory();
     const who = mail.recipient(username);
     if (!dir || !who) {
-      log.debug("Leaving MailUses.startVerification(). Nobody.");
-      return errorCodes.mark({ ok: false, errors: ['There is nobody called "' +
-        String(username || '') + '" in this realm.'] }, 'STS-MAIL-0012');
+      log.debug("Leaving MailUses.verificationTarget(). Nobody.");
+      return { done: errorCodes.mark({ ok: false, errors: ['There is ' +
+        'nobody called "' + String(username || '') + '" in this realm.'] },
+        'STS-MAIL-0012') };
     }
     if (!who.address) {
-      log.debug("Leaving MailUses.startVerification(). No address.");
-      return errorCodes.mark({ ok: false, errors: ['The entry has no email ' +
-        'address to verify.'] }, 'STS-MAIL-0011');
+      log.debug("Leaving MailUses.verificationTarget(). No address.");
+      return { done: errorCodes.mark({ ok: false, errors: ['The entry has ' +
+        'no email address to verify.'] }, 'STS-MAIL-0011') };
     }
     if (who.verified) {
-      log.debug("Leaving MailUses.startVerification(). Already.");
-      return { ok: true, verified: true, message: who.address +
-               ' is already verified.' };
+      log.debug("Leaving MailUses.verificationTarget(). Already.");
+      return { done: { ok: true, verified: true, message: who.address +
+               ' is already verified.' } };
     }
-    const token = stsCrypto.randomBytes(32).toString('base64url');
+    log.debug("Leaving MailUses.verificationTarget().");
+    return { who: who };
+  }
+
+  /**
+   * Records a verification link's hash on the entry and mails the link.
+   *
+   * @param username - the person
+   * @param via - the surface it came through
+   * @param actor - who asked, when not the person
+   * @param who - the recipient
+   * @param token - the link's token, mailed and not kept
+   * @param hashed - its scrypt hash, which is kept
+   * @returns `{ ok, message }`, or a coded refusal
+   */
+  private recordVerification(username: string, via: string,
+                             actor: string | undefined, who: Json,
+                             token: string, hashed: string): Json {
+    const { log, config, mail, errorCodes, now } = this.deps;
+    log.debug("Entering MailUses.recordVerification(). " + username);
+    const dir = mail.directory();
     const ttl = Number(config.value('mail.verificationTtlMinutes'));
-    // BOUND TO THE ADDRESS THE ACCOUNT HAS NOW (#64): the hash is of the
-    // token AND `mail`, so a link outlives no change of address by anybody.
-    dir.writeMailFlag(username, 'stsMailVerifyToken',
-                      crypto.hashSecret(this.boundToken(token, who.address)));
+    dir.writeMailFlag(username, 'stsMailVerifyToken', hashed);
     dir.writeMailFlag(username, 'stsMailVerifyExpires',
                       String(now() + ttl * 60000));
     dir.writeMailFlag(username, 'stsMailVerifyAddress', who.address);
@@ -591,12 +713,12 @@ class MailUses {
       via: via, actor: actor || username
     });
     if (!sent.ok) {
-      log.debug("Leaving MailUses.startVerification(). Not queued.");
+      log.debug("Leaving MailUses.recordVerification(). Not queued.");
       return errorCodes.mark({ ok: false, errors: ['No verification link ' +
         'was sent: ' + String(sent.error || 'it was refused') + '.'] },
         (sent.refused[0] && sent.refused[0].code) || 'STS-MAIL-0001');
     }
-    log.debug("Leaving MailUses.startVerification(). Sent.");
+    log.debug("Leaving MailUses.recordVerification(). Sent.");
     return { ok: true, message: 'A link was sent to ' + who.address +
              '. Follow it within ' + ttl + ' minutes to verify it.' };
   }
@@ -662,11 +784,48 @@ class MailUses {
    */
   async completeVerification(username: string, token: string):
       Promise<Json> {
-    const { log, mail, audit } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering MailUses.completeVerification(). " + username);
+    // UNDER THE PERSON'S REGISTRATION LOCK, AT EVERY DOOR (#1395's review,
+    // rounds two and three): the mailed link's `/account-api/verify-email`,
+    // the registration door's `/authn/register/verify` and anything else
+    // that spends a token all come here. The expiry job deletes an
+    // unverified registration under the same lock after reading the person
+    // again, so a verification in flight is either finished before that
+    // read (and the person is verified, so kept) or waits for the job. It
+    // is taken for every person, registrant or not: which one a person is
+    // is itself a read the job could race, and the lock is one claim. A
+    // lock that cannot be taken refuses; the link is unchanged.
+    const self = this;
+    const done = await RegistrationLock.withLock(username,
+      function (): Promise<Json> {
+        return self.completeVerificationLocked(username, token);
+      });
+    if (done && done.locked) {
+      log.debug("Leaving MailUses.completeVerification(). Locked: " +
+                done.locked);
+      return errorCodes.mark({ ok: false, locked: true, errors: ['Another ' +
+        'change to this account is in progress. Try again.'] },
+        'STS-MAIL-0251');
+    }
+    log.debug("Leaving MailUses.completeVerification().");
+    return done;
+  }
+
+  /**
+   * completeVerification()'s work, inside the person's registration lock.
+   *
+   * @param username - the person
+   * @param token - the token from the link
+   * @returns as completeVerification()
+   */
+  private async completeVerificationLocked(username: string, token: string):
+      Promise<Json> {
+    const { log, mail, audit } = this.deps;
+    log.debug("Entering MailUses.completeVerificationLocked(). " + username);
     const checked = this.checkVerification(username, token);
     if (!checked.ok) {
-      log.debug("Leaving MailUses.completeVerification(). Refused.");
+      log.debug("Leaving MailUses.completeVerificationLocked(). Refused.");
       return checked;
     }
     const dir = mail.directory();
@@ -683,15 +842,16 @@ class MailUses {
       if (!accepted) {
         const code = written && (written as Json).code;
         if (code === 'STS-LDAP-0202') {
-          log.debug("Leaving MailUses.completeVerification(). The address " +
-                    "is already a name.");
+          log.debug("Leaving MailUses.completeVerificationLocked(). The " +
+                    "address is already a name.");
           return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
             'address could not be stored. Try again.'] }, 'STS-LDAP-0202');
         }
         dir.writeMailFlag(username, 'stsMailVerifyToken', '');
         dir.writeMailFlag(username, 'stsMailVerifyExpires', '');
         dir.writeMailFlag(username, 'stsMailVerifyAddress', '');
-        log.debug("Leaving MailUses.completeVerification(). Not written.");
+        log.debug("Leaving MailUses.completeVerificationLocked(). Not " +
+                  "written.");
         return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
           'address could not be stored. Try again.'] }, 'STS-MAIL-0038');
       }
@@ -706,7 +866,7 @@ class MailUses {
       protocol: 'Mail', channel: 'http',
       summary: username + ' verified the address ' + checked.address,
       detail: { address: checked.address } });
-    log.debug("Leaving MailUses.completeVerification(). Verified.");
+    log.debug("Leaving MailUses.completeVerificationLocked(). Verified.");
     return { ok: true, address: checked.address, changed: !!checked.change,
              message: checked.change
                ? checked.address + ' is now your verified address.'
@@ -1576,6 +1736,93 @@ class MailUses {
     return out;
   }
 
+  /**
+   * Tells a person that a sign-in to their account got past its first
+   * factor and was then refused at the second (ASVS 5.0.0 6.3.5, rcbj
+   * 2026-11-30: "notify on a failed second factor"): when, which factor,
+   * and a link to their recent sign-ins.
+   *
+   * AT MOST ONE IN `mail.secondFactorAlertWindowS` per person, however
+   * many factors are refused and however they are spread over the
+   * cluster's nodes: the outbox is the record (`dedupKey`), so somebody
+   * holding a password cannot turn the second-factor screen into a way to
+   * fill its owner's mailbox. The first refusal in a window is the one
+   * told; the person's recent sign-ins say the rest. Sent only where the
+   * sign-in alerts are (`mail.signInAlerts`, security notices, a
+   * transport): mail is off by default in product, and this changes
+   * nothing about that.
+   *
+   * @param username - the person the first factor named
+   * @param facts - `method`, the refused factor (`totp`, `webauthn`,
+   *   `backup-code`, `password`, `email`, `wallet`); `firstFactor`,
+   *   `password` where the step it followed was a password (the advice
+   *   then names it), anything else otherwise
+   * @returns what `send()` answered, or `{ ok: false, skipped }`
+   */
+  secondFactorRefused(username: string, facts: Json): Json {
+    const { log, config, mail } = this.deps;
+    log.debug("Entering MailUses.secondFactorRefused(). " + username);
+    const f = facts || {};
+    let out: Json = { ok: false, skipped: 'off' };
+    try {
+      if (!username || !this.signInAlertsOn()) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Off or nobody.");
+        return out;
+      }
+      const windowS = Number(config.value('mail.secondFactorAlertWindowS'));
+      const refusedKey = realms.currentId() + '\u0000' + username;
+      const refusedAt = refusedSecondFactor.get(refusedKey);
+      const now = this.deps.now();
+      if (refusedAt !== undefined && now - refusedAt < windowS * 1000) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Refused in the " +
+                  "window already.");
+        return { ok: false, skipped: 'refused in the window' };
+      }
+      refusedSecondFactor.delete(refusedKey);
+      if (mail.queuedWithin(username, 'second-factor-refused',
+                            'second-factor', windowS)) {
+        log.debug("Leaving MailUses.secondFactorRefused(). Told already.");
+        return { ok: false, skipped: 'told in the window' };
+      }
+      out = mail.send({
+        username: username, template: 'second-factor-refused',
+        values: { username: username, when: this.instant(),
+                  method: MailUses.said('signIn.method',
+                    { kind: String(f.method || 'other') }),
+                  advice: MailUses.said('secondFactor.advice',
+                    { first: f.firstFactor === 'password' ? 'password'
+                                                          : 'other' }) },
+        links: { link: SIGN_INS_PATH },
+        dedupKey: 'second-factor',
+        dedupWindowS: windowS,
+        via: 'a sign-in alert', actor: '' });
+      // A SEND THE CHANNEL REFUSED (no address, a ceiling, a declined or
+      // unencryptable message) writes no outbox row, so the outbox could
+      // not hold the window and every later refusal would be refused and
+      // audited again. Held here instead, per realm and person: the expiry
+      // is checked at the read above, and the size is capped at the insert
+      // (the oldest forgotten first), so nothing here repeats on a timer.
+      if (out && !out.ok && Array.isArray(out.refused) &&
+          out.refused.length) {
+        if (refusedSecondFactor.size >= REFUSED_SECOND_FACTOR_CAP) {
+          const oldest = refusedSecondFactor.keys().next().value;
+          if (oldest !== undefined) {
+            refusedSecondFactor.delete(oldest);
+          }
+        }
+        refusedSecondFactor.set(refusedKey, now);
+      }
+    } catch (e) {
+      log.debug("Caught in MailUses.secondFactorRefused(): " +
+                ((e && e.message) || e));
+      log.warn(this.deps.errorCodes.tag('STS-MAIL-0031') + 'mail: the ' +
+               'refused second factor notice for ' + username + ' could ' +
+               'not be queued: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving MailUses.secondFactorRefused().");
+    return out;
+  }
+
   // -------------------------------------------------------------------------
   // 4d. A CREDENTIAL THAT EXPIRES SOON (#2247, ASVS 5.0.0 6.4.5). A security
   // notice, off with `mail.expiryReminders` (or every security notice).
@@ -1794,6 +2041,8 @@ export = {
   requestReset: slot.forward('requestReset'),
   resetNeedsRecoveryCode: slot.forward('resetNeedsRecoveryCode'),
   startVerification: slot.forward('startVerification'),
+  startVerificationAsync: slot.forward('startVerificationAsync'),
+  verificationBlocked: slot.forward('verificationBlocked'),
   startAddressChange: slot.forward('startAddressChange'),
   checkVerification: slot.forward('checkVerification'),
   completeVerification: slot.forward('completeVerification'),
@@ -1807,6 +2056,7 @@ export = {
   sessionsEnded: slot.forward('sessionsEnded'),
   signInAlert: slot.forward('signInAlert'),
   refusedAttempts: slot.forward('refusedAttempts'),
+  secondFactorRefused: slot.forward('secondFactorRefused'),
   expiryRemindersOn: slot.forward('expiryRemindersOn'),
   credentialsExpiring: slot.forward('credentialsExpiring'),
   EXPIRY_RENEWAL: EXPIRY_RENEWAL,

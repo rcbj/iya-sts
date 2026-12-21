@@ -51,6 +51,7 @@ const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -215,7 +216,7 @@ async function refusedWith(label, attempt, error, codes, says) {
   for (const c of list) {
     rose = rose || await codeRose(c, before[c]);
   }
-  const fine = r.status === 400 && r.body.error === error &&
+  const fine = r.status === HttpStatus.BAD_REQUEST && r.body.error === error &&
                !r.body.access_token && rose &&
                !/STS-[A-Z]+-\d{4}/.test(r.raw) &&
                (!says || String(r.body.error_description).indexOf(says) >=
@@ -276,7 +277,7 @@ async function password(client, who, scope) {
   log.debug("Entering password().");
   const r = await form(TOKEN, Object.assign({ grant_type: "password",
     username: who, password: "anything", scope: scope }, as(client)));
-  assert.strictEqual(r.status, 200, "the password grant for " + who +
+  assert.strictEqual(r.status, HttpStatus.OK, "the password grant for " + who +
                      ": " + r.raw.slice(0, 300));
   log.debug("Leaving password().");
   return r.body;
@@ -286,7 +287,8 @@ async function clientToken(client) {
   log.debug("Entering clientToken().");
   const r = await form(TOKEN, Object.assign(
     { grant_type: "client_credentials" }, as(client)));
-  assert.strictEqual(r.status, 200, "client_credentials for " + client +
+  assert.strictEqual(r.status, HttpStatus.OK, "client_credentials for " +
+                     client +
                      ": " + r.raw.slice(0, 300));
   log.debug("Leaving clientToken().");
   return r.body.access_token;
@@ -300,7 +302,7 @@ async function declaredTypes(tokens) {
   const accepted = async function (label, attempt) {
     log.debug("Entering accepted().");
     const r = await attempt();
-    if (r.status !== 200 || !r.body.access_token) {
+    if (r.status !== HttpStatus.OK || !r.body.access_token) {
       problems.push(label + ": " + r.status + " " + r.raw.slice(0, 200));
     }
     log.debug("Leaving accepted().");
@@ -363,7 +365,8 @@ async function declaredTypes(tokens) {
         });
   check("T2. DEVELOPMENT (#550): an unverified actor_token naming no " +
         "client is refused all the same", function () {
-          assert.strictEqual(unbound.status, 400, unbound.raw.slice(0, 300));
+          assert.strictEqual(unbound.status, HttpStatus.BAD_REQUEST, unbound.raw
+            .slice(0, 300));
           assert.ok(/not issued to this client/.test(
             unbound.body.error_description), unbound.raw.slice(0, 300));
         });
@@ -376,7 +379,7 @@ async function declaredTypesProduct(tokens) {
   const problems = [];
   const own = await clientToken(CLIENT);
   const p1 = await exchange(CLIENT, own, "access_token");
-  if (p1.status !== 200) {
+  if (p1.status !== HttpStatus.OK) {
     problems.push("P1 own access token: " + p1.status + " " +
                   p1.raw.slice(0, 200));
   }
@@ -406,10 +409,12 @@ async function produced(tokens) {
                                 { scope: "openid api" });
   check("J1. an exchange with no openid answers 200 and no ID Token; with " +
         "openid it answers one", function () {
-          assert.strictEqual(plain.status, 200, plain.raw.slice(0, 300));
+          assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0,
+            300));
           assert.ok(plain.body.access_token && !plain.body.id_token,
                     Object.keys(plain.body).join(","));
-          assert.strictEqual(withId.status, 200, withId.raw.slice(0, 300));
+          assert.strictEqual(withId.status, HttpStatus.OK, withId.raw.slice(0,
+            300));
           assert.ok(withId.body.id_token, Object.keys(withId.body).join(","));
         });
   const jti = claimsOf(plain.body.access_token).jti;
@@ -445,7 +450,8 @@ async function verification(tokens) {
   const control = await exchange(CLIENT, tokens.access, "access_token");
   check("X1. PRODUCT: a subject_token this realm signed is exchanged — the " +
         "control", function () {
-          assert.strictEqual(control.status, 200, control.raw.slice(0, 300));
+          assert.strictEqual(control.status, HttpStatus.OK, control.raw.slice(0,
+            300));
         });
   const forged = { iss: RB, sub: "urn:uuid:00000000-0000-4000-8000-" +
                    "00000000a11c", username: "txr-admin", scope: "openid",
@@ -473,7 +479,7 @@ async function verification(tokens) {
   const rv = await form(RB + "/oauth2/revoke", Object.assign({
     token: revoked.access_token, token_type_hint: "access_token" },
   as(CLIENT)));
-  assert.strictEqual(rv.status, 200, "the revocation: " + rv.raw);
+  assert.strictEqual(rv.status, HttpStatus.OK, "the revocation: " + rv.raw);
   problems.push(await refusedWith("X4 revoked", function () {
     return exchange(CLIENT, revoked.access_token, "access_token");
   }, "invalid_request", "STS-OAUTH-0557"));
@@ -494,7 +500,7 @@ async function verification(tokens) {
   check("X3. PRODUCT: with a VERIFIED actor_token the exchange succeeds — " +
         "the actor IS the subject, a self exchange, so no `act` (#186)",
         function () {
-          assert.strictEqual(withActor.status, 200,
+          assert.strictEqual(withActor.status, HttpStatus.OK,
                              withActor.raw.slice(0, 300));
           assert.ok(!claimsOf(withActor.body.access_token).act,
                     JSON.stringify(claimsOf(withActor.body.access_token)));
@@ -512,7 +518,7 @@ async function policy(tokens) {
   check("Y1. PRODUCT: a delegation by S to the R it delegates to is " +
         "issued for R, `act` naming the client urn:sts:client:" + FRONT +
         " with the token's own iss (#471)", function () {
-          assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
           const c = claimsOf(r.body.access_token);
           assert.ok(c.act, JSON.stringify(c));
           assert.strictEqual(c.act.sub, "urn:sts:client:" + FRONT);
@@ -572,7 +578,7 @@ async function policy(tokens) {
         });
   check("Y3. PRODUCT: impersonation by an actor allowing it is issued, " +
         "with no `act`", function () {
-          assert.strictEqual(imp.status, 200, imp.raw.slice(0, 300));
+          assert.strictEqual(imp.status, HttpStatus.OK, imp.raw.slice(0, 300));
           assert.ok(!claimsOf(imp.body.access_token).act,
                     JSON.stringify(claimsOf(imp.body.access_token).act));
         });
@@ -601,7 +607,7 @@ async function test() {
     iat: Math.floor(Date.now() / 1000) }) + ".", "access_token");
   check("X0. DEVELOPMENT: an unsigned subject_token is still exchanged, and " +
         "the token says whose it claimed to be", function () {
-          assert.strictEqual(devForged.status, 200,
+          assert.strictEqual(devForged.status, HttpStatus.OK,
                              devForged.raw.slice(0, 300));
           const c = claimsOf(devForged.body.access_token);
           assert.ok(c.sub === forgedSub || c.username === "txr-admin",

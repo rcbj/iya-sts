@@ -34,6 +34,7 @@ const PortalSelfIssued =
 const PortalWallet = require('../portal/portal_wallet').PortalWallet;
 const log = require('bunyan').createLogger({ name: 'portal_list_refusals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const quiet = { debug: function () {}, info: function () {},
                 warn: function () {}, error: function () {} };
@@ -103,7 +104,8 @@ function selfIssuedSections(t) {
     return res.sent;
   };
   const nobody = answer('pl-nobody');
-  t.check(nobody.status === 404 && nobody.code === 'STS-PORTAL-0616' &&
+  t.check(nobody.status === HttpStatus.NOT_FOUND && nobody
+    .code === 'STS-PORTAL-0616' &&
           nobody.ok === false && !nobody.subjects &&
           ctx.audits.some(function (row) {
             return row.errorCode === 'STS-PORTAL-0616' &&
@@ -112,12 +114,12 @@ function selfIssuedSections(t) {
           '1a. no entry for the person: refused, 404 STS-PORTAL-0616, ' +
           'audited, and no list', JSON.stringify(nobody));
   const none = answer(ALICE);
-  t.check(none.status === 200 && Array.isArray(none.subjects) &&
+  t.check(none.status === HttpStatus.OK && Array.isArray(none.subjects) &&
           none.subjects.length === 0,
           '1b. an entry with nothing enrolled: the empty list, as before',
           JSON.stringify(none));
   const some = answer('pl-carol');
-  t.check(some.status === 200 && some.subjects.length === 1 &&
+  t.check(some.status === HttpStatus.OK && some.subjects.length === 1 &&
           some.subjects[0].subject === 'did:jwk:abc',
           '1c. an entry with a subject enrolled: listed',
           JSON.stringify(some));
@@ -209,7 +211,8 @@ function walletSections(t) {
                 { body: { configuration: 'X', mode: 'cross-device' } });
   const removed = {};
   remove.handler({}, removed, crossed, { body: { id: 'abc' } });
-  t.check(seen.status === 403 && seen.code === 'STS-PORTAL-0617' &&
+  t.check(seen.status === HttpStatus.FORBIDDEN && seen
+    .code === 'STS-PORTAL-0617' &&
           !seen.issued && offered.sent.code === 'STS-PORTAL-0617' &&
           removed.sent.code === 'STS-PORTAL-0617' && asked.length === 0 &&
           ['portal.vc.view', 'portal.vc.offer', 'portal.vc.remove']
@@ -240,7 +243,7 @@ function walletSections(t) {
   const legacy = history({ username: ALICE, sub: 'urn:sts:user:' + ALICE });
   const folded = history({ username: 'PL-Alice', sub: ALICE_SUB });
   t.check([own, upper, legacy, folded].every(function (one) {
-    return one.status === 200 && Array.isArray(one.issued) &&
+    return one.status === HttpStatus.OK && Array.isArray(one.issued) &&
       one.issued.length === 0 && one.paging.total === 0;
   }) && asked.filter(function (one) {
     return one.indexOf('history:') === 0;
@@ -257,7 +260,7 @@ function walletSections(t) {
   const looseRes = {};
   operation(loose, context(), 'getOfferableCredentials').handler(
     {}, looseRes, { username: ALICE, sub: BOB_SUB }, { query: {} });
-  t.check(looseRes.sent.status === 200,
+  t.check(looseRes.sent.status === HttpStatus.OK,
           '2d. a process with no directory refuses nothing',
           JSON.stringify(looseRes.sent));
   log.debug("Leaving walletSections().");

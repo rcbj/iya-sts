@@ -9,12 +9,12 @@
 // SIGNING KEY GENERATIONS AND THE PUBLIC CRYPTO METADATA DOCUMENT (#42, P2,
 // 2026-09-22).
 //
-// Every unit of a realm — (use case, algorithm) — holds a CURRENT key and may
-// hold a NEXT one, published before it signs anything, and RETIRED ones that
-// go on verifying through their grace (`common/helpers.js`, KEY
-// GENERATIONS). The rotation JOBS are P3; what P2 promises, and what this
-// file holds it to, is that the generations are real everywhere a key is
-// published or checked:
+// Every unit of a realm — (use case, algorithm) — holds a CURRENT key and a
+// NEXT one, minted when the set is made, published before it signs anything,
+// and RETIRED ones that go on verifying through their grace
+// (`common/helpers.js`, KEY GENERATIONS). The rotation JOBS are P3; what P2
+// promises, and what this file holds it to, is that the generations are real
+// everywhere a key is published or checked:
 //
 //   A. THE SPLIT. XML signing has a key of its own (`STS.xml`), so a SAML
 //      assertion verifies against the XML key and NOT the JOSE one, and the
@@ -46,6 +46,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'key_generations',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -68,7 +69,8 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             json = null;
           }
           resolve({ status: res.statusCode, headers: res.headers,
@@ -133,7 +135,8 @@ function childMain() {
     let tokenOk = false;
     try {
       tokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       tokenOk = false;
     }
     note(tokenOk, 'A4. a JWS signed with the current JOSE key verifies ' +
@@ -184,11 +187,12 @@ function childMain() {
     const nextCurve = curve ? helpers.standbyOf(keysNow(), curve.unit)
       .filter(function (one) { return one.role === 'next'; })[0] : null;
     const jwksCurve = await get(port, '/oauth2/jwks');
-    note(curve && curveMinted.minted.length === 1 && nextCurve &&
+    note(curve && nextCurve &&
          kids(jwksCurve.json).indexOf(nextCurve.kid) >= 0 &&
          kids(jwksCurve.json).indexOf(curve.kid) >= 0,
          'B6a. a curve unit\'s next key is published beside its current one ' +
          'too', JSON.stringify({ unit: curve && curve.unit,
+                                 minted: curveMinted.minted.length,
                                  next: nextCurve && nextCurve.kid }));
     const md1 = await get(port, '/saml2/metadata');
     const signingDescriptors = (md1.text.match(
@@ -200,7 +204,8 @@ function childMain() {
 
     // --- C. the document -----------------------------------------------------
     const doc = await get(port, '/crypto/metadata.json');
-    note(doc.status === 200 && /no-store/.test(doc.headers['cache-control']) &&
+    note(doc.status === HttpStatus.OK && /no-store/.test(doc
+      .headers['cache-control']) &&
          doc.json && doc.json.specVersion === 1,
          'C1. /crypto/metadata.json answers a stranger, no-store',
          doc.status + ' ' + doc.headers['cache-control']);
@@ -238,10 +243,11 @@ function childMain() {
     let signedClaims = null;
     try {
       signedClaims = helpers.verifyOwnJws(jwt.text);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       signedClaims = null;
     }
-    note(jwt.status === 200 && signedClaims && signedClaims.units &&
+    note(jwt.status === HttpStatus.OK && signedClaims && signedClaims.units &&
          /no-store/.test(jwt.headers['cache-control']),
          'C7. the signed JSON is a JWS this realm verifies as its own',
          jwt.status + ' ' + jwt.text.slice(0, 80));
@@ -251,7 +257,7 @@ function childMain() {
          'C8. the signed XML carries an XML Signature this realm verifies ' +
          'with its XML key', signedXml.text.slice(0, 200));
     const xsd = await get(port, '/crypto/metadata.xsd');
-    note(xsd.status === 200 &&
+    note(xsd.status === HttpStatus.OK &&
          /targetNamespace="urn:iya:sts:crypto-metadata:1"/.test(xsd.text),
          'C9. the schema is served');
     // #188: the one element of the namespace that lives in ANOTHER document
@@ -277,7 +283,8 @@ function childMain() {
       // Reported in the finding's detail below.
       bbsUndecodable = String((e && e.message) || e);
     }
-    note(withBbs.status === 200 && withBbsXml.status === 200 &&
+    note(withBbs.status === HttpStatus.OK && withBbsXml
+      .status === HttpStatus.OK &&
          bbsDecoded && bbsDecoded.equals(Buffer.from(bbsKeys.publicKey)),
          'C9c. with a BBS key in the set the document still answers 200, ' +
          'JSON and XML, and publishes that key as its vc-di-bbs Multikey',
@@ -321,7 +328,8 @@ function childMain() {
     let oldTokenOk = false;
     try {
       oldTokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       oldTokenOk = false;
     }
     note(oldTokenOk, 'D6. a token signed BEFORE the promotion still verifies');
@@ -340,10 +348,79 @@ function childMain() {
     note(stateOf(doc2.json, 'jose:RS256', joseKid) === 'retired' &&
          stateOf(doc2.json, 'jose:RS256', STS.kid) === 'current',
          'D10. and the document says which is which');
+    // A CURVE UNIT'S RETIRED KEY STILL VERIFIES (#3025): its standby entry
+    // carries a JWK and no certificate, and `ownCandidatesFor()` asked for
+    // a certificate, so a rotation of the access token's unit (ES384 by
+    // default) refused every token signed before it.
+    if (curve) {
+      const curveKey = keysNow().extraKeys[curve.index];
+      const curveToken = stsCrypto.signJws({ sub: 'kg-carol', aud: 'kg' },
+        curveKey.privateKey, { algorithm: curve.alg,
+                               issuer: 'https://kg.test', expiresIn: 3600,
+                               keyid: curve.kid });
+      const curvePromoted = await helpers.promoteGenerations(REALM,
+        { units: [curve.unit], graceMs: 3600000 });
+      const curveRetired = helpers.standbyOf(keysNow(), curve.unit)
+        .filter(function (one) { return one.kid === curve.kid; })[0];
+      let curveTokenOk = false;
+      let curveRefusal = '';
+      try {
+        curveTokenOk = !!helpers.verifyOwnJws(curveToken);
+      } catch (e) {
+        // A signature that does not verify is the answer, not an error.
+        curveTokenOk = false;
+        curveRefusal = String((e && e.message) || e);
+      }
+      note(curvePromoted.ok && curveRetired &&
+           curveRetired.role === 'retired' && !curveRetired.certPem &&
+           curveTokenOk,
+           'D11. a token a curve unit\'s key signed still verifies after ' +
+           'that unit rotates, though its retired entry holds no ' +
+           'certificate', JSON.stringify({ unit: curve.unit,
+             rotated: curvePromoted.rotated,
+             role: curveRetired && curveRetired.role,
+             refusal: curveRefusal }));
+    }
+    // AND SO DOES A POST-QUANTUM UNIT'S (the same gap's other half): its
+    // retired entry carries the AKP `publicJwk`, and `ownCandidatesFor()`
+    // offered only the current post-quantum key.
+    require(ROOT + '/common/config')
+      .setOverride('keys.postQuantumSigning', true);
+    await helpers.allSigningKeysAsync();
+    const pqUnit = helpers.signingUnitsOf(keysNow()).filter(function (u) {
+      return u.kind === 'pq' && u.alg === 'ML-DSA-44';
+    })[0];
+    let pqTokenOk = false;
+    let pqRefusal = '';
+    let pqPromoted = { ok: false, rotated: [] };
+    let pqRetired = null;
+    if (pqUnit) {
+      const pqToken = await helpers.signJwtAsAsync({ sub: 'kg-dave', iat: 1 },
+                                                   pqUnit.alg, null, {});
+      const pqKid = helpers.peekJoseHeader(pqToken).kid;
+      await helpers.ensureNextGenerations(REALM, { units: [pqUnit.unit] });
+      pqPromoted = await helpers.promoteGenerations(REALM,
+        { units: [pqUnit.unit], graceMs: 3600000 });
+      pqRetired = helpers.standbyOf(keysNow(), pqUnit.unit)
+        .filter(function (one) { return one.kid === pqKid; })[0] || null;
+      try {
+        pqTokenOk = helpers.verifyOwnJws(pqToken, {}).sub === 'kg-dave';
+      } catch (e) {
+        // A signature that does not verify is the answer, not an error.
+        pqTokenOk = false;
+        pqRefusal = String((e && e.message) || e);
+      }
+    }
+    note(pqUnit && pqPromoted.ok && pqPromoted.rotated.length === 1 &&
+         pqRetired && pqRetired.role === 'retired' && pqTokenOk,
+         'D12. a token a post-quantum unit\'s key signed still verifies ' +
+         'after that unit rotates', JSON.stringify({
+           unit: pqUnit && pqUnit.unit, rotated: pqPromoted.rotated,
+           role: pqRetired && pqRetired.role, refusal: pqRefusal }));
 
     // --- E. retire --------------------------------------------------------------
-    const dropped = helpers.retireExpiredGenerations(REALM,
-                                                     Date.now() + 7200000);
+    const dropped = await helpers.retireExpiredGenerations(REALM,
+      Date.now() + 7200000);
     note(dropped.ok && dropped.dropped.some(function (one) {
       return one.kid === joseKid;
     }) && dropped.dropped.some(function (one) {
@@ -353,7 +430,8 @@ function childMain() {
     let droppedTokenOk = false;
     try {
       droppedTokenOk = !!helpers.verifyOwnJws(token);
-    } catch (e) {
+    } catch {
+      // A signature that does not verify is the answer, not an error.
       droppedTokenOk = false;
     }
     note(!droppedTokenOk,
@@ -390,7 +468,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', KG_ROOT: ROOT, KG_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

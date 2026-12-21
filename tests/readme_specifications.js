@@ -17,7 +17,7 @@
 // `readme_ports.js`'s answer applied to that list.
 //
 // SINCE #2272 (2026-11-25) THE SAME LIST IS ON THE SITE TOO, as
-// `docs/v1.2.0/specifications.md`'s `## Every specification`, because rcbj
+// `docs/v1.2.x/specifications.md`'s `## Every specification`, because rcbj
 // wants the breadth advertised to a reader of the documentation as well; it is
 // held to the same rule, on its own (`DOCUMENTS`).
 //
@@ -60,14 +60,14 @@ const log = require('bunyan').createLogger({ name: 'readme_specifications',
 
 const ROOT = path.join(__dirname, '..');
 // THE TWO LISTS HELD TO `SPECS` (#2272): the README's section, and the
-// 1.2.0 documentation's page that carries the same list for a reader of the
+// 1.2.x documentation's page that carries the same list for a reader of the
 // site. Each is bounded at its own heading and checked on its own, so a list
 // complete in one and short in the other fails naming the short one.
 const DOCUMENTS = [
   { label: 'README.md', file: path.join(ROOT, 'README.md'),
     heading: '## Specifications' },
-  { label: 'docs/v1.2.0/specifications.md',
-    file: path.join(ROOT, 'docs', 'v1.2.0', 'specifications.md'),
+  { label: 'docs/v1.2.x/specifications.md',
+    file: path.join(ROOT, 'docs', 'v1.2.x', 'specifications.md'),
     heading: '## Every specification' }
 ];
 
@@ -272,7 +272,7 @@ function run(t) {
 
 module.exports = {
   name: 'readme_specifications',
-  describe: "the README's and the 1.2.0 docs' specification lists " +
+  describe: "the README's and the 1.2.x docs' specification lists " +
             'against SPECS in sts_metadata.ts',
   run: run
 };

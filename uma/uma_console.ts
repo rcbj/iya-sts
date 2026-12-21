@@ -92,7 +92,8 @@ const OWNER_ACTIONS = ['owner-share', 'owner-unshare', 'owner-approve',
   'owner-refuse'];
 
 // How long a value from a query may be before it is not read at all.
-const QUERY_MAX = 512;
+import UmaProperties = require('./properties');
+const QUERY_MAX = UmaProperties.QUERY_MAX;
 
 /**
  * The view model and the actions of Protocols -> UMA and its operations.
@@ -469,7 +470,11 @@ class UmaConsole {
     let endpoints: Json = {};
     try {
       const surface = self.deps.loadSurface();
-      endpoints = surface.enabled() ? surface.metadata(req) : {};
+      // What this service BUILDS (#2671): the endpoints it serves, which an
+      // authorization server profile's override of a member does not move,
+      // held to a closed model; the overrides are
+      // /admin/authorization-servers'.
+      endpoints = surface.enabled() ? surface.metadata(req, true) : {};
     } catch (e) {
       log.debug("Caught in UmaConsole.view(): " + ((e && e.message) || e));
       // The surface is not built in this process: the page says so by an

@@ -42,6 +42,7 @@ import RequestHeaders = require('../common/request_headers');
 import ModelZod = require('../common/model_zod');
 import version = require('../common/version');
 import Classes = require('../common/domain_classes');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-report-api' });
 
@@ -92,30 +93,47 @@ function reportDepsOf(): any {
 
 function reportHttpStatus(code: string): number {
   log.debug("Entering reportHttpStatus().");
-  let status = 400;
+  let status = HttpStatus.BAD_REQUEST;
   if (code === 'STS-REPORT-0038') {
-    status = 403;
+    status = HttpStatus.FORBIDDEN;
   }
-  if (code === 'STS-REPORT-0001' || code === 'STS-REPORT-0019' ||
-      code === 'STS-REPORT-0020') {
-    status = 404;
-  } else if (code === 'STS-REPORT-0021') {
-    status = 409;
-  } else if (code === 'STS-REPORT-0022' || code === 'STS-REPORT-0029') {
-    status = 410;
-  } else if (code === 'STS-REPORT-0023') {
-    status = 429;
-  } else if (code === 'STS-REPORT-0011' || code === 'STS-REPORT-0016' ||
-      code === 'STS-REPORT-0017' || code === 'STS-REPORT-0018' ||
-      code === 'STS-REPORT-0044' || code === 'STS-REPORT-0045' ||
-      code === 'STS-REPORT-0061') {
-    status = 403;
-  } else if (code === 'STS-REPORT-0006' || code === 'STS-REPORT-0007' ||
-      code === 'STS-REPORT-0008' || code === 'STS-REPORT-0009' ||
-      code === 'STS-REPORT-0010' || code === 'STS-REPORT-0012' ||
-      code === 'STS-REPORT-0013' || code === 'STS-REPORT-0014' ||
-      code === 'STS-REPORT-0015') {
-    status = 401;
+  switch (code) {
+    case 'STS-REPORT-0001':
+    case 'STS-REPORT-0019':
+    case 'STS-REPORT-0020':
+      status = HttpStatus.NOT_FOUND;
+      break;
+    case 'STS-REPORT-0021':
+      status = HttpStatus.CONFLICT;
+      break;
+    case 'STS-REPORT-0022':
+    case 'STS-REPORT-0029':
+      status = HttpStatus.GONE;
+      break;
+    case 'STS-REPORT-0023':
+    case 'STS-REPORT-0063':
+      status = HttpStatus.TOO_MANY_REQUESTS;
+      break;
+    case 'STS-REPORT-0011':
+    case 'STS-REPORT-0016':
+    case 'STS-REPORT-0017':
+    case 'STS-REPORT-0018':
+    case 'STS-REPORT-0044':
+    case 'STS-REPORT-0045':
+    case 'STS-REPORT-0061':
+      status = HttpStatus.FORBIDDEN;
+      break;
+    case 'STS-REPORT-0006':
+    case 'STS-REPORT-0007':
+    case 'STS-REPORT-0008':
+    case 'STS-REPORT-0009':
+    case 'STS-REPORT-0010':
+    case 'STS-REPORT-0012':
+    case 'STS-REPORT-0013':
+    case 'STS-REPORT-0014':
+    case 'STS-REPORT-0015':
+      status = HttpStatus.UNAUTHORIZED;
+      break;
   }
   log.debug("Leaving reportHttpStatus().");
   return status;
@@ -176,7 +194,7 @@ function reportBytes(res: any, media: string, body: any,
   } else {
     res.type(media);
   }
-  res.status(200);
+  res.status(HttpStatus.OK);
   res.send(body);
   log.debug("Leaving reportBytes().");
 }
@@ -196,7 +214,7 @@ function reportChallenge(error: string): string {
 function reportUnauthenticated(res: any, code: string, error: string,
     description: string): void {
   log.debug("Entering reportUnauthenticated().");
-  const status = 401;
+  const status = HttpStatus.UNAUTHORIZED;
   res.set('WWW-Authenticate', reportChallenge(error));
   reportSend(res, status, code, error || 'invalid_token', description);
   log.debug("Leaving reportUnauthenticated().");
@@ -214,7 +232,8 @@ function reportFailed(err: any, res: any): void {
   log.error(errorCodes.tag('STS-REPORT-0024') +
     'report: ' + ((err && err.message) || err));
   if (!res.headersSent) {
-    reportSend(res, 500, 'STS-REPORT-0024', 'unavailable',
+    reportSend(res, HttpStatus.INTERNAL_SERVER_ERROR, 'STS-REPORT-0024',
+               'unavailable',
       'The report could not be completed.');
   }
   log.debug("Leaving reportFailed().");
@@ -708,7 +727,8 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
       const limited = deps.opaque.noteMiss(req);
       if (limited) {
         res.set('Retry-After', String(limited.retryAfterS));
-        reportSend(res, 429, 'STS-OAUTH-0983', 'invalid_token',
+        reportSend(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-OAUTH-0983',
+                   'invalid_token',
           'Too many attempts. Wait ' + limited.retryAfterS +
           ' seconds and try again.');
         log.debug("Leaving reportAuthenticateToken(). Too many handles.");
@@ -871,7 +891,11 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   // method it is not counted at all, so a token carrying it beside
   // `report:use` never writes as a report administrator through it; a
   // `report:use` or `report:admin` token is answered as it always was.
-  const reading = reportMethod(req) === 'GET';
+  // Status is a read (#2447): a POST of the status handle changes
+  // nothing, and `report:read` is enough. Every other POST stays a write.
+  const reading = reportMethod(req) === 'GET' ||
+    (reportMethod(req) === 'POST' &&
+     /\/transactions\/status\/?$/.test(String(req.path || '')));
   // An undeclared `report:read` is set aside as `declaredAdminScopes()`
   // sets one aside at the management API: the call goes on with what
   // else the token carries, and is refused only if that is nothing.
@@ -927,6 +951,9 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   }
   // The audit row names who the token says this is (#1537).
   res.locals.apiCaller = { name: person };
+  // The token's `jti`, for the transaction registry's session binding
+  // (#2447). It is not a member of the caller `/me` answers.
+  res.locals.reportTokenJti = String(claims.jti || '');
   log.debug("Leaving reportAuthenticateToken().");
   return caller.who;
 }
@@ -1090,12 +1117,53 @@ function reportStoredHolds(row: any): boolean {
   return holds;
 }
 
+// Every operation the index advertises, with the transaction it redeems
+// (#2447). A require that fails leaves every mark null.
+function reportIndexOperations(): any[] {
+  log.debug("Entering reportIndexOperations().");
+  let tx: any = null;
+  try {
+    tx = require('../common/transactions');
+  } catch (err) {
+    log.debug("Caught in reportIndexOperations(): " +
+      ((err && err.message) || err));
+  }
+  const paths: any = OpenApi.document(new Catalog()).paths || {};
+  const verbs = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'];
+  const out: any[] = [];
+  Object.keys(paths).forEach(function (template: string): void {
+    const item = paths[template] || {};
+    verbs.forEach(function (verb: string): void {
+      const op = item[verb];
+      if (!op || !op.operationId) {
+        return;
+      }
+      let transaction: any = null;
+      if (tx) {
+        const decl = tx.declaration('report', String(op.operationId));
+        const kind = decl && decl.type;
+        if (kind === 'api' || kind === 'navigation') {
+          transaction = { type: kind };
+        }
+      }
+      out.push({
+        method: verb.toUpperCase(),
+        path: template,
+        operationId: String(op.operationId),
+        transaction: transaction
+      });
+    });
+  });
+  log.debug("Leaving reportIndexOperations(). " + out.length);
+  return out;
+}
+
 function reportServeIndex(res: ReportAnswering<'getIndex'>): void {
   log.debug("Entering reportServeIndex().");
   // Empty where the build may not be shown (#2142): a reader of reports is
   // not necessarily an administrator.
   const shown = require('../common/mode').publishesBuildDetail();
-  reportJson(res, 200, {
+  reportJson(res, HttpStatus.OK, {
     service: 'report',
     catalog: BASE + '/catalog',
     realms: BASE + '/realms',
@@ -1103,7 +1171,11 @@ function reportServeIndex(res: ReportAnswering<'getIndex'>): void {
       version: shown ? APP_VERSION.version : '',
       stamped: APP_VERSION.stamped === true,
       buildInfo: shown ? APP_BUILD_INFO : ''
-    }
+    },
+    // Which operations redeem an identifier (#2447). Null on every
+    // operation this slice does not protect. The helper no-ops until it
+    // has read this list.
+    operations: reportIndexOperations()
   });
   log.debug("Leaving reportServeIndex().");
 }
@@ -1142,9 +1214,10 @@ function reportRealmsView(): any {
 // one owner (`?owner=`, a subject or a username). A non-administrator who
 // names an owner is refused rather than narrowed to their own, so the
 // answer never quietly means something other than what was asked.
-const SCHEDULES_PER = 20;
-const SCHEDULES_PER_MAX = 100;
-const SCHEDULE_JOBS_SHOWN = 5;
+import ReportProperties = require('./properties');
+const SCHEDULES_PER = ReportProperties.SCHEDULES_PER;
+const SCHEDULES_PER_MAX = ReportProperties.SCHEDULES_PER_MAX;
+const SCHEDULE_JOBS_SHOWN = ReportProperties.SCHEDULE_JOBS_SHOWN;
 
 function reportOwnerAsked(asked: string): string {
   log.debug("Entering reportOwnerAsked().");
@@ -1253,7 +1326,7 @@ function reportServeSchedules(
     return;
   }
   delete view.ok;
-  reportJson(res, 200, view);
+  reportJson(res, HttpStatus.OK, view);
   log.debug("Leaving reportServeSchedules().");
 }
 
@@ -1265,7 +1338,7 @@ function reportServeGroups(
     res: ReportAnswering<'getGroups'>): void {
   log.debug("Entering reportServeGroups().");
   const query = (req && req.query) || {};
-  reportJson(res, 200, sources.groupSearch(String(query.q || ''),
+  reportJson(res, HttpStatus.OK, sources.groupSearch(String(query.q || ''),
     Number(query.page || 1)));
   log.debug("Leaving reportServeGroups().");
 }
@@ -1281,7 +1354,7 @@ function reportServeMe(
     res: ReportAnswering<'getMe'>,
     who: any): void {
   log.debug("Entering reportServeMe().");
-  reportJson(res, 200, { photo: who && who.kind === 'user'
+  reportJson(res, HttpStatus.OK, { photo: who && who.kind === 'user'
     ? require('../common/profile_photo').pathFor(String(who.username || ''))
     : '' });
   log.debug("Leaving reportServeMe().");
@@ -1292,7 +1365,7 @@ function reportServeAnnouncements(
     res: ReportAnswering<'getAnnouncements'>): void {
   log.debug("Entering reportServeAnnouncements().");
   const since = Number(((req && req.query) || {}).since || 0) || 0;
-  reportJson(res, 200, require('../ssf/ssf_receivers')
+  reportJson(res, HttpStatus.OK, require('../ssf/ssf_receivers')
     .announcementsFor('report', since));
   log.debug("Leaving reportServeAnnouncements().");
 }
@@ -1304,7 +1377,7 @@ function reportServeAnnouncements(
 // portal's fail-closed rule), and an application, which is nobody, sees none.
 // The person is their username, their subject and their address, which the
 // directory is asked for — what the portal reads off its session.
-const SIGNALS_PER_PAGE = 20;
+const SIGNALS_PER_PAGE = ReportProperties.SIGNALS_PER_PAGE;
 
 async function reportServeSignals(
     req: ReportRequest<'getSignals'>,
@@ -1332,7 +1405,7 @@ async function reportServeSignals(
   const page = Math.min(Math.max(1, Number.isFinite(asked) ? asked : 1),
     pages);
   const status: any = view.status || {};
-  reportJson(res, 200, {
+  reportJson(res, HttpStatus.OK, {
     scope: everyone ? 'realm' : 'own',
     receiving: !(status.why && status.why.length),
     why: Array.isArray(status.why) ? status.why : [],
@@ -1360,7 +1433,7 @@ async function reportServeSignals(
 function reportServeRealms(
     res: ReportAnswering<'getRealms'>): void {
   log.debug("Entering reportServeRealms().");
-  reportJson(res, 200, reportRealmsView());
+  reportJson(res, HttpStatus.OK, reportRealmsView());
   log.debug("Leaving reportServeRealms().");
 }
 
@@ -1369,7 +1442,7 @@ function reportServeOpenApi(
   log.debug("Entering reportServeOpenApi().");
   // The catalog is the field reference. This document names the routes
   // and points at it, so a new field is not written twice.
-  reportJson(res, 200, OpenApi.document(new Catalog()));
+  reportJson(res, HttpStatus.OK, OpenApi.document(new Catalog()));
   log.debug("Leaving reportServeOpenApi().");
 }
 
@@ -1378,7 +1451,7 @@ function reportServeCatalog(
     who: any): void {
   log.debug("Entering reportServeCatalog().");
   const catalog = new Catalog();
-  reportJson(res, 200, {
+  reportJson(res, HttpStatus.OK, {
     sources: catalog.list().map(function (src: any): any {
       return reportPublicSource(src, who);
     })
@@ -1399,7 +1472,7 @@ function reportServeSource(
     log.debug("Leaving reportServeSource(). None.");
     return;
   }
-  reportJson(res, 200, { source: reportPublicSource(src, who) });
+  reportJson(res, HttpStatus.OK, { source: reportPublicSource(src, who) });
   log.debug("Leaving reportServeSource().");
 }
 
@@ -1560,8 +1633,8 @@ async function reportAcceptQuery(
 // `per` and `total` beside the rows, so the application draws the pager
 // the console draws. The jobs list keeps its cursor (`after`, `limit`) for
 // a caller that pages that way.
-const LIST_PER = 50;
-const LIST_PER_MAX = 200;
+const LIST_PER = ReportProperties.LIST_PER;
+const LIST_PER_MAX = ReportProperties.LIST_PER_MAX;
 
 function reportPaging(query: any, rowCount: number): any {
   log.debug("Entering reportPaging().");
@@ -1605,7 +1678,8 @@ function reportServeDefinitions(
     res: ReportAnswering<'getDefinitions'>,
     who: any): void {
   log.debug("Entering reportServeDefinitions().");
-  reportJson(res, 200, reportDefinitionsView(who, (req && req.query) || {}));
+  reportJson(res, HttpStatus.OK, reportDefinitionsView(who, (req && req
+    .query) || {}));
   log.debug("Leaving reportServeDefinitions().");
 }
 
@@ -1670,7 +1744,7 @@ function reportCreateDefinition(
     log.debug("Leaving reportCreateDefinition(). Refused.");
     return;
   }
-  reportJson(res, 200, {
+  reportJson(res, HttpStatus.OK, {
     definition: reportDefinitionView(who, saved.definition)
   });
   log.debug("Leaving reportCreateDefinition().");
@@ -1687,7 +1761,8 @@ function reportServeDefinition(
     log.debug("Leaving reportServeDefinition(). Hidden.");
     return;
   }
-  reportJson(res, 200, { definition: reportDefinitionView(who, row) });
+  reportJson(res, HttpStatus.OK, { definition: reportDefinitionView(who,
+    row) });
   log.debug("Leaving reportServeDefinition().");
 }
 
@@ -1708,7 +1783,7 @@ function reportDeleteDefinition(
     log.debug("Leaving reportDeleteDefinition(). Refused.");
     return;
   }
-  reportJson(res, 200, { deleted: id });
+  reportJson(res, HttpStatus.OK, { deleted: id });
   log.debug("Leaving reportDeleteDefinition().");
 }
 
@@ -1752,7 +1827,7 @@ function reportSharePosted(
     log.debug("Leaving reportSharePosted(). Refused.");
     return;
   }
-  reportJson(res, 200, {
+  reportJson(res, HttpStatus.OK, {
     definition: reportDefinitionView(who, shared.definition)
   });
   log.debug("Leaving reportSharePosted().");
@@ -1844,7 +1919,7 @@ function reportServeJobs(
     res: ReportAnswering<'getJobs'>,
     who: any): void {
   log.debug("Entering reportServeJobs().");
-  reportJson(res, 200, reportJobsView(who, (req && req.query) || {}));
+  reportJson(res, HttpStatus.OK, reportJobsView(who, (req && req.query) || {}));
   log.debug("Leaving reportServeJobs().");
 }
 
@@ -1862,7 +1937,7 @@ function reportServeJob(
   // Everything about the job for whoever may stop it — its owner or a
   // report administrator — as the policy decides (#1030).
   const full = rights.canEdit(who, { kind: 'job', owner: job.owner });
-  reportJson(res, 200, { job: jobs.jobView(job, full) });
+  reportJson(res, HttpStatus.OK, { job: jobs.jobView(job, full) });
   log.debug("Leaving reportServeJob().");
 }
 
@@ -1883,7 +1958,7 @@ function reportStopPosted(
     log.debug("Leaving reportStopPosted(). Refused.");
     return;
   }
-  reportJson(res, 200, { job: jobs.jobView(stopped.job, false) });
+  reportJson(res, HttpStatus.OK, { job: jobs.jobView(stopped.job, false) });
   log.debug("Leaving reportStopPosted().");
 }
 
@@ -2012,7 +2087,7 @@ async function reportStreamPieces(res: any, media: string,
   if (Number.isFinite(size) && size >= 0) {
     res.set('Content-Length', String(size));
   }
-  res.status(200);
+  res.status(HttpStatus.OK);
   const drained = function (): Promise<void> {
     return new Promise(function (resolve: () => void): void {
       const done = function (): void {
@@ -2072,22 +2147,27 @@ const REPORT_SHAPE_CODES: Record<string, string> = {
 };
 
 let reportDeclared: Array<{ method: string; pattern: RegExp;
-                            parameters: any[] }> | null = null;
+                            parameters: any[]; operationId: string }> | null =
+  null;
 
 function reportDeclaredOperations(): Array<{ method: string; pattern: RegExp;
-                                             parameters: any[] }> {
+                                             parameters: any[];
+                                             operationId: string }> {
   log.debug("Entering reportDeclaredOperations().");
   if (!reportDeclared) {
     const paths: any = OpenApi.document(new Catalog()).paths;
     const rows: Array<{ method: string; pattern: RegExp;
-                        parameters: any[] }> = [];
+                        parameters: any[]; operationId: string }> = [];
     Object.keys(paths).forEach(function (template: string): void {
       const pattern = new RegExp('^' + template.replace(/\{[^}]+\}/g,
                                                         '[^/]+') + '$');
       Object.keys(paths[template]).forEach(function (verb: string): void {
         const op = paths[template][verb];
+        // A path item's own keys (`parameters`) are not operations.
         rows.push({ method: verb.toUpperCase(), pattern: pattern,
-                    parameters: (op && op.parameters) || [] });
+                    parameters: (op && op.parameters) || [],
+                    operationId: op && op.operationId
+                      ? String(op.operationId) : '' });
       });
     });
     reportDeclared = rows;
@@ -2139,7 +2219,10 @@ function reportShapeRefused(req: any, res: any, method: string,
 // for a job, by how many may RUN at once (`report.maxConcurrentPerSubject`,
 // which a run that finishes quickly never meets). So each counts in a bucket
 // keyed by the token's subject (`websecurity.subjectActShared()`), of
-// `report.actsPerSubject` in `report.actWindowS`. The lists, a definition
+// `report.actsPerSubject` in `report.actWindowS`, and no more than
+// `report.burstActsPerSubject` in `report.burstWindowS` (ASVS 5.0.0 2.4.2's
+// human timing: the window budget alone could be spent in one burst). The
+// lists, a definition
 // read, a job's status and every write that is not one of the four stay
 // under the address ceiling only: polling a job's status is what the page
 // does while it waits, and it must not spend the budget the download needs.
@@ -2167,7 +2250,9 @@ async function reportOverActBudget(req: any, res: any,
   const counted = await websecurity.subjectActShared('report-act', req,
     String(who.realm || realms.currentId()) + '|' + String(who.subject || ''),
     Number(config.value('report.actsPerSubject')),
-    Number(config.value('report.actWindowS')), 'STS-REPORT-0062');
+    Number(config.value('report.actWindowS')), 'STS-REPORT-0062',
+    { most: Number(config.value('report.burstActsPerSubject')),
+      windowS: Number(config.value('report.burstWindowS')) });
   if (counted.ok) {
     log.debug("Leaving reportOverActBudget(). Within it.");
     return false;
@@ -2176,10 +2261,53 @@ async function reportOverActBudget(req: any, res: any,
   const said = counted.said ||
     Sentence.say('refusals.limits.tooManyActs', { seconds: seconds });
   res.set('Retry-After', String(seconds));
-  reportSend(res, 429, 'STS-REPORT-0062', 'too_many_requests', String(said),
+  reportSend(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-REPORT-0062',
+             'too_many_requests', String(said),
     { messages: Sentence.messagesOf([said]) });
   log.debug("Leaving reportOverActBudget(). Refused.");
   return true;
+}
+
+// Redeems a protected operation, or lets an unprotected one through.
+// False means the refusal is already sent. The registry not loading
+// refuses every declared operation in the Error shape, including a GET:
+// a 503 whose body carried `ok` would not match that schema and the
+// checker would turn it into a 500. A registry decision on a protected
+// operation is the doors' own shape, sent by the door.
+async function reportRedeem(req: any,
+    res: ReportAnswering<keyof ReportOps>, who: any,
+    row: any): Promise<boolean> {
+  log.debug("Entering reportRedeem().");
+  if (!row || !row.operationId) {
+    log.debug("Leaving reportRedeem(). Not an operation.");
+    return true;
+  }
+  let tx: any = null;
+  try {
+    tx = require('../common/transactions');
+  } catch (err) {
+    log.debug("Caught in reportRedeem(): " +
+      ((err && err.message) || err));
+    reportSend(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-TXN-0014',
+               'transaction_unavailable',
+      'The transaction registry could not be reached. Try the same ' +
+      'identifier again.');
+    log.debug("Leaving reportRedeem(). Not loaded.");
+    return false;
+  }
+  const doors = require('./report_transactions');
+  const allowed = await tx.enforce({
+    document: 'report', operationId: row.operationId, method: req.method,
+    req: req, res: res,
+    caller: doors.ReportTransactions.callerOf(res, who),
+    refuse: function (response: any, status: number, code: string,
+                      errors: any, extra: any): void {
+      doors.ReportTransactions.refuse(response, status, code, errors,
+        extra);
+    }
+  });
+  log.debug("Leaving reportRedeem(). " + allowed);
+  return !!allowed;
 }
 
 async function reportRoute(req: any, res: any, who: any): Promise<void> {
@@ -2196,6 +2324,22 @@ async function reportRoute(req: any, res: any, who: any): Promise<void> {
   if (reportExpensive(method, a, b, c) &&
       await reportOverActBudget(req, res, who)) {
     log.debug("Leaving reportRoute(). Over the act budget.");
+    return;
+  }
+  // THE TRANSACTION IDENTIFIER (#2447), after the shape and the act
+  // budget. This slice's protected operations are the two probes, which
+  // take no body, so redeeming here cannot consume an identifier on a
+  // schema refusal. A later decoration of an operation that takes a body
+  // must redeem after that body is accepted. A path the document does
+  // not name is not redeemed and still 404s below.
+  const wanted = BASE + (parts.length ? '/' + parts.join('/') : '');
+  const declared = reportDeclaredOperations().filter(function (
+      one: any): boolean {
+    return one.method === method && one.pattern.test(wanted) &&
+      !!one.operationId;
+  })[0];
+  if (declared && !await reportRedeem(req, res, who, declared)) {
+    log.debug("Leaving reportRoute(). The transaction was refused.");
     return;
   }
   if (!a && method === 'GET') {
@@ -2246,6 +2390,25 @@ async function reportRoute(req: any, res: any, who: any): Promise<void> {
     await reportServeResult(res, who, b);
   } else if (a === 'jobs' && b && !c && method === 'GET') {
     reportServeJob(res, who, b);
+  } else if (a === 'transactions' && b === 'status' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.status(res, who, reportPosted(req));
+  } else if (a === 'transactions' && b === 'revoke' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.revoke(res, who, reportPosted(req));
+  } else if (a === 'transactions' && b === 'probe' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    doors.ReportTransactions.probe(res);
+  } else if (a === 'transactions' && b === 'probe-navigation' && !c &&
+      method === 'POST') {
+    const doors = require('./report_transactions');
+    doors.ReportTransactions.probe(res);
+  } else if (a === 'transactions' && !b && method === 'POST') {
+    const doors = require('./report_transactions');
+    await doors.ReportTransactions.create(req, res, who, reportPosted(req));
   } else {
     reportMissingJob(res, who, null);
   }
@@ -2418,6 +2581,25 @@ class ReportApi {
     app.get(BASE + '/jobs/:id', function (req: any, res: any): void {
       reportAnswer(req, res);
     });
+    app.post(BASE + '/transactions', function (req: any, res: any): void {
+      reportAnswer(req, res);
+    });
+    app.post(BASE + '/transactions/status',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/revoke',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/probe',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
+    app.post(BASE + '/transactions/probe-navigation',
+      function (req: any, res: any): void {
+        reportAnswer(req, res);
+      });
     log.debug("Leaving registerRoutes().");
   }
 }

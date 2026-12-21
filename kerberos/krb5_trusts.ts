@@ -85,8 +85,7 @@ import stsCrypto = require('../common/crypto');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import Classes = require('../common/domain_classes');
-import kcrypto = require('./krb5_crypto');
-// The vendored PAC codec (#430 Phase 2), for SID filtering: it requires only
+// The PAC codec (#430 Phase 2), for SID filtering: it requires only
 // the rest of the codec, which the KDC already loads.
 import kpac = require('./krb5_pac');
 
@@ -109,7 +108,6 @@ interface Krb5TrustsDeps {
   mode: typeof mode;
   errorCodes: typeof errorCodes;
   stsCrypto: typeof stsCrypto;
-  kcrypto: Json;
   kpac: Json;
   // LAZILY, both: the keystore (the seal), and the principal database (which
   // Kerberos realm a trust realm answers as). The principal database
@@ -196,17 +194,18 @@ const DEFAULT_ENCTYPES = [18, 17];
 
 // [MS-ADTS] 6.1.6.7.15 trustType: 2 an Active Directory domain (a PAC with
 // a domain SID), 3 a non-Windows Kerberos realm.
-const TRUST_TYPE_UPLEVEL = 2;
-const TRUST_TYPE_MIT = 3;
+import KerberosProperties = require('./properties');
+const TRUST_TYPE_UPLEVEL = KerberosProperties.TRUST_TYPE_UPLEVEL;
+const TRUST_TYPE_MIT = KerberosProperties.TRUST_TYPE_MIT;
 
 // A trust password shorter than this is refused: it is the only secret
 // between two KDCs, and a guessable one is every ticket the partner accepts.
-const MIN_PASSWORD_LENGTH = 16;
+const MIN_PASSWORD_LENGTH = KerberosProperties.MIN_PASSWORD_LENGTH;
 
 // The most records one realm may hold. A bound on the register, and so on
 // the cache below; a realm that trusts more partners than this is not a
 // shape this service is built for.
-const MAX_RECORDS = 256;
+const MAX_RECORDS = KerberosProperties.MAX_RECORDS;
 
 // What `keystore.seal()` counts the keys under, for `/admin/encryption`.
 const SEAL_LABEL = 'kerberos-trust-keys';
@@ -326,7 +325,7 @@ class Krb5Trusts {
     log.debug("Leaving Krb5Trusts.defaultDeps().");
     return {
       log: log, config: config, realms: realms, mode: mode,
-      errorCodes: errorCodes, stsCrypto: stsCrypto, kcrypto: kcrypto,
+      errorCodes: errorCodes, stsCrypto: stsCrypto,
       kpac: kpac,
       keystore: function (): Json {
         return require('../common/keystore');
@@ -671,6 +670,63 @@ class Krb5Trusts {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // A PASSWORD-DERIVED TRUST KEY IS AN OPT-IN IN PRODUCT (#2618, rcbj's
+  // decision 2; ASVS 5.0.0 11.4.2 and 11.4.4). A shared trust password
+  // becomes keys at the enctype's DEFAULT count (`longTermKey()`), because
+  // the partner KDC derives the same key with nothing else to go on, so it
+  // cannot take krb5.s2kIterations; a generated key has no such ceiling.
+  // `krb5.allowPasswordTrustKeys` is off in product, so `add()`, `update()`,
+  // `pair()` and `rotateKey()` refuse a password the CALLER gives
+  // (STS-KRB-0270) and a side given with no source is generated. The
+  // console, `/admin-api` and every other door reach the record through
+  // those four, so this is the one place it is asked.
+  //
+  // **WHAT KEEPS WORKING.** A record already holding a password-derived key
+  // is never refused at use: the KDC derives from it as before, an update
+  // that leaves its keys alone keeps them, and `mirror()` copies the key it
+  // holds to the paired realm without asking (it is not a new password). A
+  // deployment that wants to rotate one to another password turns the
+  // setting on; rotating it to a generated key needs nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a trust added or rotated here may take a key from a shared
+   * password (`krb5.allowPasswordTrustKeys`, off in product).
+   *
+   * @returns true when it may
+   */
+  passwordKeysAllowed(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering Krb5Trusts.passwordKeysAllowed().");
+    const allowed = config.value('krb5.allowPasswordTrustKeys') === true;
+    log.debug("Leaving Krb5Trusts.passwordKeysAllowed(). " + allowed);
+    return allowed;
+  }
+
+  // The refusal for a password the caller GAVE — as `password`, or as a key
+  // side's `{ password }` — while they are not allowed; null otherwise.
+  private passwordRefusal(given: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Krb5Trusts.passwordRefusal().");
+    const g = given || {};
+    const sideHasPassword = function (side: Json): boolean {
+      return !!side && typeof side === 'object' &&
+        typeof side.password === 'string';
+    };
+    const asked = typeof g.password === 'string' ||
+      sideHasPassword(g.incoming) || sideHasPassword(g.outgoing);
+    if (!asked || this.passwordKeysAllowed()) {
+      log.debug("Leaving Krb5Trusts.passwordRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving Krb5Trusts.passwordRefusal(). Refused.");
+    return { ok: false, errors: [{ code: 'STS-KRB-0270', message: 'a ' +
+      'trust key derived from a shared password is not allowed here ' +
+      '(krb5.allowPasswordTrustKeys is off): give no key source, or ' +
+      'generate, for a generated key, or turn the setting on for a ' +
+      'partner that can only take a password' }] };
+  }
+
   // When a retired version's grace ends, in milliseconds since the epoch.
   private graceEnds(prev: Json): number {
     this.deps.log.debug("Entering Krb5Trusts.graceEnds().");
@@ -789,7 +845,7 @@ class Krb5Trusts {
   // hands the partner). Answers { side, secret } or a problem.
   private keySide(input: Json, label: string, enctypes: number[],
                   existing: Json, existingSecret: Json): Json {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.keySide(). " + label);
     if (input === undefined) {
       log.debug("Leaving Krb5Trusts.keySide(). Kept.");
@@ -798,6 +854,19 @@ class Krb5Trusts {
     if (input === null || input === false) {
       log.debug("Leaving Krb5Trusts.keySide(). Not held.");
       return { side: null, secret: null };
+    }
+    // A SIDE GIVEN WITH NO SOURCE IS GENERATED (#2618, rcbj's decision 2):
+    // `true`, `{}` or `{ kvno }` — a key is wanted and nothing says where
+    // from, so it is the random one, which has no ceiling but its length.
+    // Until #2618 that was refused STS-KRB-0222 in every mode; a member
+    // this does not know (`{ secret: … }`) or a source it does not
+    // recognise (`{ generate: 'x' }`) still is.
+    if (input === true || (typeof input === 'object' &&
+        Object.keys(input).every(function (name: string): boolean {
+          return name === 'kvno';
+        }))) {
+      input = Object.assign({}, input === true ? {} : input,
+                            { generate: true });
     }
     const kvno = input.kvno === undefined ? 1 : Number(input.kvno);
     if (!Number.isInteger(kvno) || kvno < 0 || kvno > 0x7fffffff) {
@@ -820,16 +889,17 @@ class Krb5Trusts {
     if (input.generate === true) {
       const keys: Record<string, string> = {};
       enctypes.forEach(function (etype: number): void {
-        if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+        if (!Number.isInteger(etype) ||
+            !stsCrypto.krb5IsSupportedEtype(etype)) {
           // validate() has already recorded STS-KRB-0220 for this enctype and
           // the request will refuse; skip it here rather than let etypeById()
           // throw on a NaN (a fuzzed `enctypes: ["x"]`) into the fault
           // boundary, which the invariant counts as an uncaught 5xx.
           return;
         }
-        const profile = kcrypto.etypeById(etype);
+        const profile = stsCrypto.krb5Etype(etype);
         keys[String(etype)] = Buffer.from(
-          kcrypto.randomBytes(profile.keyBytes)).toString('base64');
+          stsCrypto.krb5RandomBytes(profile.keyBytes)).toString('base64');
       });
       log.debug("Leaving Krb5Trusts.keySide(). Generated.");
       return { side: { kvno: kvno, source: 'generated', setAt: setAt },
@@ -839,7 +909,8 @@ class Krb5Trusts {
       const keys: Record<string, string> = {};
       let wrong = '';
       enctypes.forEach(function (etype: number): void {
-        if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+        if (!Number.isInteger(etype) ||
+            !stsCrypto.krb5IsSupportedEtype(etype)) {
           // See the generate branch above: validate() already refused this
           // enctype, so skip it rather than throw a NaN into the fault
           // boundary.
@@ -848,9 +919,9 @@ class Krb5Trusts {
         const value = input.keys[String(etype)];
         const bytes = typeof value === 'string' ?
           Buffer.from(value, 'base64') : null;
-        const profile = kcrypto.etypeById(etype);
+        const profile = stsCrypto.krb5Etype(etype);
         if (!bytes || bytes.length !== profile.keyBytes) {
-          wrong = wrong || kcrypto.etypeName(etype);
+          wrong = wrong || stsCrypto.krb5EtypeName(etype);
           return;
         }
         keys[String(etype)] = bytes.toString('base64');
@@ -881,7 +952,7 @@ class Krb5Trusts {
    * @returns `{ ok, record, secrets, shown, errors }`
    */
   validate(input: Json, existing?: Json): Json {
-    const { log, realms, mode, kcrypto } = this.deps;
+    const { log, realms, mode, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.validate().");
     const errors: Problem[] = [];
     const given = input || {};
@@ -1072,12 +1143,12 @@ class Krb5Trusts {
         'a trust key is made for at least one' });
     }
     enctypes.forEach(function (etype: number): void {
-      if (!Number.isInteger(etype) || !kcrypto.isSupportedEtype(etype)) {
+      if (!Number.isInteger(etype) || !stsCrypto.krb5IsSupportedEtype(etype)) {
         errors.push({ code: 'STS-KRB-0220', message: 'enctype ' + etype +
           ' is not one this KDC implements' });
       } else if (!mode.allowsValue('krb5.enctypes', [String(etype)])) {
-        errors.push({ code: 'STS-KRB-0220', message: kcrypto
-          .etypeName(etype) + ' is not used in product mode (RFC 8429 ' +
+        errors.push({ code: 'STS-KRB-0220', message: stsCrypto
+          .krb5EtypeName(etype) + ' is not used in product mode (RFC 8429 ' +
           'deprecates it)' });
       }
     });
@@ -1113,7 +1184,7 @@ class Krb5Trusts {
             errors.push({ code: 'STS-KRB-0220', message: 'the ' + pair[0] +
               ' key was generated without ' + missing.map(function (e:
                 number): string {
-                return kcrypto.etypeName(e);
+                return stsCrypto.krb5EtypeName(e);
               }).join(', ') + '; give it a new key with the new enctypes' });
           }
         }
@@ -1221,6 +1292,11 @@ class Krb5Trusts {
         'realm already holds ' + MAX_RECORDS + ' trusts, the most it ' +
         'may' }] };
     }
+    const noPassword = this.passwordRefusal(input);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.add(). A password, not allowed.");
+      return noPassword;
+    }
     const checked = this.validate(input, null);
     if (!checked.ok) {
       log.debug("Leaving Krb5Trusts.add(). Refused.");
@@ -1256,6 +1332,11 @@ class Krb5Trusts {
       return { ok: false, errors: [{ code: 'STS-KRB-0213', message: 'a ' +
         'trust\'s partner realm cannot change: every key is salted with ' +
         'it. Remove the trust and add another.' }] };
+    }
+    const noPassword = this.passwordRefusal(asked);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.update(). A password, not allowed.");
+      return noPassword;
     }
     const checked = this.validate(asked, existing);
     if (!checked.ok) {
@@ -1328,6 +1409,11 @@ class Krb5Trusts {
       return { ok: false, errors: [{ code: 'STS-KRB-0216', message: 'pair ' +
         'names another trust realm in this process whose Kerberos is on, ' +
         'and "' + otherRealmId + '" is not one' }] };
+    }
+    const noPassword = this.passwordRefusal(given);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.pair(). A password, not allowed.");
+      return noPassword;
     }
     const direction = String(given.direction || 'both');
     if (['both', 'outgoing', 'incoming'].indexOf(direction) === -1) {
@@ -1423,7 +1509,8 @@ class Krb5Trusts {
    * gives their side the same password (or the keys shown once).
    *
    * @param partner - the partner Kerberos realm
-   * @param input - `password` or `generate: true`; `side` (`both` — the
+   * @param input - `password` (where allowed) or `generate: true`, and
+   *   neither is a generated key; `side` (`both` — the
    *   default — `incoming` or `outgoing`, of the sides held); `mirror`
    * @returns `{ ok, trust, there, shown, errors }`
    */
@@ -1454,10 +1541,12 @@ class Krb5Trusts {
         'trust with ' + partner + ' holds no ' + (side === 'both' ? '' :
         side + ' ') + 'key to rotate' }] };
     }
-    if (typeof given.password !== 'string' && given.generate !== true) {
-      log.debug("Leaving Krb5Trusts.rotateKey(). No source.");
-      return { ok: false, errors: [{ code: 'STS-KRB-0241', message: 'a ' +
-        'rotation needs the new key\'s source: password, or generate' }] };
+    // NO SOURCE IS A GENERATED KEY (#2618, rcbj's decision 2); it was
+    // refused STS-KRB-0241 until then. A password is asked about first.
+    const noPassword = this.passwordRefusal(given);
+    if (noPassword) {
+      log.debug("Leaving Krb5Trusts.rotateKey(). A password, not allowed.");
+      return noPassword;
     }
     const mirror = given.mirror === true || String(given.mirror) === 'true';
     const other = mirror ? realms.get(String(r.partnerTrustRealm || '')) :
@@ -1583,7 +1672,7 @@ class Krb5Trusts {
    */
   async previousKey(principal: Json, etype: number,
                     kvno: number): Promise<Json | null> {
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5Trusts.previousKey(). kvno=" + kvno);
     const which = principal && principal.trustKey;
     if (!which || which.direction !== 'incoming') {
@@ -1601,7 +1690,7 @@ class Krb5Trusts {
     }
     let key: Uint8Array | null = null;
     if (typeof secret.password === 'string') {
-      key = await kcrypto.etypeById(etype).stringToKey(secret.password,
+      key = await stsCrypto.krb5StringToKey(etype, secret.password,
         new Uint8Array(Buffer.from(String(principal.salt), 'utf8')), null);
     } else if (secret.keys && secret.keys[String(etype)]) {
       key = new Uint8Array(Buffer.from(String(secret.keys[String(etype)]),
@@ -2995,6 +3084,7 @@ export = {
   rotateKey: slot.forward('rotateKey'),
   previousKey: slot.forward('previousKey'),
   graceSeconds: slot.forward('graceSeconds'),
+  passwordKeysAllowed: slot.forward('passwordKeysAllowed'),
   mirror: slot.forward('mirror'),
   health: slot.forward('health'),
   applicationAcross: slot.forward('applicationAcross'),

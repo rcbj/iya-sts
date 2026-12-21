@@ -57,7 +57,7 @@
 // So the row's `dflt` is the floor beneath every layer. It is not "a constant
 // buried in a module" — the thing the refusal was written against — because
 // it is the same `dflt` /admin/config, GET /admin-api/config, the OpenAPI
-// document and docs/v1.2.0/configuration.md already publish as the default,
+// document and docs/v1.2.x/configuration.md already publish as the default,
 // and a value taken from it is reported with `source: 'default'`, by name,
 // on every one of those surfaces. What the floor costs is reported too:
 //
@@ -241,6 +241,10 @@ configFile.resolveConfigFile();
 // that stop the process are written before any audit ring could hold them
 // anyway.
 const errorCodes = require('./error_codes');
+// A leaf (async_hooks and bunyan). The undo image of a settings write is
+// taken here, because this file is the only one that holds `overrides`
+// (#2454). realms.js remembers a realm field on its own doors.
+const writeScope = require('../persistence/write_scope');
 // Every signature algorithm, once (#1368): a leaf, so no cycle can form.
 const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 // A row's id and a digest's label, as a list of algorithms names them.
@@ -248,6 +252,75 @@ function rowId(row) {
   log.debug("Entering rowId().");
   log.debug("Leaving rowId().");
   return row.id;
+}
+
+// A row of the realm-wide XML lists (#2696): never a composite, which each
+// XML surface enables on its own (`<surface>.xmlComposites`).
+function notComposite(row) {
+  log.debug("Entering notComposite().");
+  log.debug("Leaving notComposite().");
+  return row.pqc !== 'composite';
+}
+
+// ---------------------------------------------------------------------------
+// EACH XML SURFACE'S OWN SIGNATURE ALGORITHM AND COMPOSITES (#2696, rcbj's
+// decision 6 of 2026-12-12): WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation.
+// `<surface>.signatureAlgorithm` empty, the default, is
+// `saml.signatureAlgorithm`, so nothing a realm signs changes until a surface
+// is given its own. The two composite signatures are offered ONLY here, and
+// sign only where the same surface's `xmlComposites` lists them too:
+// `signature_policy.ts` argues the ambient surface.
+// ---------------------------------------------------------------------------
+const XML_SURFACE_NAMES = { wstrust: 'WS-Trust', saml2: 'SAML 2.0',
+                            saml11: 'SAML 1.1', wsfed: 'WS-Federation' };
+const XML_SIGNATURE_NAMES = ['rsa-sha256', 'rsa-sha384', 'rsa-sha512',
+  'rsa-sha1', 'ecdsa-sha256', 'ecdsa-sha384', 'ml-dsa-44', 'ml-dsa-65',
+  'ml-dsa-87', 'slh-dsa-sha2-128s'];
+const XML_COMPOSITE_IDS = algorithmRegistry.provisionalXmlIds();
+const XML_COMPOSITE_SIGNATURE_NAMES = Object.keys(XML_COMPOSITE_IDS.ids)
+  .filter(function (name) {
+    return /^ML-DSA-/.test(name);
+  })
+  .map(function (name) {
+    return String(XML_COMPOSITE_IDS.ids[name]).split('#')[1];
+  });
+
+function xmlSurfaceSignatureDescription(surface) {
+  log.debug("Entering xmlSurfaceSignatureDescription(). " + surface);
+  const name = XML_SURFACE_NAMES[surface];
+  log.debug("Leaving xmlSurfaceSignatureDescription().");
+  return 'The SignatureMethod of every XML signature ' + name + ' makes. ' +
+    '**Empty, the default, is saml.signatureAlgorithm**, which signs every ' +
+    'XML surface that has no algorithm of its own. Every value ' +
+    'saml.signatureAlgorithm takes, needing what it needs, and two it does ' +
+    'not: ml-dsa-65-es384 and ml-dsa-87-es384, RFC 10073\'s ML-DSA + ECDSA ' +
+    'P-384 composites (#2696). WARNING: their XML identifiers (' +
+    XML_COMPOSITE_IDS.ids['ML-DSA-65-ES384'] + ', ' +
+    XML_COMPOSITE_IDS.ids['ML-DSA-87-ES384'] + ') are PROVISIONAL — this ' +
+    'service\'s own until a standard names one, and they will change — so ' +
+    'nothing but this service and the debugger verifies them yet. A ' +
+    'composite signs only where ' + surface + '.xmlComposites lists it too, ' +
+    'with a key the realm derives from its XML signing key and certifies ' +
+    'under its XML Issuing CA when first asked; until that certificate ' +
+    'exists, or where the composite is not listed, the surface signs with ' +
+    'saml.signatureAlgorithm and says so once (STS-CORE-0190).';
+}
+
+function xmlSurfaceCompositesDescription(surface) {
+  log.debug("Entering xmlSurfaceCompositesDescription(). " + surface);
+  const name = XML_SURFACE_NAMES[surface];
+  log.debug("Leaving xmlSurfaceCompositesDescription().");
+  return 'The composite algorithms ' + name + ' uses (#2696), none by ' +
+    'default: ML-DSA-65-ES384 and ML-DSA-87-ES384 (RFC 10073) to sign with ' +
+    'and accept, and ml-kem-768-x25519, ml-kem-768-p256 and ' +
+    'ml-kem-1024-p384 (draft-ietf-lamps-pq-composite-kem) to encrypt to a ' +
+    'recipient certificate holding that key and to decrypt with one. ' +
+    'Enabled here for ' + name + ' and nowhere else; a surface that does ' +
+    'not list one refuses it (STS-KEYS-0296). WARNING: every XML identifier ' +
+    'they are written under is PROVISIONAL — this service\'s own, in ' +
+    'draft-eastlake-rfc9231bis-xmlsec-uris\' namespace, until a standard ' +
+    'names one — and will change. Classical and pure post-quantum ' +
+    'algorithms are not affected by this list.';
 }
 
 function digestLabel(uri) {
@@ -279,10 +352,11 @@ const bunyan = require('bunyan');
 // obligation until #1280):
 //
 // * every logger is covered: the shared `sts` logger, the hundred or so that
-//   modules make for themselves, child loggers, and the vendored and
-//   parent-owned modules' loggers (the eight krb5 codecs included), none of
-//   which is edited. A method is looked up on the prototype at each call, so
-//   a logger made BEFORE this ran is covered as well;
+//   modules make for themselves, child loggers, and the eight krb5 codec
+//   loggers. Those codecs are this service's own since #1280, previously
+//   copies of the parent's, and are not re-synced; they still build a
+//   logger of their own. A method is looked up on the prototype at each
+//   call, so a logger made BEFORE this ran is covered as well;
 // * the level is read at the CALL, not cached, so `logger.level()` at runtime
 //   (applyLogLevel() below, STS_LOG_LEVEL, the console) takes effect at once in
 //   both directions, and a child that bunyan gave a level of its own is judged
@@ -394,7 +468,7 @@ try {
       '— the defaults file ' + DEFAULTS_FILE + ' is there and could not be ' +
       'loaded: ' + ((err && err.message) || err) + '\nRemove it to run on ' +
       'this image\'s own defaults, or replace it with the one the image ' +
-      'ships (see docs/v1.2.0/configuration.md, *Upgrading with a ' +
+      'ships (see docs/v1.2.x/configuration.md, *Upgrading with a ' +
       'mounted env/*).\n');
     process.exit(1);
   }
@@ -1021,6 +1095,158 @@ const OID4VP_RESPONSE_KEY_ALGS = ['ECDH-ES'].concat(
 // (draft-ietf-cose-sphincs-plus, draft-ietf-jose-pq-composite-sigs), and no
 // wallet in use accepts any of the eleven.
 const VC_PQ_SIGNING_ALGS = algorithmRegistry.postQuantumJoseNames();
+// The provisional COSE identifiers of the hybrid composites and the draft
+// revision they come from (#2630): the passkey picker's notes read them here
+// rather than writing a number of their own.
+const PROVISIONAL_COSE = algorithmRegistry.provisionalCoseIds();
+// Their names, strongest first: the five of
+// draft-ietf-jose-pq-composite-sigs-07 since #2686.
+const PROVISIONAL_COMPOSITES = Object.keys(PROVISIONAL_COSE.ids);
+
+/**
+ * The passkey picker's note for a hybrid composite (#2630, #2686): its
+ * provisional COSE identifier and revision, read from the registry.
+ *
+ * @param name - the composite's JOSE name
+ * @param classical - its classical half, as a reader names it
+ * @returns the note
+ */
+function compositeNote(name, classical) {
+  log.debug("Entering compositeNote(). " + name);
+  const ml = name.replace(/-(ES256|ES384|Ed25519)$/, '');
+  log.debug("Leaving compositeNote().");
+  return 'COSE ' + PROVISIONAL_COSE.ids[name] + ' (provisional) · hybrid ' +
+    'post-quantum: ' + ml + ' and ' + classical + ', both verified (' +
+    PROVISIONAL_COSE.revision + ')';
+}
+
+// THE TLS 1.2 CIPHER SUITES THE PICKER OFFERS (#2546, 2026-12-09), each
+// [OpenSSL name, note], for `tls.ciphers` and every listener's copy. Every
+// name is one OpenSSL 3.5 builds a context for; tests/algorithm_pickers.js
+// asks the image's own OpenSSL. The default four come first, in the
+// default's order; then the rest from the least bad down. What each note
+// says is RFC 9325 (BCP 195) section 4.1-4.2 and FAPI 2.0's Security Profile
+// section 5.2.2, which names exactly the default four.
+const TLS12_CIPHERS = [
+  ['ECDHE-ECDSA-AES128-GCM-SHA256', 'AES-128-GCM, ECDSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-GCM-SHA256', 'AES-128-GCM, RSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-GCM-SHA384', 'AES-256-GCM, ECDSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-GCM-SHA384', 'AES-256-GCM, RSA certificate · ' +
+    'recommended by BCP 195 · in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, ECDSA ' +
+    'certificate · recommended by BCP 195 · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, RSA certificate · ' +
+    'recommended by BCP 195 · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-CCM', 'AES-128-CCM, ECDSA certificate · an AEAD ' +
+    'for constrained devices · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-CCM', 'AES-256-CCM, ECDSA certificate · an AEAD ' +
+    'for constrained devices · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-AES128-GCM-SHA256', 'AES-128-GCM, finite-field key exchange · ' +
+    'BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-AES256-GCM-SHA384', 'AES-256-GCM, finite-field key exchange · ' +
+    'BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['DHE-RSA-CHACHA20-POLY1305', 'ChaCha20-Poly1305, finite-field key ' +
+    'exchange · BCP 195 says SHOULD NOT (DHE), and it is slow · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-SHA256', 'AES-128-CBC with HMAC-SHA256, ECDSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-SHA256', 'AES-128-CBC with HMAC-SHA256, RSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-SHA384', 'AES-256-CBC with HMAC-SHA384, ECDSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-SHA384', 'AES-256-CBC with HMAC-SHA384, RSA ' +
+    'certificate · not an AEAD; BCP 195 recommends against it · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES128-SHA', 'AES-128-CBC with HMAC-SHA1, ECDSA ' +
+    'certificate · not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES128-SHA', 'AES-128-CBC with HMAC-SHA1, RSA certificate · ' +
+    'not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-ECDSA-AES256-SHA', 'AES-256-CBC with HMAC-SHA1, ECDSA ' +
+    'certificate · not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['ECDHE-RSA-AES256-SHA', 'AES-256-CBC with HMAC-SHA1, RSA certificate · ' +
+    'not an AEAD; for old clients only · ' +
+    'not in FAPI 2.0\'s list'],
+  ['AES128-GCM-SHA256', 'AES-128-GCM, RSA key transport · no forward ' +
+    'secrecy; BCP 195 says SHOULD NOT · ' +
+    'not in FAPI 2.0\'s list'],
+  ['AES256-GCM-SHA384', 'AES-256-GCM, RSA key transport · no forward ' +
+    'secrecy; BCP 195 says SHOULD NOT · ' +
+    'not in FAPI 2.0\'s list']
+];
+
+// THE SERVER CERTIFICATE ALGORITHMS THE PICKER OFFERS (#2681, 2026-12-12),
+// each [value, note], for `tls.certificateAlgorithms`: common/crypto.js's
+// TLS_CERTIFICATE_ALGORITHMS in its order (this file cannot require that
+// one; tests/tls_certificate_algorithms.js holds the two equal). The note
+// says who can be served the certificate.
+const TLS_CERTIFICATE_ALGORITHMS = [
+  ['rsa', 'RSA, of tls.selfSignedKeyBits bits · every client · the default'],
+  ['rsa-2048', 'RSA 2048 · every client'],
+  ['rsa-3072', 'RSA 3072 · every client · the 128-bit security size'],
+  ['rsa-4096', 'RSA 4096 · every client · slower handshakes'],
+  ['ec-p256', 'ECDSA P-256 (ecdsa_secp256r1_sha256) · nearly every client'],
+  ['ec-p384', 'ECDSA P-384 (ecdsa_secp384r1_sha384) · nearly every client ' +
+    '· CNSA 1.0\'s curve, as ES384 is'],
+  ['ec-p521', 'ECDSA P-521 (ecdsa_secp521r1_sha512) · fewer clients'],
+  ['ed25519', 'EdDSA Ed25519 (RFC 8410) · OpenSSL and Go clients, few ' +
+    'browsers'],
+  ['ed448', 'EdDSA Ed448 (RFC 8410) · few clients'],
+  ['ml-dsa-44', 'ML-DSA-44 (mldsa44, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-65', 'ML-DSA-65 (mldsa65, RFC 9881) · post-quantum · OpenSSL ' +
+    '3.5 clients, TLS 1.3 only'],
+  ['ml-dsa-87', 'ML-DSA-87 (mldsa87, RFC 9881) · post-quantum, the CNSA 2.0 ' +
+    'level · OpenSSL 3.5 clients, TLS 1.3 only']
+];
+
+// THE KEY-EXCHANGE GROUPS THE PICKER OFFERS (#2546, 2026-12-09), each
+// [OpenSSL name, note], for `tls.groups` and every listener's copy: the
+// default's order first, the pure ML-KEM groups after the hybrids, the
+// finite-field groups last. No brainpool group, as tls.signatureAlgorithms
+// offers no brainpool scheme. tls.pqcOnly keeps the six ML-KEM ones.
+const TLS_GROUPS = [
+  ['X25519MLKEM768', 'Hybrid post-quantum: ML-KEM-768 with X25519 · what ' +
+    'browsers offer first'],
+  ['SecP256r1MLKEM768', 'Hybrid post-quantum: ML-KEM-768 with P-256'],
+  ['SecP384r1MLKEM1024', 'Hybrid post-quantum: ML-KEM-1024 with P-384 · ' +
+    'the CNSA 2.0 level'],
+  ['X25519', 'Classical curve · fast · not post-quantum'],
+  ['P-256', 'Classical NIST curve · not post-quantum'],
+  ['X448', 'Classical curve · not post-quantum'],
+  ['P-384', 'Classical NIST curve · not post-quantum'],
+  ['P-521', 'Classical NIST curve · not post-quantum'],
+  ['MLKEM512', 'Pure ML-KEM-512, no classical half · post-quantum · few ' +
+    'clients offer it'],
+  ['MLKEM768', 'Pure ML-KEM-768, no classical half · post-quantum · few ' +
+    'clients offer it'],
+  ['MLKEM1024', 'Pure ML-KEM-1024, no classical half · post-quantum, the ' +
+    'CNSA 2.0 level · few clients offer it'],
+  ['ffdhe2048', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe3072', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe4096', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe6144', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum'],
+  ['ffdhe8192', 'Finite-field (RFC 7919) · much slower than a curve · not ' +
+    'post-quantum']
+];
 
 // A list of short event-type names, and each again under its URI. The CAEP
 // and RISC readers strip ssf/ssf_events.js's CAEP_PREFIX / RISC_PREFIX before
@@ -1079,7 +1305,8 @@ const SETTINGS = [
     description: 'HTTPS listeners beside the main port, bound on every node, ' +
                  'that answer every realm under its prefix: a JSON array of ' +
                  '{ "id", "port", "publicBaseUrl", "hostnames", ' +
-                 '"certificateFile", "privateKeyFile", "clientAuth", "tls" }. ' +
+                 '"certificateFile", "privateKeyFile", ' +
+                 '"certificateAlgorithms", "clientAuth", "tls" }. ' +
                  'id is lower-case letters, digits and hyphens; ' +
                  'publicBaseUrl the https origin its load balancer answers ' +
                  'under, which the URLs of every application advertised on ' +
@@ -1088,6 +1315,10 @@ const SETTINGS = [
                  'out); certificateFile and privateKeyFile an operator\'s ' +
                  'certificate (both or neither — without them the default ' +
                  'realm\'s certificate authority issues one and renews it); ' +
+                 'certificateAlgorithms the keys of the certificates it ' +
+                 'issues then, any of tls.certificateAlgorithms\' values ' +
+                 'with at most one RSA size and one ECDSA curve (ec-p256 ' +
+                 'when left out); ' +
                  'clientAuth none, optional (the default) or required, which ' +
                  'refuses a handshake without a client certificate chaining ' +
                  'to the truststore; tls the per-listener TLS settings by ' +
@@ -1173,7 +1404,7 @@ const SETTINGS = [
   // what a caller reaches BEFORE it trusts anything. The certificate is generated at every start (and certified under
   // this service's Root, which a caller does not hold yet either), so the first
   // fetch has to be made without verification (`curl -k`), which is the
-  // ordinary bootstrap for a mock and is stated in docs/v1.2.0/tls.md rather
+  // ordinary bootstrap for a mock and is stated in docs/v1.2.x/tls.md rather
   // than left to be discovered.
   { key: 'global.https', group: 'Global', label: 'HTTPS on the main port',
     env: 'STS_HTTPS', type: 'bool', derived: true,
@@ -1264,11 +1495,13 @@ const SETTINGS = [
                  'choose what this service thinks its own issuer and ' +
                  'endpoints are. Monitoring → TLS connection shows what a ' +
                  'request ' +
-                 'actually carried and what was believed of it. NOTE that ' +
-                 'this service never reads a client certificate out of a ' +
-                 'header (X-Client-Cert and its relatives) in either mode — ' +
-                 'a forwarded certificate is a certificate anybody can ' +
-                 'forge.' },
+                 'actually carried and what was believed of it. A client ' +
+                 'certificate is read from the TLS connection. RFC 9440\'s ' +
+                 'forwarded certificate is read only from a proxy pinned by ' +
+                 'BOTH tls.trustedProxyCertificates and ' +
+                 'tls.trustedProxyAddresses. An address in ' +
+                 'global.edgeProxies is never that proxy: a certificate ' +
+                 'header from a CDN edge is not a client certificate.' },
 
   // Added 2026-11-05 (#1336): `common/client_address.js` argues both.
   { key: 'global.edgeProxies', group: 'Global', label: 'CDN edge addresses',
@@ -1479,6 +1712,44 @@ const SETTINGS = [
                  'global.trustProxy. A trust realm\'s path prefix is still ' +
                  'appended.' },
 
+  // Added 2026-12-06 (#1342). The public name stays the issuer.
+  // `oauth-oidc/CLAUDE.md` and `tls/CLAUDE.md` argue the aliases and the
+  // browser handoff. Empty is today's self-alias, except behind an edge
+  // list, which stops advertising mutual TLS rather than pointing it at
+  // a name that cannot see a viewer certificate.
+  //
+  // `perProcess` SINCE #2478 (2026-12-07): the base names a door on this
+  // PROCESS's listener — a host in `tls.hostnames`, on the listener
+  // certificate, compared between nodes by `cluster.AGREEMENT_SETTINGS` —
+  // so a realm may not carry it. A realm override written before then is
+  // NOT honoured: `realms.js`'s `restorableOverrides()` leaves it in the
+  // store and logs STS-CORE-0008, and `realmFor()` reads past it. Honouring
+  // it would keep a realm administrator's choice of where every mutual-TLS
+  // client of that realm is sent, which is the thing this change takes
+  // away; 1.2.0 is unreleased, so only a develop build can hold one.
+  { key: 'global.mtlsBaseUrl', group: 'Global',
+    label: 'Mutual TLS base URL',
+    env: 'STS_MTLS_BASE_URL', type: 'string', dflt: '', runtime: true,
+    perProcess: true,
+    description: 'The https origin — scheme and host, no path, the ' +
+                 'default port 443 omitted — where a client presents a ' +
+                 'certificate. Empty (the default) leaves RFC 8705\'s ' +
+                 'mtls_endpoint_aliases on the public issuer, which is ' +
+                 'right when that issuer\'s handshake asks for a ' +
+                 'certificate and wrong behind a CDN that terminates TLS. ' +
+                 'Set, every RFC 8705 alias uses this origin plus the ' +
+                 'realm prefix: token, revocation, introspection, PAR and ' +
+                 'userinfo, and device authorization, CIBA and grant ' +
+                 'management where they are on. It is the service\'s, ' +
+                 'never one realm\'s. ' +
+                 'The issuer stays global.publicBaseUrl (or the pinned ' +
+                 'oauth2.issuer). A custom listener that asks for a ' +
+                 'certificate still wins. The host must differ from the ' +
+                 'public issuer, be listed in tls.hostnames, and be a ' +
+                 'door that asks for a certificate. It does not widen the ' +
+                 'sign-on cookie. The browser certificate control still ' +
+                 'requires certSignIn.handoff.' },
+
   // Added 2026-09-13 with the CORS allowlist (`common/cors.js`). An origin
   // listed here is one this DEPLOYMENT calls its own — exactly as the main
   // listener, `global.publicBaseUrl` and the embedded debugger are — so it is
@@ -1550,6 +1821,30 @@ const SETTINGS = [
                  'ASVS 5.0.0 requirement 16.2.5 is not met, because a ' +
                  'credential reaches the log.' },
 
+  // A CREDENTIAL IN A FREE-FORM ANSWER (#2670, rcbj's decision on #1367,
+  // 2026-12-12: configurable, blocking by default). `common/response_models.ts`
+  // reads a value the published APIs relay as free-form for a member named
+  // like a credential and for a JWK's private members; this chooses whether
+  // such an answer is refused (`block`) or sent and logged (`log`). The same
+  // in both modes: a private key on an administrator's page is wrong in
+  // development too. `perProcess`: it governs this process's answers, every
+  // realm's alike, and a realm administrator may not loosen it for theirs.
+  { key: 'security.freeFormCredentials', group: 'Web security',
+    label: 'A credential in a relayed value',
+    env: 'STS_SECURITY_FREE_FORM_CREDENTIALS', type: 'enum',
+    enumValues: ['block', 'log'], dflt: 'block',
+    runtime: true, perProcess: true,
+    description: 'What the management, account, sign-in and report APIs ' +
+                 'do with an answer that relays a value whose shape is ' +
+                 'not this service\'s, such as a partner\'s metadata or a ' +
+                 'JWK Set, when that value holds a member named like a ' +
+                 'credential or a private JWK member. block, the default: ' +
+                 'the answer is not sent, the caller gets 500, and the log ' +
+                 'records STS-API-0149 with the member\'s name, never its ' +
+                 'value. log: the answer is sent and the same line is ' +
+                 'logged. Either way the request\'s audit row carries the ' +
+                 'code.' },
+
   { key: 'oauth2.allowConfidentialWithoutPkce', group: 'Web security',
     label: 'Let a confidential client omit PKCE',
     env: 'STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE', type: 'bool', dflt: false,
@@ -1601,8 +1896,8 @@ const SETTINGS = [
                  'change how a person signs in. On the portal: their second ' +
                  'factors, recovery codes, passkeys, app passwords, ' +
                  'certificates, signing keys, self-issued IDs, email address ' +
-                 'or a wallet credential offer, and ending their other ' +
-                 'sessions; they are sent to sign in again first. For an ' +
+                 'or a wallet credential offer; they are sent to sign in ' +
+                 'again first. For an ' +
                  'administrator: changing a person\'s password, second ' +
                  'factor, passkey, recovery codes, email address or app ' +
                  'passwords through the console or /admin-api, which ' +
@@ -1648,6 +1943,39 @@ const SETTINGS = [
     runtime: true,
     description: 'The window account.writesPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the window above can be
+  // spent in one burst, so a person's writes are also counted in a window
+  // of seconds. 20 in ten seconds is two a second, held for ten seconds:
+  // more than a person clicking quickly through a form, or a page that
+  // sends a few writes at once, and far less than a script. Asked only while
+  // account.writesPerSubject is on; `websecurity.subjectActShared()` argues
+  // the two fixed windows.
+  { key: 'account.burstWritesPerSubject', group: 'Web security',
+    label: 'Account writes per person in a burst',
+    env: 'STS_ACCOUNT_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(20, 0), derived: true,
+    min: 0, max: 1000000,
+    runtime: true,
+    description: 'How many changes one signed-in person may make to their ' +
+                 'own account through /account-api in an ' +
+                 'account.burstWindowS window, beside ' +
+                 'account.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a write is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while account.writesPerSubject is ' +
+                 'on. 0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 20.' },
+
+  { key: 'account.burstWindowS', group: 'Web security',
+    label: 'Account burst window (seconds)',
+    env: 'STS_ACCOUNT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    runtime: true,
+    description: 'The window account.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than account.writeWindowS is counted as ' +
+                 'that window.' },
 
   { key: 'persistence.allowDefaultDatabasePassword', group: 'Persistence',
     label: 'Allow a default database password in product mode',
@@ -1699,7 +2027,7 @@ const SETTINGS = [
     label: 'Fewest PBKDF2 iterations accepted in a PBES2 JWE',
     env: 'STS_SECURITY_PBES2_MIN_ITERATIONS', type: 'int',
     dflt: strongerInProduct(600000, 1000), derived: true,
-    min: 1000, max: 1000000, runtime: true,
+    min: 1000, max: 600000, runtime: true,
     description: 'A JWE encrypted to a password (PBES2, RFC 7518 section ' +
                  '4.8) names its own iteration count, and one below this ' +
                  'is refused before anything is derived. Product mode ' +
@@ -1708,7 +2036,7 @@ const SETTINGS = [
                  'recommended 1000. A sender using a library\'s smaller ' +
                  'default is refused in product until this is lowered. The ' +
                  'key is derived on libuv\'s thread pool, never on the ' +
-                 'event loop, and above 1000000 iterations is refused.' },
+                 'event loop, and above 600000 iterations is refused.' },
 
   { key: 'audit.allowPlainSyslog', group: 'Audit log',
     label: 'Allow plain syslog audit export in product mode',
@@ -1719,15 +2047,166 @@ const SETTINGS = [
                  'are accepted too, so the audit log crosses the network ' +
                  'unencrypted. Use it only on a network you trust.' },
 
+  // Derived: product starts at `private,loopback` and development at `*`.
+  // A literal in env/defaults.js would freeze one of those and hide the
+  // other (#2474). `*` names host names and every internal address; a
+  // public IP is an exact entry or a CIDR. Since #2587 the list names the
+  // internal destinations too (`federation/federation_http.ts`,
+  // `parseEntry()`), and the product default admits private and loopback
+  // addresses, so a new install dials them as it did before the list
+  // named them. Since #2619 nothing is exempt host-wide: the three risk
+  // downloads each admit their own URL setting's host for that call only
+  // (`federation_http.ts`, `OWN_DOWNLOAD_SETTINGS`).
   { key: 'security.outboundAllowedHosts', group: 'Web security',
     label: 'Hosts this service may dial',
-    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv', dflt: '',
+    env: 'STS_SECURITY_OUTBOUND_ALLOWED_HOSTS', type: 'csv',
+    dflt: strongerInProduct('private,loopback', '*'), derived: true,
     runtime: true,
-    description: 'If set, an outbound request a partner, client or caller can ' +
-                 'influence may reach only these hosts. Comma separated: an ' +
-                 'exact name, or a leading dot for a whole domain, such as ' +
-                 '.example.com. Empty, the default, allows any public host. ' +
-                 'Internal addresses are refused either way in product mode.' },
+    description: 'Every outbound call this service makes asks it. An exact ' +
+                 'name, or a leading dot for a whole domain such as ' +
+                 '.example.com, names hosts: a domain name is dialled only ' +
+                 'when it is listed. A public IP address is dialled only ' +
+                 'when it, or a CIDR holding it (203.0.113.0/24), is ' +
+                 'listed. In product mode a private, loopback, link-local ' +
+                 'or reserved address, written or resolved from a name, is ' +
+                 'dialled only when the list admits it: by its group ' +
+                 '(`private`, `loopback`, `link-local`, `reserved`), a ' +
+                 'CIDR or the address itself. `*` allows any host name and ' +
+                 'every internal address, and is the development default; ' +
+                 'it does not name a public IP address. Product defaults to ' +
+                 '`private,loopback`, so a list written for product should ' +
+                 'keep those two words to go on dialling those addresses. ' +
+                 'Development dials an internal address whether or not it ' +
+                 'is listed. Three settings each admit their own host for ' +
+                 'their own download only: `devices.androidStatusUrl` for ' +
+                 'the Android attestation status list, `risk.mdsUrl` for ' +
+                 'the FIDO metadata BLOB and `risk.breachApiUrl` for the ' +
+                 'Pwned Passwords range API. Any other call to that host ' +
+                 'needs an entry here, and in product a private address ' +
+                 'it resolves to must still be admitted. Clearing one of ' +
+                 'those URLs turns its download off. A cloud metadata ' +
+                 'address is never dialled ' +
+                 'in product mode. A cloud provider\'s SDK reaches that ' +
+                 'provider\'s own service domains without an entry. A ' +
+                 'malformed entry is refused. Not governed: the database ' +
+                 'and secret store this service starts from, Google ' +
+                 'Cloud\'s gRPC clients, the cloud credential providers, ' +
+                 'its own task metadata, and its peer cells.' },
+
+  // THE 1.1.x MARKER (#2481, #2587). Stored true by postgres/ and
+  // mariadb/upgrade-1.1.0.sql and by nothing else, because 1.1.x read an
+  // empty list as any host and dialled an address an administrator
+  // configured without asking the list. It changes only how the EFFECTIVE
+  // list is read (`federation/federation_http.ts`, `allowedHostEntries()`,
+  // which warns once per realm under STS-FED-0254): one that names no host
+  // is read as `*`, and one that names hosts but no internal destination
+  // admits every internal group. A list that names both is used as
+  // written, so a narrow list from the environment or a file is kept. A
+  // new install never stores it and keeps the strict reading.
+  { key: 'security.outboundEmptyMeansAny', group: 'Web security',
+    label: 'Read an empty host list as any host',
+    env: 'STS_SECURITY_OUTBOUND_EMPTY_MEANS_ANY', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, `security.outboundAllowedHosts` is read as release ' +
+                 '1.1.x read it, and a warning says so once: a list that ' +
+                 'names no host name, domain or public IP address is read ' +
+                 'as `*`, any host name, and a list that names hosts but ' +
+                 'no internal address admits every internal address. The ' +
+                 '1.1.x upgrade scripts turn it on; a new install leaves ' +
+                 'it off. A list that names both is used as written ' +
+                 'either way. Off, the default, the list is read as ' +
+                 'written. Turn it off, or name the hosts and the internal ' +
+                 'addresses, to tighten an upgraded install.' },
+
+  // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link on the portal, the front
+  // page, the reports application or the console that leaves this service
+  // asks first (`common/web_leaving.ts`). The hosts this service may dial
+  // above are the one list of destinations an operator has named as
+  // trusted, so this switch lets them skip the notice; off, the default,
+  // every destination outside this service's own origins asks.
+  { key: 'security.leavingNoticeTrustsOutboundHosts', group: 'Web security',
+    label: 'Skip the leaving notice for the hosts this service may dial',
+    env: 'STS_SECURITY_LEAVING_NOTICE_TRUSTS_OUTBOUND_HOSTS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A link on the portal, the front page, the reports ' +
+                 'application or the console that goes to a site outside ' +
+                 'this service first shows where it goes, with Continue ' +
+                 'and Cancel. On, a link to a host named in Hosts this ' +
+                 'service may dial opens without the notice, and that list ' +
+                 'is written into those pages for the browser to read. A ' +
+                 'single asterisk names every host, so turning this on ' +
+                 'while the list is a single asterisk trusts every outside ' +
+                 'site. That asterisk is the development default; product ' +
+                 'defaults the list to `private,loopback`, which names no ' +
+                 'host. Off, the default, every outside site asks first.' },
+
+  // A PROTOCOL HOP THAT LEAVES ASKS FIRST (ASVS 5.0.0 3.7.3, #2518). A
+  // link already asks (`web_leaving.ts`). A redirect a protocol requires
+  // did not. On, a browser document navigation to a registered relying
+  // party or a federation partner stops on a page that shows the address,
+  // with Continue and Cancel (`common/redirect_notice.ts`). Development
+  // stays off. A program that sends no browser navigation headers is sent
+  // on either way, and an address on this service does not ask.
+  { key: 'security.protocolLeavingNotice', group: 'Web security',
+    label: 'Ask before a protocol redirect leaves this service',
+    env: 'STS_SECURITY_PROTOCOL_LEAVING_NOTICE', type: 'bool',
+    dflt: strongerInProduct(true, false), derived: true,
+    runtime: true,
+    description: 'On, a browser navigation that would leave for a ' +
+                 'registered relying party or a federation partner ' +
+                 'stops on a page that shows the address, with Continue ' +
+                 'and Cancel. That covers an authorization redirect, a ' +
+                 'form post, a SAML or WS-Federation reply, a federation ' +
+                 'hand-off and a post-logout redirect. Off, those hops ' +
+                 'leave at once, which is the development default. A ' +
+                 'program that does not send a browser\'s navigation ' +
+                 'headers is sent on either way, and an address on this ' +
+                 'service does not ask. Product mode defaults to on.' },
+
+  // A CONTINUE CAN BE REMEMBERED (#2982, rcbj 2026-12-19: "Remember this
+  // decision for each user / session"). Both notices offer a box, never
+  // ticked by default, that keeps one destination ORIGIN for the person
+  // and the session: the browser notice in the tab's sessionStorage under
+  // the signed-in subject (`common/web_leaving.ts`), the protocol notice
+  // on the sign-on session (`common/redirect_notice.ts`). Only a Continue
+  // is kept, never a Cancel. On in both modes, as rcbj asked: the address
+  // has been shown once and the person chose to go on. Off, no box is
+  // drawn and nothing kept is honoured, so turning it off asks again at
+  // once.
+  { key: 'security.leavingNoticeRemember', group: 'Web security',
+    label: 'Let a person skip the leaving notice for a site they chose',
+    env: 'STS_SECURITY_LEAVING_NOTICE_REMEMBER', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the notice shown before a link or a protocol ' +
+                 'redirect leaves this service has a box, not ticked, ' +
+                 'that skips the notice for that site for the rest of the ' +
+                 'session once the person continues with it ticked. It is ' +
+                 'kept for the site (its scheme, host and port), for the ' +
+                 'person signed in and for this sign-on session only, and ' +
+                 'it is forgotten at sign-out. Cancel is never kept. Off, ' +
+                 'no box is drawn and every notice asks again.' },
+
+  // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
+  // draw a telephone number, a date of birth, a home address, identity
+  // evidence or a custom attribute a realm marked masked as dots with a
+  // Show control (`common/sensitive_values.ts`, `common/web_mask.ts`). Per
+  // realm, on by default; off draws every value plainly. Presentation only:
+  // no API answer and no export changes either way.
+  { key: 'security.maskSensitiveValues', group: 'Web security',
+    label: 'Mask sensitive values in the console and the portal',
+    env: 'STS_SECURITY_MASK_SENSITIVE_VALUES', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the default, the console and the user portal draw a ' +
+                 'telephone number, a date or place of birth, a home ' +
+                 'address, identity evidence and any custom attribute ' +
+                 'marked masked as dots with a Show button that reveals ' +
+                 'that one value. Masking keeps a value off the screen; it ' +
+                 'does not withhold it from the browser, which already ' +
+                 'holds it. Pressing Show on a value of somebody else\'s ' +
+                 'entry in the console is recorded in the audit log as a ' +
+                 'request, not as access to the data. Off, every value is ' +
+                 'drawn as it is. The APIs and the exports answer the ' +
+                 'whole value either way.' },
 
   { key: 'security.hstsIncludeSubDomains', group: 'Web security',
     label: 'Apply HSTS to subdomains',
@@ -1774,6 +2253,58 @@ const SETTINGS = [
                  'commits the whole registrable domain and every subdomain ' +
                  'to HTTPS in every browser, and leaving the list takes ' +
                  'months. Sent only while Apply HSTS to subdomains is on.' },
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30: "Evidence expires, accounts
+  // flagged"): `common/account_review.ts`. Per realm, like a realm's people.
+  { key: 'account.dormantAfterDays', group: 'Account review',
+    label: 'An account is dormant after (days without activity)',
+    env: 'STS_ACCOUNT_DORMANT_AFTER_DAYS', type: 'int', dflt: 365,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists a person who has not ' +
+                 'signed in, redeemed a refresh token, come back to a ' +
+                 'sign-on session, continued a GNAP grant or renewed a ' +
+                 'Kerberos ticket for this many days. A person this ' +
+                 'service has not seen active since it began recording ' +
+                 'it is counted from their last multi-factor sign-in or ' +
+                 'their creation, and the list says which. Listing ' +
+                 'deletes nothing.' },
+  { key: 'account.disabledReviewAfterDays', group: 'Account review',
+    label: 'A disabled account is reviewed after (days)',
+    env: 'STS_ACCOUNT_DISABLED_REVIEW_AFTER_DAYS', type: 'int', dflt: 90,
+    min: 1, max: 36500, runtime: true,
+    description: 'Directory > Account review lists an account that has ' +
+                 'been disabled for more than this many days. An account ' +
+                 'disabled before this service recorded when is counted ' +
+                 'from when it first did. Listing deletes nothing.' },
+  { key: 'account.deleteDormantAfterDays', group: 'Account review',
+    label: 'Delete a listed account after a further (days)',
+    env: 'STS_ACCOUNT_DELETE_DORMANT_AFTER_DAYS', type: 'int', dflt: 0,
+    min: 0, max: 36500, runtime: true,
+    description: '0, the default, never deletes anybody. Above 0, a daily ' +
+                 'job deletes an account that has been on the dormant or ' +
+                 'the disabled list for this many days more, through the ' +
+                 'same delete an administrator uses (its groups, roles ' +
+                 'and sessions go with it), never a service account, ' +
+                 'anybody still holding a session or a token, the ' +
+                 'bootstrap administrator or the last holder of a console ' +
+                 'role, nor (unless account.deleteIncludes names them) an ' +
+                 'administrator or a person SCIM or a partner provisioned, ' +
+                 'and audits each. Time before this service ' +
+                 'recorded activity is not counted.' },
+  // The merger's review of #2375: who the optional delete leaves alone
+  // unless named here. Mirrors common/account_review.ts's INCLUDES.
+  { key: 'account.deleteIncludes', group: 'Account review',
+    label: 'The delete job may also delete',
+    env: 'STS_ACCOUNT_DELETE_INCLUDES', type: 'csv', dflt: '',
+    runtime: true,
+    csvValues: ['administrators', 'scim', 'federated'],
+    description: 'Empty, the default: the delete job never deletes a ' +
+                 'console administrator (a member of a console role\'s ' +
+                 'group), a person a SCIM client provisioned or a person ' +
+                 'a federation partner provisioned; they are still listed. ' +
+                 'Name administrators, scim or federated, comma-separated, ' +
+                 'to let it delete them too. Nobody holding a sign-on ' +
+                 'session or a token, and no service account, is ever ' +
+                 'deleted.' },
   // #2164. Per process: the collector is the operator's, and a realm
   // administrator may not point this service's outbound requests anywhere.
   { key: 'cspReports.forwardUrl', group: 'CSP reports',
@@ -1865,6 +2396,32 @@ const SETTINGS = [
                  'On, the authentication policy decides. WARNING: on, ASVS ' +
                  '5.0.0 requirement 6.3.3 is not met unless the policy ' +
                  'requires one.' },
+
+  // #2547 (ASVS 5.0.0 6.3.3, Level 3). A plain bool, not a
+  // strongerInProduct default: development and product share the stored
+  // policy, and the mode predicate is what differs. ON BY DEFAULT since
+  // rcbj's decision of 2026-12-09 (#2573): every second factor accepted
+  // before #2547 is still accepted by default (backwards compatibility),
+  // so the hardware requirement is opt-in. Off means product asks.
+  { key: 'authn.allowOptionalAttestedHardware', group: 'Web security',
+    label: 'Let a person sign in without a phishing-resistant hardware ' +
+           'factor',
+    env: 'STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Product mode only. On, the default, the authentication ' +
+                 'policy decides which second factors a browser sign-in ' +
+                 'accepts, as before 1.2.0: an authenticator app (TOTP), ' +
+                 'a recovery code, an emailed code or link, a passkey or ' +
+                 'security key, and the rest the policy allows. Off, a ' +
+                 'browser sign-in needs a phishing-resistant hardware ' +
+                 'factor the person acts on: a passkey or security key, ' +
+                 'or a smart card. Somebody who holds none enrols a ' +
+                 'security key at the sign-in screen. A federated ' +
+                 'sign-in, the built-in administrator, an exempt service ' +
+                 'account and a program session are not asked. A door ' +
+                 'that cannot ask refuses the sign-in. ASVS 5.0.0 ' +
+                 'requirement 6.3.3 Level 3 is met only with this off, or ' +
+                 'where the policy requires attested hardware.' },
 
   { key: 'crypto.allowCbcJwe', group: 'Web security',
     label: 'Allow JWE CBC-HMAC content encryption',
@@ -2021,6 +2578,31 @@ const SETTINGS = [
                  'resource set that names the formats its resource server ' +
                  'accepts, the resource server\'s gnapAccessTokenFormat, the ' +
                  'client\'s gnapAccessTokenFormat, then this.' },
+  // THE JWS ALGORITHM OF THE TWO JWT FORMATS (#2694). `default` is what they
+  // were signed with until now — the realm's default JWS algorithm
+  // (`signaturePolicy.defaultJoseAlg()`, RS256 unless `keys.pqcOnly`) — and
+  // is byte for byte the old call. Any other value is the access token's
+  // list: a post-quantum one is signed on libuv's thread pool
+  // (`signJwtAsync()`), a classical one off the event loop for an HSM key
+  // (`signJwtOffLoop()`). `GET /gnap/keys` names the alg and kid this
+  // setting signs with now; until #2694 it said RS256 whatever signed.
+  { key: 'gnap.accessTokenSigningAlg', group: 'GNAP', label: 'JWT access ' +
+      'token signing algorithm',
+    path: 'gnap.accessTokenSigningAlg',
+    env: 'STS_GNAP_ACCESS_TOKEN_SIGNING_ALG',
+    type: 'enum',
+    enumValues: ['default'].concat(algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'default', runtime: true,
+    description: 'The JWS algorithm of the jwt-signed and jwt-encrypted ' +
+                 'access tokens (RFC 9767), by this realm\'s key for it; ' +
+                 'GET /gnap/keys names the alg and kid, and the key is in ' +
+                 '/oauth2/jwks. default is the realm\'s default algorithm ' +
+                 '(RS256, or the post-quantum one under keys.pqcOnly), as ' +
+                 'before. The post-quantum choices (ML-DSA, SLH-DSA and the ' +
+                 'composite ML-DSA algorithms) need keys.postQuantumSigning ' +
+                 'on, and a resource server that verifies them; with it off ' +
+                 'the realm\'s default signs instead. A token already ' +
+                 'issued is verified by the algorithm it names.' },
   { key: 'gnap.tokenFormats', group: 'GNAP', label: 'Token formats offered',
     path: 'gnap.tokenFormats', env: 'STS_GNAP_TOKEN_FORMATS', type: 'csv',
     dflt: 'jwt-signed,jwt-encrypted,macaroon,biscuit,zcap', runtime: true,
@@ -2945,6 +3527,54 @@ const SETTINGS = [
                  'colour below 4.5:1 against the card is refused ' +
                  '(STS-AUTHN-0544).' },
 
+  // THE DARK PALETTE (#1324), the same four roles under
+  // `prefers-color-scheme: dark`. Judged against the dark card only: a
+  // light colour is never held to a dark card, nor the other way round.
+  // The defaults are the light palette's dark counterparts, and
+  // `common/web_dark_palette.ts` carries them for a realm that set nothing.
+  { key: 'branding.darkAccentColor', group: 'Sign-in appearance',
+    label: 'Dark accent colour',
+    env: 'STS_BRANDING_DARK_ACCENT_COLOR', type: 'color', dflt: '#8b93e6',
+    runtime: true,
+    description: 'The colour of buttons, links and focus rings on this ' +
+                 'realm\'s public pages when the browser asks for a dark ' +
+                 'colour scheme, and of the split panel and the banner. ' +
+                 'Written #rgb or #rrggbb. The text on a button is black ' +
+                 'or white, whichever reads better on it. A colour whose ' +
+                 'links would fall below WCAG 2.2 AA contrast (4.5:1) ' +
+                 'against the dark card colour is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
+  { key: 'branding.darkPageColor', group: 'Sign-in appearance',
+    label: 'Dark page background colour',
+    env: 'STS_BRANDING_DARK_PAGE_COLOR', type: 'color', dflt: '#121218',
+    runtime: true,
+    description: 'The background behind the card on this realm\'s public ' +
+                 'pages when the browser asks for a dark colour scheme. ' +
+                 'Written #rgb or #rrggbb. The light palette is unchanged.' },
+
+  { key: 'branding.darkCardColor', group: 'Sign-in appearance',
+    label: 'Dark card colour',
+    env: 'STS_BRANDING_DARK_CARD_COLOR', type: 'color', dflt: '#1e1e2a',
+    runtime: true,
+    description: 'The background of the card the sign-in form is drawn on ' +
+                 'when the browser asks for a dark colour scheme. Written ' +
+                 '#rgb or #rrggbb. The dark text and dark accent colours ' +
+                 'must each keep WCAG 2.2 AA contrast (4.5:1) against it, ' +
+                 'or the change is refused (STS-AUTHN-0544). The light ' +
+                 'palette is unchanged.' },
+
+  { key: 'branding.darkTextColor', group: 'Sign-in appearance',
+    label: 'Dark text colour',
+    env: 'STS_BRANDING_DARK_TEXT_COLOR', type: 'color', dflt: '#e8e8f2',
+    runtime: true,
+    description: 'The colour of the text on the card when the browser ' +
+                 'asks for a dark colour scheme. Written #rgb or #rrggbb. ' +
+                 'The quieter text is mixed from it and the dark card ' +
+                 'colour, never below WCAG 2.2 AA contrast. A colour below ' +
+                 '4.5:1 against the dark card is refused ' +
+                 '(STS-AUTHN-0544). The light palette is unchanged.' },
+
   { key: 'branding.displayName', group: 'Sign-in appearance',
     label: 'Display name',
     env: 'STS_BRANDING_DISPLAY_NAME', type: 'string', dflt: '',
@@ -2973,6 +3603,28 @@ const SETTINGS = [
                  'https URL (STS-AUTHN-0551 otherwise). Empty, the logo is ' +
                  'not a link, which is the default: a sign-in page with ' +
                  'nothing to follow off it is the safer one.' },
+
+  // THE PAGES WITHOUT THE PRODUCT (rcbj, 2026-12-19, #3010): a deployment
+  // that would rather not tell whoever opens its sign-in page which identity
+  // provider it runs. Off by default in EVERY mode (rcbj's decision), and
+  // per realm, like the rest of the appearance. On, no footer is drawn at
+  // all — not an empty one — so neither the markup nor its stylesheet link
+  // names the product (`common/page_footer.ts`); and the front door, which
+  // is the product's page through and through, answers a blank white page
+  // with 200, its view, script, stylesheet and logo nothing at all
+  // (`home/home.ts`).
+  { key: 'branding.hideProduct', group: 'Sign-in appearance',
+    label: 'Hide the product',
+    env: 'STS_BRANDING_HIDE_PRODUCT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Say nowhere on this realm\'s pages which identity ' +
+                 'provider this is. Every page is drawn without its footer ' +
+                 '(no Documentation, Contact or About links, no social ' +
+                 'media icons, no copyright line and no version), and the ' +
+                 'front page at / answers a blank white page. Off, the ' +
+                 'default in every mode, every page carries the footer and ' +
+                 '/ is the service\'s front page. Takes effect at the next ' +
+                 'page drawn.' },
 
   { key: 'branding.logoMaxBytes', group: 'Sign-in appearance',
     label: 'Largest logo (bytes)',
@@ -3675,16 +4327,26 @@ const SETTINGS = [
     // default — certain browsers on Windows are incompatible with it. It
     // stays on the page, unticked, among the others in the order it had,
     // and an administrator may still tick it.
-    dflt: 'ML-DSA-87,ML-DSA-65,ML-DSA-44,EdDSA,ES256,RS256',
+    // SEVEN AGAIN SINCE 2026-12-03 (#2438, rcbj): ES384 is back where #1150
+    // put it, after the ML-DSA three, reversing #1166 — rcbj's decision,
+    // knowing certain browsers on Windows are incompatible with it. A
+    // realm that saved its own list keeps it; an administrator who meets
+    // those browsers unticks it.
+    dflt: 'ML-DSA-87,ML-DSA-65,ML-DSA-44,ES384,EdDSA,ES256,RS256',
     runtime: true,
     // Mirrors authn/webauthn_policy.ts's ALG_IDS, the verifier's COSE_ALGS
     // inverted.
-    // The default's six first, in its order (#1150, #1166), then the rest
-    // in the order they had.
-    csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'EdDSA', 'ES256',
-                'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ES384', 'ESP512',
+    // The default's seven first, in its order (#1150, #2438), then the
+    // rest in the order they had.
+    // THE HYBRID COMPOSITES LAST (#2630, #2686), unticked: offered on the
+    // picker for an administrator to tick and order, never requested by
+    // default, because their COSE identifiers are still a draft's request.
+    // All five of draft-ietf-jose-pq-composite-sigs-07's since #2686, in
+    // the registry's order, read from it so a sixth cannot be missed here.
+    csvValues: ['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44', 'ES384', 'EdDSA',
+                'ES256', 'RS256', 'ESP256', 'Ed25519', 'ESP384', 'ESP512',
                 'ES512', 'Ed448', 'ES256K', 'PS256', 'PS384', 'PS512',
-                'RS384', 'RS512', 'RS1'],
+                'RS384', 'RS512', 'RS1'].concat(PROVISIONAL_COMPOSITES),
     // AN ORDERED CHOICE (2026-10-01, rcbj: "explicitly choose, by
     // checkboxes, which algorithms are requested and an order of
     // preference"): the console draws a checkbox and an order number per
@@ -3700,7 +4362,8 @@ const SETTINGS = [
     selectAll: {
       onlyWhileOn: { 'webauthn.insecureAlgorithms': ['RS1'] },
       aloneWhileOn: { 'webauthn.pqcOnly': ['ML-DSA-87', 'ML-DSA-65',
-                                           'ML-DSA-44'] }
+                                           'ML-DSA-44']
+                                           .concat(PROVISIONAL_COMPOSITES) }
     },
     csvValueNotes: {
       'ML-DSA-44': 'COSE -48 · post-quantum, RFC 9964 (NIST category 2)',
@@ -3725,7 +4388,14 @@ const SETTINGS = [
       RS384: 'COSE -258 · RSASSA-PKCS1-v1_5 with SHA-384',
       RS512: 'COSE -259 · RSASSA-PKCS1-v1_5 with SHA-512',
       RS1: 'COSE -65535 · SHA-1, INSECURE — requested only while ' +
-           'webauthn.insecureAlgorithms is on (development only)'
+           'webauthn.insecureAlgorithms is on (development only)',
+      // The identifier is read from the registry, the one place a
+      // provisional one is written (#2630).
+      'ML-DSA-87-ES384': compositeNote('ML-DSA-87-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES384': compositeNote('ML-DSA-65-ES384', 'ECDSA P-384'),
+      'ML-DSA-65-ES256': compositeNote('ML-DSA-65-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-ES256': compositeNote('ML-DSA-44-ES256', 'ECDSA P-256'),
+      'ML-DSA-44-Ed25519': compositeNote('ML-DSA-44-Ed25519', 'Ed25519')
     },
     description: '`pubKeyCredParams`, in preference order — the COSE ' +
                  'algorithms this service will accept a credential in. The ' +
@@ -3744,17 +4414,29 @@ const SETTINGS = [
                  '7.1). A name outside that table is dropped with a warning ' +
                  'rather than sent, because offering an algorithm this ' +
                  'service cannot verify produces a credential that enrols ' +
-                 'and then never works. **The default requests six, in ' +
+                 'and then never works. **The default requests seven, in ' +
                  'this order: `ML-DSA-87`, `ML-DSA-65`, `ML-DSA-44`, ' +
-                 '`EdDSA`, `ES256`, `RS256`**; an authenticator takes the ' +
-                 'first it supports, so the order is a preference, and ' +
-                 'every other algorithm may be ticked. `ES384` is not ' +
-                 'requested by default, because certain browsers on ' +
-                 'Windows are incompatible with it. ' +
+                 '`ES384`, `EdDSA`, `ES256`, `RS256`**; an authenticator ' +
+                 'takes the first it supports, so the order is a ' +
+                 'preference, and every other algorithm may be ticked. ' +
+                 'Certain browsers on Windows are incompatible with ' +
+                 '`ES384`; untick it where they are in use. ' +
                  'SHA-1\'s `RS1` ' +
                  '(-65535) may be named but is offered and accepted only ' +
                  'while `webauthn.insecureAlgorithms` is on (development ' +
-                 'only); `webauthn.pqcOnly` narrows the list to ML-DSA.' },
+                 'only); `webauthn.pqcOnly` narrows the list to its ' +
+                 'post-quantum algorithms. ' +
+                 '**The five hybrid composites ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '` (' + PROVISIONAL_COSE.ids[name] +
+                     ')';
+                 }).join(', ') + '** (' + PROVISIONAL_COSE.revision +
+                 ') are never requested by default and may be ticked: ' +
+                 'a signature verifies only when its ML-DSA half and its ' +
+                 'classical half (ECDSA P-384, ECDSA P-256 or Ed25519) both ' +
+                 'do. Their COSE identifiers are the draft\'s request and ' +
+                 'not yet assigned by IANA, and few authenticators make one ' +
+                 'yet.' },
 
   // THE TWO ALGORITHM FLAGS (2026-10-01, rcbj). Per realm, like every
   // runtime row. `authn/webauthn_policy.ts` reads both.
@@ -3779,9 +4461,13 @@ const SETTINGS = [
     runtime: true,
     description: 'On requests ONLY the post-quantum passkey algorithms — RFC ' +
                  '9964\'s `ML-DSA-44` (-48), `ML-DSA-65` (-49) and ' +
-                 '`ML-DSA-87` (-50) — whichever of them ' +
-                 '`webauthn.algorithms` names, and all three where it names ' +
-                 'none. A new passkey must then be ML-DSA: one made with ' +
+                 '`ML-DSA-87` (-50), and the five hybrid composites (' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') — whichever of ' +
+                 'them `webauthn.algorithms` names, and the three ML-DSA ' +
+                 'where it names none. A new passkey must then be ' +
+                 'post-quantum: one made with ' +
                  'another algorithm is refused at registration (WebAuthn ' +
                  'section 7.1). It narrows what is REQUESTED: a classical ' +
                  'key already enrolled goes on signing in. Most ' +
@@ -4323,6 +5009,60 @@ const SETTINGS = [
                  'Read under any other retention word, it means nothing and ' +
                  'the console says so.' },
 
+  // KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30): the data keys'
+  // idle window, and OpenSSL's secure heap. `common/memory_protection.ts`
+  // and `common/keystore.js` carry the argument, and what neither defends
+  // against.
+  { key: 'keys.dataKeyIdleS', group: 'Key material',
+    label: 'Unused data encryption key dropped from memory after (seconds)',
+    path: 'keys.dataKeyIdleS', env: 'STS_KEYS_DATA_KEY_IDLE_S',
+    type: 'int', dflt: 300, min: 0, max: 86400, step: 1, runtime: true,
+    perProcess: true,
+    description: 'How long a data encryption key may go unused in a ' +
+                 'process before it is dropped from that process\'s ' +
+                 'memory; it is unwrapped again under the key-encryption ' +
+                 'key at its next use. A key in steady use is never ' +
+                 'dropped. Only a key this process can unwrap again ' +
+                 'without a network call is dropped: one wrapped by a key ' +
+                 'management service or an HSM stays held. Zero keeps ' +
+                 'every data key for the life of the process. The ' +
+                 'key-encryption key itself is never dropped.' },
+  // The certificate authority's keys, held sealed in memory and unsealed
+  // per use (#2361's follow-up): `common/keystore.js` argues it.
+  { key: 'keys.caKeyIdleS', group: 'Key material',
+    label: 'Unsealed certificate authority key kept for (seconds)',
+    path: 'keys.caKeyIdleS', env: 'STS_KEYS_CA_KEY_IDLE_S',
+    type: 'int', dflt: 60, min: 0, max: 3600, step: 1, runtime: true,
+    perProcess: true,
+    description: 'The private keys of the certificate authority (the ' +
+                 'Root, each Intermediate and Issuing CA) are held sealed ' +
+                 'in each process\'s memory, under a key made at random ' +
+                 'for that process, and unsealed for the certificate, CRL ' +
+                 'or OCSP answer that needs one. An unsealed key is kept ' +
+                 'this long after its last use, so a responder answering ' +
+                 'many requests unseals it once, and is then sealed again ' +
+                 '(its bytes zeroed). Zero unseals the key for every ' +
+                 'signature. A key in an HSM is never in memory at all.' },
+
+  { key: 'keys.secureHeapBytes', group: 'Key material',
+    label: 'OpenSSL secure heap (bytes)',
+    path: 'keys.secureHeapBytes', env: 'STS_KEYS_SECURE_HEAP_BYTES',
+    type: 'int', dflt: 67108864, min: 0, max: 1073741824, runtime: false,
+    perProcess: true,
+    restartReason: 'node takes --secure-heap when a process starts: the ' +
+                   'front process restarts itself with it before it loads ' +
+                   'anything, and every request worker thread shares it',
+    description: 'The size of the arena OpenSSL keeps the private keys it ' +
+                 'parses in (node\'s --secure-heap): guard-paged, left out ' +
+                 'of a core dump, zeroed when freed, and locked in memory ' +
+                 'where RLIMIT_MEMLOCK allows. Rounded down to a power of ' +
+                 'two. When it is full a private key does not parse, so ' +
+                 'size it for every key every thread holds at once; a ' +
+                 'warning is logged at 80 %. Pages never touched cost ' +
+                 'nothing. Zero turns it off. A --secure-heap flag on the ' +
+                 'command line or in NODE_OPTIONS is left alone. Read ' +
+                 'before the store is opened.' },
+
   // THE `kid` A SIGNED TOKEN CARRIES (2026-09-13). In this group rather than
   // on a protocol page because it names the realm's SIGNING KEYS, which every
   // family here signs with; `common/jose_kid.js` argues the rest. Runtime,
@@ -4335,7 +5075,7 @@ const SETTINGS = [
     dflt: 'per-algorithm', runtime: true,
     description: 'How this realm\'s signing keys are divided. ' +
                  '`per-algorithm` — the default — is one key per JWS ' +
-                 'algorithm (an RSA key, six curve keys and eleven ' +
+                 'algorithm (an RSA key, six curve keys and twelve ' +
                  'post-quantum keys) shared by every JOSE use, and one RSA ' +
                  'key for every XML signature. `hybrid-groups` gives each of ' +
                  'five signer groups — OAuth/OIDC tokens, verifiable ' +
@@ -4399,6 +5139,7 @@ const SETTINGS = [
     label: 'Post-quantum / hybrid decryption keys',
     path: 'keys.encryptionKemAlgs', env: 'STS_KEYS_ENCRYPTION_KEM_ALGS',
     type: 'csv', dflt: '', runtime: true, csvValues: JWE_KEM_ALGS,
+    ordered: true,
     description: 'The ML-KEM and HPKE JWE algorithms this realm holds a ' +
                  'decryption key for — one key pair per algorithm, ' +
                  'published in the realm\'s JWKS (`use: enc`, with `alg`) ' +
@@ -4514,6 +5255,85 @@ const SETTINGS = [
                  '`x5c` (the bare ML-DSA keys are dropped, the certificates ' +
                  'are not reissued). An `oidfed.signingAlg` naming ML-DSA ' +
                  'signs with the realm\'s default instead.' },
+  // THE PEER RSA FLOOR (#2461, made a setting by #2479). ASVS 5.0.0 11.2.3:
+  // product holds a new peer RSA key to 3072 bits (NIST SP 800-57's about
+  // 128 bits of security; 2048 is about 112). #2461 wrote it as a constant
+  // behind the process's mode, which left an upgraded installation no way
+  // to keep a partner whose key cannot be grandfathered (a key fetched
+  // from a jwks_uri, an outside CA's certificate). A fresh store gets the
+  // product default; an upgraded 1.1.x store gets 2048, written for the
+  // default realm by postgres/upgrade-1.1.0.sql and mariadb/
+  // upgrade-1.1.0.sql (the #1589 precedent), so an upgrade refuses nothing
+  // it accepted. Readers: `common/crypto.js`'s `peerRsaFloorBits()` (the
+  // JOSE doors, HTTP message signatures, certificates) and
+  // `pkinitAcceptedGroups()`. COSE (WebAuthn) is not one: RFC 8230's 2048.
+  { key: 'keys.peerRsaMinBits', group: 'Key material',
+    label: 'Smallest RSA key a new peer key may have (bits)',
+    env: 'STS_KEYS_PEER_RSA_MIN_BITS', type: 'int',
+    dflt: strongerInProduct(3072, 2048), derived: true,
+    min: 2048, max: 16384, runtime: true,
+    description: 'The smallest RSA key this realm accepts from somebody ' +
+                 'else: a JWS (a client assertion, a DPoP proof, a request ' +
+                 'object, a partner\'s ID Token), an HTTP message ' +
+                 'signature, a certificate it relies on (a TLS or PKINIT ' +
+                 'client certificate, a smart card, a truststore anchor), ' +
+                 'and the smallest RFC 3526 Diffie-Hellman group PKINIT ' +
+                 'offers. A key already registered when 1.2.0 first ran is ' +
+                 'grandfathered at 2048 while ' +
+                 'keys.peerRsaHonourGrandfathered is on. Product defaults ' +
+                 'to 3072 (NIST SP 800-57: about 128 bits of security), ' +
+                 'development to 2048, the RFC 7518 and RFC 8230 floor; ' +
+                 'nothing under 2048 is accepted in product. An ' +
+                 'installation upgraded from 1.1.x keeps 2048 (the upgrade ' +
+                 'script stores it) until an operator raises it. WebAuthn ' +
+                 'passkeys (COSE) are not covered: RFC 8230 holds them to ' +
+                 '2048, and Windows Hello and TPM attestation keys are ' +
+                 'RSA-2048. XML signatures have their own floor, ' +
+                 'saml.xmlSignatureMinRsaBits.' },
+  // The non-XML half of #2461's waiver hung on the SAML setting
+  // `saml.xmlSignatureRsaHonourGrandfathered`. This is its own name; its
+  // default follows the old setting, so an operator who turned that off
+  // keeps the waiver off here too (the alias, #2479).
+  { key: 'keys.peerRsaHonourGrandfathered', group: 'Key material',
+    label: 'Keep accepting peer RSA keys registered before the floor',
+    env: 'STS_KEYS_PEER_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    derived: true, runtime: true,
+    dflt: function () {
+      log.debug("Entering dflt().");
+      log.debug("Leaving dflt().");
+      return value('saml.xmlSignatureRsaHonourGrandfathered') !== false;
+    },
+    description: 'Whether a peer RSA key of at least 2048 bits that was ' +
+                 'already registered when 1.2.0 first ran in this realm ' +
+                 '(a JWK on an application, a certificate on a partner ' +
+                 'or a person) keeps verifying under ' +
+                 'keys.peerRsaMinBits. Until the realm\'s record is made ' +
+                 'every such key is honoured. Defaults to ' +
+                 'saml.xmlSignatureRsaHonourGrandfathered, which governed ' +
+                 'this before it had a name of its own.' },
+  // A STORED CERTIFICATE HELD TO THE RSA FLOORS (#2602, rcbj 2026-12-10,
+  // superseding his decision on the review of #2408). `add-certificate`
+  // stores an outside certificate on a person or an application, where it
+  // is the certificate sign-in binding (#1061) and a WS-Trust signer
+  // (#521), so a key under either floor was a certificate every use of
+  // which was refused. On by default; off is 1.2.0's behaviour before
+  // #2602 for an operator whose partners cannot reissue yet. Only a new
+  // registration is asked: a certificate already stored, and one the
+  // grandfather record holds, are never re-judged. The reader is
+  // `admin-core/admin_actions.ts`'s storedCertificateAction().
+  { key: 'keys.storedCertificateRsaFloor', group: 'Key material',
+    label: 'Hold a stored certificate to the RSA floors',
+    env: 'STS_KEYS_STORED_CERTIFICATE_RSA_FLOOR', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether storing an outside certificate on a person or an ' +
+                 'application (add-certificate, on the console or ' +
+                 '/admin-api) refuses one whose RSA key is under ' +
+                 'keys.peerRsaMinBits or saml.xmlSignatureMinRsaBits, the ' +
+                 'floors it meets at a certificate sign-in and on a signed ' +
+                 'WS-Trust request. On by default, so a certificate every ' +
+                 'use of which would be refused is not stored. Off stores ' +
+                 'it as before, and each use still refuses it. A ' +
+                 'certificate already stored is never re-judged.' },
   // EdDSA JOSE SIGNING AS A SWITCH (#1292, 2026-11-03, rcbj: "make the
   // default be whatever passes OIDC conformance"). The OpenID conformance
   // suite's nimbus throws `unknown key type 'OKP'` on an Ed25519 or Ed448
@@ -4574,6 +5394,7 @@ const SETTINGS = [
     path: 'keys.signingAlgorithms', env: 'STS_KEYS_SIGNING_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
     csvValues: algorithmRegistry.joseNames(),
+    ordered: true,
     description: 'The JWS algorithms this realm signs with and publishes ' +
                  'keys for. **Empty, the default, leaves every algorithm ' +
                  'the realm otherwise has.** A list must include RS256: ' +
@@ -4596,9 +5417,12 @@ const SETTINGS = [
                  '(client assertions, DPoP proofs, request objects, wallet ' +
                  'proofs); a plain JSON UserInfo response; encryption keys; ' +
                  'COSE, XML signatures, DKIM and TLS; and the algorithms ' +
-                 '`oauth2.httpSignatureResponseAlg`, `oidfed.signingAlg` ' +
-                 'and OpenID4VCI\'s credential algorithm configure, so name ' +
-                 'a listed one there.' },
+                 '`oauth2.httpSignatureResponseAlg` and ' +
+                 '`oidfed.signingAlg` configure, so name a listed one ' +
+                 'there. **A credential is refused** while ' +
+                 '`oid4vci.credentialSigningAlgorithm` names an unlisted ' +
+                 'algorithm, its ES384 default included, so change that ' +
+                 'setting too in a realm that issues credentials.' },
   // WHICH SIGNATURE ALGORITHMS, IN WHICH ORDER, ON WHICH SURFACE (#1368). Each is
   // empty by default, and empty is today: `common/signature_policy.ts` argues it
   // and holds what a write may say. `keys.signingAlgorithms` is the JOSE sign
@@ -4647,8 +5471,19 @@ const SETTINGS = [
     ordered: true,
     description: 'The COSE algorithms this realm signs status-list CWTs and ' +
                  '`vc+cose` credentials with, in order. **Empty, the default, ' +
-                 'leaves what each use case does today.** Passkeys are not ' +
-                 'governed here: see `webauthn.algorithms`.' },
+                 'leaves what each use case does today.** A hybrid (the ' +
+                 'five composites of ' + PROVISIONAL_COSE.revision + ', ' +
+                 PROVISIONAL_COMPOSITES.map(function (name) {
+                   return '`' + name + '`';
+                 }).join(', ') + ') is signed with only where ' +
+                 '`keys.postQuantumSigning` is on, and only where this list ' +
+                 'names it or, for a status-list CWT, where ' +
+                 '`oid4vci.credentialSigningAlgorithm` does: the CWT is ' +
+                 'signed in the credentials\' algorithm. The VC API\'s ' +
+                 'post-quantum `vc+cose` issuers (ML-DSA and the five ' +
+                 'composites) are offered only where this list names their ' +
+                 'algorithm. mdoc never uses a composite. Passkeys are ' +
+                 'not governed here: see `webauthn.algorithms`.' },
   { key: 'cose.acceptedAlgorithms', group: 'Signing algorithms',
     label: 'COSE algorithms accepted',
     path: 'cose.acceptedAlgorithms', env: 'STS_COSE_ACCEPTED_ALGORITHMS',
@@ -4666,7 +5501,7 @@ const SETTINGS = [
     label: 'XML algorithms signed with',
     path: 'saml.signatureAlgorithms', env: 'STS_SAML_SIGNATURE_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
-    csvValues: algorithmRegistry.on('xml').map(rowId),
+    csvValues: algorithmRegistry.on('xml').filter(notComposite).map(rowId),
     ordered: true,
     description: 'The XML signature algorithms this realm may sign with, in ' +
                  'order. **Empty, the default, leaves ' +
@@ -4678,14 +5513,16 @@ const SETTINGS = [
     label: 'XML algorithms accepted',
     path: 'saml.acceptedSignatureAlgorithms', env: 'STS_SAML_ACCEPTED_SIGNATURE_ALGORITHMS',
     type: 'csv', dflt: '', runtime: true,
-    csvValues: algorithmRegistry.on('xml').map(rowId),
+    csvValues: algorithmRegistry.on('xml').filter(notComposite).map(rowId),
     ordered: true,
     description: 'The XML SignatureMethods this realm accepts, on SP requests ' +
                  'and metadata, RFC 7522 assertions, partner assertions and ' +
                  'WS-Security. **Empty, the default, accepts everything it ' +
-                 'otherwise verifies.** `saml.allowSha1Signatures` still ' +
-                 'decides SHA-1, and a listed SHA-1 method is refused while it ' +
-                 'is off.' },
+                 'otherwise verifies**, except that product mode refuses a ' +
+                 'weak method (RIPEMD-160, SHA-224, SHA3-224) unless this ' +
+                 'list names it. ' +
+                 '`saml.allowSha1Signatures` still decides SHA-1, and a ' +
+                 'listed SHA-1 method is refused while it is off.' },
   { key: 'saml.acceptedDigestAlgorithms', group: 'Signing algorithms',
     label: 'XML digests accepted',
     path: 'saml.acceptedDigestAlgorithms', env: 'STS_SAML_ACCEPTED_DIGEST_ALGORITHMS',
@@ -4693,7 +5530,9 @@ const SETTINGS = [
     csvValues: Object.keys(algorithmRegistry.xmlDigestMethods()).map(digestLabel),
     ordered: true,
     description: 'The XML DigestMethods this realm accepts. **Empty, the ' +
-                 'default, accepts every one it computes.** ' +
+                 'default, accepts every one it computes**, except that ' +
+                 'product mode refuses a weak digest (RIPEMD-160, SHA-224, ' +
+                 'SHA3-224) unless this list names it. ' +
                  '`saml.allowSha1Signatures` still decides SHA-1.' },
   { key: 'vc.cryptosuites', group: 'Signing algorithms',
     label: 'Data Integrity suites signed with',
@@ -4801,6 +5640,22 @@ const SETTINGS = [
                  '`file` lazily requires its official SDK, which is ' +
                  'deliberately NOT a dependency of this service; a missing ' +
                  'one is reported with the package name to install.' },
+
+  { key: 'keys.kekMaxAgeDays', group: 'Key material',
+    label: 'Rotate a key-management key-encryption key after (days)',
+    env: 'STS_KEYS_KEK_MAX_AGE_DAYS', type: 'int', min: 0, max: 3650,
+    dflt: 365, runtime: true, perProcess: true,
+    description: 'How long the current key-encryption key may be in use ' +
+                 'before the daily keys.kek-age job rotates it (365 by ' +
+                 'default). 0 leaves that rotation to you: the ' +
+                 'keys.kek-rotate-now job, or a new key in keys.kek* with ' +
+                 'the old one in keys.previousKek*. Above 0, a key in a ' +
+                 'key management service that exposes rotate is rotated ' +
+                 'once this process has seen it for that many days. A key ' +
+                 'read into the process, and a PKCS#11 key, are not ' +
+                 'rotated; the job logs STS-KEYS-0219 and leaves the key. ' +
+                 'The first time a key is seen starts the clock, and a ' +
+                 'successful rotation starts it again.' },
 
   { key: 'secrets.allowLocalSecrets', group: 'Key material',
     label: 'Allow local backend secrets in product mode',
@@ -5191,6 +6046,33 @@ const SETTINGS = [
                  'the event loop waits for the token. Settable per realm.' },
 
   // -------------------------------------------------------------------------
+  // COMPOSITE KEYS IN THE HSM (#2637). Off by default: nothing makes one
+  // unless an administrator turns this on. `common/crypto.js` (*Composite
+  // keys in the HSM*) holds ML-DSA-87-ES384 and ML-DSA-65-ES384 as two token
+  // keys under one reference; `helpers.js` asks for a realm's published
+  // composites, `pki.js` for a CA key whose algorithm is one of the two.
+  // -------------------------------------------------------------------------
+  { key: 'keys.pkcs11CompositeKeys', group: 'Key material',
+    label: 'Make composite keys in the HSM',
+    env: 'STS_KEYS_PKCS11_COMPOSITE_KEYS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Off, the default: every composite ML-DSA key is made in ' +
+                 'software. On, an ML-DSA-87-ES384 or ML-DSA-65-ES384 key ' +
+                 'is made in the HSM as two token keys, an ML-DSA key and ' +
+                 'an EC P-384 key, under one reference: each half signs ' +
+                 'there and the composite signature is assembled from the ' +
+                 'two, and no private half leaves the token. It covers a ' +
+                 'realm\'s published composite keys where ' +
+                 'keys.signingKeyStore is `pkcs11`, and a certificate ' +
+                 'authority key of one of those algorithms where ' +
+                 'pki.caKeysInHsm puts CA keys in the token. The token must ' +
+                 'offer CKM_ML_DSA with a context string ' +
+                 '(CK_SIGN_ADDITIONAL_CONTEXT) through a binding that can ' +
+                 'pass one; where it cannot (`STS-KEYS-0291`) the key is ' +
+                 'made in software and the log says why. It applies to a ' +
+                 'key made after the change. Settable per realm.' },
+
+  // -------------------------------------------------------------------------
   // THE CELL KEY-ENCRYPTION KEY (#98, 2026-09-28). What a cell stores of its
   // own — the people homed here and everything it mints — is sealed under a
   // key that lives only in the cell's region and is never replicated, so a
@@ -5306,6 +6188,45 @@ const SETTINGS = [
                  'every node holds it before anything sealed under it is ' +
                  'read. Lower it only where the store\'s change log reaches ' +
                  'every process faster.' },
+
+  // THE NUMBER OF ENCRYPTIONS A DATA KEY MAY MAKE (ASVS 5.0.0 11.3.4).
+  // AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+  // (NIST SP 800-38D section 8.3); `common/keystore.js` counts every
+  // encryption under a stored AES-GCM data key, each process from blocks it
+  // reserves in the key's own data-key row, and the key is rotated before
+  // the bound. See *Encryptions per data key* in `common/CLAUDE.md`.
+  { key: 'keys.dataKeyMaxEncryptions', group: 'Key material',
+    label: 'Most encryptions under one AES-GCM data encryption key',
+    env: 'STS_KEYS_DATA_KEY_MAX_ENCRYPTIONS', type: 'int', min: 1,
+    max: 4278190080, dflt: 2147483648, runtime: true, perProcess: true,
+    description: 'How many values one AES-GCM data encryption key may seal. ' +
+                 'Random 96-bit IVs are safe for at most 2^32 encryptions ' +
+                 'under one key (NIST SP 800-38D section 8.3), so the ' +
+                 'default is half of that, 2^31, and this setting cannot be ' +
+                 'raised past 2^32 less 2^24, the room left for the few ' +
+                 'values a process may seal while its next reservation is ' +
+                 'on its way. Every process counts from blocks of ' +
+                 'encryptions it reserves in the store, so the count holds ' +
+                 'across processes and nodes. A rotation is asked for once ' +
+                 'three quarters of the bound are reserved, and past the ' +
+                 'bound a seal is refused (STS-KEYS-0245) rather than made. ' +
+                 'There is no unlimited value. Lowered below what a key ' +
+                 'has already sealed, every seal under that key is ' +
+                 'refused until its successor becomes active, ' +
+                 'keys.dataKeyActivationLeadSeconds later (300 seconds by ' +
+                 'default). AES-SIV keys are not bound here: SIV is ' +
+                 'misuse resistant.' },
+
+  { key: 'keys.dataKeyEncryptionBlock', group: 'Key material',
+    label: 'Encryptions a process reserves at a time',
+    env: 'STS_KEYS_DATA_KEY_ENCRYPTION_BLOCK', type: 'int', min: 1,
+    max: 1048576, dflt: 16384, runtime: true, perProcess: true,
+    description: 'How many encryptions under one data encryption key a ' +
+                 'process reserves in the store at once, against ' +
+                 'keys.dataKeyMaxEncryptions. A larger block is fewer writes ' +
+                 'of the data-key row; what a process reserved and did not ' +
+                 'use is counted as used. Never more than a sixty-fourth of ' +
+                 'the bound is reserved at once.' },
 
   { key: 'keys.dataKeyRetireAfterDays', group: 'Key material',
     label: 'Keep a replaced data encryption key at least (days)',
@@ -6354,21 +7275,35 @@ const SETTINGS = [
   // THE ACCESS TOKEN'S SIGNING ALGORITHM (#139). It was RS256, hard-coded in
   // `helpers.signJwt()`. `default` keeps that, and signs PS256 under FAPI 1.0
   // Advanced (section 8.6); a named authorization server may carry its own
-  // (`access_token_signing_alg`). The list is the classical half of the JWS
-  // table: a post-quantum access token would need `accessToken()` to become
-  // asynchronous, which is rcbj's stated direction and not done here.
+  // (`access_token_signing_alg`). The list was the classical half of the
+  // JWS table until #2685, because a post-quantum access token needed
+  // `accessToken()` to become asynchronous. Every grant has minted through
+  // `accessTokenAsync()` and `refreshTokenAsync()` since #820, and
+  // `helpers.signJwtAsync()` signs a post-quantum algorithm with the key
+  // `signingKeyForAsync()` makes off the event loop (#657), so the list is
+  // every asymmetric JWS algorithm now: ML-DSA, SLH-DSA and the composites.
+  // The default is unchanged (what a client is SENT stays as it was), and
+  // `keys.postQuantumSigning` off still wins: `usableSigningAlg()` signs
+  // with the realm's default instead and says so once (STS-KEYS-0178).
   { key: 'oauth2.accessTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
     label: 'Access token signing algorithm',
     env: 'STS_OAUTH2_ACCESS_TOKEN_SIGNING_ALG', type: 'enum',
     enumValues: ['default'].concat(
-      algorithmRegistry.classicalAsymmetricJoseNames()),
-    dflt: 'default', runtime: true,
-    description: 'The JWS algorithm access tokens (and refresh tokens) are ' +
-                 'signed with, by this realm\'s key for it — every one is ' +
-                 'published in the JWKS. default is RS256, and PS256 under ' +
+      algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'ES384', runtime: true,
+    description: 'The JWS algorithm access tokens are signed with (and ' +
+                 'refresh tokens, while oauth2.refreshTokenSigningAlg is ' +
+                 'access-token), by this realm\'s key for it — every one is ' +
+                 'published in the JWKS. ES384 by default (#2529, CNSA 1.0\'s ' +
+                 'classical signature; an install upgraded from 1.1 ' +
+                 'keeps default). default is RS256, and PS256 under ' +
                  'FAPI 1.0 Advanced, which also refuses anything but PS256 ' +
                  'or ES256. A named authorization server may carry its own ' +
-                 '(access_token_signing_alg).' },
+                 '(access_token_signing_alg). The post-quantum choices ' +
+                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) ' +
+                 'need keys.postQuantumSigning on, and a resource server ' +
+                 'that verifies them; with it off the realm\'s default ' +
+                 'algorithm signs instead.' },
 
   // OPAQUE ACCESS TOKENS (#501). The default stays an RFC 9068 JWT. `opaque`
   // makes a NEW access token a 256-bit handle: the claims stay here, the
@@ -6536,6 +7471,35 @@ const SETTINGS = [
                  'with no person behind the token a delegated grant does ' +
                  'not count, and a role the client holds decides, in every ' +
                  'mode.' },
+
+  // AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+  // 8.3.2, 2026-11-30), oauth-oidc/authorization_revocation.ts. `auto` is
+  // mode.revokesTokensOnAuthorizationChange(): on in product, off in
+  // development. Read in the realm of the change, at the change.
+  { key: 'oauth2.revokeOnAuthorizationChange', group: 'OAuth 2.0 / OIDC',
+    label: 'Revoke tokens when an authorization is taken away',
+    env: 'STS_OAUTH2_REVOKE_ON_AUTHORIZATION_CHANGE', type: 'enum',
+    dflt: 'auto', enumValues: ['auto', 'on', 'off'], runtime: true,
+    description: 'Whether taking an authorization away revokes the ' +
+                 'outstanding OAuth tokens that carry it, at once: a role ' +
+                 'deleted, a person or a group taken off a role, a person ' +
+                 'leaving a group, a permission taken off a role, a client ' +
+                 'no longer conferring a role, an application taken off a ' +
+                 'role, a delegated permission revoked from a client, a ' +
+                 'permission removed from its resource, or an allowed scope ' +
+                 'removed that the scope policy now refuses. The affected ' +
+                 'access and refresh tokens are found through the token ' +
+                 'register\'s index (the person, the client), never by a ' +
+                 'walk, and revoked as /oauth2/revoke revokes one, so ' +
+                 'introspection answers inactive, the refresh grant refuses ' +
+                 'and /admin-api, /account-api, /report-api and UserInfo ' +
+                 'refuse them; each change is audited with its count ' +
+                 '(oauth2.authorization-change-revoked). A JWT access token ' +
+                 'a third party validates by its signature alone is not ' +
+                 'reached, and the CAEP token-claims-change is sent as ' +
+                 'before. **`auto` is on in product mode and off in ' +
+                 'development** (mode.revokesTokensOnAuthorizationChange()); ' +
+                 '`on` and `off` force it in either mode.' },
 
   // ---------------------------------------------------------------------------
   // RFC 8693 SECTION 2.2.1'S OPTIONAL `refresh_token`, AS A POLICY RATHER THAN
@@ -7249,9 +8213,16 @@ const SETTINGS = [
     // this `alg`, so a client that reads the key by its keyid also learns
     // the algorithm (RFC 9421 section 3.3.7 forbids the `alg` signature
     // parameter for a JWS name). The RSA key is published as RS256, which
-    // FAPI 2.0 does not allow, and SLH-DSA signs too slowly for a response.
+    // FAPI 2.0 does not allow, and SLH-DSA signs too slowly for a response:
+    // the response is signed on the event loop, and an SLH-DSA-128s
+    // signature is hundreds of milliseconds where an ML-DSA one is well
+    // under one. The composites (#2685) are an ML-DSA signature and a
+    // curve one, so they cost what the two cost and are offered; the
+    // realm holds a key for each (`pq_jose.PQ_ALGS`). ES256 stays the
+    // default: a choice here changes what every client is SENT.
     enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
+                 'ML-DSA-87']
+      .concat(algorithmRegistry.compositeJoseNames()),
     dflt: 'ES256', runtime: true,
     description: 'Which of the realm\'s signing keys signs a resource ' +
                  'response, by its JWS algorithm (RFC 9421 section 3.3.7). ' +
@@ -7260,7 +8231,11 @@ const SETTINGS = [
                  'the three FAPI 2.0 allows; EdDSA is its Ed25519 variant ' +
                  'only (oauth2.eddsaCurve must be Ed25519). The ML-DSA ' +
                  'choices are post-quantum, and a client must support RFC ' +
-                 '9964 to verify them.' },
+                 '9964 to verify them. The composite ML-DSA choices ' +
+                 '(draft-ietf-jose-pq-composite-sigs) are hybrids, and a ' +
+                 'client must support that draft. FAPI 2.0 allows none ' +
+                 'of the post-quantum choices, so a FAPI 2.0 client ' +
+                 'expects ES256 or EdDSA here.' },
   { key: 'oauth2.accessTokenRequireDpop', group: 'OAuth 2.0 / OIDC',
     label: 'Require DPoP for every access token',
     env: 'STS_OAUTH2_ACCESS_TOKEN_REQUIRE_DPOP', type: 'bool', dflt: false,
@@ -7408,6 +8383,32 @@ const SETTINGS = [
                  'permits. Changing this does not move a statement already ' +
                  'issued; its `exp` is inside its signature.' },
 
+  // THE ALGORITHM A SOFTWARE STATEMENT THIS REALM ISSUES IS SIGNED WITH
+  // (#2694). It was RS256, written at both signing calls. RS256 stays the
+  // default; the value goes through `helpers.usableSigningAlg()`, so under
+  // `keys.pqcOnly` (where RS256 was refused and no statement could be
+  // issued) the realm's default signs instead, as the access token's setting
+  // does. The console's and the API's issue is signed off the event loop, a
+  // post-quantum one on libuv's thread pool (`signJwtAsAsync()`), so every
+  // asymmetric JWS algorithm is offered. Only this service verifies a
+  // statement it issued (RFC 7591 section 2.3), against its own keys by the
+  // alg the statement names, so a change strands no statement already
+  // issued.
+  { key: 'oauth2.softwareStatementSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Issued software statement signing algorithm',
+    env: 'STS_OAUTH2_SOFTWARE_STATEMENT_SIGNING_ALG', type: 'enum',
+    enumValues: algorithmRegistry.asymmetricJoseNames(),
+    dflt: 'RS256', runtime: true,
+    description: 'The JWS algorithm a software statement this realm ISSUES ' +
+                 '(RFC 7591 section 2.3) is signed with, by this realm\'s ' +
+                 'key for it. RS256 by default, as before. The post-quantum ' +
+                 'choices (ML-DSA, SLH-DSA and the composite ML-DSA ' +
+                 'algorithms) need keys.postQuantumSigning on; with it off, ' +
+                 'or with keys.pqcOnly on for RS256, the realm\'s default ' +
+                 'algorithm signs instead. Only this service verifies a ' +
+                 'statement it issued, by the algorithm the statement ' +
+                 'names, so a change strands no statement already issued.' },
+
   // CLIENT-SECRET ROTATION AND EXPIRY (2026-09-22, #49 P5).
   { key: 'oauth2.clientSecretOverlapS', group: 'OAuth 2.0 / OIDC',
     label: 'Keep a rotated client secret working for (seconds)',
@@ -7522,12 +8523,17 @@ const SETTINGS = [
 
   { key: 'oauth2.authorizationCodeTtlS', group: 'OAuth 2.0 / OIDC',
     label: 'Authorization code lifetime (s)',
-    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int', dflt: 300,
+    env: 'STS_OAUTH2_AUTHORIZATION_CODE_TTL_S', type: 'int',
     // AT MOST FIVE MINUTES (#424, rcbj: "an authorization code ... only be
     // valid for five minutes"). It may be shorter; FAPI 2.0 caps it at 60.
+    // SIXTY SECONDS IN PRODUCT where nobody set a value (ASVS 5.0.0 10.4.3,
+    // #2402): an operator's own value is kept in either mode.
+    dflt: strongerInProduct(60, 300), derived: true,
     min: 30, max: 300, runtime: true,
     description: 'How long an authorization code may wait to be redeemed: ' +
-                 'at most five minutes (the default), and shorter if set. ' +
+                 'at most five minutes, and shorter if set. The default is ' +
+                 '60 seconds in product mode (ASVS 5.0.0 10.4.3) and 300 ' +
+                 'in development; a value set here is kept in either mode. ' +
                  'RFC 6749 section 4.1.2 recommends at most ten minutes; ' +
                  'this service allows half that. FAPI 2.0 holds it to 60 ' +
                  'seconds. A code is also presented ONCE: its first Token ' +
@@ -7552,7 +8558,14 @@ const SETTINGS = [
                  'the OLDEST is forgotten: the code itself was removed when ' +
                  'it was redeemed, so a replay of a forgotten one is still ' +
                  'refused, as an unknown code, but what it bought is no ' +
-                 'longer revoked.' },
+                 'longer revoked. A redemption is remembered for up to ' +
+                 'twice oauth2.authorizationCodeTtlS (the rest of the ' +
+                 'code\'s life and one lifetime more), so none is forgotten ' +
+                 'early while a realm redeems fewer than this many codes ' +
+                 'in that time: the default 10000 covers about 83 a second ' +
+                 'at product\'s 60-second codes and about 16 a second at ' +
+                 '300. Raise it to at least the peak redemptions a second ' +
+                 'times twice the code lifetime.' },
 
   { key: 'oauth2.codeReplayIdempotent', group: 'OAuth 2.0 / OIDC',
     label: 'Answer a repeated code redemption with the same tokens',
@@ -7619,23 +8632,55 @@ const SETTINGS = [
                  'no grant types may use authorization_code and refresh_token ' +
                  'alone, and one that declares no response types (and not ' +
                  'the implicit grant) may use response_type=code alone. On, ' +
-                 'it may use any grant and response type this service ' +
-                 'offers. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
+                 'it may use any grant this service offers and ask for any ' +
+                 'response type; it is still answered only in the response ' +
+                 'modes its declared response types need (code\'s where it ' +
+                 'declares none), so an implicit or hybrid response is ' +
+                 'refused unless oauth2.emptyResponseModesMeanAny is on as ' +
+                 'well. WARNING: ASVS 5.0.0 requirement 10.4.4 limits a ' +
                  'client to the grants it needs, so leave this off outside a ' +
                  'test stack.' },
+
+  { key: 'oauth2.emptyResponseModesMeanAny', group: 'OAuth 2.0 / OIDC',
+    label: 'Let a client with no response mode list use any mode',
+    env: 'STS_OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Product mode only. Off, the default, a client whose ' +
+                 'oauthResponseMode lists nothing is held at the ' +
+                 'authorization endpoint to the response modes its response ' +
+                 'types need (code where it declares none), derived when it ' +
+                 'asks; nothing stored changes. On, it may use any response ' +
+                 'mode this service offers, as before 1.2.0. WARNING: ASVS ' +
+                 '5.0.0 requirement 10.4.12 limits a client to the response ' +
+                 'modes it needs, so turn this on only while a client\'s ' +
+                 'list is being written.' },
 
   { key: 'oauth2.signedMetadataAlgorithm', group: 'OAuth 2.0 / OIDC',
     label: 'Algorithm signed_metadata is signed with',
     env: 'STS_OAUTH2_SIGNED_METADATA_ALGORITHM', type: 'enum',
-    enumValues: algorithmRegistry.classicalAsymmetricJoseNames(),
-    dflt: 'RS256', runtime: true,
+    // ML-DSA SINCE 2026-12-08: a `keys.pqcOnly` realm had no post-quantum
+    // choice. SLH-DSA stays out, for oauth2.ts's signedMetadataAlg() reason.
+    // THE SEVEN JOSE COMPOSITES SINCE #2694: each is an ML-DSA signature and
+    // a curve one, so it costs what those two cost on the request thread —
+    // a millisecond or two — which is the bound SLH-DSA fails. The realm
+    // holds a key for each (`pq_jose.PQ_ALGS`), published in /oauth2/jwks.
+    enumValues: algorithmRegistry.classicalAsymmetricJoseNames()
+      .concat(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'])
+      .concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm of the `signed_metadata` member of the ' +
                  'RFC 8414 document, the OpenID Provider Configuration and ' +
                  'the OID4VCI issuer metadata. Every value is one this realm ' +
                  'holds a key for, and every key is in /oauth2/jwks under ' +
-                 'its own kid. The post-quantum algorithms are deliberately ' +
-                 'not offered: discovery is the most-fetched endpoint here ' +
-                 'and is signed on the request thread.' },
+                 'its own kid. ML-DSA-44, -65 and -87 and the seven ' +
+                 'composite ML-DSA algorithms are offered; SLH-DSA is not, ' +
+                 'because some signed metadata is signed on the request ' +
+                 'thread. A post-quantum value needs keys.postQuantumSigning ' +
+                 'on. A value the realm may not ' +
+                 'sign with (RS256 under keys.pqcOnly, one ' +
+                 'keys.signingAlgorithms leaves out) signs with the realm\'s ' +
+                 'default algorithm instead. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   certificateHeaderSetting('oauth2.accessTokenCertificateHeader',
     'OAuth 2.0 / OIDC', 'STS_OAUTH2_ACCESS_TOKEN_CERTIFICATE_HEADER',
@@ -7764,6 +8809,18 @@ const SETTINGS = [
   // YubiKey OTP, OATH tokens, SSH user certificates. Only the group moved:
   // every key, variable and default is what it was (backwards
   // compatibility). They were in Devices, TOTP MFA and PKI until then.
+  // #2446: whether the portal offers the Hardware tokens tab. What a
+  // sign-in may claim stays hardwareTokens.hardwareClaims, next.
+  { key: 'hardwareTokens.offered', group: 'Hardware tokens',
+    label: 'Offer hardware tokens',
+    env: 'STS_HARDWARE_TOKENS_OFFERED', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers the Hardware tokens tab ' +
+                 'of Tokens and keys (`/portal/tokens-and-keys`) to a ' +
+                 'person who holds none. On by default. A token already ' +
+                 'on the entry stays, and `hardwareTokens.hardwareClaims` ' +
+                 'still says what a sign-in may claim. This is not an ' +
+                 'authentication-policy mechanism.' },
   { key: 'hardwareTokens.hardwareClaims', group: 'Hardware tokens',
     label: 'What earns a hardware-key claim',
     env: 'STS_HARDWARE_TOKENS_HARDWARE_CLAIMS', type: 'enum',
@@ -7794,14 +8851,27 @@ const SETTINGS = [
                  'it passed through, and a vendor can encrypt it under a ' +
                  'pre-shared key or a password (sections 6.1 and 6.2). ' +
                  'Development mode accepts one regardless.' },
+  // #2446: whether the portal offers the PIV tab. On by default. Sign-in
+  // stays the authentication policy and piv.cardAuthSignIn.
+  { key: 'piv.offered', group: 'PIV',
+    label: 'Offer PIV certificates',
+    env: 'STS_PIV_OFFERED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers the PIV tab of Tokens ' +
+                 'and keys (`/portal/tokens-and-keys`). On by default. A ' +
+                 'PIV certificate already on the entry stays. Sign-in ' +
+                 'with a smart card is the authentication policy ' +
+                 '(`smartCard`, `smartCardCardAuth`) and ' +
+                 '`piv.cardAuthSignIn`, not this switch.' },
   // #1955 P2: YUBIKEY PIV KEY ATTESTATION, THE SLOT PROFILES' RULES, 9d KEY
-  // ESCROW (D7) AND THE OUTSIDE PIV / CAC MAPPING (D8). Every one is off or
-  // empty by default, so a realm behaves as it did before #1955 until an
-  // operator sets one. `common/piv_attestation.ts` argues them.
+  // ESCROW (D7) AND THE OUTSIDE PIV / CAC MAPPING (D8). Every one of these
+  // is off or empty by default, so a realm behaves as it did before #1955
+  // until an operator sets one. `common/piv_attestation.ts` argues them.
   { key: 'piv.attestationAnchors', group: 'PIV',
     label: 'PIV attestation roots (PEM)',
     env: 'STS_PIV_ATTESTATION_ANCHORS', type: 'string', dflt: '',
-    runtime: true,
+    // A PEM list, bounded as the console's inspect helper bounds one
+    // read from a file (#2403).
+    maxLength: 262144, runtime: true,
     description: 'The roots a YubiKey PIV key attestation must chain to, ' +
                  'as a PEM bundle. Empty uses the two Yubico publishes ' +
                  '(Yubico PIV Root CA Serial 263751, and Yubico Attestation ' +
@@ -7864,7 +8934,9 @@ const SETTINGS = [
   { key: 'piv.externalIssuers', group: 'PIV',
     label: 'Outside PIV or CAC issuing CAs mapped by card UUID (PEM)',
     env: 'STS_PIV_EXTERNAL_ISSUERS', type: 'string', dflt: '',
-    runtime: true,
+    // A PEM list, bounded as the console's inspect helper bounds one
+    // read from a file (#2403).
+    maxLength: 262144, runtime: true,
     description: 'The issuing CAs whose PIV or CAC card certificates sign a ' +
                  'person in by the FIPS 201 card UUID: a client certificate ' +
                  'one of these issued directly, asserting a policy in ' +
@@ -7888,6 +8960,17 @@ const SETTINGS = [
   // #1955 P6: A PERSON'S OpenPGP KEY AND THE WEB KEY DIRECTORY.
   // `common/openpgp_keys.ts` argues all five; the directory is OFF by
   // default, and nothing a realm already does changes.
+  // #2446: whether the portal offers an OpenPGP key. Publication stays
+  // openpgp.wkd, off until set. S/MIME stays with the mail channel.
+  { key: 'openpgp.offered', group: 'OpenPGP',
+    label: 'Offer OpenPGP keys',
+    env: 'STS_OPENPGP_OFFERED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers an OpenPGP key and the ' +
+                 'Web Key Directory opt-in on Tokens and keys ' +
+                 '(`/portal/tokens-and-keys`). On by default. A key ' +
+                 'already on the entry stays, and S/MIME stays with the ' +
+                 'mail channel. `openpgp.wkd` is whether the directory is ' +
+                 'published, and it stays off until set.' },
   { key: 'openpgp.wkd', group: 'OpenPGP',
     label: 'Publish keys in the Web Key Directory',
     env: 'STS_OPENPGP_WKD', type: 'bool', dflt: false, runtime: true,
@@ -8001,12 +9084,13 @@ const SETTINGS = [
     max: 16384, runtime: true,
     description: 'The shortest RSA key, primary or subkey, an OpenPGP ' +
                  'registration accepts. Ed25519, Ed448, ECDSA and ECDH on ' +
-                 'P-256, P-384 and P-521, X25519 and X448, and the RFC ' +
-                 '9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ' +
-                 'ML-KEM-768+X25519 and ML-KEM-1024+X448 are accepted ' +
-                 'when openpgp.algorithms names them. DSA, ElGamal, the ' +
-                 'Brainpool curves and SLH-DSA never are ' +
-                 '(STS-OPENPGP-0004).' },
+                 'P-256, P-384 and P-521, X25519 and X448, the RFC 9980 ' +
+                 'composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ' +
+                 'ML-KEM-768+X25519 and ML-KEM-1024+X448, and ' +
+                 'SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f and ' +
+                 'SLH-DSA-SHAKE-256s on a v6 key, are accepted when ' +
+                 'openpgp.algorithms names them. DSA, ElGamal and the ' +
+                 'Brainpool curves never are (STS-OPENPGP-0004).' },
 
   // #1955 P5: a CSV of YubiKey OTP secrets in the clear.
   // `common/mode.js`'s `refusesPlaintextYubiCsv()` reads it.
@@ -8085,10 +9169,14 @@ const SETTINGS = [
                  'Google\'s Android key attestation status list from (#256): ' +
                  'Google\'s own address by default. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https, internal addresses refused ' +
-                 'in product), with no redirect and a cap of its own. Empty ' +
-                 'dials nobody; the list can still be uploaded on ' +
-                 'Monitoring → Risk.' },
+                 '(`federation.outbound`, https, no redirect, a cap of its ' +
+                 'own): this setting admits its own host for this download ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused download ' +
+                 'fails the job ' +
+                 '(STS-RISK-0046). Empty dials nobody; the list can still ' +
+                 'be uploaded on Monitoring → Risk.' },
   { key: 'devices.androidStatusRefreshS', group: 'Devices',
     label: 'Download the Android status list every (seconds)',
     env: 'STS_DEVICES_ANDROID_STATUS_REFRESH_S', type: 'int', dflt: 86400,
@@ -8232,6 +9320,31 @@ const SETTINGS = [
                  'Directory > Devices or by your device management, and ' +
                  'sign in with the passkey or certificate on it. Per ' +
                  'realm, like every setting.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // auto-arm window, evaluated at read time against the instant
+  // `common/admin_device_requirement.ts` records; no job, no timer.
+  { key: 'devices.adminRequirementArmAfterDays', group: 'Devices',
+    label: 'Arm the administrators\' device requirement after (days)',
+    env: 'STS_DEVICES_ADMIN_REQUIREMENT_ARM_AFTER_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 365, runtime: true,
+    description: '0 (THE DEFAULT) IS OFF: the administrators\' ' +
+                 'compliant-device requirement ' +
+                 '(devices.requireCompliantDeviceForAdmin) arms only when ' +
+                 'a console administrator first signs in from a compliant ' +
+                 'device, so a realm where nobody does never enforces it. ' +
+                 'Above 0, while the requirement is in force and not yet ' +
+                 'armed, the first console administrator admitted starts ' +
+                 'a window of this many days, and when it closes the ' +
+                 'requirement arms whether or not anybody has proven a ' +
+                 'compliant device; Directory > Devices shows the time ' +
+                 'left. Register and mark a compliant device for each ' +
+                 'administrator first: the way back in for a realm it ' +
+                 'locks out is the deployment\'s management credential (a ' +
+                 'program, which the rule never asks) through /admin-api, ' +
+                 'marking a device compliant or setting ' +
+                 'devices.requireCompliantDeviceForAdmin to off. Set back ' +
+                 'to 0 before the window closes, nothing arms; once armed, ' +
+                 'it stays armed. Per realm, like every setting.' },
   { key: 'devices.compliantDeviceAttested', group: 'Devices',
     label: 'A compliant device must also be attested',
     env: 'STS_DEVICES_COMPLIANT_DEVICE_ATTESTED', type: 'bool', dflt: false,
@@ -8587,6 +9700,21 @@ const SETTINGS = [
                  'the first of oauth2.idaTrustFrameworks. OFF, only what an ' +
                  'administrator records is released as verified_claims.' },
 
+  // ASVS 5.0.0 14.2.7 (rcbj, 2026-11-30): `common/ida_evidence_retention.ts`.
+  { key: 'oauth2.idaEvidenceRetentionDays', group: 'OAuth 2.0 / OIDC',
+    label: 'Keep identity-verification evidence for (days)',
+    env: 'STS_OAUTH2_IDA_EVIDENCE_RETENTION_DAYS', type: 'int', dflt: 730,
+    min: 0, max: 36500, runtime: true,
+    description: 'How long the evidence of a person\'s identity ' +
+                 'verification is kept after the verification\'s time: ' +
+                 'the document, record, voucher or signature details, ' +
+                 'document numbers and serials among them. A daily job ' +
+                 'then removes it, keeping the trust framework, assurance ' +
+                 'level, time, process and the verified claims, so what ' +
+                 'a relying party is released does not change, and ' +
+                 'audits each person. 0 keeps evidence for as long as the ' +
+                 'record.' },
+
   // --- PKI -----------------------------------------------------------------
   // The certificate authority's rows. The revocation publishing ones come
   // first; the four FORM DEFAULTS the group began with (2026-09-10) are
@@ -8708,7 +9836,7 @@ const SETTINGS = [
                  'under each for every use case — and every key pair this ' +
                  'service generates is certified under it. The key ' +
                  'generation itself is untouched: the same RSA key, the same ' +
-                 'six curve keys, the same eleven post-quantum keys made ' +
+                 'six curve keys, the same twelve post-quantum keys made ' +
                  'lazily, in the same order and at the same moment. What is ' +
                  'added happens afterwards and only ever adds a ' +
                  'certificate.\n\nWith it off, nothing is built until ' +
@@ -8728,7 +9856,7 @@ const SETTINGS = [
   // ---------------------------------------------------------------------
   { key: 'pki.keyAlgorithm', group: 'PKI',
     label: 'Default CA key algorithm',
-    env: 'STS_PKI_KEY_ALGORITHM', type: 'enum', dflt: strongerInProduct('rsa-3072', 'rsa-2048'), derived: true,
+    env: 'STS_PKI_KEY_ALGORITHM', type: 'enum', dflt: 'ec-p384',
     enumValues: PKI_KEY_ALGORITHMS,
     runtime: true,
     description: 'Which key algorithm a new certificate authority is built ' +
@@ -8740,7 +9868,10 @@ const SETTINGS = [
                  'cannot read a composite key on a TLS listener\'s chain, ' +
                  'so the Root, the process branch and each realm\'s branch ' +
                  'are built with a classical key instead (STS-PKI-0273, ' +
-                 'STS-PKI-0275). RSA is the default because the ' +
+                 'STS-PKI-0275). ec-p384 is the default since #2529 (CNSA ' +
+                 '1.0\'s classical signature; an install upgraded ' +
+                 'from 1.1 keeps rsa-3072 in product). RSA was the ' +
+                 'default because the ' +
                  'LEAF this hierarchy exists to issue signs a client ' +
                  'assertion that somebody else\'s OAuth library has to ' +
                  'verify, and RS256 is the one algorithm every such library ' +
@@ -8824,9 +9955,22 @@ const SETTINGS = [
   // second authority, stored beside the classical one, published at the
   // same path with ?algorithm=ssh-mldsa-65 and never concatenated onto
   // TrustedUserCAKeys.
-  // It and the six pki.ssh* rows below are the SSH user certificates group
-  // since #2049, drawn on Protocols → SSH user certificates; their keys
-  // keep the pki. prefix they always had.
+  // The rows from here through pki.sshGroupPrincipals are the SSH user
+  // certificates group since #2049, drawn on Protocols → SSH user
+  // certificates; their keys keep the pki. prefix they always had.
+  // pki.sshUserCaOffered (#2446) is whether the portal offers the SSH
+  // tab. On by default. The algorithm rows are what a certificate is
+  // signed with. SPIFFE SSHPOP is not this surface.
+  { key: 'pki.sshUserCaOffered', group: 'SSH user certificates',
+    label: 'Offer SSH user certificates',
+    env: 'STS_PKI_SSH_USER_CA_OFFERED', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers the SSH tab of Tokens ' +
+                 'and keys (`/portal/tokens-and-keys`), so a person may ' +
+                 'ask this realm\'s SSH user CA for a certificate. On by ' +
+                 'default. A certificate already issued stays valid until ' +
+                 'it expires. SPIFFE SSHPOP is a different surface and ' +
+                 'has no portal page.' },
   { key: 'pki.sshUserCaAlgorithms', group: 'SSH user certificates',
     label: 'SSH user CA algorithms',
     env: 'STS_PKI_SSH_USER_CA_ALGORITHMS', type: 'csv',
@@ -9013,10 +10157,11 @@ const SETTINGS = [
   // The console's Build form has always taken years per tier. The startup
   // auto-build, a realm created at runtime and the repair `certify()` makes
   // on a stale branch take no form, so until these rows they could only ever
-  // build the vendored profiles' twenty, ten and five. ZERO means exactly that
-  // — the profile's own number — so an unedited service builds what it did,
-  // and a change to what an Intermediate CA IS still reaches this service from
-  // the parent project's table rather than being frozen in a default here.
+  // build the profiles' twenty, ten and five. ZERO means exactly that —
+  // the profile's own number in `common/crypto_impl/x509.js` — so an
+  // unedited service builds what it did. That module is this service's own
+  // since #1280, previously a copy of the parent's, and is not re-synced;
+  // a change to a profile is an edit there, not a pull from the parent.
   // ---------------------------------------------------------------------
   { key: 'pki.rootLifetimeYears', group: 'PKI',
     label: 'Root CA lifetime (years, 0 = the profile\'s)',
@@ -9083,6 +10228,55 @@ const SETTINGS = [
                  'cannot outlive its parent, so one whose parent expires ' +
                  'first waits for the parent\'s renewal.' },
 
+  // THE CA KEYS IN THE HSM BY DEFAULT WHEN THERE IS ONE (ASVS 5.0.0 13.3.3,
+  // item 2 of the plan rcbj approved, 2026-11-30): the Root, every
+  // Intermediate and every Issuing CA — which sign the CRLs and OCSP answers
+  // too — are made in keys.signingKeyToken's token where one is open and the
+  // keystore persists. They sign a handful of times an hour, so the HSM's
+  // latency costs nothing. HSM stays opt-in (rcbj: never required by
+  // default): with no token, `auto` is software and nothing changes. A key
+  // already held is never moved by this setting (common/pki.js,
+  // `rekeyCaIntoHsm()`).
+  { key: 'pki.caKeysInHsm', group: 'PKI',
+    label: 'Make the CA keys in the HSM',
+    env: 'STS_PKI_CA_KEYS_IN_HSM', type: 'enum',
+    enumValues: ['auto', 'on', 'off'], dflt: 'auto', runtime: true,
+    perProcess: true,
+    description: 'Where a NEW certificate authority key is made: the Root, ' +
+                 'each Intermediate and each Issuing CA, the keys that also ' +
+                 'sign this service\'s CRLs and OCSP answers. **`auto` makes ' +
+                 'them in the HSM when one is configured** ' +
+                 '(keys.signingKeyToken names a token this process opened, ' +
+                 'and the keystore persists, as in product mode) and in ' +
+                 'software otherwise; `on` requires the HSM and refuses to ' +
+                 'build a CA without it (STS-PKI-0313); `off` keeps them in ' +
+                 'software. In the HSM a CA key is sensitive, cannot be ' +
+                 'extracted, may only sign, and signs off the event loop. A ' +
+                 'post-quantum or hybrid CA key, and a key the module cannot ' +
+                 'make, stays in software (STS-PKI-0314). A CA key already ' +
+                 'held is NOT moved when this changes: re-key it into the ' +
+                 'HSM on /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). ' +
+                 'Every process and cluster node needs the same token. ' +
+                 'Token-signing, TLS, Kerberos and data keys are not ' +
+                 'affected (keys.signingKeyStore is the token-signing keys\' ' +
+                 'setting).' },
+
+  // #2354: `pki.hsm-key-destroy` in common/key_renewal.ts, common/pki.js's
+  // `sweepHsmCaKeys()` and `destroySupersededHsmCaKey()`.
+  { key: 'pki.hsmKeyDestroyGraceDays', group: 'PKI',
+    label: 'Destroy a superseded CA key in the HSM after this many days',
+    env: 'STS_PKI_HSM_KEY_DESTROY_GRACE_DAYS', type: 'int', dflt: 30,
+    min: 0, max: 3650, runtime: true,
+    description: 'How long a certificate authority key in the HSM waits, ' +
+                 'once no CA holds it any more (a reissued Issuing CA, a ' +
+                 'rebuilt branch, a replaced Root, a re-key into the HSM, a ' +
+                 'removed realm), before the daily pki.hsm-key-destroy job ' +
+                 'destroys its key objects in the token. It also waits until ' +
+                 'the last certificate the key was certified by has expired, ' +
+                 'since nothing the CA signed outlives that. Destruction is ' +
+                 'irreversible and audited per key; 0 destroys nothing, and ' +
+                 'the superseded keys stay in the token as before.' },
+
   { key: 'pki.maxStoredObjects', group: 'PKI',
     label: 'Certificates and keys the workbench store keeps, per realm',
     env: 'STS_PKI_MAX_STORED_OBJECTS', type: 'int', dflt: 200,
@@ -9125,13 +10319,27 @@ const SETTINGS = [
     label: 'TLS client certificates one person may hold',
     env: 'STS_PKI_PERSON_TLS_CLIENT_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates one person may ' +
-                 'issue themselves on the user portal — one per browser or ' +
-                 'device. A revoked or expired certificate does not count. ' +
-                 'Past it the portal refuses (STS-PKI-0170) rather than ' +
-                 'revoking an older certificate somebody may still be using. ' +
-                 'Issuing one is also held to pki.personSelfService and to ' +
-                 'the two self-service rate limits above.' },
+    description: 'How many unexpired TLS client certificates one person ' +
+                 'may hold from the user portal — one per browser or ' +
+                 'device. A revoked certificate counts until it expires, ' +
+                 'so revoking one does not make room for another; a person ' +
+                 'already holding more keeps them. Past it the portal ' +
+                 'refuses (STS-PKI-0170). Issuing one is also held to ' +
+                 'pki.personSelfService and to the two self-service rate ' +
+                 'limits above.' },
+  // ASVS 5.0.0 5.2.4 (#2321): a person's SSH user certificates were bounded
+  // only by the rate limit and their lifetime (`common/ssh_user_ca.ts`).
+  { key: 'pki.personSshCertificateMax', group: 'PKI',
+    label: 'SSH user certificates one person may hold',
+    env: 'STS_PKI_PERSON_SSH_CERTIFICATE_MAX', type: 'int', dflt: 20,
+    min: 1, max: 500, runtime: true,
+    description: 'How many unexpired SSH user certificates one person may ' +
+                 'hold, whether they issued them on the user portal or an ' +
+                 'administrator did. A revoked certificate counts until it ' +
+                 'expires, because it is kept until then; an issuance that ' +
+                 'also makes an ML-DSA certificate counts two. Past it the ' +
+                 'issuance is refused (STS-SSHCA-0012, HTTP 429) until one ' +
+                 'expires.' },
   // AND FOR A PERSON'S SIGNING KEY PAIRS (#1290, rcbj, 2026-11-03): the RFC
   // 7523 and RFC 7522 key pairs on /portal/signing-key hold several per
   // profile now, the TLS card's way, and this is that card's cap again —
@@ -9140,14 +10348,17 @@ const SETTINGS = [
     label: 'Signing key pairs one person may hold per profile',
     env: 'STS_PKI_PERSON_SIGNING_KEY_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid assertion signing key pairs one ' +
+    description: 'How many unexpired assertion signing key pairs one ' +
                  'person may hold for EACH profile — RFC 7523 (JWT) and RFC ' +
                  '7522 (SAML 2.0) are counted separately — whether issued ' +
                  'on the user portal, issued by an administrator or ' +
-                 'uploaded. A revoked or expired key pair does not count. ' +
+                 'uploaded. A revoked key pair counts until it expires, ' +
+                 'except one revoked in the same act that issues its ' +
+                 'replacement (a remote PEP\'s key rotated with ' +
+                 'revokePrevious), which stops counting at once; one ' +
+                 'revoked on its own and replaced afterwards still counts. ' +
                  'Past it the portal replaces its Generate button with a ' +
-                 'note and every door refuses (STS-PKI-0223) rather than ' +
-                 'revoking an older key pair somebody may still be using.' },
+                 'note and every door refuses (STS-PKI-0223).' },
   // THE SAME CAP FOR AN APPLICATION (2026-09-13), which holds one to
   // authenticate at the token endpoint under RFC 8705 section 2.1 and to bind
   // its tokens under section 3. A setting of its own because the reason for
@@ -9157,15 +10368,13 @@ const SETTINGS = [
     label: 'TLS client certificates one application may hold',
     env: 'STS_PKI_APPLICATION_TLS_CLIENT_CERTIFICATE_MAX', type: 'int',
     dflt: 5, min: 1, max: 100, runtime: true,
-    description: 'How many still-valid TLS client certificates an ' +
+    description: 'How many unexpired TLS client certificates an ' +
                  'administrator may issue one application from its ' +
                  'Credentials section on /admin/applications or ' +
                  'POST /admin-api/applications/issue-tls-client-certificate ' +
                  '— one per instance, or two while a certificate is being ' +
-                 'rotated. A revoked or expired certificate does not count. ' +
-                 'Past it the issue is refused (STS-PKI-0180) rather than ' +
-                 'revoking a certificate a running instance may still be ' +
-                 'presenting.' },
+                 'rotated. A revoked certificate counts until it expires. ' +
+                 'Past it the issue is refused (STS-PKI-0180).' },
   // A REQUESTER'S MESSAGE-SIGNING CERTIFICATES (#521, 2026-10-28), from the
   // realm's `message-signing` Issuing CA — `common/tls_client_certificates.js`,
   // PURPOSES. One setting for both kinds of holder: either is issued them by
@@ -9175,13 +10384,12 @@ const SETTINGS = [
     label: 'Message-signing certificates one holder may hold',
     env: 'STS_PKI_MESSAGE_SIGNING_CERTIFICATE_MAX', type: 'int', dflt: 5,
     min: 1, max: 100, runtime: true,
-    description: 'How many still-valid message-signing certificates (the ' +
+    description: 'How many unexpired message-signing certificates (the ' +
                  'ones a WS-Trust requester signs its request with) an ' +
                  'administrator may issue one person or one application, ' +
                  'from /admin/users, /admin/applications or /admin-api. A ' +
-                 'revoked or expired certificate does not count. Past it the ' +
-                 'issue is refused (STS-PKI-0220) rather than revoking a ' +
-                 'certificate somebody may still be signing with.' },
+                 'revoked certificate counts until it expires. Past it the ' +
+                 'issue is refused (STS-PKI-0220).' },
 
   // ---------------------------------------------------------------------
   // A PINNED KEY PAIR AS A REAL SIGNER (2026-09-27, #263). rcbj's decision:
@@ -9409,6 +10617,35 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH (#2403, ASVS
+  // 5.0.0 1.3.6, #2480). A certificate names its CRL and OCSP
+  // addresses, so in product they are vetted and pinned like
+  // every other outbound request. A private address is dialled
+  // when security.outboundAllowedHosts admits it. An enterprise CA
+  // publishing its CRL on an internal host is the case this list
+  // exists for: a listed host is dialled even when the outbound
+  // list omits it or does not admit its address, the connection
+  // is pinned, and a cloud metadata address is still refused.
+  { key: 'pki.revocationInternalHosts', group: 'PKI',
+    label: 'Internal hosts revocation may be fetched from',
+    env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'In product mode a CRL distribution point, OCSP responder ' +
+                 'or LDAP directory a certificate names is dialled when ' +
+                 'its host is a private, loopback, link-local or reserved ' +
+                 'address, and the connection is pinned to the address ' +
+                 'that was checked, when `security.outboundAllowedHosts` ' +
+                 'admits it; one the list does not admit is refused ' +
+                 '(STS-PKI-0326). Hosts listed here are dialled anyway and ' +
+                 'pinned, and are still refused when one is, or resolves ' +
+                 'to, a cloud metadata address: comma separated, an exact ' +
+                 'name or a leading dot for a whole domain, such as ' +
+                 '.pki.example.internal. A literal public IP address ' +
+                 'listed here is dialled and pinned. One named only in ' +
+                 '`security.outboundAllowedHosts` is dialled and pinned in ' +
+                 'product, and one named in neither is refused. Empty, the ' +
+                 'default, lists none. Development mode dials an address ' +
+                 'the outbound list allows, unpinned, whatever this says.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -9904,15 +11141,21 @@ const SETTINGS = [
     label: 'Policy export signing algorithm',
     env: 'STS_PKI_POLICY_EXPORT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA',
-                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
-    dflt: 'RS256', runtime: true,
+                 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+      .concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a policy export from Directory → ' +
                  'Policies is signed with (#1713). Each export is signed ' +
                  'by a fresh key of this algorithm, certified by this ' +
                  'realm\'s Policy Export Signing CA, and the document ' +
                  'carries that certificate and its whole chain in the x5c. ' +
-                 'RS256 by default: the algorithm of the realm\'s own JOSE ' +
-                 'signing key. An RSA key is 3072 bits. A change applies ' +
+                 'ES384 by default since #2529 (RS256 kept on an upgraded ' +
+                 'install): the algorithm of the realm\'s own JOSE ' +
+                 'signing key. An RSA key is 3072 bits; the composite ' +
+                 'ML-DSA algorithms (ML-DSA-87-ES384, ML-DSA-65-ES384 and ' +
+                 'the other five of draft-ietf-jose-pq-composite-sigs) ' +
+                 'are hybrids, certified under RFC 10073. ' +
+                 'A change applies ' +
                  'to the next export; an export already made keeps the ' +
                  'algorithm it was signed with.' },
   // The signer truststore's file layer (#1360): a PEM bundle read at start
@@ -10365,6 +11608,45 @@ const SETTINGS = [
                  'says it is valid (its exp). A resource server must not ' +
                  'use a list past it.' },
 
+  // THE STATUS LIST'S SIGNING ALGORITHM (#2694). It was RS256, or the
+  // realm's post-quantum default under `keys.pqcOnly` (#1368), with no
+  // choice. RS256 is still the default and still means exactly that: the
+  // value goes through `helpers.usableSigningAlg()`, and the only refusal
+  // RS256 meets is `keys.pqcOnly`'s. The list is signed off the event loop
+  // (`signingKeyForAsync()`, `signJwsAsync()`, the CWT's
+  // `statusListCwtAsync()`). ONE ALGORITHM SIGNS BOTH FORMS, so the list is
+  // what both can sign: the status list's COSE table (`cose.status`), which
+  // is every classical asymmetric JWS algorithm, ML-DSA-44, -65 and -87
+  // (RFC 9964) and, since #2686, the five draft -07 composites at their
+  // provisional COSE numbers, which `vc_status_codec.ts`'s `cwtInput()`
+  // signs. SLH-DSA and the two -03 composites have no COSE identifier, and
+  // an algorithm the CWT form could not sign would fail every resource
+  // server that asks for that form, so they are not offered. The token's header names the
+  // alg and the published kid of the key that signed it, which is in
+  // /oauth2/jwks.
+  { key: 'oauth2.accessTokenStatusListSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Access-token status list signing algorithm',
+    env: 'STS_OAUTH2_ACCESS_TOKEN_STATUS_LIST_SIGNING_ALG', type: 'enum',
+    enumValues: algorithmRegistry.asymmetricJoseNames()
+      .filter(function (alg) {
+        return Object.prototype.hasOwnProperty.call(
+          algorithmRegistry.coseIdsByName('cose.status'), alg);
+      }),
+    dflt: 'RS256', runtime: true,
+    description: 'The algorithm the realm\'s access-token status list is ' +
+                 'signed with, in both its JWT and its CWT form, by this ' +
+                 'realm\'s key for it; the token names the alg and the kid, ' +
+                 'and the key is in /oauth2/jwks. RS256 by default, as ' +
+                 'before. ML-DSA-44, -65 and -87 are post-quantum and need ' +
+                 'keys.postQuantumSigning on, and a resource server that ' +
+                 'verifies them; with it off, or with keys.pqcOnly on for ' +
+                 'RS256, the realm\'s default algorithm signs instead. ' +
+                 'The five composite ML-DSA algorithms with a COSE ' +
+                 'identifier are offered on the same terms; SLH-DSA and ' +
+                 'the other two composites are not: the CWT form has no ' +
+                 'identifier for them. A ' +
+                 'changed choice takes effect at the next fetch.' },
+
   { key: 'oauth2.maxRevokedJtis', group: 'OAuth 2.0 / OIDC',
     label: 'Most revoked token ids kept per realm',
     env: 'STS_OAUTH2_MAX_REVOKED_JTIS', type: 'int', dflt: 100000,
@@ -10374,14 +11656,13 @@ const SETTINGS = [
                  'once its token has expired (the hourly ' +
                  'oauth2.expired-token-purge), so this bounds only the ' +
                  'revocations of tokens still unexpired and of tokens whose ' +
-                 'expiry is not known. At the cap an expired revocation is ' +
-                 'dropped first; only when there is none is the revocation ' +
-                 'of the token that expires SOONEST forgotten — **and that ' +
-                 'token is then accepted again by every check that asks ' +
-                 'only this register** (introspection, UserInfo, the ' +
-                 'refresh grant), until it expires. Each such loss is ' +
-                 'logged as STS-OAUTH-0787. Raise it rather than lower it: ' +
-                 'a revocation is about a hundred bytes.' },
+                 'expiry is not known. At the cap the expired revocations ' +
+                 'are dropped (at most once a minute); **an unexpired ' +
+                 'revocation is never forgotten**: with none expired the ' +
+                 'register grows past the cap, logged as STS-OAUTH-1024, ' +
+                 'and each revocation goes when its token expires. Raise ' +
+                 'it rather than lower it: a revocation is about a hundred ' +
+                 'bytes.' },
 
   { key: 'oauth2.clockSkewS', group: 'OAuth 2.0 / OIDC',
     label: 'Token clock skew (s)',
@@ -10442,6 +11723,52 @@ const SETTINGS = [
   // because this file requires nothing from this repository;
   // `tests/refresh_token_encryption.js` fails if the two ever differ.
   // ---------------------------------------------------------------------
+  // THE REFRESH TOKEN'S SIGNING ALGORITHM (#2694). A refresh token is a
+  // nested JWT: a JWS this realm signs, sealed in a JWE to this realm alone
+  // (`refresh_token_crypto.ts`, the two encryption rows below). Until #2694
+  // the inner JWS had no choice of its own and was signed with the access
+  // token's algorithm (`accessTokenAlg()`), which is what `access-token`, the
+  // default, still does — so nothing anybody was sent changes. Any other
+  // value is every asymmetric JWS algorithm the access token offers, for
+  // the same reason: every grant mints the refresh token through
+  // `refreshTokenAsync()`, whose signature is made on libuv's thread pool
+  // (#820) with a post-quantum key made off the event loop (#657). The
+  // refresh grant verifies whatever alg the token NAMES against this realm's
+  // keys (`helpers.verifyOwnJws()`), so changing this strands no token
+  // already issued. `keys.postQuantumSigning` off still wins: the realm's
+  // default signs instead and STS-KEYS-0178 says so once.
+  //
+  // A SETTING OF ITS OWN, BESIDE THE ENCRYPTION ROWS (rcbj, 2026-12-12:
+  // "separate refresh token signing, encryption configuration settings").
+  // Signing and encryption are separate rows and neither drives the other;
+  // an explicit value here is independent of `keys.signingAlgorithms`, the
+  // signature policy's default and the access token's row. The DEFAULT
+  // follows the access token rather than naming a literal, because that is
+  // what a refresh token was signed with until now:
+  // oauth2.accessTokenSigningAlg is ES384 on a new install and `default` (RS256) on one upgraded from
+  // 1.1, so no one literal reproduces both. It sits here, on the same page
+  // and in the same `alg` labelling as the two encryption rows, the console
+  // drawing all three with the one enum control.
+  { key: 'oauth2.refreshTokenSigningAlg', group: 'OAuth 2.0 / OIDC',
+    label: 'Refresh token signing: algorithm (alg)',
+    env: 'STS_OAUTH2_REFRESH_TOKEN_SIGNING_ALG', type: 'enum',
+    enumValues: ['access-token'].concat(
+      algorithmRegistry.asymmetricJoseNames()),
+    dflt: 'access-token', runtime: true,
+    description: 'The JWS algorithm of the signed JWT inside every refresh ' +
+                 'token, by this realm\'s key for it; the JWE around it is ' +
+                 'oauth2.refreshTokenEncryptionAlg and ' +
+                 'oauth2.refreshTokenEncryptionEnc. access-token, the ' +
+                 'default, signs it with the access token\'s algorithm, as ' +
+                 'before. A named authorization server may carry its own ' +
+                 '(refresh_token_signing_alg). The post-quantum choices ' +
+                 '(ML-DSA, SLH-DSA and the composite ML-DSA algorithms) need ' +
+                 'keys.postQuantumSigning on; with it off the realm\'s ' +
+                 'default algorithm signs instead. Under FAPI 1.0 Advanced ' +
+                 'anything but PS256 or ES256 is replaced by PS256. A ' +
+                 'refresh token already issued is redeemed whatever this ' +
+                 'says.' },
+
   { key: 'oauth2.refreshTokenEncryptionAlg', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: key management (alg)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ALG', type: 'enum',
@@ -10453,6 +11780,12 @@ const SETTINGS = [
                  'A128GCMKW', 'A192GCMKW', 'A256GCMKW', 'dir']),
     // NO PBES2 (ASVS 5.0.0 11.4.4): the realm's secret is random, and
     // stretching it as a password would cost a PBKDF2 run at every refresh.
+    // CNSA 1.0 (#2712, rcbj 2026-12-12: the refresh token's encryption
+    // defaults follow the latest NSA-published minimums for classical
+    // algorithms). A256KW is AES-256 key wrap (RFC 3394), which is CNSA 1.0's
+    // symmetric algorithm at its required size, so the default already
+    // complied and stays. No post-quantum or hybrid default: ML-KEM and HPKE
+    // stay selectable, and rcbj moves the default when he decides to.
     // A256KW SINCE 2026-10-21 (#820, rcbj's decision; it was RSA-OAEP-256).
     // A refresh token is sealed by this realm to itself, so a public key
     // buys nothing; RSA cost a private-key decrypt and an encryption on the
@@ -10477,39 +11810,69 @@ const SETTINGS = [
                  'needs no key and changes nothing a client sees; ' +
                  'HPKE-10-KE (X-Wing) makes a refresh token captured today ' +
                  'safe against a future quantum adversary as well as a ' +
-                 'classical one.' },
+                 'classical one. A256KW, the default, is AES-256 key wrap, ' +
+                 'which meets CNSA 1.0; A128KW, A192KW and their GCM forms ' +
+                 'are below it. A named authorization server may carry its ' +
+                 'own (refresh_token_encryption_alg).' },
 
   { key: 'oauth2.refreshTokenEncryptionEnc', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: content (enc)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_ENC', type: 'enum',
     enumValues: ['A128GCM', 'A192GCM', 'A256GCM', 'A128CBC-HS256',
                  'A192CBC-HS384', 'A256CBC-HS512'],
+    // A256GCM is AES-256 in GCM, CNSA 1.0's content encryption at its
+    // required key size (#2712), so the default complies as it stands. The
+    // 128- and 192-bit choices stay offered for an operator who asks for
+    // them, and the description says they are below CNSA 1.0.
     dflt: 'A256GCM', runtime: true,
     // A CBC-HMAC value is held to crypto.allowCbcJwe (#1486).
     onlyWhile: 'allowsCbcJwe',
     onlyWhileValues: ['A128CBC-HS256', 'A192CBC-HS384', 'A256CBC-HS512'],
     description: 'The JWE content encryption algorithm for refresh tokens. ' +
+                 'A256GCM, the default, is AES-256, which CNSA 1.0 requires; ' +
+                 'the 128- and 192-bit choices are below it. A named ' +
+                 'authorization server may carry its own ' +
+                 '(refresh_token_encryption_enc). ' +
                  'Like the alg above, it is read on every issuance and a ' +
                  'change strands no token already issued.' },
 
   { key: 'oauth2.refreshTokenEncryptionKeyBits', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: RSA key size (bits)',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_KEY_BITS', type: 'int',
-    dflt: strongerInProduct(3072, 2048), derived: true,
+    // 3072 IN EVERY MODE SINCE #2712 (rcbj, 2026-12-12: CNSA 1.0's RSA
+    // minimum). It was strongerInProduct(3072, 2048). 2048 stays selectable
+    // for an operator who sets it, and so that an override stored before the
+    // change still loads, but the description says it is below CNSA 1.0.
+    // NOTHING ALREADY ISSUED IS STRANDED: the key is made with the realm's
+    // key set and never regenerated because this changed, so a realm keeps
+    // the key it has until a rotation (`helpers.rotateRefreshTokenKeys()`),
+    // and a rotation RETIRES the old set, which still opens every token
+    // sealed under it for its grace. A development realm makes a new set at
+    // every start anyway.
+    dflt: 3072,
     min: 2048, max: 4096, step: 1024, runtime: true,
     description: 'The modulus of the RSA key each realm encrypts refresh ' +
-                 'tokens to under RSA-OAEP. Each realm has its own, made ' +
+                 'tokens to under RSA-OAEP. 3072 by default in every mode, ' +
+                 'CNSA 1.0\'s minimum; 2048 is still accepted and is below ' +
+                 'it. Each realm has its own, made ' +
                  'with its key set, so a change reaches keys made AFTER it ' +
                  'and never a key that exists — rotating the realm\'s keys ' +
-                 'is how to apply it.' },
+                 'is how to apply it, and a token sealed under the key it ' +
+                 'replaces still opens through the rotation\'s grace.' },
 
   { key: 'oauth2.refreshTokenEncryptionCurve', group: 'OAuth 2.0 / OIDC',
     label: 'Refresh token encryption: EC curve',
     env: 'STS_OAUTH2_REFRESH_TOKEN_ENCRYPTION_CURVE', type: 'enum',
-    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-256', runtime: true,
+    // P-384 SINCE #2712 (CNSA 1.0's ECDH curve; it was P-256). P-256 stays
+    // offered, for the key size's two reasons, and is described as below
+    // CNSA 1.0. The same argument holds: a realm's EC key is not remade
+    // because this changed.
+    enumValues: ['P-256', 'P-384', 'P-521'], dflt: 'P-384', runtime: true,
     description: 'The curve of the EC key each realm encrypts refresh tokens ' +
-                 'to under ECDH-ES. Like the key size, a change reaches keys ' +
-                 'made after it.' },
+                 'to under ECDH-ES. P-384 by default, CNSA 1.0\'s curve; ' +
+                 'P-256 is below it. Like the key size, a change reaches ' +
+                 'keys made after it, and a token sealed under the key a ' +
+                 'rotation replaces still opens through its grace.' },
 
   // RFC 9101, THE JWT-SECURED AUTHORIZATION REQUEST (2026-09-13). Eight rows
   // (ten since #35's two below; with RFC 9396's
@@ -10550,10 +11913,13 @@ const SETTINGS = [
     env: 'STS_OAUTH2_REQUEST_URI_TIMEOUT_MS', type: 'int', dflt: 5000,
     min: 250, max: 60000, runtime: true,
     description: 'How long the authorization endpoint waits for a ' +
-                 'registered request_uri (RFC 9101 section 5.2) to answer ' +
-                 'before refusing the request with invalid_request_uri. A ' +
-                 'browser is waiting on it, which is why it is short; section ' +
-                 '10.4 asks for a timeout by name.' },
+                 'registered request_uri (RFC 9101 section 5.2) before ' +
+                 'refusing the request with invalid_request_uri. It bounds ' +
+                 'the whole fetch, from the wait for a connection through ' +
+                 'the handshake to the last byte of the answer, as well as ' +
+                 'any pause while the answer arrives. A browser is waiting ' +
+                 'on it, which is why it is short; section 10.4 asks for a ' +
+                 'timeout by name.' },
 
   { key: 'oauth2.requestUriMaxBytes', group: 'OAuth 2.0 / OIDC',
     label: 'request_uri largest response (bytes)',
@@ -10960,6 +12326,19 @@ const SETTINGS = [
                  '`claims_supported` either way, and `aud_sub` is ' +
                  'unaffected (it is in an ID Token only where an ' +
                  'administrator recorded one for that client).' },
+  // #2446: whether the portal offers Connected claim sources. On by
+  // default. The claims this realm releases itself are not this switch.
+  { key: 'oauth2.claimsAggregation', group: 'OAuth 2.0 / OIDC',
+    label: 'Claims aggregation',
+    env: 'STS_OAUTH2_CLAIMS_AGGREGATION', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Whether the user portal offers Connected claim sources ' +
+                 '(`/portal/claim-sources`), where a person links a ' +
+                 'Claims Provider for OpenID Connect claims aggregation ' +
+                 '(#147). On by default. Off hides that page and refuses a ' +
+                 'new link and its callback; a person may still unlink. It ' +
+                 'does not stop the claims from links already made, nor ' +
+                 'the claims this realm releases itself.' },
   // THE `did` CLAIM (#693, phase 2): a person's preferred, proved DID
   // released to a client they consented to. Off by default, and
   // `oauth-oidc/did_claim.ts` holds every other condition.
@@ -10982,6 +12361,22 @@ const SETTINGS = [
                  'defeats the unlinkability those exist for. A claim called ' +
                  '`did` from any other layer is removed. Off: the scope is ' +
                  'not advertised and the claim is never released.' },
+  { key: 'oauth2.claimsLocales', group: 'OAuth 2.0 / OIDC',
+    label: 'Claims languages',
+    env: 'STS_OAUTH2_CLAIMS_LOCALES', type: 'csv', dflt: 'en-US',
+    runtime: true,
+    description: 'The language tags discovery lists in ' +
+                 'claims_locales_supported, before any tag that is only ' +
+                 'stored on a person (#1328, OpenID Connect Core 1.0 ' +
+                 'section 5.2). A claims_locales authorization parameter ' +
+                 'selects a stored language of name, given_name, ' +
+                 'family_name, middle_name, nickname, address, profile and ' +
+                 'website: one language replaces the untagged claim, and ' +
+                 'several also return claim#tag. A tag that is not ' +
+                 'well-formed or not stored is skipped, never an error. ' +
+                 'Tags are BCP 47, comma-separated. An empty list is ' +
+                 'treated as en-US. Stored tags are added to discovery ' +
+                 'whether or not they are listed here.' },
   { key: 'oauth2.sessionManagement', group: 'OAuth 2.0 / OIDC',
     label: 'OpenID Connect Session Management',
     env: 'STS_OAUTH2_SESSION_MANAGEMENT', type: 'bool', dflt: false,
@@ -11071,8 +12466,10 @@ const SETTINGS = [
                  'like its ID Token. The POSTs go out after the sign-out has ' +
                  'answered, through the outbound policy ' +
                  '(federation.outbound, https with the certificate verified, ' +
-                 'and no ' +
-                 'internal address in product mode), and each outcome is an ' +
+                 'and, in product, a private address dialled and pinned ' +
+                 'when security.outboundAllowedHosts admits it, while a ' +
+                 'literal public IP address and a cloud metadata address ' +
+                 'are refused), and each outcome is an ' +
                  'audit row. A session that EXPIRES sends too while ' +
                  'oauth2.backchannelLogoutOnExpiry is on, and so does one an ' +
                  'administrator disables. Each delivery is a persisted row ' +
@@ -11429,6 +12826,43 @@ const SETTINGS = [
                  'adminApi.programWritesPerSubject are counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
 
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): a PERSON's writes are also
+  // counted in a window of seconds, because 1200 in ten minutes can be spent
+  // in one burst. 40 in ten seconds is four a second for ten seconds — a
+  // console page that posts several acts at once, an administrator clicking
+  // through a list as fast as they can — and still stops a script. A
+  // program's writes are never counted by it: the rule above that a
+  // program's writes are unlimited by default stays exactly as it is.
+  // PROCESS-WIDE for the rows above' reason.
+  { key: 'adminApi.burstWritesPerSubject', group: 'Management API',
+    label: 'Management API writes per person in a burst',
+    env: 'ADMIN_API_BURST_WRITES_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(40, 0), derived: true,
+    min: 0, max: 1000000,
+    perProcess: true,
+    runtime: true,
+    description: 'How many changes one signed-in administrator may make ' +
+                 'through /admin-api (the admin console included) in an ' +
+                 'adminApi.burstWindowS window, beside ' +
+                 'adminApi.writesPerSubject: the bound on how fast, where ' +
+                 'that one is the bound on how many. Past it a change is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while adminApi.writesPerSubject is ' +
+                 'on, and never to a program\'s token. 0 means no burst ' +
+                 'bound, which is the development default. Product mode ' +
+                 'defaults to 40.' },
+
+  { key: 'adminApi.burstWindowS', group: 'Management API',
+    label: 'Management API burst window (seconds)',
+    env: 'ADMIN_API_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600,
+    perProcess: true,
+    runtime: true,
+    description: 'The window adminApi.burstWritesPerSubject is counted in, ' +
+                 'in seconds. A fixed window, as every rate limit here is. ' +
+                 'A value longer than adminApi.writeWindowS is counted as ' +
+                 'that window.' },
+
   { key: 'admin.openWhenEmpty', group: 'Admin console',
     label: 'Open until the bootstrap administrator signs in',
     env: 'ADMIN_OPEN_WHEN_EMPTY', type: 'bool', dflt: true, runtime: true,
@@ -11637,12 +13071,14 @@ const SETTINGS = [
                  'so they are clients that can be exercised rather than rows ' +
                  'on a page. The console and the portal SIGN IN THROUGH ' +
                  'their entries (/admin/callback and /portal/callback), so ' +
-                 'turning this off, or deleting one, leaves that surface ' +
-                 'unable to sign anybody in until an entry exists again. ' +
-                 'This container is the registry — an ldapmodify of it is a ' +
-                 'configuration change. ON by default. Seeded only where the ' +
-                 'identifier is free, so an operator who deleted one has it ' +
-                 'stay deleted until the next restart.' },
+                 'turning this off leaves that surface unable to sign ' +
+                 'anybody in until an entry exists again. Deleting one is ' +
+                 'refused: the entry stays, and its redirect URIs, secret, ' +
+                 'scopes and other attributes can still be changed. This ' +
+                 'container is the registry — an ldapmodify of an attribute ' +
+                 'is a configuration change. ON by default. Seeded only ' +
+                 'where the identifier is free, so an edit of an existing ' +
+                 'entry survives a restart.' },
 
   // --- Federation ----------------------------------------------------------
   //
@@ -11784,7 +13220,7 @@ const SETTINGS = [
                  'partner here is USUALLY THIS PROCESS: a trust realm is a ' +
                  'logical copy of this service, and the first thing anybody ' +
                  'asks a brand-new realm for is its JWKS — which is what ' +
-                 'brings that realm\'s eleven post-quantum keys into being, ' +
+                 'brings that realm\'s twelve post-quantum keys into being, ' +
                  'one of which is an SLH-DSA-SHAKE-128s key generation of ' +
                  'about five seconds. 5000 was a budget that only ever ' +
                  'worked because this service USED TO BLOCK while it ' +
@@ -11963,20 +13399,36 @@ const SETTINGS = [
   { key: 'federation.jwtAlgorithms', group: 'Federation',
     label: 'Algorithms accepted on a partner\'s JWT',
     env: 'STS_FEDERATION_JWT_ALGORITHMS', type: 'csv',
-    dflt: 'RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512',
+    // ACCEPT ON (#2685, rcbj's decision of 2026-12-12): the default names
+    // every post-quantum JOSE algorithm as well, so a partner's ML-DSA,
+    // SLH-DSA or composite ID Token verifies wherever this realm accepts a
+    // post-quantum signature at all. The setting only narrows, and
+    // `familyAlgorithms()` admits an AKP key's `alg` only while
+    // `keys.postQuantumSigning` is on, so with that off the default is the
+    // classical list it was. Nothing this realm SENDS reads this setting.
+    // An install that wrote its own list keeps it.
+    dflt: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256',
+           'ES384', 'ES512'].concat(algorithmRegistry.postQuantumJoseNames())
+      .join(','),
     runtime: true,
-    // Mirrors the two key families of federation/federation_sp.ts's
-    // familyAlgorithms().
+    // Mirrors the three key families of federation/federation_sp.ts's
+    // familyAlgorithms(): RSA, EC and, since #2685, AKP.
     csvValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
-                'ES256', 'ES384', 'ES512'],
+                'ES256', 'ES384', 'ES512']
+      .concat(algorithmRegistry.postQuantumJoseNames()),
+    ordered: true,
     description: 'The JWS algorithms an ID Token or a JWT access token from ' +
                  'a federation partner may be signed with. It NARROWS rather ' +
                  'than widens: the algorithm family still comes from the ' +
                  'partner\'s KEY (an RSA key admits only RS*/PS*, an EC key ' +
-                 'only ES*), which is the rule that stops a token nominating ' +
+                 'only ES*, an AKP key only the one alg it names), which is ' +
+                 'the rule that stops a token nominating ' +
                  'HS256 being verified with a public key as its secret, and ' +
                  'no value here can reintroduce `none` or an HMAC. Remove ' +
-                 'RS256 to require a partner to use something stronger.' },
+                 'RS256 to require a partner to use something stronger. The ' +
+                 'post-quantum names (ML-DSA, SLH-DSA and the composite ' +
+                 'ML-DSA algorithms, an AKP key\'s) are accepted only while ' +
+                 'keys.postQuantumSigning is on.' },
 
   { key: 'federation.spNameIdFormat', group: 'Federation',
     label: 'NameIDFormat in this service\'s SP metadata',
@@ -12108,6 +13560,35 @@ const SETTINGS = [
                  'where it is read (rsa-sha256 is used, logged once, ' +
                  'STS-CORE-0106) and setting it is refused (STS-CORE-0103).' },
 
+  { key: 'saml2.signatureAlgorithm', group: 'SAML 2.0 assertions',
+    label: 'XML signature algorithm',
+    env: 'STS_SAML2_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('saml2') },
+  { key: 'saml2.xmlComposites', group: 'SAML 2.0 assertions',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'saml2.xmlComposites', env: 'STS_SAML2_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('saml2') },
+  { key: 'saml11.signatureAlgorithm', group: 'SAML 1.1 assertions',
+    label: 'XML signature algorithm',
+    env: 'STS_SAML11_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('saml11') },
+  { key: 'saml11.xmlComposites', group: 'SAML 1.1 assertions',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'saml11.xmlComposites', env: 'STS_SAML11_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('saml11') },
+
   { key: 'saml.canonicalizationAlgorithm', group: 'SAML',
     label: 'XML canonicalization',
     env: 'STS_SAML_CANONICALIZATION_ALGORITHM', type: 'enum',
@@ -12153,6 +13634,58 @@ const SETTINGS = [
                  'DEVELOPMENT MODE ONLY — in product mode it is ignored ' +
                  'where it is read (logged once, STS-CORE-0106) and turning ' +
                  'it on is refused (STS-CORE-0103).' },
+
+  // ASVS 5.0.0 11.2.3 (rcbj, 2026-12-01; the floor moved to 3072 in #2461).
+  // Product holds a new XML signature to 3072 bits, the same floor a new
+  // peer key meets in JOSE, certificates and PKINIT. Development keeps
+  // none, so a partner on any key can be exercised, as the XML ECDSA curve
+  // rule does. `common/crypto.js`'s `xmlRsaFloorProblem()` reads both rows.
+  { key: 'saml.xmlSignatureMinRsaBits', group: 'SAML',
+    label: 'Smallest RSA key an XML signature is accepted from (bits)',
+    env: 'STS_SAML_XML_SIGNATURE_MIN_RSA_BITS', type: 'int',
+    dflt: strongerInProduct(3072, 0), derived: true,
+    min: 0, max: 16384, runtime: true,
+    description: 'An XML signature this service VERIFIES — a SAML service ' +
+                 'provider\'s request or metadata, a federation partner\'s ' +
+                 'Response, an RFC 7522 assertion, WS-Trust, WS-Federation, ' +
+                 'the Redirect binding — made with an RSA key smaller than ' +
+                 'this is refused before any cryptography (STS-KEYS-0255), ' +
+                 'and logged once per key naming the certificate\'s subject ' +
+                 'and the key digest to exempt it with. Product mode ' +
+                 'defaults to 3072, the floor JOSE, certificates and PKINIT ' +
+                 'already hold; development to 0, no floor. To accept one ' +
+                 'old partner, list its key in ' +
+                 'saml.xmlSignatureRsaExemptKeys rather than lowering this ' +
+                 'for every partner of the realm.' },
+
+  { key: 'saml.xmlSignatureRsaExemptKeys', group: 'SAML',
+    label: 'RSA keys accepted under the XML signature floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_EXEMPT_KEYS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'The keys saml.xmlSignatureMinRsaBits does not apply to, ' +
+                 'each as the lowercase hex SHA-256 of its ' +
+                 'SubjectPublicKeyInfo (colons are ignored) — the value the ' +
+                 'refusal\'s log line (STS-KEYS-0255) prints. A key is what ' +
+                 'every XML path has in hand, so this covers a service ' +
+                 'provider, a federation partner, a WS-Trust or ' +
+                 'WS-Federation signer and an RFC 7522 issuer alike. An ' +
+                 'entry that is no key\'s digest matches nothing. Empty by ' +
+                 'default.' },
+  // #2404's upgrade step (rcbj's decision on the review of #2408): the keys
+  // registered under the floor before 1.2.0 keep verifying through 1.2.x.
+  // 1.3.0 turns this default off.
+  { key: 'saml.xmlSignatureRsaHonourGrandfathered', group: 'SAML',
+    label: 'Keep accepting RSA keys registered before the floor',
+    env: 'STS_SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Whether a partner\'s RSA key under ' +
+                 'saml.xmlSignatureMinRsaBits that was already registered ' +
+                 'when 1.2.0 first ran in this realm (grandfathered, ' +
+                 'STS-SAML-0122) keeps verifying XML signatures. A key ' +
+                 'registered afterwards is refused whatever this says. On by ' +
+                 'default through 1.2.x; 1.3.0 turns it off, so add each ' +
+                 'grandfathered key\'s digest to ' +
+                 'saml.xmlSignatureRsaExemptKeys to keep it.' },
 
   { key: 'saml.organizationName', group: 'SAML',
     label: 'Metadata OrganizationName',
@@ -12875,6 +14408,20 @@ const SETTINGS = [
 
   // --- WS-Trust ------------------------------------------------------------
 
+  { key: 'wstrust.signatureAlgorithm', group: 'WS-Trust',
+    label: 'XML signature algorithm',
+    env: 'STS_WSTRUST_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('wstrust') },
+  { key: 'wstrust.xmlComposites', group: 'WS-Trust',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'wstrust.xmlComposites', env: 'STS_WSTRUST_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('wstrust') },
   { key: 'wstrust.tokenLifetimeMin', group: 'WS-Trust',
     label: 'Token lifetime (minutes)',
     env: 'STS_WSTRUST_TOKEN_LIFETIME_MIN', type: 'int', dflt: 60, min: 1,
@@ -12901,7 +14448,7 @@ const SETTINGS = [
     env: 'STS_WSTRUST_JWT_ALGORITHM', type: 'enum',
     enumValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                  'ES256', 'ES384', 'ES512', 'EdDSA'],
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The alg of the JWT this STS returns for TokenType ' +
                  'urn:ietf:params:oauth:token-type:jwt, signed with this ' +
                  'realm\'s key for that algorithm and published in ' +
@@ -12909,7 +14456,8 @@ const SETTINGS = [
                  'classical only: an HMAC would need a secret this exchange ' +
                  'does not have, and a post-quantum signature is computed on ' +
                  'libuv\'s thread pool, which this synchronous endpoint does ' +
-                 'not reach.' },
+                 'not reach. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   certificateHeaderSetting('wstrust.jwtCertificateHeader', 'WS-Trust',
     'STS_WSTRUST_JWT_CERTIFICATE_HEADER', 'JWT certificate header',
@@ -13165,6 +14713,20 @@ const SETTINGS = [
   // relying party's REGISTERED reply address only. A wsignin1.0 is unsigned,
   // so the relying-party switch closes a door rather than proving who opened
   // it.
+  { key: 'wsfed.signatureAlgorithm', group: 'WS-Federation',
+    label: 'XML signature algorithm',
+    env: 'STS_WSFED_SIGNATURE_ALGORITHM', type: 'enum',
+    enumValues: [''].concat(XML_SIGNATURE_NAMES,
+                            XML_COMPOSITE_SIGNATURE_NAMES),
+    dflt: '', runtime: true,
+    onlyWhile: 'usesBrokenAlgorithms', onlyWhileValues: ['rsa-sha1'],
+    description: xmlSurfaceSignatureDescription('wsfed') },
+  { key: 'wsfed.xmlComposites', group: 'WS-Federation',
+    label: 'Composite XML algorithms (provisional)',
+    path: 'wsfed.xmlComposites', env: 'STS_WSFED_XML_COMPOSITES',
+    type: 'csv', dflt: '', runtime: true,
+    csvValues: Object.keys(XML_COMPOSITE_IDS.ids), ordered: true,
+    description: xmlSurfaceCompositesDescription('wsfed') },
   { key: 'wsfed.idpInitiatedSso', group: 'WS-Federation',
     label: 'Identity-provider-initiated sign-in',
     env: 'STS_WSFED_IDP_INITIATED_SSO', type: 'bool', dflt: false,
@@ -13396,20 +14958,42 @@ const SETTINGS = [
     label: 'Server certificate algorithms', env: 'STS_TLS_CERT_ALGS',
     type: 'csv', dflt: 'rsa', runtime: false,
     restartReason: 'the certificates are issued when the listeners are bound',
-    // Mirrors tls/tls_server.js: rsa and common/crypto.js's ML_DSA_OIDS (the
-    // reader lower-cases).
-    csvValues: ['rsa', 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'],
-    description: 'Which server certificates the main port and LDAPS present: ' +
-                 '"rsa" (the default), and any of ml-dsa-44, ml-dsa-65 and ' +
-                 'ml-dsa-87. MORE THAN ONE IS THE INTERESTING SETTING — ' +
-                 'OpenSSL 3.5 serves whichever certificate matches the ' +
-                 'signature algorithms the CLIENT offered, so ' +
-                 '"rsa,ml-dsa-65" answers an ordinary client with RSA and a ' +
-                 'post-quantum one with ML-DSA over the same port, which is ' +
-                 'exactly how a real migration is run. It is not the default ' +
-                 'because an ML-DSA certificate is refused by everything ' +
-                 'older than OpenSSL 3.5, including the openssl binary in ' +
-                 'these images.' },
+    // Mirrors common/crypto.js's TLS_CERTIFICATE_ALGORITHMS (#2681), which
+    // tests/tls_certificate_algorithms.js holds equal to this list; the
+    // reader lower-cases. A CLOSED, ORDERED LIST drawn as the picker, with a
+    // note per value as tls.groups draws its own. tls/tls_server.js's write rule
+    // refuses two of one key type (STS-TLS-0103), and so does its start.
+    csvValues: TLS_CERTIFICATE_ALGORITHMS.map(function (row) {
+      return row[0];
+    }),
+    ordered: true,
+    csvValueNotes: TLS_CERTIFICATE_ALGORITHMS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
+    description: 'Which server certificates the main port, LDAPS and the ' +
+                 'debugger\'s listener present, in order: "rsa" (the ' +
+                 'default; its size is tls.selfSignedKeyBits), rsa-2048, ' +
+                 'rsa-3072 or rsa-4096 (that size, whatever ' +
+                 'tls.selfSignedKeyBits says), ec-p256, ec-p384 or ec-p521 ' +
+                 '(ECDSA), ed25519 and ed448 (EdDSA), and ml-dsa-44, ' +
+                 'ml-dsa-65 and ml-dsa-87 (post-quantum, RFC 9881). Each is ' +
+                 'issued by this service\'s TLS Issuing CA. MORE THAN ONE IS ' +
+                 'THE INTERESTING SETTING — OpenSSL serves whichever ' +
+                 'certificate matches the signature algorithms the CLIENT ' +
+                 'offered, so "ec-p384,ml-dsa-87" answers an ordinary client ' +
+                 'with ECDSA P-384 and a post-quantum one with ML-DSA over ' +
+                 'the same port, which is how a migration is run. OpenSSL ' +
+                 'holds one certificate per key type, so a list may name at ' +
+                 'most one RSA size and at most one ECDSA curve; two stop ' +
+                 'the service (STS-TLS-0103). Not offered: SLH-DSA (OpenSSL ' +
+                 '3.5 has no TLS signature scheme for it), composite ML-DSA ' +
+                 '(OpenSSL cannot load a composite key on a listener, ' +
+                 'STS-PKI-0273), brainpool and DSA (left out by policy). ' +
+                 'The key exchange is the other half of a post-quantum ' +
+                 'connection and is tls.groups\'. ML-DSA is not the default ' +
+                 'because it is refused by everything older than OpenSSL ' +
+                 '3.5. Ignored while tls.certificateFile is set.' },
 
   { key: 'tls.certificateFile', group: 'TLS',
     label: 'Server certificate file', env: 'STS_TLS_CERT_FILE',
@@ -13473,12 +15057,36 @@ const SETTINGS = [
   // section 5.2.2 asks exactly this of a server, and it is the default for
   // every listener rather than a FAPI switch, because a cipher suite is a
   // property of the SOCKET and a profile is a property of a realm. A weaker
-  // list stays settable; docs/v1.2.0/tls.md says what that costs.
+  // list stays settable; docs/v1.2.x/tls.md says what that costs.
   { key: 'tls.ciphers', group: 'TLS', label: 'TLS 1.2 cipher list',
     env: 'STS_TLS_CIPHERS', type: 'string',
     dflt: 'ECDHE-ECDSA-AES128-GCM-SHA256:' +
           'ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:' +
           'ECDHE-RSA-AES256-GCM-SHA384',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, 2026-12-09, rcbj:
+    // "convert tls.ciphers and tls.groups to pickers too"). The TLS 1.2
+    // suites OpenSSL 3.5 builds a context for (checked by
+    // tests/algorithm_pickers.js against the image's own OpenSSL), the
+    // default four first in their order, then the rest from the least bad
+    // down, each with what BCP 195 and FAPI 2.0 say of it. The row stays an
+    // OPEN `string`, as it was: `csvValues` closes what the console DRAWS,
+    // and nothing here refuses a value — `string`'s check reads no
+    // `csvValues` — so a cipher string with OpenSSL's keywords (`HIGH`,
+    // `!aNULL`, `@SECLEVEL=2`) from the environment, an appconfig file, a
+    // stored override or /admin-api is taken exactly as before, and the
+    // picker says it holds what no box can show
+    // (`SettingsForms.orderedChoiceControl()`,
+    // `consoleSettings.ordered.asSet`).
+    // Restart-only, so the console never posts it (its boxes and marker are
+    // disabled) and a keyword value cannot be lost to a Save.
+    csvValues: TLS12_CIPHERS.map(function (row) {
+      return row[0];
+    }),
+    ordered: true,
+    csvValueNotes: TLS12_CIPHERS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'An OpenSSL cipher list for the TLS 1.2 suites on the main ' +
@@ -13507,6 +15115,24 @@ const SETTINGS = [
     env: 'STS_TLS_GROUPS', type: 'string',
     dflt: 'X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / ' +
           'X25519:P-256 / X448:P-384:P-521',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, 2026-12-09), for
+    // tls.ciphers's reasons and on its terms: every group OpenSSL 3.5 takes,
+    // the default's order first, brainpool left out as the signature
+    // schemes leave it out (tls.signatureAlgorithms), the finite-field
+    // groups last. THE TUPLES ARE NOT A BOX: the picker splits on "/" as on
+    // ":" and draws the order, and says the value holds tuples it does not
+    // show (`consoleSettings.ordered.asSet`) with the value as set. That is
+    // safe only because the row is restart-only — the console never posts
+    // it, so a Save cannot fold the tuples away into a colon list —
+    // and tests/algorithm_pickers.js holds every tuple-bearing row to it.
+    csvValues: TLS_GROUPS.map(function (row) {
+      return row[0];
+    }),
+    ordered: true,
+    csvValueNotes: TLS_GROUPS.reduce(function (notes, row) {
+      notes[row[0]] = row[1];
+      return notes;
+    }, {}),
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The (EC)DHE groups the main port, LDAPS and the ' +
@@ -13549,6 +15175,17 @@ const SETTINGS = [
           'rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:' +
           'rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:' +
           'rsa_pkcs1_sha384:rsa_pkcs1_sha512',
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (2026-12-08, rcbj: nobody
+    // should have to know an algorithm's identifier). Every value the
+    // write rule in `common/signature_policy.ts` accepts (STS-KEYS-0194),
+    // the registry's TLS spellings. The row stays a colon-separated
+    // `string`, which is what node's `sigalgs` takes and what
+    // STS_TLS_SIGALGS has always held; `SettingsForms` splits and joins
+    // an ordered `string` row on colons.
+    csvValues: algorithmRegistry.on('tls').map(function (row) {
+      return row.tls;
+    }),
+    ordered: true,
     runtime: false,
     restartReason: 'the TLS contexts are built when the listeners are created',
     description: 'The signature schemes the main port, LDAPS and the ' +
@@ -13878,6 +15515,32 @@ const SETTINGS = [
                  'revocation check that needs the chain answers as it would ' +
                  'for a chain it cannot build. 0 never waits.' },
 
+  // THE ESCAPE FROM #3070 (#3081, rcbj 2026-12-20: "give product an escape
+  // setting for SHA-224 client certificates"). Off in every mode; on, it
+  // admits in product what #3070 demoted, at every door it demoted it, with
+  // a warning (STS-TLS-0105). `common/crypto.js`,
+  // `admit224BitClientSignature()`, is the one place it is read. Per
+  // process, as every tls.* row: the listeners belong to no realm.
+  { key: 'tls.acceptSha224ClientCertificates', group: 'TLS',
+    label: 'Accept client certificates signed over SHA-224',
+    env: 'STS_TLS_ACCEPT_SHA224_CLIENT_CERTIFICATES', type: 'bool',
+    dflt: false, runtime: true, perProcess: true,
+    description: 'Whether product mode accepts a TLS client certificate ' +
+                 'chain in which the leaf, or a certificate above it other ' +
+                 'than the anchor, is signed over SHA-224 or SHA3-224, a ' +
+                 'hash with 112 bits of collision resistance where a ' +
+                 'signature needs 256 (ASVS 5.0.0 11.4.3). Off, the ' +
+                 'default, such a chain is treated as unverified ' +
+                 '(STS-TLS-0104), such an X509-SVID is refused ' +
+                 '(STS-SPIFFE-0160) and such a forwarded certificate is ' +
+                 'refused. On, all three accept it, and each certificate ' +
+                 'accepted this way is logged once as weak (STS-TLS-0105). ' +
+                 'It exists only for a partner whose certificate authority ' +
+                 'cannot yet re-issue with SHA-256 or better: leave it off, ' +
+                 'and turn it off again once the partner has re-issued. ' +
+                 'Development mode accepts these chains whatever this ' +
+                 'setting says.' },
+
   { key: 'tls.trustAnchorsFile', group: 'TLS',
     label: 'Client certificate trust anchors file',
     env: 'STS_TLS_TRUST_ANCHORS_FILE', type: 'string', dflt: '',
@@ -13924,7 +15587,82 @@ const SETTINGS = [
     description: 'The O= of the self-signed listener certificate\'s subject. ' +
                  'The CN is the first of tls.hostnames.' },
 
+  // ---------------------------------------------------------------------
+  // OUTBOUND TLS PROFILES (ASVS 5.0.0 12.1.2, rcbj's decision of
+  // 2026-12-01). What every TLS client in this process offers — the suites,
+  // the versions, the groups and the signature algorithms, with the
+  // listeners' own names — as named profiles, and which target uses which.
+  // `common/outbound_tls_profiles.ts` reads them at every connection, from a
+  // table compiled when one of them changes, and holds every write to the
+  // whole state it would leave (STS-TLS-0081 to 0085). Per process: the
+  // dialers that share connections (the database, the secret store, the
+  // pooled agents) are the process's, and a connection opened in one realm's
+  // request is lent to the next realm's, so a per-realm profile would depend
+  // on which realm happened to dial first.
+  // ---------------------------------------------------------------------
+  { key: 'outboundTls.defaultProfile', group: 'Outbound TLS',
+    label: 'Default outbound TLS profile',
+    env: 'STS_OUTBOUND_TLS_DEFAULT_PROFILE', type: 'string', dflt: 'auto',
+    maxLength: 32, runtime: true, perProcess: true,
+    description: 'The profile an outbound TLS connection gets when no rule ' +
+                 'in outboundTls.rules names its target. auto, the ' +
+                 'default, is forward-secret in product mode and ' +
+                 'node-default in development. forward-secret offers TLS ' +
+                 '1.2 and 1.3 with the TLS 1.3 suites and the four ECDHE ' +
+                 'AES-GCM TLS 1.2 suites only (BCP 195), hybrid ML-KEM key ' +
+                 'exchange first, and refuses renegotiation; node-default ' +
+                 'sets nothing, so a connection offers Node.js\'s own list, ' +
+                 'which includes RSA key exchange and CBC suites. Any ' +
+                 'profile in outboundTls.profiles may be named too.' },
+  { key: 'outboundTls.profiles', group: 'Outbound TLS',
+    label: 'Outbound TLS profiles',
+    env: 'STS_OUTBOUND_TLS_PROFILES', type: 'string', dflt: '',
+    maxLength: 65536, runtime: true, perProcess: true,
+    description: 'Named TLS client profiles, as a JSON array of objects. ' +
+                 'Each has an id and may set: base (forward-secret, the ' +
+                 'default, or node-default), label, minVersion, maxVersion, ' +
+                 'disableTls12, ciphers (the TLS 1.2 list), ' +
+                 'tls13CipherSuites, pqcOnly, groups and ' +
+                 'signatureAlgorithms — each taking what the listener ' +
+                 'setting of the same name takes — and sessionResumption, ' +
+                 'renegotiation, servername (the name sent and verified), ' +
+                 'alpn, truststore (a named truststore added to the ' +
+                 'anchors) and a client certificate as certificateFile and ' +
+                 'privateKeyFile. A setting only a server has, such as ' +
+                 'honorCipherOrder, is refused. Example: [{"id":"legacy",' +
+                 '"base":"node-default"}] for a partner that speaks no ' +
+                 'forward-secret suite.' },
+  { key: 'outboundTls.rules', group: 'Outbound TLS',
+    label: 'Outbound TLS profile rules',
+    env: 'STS_OUTBOUND_TLS_RULES', type: 'string', dflt: '',
+    maxLength: 65536, runtime: true, perProcess: true,
+    description: 'Which outbound target uses which profile, as a JSON array ' +
+                 'of {"target": ..., "profile": ...}. A target is an https ' +
+                 'URL prefix, a host name or IP address, a domain suffix ' +
+                 'with a leading dot (.example.com: every name under it), ' +
+                 'or an IP CIDR (192.0.2.0/24, 2001:db8::/32). The most ' +
+                 'specific wins: a URL prefix (the longest), then a host, ' +
+                 'then a domain suffix (the longest), then a CIDR (the ' +
+                 'longest prefix), then outboundTls.defaultProfile. Names ' +
+                 'are compared as A-labels and addresses as addresses.' },
+
   // --- OID4VCI -------------------------------------------------------------
+  // #2446: whether the portal offers Add to your wallet. Its one reader is
+  // portal/portal_offers.ts's walletOn(): the page, and the portal's own
+  // offer and remove operations. The OpenID4VCI endpoints never read it
+  // (#2486), so the description says only what it does.
+  { key: 'oid4vci.enabled', group: 'OID4VCI',
+    label: 'Offer verifiable credential issuance',
+    env: 'OID4VCI_ENABLED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers Add to your wallet ' +
+                 '(`/portal/wallet`), where a person asks for a credential ' +
+                 'offer and removes a credential issued to them. On by ' +
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own offer and remove requests. It does not turn off the ' +
+                 'OpenID4VCI endpoints, which go on answering a wallet ' +
+                 'holding an offer, nor the W3C VC API (`vcApi.enabled`), ' +
+                 'wallet sign-in (`oid4vp.signIn`) or self-issued sign-in ' +
+                 '(`oid4vp.signInSelfIssued`).' },
   // A WALLET IS INVOKED BY ITS SCHEME, NOT BY AN ADDRESS (2026-10-12, rcbj:
   // "the goal is to actually have this button be usable"). Until then the
   // default was `http://localhost:3000`, the embedded debugger's web wallet,
@@ -14060,8 +15798,11 @@ const SETTINGS = [
     label: 'Request encryption: enc values',
     env: 'OID4VCI_REQUEST_ENCRYPTION_ENC_VALUES', type: 'csv',
     dflt: 'A128GCM,A256GCM', runtime: true,
-    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES.
+    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES. Ordered, so the
+    // console draws a box and an order number per value rather than a box
+    // to type identifiers into (#2546); the order is the order advertised.
     csvValues: OID4VCI_ENC_VALUES,
+    ordered: true,
     description: 'The content encryption algorithms ' +
                  'credential_request_encryption advertises and accepts. Only ' +
                  'A128GCM and A256GCM are implemented; anything else named ' +
@@ -14073,8 +15814,11 @@ const SETTINGS = [
     label: 'Response encryption: enc values',
     env: 'OID4VCI_RESPONSE_ENCRYPTION_ENC_VALUES', type: 'csv',
     dflt: 'A128GCM,A256GCM', runtime: true,
-    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES.
+    // Mirrors oid4vc/vc_issuer.ts's IMPLEMENTED_ENC_VALUES. Ordered, so the
+    // console draws a box and an order number per value rather than a box
+    // to type identifiers into (#2546); the order is the order advertised.
     csvValues: OID4VCI_ENC_VALUES,
+    ordered: true,
     description: 'The content encryption algorithms ' +
                  'credential_response_encryption advertises and accepts. ' +
                  'Same rule as the request row: A128GCM and A256GCM are ' +
@@ -14106,7 +15850,7 @@ const SETTINGS = [
     // signature is made on libuv's thread pool, and the Verifier accepts one as
     // this realm's (vc_verifier.ts, verifyIssuerSignatureAsync()).
     enumValues: algorithmRegistry.asymmetricJoseNames(),
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm dc+sd-jwt and jwt_vc_json credentials ' +
                  'are signed with — post-quantum ones included — and the ' +
                  'one this realm\'s status lists are signed with, and the ' +
@@ -14118,8 +15862,12 @@ const SETTINGS = [
                  'bbs-2023 and is not affected. A credential already issued ' +
                  'keeps the algorithm it was signed with. ' +
                  'oid4vc.walletCompatibility refuses a post-quantum or ' +
-                 'composite one here. An mso_mdoc is signed with COSE ' +
-                 'ES256 (-7) or ESP256 (-9), not with this algorithm.' },
+                 'composite one here, and an algorithm ' +
+                 'keys.signingAlgorithms leaves out signs no credential, ' +
+                 'status list or Domain Linkage Credential. ' +
+                 'An mso_mdoc is signed with ' +
+                 'oid4vci.mdocSigningAlgorithm, not with this algorithm. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps RS256, written by the upgrade script.' },
 
   // AN mdoc's DOCUMENT TYPE AND NAMESPACE (#1862). The same values the
   // verifier accepts by default, so a realm that changes neither issues
@@ -14179,6 +15927,45 @@ const SETTINGS = [
                  'and the issuing_authority element of every mdoc. A ' +
                  'wallet sign-in asks for this element, which is always ' +
                  'present.' },
+
+  // THE MSO's SIGNATURE ALGORITHM (#2687, rcbj 2026-12-12: "accept on, offer
+  // off"). A REALM SETTING, BECAUSE THAT IS HOW AN mdoc IS CONFIGURED: a realm
+  // has one `mso_mdoc` configuration (IdentityCredentialMdoc), and its
+  // document type, namespace, validity, country and authority are each an
+  // `oid4vci.mdoc*` row of the realm, so the algorithm is one more. ES256 by
+  // default, which is what every ISO/IEC 18013-5 wallet verifies; ML-DSA
+  // (RFC 9964) and the five composites of draft-ietf-jose-pq-composite-sigs-07
+  // are listed by none of 18013-5's tables, so naming one is an
+  // administrator's choice and a stock wallet will not verify the result.
+  // The enum is the registry's mdoc list, less the classical rows: the
+  // P-256 document signer signs ES256 and ESP256 both, and an offer may
+  // still choose -9.
+  { key: 'oid4vci.mdocSigningAlgorithm', group: 'OID4VCI',
+    label: 'mdoc signature algorithm',
+    env: 'OID4VCI_MDOC_SIGNING_ALGORITHM', type: 'enum',
+    enumValues: ['ES256'].concat(Object.keys(
+      algorithmRegistry.coseIdsByName('cose.mdoc')).filter(function (name) {
+      return algorithmRegistry.byId(name).pqc !== null;
+    })),
+    dflt: 'ES256', runtime: true,
+    description: 'The COSE algorithm the Mobile Security Object of an ' +
+                 'mso_mdoc this realm issues is signed with, and so the key ' +
+                 'its document signer holds. ES256 (-7) by default, the ' +
+                 'algorithm ISO/IEC 18013-5 wallets verify; an offer may ' +
+                 'still choose ESP256 (-9) under the same key. ML-DSA-44, ' +
+                 '-65 and -87 (RFC 9964, COSE -48 to -50) and the composites ' +
+                 'ML-DSA-87-ES384, ML-DSA-65-ES384, ML-DSA-65-ES256, ' +
+                 'ML-DSA-44-ES256 and ML-DSA-44-Ed25519 ' +
+                 '(draft-ietf-jose-pq-composite-sigs-07, provisional COSE ' +
+                 '-57, -56, -55, -54 and -58) may be chosen: ISO/IEC 18013-5 ' +
+                 'lists none of them, so a stock wallet will not verify such ' +
+                 'an mdoc. A post-quantum choice is signed by a document ' +
+                 'signer of that key under a second, ML-DSA-87 Issuing ' +
+                 'Authority CA, published at GET /oid4vci/mdoc-iaca after ' +
+                 'the first; the metadata names it first, before -7 and -9, ' +
+                 'and the mdoc status list is signed in it too. Refused, and ' +
+                 'nothing signed in its place, while keys.postQuantumSigning ' +
+                 'is off or oid4vc.walletCompatibility is on.' },
 
   // `x5c` BY DEFAULT (2026-10-16): eudi-dev's wallet refused every
   // credential's Token Status List with "no key to verify the status list
@@ -14498,7 +16285,7 @@ const SETTINGS = [
     enumValues: ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512',
                  'ES256', 'ES384', 'ES512', 'EdDSA']
       .concat(VC_PQ_SIGNING_ALGS),
-    dflt: 'RS256', runtime: true,
+    dflt: 'ES384', runtime: true,
     description: 'The JWS algorithm a signed Request Object is signed with ' +
                  'under the pre-registered, decentralized_identifier, ' +
                  'verifier_attestation and openid_federation Client ' +
@@ -14507,8 +16294,9 @@ const SETTINGS = [
                  'one the request names: in /oauth2/jwks, in the DID ' +
                  'document, in a self-issued Verifier Attestation\'s cnf ' +
                  'and in the Entity Configuration\'s ' +
-                 'openid_credential_verifier jwks. RS256 by default, which ' +
-                 'is what every signed request used before this setting. ' +
+                 'openid_credential_verifier jwks. ES384 by default since ' +
+                 '#2529 (CNSA 1.0); RS256, what every signed request ' +
+                 'used before, on an install upgraded from 1.1. ' +
                  'The post-quantum and composite algorithms are offered ' +
                  'for a wallet that accepts them; ' +
                  'oid4vc.walletCompatibility refuses them, and so does ' +
@@ -14589,16 +16377,24 @@ const SETTINGS = [
     label: 'Federation Entity Key algorithm',
     env: 'STS_OIDFED_SIGNING_ALG', type: 'enum',
     enumValues: ['ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
-                 'ML-DSA-87'],
-    dflt: 'ES256', runtime: true,
+                 'ML-DSA-87']
+      .concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384', runtime: true,
     description: 'The algorithm of the key each realm signs its federation ' +
                  'statements with (OpenID Federation 1.1 section 3.1.1), ' +
                  'kept apart from the protocol signing keys. A change takes ' +
                  'effect at the next key minted; a rotation by hand makes it ' +
-                 'at once. ES256 by default because every federation ' +
-                 'implementation verifies it; the ML-DSA keys are post-' +
+                 'at once. ES384 by default since #2529 (CNSA 1.0; ES256 ' +
+                 'kept on an install upgraded from 1.1). ES256 is the one ' +
+                 'every federation implementation verifies, so set it for ' +
+                 'a federation whose members verify nothing else; the ' +
+                 'ML-DSA keys are post-' +
                  'quantum, and a federation whose members verify them is ' +
-                 'one that can choose them.' },
+                 'one that can choose them. The composite ML-DSA ' +
+                 'algorithms (ML-DSA-87-ES384, ML-DSA-65-ES384 and the ' +
+                 'other five of draft-ietf-jose-pq-composite-sigs) are ' +
+                 'hybrids: a statement verifies only when its ML-DSA and ' +
+                 'its traditional halves both do.' },
 
   { key: 'oidfed.keyRotationDays', group: 'OpenID Federation',
     label: 'Federation Entity Key lifetime (days)',
@@ -15122,6 +16918,7 @@ const SETTINGS = [
     env: 'OID4VP_RESPONSE_ENCRYPTION_KEY_ALGS', type: 'csv',
     dflt: 'HPKE-10-KE,ECDH-ES', runtime: true,
     csvValues: OID4VP_RESPONSE_KEY_ALGS,
+    ordered: true,
     description: 'The ephemeral keys a direct_post.jwt or dc_api.jwt ' +
                  'request offers in `client_metadata.jwks`, in order — one ' +
                  'key per algorithm, made for the one transaction and held ' +
@@ -15329,13 +17126,26 @@ const SETTINGS = [
   { key: 'did.personKeyAlgorithm', group: 'Person DIDs',
     label: 'Key algorithm of a realm-generated DID key',
     env: 'STS_DID_PERSON_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ES256', 'ES384', 'EdDSA'], dflt: 'ES256',
+    // AND THE POST-QUANTUM ONES SINCE #2694: ML-DSA-44, -65 and -87 and the
+    // seven JOSE composites, the keys `crypto.js`'s
+    // `generateSigningJwkPair()` makes as AKP JWKs (RFC 9964 section 3). Not
+    // SLH-DSA, which that door does not make (its note). A post-quantum
+    // value while keys.postQuantumSigning is off makes an ES384 key, said
+    // once (STS-KEYS-0178), the access token's rule.
+    enumValues: ['ES256', 'ES384', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65',
+                 'ML-DSA-87'].concat(algorithmRegistry.compositeJoseNames()),
+    dflt: 'ES384',
     runtime: true,
     description: 'The algorithm of a key the realm generates for a ' +
                  'person\'s DID, in the `realm` and `download` custody ' +
-                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519). A ' +
+                 'modes: ES256 (P-256), ES384 (P-384) or EdDSA (Ed25519), ' +
+                 'or ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven ' +
+                 'composite ML-DSA algorithms, an AKP key (RFC 9964), which ' +
+                 'needs keys.postQuantumSigning on and is ES384 while it is ' +
+                 'off. A ' +
                  'wallet chooses its own key in `wallet` custody. A key ' +
-                 'already published keeps its algorithm.' },
+                 'already published keeps its algorithm. ' +
+                 'ES384 by default (2026-12-08, #2529): NSA\'s CNSA 1.0 names ECDSA P-384 as the classical signature; an install upgraded from 1.1 keeps ES256, written by the upgrade script.' },
 
   // --- The W3C VC API (#598) ------------------------------------------------
   //
@@ -15517,6 +17327,24 @@ const SETTINGS = [
                    REALM_BUILDS_ITS_OWN,
     // Mirrors kerberos/krb5_crypto.js's ETYPES, the ones parseEtypes() accepts.
     csvValues: ['17', '18', '19', '20', '23'],
+    // A CLOSED, ORDERED LIST, DRAWN AS THE PICKER (#2546, rcbj: nobody
+    // should have to know an algorithm's identifier — and an RFC 3961
+    // number is one nobody knows). The order is the preference, strongest
+    // first, as it always was; each number is drawn with its name. Select
+    // all ticks all five; a product write naming 23, or 17 and 18 without
+    // krb5.allowSha1Enctypes, is refused by `onlyWhile` above as before.
+    ordered: true,
+    csvValueNotes: {
+      '17': 'aes128-cts-hmac-sha1-96 · AES-128 with HMAC-SHA1 (RFC 3962); ' +
+          'in product only with krb5.allowSha1Enctypes',
+      '18': 'aes256-cts-hmac-sha1-96 · AES-256 with HMAC-SHA1 (RFC 3962); ' +
+          'in product only with krb5.allowSha1Enctypes',
+      '19': 'aes128-cts-hmac-sha256-128 · AES-128 with HMAC-SHA-256 ' +
+          '(RFC 8009)',
+      '20': 'aes256-cts-hmac-sha384-192 · AES-256 with HMAC-SHA-384 ' +
+          '(RFC 8009)',
+      '23': 'rc4-hmac · deprecated by RFC 8429; development mode only'
+    },
     description: 'The encryption types this KDC and acceptor use at all, as ' +
                  'RFC 3961 numbers, strongest first: 18 ' +
                  'aes256-cts-hmac-sha1-96, 17 aes128-cts-hmac-sha1-96, 20 ' +
@@ -15789,6 +17617,27 @@ const SETTINGS = [
                  'affected. The specifications leave this open: [MS-SFU] ' +
                  'decides only whether the service may delegate.' },
 
+  // A PASSWORD-DERIVED TRUST KEY IS AN OPT-IN IN PRODUCT (#2618, rcbj's
+  // decision 2; ASVS 5.0.0 11.4.2 and 11.4.4). A shared trust password is
+  // turned into keys at the enctype's DEFAULT count (32,768 for RFC 8009),
+  // because that is what the partner KDC derives too, so the only secret
+  // between the two KDCs is as strong as the password. A generated key has
+  // no such ceiling. Off in product, so a new trust and a rotation take a
+  // generated key unless the operator says the partner can only take a
+  // password (Active Directory's trust wizard is the usual case); on in
+  // development, where the seeded trust with PARTNER.COM is a password.
+  // Asked only where a password is GIVEN: a stored password trust keeps
+  // working, and a mirror copies the key it already has.
+  { key: 'krb5.allowPasswordTrustKeys', group: 'Kerberos',
+    label: 'Allow password-derived trust keys',
+    env: 'KRB5_ALLOW_PASSWORD_TRUST_KEYS', type: 'bool',
+    dflt: strongerInProduct(false, true), derived: true, runtime: true,
+    description: 'Whether a Kerberos trust added or rotated here may take ' +
+                 'its key from a shared password. Off in product, so a ' +
+                 'trust gets a generated key; turn it on for a partner ' +
+                 'that can only take a password. A trust that already ' +
+                 'holds a password-derived key keeps working.' },
+
   { key: 'krb5.requireSidFilteringInProduct', group: 'Kerberos',
     label: 'Require SID filtering on trusts',
     env: 'KRB5_REQUIRE_SID_FILTERING_IN_PRODUCT', type: 'bool', dflt: true,
@@ -16053,15 +17902,23 @@ const SETTINGS = [
   { key: 'krb5.pkinitKdcKeyAlgorithm', group: 'Kerberos',
     label: 'PKINIT KDC key algorithm',
     env: 'KRB5_PKINIT_KDC_KEY_ALGORITHM', type: 'enum',
-    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072'],
-    dflt: 'ec-p256', runtime: true,
+    enumValues: ['ec-p256', 'ec-p384', 'rsa-2048', 'rsa-3072',
+                 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87',
+                 'mldsa87-ecdsa-p384-sha512', 'mldsa65-ecdsa-p384-sha512'],
+    dflt: 'ec-p384', runtime: true,
     description: 'The key the KDC signs its PKINIT replies with, certified ' +
                  'by the realm\'s Kerberos KDC Issuing CA. A change takes ' +
-                 'effect ' +
-                 'when a process next makes its KDC certificate — on its ' +
-                 'next start, or a day before the current one expires. No ' +
-                 'post-quantum algorithm is offered: no PKINIT client ' +
-                 'verifies one yet.' },
+                 'effect when a process next makes its KDC certificate — ' +
+                 'on its next start, or a day before the current one ' +
+                 'expires. ec-p384 by default since #2529 (CNSA 1.0; ec-p256 ' +
+                 'on an install upgraded from 1.1), a classical key ' +
+                 'because no shipping PKINIT ' +
+                 'client verifies an ML-DSA signature yet, and an ML-KEM ' +
+                 'exchange under that default is confidentiality only. ' +
+                 'The two hybrid composites, mldsa87-ecdsa-p384-sha512 and ' +
+                 'mldsa65-ecdsa-p384-sha512, sign under RFC 10082, and ' +
+                 'only while keys.postQuantumSigning is on: with it off the ' +
+                 'KDC refuses to sign a reply (STS-KRB-0197).' },
 
   { key: 'krb5.anonymousPkinit', group: 'Kerberos',
     label: 'Anonymous PKINIT (FAST armor)',
@@ -16095,7 +17952,58 @@ const SETTINGS = [
                  'omits it and this service sent it, which is the one ' +
                  'difference the captured real-DC exchange found; omit is ' +
                  'therefore the default and send is kept so a client that ' +
-                 'reads it can be exercised.' },
+                 'reads it can be exercised. Omit applies only to a key ' +
+                 'made at its enctype\'s default count: a key made at ' +
+                 'another count (krb5.s2kIterations) is always advertised ' +
+                 'with its count, or a client would derive another key.' },
+
+  // ASVS 5.0.0 11.4.2 and 11.4.4. Enctype 19 is PBKDF2-HMAC-SHA256, and
+  // the figure this service states for that construction
+  // (`security.pbes2MinIterations`) is OWASP's 600,000, so the product
+  // default is 600,000 for both RFC 8009 enctypes. For enctype 20
+  // (SHA-384) that is more work than OWASP's PBKDF2-HMAC-SHA512 figure. Scaled from the
+  // measurement at 210,000, it is about 63 ms for enctype 19 and 214 ms for
+  // enctype 20, once per password set or first verify, on libuv's pool
+  // (Web Crypto), and the same once per kinit on the client for the enctype
+  // it uses. Development stays 0, RFC 8009's 32,768. The RFC 3962 enctypes
+  // stay at 4,096. `kerberos/krb5_person_keys.ts` reads it.
+  { key: 'krb5.s2kIterations', group: 'Kerberos',
+    label: 'PBKDF2 iterations for a person\'s new AES-SHA2 keys',
+    env: 'KRB5_S2K_ITERATIONS', type: 'int',
+    dflt: strongerInProduct(600000, 0), derived: true,
+    min: 0, max: 2000000, runtime: true,
+    description: 'The PBKDF2 iteration count a person\'s new Kerberos keys ' +
+                 'are derived with, for the RFC 8009 enctypes ' +
+                 '(aes128-cts-hmac-sha256-128 and ' +
+                 'aes256-cts-hmac-sha384-192). 0 is RFC 8009\'s own 32768, ' +
+                 'the development default; product mode defaults to ' +
+                 '600000. The KDC advertises a count other than the ' +
+                 'default in PA-ETYPE-INFO2\'s s2kparams whatever ' +
+                 'krb5.s2kparams says, so a client derives the same key. ' +
+                 'Keys already stored keep the count they were made with ' +
+                 'and are derived again, at the next version, the next ' +
+                 'time the person\'s password is set or verified here. The ' +
+                 'RFC 3962 enctypes keep their 4096: the clients they are ' +
+                 'kept for apply that default whatever s2kparams says.' },
+
+  // THE GRACE BEFORE AN OLD-COUNT KEY IS REFUSED (#2618, rcbj's decision 1).
+  // A person who signs in only with Kerberos never has their keys derived
+  // again, since an AS exchange carries no password; so in product, once
+  // this many days have passed since the realm first ran a release with
+  // this code (`kerberos/krb5_s2k_grace.js` records the instant), an AS-REQ
+  // answered with an RFC 8009 key below the count a new one gets is
+  // refused, telling the person to sign in on the web once. Development
+  // never refuses (`mode.refusesOutdatedKerberosKeys()`), whatever this is.
+  { key: 'krb5.s2kIterationsGraceDays', group: 'Kerberos',
+    label: 'Days before an old-count Kerberos key is refused',
+    env: 'KRB5_S2K_ITERATIONS_GRACE_DAYS', type: 'int', dflt: 90,
+    min: 0, max: 3650, runtime: true,
+    description: 'Product mode only. After this many days from the first ' +
+                 'start of release 1.2.0 in a realm, the KDC refuses a ' +
+                 'Kerberos sign-in that would use a person\'s ' +
+                 'AES-SHA2 key derived with fewer PBKDF2 iterations than ' +
+                 'krb5.s2kIterations asks; one verified sign-in on the ' +
+                 'web derives it again. 0 refuses from that start.' },
 
   // --- LDAP ----------------------------------------------------------------
   { key: 'ldap.port', group: 'LDAP', label: 'LDAP port',
@@ -16123,7 +18031,7 @@ const SETTINGS = [
   // off the one thing this setting does control.
   //
   // What it cost is worth recording, because it was invisible from every
-  // direction: ldap_server.js's own header, docs/v1.2.0/ldap.md,
+  // direction: ldap_server.js's own header, docs/v1.2.x/ldap.md,
   // docs/mock-sts.md and tests/api_ldap.js all said "on by default", so a
   // directory that stayed empty after somebody signed in read as a broken hook
   // rather than as a setting doing exactly what it was set to.
@@ -16145,6 +18053,17 @@ const SETTINGS = [
                  'process holds; in a request worker with ' +
                  'ldap.workerDirectory=postgres-lru, over the realm\'s rows ' +
                  'in the store instead.' },
+
+  { key: 'ldap.maxCertificatesPerEntry', group: 'LDAP',
+    label: 'Certificates stored on one entry',
+    env: 'LDAP_MAX_CERTIFICATES_PER_ENTRY', type: 'int', dflt: 8,
+    min: 1, max: 64, runtime: true,
+    description: 'How many userCertificate values one entry may hold, ' +
+                 'counting both RFC 4522 spellings. The next certificate ' +
+                 'is refused (STS-LDAP-0228) and the entry is unchanged; ' +
+                 'nothing already stored is dropped. A digest already ' +
+                 'stored is still a no-op. 8 is above the one or two an ' +
+                 'ordinary person or application holds.' },
 
   // THE DIRECTORY AS A WINDOW IN A REQUEST OR SURFACE WORKER (#349, rcbj's
   // decisions of 2026-09-29): `memory` holds the whole directory in every
@@ -16296,7 +18215,7 @@ const SETTINGS = [
 
   // WHAT A PERSON MAY CHANGE ON THEIR OWN ENTRY OVER THE SOCKET, in product
   // mode (2026-09-12). An ALLOWLIST because the directory is schemaless and the
-  // names that matter look ordinary — `memberOf` grants the console roles,
+  // names that matter look ordinary — `memberOf` is the membership back-link,
   // `employeeType` is what the seeded XACML policy decides on, `mail` and `cn`
   // are asserted in tokens. `ldap/ldap_server.js`'s `directoryWriteRefusal()`
   // argues the rule this list is one half of. Per realm, like every runtime
@@ -16412,7 +18331,7 @@ const SETTINGS = [
     env: 'SCIM_BULK_MAX_OPERATIONS', type: 'int', dflt: 100, runtime: true,
     description: 'How many operations one POST /scim/v2/Bulk may carry, ' +
                  'published as bulk.maxOperations. A request carrying more ' +
-                 'is refused with 413 and the payloadTooLarge scimType, ' +
+                 'is refused with 413 and no scimType, ' +
                  'which is a reachable negative worth having.' },
 
   { key: 'scim.bulkMaxPayloadSize', group: 'SCIM', label: 'Bulk payload limit',
@@ -16473,6 +18392,34 @@ const SETTINGS = [
                  'provisioning client checking its own round trip — and ' +
                  'the SCIM conformance harnesses (#206) — expects. Product ' +
                  'mode invents nothing whatever this says.' },
+
+  // #2733 (rcbj, 2026-12-14): a SCIM write is not a way to make, unmake or
+  // change an administrator. The outbound client keeps administrators out
+  // ALWAYS, with no setting; this is the service provider's half, on by
+  // default and per realm, and off restores 8a's SCIM door
+  // (`admin-ui/CLAUDE.md`), #645's rule still standing.
+  { key: 'scim.protectAdministrators', group: 'SCIM',
+    label: 'Refuse SCIM writes of administrators',
+    env: 'SCIM_PROTECT_ADMINISTRATORS', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'ON by default: /scim/v2 refuses, from every caller — a ' +
+                 'Security Administrator included — any write of a group ' +
+                 'that confers one of this service\'s own roles in this ' +
+                 'realm (the console\'s admin.readGroup, admin.writeGroup ' +
+                 'and admin.securityGroup, the groups named by ' +
+                 'roles.remotePepGroup, roles.xacmlUserGroup, ' +
+                 'roles.authzenPepGroup and roles.pivKeyRecoveryGroup, and ' +
+                 'the groups the SSF and report roles list: a create, a ' +
+                 'create or rename naming one of them, a PUT, a PATCH, a ' +
+                 'delete, inside a Bulk too) and any change or delete of ' +
+                 'the User of a person who holds a console role here or is ' +
+                 'the realm\'s bootstrap administrator, 403 with a SCIM ' +
+                 'Error. Reads are unchanged. So a SCIM client, however it ' +
+                 'is scoped, cannot make anybody an administrator of this ' +
+                 'realm or change one. OFF, those writes are allowed as ' +
+                 'they were before 1.2.0, and the Security Administrator\'s ' +
+                 'group and its holders still need a caller holding ' +
+                 'SECURITY_ADMIN.' },
 
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
@@ -16814,6 +18761,45 @@ const SETTINGS = [
                  'untouched either way, so turning this back on decides ' +
                  'against the same policies it did before.' },
 
+  // OFF BY DEFAULT (#1396). On means this realm enforces its conditional
+  // access policies in development and in product. There is no
+  // development-observe switch: a policy's own mode is report-only or
+  // audit-only when the operator wants a decision recorded and not
+  // applied. The switch is a row of this group, so it is drawn on
+  // /admin/xacml with the other XACML settings. It does not add a page.
+  { key: 'conditionalAccess.enabled', group: 'XACML',
+    label: 'Conditional access',
+    env: 'STS_CONDITIONAL_ACCESS_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'OFF BY DEFAULT. When on, this realm enforces its ' +
+                 'conditional access policies in both development and ' +
+                 'product mode. There is no development-observe switch. ' +
+                 'A report-only or audit-only policy still does not ' +
+                 'enforce. Off, an issuance the role policy allowed is ' +
+                 'unchanged.' },
+  { key: 'conditionalAccess.maxPolicies', group: 'XACML',
+    label: 'Conditional access policies a realm may hold',
+    env: 'STS_CONDITIONAL_ACCESS_MAX_POLICIES', type: 'int', dflt: 200,
+    min: 0, max: 10000, runtime: true,
+    description: 'How many conditional access policies one realm may ' +
+                 'hold, as xacml.maxPolicies bounds the XACML repository ' +
+                 'and for its reason: every policy is compiled and asked ' +
+                 'on every issuance, and a caller that can save without ' +
+                 'bound can make every sign-in slow. Reaching it refuses ' +
+                 'the save or the whole import and changes nothing; it ' +
+                 'never evicts.' },
+  { key: 'conditionalAccess.signalTtlMinutes', group: 'XACML',
+    label: 'How long a shared signal counts',
+    env: 'STS_CONDITIONAL_ACCESS_SIGNAL_TTL_MINUTES', type: 'int',
+    dflt: 1440, min: 1, max: 525600, runtime: true,
+    description: 'How long, in minutes, a Shared Signals event recorded ' +
+                 'for a person is a fact a conditional access policy ' +
+                 'reads (signal.type). Checked when a decision reads it, ' +
+                 'so an older signal is never answered; the sweep job ' +
+                 'drops it afterwards. An administrator clears one ' +
+                 'person\'s signals sooner with ' +
+                 'POST /admin-api/conditional-access/clear.' },
+
   { key: 'xacml.maxPolicies', group: 'XACML',
     label: 'Policies the repository may hold',
     env: 'STS_XACML_MAX_POLICIES', type: 'int', dflt: 200, runtime: true,
@@ -16844,7 +18830,7 @@ const SETTINGS = [
   // which (a SAML entityID, a WS-Trust AppliesTo, a Kerberos SPN, this
   // service's own seeded ones) never declare an access type and never get
   // a policy. So this stays an ordinary row — in env/defaults.js, on the
-  // console, in docs/v1.2.0/configuration.md as the value it is — rather
+  // console, in docs/v1.2.x/configuration.md as the value it is — rather
   // than a fifth exemption from the refusal of a row with no value. An operator
   // who raises applications.max raises this beside it when those
   // applications will enforce fine-grained authorization; the refusal
@@ -17395,6 +19381,34 @@ const SETTINGS = [
                  'approval carries it to the policy as a trusted fact. ' +
                  'Off, the advice\'s entitlements are ignored and the two ' +
                  'endpoints answer 403.' },
+  { key: 'authzen.accessRequestCatalogItemFields', group: 'AuthZEN',
+    label: 'Catalog item details on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_ITEM_FIELDS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The Catalog Item members of the AuthZEN Access Request ' +
+                 'Catalog Profile section 8 (#2022): an entitlement\'s ' +
+                 'risk_level and owner, from the advice\'s ' +
+                 'entitlement-risk and entitlement-owner (value|text), and ' +
+                 'granted: true where the subject already holds a live ' +
+                 'approval of it asked by the same caller for the same ' +
+                 'tuple. Informational for the PEP, never a decision. ' +
+                 'Needs authzen.accessRequestCatalogs. Off, an item is its ' +
+                 'value and label only.' },
+  { key: 'authzen.accessRequestCatalogScopes', group: 'AuthZEN',
+    label: 'Dependent catalog on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_SCOPES', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The AuthZEN Access Request Catalog Profile\'s ' +
+                 'scope_params (#2022): where the advice gives ' +
+                 'entitlement-scope items (entitlement|value|label), the ' +
+                 'Catalogs Document names a second field, ' +
+                 'requested_access.entitlement_scope, whose Catalog ' +
+                 'Endpoint is scoped by the entitlement chosen (the one ' +
+                 'scope parameter accepted), and a submission must choose ' +
+                 'one of its items for that entitlement. The approval ' +
+                 'carries it to the policy as a trusted fact. Needs ' +
+                 'authzen.accessRequestCatalogs. Off, the advice\'s items ' +
+                 'are ignored.' },
   { key: 'authzen.accessRequestActor', group: 'AuthZEN',
     label: 'Acting parties on access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR', type: 'bool', dflt: false,
@@ -17407,6 +19421,32 @@ const SETTINGS = [
                  'are shown to the approvers and the audit log, and ' +
                  'neither is a policy fact. Off, both are accepted and ' +
                  'never read.' },
+  { key: 'authzen.accessRequestActorRouting', group: 'AuthZEN',
+    label: 'Route access requests by actor',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ROUTING', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Approval routing by an actor (#2022, the AuthZEN Actor ' +
+                 'Delegation Profile section 3): where a requestable ' +
+                 'denial\'s advice names approver-actor-owners, the owners ' +
+                 'of each application or service account of this realm ' +
+                 'that the request\'s verified client.actor chain names ' +
+                 'are approvers too: listed, mailed and eligible under the ' +
+                 'access-control policy. Needs ' +
+                 'authzen.accessRequestActor. Off, that advice routes to ' +
+                 'nobody.' },
+  { key: 'authzen.accessRequestActorAssertions', group: 'AuthZEN',
+    label: 'Actor assertions on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ASSERTIONS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own proof of an actor chain (#2022), ' +
+                 'pending the AuthZEN Actor Delegation Profile: ' +
+                 'client.actor.assertion, a JWT whose iss vouches for the ' +
+                 'chain (sub, then act), audienced to this realm\'s ' +
+                 'access request endpoint, azp the submitting PEP, living ' +
+                 'at most ten minutes, spent once. Verified against the ' +
+                 'key sets the authzen-actor-assertion truststore use ' +
+                 'case names that are bound to actor-issuer:<iss>. Needs ' +
+                 'authzen.accessRequestActor. Off, the member is ignored.' },
   { key: 'authzen.accessRequestBulk', group: 'AuthZEN',
     label: 'Bulk access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK', type: 'bool', dflt: false,
@@ -17418,6 +19458,20 @@ const SETTINGS = [
                  'when they finished differently) and whose items each ' +
                  'carry their own result. Each item is approved and ' +
                  're-evaluated on its own. Off, items is refused as before.' },
+  { key: 'authzen.accessRequestBulkCallbacks', group: 'AuthZEN',
+    label: 'Callbacks on bulk access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A callback on a bulk access request (#2022, the AuthZEN ' +
+                 'Callback Notifications Profile with the Bulk Access ' +
+                 'Requests Profile): held to the caller\'s registered URLs ' +
+                 'as a single request\'s is, and sent once no item is ' +
+                 'pending, for the aggregate status (approved, denied, ' +
+                 'expired, cancelled, failed, or partial when the items ' +
+                 'finished differently), with the bundle\'s Task Handle ' +
+                 'and its items. Tried again as any callback is. Needs ' +
+                 'authzen.accessRequestBulk. Off, a callback on a bulk ' +
+                 'request is refused.' },
   { key: 'authzen.accessRequestMaxBulkItems', group: 'AuthZEN',
     label: 'Items in one bulk access request',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_MAX_BULK_ITEMS', type: 'int',
@@ -17425,6 +19479,29 @@ const SETTINGS = [
     description: 'The most items one bulk access request may carry ' +
                  '(#1204). Each counts against ' +
                  'authzen.accessRequestMaxPending.' },
+  { key: 'authzen.accessRequestStandingCallbacks', group: 'AuthZEN',
+    label: 'Standing access request subscriptions',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_STANDING_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 '(#2022), pending the AuthZEN drafts: an application\'s ' +
+                 'callback URL marked subscribe in set-callbacks (at most ' +
+                 'one) receives every event of every access request the ' +
+                 'application submits without a callback of its own, sent ' +
+                 'and retried as a request\'s callback is, once per event ' +
+                 'across the cluster. Off, the mark is kept and ignored.' },
+  { key: 'authzen.accessRequestSignals', group: 'AuthZEN',
+    label: 'Access request events over Shared Signals',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_SIGNALS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 'over Shared Signals (#2022), pending the AuthZEN drafts: ' +
+                 'each access request an application submitted sends ' +
+                 'urn:iya:sts:secevent:event-type:access-request-finished ' +
+                 'to the streams the application owns once it finishes, ' +
+                 'once per status across the cluster. It carries the task ' +
+                 'and its status endpoint, never the result. Off, nothing ' +
+                 'is sent.' },
   { key: 'authzen.callbackAttempts', group: 'AuthZEN',
     label: 'Access request callback attempts',
     env: 'STS_AUTHZEN_CALLBACK_ATTEMPTS', type: 'int',
@@ -17727,13 +19804,18 @@ const SETTINGS = [
                  'here does, so the whole table is available — RS256 and ' +
                  'the PS/ES families, EdDSA, and the POST-QUANTUM ones: ' +
                  'ML-DSA-44/65/87 (FIPS 204), SLH-DSA (FIPS 205) and the ' +
-                 'six composite ML-DSA + traditional algorithms. This is ' +
+                 'seven composite ML-DSA + traditional algorithms. This is ' +
                  'the document in this service most worth signing that way: ' +
                  'a SET records that something happened and RFC 8417 ' +
                  'section 4.1.4 forbids it to expire, so it is read long ' +
                  'after it was written. Note an SLH-DSA signature takes ' +
                  'seconds — it runs on libuv\'s thread pool, so this service ' +
-                 'answers throughout, but the receiver waits.' },
+                 'answers throughout, but the receiver waits. ' +
+                 'RS256 by default, and deliberately not moved to ES384 ' +
+                 'with the other signers in #2529: the CAEP ' +
+                 'Interoperability Profile 1.0 has a transmitter sign every ' +
+                 'SET with RS256, and the OpenID SSF conformance suite ' +
+                 'refuses any other.' },
 
   certificateHeaderSetting('ssf.setCertificateHeader', 'SSF',
     'STS_SSF_SET_CERTIFICATE_HEADER', 'SET certificate header',
@@ -18694,6 +20776,49 @@ const SETTINGS = [
                  'abandoned version. ' +
                  'Keep it well under risk.importStallMinutes.' },
 
+  // ASVS 5.0.0 5.2.4 (#2321): a person's, and a realm's, uploads in
+  // progress, counted where every process and node agrees
+  // (`risk/risk_upload_quota.ts`). Each upload counts its declared length,
+  // or risk.uploadMaxBytes when it declared none, until its import ends.
+  { key: 'risk.uploadsInProgressPerPerson', group: 'Risk',
+    label: 'Dataset uploads in progress per person',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_PERSON', type: 'int', dflt: 2,
+    min: 1, max: 64, runtime: true,
+    description: 'How many dataset uploads one administrator may have in ' +
+                 'progress at once, in the realm they upload through, on ' +
+                 'every node together. An upload is in progress from the ' +
+                 'moment its file begins until its import ends, however ' +
+                 'it ends. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerPerson', group: 'Risk',
+    label: 'Dataset upload bytes in progress per person',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_PERSON', type: 'int',
+    dflt: 4294967296, min: 1024, max: 274877906944, runtime: true,
+    description: 'The most bytes one administrator\'s uploads in progress ' +
+                 'may count between them, on every node together. Each ' +
+                 'upload counts the length it declares, or ' +
+                 'risk.uploadMaxBytes when it declares none. The default ' +
+                 'is two uploads of the default largest size.' },
+
+  { key: 'risk.uploadsInProgressPerRealm', group: 'Risk',
+    label: 'Dataset uploads in progress per realm',
+    env: 'STS_RISK_UPLOADS_IN_PROGRESS_PER_REALM', type: 'int', dflt: 4,
+    min: 1, max: 256, runtime: true,
+    description: 'How many dataset uploads everybody uploading through one ' +
+                 'realm may have in progress at once, on every node ' +
+                 'together. A further upload is refused (STS-RISK-0059, ' +
+                 'HTTP 429) before a byte of it is stored.' },
+
+  { key: 'risk.uploadBytesInProgressPerRealm', group: 'Risk',
+    label: 'Dataset upload bytes in progress per realm',
+    env: 'STS_RISK_UPLOAD_BYTES_IN_PROGRESS_PER_REALM', type: 'int',
+    dflt: 8589934592, min: 1024, max: 1099511627776, runtime: true,
+    description: 'The most bytes the uploads in progress through one realm ' +
+                 'may count between them, on every node together. Size the ' +
+                 'upload directory (risk.uploadDirectory) for this, per ' +
+                 'realm that uploads.' },
+
   { key: 'risk.datasetShrinkLimitPercent', group: 'Risk',
     label: 'Largest shrink accepted (percent)',
     env: 'STS_RISK_DATASET_SHRINK_LIMIT_PERCENT', type: 'int', dflt: 50,
@@ -18715,6 +20840,21 @@ const SETTINGS = [
                  'GeoLite2\'s licence limit — its EULA requires a database ' +
                  'to be deleted within 30 days of a newer release — and no ' +
                  'provider this service knows asks for less.' },
+
+  { key: 'risk.maxVersionsKept', group: 'Risk',
+    label: 'Dataset versions kept',
+    env: 'STS_RISK_MAX_VERSIONS_KEPT', type: 'int', dflt: 8,
+    min: 2, max: 100, runtime: true,
+    description: 'How many versions of one dataset are kept beside the ' +
+                 'day job: the active one, superseded ones (rollback\'s ' +
+                 'previous last) and ones ready to activate. The oldest ' +
+                 'superseded version is dropped first, then the oldest ' +
+                 'ready one, until the count is inside this. An upload is ' +
+                 'still accepted — refusing it would block the update. ' +
+                 'Loading, refused and deleted rows are outside the count. ' +
+                 '2 keeps the active version and the one rollback returns ' +
+                 'to. 8 covers a monthly geolocation update inside the ' +
+                 '30-day licence window and about a week of a daily list.' },
 
   { key: 'risk.geoStaleAfterDays', group: 'Risk',
     label: 'Geolocation and ASN data is stale after (days)',
@@ -18779,6 +20919,29 @@ const SETTINGS = [
                  'turns enforcement on in development too. The RULES are ' +
                  'the issuance policy\'s, in ou=policies — this switches ' +
                  'only whether a risk Deny is kept.' },
+  // ASVS 5.0.0 8.4.2 (rcbj: "build it, but leave off by default"): the
+  // built-in role-issuance policy's `risk-protected-refuse` rule, switched
+  // by the `urn:sts:xacml:risk-policy` bag the issuance PEP sends.
+  { key: 'risk.refuseProtectedHighWithoutStepUp', group: 'Risk',
+    label: 'Refuse a HIGH-risk administrator who holds no second factor',
+    env: 'STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'OFF BY DEFAULT. The applications the issuance policy ' +
+                 'says risk may never lock out (the role-issuance ' +
+                 'template\'s neverLockOut, the admin console by default) ' +
+                 'are stepped up rather than refused at HIGH or MEDIUM ' +
+                 'risk, and a person who holds no second factor to step up ' +
+                 'with is PERMITTED with an alarm (STS-RISK-0038). On, an ' +
+                 'authentication at HIGH risk for one of those applications ' +
+                 'by a person who holds no second factor is REFUSED ' +
+                 'instead (STS-RISK-0058); MEDIUM keeps the alarm. Enrol a ' +
+                 'second factor for every administrator before turning it ' +
+                 'on: the way back in for an administrator it refuses is ' +
+                 'the deployment\'s management credential (a program, ' +
+                 'which no risk rule asks) through /admin-api. Enforced ' +
+                 'where risk is (product, or risk.enforceInDevelopment). ' +
+                 'An operator\'s own issuance policy must state the rule ' +
+                 'itself. Per realm, like every setting.' },
 
   { key: 'risk.standingValidMinutes', group: 'Risk',
     label: 'A person\'s standing answers for (minutes)',
@@ -18801,7 +20964,7 @@ const SETTINGS = [
                  'digest, and a browser this person has never signed in ' +
                  'from is the signal new-device (x2). A browser fingerprint ' +
                  'is personal data: complete the privacy impact assessment ' +
-                 'in docs/v1.2.0/risk-scoring.md, and tell the people who ' +
+                 'in docs/v1.2.x/risk-scoring.md, and tell the people who ' +
                  'sign in, ' +
                  'before turning it on. Per realm, like every setting.' },
 
@@ -18814,10 +20977,28 @@ const SETTINGS = [
                  'P6, NIST SP 800-63B section 3.1.1.2): the first five ' +
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
-                 'itself never leaves this service. An unreachable API sets ' +
-                 'the password unscreened rather than refusing it. Also ' +
-                 'asked at sign-in (risk.breachCheckAtSignIn). Development ' +
-                 'mode checks no password.' },
+                 'itself never leaves this service. A password on the ' +
+                 'bundled list of the ten thousand most common passwords ' +
+                 'is refused without asking, so screening still works ' +
+                 'with no outbound access. An unreachable API sets the ' +
+                 'password unscreened rather than refusing it, unless ' +
+                 'risk.breachCheckFailClosed is on. Also asked at sign-in ' +
+                 '(risk.breachCheckAtSignIn). Development mode checks no ' +
+                 'password.' },
+
+  { key: 'risk.breachCheckFailClosed', group: 'Risk',
+    label: 'Refuse a password the breach service could not check',
+    env: 'STS_RISK_BREACH_CHECK_FAIL_CLOSED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Off, the default in every mode, a password being set ' +
+                 'while risk.breachApiUrl does not answer is set ' +
+                 'unscreened (STS-AUTHN-0224) once it has passed the ' +
+                 'bundled list of common passwords, so an outage never ' +
+                 'stops anybody changing a password. On, it is refused ' +
+                 'with a sentence asking to try again (STS-AUTHN-0646), ' +
+                 'and nobody can set a password while the service is ' +
+                 'unreachable. Only with risk.breachCheck on, in product ' +
+                 'mode.' },
 
   { key: 'risk.breachCheckAtSignIn', group: 'Risk',
     label: 'Ask a breached password to be changed at sign-in',
@@ -18833,10 +21014,15 @@ const SETTINGS = [
     env: 'STS_RISK_BREACH_API_URL', type: 'string',
     dflt: 'https://api.pwnedpasswords.com/range/', runtime: true,
     description: 'Where the five-character prefix is sent; the prefix is ' +
-                 'appended to it. The operator\'s address — a mirror, or an ' +
-                 'internal copy of the service — never a caller\'s. Every ' +
-                 'request goes through the outbound rules ' +
-                 '(federation.outbound, TLS verified in product mode).' },
+                 'appended to it. The operator\'s address — a mirror, or ' +
+                 'an internal copy of the service — never a caller\'s. ' +
+                 'Every request goes through the outbound rules ' +
+                 '(`federation.outbound`, TLS verified in product mode): ' +
+                 'this setting admits its own host for this request ' +
+                 'whether or not `security.outboundAllowedHosts` names it; ' +
+                 'another call to that host needs an entry, and a private ' +
+                 'address only when the list admits it. A refused request ' +
+                 'sets the password unscreened (STS-AUTHN-0224).' },
 
   { key: 'risk.breachCacheMinutes', group: 'Risk',
     label: 'Keep a range answer (minutes)',
@@ -18870,6 +21056,25 @@ const SETTINGS = [
                  'shipped with this service. Set it only to pin a different ' +
                  'root, or for a test BLOB.' },
 
+  // FIDO SIGNS THE BLOB WITH RSA-2048 (#3005, rcbj 2026-12-19: "have the
+  // default be to accept the current MDS3 ... digital signature key size.
+  // We have no control over that."). keys.peerRsaMinBits is about a key a
+  // PARTNER chose; FIDO's is chosen by FIDO for every relying party there
+  // is, so held to it product refused the real BLOB.
+  { key: 'risk.mdsAcceptRsa2048', group: 'Risk',
+    label: 'Accept FIDO metadata signed with RSA-2048',
+    env: 'STS_RISK_MDS_ACCEPT_RSA2048', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Holds the FIDO MDS3 BLOB\'s signature, and its signing ' +
+                 'certificate\'s key, to the 2048-bit RSA floor of RFC 7518 ' +
+                 'rather than to `keys.peerRsaMinBits` (#3005). FIDO signs ' +
+                 'the BLOB with an RSA-2048 key, and no deployment chooses ' +
+                 'that size, so on — the default — the real BLOB loads in ' +
+                 'product mode, whose peer floor is 3072. Off holds it to ' +
+                 '`keys.peerRsaMinBits`, and FIDO\'s current BLOB is then ' +
+                 'refused. A key under 2048 bits is refused either way, and ' +
+                 'every other check of the chain is made as before.' },
+
   { key: 'risk.mdsUrl', group: 'Risk',
     label: 'FIDO metadata BLOB address',
     env: 'STS_RISK_MDS_URL', type: 'string', dflt: '', runtime: true,
@@ -18880,8 +21085,13 @@ const SETTINGS = [
                  'the BLOB arrives by upload, the dataset directory or the ' +
                  'install-time loader as before. Fetched through the ' +
                  'outbound rules every published document is ' +
-                 '(`federation.outbound`, https, internal addresses refused ' +
-                 'in product), with no redirect, and imported only under a ' +
+                 '(`federation.outbound`, https, no redirect): this ' +
+                 'setting admits its own host for this download whether or ' +
+                 'not `security.outboundAllowedHosts` names it; another ' +
+                 'call to that host needs an entry, and a private address ' +
+                 'only when the list admits it; a refused download ' +
+                 'fails the job (STS-RISK-0027). It is imported only under ' +
+                 'a ' +
                  'recorded acceptance of `fido-mds3`\'s terms and after the ' +
                  'full MDS3 verification; an older or equal serial is a ' +
                  'rollback and is refused.' },
@@ -19014,17 +21224,19 @@ const SETTINGS = [
     label: 'Lists match private and reserved addresses',
     env: 'STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE', type: 'bool', dflt: true,
     runtime: true,
-    description: 'On, a Tor, reputation or operator deny list matches a ' +
+    description: 'On, the Tor list and the operator deny list match a ' +
                  'loopback, private (RFC 1918, RFC 6598, unique-local), ' +
                  'link-local or reserved address exactly as the list ' +
-                 'says — and FireHOL\'s level 1 lists the bogons, ' +
-                 '10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 among them. ' +
-                 'Off sets those matches aside, and the assessment records ' +
-                 'which lists were set aside. Turn it off when the service ' +
-                 'is tested on one machine, or when every person arrives ' +
-                 'through one bridge, NAT or proxy whose address is private: ' +
-                 'there one listed bogon is a signal on everybody at once. ' +
-                 'The operator allow list is not affected.' },
+                 'says. Off sets those matches aside, and the assessment ' +
+                 'records which lists were set aside. Turn it off when the ' +
+                 'service is tested on one machine, or when every person ' +
+                 'arrives through one bridge, NAT or proxy whose address is ' +
+                 'private: there one listed address is a signal on ' +
+                 'everybody at once. The reputation list never matches such ' +
+                 'an address whatever this says (#3003): FireHOL\'s level 1 ' +
+                 'lists the bogons, 10.0.0.0/8, 172.16.0.0/12 and ' +
+                 '192.168.0.0/16 among them. The operator allow list is not ' +
+                 'affected.' },
 
   { key: 'risk.accountFailureThreshold', group: 'Risk',
     label: 'Refused passwords for one person that are a signal',
@@ -19489,22 +21701,25 @@ const SETTINGS = [
                  'DNs — and a client that has only ever parsed one of them ' +
                  'has never run the other path.' },
 
+  // RETIRED ON 2026-12-19 (#1622, rcbj's decision): a person's own memberOf
+  // is never believed, so there is nothing left for this to choose. The row
+  // STAYS, as xacml.pepNotifyAllowHttp's did, so an appconfig file, the
+  // environment or a stored value naming it still loads — an older env/ copy
+  // carries `claimFromMemberOf: true` — and the value is ignored, said once
+  // per process by `common/group_claims.ts` (STS-REG-0381). The default is
+  // off now, so only a value somebody set is reported.
   { key: 'groups.claimFromMemberOf', group: 'Group claim',
-    label: 'Believe an entry\'s own memberOf',
-    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: true,
+    label: 'Believe an entry\'s own memberOf (retired, ignored)',
+    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: false,
     runtime: true,
-    description: 'Whether a group named by the PERSON\'S own `memberOf` ' +
-                 'counts as membership when the group entry does not list ' +
-                 'them back. Nothing in this directory maintains memberOf — ' +
-                 'it is not even a standard attribute — so a client that ' +
-                 'writes it creates exactly that disagreement, and ' +
-                 '/admin/groups exists partly to SHOW it. This setting is ' +
-                 'which side of it a token believes. On by default, because ' +
-                 'a client that wrote memberOf and got no claim has been ' +
-                 'told nothing about why; off is how the group entry stays ' +
-                 'the only authority. Either way the group has to EXIST here ' +
-                 '— a memberOf naming nothing does not invent a group to put ' +
-                 'in a token.' },
+    description: 'RETIRED ON 2026-12-19 AND IGNORED. A person\'s own ' +
+                 'memberOf is never believed: the directory keeps it from ' +
+                 'the groups that list them, no client may write it, and a ' +
+                 'groups claim carries the groups that list a person and ' +
+                 'nothing else. The setting is still accepted, so a ' +
+                 'configuration that names it keeps starting; turned on, it ' +
+                 'changes nothing and is logged once per process ' +
+                 '(STS-REG-0381). Remove it.' },
 
   // THE CAP (#2247, ASVS 5.0.0 4.2.5): the groups claim's share of an access
   // token or ID Token, past which it is an OpenID Connect Core section 5.6.2
@@ -19777,7 +21992,10 @@ const SETTINGS = [
                  'are dropped. What was dropped is COUNTED and shown, so a ' +
                  'truncated log says it was truncated rather than implying ' +
                  'the cap is all there ever was. Lowering it takes effect on ' +
-                 'the next event and discards the excess immediately.' },
+                 'the next event for what the page shows. Where the log is ' +
+                 'stored in a database, retention removes the excess, but the ' +
+                 'store keeps at least the newest 1000 events and every event ' +
+                 'of the last thirty days in each realm.' },
 
   { key: 'audit.protocolCalls', group: 'Audit log',
     label: 'Record protocol endpoint calls',
@@ -19819,6 +22037,41 @@ const SETTINGS = [
                  'the destinations configured on Audit export. Off leaves ' +
                  'every destination\'s cursor where it is. A delivery ' +
                  'failure never fails the operation that was audited.' },
+  // THE LOCAL DATABASE IS A TARGET (rcbj, 2026-12-09, #2572). The audit
+  // log this service keeps in its own store (sts_audit, append-only since
+  // #1616) counts as where the log goes, so a default product install
+  // starts as it did before #2510. Read once, beside allowNone: the start
+  // check is asked once, and the warnings must agree with it.
+  { key: 'auditExport.localDatabase', group: 'Audit export',
+    label: 'Count the local database as an audit export target',
+    env: 'AUDIT_EXPORT_LOCAL_DATABASE', type: 'bool', dflt: true,
+    runtime: false,
+    restartReason: 'whether product mode may start with no destination ' +
+                   'is decided once, at startup',
+    description: 'On, the default, the audit log this service keeps in ' +
+                 'its own store counts as an audit export target, so ' +
+                 'product mode starts with no destination enabled and ' +
+                 'does not report the gap. Only a database store ' +
+                 '(postgres or MariaDB) keeps that log across a restart. ' +
+                 'With persistence.mode ldif or memory it is held in ' +
+                 'memory and is lost when the process stops, and it ' +
+                 'still counts. Off, product mode does not start when ' +
+                 'audit export is off or no destination is enabled, ' +
+                 'unless auditExport.allowNone is on (ASVS 5.0.0 ' +
+                 '16.4.3).' },
+  { key: 'auditExport.allowNone', group: 'Audit export',
+    label: 'Allow no audit export destination',
+    env: 'AUDIT_EXPORT_ALLOW_NONE', type: 'bool', dflt: false,
+    runtime: false,
+    restartReason: 'whether product mode may start with no destination ' +
+                   'is decided once, at startup',
+    description: 'Asked only when auditExport.localDatabase is off. Off, ' +
+                 'the default, product mode then does not start when ' +
+                 'audit export is off or no destination is enabled ' +
+                 '(ASVS 5.0.0 16.4.3). On, the service starts and ' +
+                 'reports that gap (STS-AUDIT-0017). Development mode ' +
+                 'starts either way. Any enabled destination, including ' +
+                 'a file, is enough.' },
   { key: 'auditExport.intervalS', group: 'Audit export',
     label: 'Delivery interval (seconds)',
     env: 'AUDIT_EXPORT_INTERVAL_S', type: 'int',
@@ -19929,13 +22182,27 @@ const SETTINGS = [
 
   // --- Delegation ----------------------------------------------------------
   //
-  // ONE setting, and the absence of a second is deliberate.
-  // `audit.protocolCalls` exists because that log's noisiest source drowns the
-  // rest of it; delegation has no noisy source — an act is a service asking to
-  // be somebody, which is rare and is the thing a person came to the page for —
-  // so there is nothing an off switch would rescue. Runtime and honestly so:
-  // delegation.js reads the cap per act rather than capturing it at require
-  // time.
+  // delegation.enabled (#2446) is whether the user portal offers Who may
+  // act for you. On by default. It is not an audit switch.
+  // audit.protocolCalls exists because that log's noisiest source drowns
+  // the rest of it; delegation has no noisy source — an act is a service
+  // asking to be somebody, which is rare and is the thing a person came
+  // to the page for — so there is no setting that turns that audit off.
+  // delegation.maxRecords is the cap. delegation.js reads it per act
+  // rather than capturing it at require time.
+  { key: 'delegation.enabled', group: 'Delegation',
+    label: 'Let a person name who may act for them',
+    env: 'STS_DELEGATION_ENABLED', type: 'bool', dflt: true, runtime: true,
+    description: 'Whether the user portal offers Who may act for you ' +
+                 '(`/portal/delegate`), where a person names who may act ' +
+                 'for them (`stsMayAct`, the `may_act` claim). On by ' +
+                 'default. Off hides that page and refuses the portal\'s ' +
+                 'own search and change requests. A party already named ' +
+                 'stays named and goes on being released as `may_act`, ' +
+                 'and the token exchange and the other delegation ' +
+                 'mechanisms are not this switch. The cap on recorded acts ' +
+                 'stays `delegation.maxRecords`; this is not a switch for ' +
+                 'that audit.' },
   { key: 'delegation.maxRecords', group: 'Delegation',
     label: 'Maximum delegation acts held',
     env: 'DELEGATION_MAX_RECORDS', type: 'int', dflt: 2000, runtime: true,
@@ -21462,6 +23729,57 @@ const SETTINGS = [
                  'abandon the promise and leave both the statement and the ' +
                  'connection exactly where they were.' },
 
+  // WHAT A BLOCKED THREAD WAS RUNNING (#2614): the threshold past which the
+  // event-loop delay report (`persistence.js`'s reportLag()) lists what the
+  // thread had in flight, STS-STORE-0192. Read where it is used; 0 is legal
+  // and turns the list off, so it is never read as `|| 5000`. Per process,
+  // because the loop measured is the process's own thread.
+  { key: 'persistence.blockReportMs', group: 'Persistence',
+    label: 'Blocked event loop report threshold (ms)',
+    env: 'STS_PERSISTENCE_BLOCK_REPORT_MS', type: 'int', dflt: 5000,
+    min: 0, max: 600000, runtime: true, perProcess: true,
+    description: 'When a thread\'s event loop (the front process or one ' +
+                 'request worker) was blocked for longer than this many ' +
+                 'milliseconds in a 10-second window, the log names what ' +
+                 'that thread had in flight (each request\'s method and ' +
+                 'path, without its query string, and each scheduler job ' +
+                 'body with its realm) and the longest that finished in ' +
+                 'the window (STS-STORE-0192). It is a diagnostic on a log ' +
+                 'line and decides nothing. 0 turns the list off.' },
+
+  // ONE BUSINESS OPERATION AS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3, #1590
+  // P1). `persistence/write_scope.js` and `cluster/cluster_barrier.js` read
+  // both where they decide a unit, so a change takes effect at the next
+  // operation. The switch is rcbj's Q9: on by default, and off restores the
+  // #2454 behaviour for one release, as an operator's way back. The wait
+  // is read directly: 0 is legal and means a unit never waits.
+  { key: 'persistence.atomicUnits', group: 'Persistence',
+    label: 'Roll back a failed operation as a whole',
+    env: 'STS_PERSISTENCE_ATOMIC_UNITS', type: 'bool', dflt: true,
+    runtime: true, perProcess: true,
+    description: 'Each HTTP request, LDAP operation and KDC exchange is ' +
+                 'one unit of work. When it fails (an exception, a 5xx ' +
+                 'answer, an LDAP or KDC failure) everything it changed in ' +
+                 'memory is put back, and the store is brought back to ' +
+                 'match; a refusal the operation chose (a 4xx) keeps what ' +
+                 'it wrote. An operation that changed what another, still ' +
+                 'running operation had changed waits for that one, and is ' +
+                 'put back and answered 503 with Retry-After when that one ' +
+                 'fails. Off restores the earlier behaviour, where only a ' +
+                 'value the store refused was put back, and is meant as a ' +
+                 'way back for one release.' },
+
+  { key: 'persistence.unitDependencyWaitMs', group: 'Persistence',
+    label: 'Wait for an operation this one changed after (ms)',
+    env: 'STS_PERSISTENCE_UNIT_DEPENDENCY_WAIT_MS', type: 'int',
+    dflt: 5000, min: 0, max: 120000, runtime: true, perProcess: true,
+    description: 'How long an operation that changed something another, ' +
+                 'still running operation had changed waits for that one ' +
+                 'to finish before it is answered. Past it, the operation ' +
+                 'is put back and answered 503 with Retry-After ' +
+                 '(STS-STORE-0196). 0 does not wait. Applies while ' +
+                 'persistence.atomicUnits is on.' },
+
   // THE POOL AND ITS WAITS, AND A STATEMENT TIMEOUT (#2220): fixed numbers
   // in the driver until then, which are these rows' defaults. Read when the
   // store is opened; `persistence_postgres.js` and `knex_store.js` argue
@@ -21724,6 +24042,30 @@ const SETTINGS = [
                  'Empty means `keys.kekToken`, and that one empty means the ' +
                  'SDK\'s VAULT_TOKEN. Ignored where a client certificate is ' +
                  'configured, exactly as the key\'s token is.' },
+
+  // THE DATABASE LOGIN, ROTATED (#2412, ASVS 5.0.0 13.3.4):
+  // `common/database_login.ts`. The credential that may WRITE the password
+  // where the service reads it — never the service's own read identity.
+  { key: 'persistence.databasePasswordWriteCredential', group: 'Persistence',
+    label: 'Write credential for rotating the database password',
+    env: 'STS_DATABASE_PASSWORD_WRITE_CREDENTIAL', type: 'string', dflt: '',
+    runtime: false, secret: true,
+    restartReason: 'read once at startup, when the database login is set up',
+    description: 'A credential that may write the database password at the ' +
+                 'location `persistence.databasePasswordProvider` and ' +
+                 '`persistence.databasePasswordRef` name: a Vault token for ' +
+                 '`vault`, or the JSON a secret destination of that ' +
+                 'provider takes. When it is set and the password is read ' +
+                 'from a secret store, the service rotates its own database ' +
+                 'login as the service account `sts-database-login` in the ' +
+                 'default realm: the new password is pushed to the store ' +
+                 'first and the database role changed after, every 30 days ' +
+                 'by default (its service-account profile `database-login`). ' +
+                 'It is sealed on the secret destination ' +
+                 '`sts-database-password`, never shown. Empty, the ' +
+                 'default, turns the rotation off. Deliver it as a file ' +
+                 '(`STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE`) rather ' +
+                 'than in the environment.' },
 
   // READ AGAIN WHILE RUNNING (#2220): `persistence/persistence.js`,
   // *THE DATABASE PASSWORD, READ AGAIN WHILE THE SERVICE RUNS*.
@@ -22094,7 +24436,10 @@ const SETTINGS = [
                  'cluster node is no longer a member, is taken to be gone. ' +
                  'Keep it well above the longest pause a live process could ' +
                  'survive and above ten minutes, which is how long a reader ' +
-                 'waits for a change that committed late. 0 turns the trim ' +
+                 'waits for a change that committed late. A value under 60 ' +
+                 'is taken as 60, because a write whose COMMIT answer was ' +
+                 'lost is checked by finding its row in the log. 0 turns ' +
+                 'the trim ' +
                  'off, and the log grows for ever, which is what it did ' +
                  'before 2026-09-14.' },
 
@@ -22174,8 +24519,8 @@ const SETTINGS = [
     // longer than the lifetime less one heartbeat costs the node its
     // membership. The largest such computation a supported console action
     // still makes on the thread is an SLH-DSA-SHAKE-128s signature on
-    // /admin/pki's authoring pane — 13.7s measured with the vendored signer
-    // — past 10000 − 2000 and inside 30000 − 2000 with twice its length to
+    // /admin/pki's authoring pane — 13.7s measured — past 10000 − 2000
+    // and inside 30000 − 2000 with twice its length to
     // spare. The cost is a crashed ACTIVE-PASSIVE node's takeover (up to 30s
     // rather than 10s); a clean stop hands its lease over in one heartbeat
     // either way. `cluster/CLAUDE.md`, *A node's thread and its lifetime*.
@@ -22555,6 +24900,29 @@ const SETTINGS = [
                  'A value below that minimum is raised to it, because a ' +
                  'retirement that stranded a live token would be the outage ' +
                  'rotation exists to avoid.' },
+  // THE HARD LIMIT ON A REVOKED SIGNER'S GRACE (#1392, rcbj's D4). 24 hours
+  // by default: an access token and an ID Token live an hour by default, so
+  // within a day every client in use has refreshed or signed in again and
+  // holds tokens from the new key, and a revoked key stops verifying within
+  // one working day rather than after the refresh-token lifetime the
+  // ordinary grace is derived from. It is longer than the hourly
+  // `signing.retire` run that ends the sessions it leaves.
+  { key: 'signing.revokedKeyGraceLimitHours', group: 'Signing keys',
+    label: 'Stop trusting a revoked signing key after (hours)',
+    env: 'STS_SIGNING_REVOKED_KEY_GRACE_LIMIT_HOURS', type: 'int', dflt: 24,
+    min: 0, max: 8760, runtime: true,
+    description: 'When an administrator revokes the certificate of a live ' +
+                 'signing key for any reason but keyCompromise, the key ' +
+                 'stops signing at once and goes on VERIFYING the tokens it ' +
+                 'signed, so active sessions keep working while their ' +
+                 'tokens are refreshed under the next key. This is the ' +
+                 'longest it does so, whatever the retired-key grace: after ' +
+                 'it the key leaves the JWKS and the metadata, the tokens ' +
+                 'it signed are revoked, and the sessions still holding ' +
+                 'them are ended at the next `signing.retire` run. 0 ' +
+                 'withdraws it at once. A revoke for keyCompromise always ' +
+                 'withdraws the key at once. Keys that sign verifiable ' +
+                 'credentials are not affected.' },
 
   // -------------------------------------------------------------------------
   // THE SCHEDULER (2026-09-22, #49). Every periodic job in this service runs
@@ -22746,7 +25114,13 @@ const SETTINGS = [
     description: 'How a message this service sends leaves it. `default` is ' +
                  'the mode\'s: in DEVELOPMENT the capture transport, which ' +
                  'keeps the message and shows it on Monitoring → Mail instead ' +
-                 'of sending it; in PRODUCT nothing (`off`). `smtp` is a ' +
+                 'of sending it; in PRODUCT the transport whose settings are ' +
+                 'configured — `smtp` by mail.smtpHost or a mail.smtpPreset, ' +
+                 '`ses` by mail.sesRegion or mail.sesConfigurationSet, `acs` ' +
+                 'by mail.acsEndpoint or mail.acsConnectionStringProvider, ' +
+                 '`gmail` by mail.gmailKeyProvider — and nothing (`off`) ' +
+                 'when none is, or when more than one is (STS-MAIL-0248: ' +
+                 'name the one to use here). `smtp` is a ' +
                  'self-hosted relay (or the Google Workspace SMTP relay, or ' +
                  'the Amazon SES SMTP interface — see mail.smtpPreset), `ses` ' +
                  'Amazon SES v2, `acs` Azure Communication Services Email, ' +
@@ -22756,8 +25130,10 @@ const SETTINGS = [
                  'REFUSED in product mode**: a captured message carries its ' +
                  'body, and a password reset link on the console is a ' +
                  'credential shown to whoever may read it. A product service ' +
-                 'whose configured transport cannot be built does not start ' +
-                 '(STS-MAIL-0002).' },
+                 'whose named transport cannot be built does not start ' +
+                 '(STS-MAIL-0002); one `default` found configured that ' +
+                 'cannot be built is logged (STS-MAIL-0249) and its ' +
+                 'messages are dead letters until it can.' },
   { key: 'mail.from', group: 'Mail', label: 'From address',
     env: 'STS_MAIL_FROM', type: 'string', dflt: '', runtime: true,
     description: 'The address every message is sent from. Empty means ' +
@@ -22766,7 +25142,7 @@ const SETTINGS = [
                  'MailFrom address of a connected domain in Azure, the ' +
                  'impersonated mailbox (or one of its send-as aliases) for ' +
                  'Gmail — and SPF, DKIM and DMARC for its domain are ' +
-                 'docs/v1.2.0/mail.md\'s subject.' },
+                 'docs/v1.2.x/mail.md\'s subject.' },
   { key: 'mail.fromName', group: 'Mail', label: 'From display name',
     env: 'STS_MAIL_FROM_NAME', type: 'string', dflt: '', runtime: true,
     description: 'The display name beside the From address. Empty means ' +
@@ -22897,7 +25273,7 @@ const SETTINGS = [
                  '8301) or `ed25519-sha256` (RFC 8463). Many receivers still ' +
                  'verify only RSA, so a domain moving to Ed25519 publishes ' +
                  'both and signs twice elsewhere. DKIM has no post-quantum ' +
-                 'algorithm registered yet; docs/v1.2.0/mail.md says so.' },
+                 'algorithm registered yet; docs/v1.2.x/mail.md says so.' },
   { key: 'mail.dkimKeyProvider', group: 'Mail',
     label: 'Where the DKIM private key is read from',
     env: 'STS_MAIL_DKIM_KEY_PROVIDER', type: 'enum',
@@ -23163,7 +25539,7 @@ const SETTINGS = [
                  'import or a provisioning feed wrote, and nobody ever ' +
                  'proved, is not somewhere to send it. **Turning it off is a ' +
                  'weaker setting**, for a directory whose addresses are ' +
-                 'trusted as written; docs/v1.2.0/mail.md carries the ' +
+                 'trusted as written; docs/v1.2.x/mail.md carries the ' +
                  'warning.' },
   // #64: THE RECOVERY CODE A SELF-SERVICE RESET ASKS FOR, beside the
   // username and the address. On by default (rcbj's D4).
@@ -23179,7 +25555,7 @@ const SETTINGS = [
                  'weaker setting**: the form goes back to one field (a ' +
                  'username or the address), and a reset is then as strong ' +
                  'as the mailbox it goes to — which NIST SP 800-63B-4 allows ' +
-                 'for recovery, and which docs/v1.2.0/mail.md warns about. ' +
+                 'for recovery, and which docs/v1.2.x/mail.md warns about. ' +
                  'A person ' +
                  'who holds no recovery codes cannot reset their password ' +
                  'themselves while it is on; an administrator can.' },
@@ -23229,28 +25605,35 @@ const SETTINGS = [
     env: 'STS_MAIL_SIGN_IN_ALERTS', type: 'bool', dflt: true,
     runtime: true,
     description: 'Tell a person when a sign-in to their account succeeds ' +
-                 'looking unusual — a device or browser, or a country, ' +
-                 'they have not signed in from before, an anonymising ' +
-                 'network such as Tor, refused passwords just before, or a ' +
-                 'risk level at or above mail.signInAlertLevel — with when, ' +
-                 'roughly where, with what and how, and a link to their ' +
-                 'recent sign-ins; and when passwords are refused for their ' +
-                 'account as many times as the sign-in limit allows ' +
-                 '(security.rateLimitPerIdentity in ' +
-                 'security.rateLimitWindowS), whether or not anybody then ' +
-                 'signs in. Nothing is sent while security notices are off ' +
-                 'or no transport is configured.' },
+                 'looking unusual — from a country they have not signed ' +
+                 'in from before or a Tor exit, at any risk level; from a ' +
+                 'device or browser they have not used before, another ' +
+                 'anonymising network, after refused passwords, or at a ' +
+                 'risk level unusual for the account, at or above ' +
+                 'mail.signInAlertLevel — with when, roughly where, with ' +
+                 'what and how, and a link to their recent sign-ins; when ' +
+                 'passwords are refused for their account as many times ' +
+                 'as the sign-in limit allows (security.rateLimitPerIdentity ' +
+                 'in security.rateLimitWindowS), whether or not anybody ' +
+                 'then signs in; and when a sign-in gets past its first ' +
+                 'factor and its second factor is refused, at most once in ' +
+                 'mail.secondFactorAlertWindowS. Nothing is sent while ' +
+                 'security notices are off or no transport is configured.' },
   { key: 'mail.signInAlertLevel', group: 'Mail',
     label: 'Sign-in alert level',
     env: 'STS_MAIL_SIGN_IN_ALERT_LEVEL', type: 'enum',
     enumValues: ['LOW', 'MEDIUM', 'HIGH'], dflt: 'MEDIUM', runtime: true,
-    description: 'The lowest risk level a successful sign-in must reach to ' +
-                 'be told to the person. At LOW a new device or country is ' +
-                 'told whatever its score; at MEDIUM, the default, a sign-in ' +
-                 'the risk engine thinks unusual; at HIGH only a sign-in it ' +
-                 'thinks very likely not the person\'s. A sign-in nobody ' +
-                 'has history enough to score is told only for what it ' +
-                 'shows, an anonymising network or refused passwords.' },
+    description: 'The lowest risk level a successful sign-in must reach ' +
+                 'for a new device, an anonymising network other than ' +
+                 'Tor, refused passwords just before or an unusual risk ' +
+                 'to be told to the person. At LOW those are told ' +
+                 'whatever the score; at MEDIUM, the default, when the ' +
+                 'risk engine thinks the sign-in unusual; at HIGH only ' +
+                 'when it thinks it very likely not the person\'s. A ' +
+                 'country the person has not signed in from before, and a ' +
+                 'Tor exit, are told at any level, an unscored sign-in ' +
+                 'included; a country is new only once the person has ' +
+                 'risk.minimumHistory sign-ins.' },
   { key: 'mail.signInAlertWindowS', group: 'Mail',
     label: 'Sign-in alert window (seconds)',
     env: 'STS_MAIL_SIGN_IN_ALERT_WINDOW_S', type: 'int', dflt: 86400,
@@ -23259,6 +25642,23 @@ const SETTINGS = [
                  'country, an anonymising network, refused passwords — is ' +
                  'told at most once to a person. The outbox is the record, ' +
                  'so a window longer than mail.retentionS is that long.' },
+  // ASVS 5.0.0 6.3.5 (rcbj, 2026-11-30): `common/mail_uses.ts`'s
+  // secondFactorRefused(), asked by `authn/authn.ts` and
+  // `authn/email_factor.ts` when a second factor is refused. The bound is
+  // what stops somebody holding a password from filling its owner's
+  // mailbox at the second-factor screen.
+  { key: 'mail.secondFactorAlertWindowS', group: 'Mail',
+    label: 'Refused second factor alert window (seconds)',
+    env: 'STS_MAIL_SECOND_FACTOR_ALERT_WINDOW_S', type: 'int', dflt: 3600,
+    min: 60, max: 2592000, runtime: true,
+    description: 'How long after a person is told that a sign-in got past ' +
+                 'its first factor and was refused at the second before ' +
+                 'another such refusal is told to them: at most one ' +
+                 'message in this window, however many second factors ' +
+                 'are refused, so a person who knows the password cannot ' +
+                 'fill its owner\'s mailbox. The outbox is the record, so ' +
+                 'a window longer than mail.retentionS is that long. Sent ' +
+                 'only while mail.signInAlerts is on.' },
   // #2247 (ASVS 5.0.0 6.4.5): `common/credential_expiry.ts`'s reminder job,
   // through `common/mail_uses.ts`'s credentialsExpiring().
   { key: 'mail.expiryReminders', group: 'Mail',
@@ -23390,6 +25790,52 @@ const SETTINGS = [
     min: 1, max: 86400, runtime: true,
     description: 'The window report.actsPerSubject is counted in, in ' +
                  'seconds. A fixed window, as every rate limit here is.' },
+  // ASVS 5.0.0 2.4.2 ("realistic human timing"): the expensive acts in a
+  // window of seconds too, because 240 in ten minutes can be spent in one
+  // burst. 10 in ten seconds is one a second: a person previews, runs and
+  // downloads far slower than that, and a page's run and download are two.
+  // Asked only while report.actsPerSubject is on.
+  { key: 'report.burstActsPerSubject', group: 'Reporting',
+    label: 'Report runs and downloads per person in a burst',
+    env: 'REPORT_BURST_ACTS_PER_SUBJECT', type: 'int',
+    dflt: strongerInProduct(10, 0), derived: true,
+    min: 0, max: 1000000, runtime: true,
+    description: 'How many expensive acts one caller of the Reports API may ' +
+                 'make in a report.burstWindowS window, beside ' +
+                 'report.actsPerSubject: the bound on how fast, where that ' +
+                 'one is the bound on how many. Past it such an act is ' +
+                 'refused with 429 and Retry-After for the few seconds ' +
+                 'left. It applies only while report.actsPerSubject is on. ' +
+                 '0 means no burst bound, which is the development ' +
+                 'default. Product mode defaults to 10.' },
+  { key: 'report.burstWindowS', group: 'Reporting',
+    label: 'Report burst window (seconds)',
+    env: 'REPORT_BURST_WINDOW_S', type: 'int', dflt: 10,
+    min: 1, max: 3600, runtime: true,
+    description: 'The window report.burstActsPerSubject is counted in, in ' +
+                 'seconds. A fixed window, as every rate limit here is. A ' +
+                 'value longer than report.actWindowS is counted as that ' +
+                 'window.' },
+  // ASVS 5.0.0 5.2.4 (#2321): the finished reports one person holds,
+  // counted from a per-person tally beside the job rows
+  // (`report/holdings.ts`), checked when a job is queued, before it runs
+  // and before its result is stored.
+  { key: 'report.artifactsPerPerson', group: 'Reporting',
+    label: 'Report results kept per person',
+    env: 'REPORT_ARTIFACTS_PER_PERSON', type: 'int', dflt: 20,
+    min: 1, max: 10000, runtime: true,
+    description: 'How many finished report results one person may hold ' +
+                 'at once. Past it a new job is refused (STS-REPORT-0063, ' +
+                 'HTTP 429) until a result expires ' +
+                 '(report.artifactRetentionS).' },
+  { key: 'report.artifactBytesPerPerson', group: 'Reporting',
+    label: 'Report result bytes kept per person',
+    env: 'REPORT_ARTIFACT_BYTES_PER_PERSON', type: 'int', dflt: 256000000,
+    min: 1024, max: 68719476736, runtime: true,
+    description: 'The most bytes one person\'s finished report results may ' +
+                 'hold between them. A job is refused when the person ' +
+                 'already holds this much, and a result that would pass ' +
+                 'it is not stored and its job fails (STS-REPORT-0063).' },
   { key: 'report.artifactRetentionS', group: 'Reporting',
     label: 'How long a report result is kept (seconds)',
     env: 'REPORT_ARTIFACT_RETENTION_S', type: 'int', dflt: 86400,
@@ -23401,7 +25847,740 @@ const SETTINGS = [
     env: 'REPORT_JOB_RETENTION_S', type: 'int', dflt: 604800,
     min: 60, max: 31536000, runtime: true,
     description: 'How long a finished report job\'s row stays in the list. ' +
-                 'A job that is still running is not removed.' }
+                 'A job that is still running is not removed.' },
+  // PORTAL PAGES (#2452): one switch per column page of the user
+  // portal, plus a switch for each top section except Your account.
+  // Off hides that page, or every page of that section, even when
+  // the person holds a credential that would keep it. On does not
+  // bring back a page a protocol switch has turned off, and hiding
+  // the page or the section does not turn the protocol off. Your
+  // account has no section switch. Overview's two update switches
+  // are on: a person can change the attributes that page shows,
+  // except uid, dn, cn, a password, a binary value and mail. Drawn
+  // on Server configuration → Portal pages, collapsed until the
+  // reader opens a section.
+  { key: 'portalPages.section.owned', group: 'Portal pages',
+    label: 'Show Resources I own',
+    env: 'STS_PORTAL_PAGES_SECTION_OWNED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.sharing', group: 'Portal pages',
+    label: 'Show Sharing',
+    env: 'STS_PORTAL_PAGES_SECTION_SHARING',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.section.signIn', group: 'Portal pages',
+    label: 'Show How I sign in',
+    env: 'STS_PORTAL_PAGES_SECTION_SIGN_IN',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this ' +
+                 'section. Off, every page in it is left out of the ' +
+                 'column and a direct visit draws none of them. Off ' +
+                 'wins over a page switch that is on and over a ' +
+                 'credential the person already holds. On does not ' +
+                 'bring back a page a protocol switch has turned off, ' +
+                 'and hiding the section does not turn a protocol off.' },
+  { key: 'portalPages.overview', group: 'Portal pages',
+    label: 'Show Overview', env: 'STS_PORTAL_PAGES_OVERVIEW',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  // OVERVIEW'S SELF-EDITS ARE OFF BY DEFAULT (#2484). #2452 shipped them
+  // on, so every realm upgraded from 1.1.0 let every person rewrite their
+  // own entry; a realm that changes nothing keeps the read-only Overview it
+  // had. Even on, `portal/account_overview.ts`'s `editKind()` never offers
+  // an attribute authorization, a policy or identity assurance reads.
+  { key: 'portalPages.overview.updateCore', group: 'Portal pages',
+    label: 'Update core LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_CORE',
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the attributes the ' +
+                 'account is required to hold and does not let the ' +
+                 'person change them. On, the person may change them, ' +
+                 'except uid, dn and cn, which the directory sets in its ' +
+                 'own way, and except an attribute an access policy, ' +
+                 'identity assurance or the attribute policy relies on. ' +
+                 'A password, a binary value and mail stay on their own ' +
+                 'pages. A required value still cannot be emptied.' },
+  { key: 'portalPages.overview.updateExtended', group: 'Portal pages',
+    label: 'Update extended LDAP attributes',
+    env: 'STS_PORTAL_PAGES_OVERVIEW_UPDATE_EXTENDED',
+    type: 'bool', dflt: false, runtime: true,
+    description: 'Off, the default, Overview shows the other attributes ' +
+                 'it lists and does not let the person change them. On, ' +
+                 'the person may change the contact details and other ' +
+                 'text attributes that page shows, except the required ' +
+                 'ones, uid, dn and cn, and except an attribute an access ' +
+                 'policy, identity assurance or the attribute policy ' +
+                 'relies on: employeeType, departmentNumber, ou, o, ' +
+                 'employeeNumber, title, manager and the birth details ' +
+                 'among them. A password, a binary value and mail stay on ' +
+                 'their own pages. A custom attribute is editable only ' +
+                 'where its definition says so, whatever this says.' },
+  { key: 'portalPages.applications', group: 'Portal pages',
+    label: 'Show Applications', env: 'STS_PORTAL_PAGES_APPLICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signals', group: 'Portal pages',
+    label: 'Show Security activity', env: 'STS_PORTAL_PAGES_SIGNALS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signIns', group: 'Portal pages',
+    label: 'Show Recent sign-ins', env: 'STS_PORTAL_PAGES_SIGN_INS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.consents', group: 'Portal pages',
+    label: 'Show Consents', env: 'STS_PORTAL_PAGES_CONSENTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.gnap', group: 'Portal pages',
+    label: 'Show GNAP grants', env: 'STS_PORTAL_PAGES_GNAP',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.email', group: 'Portal pages',
+    label: 'Show Email', env: 'STS_PORTAL_PAGES_EMAIL',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.pseudonyms', group: 'Portal pages',
+    label: 'Show Sign-in names', env: 'STS_PORTAL_PAGES_PSEUDONYMS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.claimLanguages', group: 'Portal pages',
+    label: 'Show Claim languages', env: 'STS_PORTAL_PAGES_CLAIM_LANGUAGES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.selfService', group: 'Portal pages',
+    label: 'Show Self-service', env: 'STS_PORTAL_PAGES_SELF_SERVICE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedRoles', group: 'Portal pages',
+    label: 'Show Roles you own', env: 'STS_PORTAL_PAGES_OWNED_ROLES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedGroups', group: 'Portal pages',
+    label: 'Show Groups you own', env: 'STS_PORTAL_PAGES_OWNED_GROUPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedServiceAccounts', group: 'Portal pages',
+    label: 'Show Service accounts you own',
+    env: 'STS_PORTAL_PAGES_OWNED_SERVICE_ACCOUNTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ownedApplications', group: 'Portal pages',
+    label: 'Show Applications you own',
+    env: 'STS_PORTAL_PAGES_OWNED_APPLICATIONS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.shared', group: 'Portal pages',
+    label: 'Show What I share', env: 'STS_PORTAL_PAGES_SHARED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.sharedWithMe', group: 'Portal pages',
+    label: 'Show Shared with me', env: 'STS_PORTAL_PAGES_SHARED_WITH_ME',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.password', group: 'Portal pages',
+    label: 'Show Password', env: 'STS_PORTAL_PAGES_PASSWORD',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.keys', group: 'Portal pages',
+    label: 'Show Passkeys', env: 'STS_PORTAL_PAGES_KEYS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.tokensAndKeys', group: 'Portal pages',
+    label: 'Show Tokens and keys', env: 'STS_PORTAL_PAGES_TOKENS_AND_KEYS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.mfa', group: 'Portal pages',
+    label: 'Show Authenticator app', env: 'STS_PORTAL_PAGES_MFA',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.signingKey', group: 'Portal pages',
+    label: 'Show Signing keys', env: 'STS_PORTAL_PAGES_SIGNING_KEY',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.certificates', group: 'Portal pages',
+    label: 'Show Certificates', env: 'STS_PORTAL_PAGES_CERTIFICATES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.appPasswords', group: 'Portal pages',
+    label: 'Show App passwords', env: 'STS_PORTAL_PAGES_APP_PASSWORDS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.kerberos', group: 'Portal pages',
+    label: 'Show Kerberos', env: 'STS_PORTAL_PAGES_KERBEROS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.delegate', group: 'Portal pages',
+    label: 'Show Who may act for you', env: 'STS_PORTAL_PAGES_DELEGATE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.selfIssued', group: 'Portal pages',
+    label: 'Show Self-issued IDs', env: 'STS_PORTAL_PAGES_SELF_ISSUED',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.wallet', group: 'Portal pages',
+    label: 'Show Add to your wallet', env: 'STS_PORTAL_PAGES_WALLET',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.devices', group: 'Portal pages',
+    label: 'Show Devices', env: 'STS_PORTAL_PAGES_DEVICES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.ciba', group: 'Portal pages',
+    label: 'Show Sign-in requests', env: 'STS_PORTAL_PAGES_CIBA',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.accessRequests', group: 'Portal pages',
+    label: 'Show Access requests', env: 'STS_PORTAL_PAGES_ACCESS_REQUESTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.accessRequest', group: 'Portal pages',
+    label: 'Show Your access requests', env: 'STS_PORTAL_PAGES_ACCESS_REQUEST',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.device', group: 'Portal pages',
+    label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.claimSources', group: 'Portal pages',
+    label: 'Show Claim sources', env: 'STS_PORTAL_PAGES_CLAIM_SOURCES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.connectedAccounts', group: 'Portal pages',
+    label: 'Show Connected accounts',
+    env: 'STS_PORTAL_PAGES_CONNECTED_ACCOUNTS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  // TRANSACTION REPLAY PROTECTION (#2447). One registry for the
+  // installation, so none of these is a realm setting: a realm that could
+  // raise its own cap, or shorten its own tombstone, would be a second
+  // copy of an identifier that has to be redeemed once. Zero on the create
+  // budget turns that budget off. It does not turn redemption off.
+  // `transactions.maxLive` is one value APPLIED TO EACH REALM since #2482
+  // (the same name, so a value an operator stored keeps working): a busy
+  // realm fills its own cap and no other.
+  { key: 'transactions.defaultTtlS', group: 'Transactions',
+    label: 'Default transaction lifetime (seconds)',
+    env: 'STS_TRANSACTIONS_DEFAULT_TTL_S', type: 'int', dflt: 600,
+    min: 60, max: 3600, runtime: true, perProcess: true,
+    description: 'How long a new transaction identifier stays usable when ' +
+                 'the caller names no lifetime. A shorter ask is raised to ' +
+                 '60 seconds. A longer ask is cut to transactions.maxTtlS.' },
+  { key: 'transactions.maxTtlS', group: 'Transactions',
+    label: 'Longest transaction lifetime (seconds)',
+    env: 'STS_TRANSACTIONS_MAX_TTL_S', type: 'int', dflt: 3600,
+    min: 60, max: 86400, runtime: true, perProcess: true,
+    description: 'The longest lifetime a caller may ask for a transaction ' +
+                 'identifier. An ask above it is cut to it. The default ' +
+                 'lifetime is also cut to it.' },
+  { key: 'transactions.bodyRetentionS', group: 'Transactions',
+    label: 'How long a finished transaction keeps its body (seconds)',
+    env: 'STS_TRANSACTIONS_BODY_RETENTION_S', type: 'int', dflt: 86400,
+    min: 3600, max: 2592000, runtime: true, perProcess: true,
+    description: 'How long a finished transaction keeps the operation it ' +
+                 'names and who it was for. After this the row becomes a ' +
+                 'hash tombstone: the identifier still cannot be used ' +
+                 'again, and the status handle no longer finds it. A ' +
+                 'redemption that is still pending is never selected.' },
+  { key: 'transactions.tombstoneRetentionS', group: 'Transactions',
+    label: 'How long a transaction tombstone is kept (seconds)',
+    env: 'STS_TRANSACTIONS_TOMBSTONE_RETENTION_S', type: 'int',
+    dflt: 31622400, min: 86400, max: 315360000, runtime: true,
+    perProcess: true,
+    description: 'How long the hash of a used transaction identifier is ' +
+                 'kept after its body is gone. After this the row is ' +
+                 'deleted and a later presentation is unknown rather than ' +
+                 'a replay. 31622400 seconds is 366 days.' },
+  { key: 'transactions.maxLive', group: 'Transactions',
+    label: 'Live transactions kept',
+    env: 'STS_TRANSACTIONS_MAX_LIVE', type: 'int', dflt: 100000,
+    min: 1000, max: 10000000, runtime: true, perProcess: true,
+    description: 'How many live transaction rows each realm may hold. ' +
+                 'A live row is one still issued and not yet expired, or ' +
+                 'redeemed and still pending. A completed, failed or ' +
+                 'unknown row is not live. Past it a new identifier in ' +
+                 'that realm is refused with 503 and Retry-After, and ' +
+                 'other realms are not affected. An issued identifier is ' +
+                 'never deleted to make room.' },
+  { key: 'transactions.maxTombstones', group: 'Transactions',
+    label: 'Transaction tombstones kept',
+    env: 'STS_TRANSACTIONS_MAX_TOMBSTONES', type: 'int', dflt: 5000000,
+    min: 1000, max: 50000000, runtime: true, perProcess: true,
+    description: 'How many transaction tombstones the registry keeps. ' +
+                 'The daily tombstone sweep deletes the oldest beyond it. ' +
+                 'A tombstone is what lets a used identifier be refused as ' +
+                 'a replay after its body is gone. Without one the same ' +
+                 'identifier is refused as unknown. It is never accepted ' +
+                 'again either way.' },
+  { key: 'transactions.pendingRetireS', group: 'Transactions',
+    label: 'When an unsettled redemption becomes unknown (seconds)',
+    env: 'STS_TRANSACTIONS_PENDING_RETIRE_S', type: 'int', dflt: 900,
+    min: 120, max: 86400, runtime: true, perProcess: true,
+    description: 'How long a redeemed transaction may stay pending before ' +
+                 'the retire job records its outcome as unknown. A ' +
+                 'redemption stays pending when its process stopped ' +
+                 'before the response finished, or the outcome could not ' +
+                 'be written. The identifier stays used.' },
+  // HOW HARD A REALM ENFORCES THE MARKED OPERATIONS (#2491). Per realm, so
+  // an operator can turn one realm to `on` while another still has scripts
+  // written before 1.2.0 marked their operations. `on` in PRODUCT, `warn`
+  // in DEVELOPMENT (rcbj, 2026-12-08). A new product store has no script
+  // written against an unmarked operation, and this service's own pages —
+  // the console, the portal, the reports application, the sign-in and
+  // sign-out screens and GNAP's interaction pages — always send an
+  // identifier. Development is where scripts, the protocol suite and
+  // integrations call the marked operations bare, and a development store
+  // (the memory store above all) is always a new one, so `on` there would
+  // refuse every 1.1-era script on its first call. An UPGRADED store keeps
+  // `warn` whatever its mode: postgres/upgrade-1.1.0.sql and
+  // mariadb/upgrade-1.1.0.sql write it as the default realm's stored value
+  // where nothing is stored (the #1589 and #2479 mechanism), because the
+  // marks landed on operations that 1.1.x scripts and integrations already
+  // call without an identifier, and `on` would turn each of those calls
+  // into a 400 on the day of the upgrade, which backwards compatibility
+  // forbids. Under `warn` an identifier that IS sent is held to every rule,
+  // so the service's own pages get the whole protection either way.
+  // `derived`, so env/defaults.js carries no literal that would freeze it.
+  { key: 'transactions.enforce', group: 'Transactions',
+    label: 'Transaction identifier enforcement',
+    env: 'STS_TRANSACTIONS_ENFORCE', type: 'enum',
+    enumValues: ['on', 'warn', 'off'],
+    dflt: strongerInProduct('on', 'warn'), derived: true, runtime: true,
+    description: 'What a marked operation does when its call carries no ' +
+                 'Iya-Transaction-ID. on: it is refused with 400. warn: it ' +
+                 'runs and the audit log records transaction.missing. off: ' +
+                 'no identifier is asked for or redeemed. Under on and ' +
+                 'warn an identifier that is sent is redeemed once and a ' +
+                 'second use is refused. This service\'s own pages always ' +
+                 'send one. Defaults to on in product and warn in ' +
+                 'development; a store upgraded from 1.1.x keeps warn ' +
+                 'until an administrator changes it. Per realm.' },
+  { key: 'transactions.createsPerSubject', group: 'Transactions',
+    label: 'Transaction identifiers created per person per window',
+    env: 'STS_TRANSACTIONS_CREATES_PER_SUBJECT', type: 'int', dflt: 60,
+    min: 0, max: 10000, runtime: true, perProcess: true,
+    description: 'How many transaction identifiers one subject may create ' +
+                 'in a transactions.createWindowS window, beside the ' +
+                 'account write budget. Past it a create is refused with ' +
+                 '429 and Retry-After. 0 turns this budget off. It does ' +
+                 'not turn redemption off. Counted by realm and subject.' },
+  { key: 'transactions.createWindowS', group: 'Transactions',
+    label: 'Transaction create window (seconds)',
+    env: 'STS_TRANSACTIONS_CREATE_WINDOW_S', type: 'int', dflt: 60,
+    min: 1, max: 3600, runtime: true, perProcess: true,
+    description: 'The window transactions.createsPerSubject is counted ' +
+                 'in, in seconds. A fixed window, as every rate limit ' +
+                 'here is.' },
+  // SELF-SERVICE (#1395). Every switch defaults off in every realm. Turning
+  // the master on does not turn a child on. Not in env/defaults.js: a realm
+  // with no stored row reads dflt. The four guarded keys are refused by
+  // registration_policy.ts's write rule, not by a check on the row.
+  { key: 'selfService.enabled', group: 'Self-service',
+    label: 'Self-service',
+    env: 'STS_SELF_SERVICE_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Off, the default, in every realm, including a realm ' +
+                 'created later. On, the child switches still default off. ' +
+                 'Existing sign-in, the portal, and federation provisioning ' +
+                 'are unchanged while this is off.' },
+  { key: 'selfService.nativeRegistration', group: 'Self-service',
+    label: 'Native self-registration',
+    env: 'STS_SELF_SERVICE_NATIVE_REGISTRATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person may create an account with a username and a ' +
+                 'password, email first: the address is mailed a ' +
+                 'single-use link, and the account is made when the link ' +
+                 'is opened. Off unless Self-service is also on. It does ' +
+                 'not turn social registration on. NEEDS A MAIL PROVIDER: ' +
+                 'it cannot be turned on while this realm has no mail ' +
+                 'transport, or no global.publicBaseUrl to build the link ' +
+                 'on (STS-SREG-0033), and a registration is refused while ' +
+                 'either is missing (STS-SREG-0034).' },
+  { key: 'selfService.socialRegistration', group: 'Self-service',
+    label: 'Social self-registration',
+    env: 'STS_SELF_SERVICE_SOCIAL_REGISTRATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person may create an account through a federation ' +
+                 'relationship this realm offers for registration. Off ' +
+                 'unless Self-service is also on. It does not need a mail ' +
+                 'provider.' },
+  { key: 'selfService.identityLinking', group: 'Self-service',
+    label: 'Identity linking',
+    env: 'STS_SELF_SERVICE_IDENTITY_LINKING', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may link or unlink a federation ' +
+                 'subject on the new account operations. The existing ' +
+                 'connected-accounts page is unchanged. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.profileManagement', group: 'Self-service',
+    label: 'Profile management',
+    env: 'STS_SELF_SERVICE_PROFILE_MANAGEMENT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A signed-in person may change the profile fields the ' +
+                 'new account operation allows. Existing portal profile ' +
+                 'pages are unchanged. Off unless Self-service is also on.' },
+  { key: 'selfService.authenticationManagement', group: 'Self-service',
+    label: 'Authentication management',
+    env: 'STS_SELF_SERVICE_AUTHENTICATION_MANAGEMENT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A signed-in person may list and remove authentication ' +
+                 'mechanisms on the new account operations. Existing ' +
+                 'portal credential pages are unchanged. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.emailVerificationRequired', group: 'Self-service',
+    label: 'Email verification required',
+    env: 'STS_SELF_SERVICE_EMAIL_VERIFICATION_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A new account stays pending verification until the ' +
+                 'person proves the address. It does not by itself allow ' +
+                 'registration. A provider-proved address skips this arm.' },
+  { key: 'selfService.administratorApprovalRequired', group: 'Self-service',
+    label: 'Administrator approval required',
+    env: 'STS_SELF_SERVICE_ADMINISTRATOR_APPROVAL_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A new account stays pending approval until an ' +
+                 'administrator approves it. Approval does not skip an ' +
+                 'unverified address. It does not by itself allow ' +
+                 'registration.' },
+  { key: 'selfService.termsAcceptanceRequired', group: 'Self-service',
+    label: 'Terms acceptance required',
+    env: 'STS_SELF_SERVICE_TERMS_ACCEPTANCE_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Registration must carry the current terms version. It ' +
+                 'does not record a marketing choice.' },
+  { key: 'selfService.privacyConsentRequired', group: 'Self-service',
+    label: 'Privacy consent required',
+    env: 'STS_SELF_SERVICE_PRIVACY_CONSENT_REQUIRED', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Registration must carry the current privacy-notice ' +
+                 'version.' },
+  { key: 'selfService.marketingConsent', group: 'Self-service',
+    label: 'Offer marketing consent',
+    env: 'STS_SELF_SERVICE_MARKETING_CONSENT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Registration may offer an optional marketing checkbox. ' +
+                 'It does not deny registration. Withdrawal stays available ' +
+                 'after this is turned off, while Self-service stays on.' },
+  // #1395 (rcbj, 2026-12-19): asking a person who signs in to accept a
+  // terms or privacy-notice version newer than the one they accepted.
+  { key: 'selfService.reacceptance', group: 'Self-service',
+    label: 'Ask again when terms change',
+    env: 'STS_SELF_SERVICE_REACCEPTANCE', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person whose recorded acceptance names an older terms ' +
+                 'or privacy-notice version than the one required now is ' +
+                 'asked to accept the new one after signing in at the ' +
+                 'sign-in screen, before the session starts. Declining ' +
+                 'starts no session. A person with no recorded acceptance ' +
+                 'is not asked. Needs Self-service on.' },
+  { key: 'selfService.botProtection', group: 'Self-service',
+    label: 'Bot protection',
+    env: 'STS_SELF_SERVICE_BOT_PROTECTION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Anonymous registration requires the bot verifier. The ' +
+                 'shipped verifier is empty, so turning this on refuses ' +
+                 'registration until a verifier is configured.' },
+  { key: 'selfService.accountDeletion', group: 'Self-service',
+    label: 'Account deletion',
+    env: 'STS_SELF_SERVICE_ACCOUNT_DELETION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may ask for the account to be ' +
+                 'deleted. The request disables the account. The entry is ' +
+                 'removed later by the retention job. Off unless ' +
+                 'Self-service is also on.' },
+  { key: 'selfService.sessionManagement', group: 'Self-service',
+    label: 'Session management',
+    env: 'STS_SELF_SERVICE_SESSION_MANAGEMENT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A signed-in person may list their sign-on sessions and ' +
+                 'end one of them on the new account operations. Sign-out ' +
+                 'itself is unchanged. Off unless Self-service is also on.' },
+  { key: 'selfService.risk', group: 'Self-service',
+    label: 'Registration risk',
+    env: 'STS_SELF_SERVICE_RISK', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Anonymous registration asks the risk engine and refuses ' +
+                 'when it does not allow the create. Off, the engine is ' +
+                 'not asked. risk.assessSignIns does not turn this on.' },
+  { key: 'selfService.defaultAccountStatus', group: 'Self-service',
+    label: 'Default account status',
+    env: 'STS_SELF_SERVICE_DEFAULT_ACCOUNT_STATUS', type: 'enum',
+    enumValues: ['inactive', 'active'], dflt: 'inactive', runtime: true,
+    description: 'The status of a new account when neither email ' +
+                 'verification nor administrator approval is required. A ' +
+                 'required gate wins over active. active is not an ' +
+                 'administrator. pending and rejected cannot be stored.' },
+  { key: 'selfService.defaultRoles', group: 'Self-service',
+    label: 'Default roles',
+    env: 'STS_SELF_SERVICE_DEFAULT_ROLES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Roles granted to a person who registers, and to nobody ' +
+                 'else. Empty, the default, grants none. An administrative ' +
+                 'role is refused (STS-SREG-0012). Nothing is implied.' },
+  { key: 'selfService.defaultGroups', group: 'Self-service',
+    label: 'Default groups',
+    env: 'STS_SELF_SERVICE_DEFAULT_GROUPS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Groups a person who registers is put in. Empty, the ' +
+                 'default, puts them in none. An administrative group is ' +
+                 'refused (STS-SREG-0012).' },
+  { key: 'selfService.registrationExpiration', group: 'Self-service',
+    label: 'Incomplete registration lifetime (minutes)',
+    env: 'STS_SELF_SERVICE_REGISTRATION_EXPIRATION', type: 'int',
+    dflt: 1440, min: 0, runtime: true,
+    description: 'How long an unverified pending or pending-verification ' +
+                 'registration is kept, in minutes. 0 deletes nobody. The ' +
+                 'job still runs. A later non-zero value takes effect ' +
+                 'without a restart.' },
+  { key: 'selfService.maxPendingRegistrations', group: 'Self-service',
+    label: 'Unactivated registrations at most',
+    env: 'STS_SELF_SERVICE_MAX_PENDING_REGISTRATIONS', type: 'int',
+    dflt: 200, min: 0, max: 1000, runtime: true,
+    description: 'How many self-registered accounts nobody has activated ' +
+                 '(pending, pending-verification, pending-approval or ' +
+                 'inactive) a realm holds at most. Past it every ' +
+                 'registration that would add one is refused alike. An ' +
+                 'administrator\'s own create is not counted or refused. ' +
+                 '0 is no limit.' },
+  { key: 'selfService.maxSignupsPerHour', group: 'Self-service',
+    label: 'Native sign-ups per hour at most',
+    env: 'STS_SELF_SERVICE_MAX_SIGNUPS_PER_HOUR', type: 'int',
+    dflt: 500, min: 1, max: 10000, runtime: true,
+    description: 'How many native sign-ups (step 1, an address to be ' +
+                 'mailed a link) a realm admits in any sixty minutes, a ' +
+                 'rolling window counted by every node together. Every ' +
+                 'step 1 counts, whatever the address and whatever ' +
+                 'becomes of its link. Past it a new sign-up is refused, ' +
+                 'whatever the address (STS-SREG-0036), until the oldest ' +
+                 'counted one is an hour old; nothing older is dropped. ' +
+                 'It is the backstop: ' +
+                 'selfService.maxSignupsPerHourPerClient is the limit one ' +
+                 'client meets first.' },
+  { key: 'selfService.maxSignupsPerHourPerClient', group: 'Self-service',
+    label: 'Native sign-ups per hour per client at most',
+    env: 'STS_SELF_SERVICE_MAX_SIGNUPS_PER_HOUR_PER_CLIENT', type: 'int',
+    dflt: 10, min: 1, max: 10000, runtime: true,
+    description: 'How many native sign-ups one client address may make ' +
+                 'in any sixty minutes, a rolling window counted by every ' +
+                 'node together. Past it that client\'s new sign-ups are ' +
+                 'refused (HTTP 429, STS-SREG-0039) before any address is ' +
+                 'looked at, so one client cannot fill ' +
+                 'selfService.maxSignupsPerHour with junk addresses and ' +
+                 'mail strangers. Behind a proxy it is the address the ' +
+                 'rate limits read.' },
+  { key: 'selfService.allowedEmailDomains', group: 'Self-service',
+    label: 'Allowed email domains',
+    env: 'STS_SELF_SERVICE_ALLOWED_EMAIL_DOMAINS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Domains an address may use. Empty accepts any ' +
+                 'syntactically valid domain. A domain not listed is ' +
+                 'refused when the list is not empty.' },
+  { key: 'selfService.requiredAttributes', group: 'Self-service',
+    label: 'Required attributes',
+    env: 'STS_SELF_SERVICE_REQUIRED_ATTRIBUTES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Person attributes a registration must send, besides sn ' +
+                 'and cn or givenName. Only creatable catalogue names. An ' +
+                 'operational or administrative name is refused ' +
+                 '(STS-SREG-0024).' },
+  { key: 'selfService.identitiesPerProvider', group: 'Self-service',
+    label: 'Identities per provider',
+    env: 'STS_SELF_SERVICE_IDENTITIES_PER_PROVIDER', type: 'int',
+    dflt: 1, min: 1, max: 10, runtime: true,
+    description: 'How many subjects of one federation relationship one ' +
+                 'person may link. 1, the default, is one. Links already ' +
+                 'stored above the limit are kept. Further links are ' +
+                 'refused.' },
+  { key: 'selfService.deletionRetentionDays', group: 'Self-service',
+    label: 'Deletion retention (days)',
+    env: 'STS_SELF_SERVICE_DELETION_RETENTION_DAYS', type: 'int',
+    dflt: 30, min: 0, runtime: true,
+    description: 'How many days after a deletion request the account is ' +
+                 'kept before the job deletes it. 0 means the next run ' +
+                 'deletes. The HTTP request itself does not delete.' },
+  { key: 'selfService.attemptsPerAddress', group: 'Self-service',
+    label: 'Registration attempts per address',
+    env: 'STS_SELF_SERVICE_ATTEMPTS_PER_ADDRESS', type: 'int',
+    dflt: 10, min: 0, runtime: true,
+    description: 'How many registration attempts one address may make in ' +
+                 'the shared attempt window, beside the shared cap. 0 ' +
+                 'skips only this extra cap.' },
+  { key: 'selfService.termsVersion', group: 'Self-service',
+    label: 'Terms version',
+    env: 'STS_SELF_SERVICE_TERMS_VERSION', type: 'string', dflt: '',
+    runtime: true,
+    description: 'The terms version a registration must carry while terms ' +
+                 'acceptance is required. Public on the discovery document ' +
+                 'when that requirement is on.' },
+  { key: 'selfService.termsUrl', group: 'Self-service',
+    label: 'Terms URL',
+    env: 'STS_SELF_SERVICE_TERMS_URL', type: 'string', dflt: '',
+    maxLength: 2048, runtime: true,
+    description: 'Where the terms are published. Public on the discovery ' +
+                 'document when terms acceptance is required. At most 2048 ' +
+                 'characters.' },
+  { key: 'selfService.privacyVersion', group: 'Self-service',
+    label: 'Privacy notice version',
+    env: 'STS_SELF_SERVICE_PRIVACY_VERSION', type: 'string', dflt: '',
+    runtime: true,
+    description: 'The privacy-notice version a registration must carry ' +
+                 'while privacy consent is required. Public on the ' +
+                 'discovery document when that requirement is on.' },
+  { key: 'selfService.privacyUrl', group: 'Self-service',
+    label: 'Privacy notice URL',
+    env: 'STS_SELF_SERVICE_PRIVACY_URL', type: 'string', dflt: '',
+    maxLength: 2048, runtime: true,
+    description: 'Where the privacy notice is published. Public on the ' +
+                 'discovery document when privacy consent is required. At ' +
+                 'most 2048 characters.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),
@@ -23512,29 +26691,34 @@ function perListenerRow(spec, owner) {
   /** @type {any} */
   const row = { key: key, group: 'Listener: ' + owner.label,
                 label: label, runtime: base.runtime };
-  if (base.type === 'bool') {
-    row.type = 'enum';
-    row.enumValues = ['inherit', 'on', 'off'];
-    row.dflt = 'inherit';
-  } else if (base.type === 'enum') {
-    row.type = 'enum';
-    row.enumValues = ['inherit'].concat(base.enumValues);
-    row.dflt = 'inherit';
-  } else if (base.type === 'int') {
-    // A number has no empty value, so INHERIT is -1, below every real
-    // value of these rows (whose least is 0).
-    row.type = 'int';
-    row.dflt = -1;
-    row.min = -1;
-    row.max = base.max;
-  } else {
-    row.type = base.type;
-    row.dflt = '';
-    ['csvValues', 'ordered', 'csvValueNotes'].forEach(function (name) {
-      if (base[name] !== undefined) {
-        row[name] = base[name];
-      }
-    });
+  switch (base.type) {
+    case 'bool':
+      row.type = 'enum';
+      row.enumValues = ['inherit', 'on', 'off'];
+      row.dflt = 'inherit';
+      break;
+    case 'enum':
+      row.type = 'enum';
+      row.enumValues = ['inherit'].concat(base.enumValues);
+      row.dflt = 'inherit';
+      break;
+    case 'int':
+      // A number has no empty value, so INHERIT is -1, below every real
+      // value of these rows (whose least is 0).
+      row.type = 'int';
+      row.dflt = -1;
+      row.min = -1;
+      row.max = base.max;
+      break;
+    default:
+      row.type = base.type;
+      row.dflt = '';
+      ['csvValues', 'ordered', 'csvValueNotes'].forEach(function (name) {
+        if (base[name] !== undefined) {
+          row[name] = base[name];
+        }
+      });
+      break;
   }
   row.perProcess = true;
   row.env = 'STS_LISTENER_' +
@@ -23943,7 +27127,7 @@ function modeWriteProblem(key, raw) {
       'product mode (global.mode=product), where a captured message would ' +
       'put its body — a password reset link, a verification link — on the ' +
       'console. Configure smtp, ses, acs or gmail, or leave it "default" ' +
-      '(off).';
+      '(the transport whose settings are configured, or off).';
   }
   if (!setting || !setting.onlyWhile) {
     log.debug("Leaving modeWriteProblem(). No marker.");
@@ -24122,14 +27306,16 @@ function setOverrideStore(fn) {
 // layer that throws must not turn a successful configuration change into a
 // failed one: the value IS set, the caller was right, and the only thing that
 // went wrong is that it will not survive a restart.
-function overridesChanged(realmId) {
+function overridesChanged(realmId, keys) {
   log.debug("Entering overridesChanged().");
   if (!overrideStore) {
     log.debug("Leaving overridesChanged().");
     return;
   }
   try {
-    overrideStore(realmId || null);
+    // The settings that changed, so a drop of one does not refuse a
+    // request that wrote another (#1590).
+    overrideStore(realmId || null, keys || null);
   } catch (err) {
     log.error(errorCodes.tag('STS-CORE-0003') +
               'config: the override could not be handed to persistence: ' +
@@ -24276,6 +27462,12 @@ function realmOverrideOf(key) {
 // reportable: a value from the operator's file and the same value from
 // env/defaults.js are indistinguishable once unioned, and "where did this come
 // from?" is the question /admin/config exists to answer.
+//
+// A group is one object. A key with more than one dot is a property of
+// that object, named the rest of the key (`"overview.updateCore"` beside
+// `overview`), because the shorter key may already be a value and cannot
+// also be an object. That property is read before the next segment is
+// walked. `tests/config_defaults_layer.js` keeps the same walk.
 function dig(root, dotted) {
   log.debug("Entering dig().");
   let node = root;
@@ -24284,6 +27476,15 @@ function dig(root, dotted) {
     if (node === null || typeof node !== 'object') {
       log.debug("Leaving dig().");
       return undefined;
+    }
+    const rest = parts.slice(i).join('.');
+    if (rest.indexOf('.') >= 0 &&
+        Object.prototype.hasOwnProperty.call(node, rest)) {
+      const hit = node[rest];
+      if (hit === null || typeof hit !== 'object') {
+        log.debug("Leaving dig().");
+        return hit;
+      }
     }
     node = node[parts[i]];
   }
@@ -24558,15 +27759,16 @@ function text(key) {
 // logger in helpers.js that every protocol module destructures. Several
 // libraries that make a logger of their own (realms.js, persistence.js, the
 // cluster modules among them) register it here too; one that does not keeps
-// the level it started with. **The eight `krb5_*` codec modules are the
-// exception and cannot be included**: they are byte-identical copies of the
-// parent project's `common/krb5/*` files, kept honest by its
-// `tests/krb5_codec_sync.js`, so a line added to them here would fail that
-// test. Each builds its own logger from
-// CONFIG_FILE at load and therefore keeps the level the process STARTED with —
-// which is ASN.1 and crypto tracing, not the service's account of what it did.
-// Say so rather than quietly leaving a gap: somebody who turns the level down
-// to quieten a run and still sees krb5_asn1 lines is looking at this paragraph.
+// the level it started with. **The eight `krb5_*` codec modules are not
+// registered here.** Each builds its own logger from CONFIG_FILE at load
+// and therefore keeps the level the process STARTED with — ASN.1 and
+// crypto tracing, not the service's account of what it did. They are this
+// service's own since #1280, previously copies of the parent project's
+// `common/krb5/*`, and are not re-synced. The parent's
+// `tests/krb5_codec_sync.js` is that project's and is not in this tree.
+// Say so rather than quietly leaving a gap: somebody who turns the level
+// down to quieten a run and still sees krb5_asn1 lines is looking at this
+// paragraph.
 // ---------------------------------------------------------------------------
 const loggers = [];
 
@@ -24597,12 +27799,33 @@ function applyLogLevel() {
 // administrator signed in through another realm would otherwise post
 // /realm/<id>/admin-api/config/set and realmFor() would write it for the
 // whole process — the door the other realms.* keys still use, and must.
+//
+// `global.mtlsBaseUrl` has the same lock (2026-12-08). It is `perProcess`
+// since #2478, so realmFor() reads and writes it process-wide, and #2478's
+// rule is that a realm can neither carry nor be written one. A write posted
+// through a realm's prefix landed on the whole service, answered 200: the
+// realm administrator was refused by `admin_scope.ts`, a service
+// administrator in a realm's console was not. The other `perProcess` rows
+// keep today's behaviour; each would need its own argument.
+//
 // The slot is unfilled until realms.js loads; a write before that has no
 // ambient realm and is allowed. A throw from the slot refuses nothing, the
 // same way writeRuleProblem() treats a rule that throws.
+const DEFAULT_REALM_ONLY = {
+  'realms.maxCount': { code: 'STS-CORE-0162',
+    sentence: '"realms.maxCount" can be set only in the default realm, by ' +
+      'a service administrator. Open /admin/realms there, or POST ' +
+      '/admin-api/config/set with no realm prefix.' },
+  'global.mtlsBaseUrl': { code: 'STS-TLS-0102',
+    sentence: '"global.mtlsBaseUrl" is the service\'s, never one ' +
+      'realm\'s, and can be set only in the default realm, by a service ' +
+      'administrator. POST /admin-api/config/set with no realm prefix.' }
+};
+
 function maxCountOutsideDefault(key) {
   log.debug("Entering maxCountOutsideDefault().");
-  if (key !== 'realms.maxCount' || typeof realmContext !== 'function') {
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_REALM_ONLY, key) ||
+      typeof realmContext !== 'function') {
     log.debug("Leaving maxCountOutsideDefault().");
     return false;
   }
@@ -24626,9 +27849,15 @@ function maxCountRealmProblem(key) {
     return '';
   }
   log.debug("Leaving maxCountRealmProblem(). Refused.");
-  return '"realms.maxCount" can be set only in the default realm, by a ' +
-    'service administrator. Open /admin/realms there, or POST ' +
-    '/admin-api/config/set with no realm prefix.';
+  return DEFAULT_REALM_ONLY[key].sentence;
+}
+
+// The code of that refusal, by key.
+function maxCountRealmCode(key) {
+  log.debug("Entering maxCountRealmCode().");
+  log.debug("Leaving maxCountRealmCode().");
+  return DEFAULT_REALM_ONLY[key] ? DEFAULT_REALM_ONLY[key].code
+                                 : 'STS-CORE-0162';
 }
 
 // ---------------------------------------------------------------------------
@@ -24836,6 +28065,217 @@ function addWriteRule(fn) {
   log.debug("Leaving addWriteRule(). " + writeRules.length);
 }
 
+// The host of an origin-shaped setting, or '' when it is not a URL. Brackets
+// around an IPv6 literal are already gone: URL.hostname strips them.
+function originHostOf(text) {
+  log.debug("Entering originHostOf().");
+  try {
+    const host = new URL(String(text || '')).hostname.toLowerCase();
+    log.debug("Leaving originHostOf().");
+    return host;
+  } catch (e) {
+    // Not a URL. The caller refuses rather than guessing a host out of it.
+    log.debug("Caught in originHostOf(): " + ((e && e.message) || e));
+    log.debug("Leaving originHostOf(). Not a URL.");
+    return '';
+  }
+}
+
+/**
+ * The write rule of `global.mtlsBaseUrl` (#1342). Empty is stored. A
+ * non-empty value is an https origin whose host is not the pinned public
+ * issuer, is named by `tls.hostnames`, and — when the main port does not
+ * ask — is backed by a custom listener that does.
+ *
+ * @param key - the setting being written
+ * @param parsed - its value, parsed
+ * @param inRealm - true for a realm override; the rule is the same
+ * @param beside - a companion setting as this write leaves it
+ * @returns `{ problem, code }`, or null
+ */
+function mtlsBaseUrlWriteRule(key, parsed, inRealm, beside) {
+  log.debug("Entering mtlsBaseUrlWriteRule(). " + key);
+  if (key !== 'global.mtlsBaseUrl') {
+    log.debug("Leaving mtlsBaseUrlWriteRule().");
+    return null;
+  }
+  const raw = String(parsed === undefined || parsed === null ? '' : parsed)
+    .trim();
+  if (!raw) {
+    log.debug("Leaving mtlsBaseUrlWriteRule(). Empty.");
+    return null;
+  }
+  const read = typeof beside === 'function' ? beside : function () {
+    return '';
+  };
+  const problem = mtlsBaseUrlProblem(raw, read);
+  if (problem) {
+    log.debug("Leaving mtlsBaseUrlWriteRule(). Refused.");
+    return { problem: problem, code: 'STS-TLS-0091' };
+  }
+  log.debug("Leaving mtlsBaseUrlWriteRule().");
+  return null;
+}
+
+// The sentence a non-empty mutual-TLS base is refused for, or ''.
+function mtlsBaseUrlProblem(raw, beside) {
+  log.debug("Entering mtlsBaseUrlProblem().");
+  let parsed = null;
+  try {
+    parsed = new URL(raw);
+  } catch (e) {
+    log.debug("Caught in mtlsBaseUrlProblem(): " + ((e && e.message) || e));
+    log.debug("Leaving mtlsBaseUrlProblem(). Not a URL.");
+    return 'global.mtlsBaseUrl must be an https origin.';
+  }
+  if (parsed.protocol !== 'https:' || !parsed.hostname) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not https.");
+    return 'global.mtlsBaseUrl must be an https origin with a host.';
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash ||
+      (parsed.pathname && parsed.pathname !== '/')) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not an origin.");
+    return 'global.mtlsBaseUrl is an origin: no path, query or userinfo.';
+  }
+  // Two strings for one origin. `https://host` and `https://host:443` must
+  // not both be storable. WHATWG URL drops the default port, so
+  // `parsed.port` is empty for both and cannot tell them apart; the raw
+  // authority still ends in `:443`. An explicit other port is a custom
+  // listener. `:4433` does not match.
+  const authority = String(raw).replace(/^https:\/\//i, '')
+    .split(/[/?#]/)[0];
+  if (/:443$/i.test(authority)) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Explicit 443.");
+    return 'global.mtlsBaseUrl omits the default port 443.';
+  }
+  const pub = String(beside('global.publicBaseUrl') || '').trim();
+  const issuer = String(beside('oauth2.issuer') || '').trim();
+  const pinHost = pub ? originHostOf(pub) : originHostOf(issuer);
+  if (issuer && !originHostOf(issuer)) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Issuer is not a URL.");
+    return 'oauth2.issuer is set and is not a URL, so the mutual-TLS ' +
+           'host cannot be checked against the issuer.';
+  }
+  if (!pinHost) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Nothing pinned.");
+    return 'Pin global.publicBaseUrl or oauth2.issuer before ' +
+           'global.mtlsBaseUrl. The direct name is not a second issuer.';
+  }
+  if (parsed.hostname.toLowerCase() === pinHost ||
+      (issuer && originHostOf(issuer) === parsed.hostname.toLowerCase())) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Same host as the issuer.");
+    return 'global.mtlsBaseUrl must name a different host from the ' +
+           'pinned public issuer.';
+  }
+  const names = beside('tls.hostnames');
+  const list = (Array.isArray(names) ? names :
+                String(names || '').split(',')).map(function (one) {
+    return String(one || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  });
+  if (list.indexOf(parsed.hostname.toLowerCase()) < 0) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Not in tls.hostnames.");
+    return 'global.mtlsBaseUrl\'s host must be listed in tls.hostnames, ' +
+           'so the listener certificate matches the name a client dials.';
+  }
+  if (beside('tls.mainPortDisableOptionalClientCertificate') === true &&
+      !mtlsDoorAsks()) {
+    log.debug("Leaving mtlsBaseUrlProblem(). Nothing asks.");
+    return 'The main port does not ask for a client certificate, and no ' +
+           'custom listener does. global.mtlsBaseUrl would advertise a ' +
+           'name that cannot see one.';
+  }
+  log.debug("Leaving mtlsBaseUrlProblem().");
+  return '';
+}
+
+// A custom oauth-oidc listener with a base that asks for a certificate.
+// Required lazily: listener_map requires this module.
+function mtlsDoorAsks() {
+  log.debug("Entering mtlsDoorAsks().");
+  let map = null;
+  try {
+    map = require('./listener_map');
+  } catch (e) {
+    // A map that cannot be loaded is not a door that asks. The write is
+    // refused rather than stored on a guess.
+    log.debug("Caught in mtlsDoorAsks(): " + ((e && e.message) || e));
+    log.debug("Leaving mtlsDoorAsks(). No map.");
+    return false;
+  }
+  const found = map.alternatives('oauth-oidc').some(function (one) {
+    return !!(one && one.base && one.clientAuth &&
+              one.clientAuth !== 'none');
+  });
+  log.debug("Leaving mtlsDoorAsks(). " + found);
+  return found;
+}
+addWriteRule(mtlsBaseUrlWriteRule);
+
+/**
+ * The companion of `mtlsBaseUrlWriteRule()` (#2478). While
+ * `global.mtlsBaseUrl` is set, a write of `global.publicBaseUrl` or
+ * `oauth2.issuer` that leaves no pinned public host, or pins the direct
+ * name's own host, is refused: the first would leave every redirect the
+ * direct name sends with no `Location` (it is built from the pin and never
+ * from the request), and the second would make the direct name the issuer
+ * it must not be. The mutual-TLS rule holds the same pair from the other
+ * side; together a write in either order cannot reach the state neither
+ * allows. A `reset` is not a write and is not asked: clearing the base
+ * first is how an operator unpins both.
+ *
+ * @param key - the setting being written
+ * @param parsed - its value, parsed
+ * @param inRealm - true for a realm override; the rule is the same
+ * @param beside - a companion setting as this write leaves it
+ * @returns `{ problem, code }`, or null
+ */
+function publicPinWriteRule(key, parsed, inRealm, beside) {
+  log.debug("Entering publicPinWriteRule(). " + key);
+  if (key !== 'global.publicBaseUrl' && key !== 'oauth2.issuer') {
+    log.debug("Leaving publicPinWriteRule().");
+    return null;
+  }
+  const read = typeof beside === 'function' ? beside : function (name) {
+    return value(name);
+  };
+  const direct = String(read('global.mtlsBaseUrl') || '').trim();
+  if (!direct) {
+    log.debug("Leaving publicPinWriteRule(). No mutual-TLS base.");
+    return null;
+  }
+  const written = String(parsed === undefined || parsed === null ? ''
+                                                                  : parsed)
+    .trim();
+  const pub = key === 'global.publicBaseUrl' ? written
+    : String(read('global.publicBaseUrl') || '').trim();
+  const issuer = key === 'oauth2.issuer' ? written
+    : String(read('oauth2.issuer') || '').trim();
+  const pinHost = pub ? originHostOf(pub) : originHostOf(issuer);
+  if (!pinHost) {
+    log.debug("Leaving publicPinWriteRule(). It would unpin.");
+    return { problem: key + ' cannot leave the public issuer unpinned ' +
+             'while global.mtlsBaseUrl is set: every redirect the direct ' +
+             'name sends is built from that pin. Clear ' +
+             'global.mtlsBaseUrl first.', code: 'STS-TLS-0100' };
+  }
+  // Either pin on the direct host is refused, not only the one in force:
+  // a pinned `oauth2.issuer` is the issuer whatever the public base says
+  // (`jwt_access_token.ts`'s `issuerFor()`), so an issuer on the direct
+  // host behind a public base is the second issuer all the same.
+  const directHost = originHostOf(direct);
+  if (pinHost === directHost ||
+      (pub && originHostOf(pub) === directHost) ||
+      (issuer && originHostOf(issuer) === directHost)) {
+    log.debug("Leaving publicPinWriteRule(). The direct name's host.");
+    return { problem: key + ' cannot name global.mtlsBaseUrl\'s host: ' +
+             'the direct name is not a second issuer.',
+             code: 'STS-TLS-0100' };
+  }
+  log.debug("Leaving publicPinWriteRule().");
+  return null;
+}
+addWriteRule(publicPinWriteRule);
+
 // ---------------------------------------------------------------------------
 // THE OTHER VALUES OF ONE WRITE (#1114). `set-many` checks every posted
 // value before writing any and then writes them one by one, so a rule
@@ -24905,9 +28345,45 @@ function besideValue(other) {
   return value(other);
 }
 
+// THE FIELDS A SECTION POSTED BACK AS THEY ALREADY STOOD (2026-12-08, #2533).
+// A section's Save posts every field, and a rule between settings judged
+// each one as if it were being chosen now: once `keys.signingAlgorithms` was
+// ML-DSA-65,RS256, every Save of OAuth 2.0's global settings was refused for
+// `oauth2.httpSignatureResponseAlg`, a field nobody touched whose default,
+// ES256, the new list leaves out (the realm signs with its default instead,
+// `usableSigningAlg()`). A rule judges a CHANGE; a value left as it was is
+// not one. `set-many` names the fields it found unchanged for the length of
+// its check and its writes, and only the rules between settings spare them:
+// the type, the bounds and the mode rules still hold every field.
+let rulesSpared = null;
+
+/**
+ * Runs `fn` with the cross-setting write rules sparing `keys`.
+ *
+ * @param {string[]} keys - the settings posted back unchanged
+ * @param {() => any} fn - the check or write to run
+ * @returns {any} what `fn` returns
+ */
+function withRulesSpared(keys, fn) {
+  log.debug("Entering withRulesSpared(). " + keys.length);
+  const before = rulesSpared;
+  rulesSpared = new Set(keys);
+  try {
+    const out = fn();
+    log.debug("Leaving withRulesSpared().");
+    return out;
+  } finally {
+    rulesSpared = before;
+  }
+}
+
 // The first rule's refusal, or null. A rule that throws refuses nothing.
 function writeRuleProblem(key, parsed, inRealm) {
   log.debug("Entering writeRuleProblem(). key=" + key);
+  if (rulesSpared && rulesSpared.has(key)) {
+    log.debug("Leaving writeRuleProblem(). Posted unchanged.");
+    return null;
+  }
   for (const rule of writeRules) {
     let answer = null;
     try {
@@ -24954,7 +28430,7 @@ function checkOverrideCode(key, raw, forRealm) {
   }
   if (maxCountOutsideDefault(key)) {
     log.debug("Leaving checkOverrideCode().");
-    return 'STS-CORE-0162';
+    return maxCountRealmCode(key);
   }
   if (unstorableText(raw)) {
     log.debug("Leaving checkOverrideCode().");
@@ -24988,8 +28464,7 @@ const CLAIM_SHAPING_SETTINGS = {
   'roles.claimName': 'roles.claimName',
   'groups.claim': 'groups.claimName',
   'groups.claimName': 'groups.claimName',
-  'groups.claimValue': 'groups.claimName',
-  'groups.claimFromMemberOf': 'groups.claimName'
+  'groups.claimValue': 'groups.claimName'
 };
 
 // What a claim-shaping setting and its claim's name are before a write, or
@@ -25091,6 +28566,38 @@ function tellOverrideObservers(keys) {
   log.debug("Leaving tellOverrideObservers().");
 }
 
+// The value a settings write is about to replace. Hot path of a console
+// save: no Entering/Leaving pair. One level, not a structured clone: the
+// next line replaces the setting, and walking a large value would hold
+// the request's event loop (#2454). A string is itself. An array or a
+// plain object is a new container of the same references.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
+  }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
+}
+
+// Hot path of a console save, beside snapValue. No Entering/Leaving pair.
+function rememberOverride(realm, key, where) {
+  if (!writeScope.active()) {
+    return;
+  }
+  const had = Object.prototype.hasOwnProperty.call(where, key);
+  if (realm) {
+    writeScope.remember('r', realm.id + '\u0000' + key, had
+      ? { field: key, present: true, value: snapValue(where[key]) }
+      : { field: key, present: false });
+    return;
+  }
+  writeScope.remember('s', key, had
+    ? { present: true, value: snapValue(where[key]) }
+    : { present: false });
+}
+
 function setOverride(key, raw) {
   log.debug("Entering setOverride(). key=" + key);
   // WHICH REALM THIS WRITE LANDS IN IS DECIDED FIRST, BECAUSE THE CHECK
@@ -25146,6 +28653,8 @@ function setOverride(key, raw) {
   // the default realm is ambient.
   // ---------------------------------------------------------------------
   const shape = claimShapeBefore(key);
+  const where = realm ? realm.overrides : overrides;
+  rememberOverride(realm, key, where);
   if (realm) {
     realm.overrides[key] = raw;
   } else {
@@ -25159,7 +28668,7 @@ function setOverride(key, raw) {
             ' (runtime override).'));
   // After the write and after the log line, so that a store which reads the
   // value back reads the new one. See setOverrideStore() above.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving setOverride().");
@@ -25193,7 +28702,7 @@ function clearOverride(key) {
   if (realmLocked) {
     log.debug("Leaving clearOverride(). Refused.");
     return errorCodes.mark({ ok: false, errors: [realmLocked] },
-                           'STS-CORE-0162');
+                           maxCountRealmCode(key));
   }
   // The same rule as setOverride(): a reset undoes the override that was made
   // HERE. In a realm that is the realm's, and the value then falls back to
@@ -25217,6 +28726,7 @@ function clearOverride(key) {
     return errorCodes.mark({ ok: false, errors: [pinned] }, 'STS-PKI-0215');
   }
   const shape = claimShapeBefore(key);
+  rememberOverride(realm, key, where);
   delete where[key];
   applyLogLevel();
   log.info('config: ' + key + ' is back to its ' + sourceOf(key) + ' value' +
@@ -25225,7 +28735,7 @@ function clearOverride(key) {
   // configuration: the override is gone from memory, and a store that was only
   // told about writes would still hold it and would put it back on the next
   // start. A reset that does not survive a restart is worse than no reset.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, [key]);
   announceClaimShape(key, shape);
   tellOverrideObservers([key]);
   log.debug("Leaving clearOverride().");
@@ -25260,7 +28770,10 @@ function clearAllOverrides() {
     }
   }
   const keys = Object.keys(where);
-  keys.forEach(function (key) { delete where[key]; });
+  keys.forEach(function (key) {
+    rememberOverride(realm, key, where);
+    delete where[key];
+  });
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -25268,11 +28781,33 @@ function clearAllOverrides() {
   // Unconditionally, even when `keys` is empty: the store's copy is the thing
   // being brought into line, and "nothing was cleared here" is not evidence
   // that nothing is written down over there.
-  overridesChanged(realm ? realm.id : null);
+  overridesChanged(realm ? realm.id : null, keys);
   tellOverrideObservers(keys);
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
   return { ok: true, errors: [], cleared: keys,
            realm: realm ? realm.id : null };
+}
+
+/**
+ * Puts one process-wide override back to the value a failed operation
+ * replaced. Does not tell the store: the caller decides whether the
+ * restored value is still owed.
+ * @param key - the setting
+ * @param image - what `remember()` kept, `{ present, value }`
+ */
+function restorePersistedOverride(key, image) {
+  log.debug("Entering restorePersistedOverride().");
+  if (!key || !image) {
+    log.debug("Leaving restorePersistedOverride(). Nothing to restore.");
+    return;
+  }
+  if (image.present) {
+    overrides[key] = image.value;
+  } else {
+    delete overrides[key];
+  }
+  applyLogLevel();
+  log.debug("Leaving restorePersistedOverride().");
 }
 
 // ---------------------------------------------------------------------------
@@ -26042,7 +29577,6 @@ const audit = auditAppconfig();
 const DISTINCTIVE = SETTINGS.filter(function (s) {
   return !s.derived && (s.path || s.key) !== 'logLevel';
 });
-const settable = SETTINGS.filter(function (s) { return !s.derived; }).length;
 const distinctiveMissing = DISTINCTIVE.filter(function (s) {
   return audit.missing.indexOf(s.key) >= 0;
 }).length;
@@ -26188,6 +29722,7 @@ module.exports = {
   modeWriteProblem: modeWriteProblem,
   REPLACED_SETTINGS: REPLACED_SETTINGS,
   setOverride: setOverride,
+  restorePersistedOverride: restorePersistedOverride,
   setDelivered: setDelivered,
   clearOverride: clearOverride,
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:
@@ -26208,6 +29743,7 @@ module.exports = {
   TLS_LISTENERS: TLS_LISTENERS,
   PER_LISTENER_SETTINGS: PER_LISTENER_SETTINGS,
   addWriteRule: addWriteRule,
+  withRulesSpared: withRulesSpared,
   withWriteBatch: withWriteBatch,
   currentWriteBatch: currentWriteBatch
 };

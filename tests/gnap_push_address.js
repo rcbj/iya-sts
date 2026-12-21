@@ -14,9 +14,12 @@
 // `federation/federation_http.ts`'s `outboundAllowed()`, `vetHost()` and
 // `pinnedLookup()`. In process, against listeners on loopback:
 //
-//   A. PRODUCT: a push to a loopback address is refused STS-GNAP-0606 and
+//   A. PRODUCT: a push to a loopback address is dialled under the default
+//      list. With `security.outboundAllowedHosts` set to `private`, which
+//      leaves loopback out (#2587), it is refused STS-GNAP-0606 and
 //      NOTHING reaches the listener; `addressVerdict()`, which the grant
-//      request asks, refuses it the same way.
+//      request asks, refuses it the same way. A literal public IP is
+//      refused the same code.
 //   B. `security.outboundAllowedHosts` leaving the host out refuses it, in
 //      development too.
 //   C. `federation.outbound` off refuses it, and nothing is dialled.
@@ -38,6 +41,7 @@ const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'gnap_push_address',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A listener on loopback that records every request it is sent.
 function listen(options, seen) {
@@ -47,7 +51,7 @@ function listen(options, seen) {
     req.resume();
     req.on('end', function () {
       seen.push(req.url);
-      res.writeHead(204);
+      res.writeHead(HttpStatus.NO_CONTENT);
       res.end();
     });
   });
@@ -98,39 +102,50 @@ async function run(t) {
   try {
     set('gnap.pushFinish', true);
     set('federation.outbound', true);
-    // Plain http to loopback is what product allows with the switch on
-    // (RFC 9635 section 2.5.2.1), so A is about the address and not the
-    // scheme.
+    // Plain http to loopback is what product allows (RFC 9635 section
+    // 2.5.2.1), so A is about the address and not the scheme.
     set(transport.allowHttpKey, true);
     set(transport.caFileKey, caFile);
 
-    t.log.info('=== A. product: a loopback address is not dialled ===');
+    t.log.info('=== A. product: loopback is dialled unless unlisted ===');
     set('global.mode', 'product');
     let before = seen.length;
     let r = await push(plainUri);
+    t.check(r.ok, 'A1. product dials a loopback finish URI by default',
+            r.why);
+    t.equal(seen.length, before + 1, 'A2. and it reached the listener');
+    set('security.outboundAllowedHosts', 'private');
+    before = seen.length;
+    r = await push(plainUri);
     t.check(!r.ok && r.code === 'STS-GNAP-0606',
-            'A1. a push to 127.0.0.1 is refused STS-GNAP-0606', r.why);
+            'A3. with security.outboundAllowedHosts=private, a push to ' +
+            '127.0.0.1 is refused STS-GNAP-0606', r.why);
     t.check(/loopback, private, link-local or reserved/.test(r.why),
-            'A2. and the reason names the internal-address rule', r.why);
-    t.equal(seen.length, before, 'A3. and nothing reached the listener');
+            'A4. and the reason names the internal-address rule', r.why);
+    t.equal(seen.length, before, 'A5. and nothing reached the listener');
     const verdict = await gnapHttp.addressVerdict(plainUri);
     t.check(!verdict.ok && verdict.errorCode === 'STS-GNAP-0606',
-            'A4. addressVerdict(), which the grant request asks, refuses it',
+            'A6. addressVerdict(), which the grant request asks, refuses it',
             JSON.stringify(verdict));
+    const publicIp = await gnapHttp.addressVerdict('https://8.8.8.8/push');
+    t.check(!publicIp.ok && publicIp.errorCode === 'STS-GNAP-0606' &&
+            /public IP/.test(publicIp.why || ''),
+            'A7. a literal public IP is refused', JSON.stringify(publicIp));
     const notUrl = await gnapHttp.addressVerdict('not a url');
     t.check(notUrl.ok,
-            'A5. a URI that is not a URL is left to urlVerdict()',
+            'A8. a URI that is not a URL is left to urlVerdict()',
             JSON.stringify(notUrl));
+    config.clearOverride('security.outboundAllowedHosts');
 
     t.log.info('=== B. security.outboundAllowedHosts ===');
     set('global.mode', 'development');
     set('security.outboundAllowedHosts', 'elsewhere.example');
     before = seen.length;
-    r = await push(plainUri);
+    r = await push('http://not-listed.example/push');
     t.check(!r.ok && r.code === 'STS-GNAP-0606' &&
             /security\.outboundAllowedHosts/.test(r.why),
-            'B1. a host the list leaves out is refused, in development too',
-            r.why);
+            'B1. a domain the list leaves out is refused, in development ' +
+            'too', r.why);
     t.equal(seen.length, before, 'B2. and nothing reached the listener');
     config.clearOverride('security.outboundAllowedHosts');
 
@@ -163,7 +178,7 @@ async function run(t) {
             'was pinned, since the name resolves nowhere');
     fedHttp.vetHost = realVetHost;
 
-    t.log.info('=== E. development, no list: loopback still dialled ===');
+    t.log.info('=== E. development, default list: loopback still dialled ===');
     set('global.mode', 'development');
     before = seen.length;
     r = await push(plainUri);
@@ -184,8 +199,9 @@ async function run(t) {
 module.exports = {
   name: 'gnap_push_address',
   describe: 'GNAP\'s push finish URI under the outbound policy\'s address ' +
-            'rules: refused when internal in product, outside ' +
-            'security.outboundAllowedHosts or with federation.outbound ' +
-            'off, and pinned when dialled (#1614)',
+            'rules: dialled to a loopback address in product unless ' +
+            'security.outboundAllowedHosts leaves loopback out, refused for ' +
+            'a literal public IP, outside the list or with ' +
+            'federation.outbound off, and pinned when dialled (#1614)',
   run: run
 };

@@ -239,10 +239,12 @@ async function run(t) {
           pki.PURPOSE_IDS.indexOf('saml') >= 0,
           'the two assertion profiles are the two purposes a key pair may be ' +
           'issued for', pki.PURPOSE_IDS.join(', '));
+  // RSA BY NAME: this file's signer is RSA-SHA256, and a key pair's default
+  // follows the Issuing CA, which is ec-p384 since #2529.
   const samlPair = await pki.issueSigningKeyPair(undefined,
-    { identifier: 'app-under-test', purpose: 'saml' });
+    { identifier: 'app-under-test', purpose: 'saml', keyAlg: 'rsa-3072' });
   const jwtPair = await pki.issueSigningKeyPair(undefined,
-    { identifier: 'app-under-test' });
+    { identifier: 'app-under-test', keyAlg: 'rsa-3072' });
   t.check(samlPair.ok && jwtPair.ok, 'both are issued to ONE application',
           (samlPair.errors || jwtPair.errors || []).join(' '));
   t.equal(jwtPair.issued.purpose, 'jwt',

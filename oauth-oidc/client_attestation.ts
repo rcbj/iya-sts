@@ -120,6 +120,7 @@ import pki = require('../common/pki');
 import usedAssertions = require('../common/used_assertions');
 import cacheRegistry = require('../common/cache_registry');
 import truststores = require('../common/truststores');
+import HttpStatus = require('../common/http_status');
 
 // A JSON-shaped value: a JWT header, a claims set, a refusal.
 type Json = any;
@@ -563,7 +564,8 @@ class ClientAttestation {
     log.debug("Entering ClientAttestation.refuse(). " + errorCode);
     log.debug("Leaving ClientAttestation.refuse().");
     return { ok: false, errorCode: errorCode,
-             error: error || 'invalid_client', status: status || 401,
+             error: error || 'invalid_client', status: status ||
+               HttpStatus.UNAUTHORIZED,
              description: description + ' (' + DRAFT + ')' };
   }
 
@@ -662,7 +664,8 @@ class ClientAttestation {
       let selfSigned = false;
       try {
         selfSigned = leaf.x509.checkIssued(leaf.x509) &&
-                     leaf.x509.verify(leaf.x509.publicKey);
+                     stsCrypto.certificateSignedWith(leaf.x509,
+                                                     leaf.x509.publicKey);
       } catch (e) {
         log.debug("Caught in ClientAttestation.attesterKeys(): " +
                   ((e && e.message) || e));
@@ -811,7 +814,8 @@ class ClientAttestation {
         'issued ' + (now - claims.iat) + ' seconds ago, and this server ' +
         'accepts one at most ' + maxAge + ' seconds old ' +
         '(oauth2.clientAttestationMaxAgeS; section 7.1 item 6). Obtain a ' +
-        'fresh one from the attester', 'use_fresh_attestation', 400);
+        'fresh one from the attester', 'use_fresh_attestation',
+          HttpStatus.BAD_REQUEST);
     }
     const jwk = claims.cnf && typeof claims.cnf === 'object'
       ? claims.cnf.jwk : null;
@@ -935,7 +939,8 @@ class ClientAttestation {
         'requires a challenge in the Client Attestation PoP ' +
         '(oauth2.clientAttestationChallengeRequired; section 6.1). Use the ' +
         'one in this response\'s ' + CHALLENGE_HEADER + ' header, or POST ' +
-        'to the challenge_endpoint', 'use_attestation_challenge', 400);
+        'to the challenge_endpoint', 'use_attestation_challenge',
+          HttpStatus.BAD_REQUEST);
     }
     const issuedAt = challenge ? this.challengeIssuedAt(challenge) : 0;
     if (challenge && !issuedAt) {
@@ -945,7 +950,7 @@ class ClientAttestation {
         'the last ' + challengeTtlS() + ' seconds ' +
         '(oauth2.clientAttestationChallengeTtlS). Use the one in this ' +
         'response\'s ' + CHALLENGE_HEADER + ' header',
-        'use_attestation_challenge', 400);
+        'use_attestation_challenge', HttpStatus.BAD_REQUEST);
     }
     // THE jti, keyed by the client instance key: a PoP is the instance's
     // document, and two instances of one client product may pick the same
@@ -969,7 +974,8 @@ class ClientAttestation {
                                               : 'STS-OAUTH-0742',
             'this authorization server could not record the Client ' +
             'Attestation PoP as used, so it is refused rather than ' +
-            'accepted unrecorded. Retry shortly', 'invalid_client', 503);
+            'accepted unrecorded. Retry shortly', 'invalid_client',
+              HttpStatus.SERVICE_UNAVAILABLE);
     }
     if (challenge) {
       const used = await usedAssertions.claim({
@@ -984,7 +990,7 @@ class ClientAttestation {
         return this.refuse('STS-OAUTH-0739', 'the challenge in the Client ' +
           'Attestation PoP has been used already; each is good for one ' +
           'request. Use the one in this response\'s ' + CHALLENGE_HEADER +
-          ' header', 'use_attestation_challenge', 400);
+          ' header', 'use_attestation_challenge', HttpStatus.BAD_REQUEST);
       }
       if (!used.ok) {
         log.debug("Leaving ClientAttestation.verifyPop(). History.");
@@ -992,7 +998,7 @@ class ClientAttestation {
                                                   : 'STS-OAUTH-0742',
           'this authorization server could not record the challenge as ' +
           'used, so it is refused rather than accepted unrecorded. Retry ' +
-          'shortly', 'invalid_client', 503);
+          'shortly', 'invalid_client', HttpStatus.SERVICE_UNAVAILABLE);
       }
     }
     log.debug("Leaving ClientAttestation.verifyPop(). Verified.");
@@ -1202,7 +1208,7 @@ class ClientAttestation {
       }
       log.debug("Leaving ClientAttestation.requestRefusal(). Declared, " +
                 "refused.");
-      return { status: observation.status || 401,
+      return { status: observation.status || HttpStatus.UNAUTHORIZED,
                error: observation.oauthError || 'invalid_client',
                errorCode: observation.errorCode || 'STS-OAUTH-0751',
                description: 'this client declared ' +
@@ -1220,7 +1226,7 @@ class ClientAttestation {
       return null;
     }
     log.debug("Leaving ClientAttestation.requestRefusal(). Signal refused.");
-    return { status: checked.status || 401,
+    return { status: checked.status || HttpStatus.UNAUTHORIZED,
              error: checked.error || 'invalid_client',
              errorCode: checked.errorCode,
              description: 'the request carries a Client Attestation as an ' +

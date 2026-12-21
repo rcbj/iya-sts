@@ -67,6 +67,8 @@
   "notRecorded": "no registrado",
   "issuedOnItTitle": "Cada credencial emitida bajo esta sesión",
   "issuedOnIt": "emitido sobre ella",
+  "auditRows": "filas de auditoría",
+  "auditRowsTitle": "Cada fila de auditoría registrada mientras este navegador tenía esta sesión",
   "ticketTableTitle": "Cada ticket de Kerberos que ha emitido este KDC. No hay enlace por sesión: un ticket no lleva ningún identificador del que este servicio guarde referencia.",
   "ticketTable": "la tabla de tickets",
   "grantListTitle": "Las concesiones que tiene este servidor de autorización, con los tokens que emitió cada una",

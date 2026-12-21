@@ -218,6 +218,7 @@ const registry = require("./sts_applications.js");
 const consoleSteps = require("./console_steps.js");
 // A password the person holds as their own (#2160).
 const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 // The redirect URI the token-minting client registers: tokens come from the
 // authorization code flow (a product-mode service has no password grant).
 const CONSOLE_REDIRECT_URI = "https://admin-console-job.example.test/cb";
@@ -324,7 +325,7 @@ async function ensurePerson(apiBase, username) {
                   mail: username + "@admin-console-job.test" },
     credential: "password", password: temporary
   });
-  const made = r.status === 200 && !!r.body && r.body.ok === true;
+  const made = r.status === HttpStatus.OK && !!r.body && r.body.ok === true;
   assert.ok(made || (r.body && r.body.existing),
     "POST " + apiBase + "/users/create should create " + username + " or say " +
     "they already exist; it answered " + r.status + " " +
@@ -360,14 +361,13 @@ async function ensureClient(client) {
               oauthRedirectUri: [CONSOLE_REDIRECT_URI],
               oauthResponseType: ["code"] }
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "registering " + client + " in " + REALM + " answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   ensured[key] = true;
   log.debug("Leaving ensureClient().");
 }
 
-var gateIsOn = false;    // what the service actually did, rather than assumed
 var screenshotDir = "";  // --screenshot-dir, for a person debugging a failure
 
 // ---------------------------------------------------------------------------
@@ -427,21 +427,6 @@ function recordResponse(event) {
     at: Date.now()
   });
   log.debug("Leaving recordResponse().");
-}
-
-// The LAST response the browser received for exactly this URL. Last rather than
-// first because a page visited twice — which the filter sections do on purpose
-// — must be read as the visit that just happened.
-function responseFor(url) {
-  log.debug("Entering responseFor().");
-  for (let i = responses.length - 1; i >= 0; i -= 1) {
-    if (responses[i].url === url) {
-      log.debug("Leaving responseFor().");
-      return responses[i];
-    }
-  }
-  log.debug("Leaving responseFor().");
-  return null;
 }
 
 // Every response recorded since a mark, in order. `mark()` is taken before an
@@ -721,7 +706,7 @@ async function goThroughTheSwitcher(driver, path) {
   }
   const at = await driver.getCurrentUrl();
   log.debug("Leaving goThroughTheSwitcher(). at " + at);
-  return { url: at, method: "GET", status: data ? data.status : 200,
+  return { url: at, method: "GET", status: data ? data.status : HttpStatus.OK,
            headers: doc ? doc.headers : {}, document: doc, data: data,
            at: Date.now() };
 }
@@ -1403,7 +1388,8 @@ async function grantTheWriter(username) {
   for (const role of ["read", "write"]) {
     const r = await apiPostJson(root("/admin-api") + "/rbac/grant",
                                 { username: username, role: role });
-    assert.strictEqual(r.status, 200, "granting Admin " + role + " to " +
+    assert.strictEqual(r.status, HttpStatus.OK, "granting Admin " + role +
+                       " to " +
       username + " answered " + r.status + " " + String(r.raw).slice(0, 200));
   }
   writerGranted = true;
@@ -1642,10 +1628,9 @@ async function theGateBehaves(driver) {
     return r.url === root("/admin/tokens");
   })[0] || chain[0];
   const landed = await driver.getCurrentUrl();
-  gateIsOn = true;
   check("a browser GET of a console page is answered the console's " +
         "document", function () {
-    assert.strictEqual(first.status, 200,
+    assert.strictEqual(first.status, HttpStatus.OK,
       "GET /admin/tokens should answer the static console's document; the " +
       "browser was answered " + first.status + ".");
   });
@@ -1680,7 +1665,7 @@ async function theGateBehaves(driver) {
   //    console — and a browser that navigates to a URL carries none.
   const api = await go(driver, root("/admin-api/status"));
   check("/admin-api refuses a browser with no token", function () {
-    assert.strictEqual(api.status, 401,
+    assert.strictEqual(api.status, HttpStatus.UNAUTHORIZED,
       "/admin-api requires an OAuth 2.0 access token, so a browser that " +
       "navigates to it with none must be REFUSED 401 — never redirected to " +
       "a sign-in screen, which would be an HTML page with a 200 on it in " +
@@ -1700,7 +1685,7 @@ async function theGateBehaves(driver) {
   `);
   check("a POST to a console path is answered 404: nothing is posted to " +
         "/admin", function () {
-    assert.strictEqual(posted.status, 404,
+    assert.strictEqual(posted.status, HttpStatus.NOT_FOUND,
       "POST /admin/users answered " + JSON.stringify(posted) + ". Every " +
       "act is an /admin-api operation since #446.");
   });
@@ -1794,6 +1779,48 @@ const SCRIPTED_PAGES = {
 const CONSOLE_SCRIPT = /^(\/realm\/[^/]+)?\/admin\/console\.js$/;
 const BROWSER_CHECK_SCRIPT = /^\/web\/browser-check\.js$/;
 
+// ---------------------------------------------------------------------------
+// AND THE ONE PAGE THAT IS NOT THE CONSOLE'S OWN: /admin/sts-metadata.
+//
+// It is built by walking the live Express router, by a module that has to be
+// the LAST one server.js loads — so it is the one page here whose content
+// comes from something other than the console's own modules. What is checked
+// is that it is still part of this console, rather than what it lists, which
+// sts_metadata.js owns.
+//
+// WRITTEN WITH c3b429468 AND NEVER CALLED until #2744's linter found it, and
+// by then its second assertion was wrong: it asked for NO script, and since
+// #446 every console page is the static console's document, which carries
+// the console's own script and the shell's browser check. What it asks now
+// is what every console page must carry: those two and nothing else.
+// ---------------------------------------------------------------------------
+async function theMetadataPageIsStillInTheConsole(driver) {
+  log.debug("Entering theMetadataPageIsStillInTheConsole().");
+  const page = await open(driver, root("/admin/sts-metadata"));
+  check("/admin/sts-metadata is drawn in the console's shell", function () {
+    assert.ok(page.nav > 0 && page.crumb,
+      "/admin/sts-metadata should be drawn in the console shell with a " +
+      "breadcrumb, the same as every other page. It is built by a module " +
+      "OUTSIDE the console — sts_metadata.ts, which must be the last thing " +
+      "loaded or it would be the reason a route is missing from its own " +
+      "list — so it is the one page whose chrome can be lost without any " +
+      "of the console's own code changing.");
+    const srcs = page.scriptSrcs || [];
+    const others = srcs.filter(function (src) {
+      return !CONSOLE_SCRIPT.test(src) && !BROWSER_CHECK_SCRIPT.test(src);
+    });
+    assert.ok(srcs.some(function (src) {
+      return CONSOLE_SCRIPT.test(src);
+    }) && others.length === 0,
+      "and it must carry the console's script and no other but the " +
+      "shell's browser check, like every other page here. It carries " +
+      JSON.stringify(page.scriptSrcs) + ".");
+  });
+  log.info("[metadata] OK — /admin/sts-metadata is still drawn in the " +
+           "console's shell, with the console's script and no other.");
+  log.debug("Leaving theMetadataPageIsStillInTheConsole().");
+}
+
 async function everyPageIsDrawn(driver, pages) {
   log.debug("Entering everyPageIsDrawn().");
   log.info("=== Every console page ===");
@@ -1806,7 +1833,7 @@ async function everyPageIsDrawn(driver, pages) {
     const csp = page.headers["content-security-policy"] || "";
 
     check(path + " answers 200", function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
         path + " should be drawn; the browser was answered " + page.status +
         ". It is in the console's own page list, so a page that does not " +
         "answer is a nav entry pointing at nothing.");
@@ -1861,9 +1888,11 @@ async function everyPageIsDrawn(driver, pages) {
     // (SCRIPTED_PAGES) names it in `data-script`, and the console loads it
     // from this origin under the same policy.
     check(path + " keeps the policy", function () {
-      assert.ok(/script-src\s+'self'/.test(csp),
-        path + " must be served `script-src 'self'` for the console's " +
-        "script. Its policy is: " + csp);
+      // By its hash and this response's nonce, never 'self' (#2402).
+      assert.ok(/script-src\s+'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/
+        .test(csp),
+        path + " must name the console's script by hash and nonce. Its " +
+        "policy is: " + csp);
       assert.ok(!/unsafe-inline/.test(csp.replace(/style-src[^;]*/, "")),
         path + " must NOT relax anything but styles to 'unsafe-inline'. Its " +
         "policy is: " + csp);
@@ -1976,14 +2005,33 @@ async function everyPageIsDrawn(driver, pages) {
 // browser runs) — and the BUILT half is what Chrome made of it: the forms in
 // the page's card, less the frame's own.
 let nodeConsole = null;
-async function renderedMarkupOf(path) {
-  log.debug("Entering renderedMarkupOf(). path=" + path);
-  if (!nodeConsole) {
+let nodeConsoleSignedInAt = 0;
+// THE NODE-SIDE CONSOLE IS SIGNED IN AGAIN ONCE IT IS TWENTY MINUTES OLD.
+// Its sign-on session is the realm's like anybody's, and in product
+// `authn.sessionIdleTimeoutS` is 1800: this job signs it in at "No form inside
+// a form" and next needs it at the drawings, and on a slow runner the link
+// walk between them alone took twenty minutes. Run 48439296757 reached the
+// drawings 34 minutes after the sign-in, and the token was refused as issued
+// on a session that had ended (STS-API-0126); develop's run before it got
+// there in 26. Twenty minutes is from the sign-in, not the last use, so it
+// holds whether or not a DPoP call counts as use of the session.
+const NODE_CONSOLE_MAX_AGE_MS = 20 * 60 * 1000;
+async function theNodeConsole() {
+  log.debug("Entering theNodeConsole().");
+  if (!nodeConsole ||
+      Date.now() - nodeConsoleSignedInAt > NODE_CONSOLE_MAX_AGE_MS) {
     nodeConsole = await require("./console_signin.js").signInToTheConsole(
       base, "console-test-node-" + names.runStamp(), log, { grant: "write" });
+    nodeConsoleSignedInAt = Date.now();
   }
-  const drawn = await nodeConsole.draw(path, {});
-  if (drawn.status !== 200) {
+  log.debug("Leaving theNodeConsole().");
+  return nodeConsole;
+}
+
+async function renderedMarkupOf(path) {
+  log.debug("Entering renderedMarkupOf(). path=" + path);
+  const drawn = await (await theNodeConsole()).draw(path, {});
+  if (drawn.status !== HttpStatus.OK) {
     // An operation that did not answer has no markup to compare; said, and
     // left out, rather than counted as a page with no forms.
     log.warn("renderedMarkupOf(): " + path + "'s operation answered " +
@@ -2178,7 +2226,7 @@ async function everyLinkResolves(driver, links) {
   function isTheGateRatherThanAHole(path, status) {
     log.debug("Entering isTheGateRatherThanAHole().");
     log.debug("Leaving isTheGateRatherThanAHole().");
-    return status === 401 && /^\/admin-api(\/|$|\?)/.test(path);
+    return status === HttpStatus.UNAUTHORIZED && /^\/admin-api(\/|$|\?)/.test(path);
   }
 
   const broken = [];
@@ -2189,7 +2237,7 @@ async function everyLinkResolves(driver, links) {
       gated.push(path);
       continue;
     }
-    if (seen.status >= 400) {
+    if (seen.status >= HttpStatus.BAD_REQUEST) {
       broken.push(path + " -> " + seen.status);
     }
   }
@@ -2446,7 +2494,7 @@ async function getFormInANewTab(driver, path, index, form, values) {
               expected.indexOf("/realm/" + REALM + "/realm/") < 0,
       "the form's action should be in this realm, prefixed once: " +
       expected);
-    assert.ok(status > 0 && status < 400,
+    assert.ok(status > 0 && status < HttpStatus.BAD_REQUEST,
       "the tab's address answered " + status + ": " + url);
     Object.keys(values).forEach(function (name) {
       if (values[name] !== "") {
@@ -2541,7 +2589,7 @@ async function everyGetFormSubmits(driver, pages) {
       const after = await driver.getCurrentUrl();
       const landed = await survey(driver);
       const made = since(from).filter(function (r) {
-        return r.method === "GET" && r.status < 400;
+        return r.method === "GET" && r.status < HttpStatus.BAD_REQUEST;
       });
 
       const carried = Object.keys(values).filter(function (name) {
@@ -2689,7 +2737,7 @@ async function theNewUserPageDescribesAPerson(driver) {
   // nothing edited.
   const form = await apiJson("/realm/" + REALM + "/admin-api/users/new");
   check("the create form publishes the attribute catalogue", function () {
-    assert.strictEqual(form.status, 200,
+    assert.strictEqual(form.status, HttpStatus.OK,
       "GET /admin-api/users/new should answer the catalogue; it answered " +
       form.status);
     assert.ok((form.body.fields || []).length >= 10,
@@ -2716,7 +2764,7 @@ async function theNewUserPageDescribesAPerson(driver) {
       { buttonText: "Show every field", noTyping: true });
   const advanced = await survey(driver);
   check("and draws a box for every one of them", function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
       "/admin/users/new should draw; it answered " + page.status);
     const drawn = boxesNamed(advanced, "field.");
     (form.body.fields || []).forEach(function (row) {
@@ -2930,7 +2978,7 @@ async function theNewUserPageDescribesAPerson(driver) {
     return {};
   });
   check("and spending it reaches the setup screen", function () {
-    assert.ok(opened.status === 200 && view.step === "setup",
+    assert.ok(opened.status === HttpStatus.OK && view.step === "setup",
       "THE LINK THIS PAGE HANDED OVER DOES NOT WORK. Its operation " +
       "answered " + opened.status + " " + JSON.stringify(view).slice(0, 200) +
       ". A link that is refused is indistinguishable, on the page that " +
@@ -3191,7 +3239,7 @@ async function postRoutesOfTheConsole() {
   // route renamed on one side shows up here rather than in a list in this file
   // that would have been renamed along with it.
   const index = await apiJson("/admin-api");
-  assert.strictEqual(index.status, 200,
+  assert.strictEqual(index.status, HttpStatus.OK,
     "GET /admin-api should answer its index; it answered " + index.status);
   const routes = [];
   (index.body.operations || []).forEach(function (operation) {
@@ -3220,7 +3268,7 @@ async function postRoutesOfTheConsole() {
 async function actionsByConsolePath() {
   log.debug("Entering actionsByConsolePath().");
   const index = await apiJson("/admin-api");
-  assert.strictEqual(index.status, 200,
+  assert.strictEqual(index.status, HttpStatus.OK,
     "GET /admin-api should answer its index; it answered " + index.status);
   const out = {};
   const tables = {};
@@ -3362,7 +3410,7 @@ async function theRealmIsCreatedOnTheForm(driver) {
   // reads the realm's console, which is the claim.
   check("the realm's console opens on the default realm's sign-in",
         function () {
-    assert.strictEqual(inRealm.status, 200,
+    assert.strictEqual(inRealm.status, HttpStatus.OK,
       "/realm/" + REALM + "/admin should open, through the realm switcher, " +
       "on the token signed in at the root. The two console roles are groups " +
       "in the DEFAULT realm, so one sign-in reaches every realm's console. " +
@@ -3702,7 +3750,7 @@ async function theSignOutButtonSignsYouOut(driver) {
 //
 // The API's side of that control is in the same position:
 // `/admin-api/realms/remove` is driven only by its REFUSAL over in
-// tests/vendored/sts_admin_api_operations.js, whose ledger counts a refusal as
+// tests/protocol/sts_admin_api_operations.js, whose ledger counts a refusal as
 // DRIVEN — that file carries the paragraph.
 // ---------------------------------------------------------------------------
 function theRealmIsLeftBehind() {
@@ -4157,7 +4205,7 @@ async function theTokensPageRevokesWhatItDraws(driver) {
     });
   check("THE REFRESH TOKEN IS DEAD TOO, which is the whole point of the button",
     function () {
-      assert.notStrictEqual(refreshed.status, 200,
+      assert.notStrictEqual(refreshed.status, HttpStatus.OK,
         "REVOKING A SET HAS TO REACH THE REFRESH TOKEN. It is the member " +
         "nobody thinks to revoke and the only one that can mint a new access " +
         "token — so a console that killed the two short-lived credentials " +
@@ -4218,7 +4266,7 @@ async function theTokensPageRevokesWhatItDraws(driver) {
   });
   for (const one of kinds) {
     await open(driver, realm("/admin/tokens"));
-    const pressed = await fillAndPress(driver, one.form, {});
+    await fillAndPress(driver, one.form, {});
     const landed = await driver.getCurrentUrl();
     check("the " + one.kind + " button reports on its own kind", function () {
       const notice = outcomeOf(landed, "notice") + outcomeOf(landed, "error");
@@ -4289,7 +4337,7 @@ async function mintTokens(username, client) {
       code_verifier: granted.verifier, client_id: client,
       client_secret: CONSOLE_CLIENT_SECRET }).toString()
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "the realm's token endpoint should mint a token for " + username +
     "; it answered " + reply.status + " " + String(reply.raw).slice(0, 200));
   const out = { access: reply.body.access_token,
@@ -4342,7 +4390,7 @@ async function introspectActive(token) {
               "&client_secret=" + encodeURIComponent(CONSOLE_CLIENT_SECRET)
             : "")
   });
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "introspection should answer 200 whatever it thinks of the token.");
   log.debug("Leaving introspectActive(). active=" + reply.body.active);
   return reply.body.active === true;
@@ -4463,14 +4511,14 @@ async function everyWriteRoundTrips(driver) {
   let pressed = 0;
 
   for (const one of writeForms(stamp)) {
-    const page = await open(driver, realm(one.path));
+    await open(driver, realm(one.path));
     const form = await formIndexFilling(driver, Object.keys(one.values));
     if (form < 0) {
       skipped.push(one.path + " (no form draws " +
                    Object.keys(one.values).join(", ") + ")");
       continue;
     }
-    const pressedForm = await fillAndPress(driver, form, one.values,
+    await fillAndPress(driver, form, one.values,
         { buttonText: one.button || undefined });
     const landed = await driver.getCurrentUrl();
     const refusal = outcomeOf(landed, "error");
@@ -4506,7 +4554,7 @@ async function everyWriteRoundTrips(driver) {
       const reply = await apiJson("/realm/" + REALM + one.expect.api);
       check(one.path + "'s write is visible through the other door",
             function () {
-        assert.strictEqual(reply.status, 200,
+        assert.strictEqual(reply.status, HttpStatus.OK,
           one.expect.api + " should answer 200; it answered " + reply.status);
         assert.ok(JSON.stringify(reply.body).indexOf(one.expect.text) >= 0,
           "and it should carry " + JSON.stringify(one.expect.text) + ". A " +
@@ -4638,7 +4686,7 @@ async function theKerberosPrincipalsPageCreatesAndDeletes(driver) {
   const held = async function () {
     log.debug("Entering held().");
     const reply = await apiJson("/admin-api/kerberos/principals?per=100");
-    assert.strictEqual(reply.status, 200,
+    assert.strictEqual(reply.status, HttpStatus.OK,
       "GET /admin-api/kerberos/principals answered " + reply.status);
     log.debug("Leaving held().");
     return reply.body.services.filter(function (one) {
@@ -4649,7 +4697,7 @@ async function theKerberosPrincipalsPageCreatesAndDeletes(driver) {
   try {
     const page = await open(driver, root(PRINCIPALS_TAB));
     check("the Kerberos principals tab draws, with no key on it", function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
         PRINCIPALS_TAB + " should answer 200; it answered " + page.status);
       assert.ok(page.text.indexOf("Kerberos") >= 0,
         "the page should be the Kerberos page");
@@ -4814,7 +4862,7 @@ async function theTruststorePageAddsAndRemoves(driver) {
   const held = async function () {
     log.debug("Entering held().");
     const reply = await apiJson("/admin-api/tls/trust?per=100");
-    assert.strictEqual(reply.status, 200,
+    assert.strictEqual(reply.status, HttpStatus.OK,
       "GET /admin-api/tls/trust answered " + reply.status);
     log.debug("Leaving held().");
     return reply.body.anchors.map(function (one) {
@@ -4827,7 +4875,7 @@ async function theTruststorePageAddsAndRemoves(driver) {
     const page = await open(driver, root("/admin/tls/trust"));
     check("the truststore page draws, with no control that empties it",
           function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
         "/admin/tls/trust should answer 200; it answered " + page.status);
       assert.ok(page.text.indexOf("Client-certificate truststore") >= 0,
         "the page should be titled Client-certificate truststore");
@@ -4963,7 +5011,7 @@ async function theDelegationPageDefinesAndGrants(driver) {
     }
   }
   check("/admin/delegation draws no control of the register", function () {
-    assert.ok(monitoring.status === 200 && leftBehind.length === 0,
+    assert.ok(monitoring.status === HttpStatus.OK && leftBehind.length === 0,
       "Monitoring → Delegation reads the register and changes none of it " +
       "since 2026-10-01; its controls are on /admin/delegation-settings. It " +
       "answered " + monitoring.status + " and drew: " +
@@ -5295,7 +5343,7 @@ async function theObservedAddressesArePressed(driver) {
     await r.text();
     check("a development SAML 1.1 flow naming " + shire + " is accepted",
           function () {
-      assert.ok(r.status < 400,
+      assert.ok(r.status < HttpStatus.BAD_REQUEST,
         "POST /saml11/sso in a development realm should record the relying " +
         "party and send the browser to sign in; it answered " + r.status);
     });
@@ -5420,7 +5468,7 @@ async function theCredentialsSectionIsPressed(driver) {
   }
   const donor = await apiPostJson(realm("/admin-api/pki/issue"),
                                   { identifier: DONOR, purpose: "saml" });
-  assert.ok(donor.status === 200 && donor.body && donor.body.ok,
+  assert.ok(donor.status === HttpStatus.OK && donor.body && donor.body.ok,
     "issuing the donor's SAML key pair answered " + donor.status + " " +
     String(donor.raw).slice(0, 300));
   const entryOf = async function (identifier) {
@@ -5701,7 +5749,7 @@ async function theFieldGridIsPressed(driver) {
                                 "/admin-api/applications?application=" +
                                 encodeURIComponent(APP));
     log.debug("Leaving entryOf().");
-    return reply.status === 200 && reply.body && reply.body.fields
+    return reply.status === HttpStatus.OK && reply.body && reply.body.fields
       ? reply.body.fields : null;
   };
   const listOf = function (fields, name) {
@@ -5966,7 +6014,7 @@ async function thePersonCredentialsSectionIsPressed(driver) {
     { username: person, invent: false, credential: "none",
       attributes: { cn: "Console Person Credentials", givenName: "Console",
                     sn: person, mail: person + "@admin-console-job.test" } });
-  assert.ok(created.status === 200,
+  assert.ok(created.status === HttpStatus.OK,
     "creating the person answered " + created.status + " " +
     String(created.raw).slice(0, 300));
   const pkiNow = await apiJson("/realm/" + REALM + "/admin-api/pki");
@@ -6087,7 +6135,7 @@ async function thePersonCredentialsSectionIsPressed(driver) {
     assert.ok(issuedAt.indexOf("PRIVATE") < 0, "the key is in the address");
   });
   check("and ADDED one RFC 7522 key pair under the name typed: issued, " +
-        "valid, its private key held here", function () {
+        "valid, its private key NOT kept here (#3036)", function () {
     const said = JSON.stringify(afterIssue).slice(0, 600);
     assert.strictEqual((afterIssue.keys || []).length, 1, said);
     assert.strictEqual(afterIssue.held, true, said);
@@ -6095,14 +6143,15 @@ async function thePersonCredentialsSectionIsPressed(driver) {
               said);
     assert.strictEqual(issuedKey.source, "issued", said);
     assert.strictEqual(issuedKey.state, "valid", said);
-    assert.strictEqual(issuedKey.privateKeyHeld, true, said);
+    // #3036: a person's private half is handed over, not kept.
+    assert.strictEqual(issuedKey.privateKeyHeld, false, said);
   });
 
   // --- Upload (a certificate this realm issued to this person) ------------
   const second = await apiPostJson(realm("/admin-api/pki/issue"),
     { identifier: person, target: "person", purpose: "saml",
       label: "console-to-upload" });
-  assert.ok(second.status === 200 && second.body && second.body.ok &&
+  assert.ok(second.status === HttpStatus.OK && second.body && second.body.ok &&
             /BEGIN CERTIFICATE/.test(String(second.body.certificatePem || "")),
     "issuing the person a second RFC 7522 key pair answered " +
     second.status + " " + String(second.raw).slice(0, 300));
@@ -6496,7 +6545,7 @@ async function theGroupPageAddsAMember(driver) {
   const reply = await apiJson("/realm/" + REALM + "/admin-api/groups?group=" +
                               encodeURIComponent(dn));
   check("the membership is one value, and it RESOLVES", function () {
-    assert.strictEqual(reply.status, 200,
+    assert.strictEqual(reply.status, HttpStatus.OK,
       "/admin-api/groups should answer 200 for " + dn + "; it answered " +
       reply.status);
     const group = reply.body.group || {};
@@ -6810,7 +6859,7 @@ async function theDrillDownsCarryTheirTrail(driver, created) {
   for (const path of orphans) {
     const page = await open(driver, realm(path));
     check(path + " is drawn in the shell", function () {
-      assert.ok(page.status < 400,
+      assert.ok(page.status < HttpStatus.BAD_REQUEST,
         path + " should answer; it answered " + page.status + ". It has no " +
         "nav row of its own, so nothing in the console's page list would " +
         "ever have drawn it.");
@@ -7020,7 +7069,7 @@ async function theTwoDrawingsAreServerSide(driver) {
   // script on it, which is the same thing the other two have to be.
   for (const path of ["/admin/delegation/map", "/admin/delegation/allowed",
                       "/admin/federation/map"]) {
-    const page = await open(driver, realm(path));
+    await open(driver, realm(path));
     const drawn = await driver.executeScript(`
       const svg = document.querySelectorAll('svg');
       let nodes = 0;
@@ -7097,19 +7146,15 @@ async function theTwoDrawingsAreServerSide(driver) {
     // #454 a drawing is a CONSOLE operation, under /admin-api/console and
     // behind `admin:console`, which the run's preloaded token does not
     // carry: so it is asked as the console asks it, with the node-side
-    // console's DPoP-bound token (`renderedMarkupOf()`'s sign-in).
-    if (!nodeConsole) {
-      nodeConsole = await require("./console_signin.js").signInToTheConsole(
-        base, "console-test-node-" + names.runStamp(), log,
-        { grant: "write" });
-    }
+    // console's DPoP-bound token (`theNodeConsole()`, signed in again when
+    // it is old enough for its session to have ended).
     const svgAt = realm("/admin-api/console" + path.slice("/admin".length) +
                         "?format=svg");
-    const svgAnswer = await nodeConsole.api("GET", svgAt);
+    const svgAnswer = await (await theNodeConsole()).api("GET", svgAt);
     const raw = { status: svgAnswer.status, headers: {
       "content-type": svgAnswer.headers.get("content-type") || "" } };
     check(path + "?format=svg hands the document over", function () {
-      assert.strictEqual(raw.status, 200,
+      assert.strictEqual(raw.status, HttpStatus.OK,
         svgAt + " should answer 200; it answered " + raw.status);
       assert.ok(/image\/svg\+xml/.test(raw.headers["content-type"] || ""),
         "and it should be served as image/svg+xml, because it is the whole " +
@@ -7312,35 +7357,6 @@ async function pressAndBeRefused(driver, path, fields, values, expect, what) {
 }
 
 // ---------------------------------------------------------------------------
-// AND THE ONE PAGE THAT IS NOT THE CONSOLE'S OWN: /admin/sts-metadata.
-//
-// It is built by walking the live Express router, by a module that has to be
-// the LAST one server.js loads — so it is the one page here drawn by something
-// other than admin.js, through the shell that file exports. What is checked is
-// that it is still part of this console, rather than what it lists, which
-// sts_metadata.js owns.
-// ---------------------------------------------------------------------------
-async function theMetadataPageIsStillInTheConsole(driver) {
-  log.debug("Entering theMetadataPageIsStillInTheConsole().");
-  const page = await open(driver, root("/admin/sts-metadata"));
-  check("/admin/sts-metadata is drawn in the console's shell", function () {
-    assert.ok(page.nav > 0 && page.crumb,
-      "/admin/sts-metadata should be drawn in the console shell with a " +
-      "breadcrumb, the same as every other page. It is built by a module " +
-      "OUTSIDE admin.js — sts_metadata.js, which must be the last thing " +
-      "server.js loads or it would be the reason a route is missing from its " +
-      "own list — so it is the one page whose chrome can be lost without any " +
-      "of the console's own code changing.");
-    assert.strictEqual(page.scripts, 0,
-      "and it must have no script on it, like every other page here.");
-  });
-  log.info("[metadata] OK — /admin/sts-metadata is still drawn in the " +
-           "console's shell, by the one module outside admin.js that draws a " +
-           "console page.");
-  log.debug("Leaving theMetadataPageIsStillInTheConsole().");
-}
-
-// ---------------------------------------------------------------------------
 // A SETTING, CHANGED ON THE PAGE FOR THE PROTOCOL IT CONFIGURES.
 //
 // Since 2026-08-27 every one of config.js's groups is drawn on the page for the
@@ -7359,7 +7375,7 @@ async function aSettingChangedOnItsProtocolPage(driver) {
 
   const config = await apiJson("/admin-api/config");
   check("every group of settings is drawn on some page", function () {
-    assert.strictEqual(config.status, 200,
+    assert.strictEqual(config.status, HttpStatus.OK,
       "GET /admin-api/config should answer 200; it answered " + config.status);
     assert.deepStrictEqual(config.body.homeProblems || [], [],
       "EVERY GROUP OF SETTINGS MUST BE DRAWN ON SOME PAGE. " +
@@ -7626,7 +7642,7 @@ async function theChangeReachedTheStore(driver) {
   // page's own prose. Reading the top level instead is how this section came
   // to compare 0 against `undefined` and report a store that was never on.
   const store = (reply.body && reply.body.status) || {};
-  if (reply.status !== 200 || store.mode === "memory" ||
+  if (reply.status !== HttpStatus.OK || store.mode === "memory" ||
       store.enabled === false) {
     log.info("[persistence] The store is OFF (persistence.mode=" +
              (store.mode || "memory") + "), the default " +
@@ -7746,7 +7762,7 @@ async function theRolesArePressedAndEnforced(driver, created) {
     //    not post the form at all.
     const taken = await apiPostJson(root("/admin-api") + "/rbac/revoke",
                                     { username: CONSOLE_USER, role: "read" });
-    assert.strictEqual(taken.status, 200,
+    assert.strictEqual(taken.status, HttpStatus.OK,
       "taking Admin Read from " + CONSOLE_USER + " before the typed grant " +
       "answered " + taken.status + " " + String(taken.raw).slice(0, 200));
     await open(driver, root("/admin/rbac"));
@@ -7842,7 +7858,7 @@ async function theRolesArePressedAndEnforced(driver, created) {
     await signIn(driver, reader);
     const asReader = await open(driver, root("/admin/metrics"));
     check("a reader may read", function () {
-      assert.strictEqual(asReader.status, 200,
+      assert.strictEqual(asReader.status, HttpStatus.OK,
         "somebody holding Admin Read should be able to READ the console; " +
         "/admin/metrics answered " + asReader.status + " for " + reader);
     });
@@ -7857,7 +7873,7 @@ async function theRolesArePressedAndEnforced(driver, created) {
         { buttonText: "Create the user" });
     const refused = thePostIn(attempt.responses, "a reader posting a form");
     check("and a reader may not write", function () {
-      assert.strictEqual(refused.status, 403,
+      assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
         "A READER'S FORM POST MUST BE REFUSED 403. " + reader + " holds " +
         "Admin Read and not Admin Write, and this is the half a redirect " +
         "cannot show: the page draws every control, because a console that " +
@@ -8228,7 +8244,7 @@ async function theAccountApiPageDrawsItsDocument(driver) {
   const doc = (answer.body && answer.body.document) || {};
   check("GET /admin-api/account-api answers the account API's OpenAPI 3.1 " +
         "document, the one /account-api/openapi.json publishes", function () {
-    assert.strictEqual(answer.status, 200, JSON.stringify(answer.body)
+    assert.strictEqual(answer.status, HttpStatus.OK, JSON.stringify(answer.body)
       .slice(0, 300));
     assert.ok(/^3\.1\./.test(String(doc.openapi || "")),
       "openapi is " + JSON.stringify(doc.openapi));
@@ -8274,7 +8290,7 @@ async function test() {
     log.debug("Leaving test(). Nothing listening.");
     return;
   }
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + ". A service is " +
     "listening at " + base + " and has no admin console index on it, which " +
     "is almost always the parent project's `sts` submodule pinned at a " +
@@ -8314,6 +8330,7 @@ async function test() {
     // by the page walk, so a filter would hide a real failure on them.
     await drainTheBrowserLog(driver);
     const walked = await everyPageIsDrawn(driver, pages);
+    await theMetadataPageIsStillInTheConsole(driver);
     await noPageNestsAForm(driver, pages);
     await everyLinkResolves(driver, walked.links);
     await theCertificateDialogStaysOnItsTab(driver);

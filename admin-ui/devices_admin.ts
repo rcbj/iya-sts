@@ -62,7 +62,6 @@ import oauth2 = require('../oauth-oidc/oauth2');
 import stsCrypto = require('../common/crypto');
 
 type Req = import('express').Request;
-type Res = import('express').Response;
 type Json = any;
 
 /**
@@ -595,40 +594,49 @@ class DevicesAdmin {
       return this.refuse('STS-DEVICE-0007', 'Name the device in `id`.');
     }
     let result: Json;
-    if (action === 'create') {
-      const keys: Json[] = Array.isArray(b.keys)
-        ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
-        : (String(b.keyKind || '').trim() && b.key !== undefined &&
-           String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
-      result = devices.create({
-        label: b.label, ownerKind: b.ownerKind, owner: b.owner,
-        platform: b.platform, model: b.model, os: b.os,
-        applications: b.applications, keys: keys, method: 'admin'
-      }, who);
-    } else if (action === 'update') {
-      result = devices.update(id, {
-        label: b.label, ownerKind: b.ownerKind, owner: b.owner,
-        platform: b.platform, model: b.model, os: b.os,
-        applications: b.applications
-      }, who);
-    } else if (action === 'remove') {
-      result = devices.remove(id, undefined, who);
-    } else if (action === 'add-key') {
-      result = devices.addKey(id, this.keySpecOf(b), who);
-    } else if (action === 'remove-key') {
-      result = devices.removeKey(id, b.key || b.keyId, who);
-    } else if (action === 'set-compliance') {
-      // AN ADMINISTRATOR'S VOUCH (#164 phase 3): compliant, not-compliant,
-      // or back to unknown. Recorded `source: admin`.
-      result = devices.setCompliance(id, String(b.status || b.compliance ||
-                                               '').trim(), 'admin', who,
-                                     String(b.reason || '').slice(0, 500));
-    } else {
-      // COMPROMISED, OR RESTORED (#164 phase 4): `devices.setStatus()` does
-      // what a compromise causes — its header argues it.
-      result = devices.setStatus(id, String(b.status || '').trim(), who,
-                                 String(b.reason || '').slice(0, 500),
-                                 { initiatingEntity: 'admin' });
+    switch (action) {
+      case 'create': {
+        const keys: Json[] = Array.isArray(b.keys)
+          ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
+          : (String(b.keyKind || '').trim() && b.key !== undefined &&
+             String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
+        result = devices.create({
+          label: b.label, ownerKind: b.ownerKind, owner: b.owner,
+          platform: b.platform, model: b.model, os: b.os,
+          applications: b.applications, keys: keys, method: 'admin'
+        }, who);
+        break;
+      }
+      case 'update':
+        result = devices.update(id, {
+          label: b.label, ownerKind: b.ownerKind, owner: b.owner,
+          platform: b.platform, model: b.model, os: b.os,
+          applications: b.applications
+        }, who);
+        break;
+      case 'remove':
+        result = devices.remove(id, undefined, who);
+        break;
+      case 'add-key':
+        result = devices.addKey(id, this.keySpecOf(b), who);
+        break;
+      case 'remove-key':
+        result = devices.removeKey(id, b.key || b.keyId, who);
+        break;
+      case 'set-compliance':
+        // AN ADMINISTRATOR'S VOUCH (#164 phase 3): compliant, not-compliant,
+        // or back to unknown. Recorded `source: admin`.
+        result = devices.setCompliance(id, String(b.status || b.compliance ||
+                                                 '').trim(), 'admin', who,
+                                       String(b.reason || '').slice(0, 500));
+        break;
+      default:
+        // COMPROMISED, OR RESTORED (#164 phase 4): `devices.setStatus()` does
+        // what a compromise causes — its header argues it.
+        result = devices.setStatus(id, String(b.status || '').trim(), who,
+                                   String(b.reason || '').slice(0, 500),
+                                   { initiatingEntity: 'admin' });
+        break;
     }
     if (!result.ok) {
       log.debug("Leaving DevicesAdmin.action(). Refused.");
@@ -727,7 +735,7 @@ class DevicesAdmin {
     return view;
   }
 
-  registrationView(req: Req): Json {
+  registrationView(_req: Req): Json {
     const { log, admin, devices } = this.deps;
     log.debug("Entering DevicesAdmin.registrationView().");
     log.debug("Leaving DevicesAdmin.registrationView().");
@@ -914,18 +922,6 @@ class DevicesAdmin {
              complianceSources: devices.COMPLIANCE_SOURCES.slice(0) };
   }
 
-  // Where a console form goes back to: the device it acted on, or the list
-  // once it is gone.
-  private backTo(body: Json, result: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering DevicesAdmin.backTo().");
-    const action = String((body && body.action) || '');
-    const id = result.ok ? String(result.id || '')
-                         : String((body && (body.id || body.device)) || '');
-    log.debug("Leaving DevicesAdmin.backTo().");
-    return id && !(result.ok && action === 'remove')
-      ? LIST + '?device=' + encodeURIComponent(id) : LIST;
-  }
 }
 
 const slot = new InstanceSlot<DevicesAdmin>(

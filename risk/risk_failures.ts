@@ -60,7 +60,8 @@ config.registerLogger(log);
 type Json = any;
 
 // Deleted per statement by the retention job.
-const PURGE_BATCH = 20000;
+import RiskProperties = require('./properties');
+const PURGE_BATCH = RiskProperties.PURGE_BATCH;
 // The prefix a row with no address is kept under; see recordFailure().
 const NO_ADDRESS = '0.0.0.0/0';
 // THE DOOR A REPLAYED ONE-TIME CODE IS RECORDED UNDER (#231). A replay is

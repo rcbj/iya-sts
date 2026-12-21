@@ -44,6 +44,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'truststores_api',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
@@ -276,22 +277,24 @@ module.exports = {
       const before = lastSeq();
       const created = await call(routes, realmA, 'POST', 'create',
         { name: 'partners', description: 'our partners' });
-      t.check(created.status === 200 && created.body.ok === true &&
+      t.check(created.status === HttpStatus.OK && created.body.ok === true &&
               created.body.name === 'partners',
               'B1. a truststore is created', JSON.stringify(created.body));
       const twice = await call(routes, realmA, 'POST', 'create',
                                { name: 'partners' });
-      t.check(twice.status === 400 && twice.code === 'STS-PKI-0305' &&
+      t.check(twice.status === HttpStatus.BAD_REQUEST && twice
+        .code === 'STS-PKI-0305' &&
               Array.isArray(twice.body.errors) && !('code' in twice.body),
               'B2. a second of the name is refused, its code recorded and ' +
               'not sent', twice.code + ' ' + JSON.stringify(twice.body));
       const badName = await call(routes, realmA, 'POST', 'create',
                                  { name: 'system' });
-      t.check(badName.status === 400 && badName.code === 'STS-PKI-0305',
+      t.check(badName.status === HttpStatus.BAD_REQUEST && badName
+        .code === 'STS-PKI-0305',
               'B3. a built-in name is refused (STS-PKI-0305)', badName.code);
       const added = await call(routes, realmA, 'POST', 'add', {
         name: 'partners', certificates: [leaf.pem, root.pem, issuing.pem] });
-      t.check(added.status === 200 && added.body.added.length === 2 &&
+      t.check(added.status === HttpStatus.OK && added.body.added.length === 2 &&
               added.body.refused.length === 1 &&
               added.body.added.every(function (one) {
                 return !('pem' in one) && /^[0-9A-F]{64}$/.test(
@@ -301,19 +304,21 @@ module.exports = {
               JSON.stringify(added.body).slice(0, 400));
       const nowhere = await call(routes, realmA, 'POST', 'add',
                                  { name: 'nowhere', certificates: root.pem });
-      t.check(nowhere.status === 400 && nowhere.code === 'STS-PKI-0301',
+      t.check(nowhere.status === HttpStatus.BAD_REQUEST && nowhere
+        .code === 'STS-PKI-0301',
               'B5. a truststore that does not exist takes nothing ' +
               '(STS-PKI-0301)', nowhere.code);
       const garbage = await call(routes, realmA, 'POST', 'add',
                                  { name: 'partners', certificates: 'x' });
-      t.check(garbage.status === 400 && garbage.code === 'STS-PKI-0238',
+      t.check(garbage.status === HttpStatus.BAD_REQUEST && garbage
+        .code === 'STS-PKI-0238',
               'B6. no PEM given is refused whole (STS-PKI-0238)',
               garbage.code);
       const viewA = await call(routes, realmA, 'GET', '', null);
       const partners = (viewA.body.stores || []).filter(function (one) {
         return one.name === 'partners';
       })[0];
-      t.check(viewA.status === 200 && viewA.body.realm === realmA &&
+      t.check(viewA.status === HttpStatus.OK && viewA.body.realm === realmA &&
               !!partners && partners.kind === 'named' &&
               partners.scope === 'realm' && partners.readOnly === false &&
               partners.anchors === 1 && partners.intermediates === 1 &&
@@ -325,27 +330,28 @@ module.exports = {
               JSON.stringify(partners || viewA.body).slice(0, 400));
       const shown = await call(routes, realmA, 'POST', 'show',
                                { name: 'partners' });
-      t.check(shown.status === 200 &&
+      t.check(shown.status === HttpStatus.OK &&
               shown.body.truststore.certificates.length === 2 &&
               shown.body.truststore.certificates.every(function (one) {
                 return /BEGIN CERTIFICATE/.test(one.pem);
               }), 'B8. show answers each certificate with its PEM');
       const shownBare = await call(routes, realmA, 'POST', 'show',
                                    { name: 'partners', withPem: false });
-      t.check(shownBare.status === 200 &&
+      t.check(shownBare.status === HttpStatus.OK &&
               shownBare.body.truststore.certificates.every(function (one) {
                 return !('pem' in one);
               }), 'B9. show with withPem false leaves PEM out');
       const ghost = await call(routes, realmA, 'POST', 'show',
                                { name: 'ghost' });
-      t.check(ghost.status === 400 && ghost.code === 'STS-PKI-0301',
+      t.check(ghost.status === HttpStatus.BAD_REQUEST && ghost
+        .code === 'STS-PKI-0301',
               'B10. show of a name nothing holds is refused', ghost.code);
 
       // C. ASSIGNMENT.
       t.log.info('C. assignment');
       const assigned = await call(routes, realmA, 'POST', 'assign',
         { useCase: 'saml-signer', truststores: 'partners, signers' });
-      t.check(assigned.status === 200 &&
+      t.check(assigned.status === HttpStatus.OK &&
               assigned.body.names.join(',') === 'partners,signers',
               'C1. a list given as one string is assigned, in order',
               JSON.stringify(assigned.body));
@@ -361,11 +367,13 @@ module.exports = {
               'C2. the view shows the assignment, and who trusts the store');
       const inUse = await call(routes, realmA, 'POST', 'delete',
                                { name: 'partners' });
-      t.check(inUse.status === 400 && inUse.code === 'STS-PKI-0307',
+      t.check(inUse.status === HttpStatus.BAD_REQUEST && inUse
+        .code === 'STS-PKI-0307',
               'C3. a truststore a use case trusts is not deleted', inUse.code);
       const fromRealm = await call(routes, realmA, 'POST', 'assign',
         { useCase: 'tls-client', truststores: ['system'] });
-      t.check(fromRealm.status === 400 && fromRealm.code === 'STS-PKI-0302',
+      t.check(fromRealm.status === HttpStatus.BAD_REQUEST && fromRealm
+        .code === 'STS-PKI-0302',
               'C4. a service-wide inbound use case is not assigned from a ' +
               'realm', fromRealm.code);
       // #2148: an outbound one is, as that realm's own override.
@@ -373,7 +381,8 @@ module.exports = {
         { useCase: 'outbound-smtp', truststores: ['system'] });
       const unoverride = await call(routes, realmA, 'POST', 'unassign',
         { useCase: 'outbound-smtp' });
-      t.check(override.status === 200 && unoverride.status === 200,
+      t.check(override.status === HttpStatus.OK && unoverride
+        .status === HttpStatus.OK,
               'C4b. an outbound use case is overridden from a realm, and the ' +
               'override cleared (#2148)', override.status + ' ' +
               unoverride.status);
@@ -389,11 +398,12 @@ module.exports = {
               unknown.code === 'STS-PKI-0303' &&
               empty.code === 'STS-PKI-0303' && kind.code === 'STS-PKI-0304' &&
               [fixed, unknown, empty, kind].every(function (one) {
-                return one.status === 400;
+                return one.status === HttpStatus.BAD_REQUEST;
               }), 'C5. fixed, unknown, empty and wrong-kind assignments ' +
               'are refused with the engine\'s codes',
               [fixed.code, unknown.code, empty.code, kind.code].join(' '));
-      t.check(empty.status === 400 && (await call(routes, realmA, 'GET', '',
+      t.check(empty.status === HttpStatus.BAD_REQUEST && (await call(routes,
+        realmA, 'GET', '',
         null)).body.useCases.filter(function (one) {
         return one.id === 'saml-signer';
       })[0].assigned === true,
@@ -401,7 +411,7 @@ module.exports = {
               'unassign');
       const unassigned = await call(routes, realmA, 'POST', 'unassign',
                                     { useCase: 'saml-signer' });
-      t.check(unassigned.status === 200 &&
+      t.check(unassigned.status === HttpStatus.OK &&
               unassigned.body.names.join(',') === saml.defaults.join(','),
               'C7. unassign returns the use case to its default',
               JSON.stringify(unassigned.body));
@@ -413,8 +423,10 @@ module.exports = {
                                  { name: 'partners', fingerprint: colons });
       const again = await call(routes, realmA, 'POST', 'remove',
                                { name: 'partners', fingerprint: fp });
-      t.check(removed.status === 200 && removed.body.fingerprint === fp &&
-              again.status === 400 && again.code === 'STS-PKI-0301',
+      t.check(removed.status === HttpStatus.OK && removed.body
+        .fingerprint === fp &&
+              again.status === HttpStatus.BAD_REQUEST && again
+                .code === 'STS-PKI-0301',
               'C8. a certificate is removed under the other spelling, and ' +
               'once', JSON.stringify([removed.body, again.code]));
 
@@ -422,7 +434,7 @@ module.exports = {
       // confine).
       t.log.info('E. realm confinement');
       const viewB = await call(routes, realmB, 'GET', '', null);
-      t.check(viewB.status === 200 && viewB.body.realm === realmB &&
+      t.check(viewB.status === HttpStatus.OK && viewB.body.realm === realmB &&
               !(viewB.body.stores || []).some(function (one) {
                 return one.name === 'partners';
               }), 'E1. another realm does not see the realm\'s truststore');
@@ -431,13 +443,15 @@ module.exports = {
       const addFromB = await call(routes, realmB, 'POST', 'add',
                                   { name: 'partners',
                                     certificates: issuing.pem });
-      t.check(fromB.status === 400 && fromB.code === 'STS-PKI-0301' &&
-              addFromB.status === 400 && addFromB.code === 'STS-PKI-0301',
+      t.check(fromB.status === HttpStatus.BAD_REQUEST && fromB
+        .code === 'STS-PKI-0301' &&
+              addFromB.status === HttpStatus.BAD_REQUEST && addFromB
+                .code === 'STS-PKI-0301',
               'E2. nor can it delete it or add to it',
               fromB.code + ' ' + addFromB.code);
       const deleted = await call(routes, realmA, 'POST', 'delete',
                                  { name: 'partners' });
-      t.check(deleted.status === 200 && deleted.body.ok === true,
+      t.check(deleted.status === HttpStatus.OK && deleted.body.ok === true,
               'B11. unassigned, the truststore is deleted');
       const madeShared = await call(routes, realms.DEFAULT_ID, 'POST',
         'create', { name: shared, description: 'shared' });
@@ -447,7 +461,8 @@ module.exports = {
       const seen = (viewB2.body.stores || []).filter(function (one) {
         return one.name === shared;
       })[0];
-      t.check(madeShared.status === 200 && smtp.status === 200 && !!seen &&
+      t.check(madeShared.status === HttpStatus.OK && smtp
+        .status === HttpStatus.OK && !!seen &&
               seen.scope === 'service' && seen.readOnly === true &&
               seen.usedBy.indexOf('outbound-smtp') >= 0,
               'E3. a default-realm truststore is service-wide, assigned to ' +
@@ -455,7 +470,7 @@ module.exports = {
               JSON.stringify(seen || smtp.body).slice(0, 300));
       const sharedFromB = await call(routes, realmB, 'POST', 'delete',
                                      { name: shared });
-      t.check(sharedFromB.status === 400 &&
+      t.check(sharedFromB.status === HttpStatus.BAD_REQUEST &&
               sharedFromB.code === 'STS-PKI-0301',
               'E4. a realm cannot delete a service-wide truststore',
               sharedFromB.code);
@@ -463,7 +478,8 @@ module.exports = {
                                 'unassign', { useCase: 'outbound-smtp' });
       const goneShared = await call(routes, realms.DEFAULT_ID, 'POST',
                                     'delete', { name: shared });
-      t.check(unSmtp.status === 200 && goneShared.status === 200,
+      t.check(unSmtp.status === HttpStatus.OK && goneShared
+        .status === HttpStatus.OK,
               'E5. the default realm unassigns and deletes it');
 
       // D. AUDIT.
@@ -533,7 +549,8 @@ module.exports = {
       // G. AN UNKNOWN ACTION.
       t.log.info('G. unknown action');
       const odd = await call(routes, realmA, 'POST', 'frobnicate', {});
-      t.check(odd.status === 400 && odd.code === 'STS-ADMIN-0956' &&
+      t.check(odd.status === HttpStatus.BAD_REQUEST && odd
+        .code === 'STS-ADMIN-0956' &&
               /The eight are: show, create, delete, add, remove, assign, unassign, set-keys\./
                 .test(String((odd.body.errors || [])[0])),
               'G1. an unknown action names the eight (STS-ADMIN-0956)',

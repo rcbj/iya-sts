@@ -43,6 +43,7 @@ const consentScreen = require("./consent_screen.js");
 const portalSignin = require("./portal_signin.js");
 const walletSignin = require("./wallet_signin.js");
 const serviceFacts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -219,7 +220,7 @@ async function hop(who, method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -269,7 +270,7 @@ async function didAct(who, act, make) {
   log.debug("Entering didAct(). " + act.split(".")[0]);
   const door = (await walletSignin.start(base, who,
     { siop: "1", enrol: "1", did_act: act })).door;
-  if (door.status !== 303) {
+  if (door.status !== HttpStatus.SEE_OTHER) {
     log.debug("Leaving didAct(). The start refused.");
     return { door: door, collected: null };
   }
@@ -283,7 +284,7 @@ async function didAct(who, act, make) {
 function landed(out, step) {
   log.debug("Entering landed().");
   log.debug("Leaving landed().");
-  return !!out.collected && out.collected.status === 303 &&
+  return !!out.collected && out.collected.status === HttpStatus.SEE_OTHER &&
          new RegExp("/portal/self-issued\\?did=" + step).test(
            out.collected.location);
 }
@@ -308,12 +309,14 @@ async function signIn(make) {
   await hop(who, "GET", authorized.location);
   const started = await walletSignin.start(base, who,
                                            { authn: authnId, siop: "1" });
-  assert.strictEqual(started.door.status, 303, "the sign-in did not " +
+  assert.strictEqual(started.door.status, HttpStatus.SEE_OTHER,
+                     "the sign-in did not " +
                      "start: " + String(started.door.text).slice(0, 300));
   const request = await walletRequest(who, started.door.location);
   const out = await answerAndCollect(who, request, make(request),
                                      started.door.location);
-  let at = out.collected.status === 303 ? out.collected.location : "";
+  let at = out.collected.status === HttpStatus.SEE_OTHER ? out.collected
+    .location : "";
   for (let n = 0; n < 6 && at && urls.isUnder(at, root) &&
                   !consentScreen.isConsentScreen(at); n += 1) {
     at = (await hop(who, "GET", at)).location;
@@ -332,7 +335,7 @@ async function published() {
   log.debug("Entering published().");
   const r = await hop(null, "GET", api + "/users/published-dids?user=" +
                       encodeURIComponent(HOLDER));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving published().");
   return r.json.dids || [];
 }
@@ -417,7 +420,7 @@ async function test() {
     ? "product mode refuses a DID on an unpinned base"
     : "a DID is minted on the base this realm has", function () {
     if (refuses) {
-      assert.strictEqual(unpinned.status, 400,
+      assert.strictEqual(unpinned.status, HttpStatus.BAD_REQUEST,
                          String(unpinned.text).slice(0, 300));
     } else {
       assert.ok(unpinned.json && unpinned.json.ok,
@@ -459,7 +462,7 @@ async function test() {
   const doc = await hop(null, "GET", documentPath(mine.rid));
   check("its document is at /users/<rid>/did.json: did+json, no-store, " +
         "the key under authentication", function () {
-    assert.strictEqual(doc.status, 200, doc.text.slice(0, 300));
+    assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 300));
     assert.ok(/application\/did\+json/.test(doc.headers.contentType));
     assert.ok(/no-store/.test(doc.headers.cacheControl));
     assert.strictEqual(doc.json.id, mine.did);
@@ -484,7 +487,8 @@ async function test() {
   const noAuthority = await didAct(browser, "key." + mine.rid, asNew);
   check("a new key with no authorization is refused before a wallet is " +
         "asked", function () {
-    assert.ok(noAuthority.door.status >= 400, String(noAuthority.door.status));
+    assert.ok(noAuthority.door.status >= HttpStatus.BAD_REQUEST,
+              String(noAuthority.door.status));
   });
   const byNewOnly = await didAct(browser, "authorize-rotate." + mine.rid,
                                  asNew);
@@ -566,7 +570,7 @@ async function test() {
             proofs: { jwt: [proof] } } });
   check("a dc+sd-jwt bound to the published DID names its version in " +
         "cnf.kid", function () {
-    assert.strictEqual(issued.status, 200, issued.text.slice(0, 400));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.text.slice(0, 400));
     const credential = issued.json.credentials[0].credential;
     assert.deepStrictEqual(payloadOf(String(credential).split("~")[0]).cnf,
       { kid: mine.did + "?versionId=2#" + k2.thumbprint });
@@ -594,10 +598,11 @@ async function test() {
   check("while the account is disabled the address answers 410 { id, " +
         "deactivated: true }, and enabling it restores the document",
         function () {
-    assert.strictEqual(whileDisabled.status, 410, whileDisabled.text);
+    assert.strictEqual(whileDisabled.status, HttpStatus.GONE, whileDisabled
+      .text);
     assert.deepStrictEqual(whileDisabled.json,
                            { id: realmDid.did, deactivated: true });
-    assert.strictEqual(enabledAgain.status, 200, enabledAgain.text);
+    assert.strictEqual(enabledAgain.status, HttpStatus.OK, enabledAgain.text);
   });
   const portal2 = await portalSignin.signInToThePortal(base, HOLDER, null,
     { password: PASSWORD });
@@ -607,7 +612,7 @@ async function test() {
   check("the person deactivates it: 410 for good", function () {
     assert.ok(personGone.json && personGone.json.ok,
               String(personGone.text).slice(0, 300));
-    assert.strictEqual(goneDoc.status, 410);
+    assert.strictEqual(goneDoc.status, HttpStatus.GONE);
   });
 
   log.info("=== 6. the administrator's deactivation ===");
@@ -624,8 +629,9 @@ async function test() {
   });
   check("an administrator deactivates it: 410, a second deactivation " +
         "refused, and the DID signs nobody in", function () {
-    assert.strictEqual(adminGone.status, 410, adminGone.text);
-    assert.ok(twice.status >= 400 || (twice.json && twice.json.ok === false),
+    assert.strictEqual(adminGone.status, HttpStatus.GONE, adminGone.text);
+    assert.ok(twice.status >= HttpStatus.BAD_REQUEST || (twice.json && twice
+      .json.ok === false),
               twice.text.slice(0, 300));
     assert.ok(!afterGone.code);
   });

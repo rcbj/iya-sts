@@ -46,6 +46,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({ name: 'wsfed_saml2_token',
                                              level: process.env.LOG_LEVEL ||
                                                     'info' });
+const HttpStatus = require('../common/http_status');
 const ROOT = path.join(__dirname, '..');
 
 function childMain() {
@@ -137,7 +138,7 @@ function childMain() {
     // when the browser already holds a session.
     const tokenFor = async function (b, username, saml2) {
       const first = await b.go('GET', signInUrl(saml2));
-      if (first.status === 200) return wresultOf(first);
+      if (first.status === HttpStatus.OK) return wresultOf(first);
       const page = await authnScreen.open({ port: port, jar: b.jar,
         at: String(first.headers.location) });
       const posted = await authnScreen.follow({ port: port, jar: b.jar,
@@ -257,7 +258,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', WT_ROOT: ROOT, WT_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

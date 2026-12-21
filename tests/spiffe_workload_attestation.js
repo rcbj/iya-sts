@@ -55,6 +55,7 @@ const k8sAttestor = require('../spiffe/spiffe_workload_attestor_k8s');
 const log = require('bunyan').createLogger({
   name: 'spiffe_workload_attestation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-workload-attest-'));
@@ -395,16 +396,19 @@ async function fakes(t) {
     requestLocalSocket: function (socketPath, requestPath) {
       asked.push(socketPath + ' ' + requestPath);
       if (requestPath.indexOf('/containers/' + CONTAINER + '/json') >= 0) {
-        return Promise.resolve({ ok: true, status: 200, body: Buffer.from(
+        return Promise.resolve({ ok: true, status: HttpStatus.OK, body: Buffer
+          .from(
           JSON.stringify({ Config: { Labels: { tier: 'web' },
                                      Env: ['MODE=prod'],
                                      Image: 'registry/app:1' } })) });
       }
       if (requestPath.indexOf('/images/') >= 0) {
-        return Promise.resolve({ ok: true, status: 200, body: Buffer.from(
+        return Promise.resolve({ ok: true, status: HttpStatus.OK, body: Buffer
+          .from(
           JSON.stringify({ Id: 'sha256:' + 'c'.repeat(64) })) });
       }
-      return Promise.resolve({ ok: false, status: 404, why: 'HTTP 404' });
+      return Promise.resolve({ ok: false, status: HttpStatus.NOT_FOUND, why:
+                             'HTTP 404' });
     }
   };
   const dockerDeps = Object.assign(dockerAttestor.DockerWorkloadAttestor
@@ -466,7 +470,7 @@ async function fakes(t) {
       // The first read does not have the container yet, as a kubelet
       // that has not caught up would not.
       const items = polls === 1 || neverThere ? [] : [podItem];
-      return Promise.resolve({ ok: true, status: 200,
+      return Promise.resolve({ ok: true, status: HttpStatus.OK,
         body: Buffer.from(JSON.stringify({ items: items })) });
     }
   };

@@ -60,6 +60,7 @@
 
 import fs = require('fs');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import realms = require('../common/realms');
@@ -73,9 +74,10 @@ import outbound = require('../federation/federation_http');
  */
 const JOB = 'spiffe.sigstore-tuf-refresh';
 // The TUF reference client's bound on root rotations in one refresh.
-const MAX_ROOT_ROTATIONS = 32;
+import SpiffeProperties = require('./properties');
+const MAX_ROOT_ROTATIONS = SpiffeProperties.MAX_ROOT_ROTATIONS;
 // The largest metadata or target document read, in bytes.
-const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = SpiffeProperties.MAX_DOCUMENT_BYTES;
 // The target this client wants.
 const TARGET = 'trusted_root.json';
 
@@ -272,7 +274,8 @@ class SigstoreTuf {
     const { log, fetch } = this.deps;
     log.debug("Entering SigstoreTuf.get(). " + name);
     const answer = await fetch(this.repository() + '/' + name);
-    if (answer.status === 404 || answer.status === 403) {
+    if (answer.status === HttpStatus.NOT_FOUND || answer
+      .status === HttpStatus.FORBIDDEN) {
       log.debug("Leaving SigstoreTuf.get(). Absent.");
       return null;
     }

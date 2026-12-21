@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "離開提示的繼續"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 介面是什麼"
@@ -107,6 +111,10 @@
     "en": "2fc2571728b32fa3",
     "text": "存取申請的權限目錄"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "存取申請的從屬目錄"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "存取請求的工作狀態"
@@ -170,6 +178,26 @@
   "endpoints.route./gnap-api/approve/:id.name": {
     "en": "6bde2975aeb9128a",
     "text": "回覆 GNAP 核准"
+  },
+  "endpoints.route./gnap-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "建立交易識別碼"
+  },
+  "endpoints.route./gnap-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "讀取交易識別碼"
+  },
+  "endpoints.route./gnap-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤銷交易識別碼"
+  },
+  "endpoints.route./gnap-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核銷交易識別碼"
+  },
+  "endpoints.route./gnap-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核銷導覽交易識別碼"
   },
   "endpoints.route./.well-known/gnap-as-rs.name": {
     "en": "0fd056c79efdd3a0",
@@ -479,6 +507,14 @@
     "en": "801f4e0b4934b5df",
     "text": "在獨立的接聽程式上進行憑證登入"
   },
+  "endpoints.route./authn/certificate/accept.name": {
+    "en": "130c6d22a0ec27af",
+    "text": "接受憑證延續"
+  },
+  "endpoints.route./authn/certificate/holder.name": {
+    "en": "15c6f90d7f378c82",
+    "text": "憑證延續的持有者"
+  },
   "endpoints.route./tls/server-certificate.name": {
     "en": "9458f47a8a347911",
     "text": "伺服器憑證（PEM）"
@@ -731,6 +767,26 @@
     "en": "31b5367e2efd2049",
     "text": "報表結果"
   },
+  "endpoints.route./report-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "建立交易識別碼"
+  },
+  "endpoints.route./report-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "讀取交易識別碼"
+  },
+  "endpoints.route./report-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤銷交易識別碼"
+  },
+  "endpoints.route./report-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核銷交易識別碼"
+  },
+  "endpoints.route./report-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核銷導覽交易識別碼"
+  },
   "endpoints.route./portal/signals/receive.name": {
     "en": "657c84b412c86001",
     "text": "入口網站的 Shared Signals 接收端點"
@@ -742,6 +798,14 @@
   "endpoints.route./admin-api.name": {
     "en": "eb75193bc8755faa",
     "text": "管理 API 索引"
+  },
+  "endpoints.route./admin-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "建立交易識別碼"
+  },
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "讀取、撤銷或兌換交易識別碼"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",
@@ -850,6 +914,10 @@
   "endpoints.route./admin-api/console/certificates/:action.name": {
     "en": "134f5f716b5ca38d",
     "text": "憑證登入的憑證讀取器"
+  },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "顯示一個遮蔽值"
   },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
@@ -1331,6 +1399,22 @@
     "en": "6bfc2bea96fee884",
     "text": "啟動、暫停、繼續或結束登入後活動"
   },
+  "endpoints.route./admin-api/registration/pending.name": {
+    "en": "0bfec3f0ea768f2c",
+    "text": "Pending self-registrations"
+  },
+  "endpoints.route./admin-api/registration/:action.name": {
+    "en": "bb772e2d1aa470ce",
+    "text": "Approve or reject a self-registration"
+  },
+  "endpoints.route./admin-api/registration/links.name": {
+    "en": "63ea49fc85b0d4c8",
+    "text": "Linked provider subjects"
+  },
+  "endpoints.route./admin-api/registration/links/:action.name": {
+    "en": "d6340bc1b0bae50a",
+    "text": "Revoke a linked provider subject"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "硬體權杖"
@@ -1419,6 +1503,14 @@
     "en": "d7fa23e10dac9b1d",
     "text": "變更登入外觀"
   },
+  "endpoints.route./admin-api/conditional-access.name": {
+    "en": "d26e194aa9e2d5fd",
+    "text": "條件式存取原則"
+  },
+  "endpoints.route./admin-api/conditional-access/:action.name": {
+    "en": "97164a96345762e0",
+    "text": "變更條件式存取"
+  },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",
     "text": "檢查稽核日誌完整性"
@@ -1447,9 +1539,17 @@
     "en": "ff0444716f951c5e",
     "text": "CSP 違規報告"
   },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "帳戶複核"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "惡意軟體掃描"
+  },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "入口網站頁面"
   },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
@@ -1530,6 +1630,10 @@
   "endpoints.route./admin-api/wsfed.name": {
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation 設定"
+  },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation 依賴方操作"
   },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
@@ -2015,6 +2119,10 @@
     "en": "d10487ebcbc8b238",
     "text": "動態角色步驟"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "新條款步驟"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "一次性代碼第二因素步驟"
@@ -2030,6 +2138,42 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "登入 API 的 OpenAPI 文件"
+  },
+  "endpoints.route./authn/register.name": {
+    "en": "1ccd35b309a637de",
+    "text": "The self-registration shell"
+  },
+  "endpoints.route./authn-api/register/discovery.name": {
+    "en": "87a9ce95e474ca3c",
+    "text": "What self-registration offers"
+  },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
+  "endpoints.route./authn-api/register/native.name": {
+    "en": "8656f7f5685242c6",
+    "text": "Register with a password"
+  },
+  "endpoints.route./authn-api/register/social/start.name": {
+    "en": "e7f9698b3d46e12f",
+    "text": "Start registration at a provider"
+  },
+  "endpoints.route./authn/register/verify.name": {
+    "en": "d218864f7c8f2e6c",
+    "text": "Follow a registration verification link"
+  },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
+  "endpoints.route./authn-api/register/status.name": {
+    "en": "3b81ce2903023540",
+    "text": "The registration status of this ceremony"
+  },
+  "endpoints.route./authn-api/pending.name": {
+    "en": "f71b7fabd42e861d",
+    "text": "沒有待處理識別碼的登入外殼"
   },
   "endpoints.route./authn-api/pending/:id.name": {
     "en": "25b5fd300153bbe4",
@@ -2183,6 +2327,10 @@
     "en": "77d2211c8b1e2d93",
     "text": "選擇此次登入的動態角色"
   },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "登入後接受或拒絕新條款"
+  },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",
     "text": "以電子郵件寄送登入代碼或連結"
@@ -2198,6 +2346,26 @@
   "endpoints.route./authn-api/mfa/:id/start-over.name": {
     "en": "34d6f89aeabf8c05",
     "text": "從某個步驟重新開始登入"
+  },
+  "endpoints.route./authn-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "建立交易識別碼"
+  },
+  "endpoints.route./authn-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "讀取交易識別碼"
+  },
+  "endpoints.route./authn-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤銷交易識別碼"
+  },
+  "endpoints.route./authn-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核銷交易識別碼"
+  },
+  "endpoints.route./authn-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核銷導覽交易識別碼"
   },
   "endpoints.route./authn/fingerprint.js.name": {
     "en": "e79a24977ac0a595",

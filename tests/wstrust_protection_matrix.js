@@ -77,6 +77,11 @@
 //      encrypted in either order, the answer in either order or with its
 //      signature encrypted too, with the presets and with custom
 //      expressions in all four maps at once.
+//   G. A COMPOSITE SIGNER AND A COMPOSITE ML-KEM RECIPIENT (#2696): the
+//      answer signed with ML-DSA-87-ES384 and encrypted to an
+//      MLKEM1024-P384 certificate, enabled for WS-Trust alone, opened and
+//      verified by this service (WSS4J knows neither provisional
+//      identifier); refused when the surface does not list the KEM.
 //
 // IN A CHILD PROCESS, for `wstrust_message_integrity.js`'s reason: it loads
 // the stack and builds a certificate authority, both process state `run.js`
@@ -88,6 +93,7 @@ delete process.env.CONFIG_FILE;
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_WSTRUST_PROTECTION_MATRIX_CHILD';
@@ -96,8 +102,6 @@ const MARK = 'WSTRUST-MATRIX-CHILD ';
 const WST = 'http://docs.oasis-open.org/ws-sx/ws-trust/200512';
 const WSA = 'http://www.w3.org/2005/08/addressing';
 const WSP = 'http://schemas.xmlsoap.org/ws/2004/09/policy';
-const WSU = 'http://docs.oasis-open.org/wss/2004/01/' +
-  'oasis-200401-wss-wssecurity-utility-1.0.xsd';
 const SOAP = {
   '1.2': { ns: 'http://www.w3.org/2003/05/soap-envelope', prefix: 'soap12',
            type: 'application/soap+xml' },
@@ -253,7 +257,7 @@ async function childBody() {
   // The requester's message-signing certificate, issued by the realm's CA,
   // so product verifies the signature and knows who signed.
   const issued = await tlsClient.issue('', { label: 'alice',
-    keyAlg: 'rsa-2048', purpose: 'message-signing', username: USER });
+    keyAlg: 'rsa-3072', purpose: 'message-signing', username: USER });
   t.check(issued.ok, 'precondition: a message-signing certificate',
           JSON.stringify(issued.errors || ''));
   const signer = {
@@ -269,7 +273,12 @@ async function childBody() {
     const cert = forge.pki.createCertificate();
     cert.publicKey = forge.pki.publicKeyFromPem(keys.publicKey.export(
       { type: 'spki', format: 'pem' }));
-    cert.serialNumber = '0' + nodeCrypto.randomBytes(8).toString('hex');
+    // '01' and not '0': forge writes the hex as the INTEGER's bytes, so a
+    // random first byte under 0x10 gave a leading 0x00 before a byte
+    // below 0x80, which DER forbids, and node's X509Certificate refused
+    // the recipient certificate - every response-encryption case failed
+    // together (#2892).
+    cert.serialNumber = '01' + nodeCrypto.randomBytes(8).toString('hex');
     cert.validity.notBefore = new Date(Date.now() - 60000);
     cert.validity.notAfter = new Date(Date.now() + 86400000);
     cert.setSubject([{ name: 'commonName', value: name }]);
@@ -280,10 +289,25 @@ async function childBody() {
     return forge.pki.certificateToPem(cert);
   };
   const recipientKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const recipient = {
     certPem: certFor(recipientKeys, 'wpm-recipient'),
     keyPem: recipientKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })
+  };
+  // The recipient's certificate as an operator may have pasted it (#2666):
+  // a PEM whose line breaks a one-line field removed, or bare base64 DER.
+  const recipientAs = function (shape) {
+    log.debug("Entering recipientAs().");
+    const body = recipient.certPem.replace(/-----[A-Z ]+-----/g, '')
+      .replace(/\s+/g, '');
+    let value = recipient.certPem;
+    if (shape === 'one-line') {
+      value = recipient.certPem.replace(/\r?\n/g, '');
+    } else if (shape === 'base64') {
+      value = body;
+    }
+    log.debug("Leaving recipientAs().");
+    return value;
   };
   // A SIGNER WHOSE CERTIFICATE ALSO PERMITS keyEncipherment (rcbj,
   // 2026-11-24), for an answer encrypted to the request's signing
@@ -294,14 +318,19 @@ async function childBody() {
   // believes a certificate the realm did not issue (wstrust_message_signature
   // E7).
   const dualKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const dual = (function () {
     log.debug("Entering dual().");
     const forge = xmldsig.forge;
     const cert = forge.pki.createCertificate();
     cert.publicKey = forge.pki.publicKeyFromPem(dualKeys.publicKey.export(
       { type: 'spki', format: 'pem' }));
-    cert.serialNumber = '0' + nodeCrypto.randomBytes(8).toString('hex');
+    // '01' and not '0': forge writes the hex as the INTEGER's bytes, so a
+    // random first byte under 0x10 gave a leading 0x00 before a byte
+    // below 0x80, which DER forbids, and node's X509Certificate refused
+    // the recipient certificate - every response-encryption case failed
+    // together (#2892).
+    cert.serialNumber = '01' + nodeCrypto.randomBytes(8).toString('hex');
     cert.validity.notBefore = new Date(Date.now() - 60000);
     cert.validity.notAfter = new Date(Date.now() + 86400000);
     cert.setSubject([{ name: 'commonName', value: USER }]);
@@ -322,7 +351,7 @@ async function childBody() {
           JSON.stringify(dualStored));
   // A second recipient, named by a header the requester signs (D).
   const otherKeys = nodeCrypto.generateKeyPairSync('rsa',
-    { modulusLength: 2048 });
+    { modulusLength: 3072 });
   const other = {
     certPem: certFor(otherKeys, 'wpm-other'),
     keyPem: otherKeys.privateKey.export({ type: 'pkcs8', format: 'pem' })
@@ -558,7 +587,7 @@ async function childBody() {
       answers.push(await ask(soap, String(built.xml)));
     }
     const opened = batch(answers.map(function (r) {
-      return verifyItem(r.status === 200 ? r.body : '<x/>');
+      return verifyItem(r.status === HttpStatus.OK ? r.body : '<x/>');
     }));
     let passed = 0;
     combos.forEach(function (c, i) {
@@ -590,7 +619,7 @@ async function childBody() {
                            counts(sentNames).EncryptedHeader !== 3)) {
         problems.push('the client left a header block readable');
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         problems.push('not answered: ' + brief(r));
       } else if (!got.ok) {
         problems.push('WSS4J refused the answer: ' + got.message);
@@ -751,7 +780,8 @@ async function childBody() {
         ? /FailedCheck|FailedAuthentication/
         : (one.code === 'STS-WSTRUST-0040' ? /AuthenticationBadElements/
                                            : /FailedCheck|InvalidRequest/);
-      t.check(r.status === 500 && (r.errorCode === one.code ||
+      t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && (r
+        .errorCode === one.code ||
                 (one.code === 'STS-WSTRUST-0084' &&
                  /FailedAuthentication/.test(String(r.body)))) &&
               (one.code === 'STS-WSTRUST-0045'
@@ -852,6 +882,20 @@ async function childBody() {
       maps: { wstrustEncryptResponseElements: ['//wst:RequestedProofToken' +
                                                '/wst:Nothing'] },
       sign: SIGN_BODY, encrypt: null, refused: 'STS-WSTRUST-0077' },
+    // A PEM pasted into the console's one-line field (#2666): its line
+    // breaks are gone, and it was refused as "not a certificate".
+    { what: 'C. response encryption: wstrustEncryptionCertificate is a PEM ' +
+            'whose line breaks were lost (#2666)',
+      recipientShape: 'one-line',
+      maps: { wstrustEncryptResponseElements:
+                [RSTR + 'wst:RequestedSecurityToken'] },
+      sign: SIGN_BODY, encrypt: null, enc: ['RequestedSecurityToken'] },
+    { what: 'C. response encryption: wstrustEncryptionCertificate is bare ' +
+            'base64 DER',
+      recipientShape: 'base64',
+      maps: { wstrustEncryptResponseElements:
+                [RSTR + 'wst:RequestedSecurityToken'] },
+      sign: SIGN_BODY, encrypt: null, enc: ['RequestedSecurityToken'] },
     // --- C. Response signing, custom ------------------------------------
     { what: 'C. response signing: wst:RequestedSecurityToken alone',
       maps: { wstrustSignResponseElements:
@@ -1227,7 +1271,7 @@ async function childBody() {
     configure(maps);
     set('wstrustEncryptionCertificate',
         (c.recipientXPath && !c.keepCertificate) || c.recipientNone
-          ? '' : recipient.certPem);
+          ? '' : recipientAs(c.recipientShape));
     set('wstrustResponseRecipientXPath', c.recipientXPath
       ? xp(soap, c.recipientXPath) : '');
     set('wstrustResponseProtectionOrder', c.responseOrder || '');
@@ -1258,7 +1302,8 @@ async function childBody() {
   set('wstrustEncryptSignature', '');
   set('wstrustRecipientIgnoresKeyUsage', '');
   const caseOpened = batch(cases.map(function (c, i) {
-    return verifyItem(caseAnswers[i].status === 200 ? caseAnswers[i].body
+    return verifyItem(caseAnswers[i].status === HttpStatus.OK ?
+                      caseAnswers[i].body
                                                     : '<x/>', c.to);
   }));
   cases.forEach(function (c, i) {
@@ -1266,10 +1311,11 @@ async function childBody() {
     const got = caseOpened[i] || {};
     const problems = [];
     if (c.refused) {
-      if (!(r.status === 500 && r.errorCode === c.refused)) {
+      if (!(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.errorCode === c
+        .refused)) {
         problems.push('wanted ' + c.refused + ': ' + brief(r));
       }
-    } else if (r.status !== 200) {
+    } else if (r.status !== HttpStatus.OK) {
       problems.push('not answered: ' + brief(r));
     } else if (!got.ok) {
       problems.push('WSS4J refused the answer: ' + got.message);
@@ -1318,12 +1364,122 @@ async function childBody() {
   const altered = String(answered.body).replace(/(<saml:Issuer[^>]*>)/,
                                                 '$1x');
   const tamper = batch([verifyItem(answered.body), verifyItem(altered)]);
-  t.check(answered.status === 200 && tamper[0].ok && altered !==
+  t.check(answered.status === HttpStatus.OK && tamper[0].ok && altered !==
             String(answered.body) && tamper[1].ok === false,
           'E. WSS4J verifies the signed answer and refuses it once the Body ' +
           'is altered', JSON.stringify(tamper.map(function (one) {
             return one.ok ? 'ok' : one.message;
           })));
+  configure({});
+
+  // -------------------------------------------------------------------------
+  // G. A COMPOSITE SIGNER AND A COMPOSITE ML-KEM RECIPIENT (#2696): the
+  // answer signed with ML-DSA-87-ES384 (RFC 10073) by the realm's derived
+  // composite key and encrypted to the application's MLKEM1024-ECDH-P384
+  // certificate, both under provisional XML identifiers and both enabled
+  // for WS-Trust alone (wstrust.xmlComposites). WSS4J knows neither
+  // identifier, so the answer is opened and verified by this service's own
+  // verifier, and the request stays WSS4J's RSA one. A surface that does
+  // not list the composite KEM refuses to encrypt (STS-WSTRUST-0077).
+  // -------------------------------------------------------------------------
+  const signaturePolicy = require(ROOT + '/common/signature_policy');
+  const stsCrypto = require(ROOT + '/common/crypto');
+  const MORE = 'http://www.w3.org/2026/08/xmldsig-more#';
+  const XENC = 'http://www.w3.org/2001/04/xmlenc#';
+  await helpers.certifyXmlCompositeKey(undefined, 'ML-DSA-87-ES384');
+  const kemPair = await pki.issueEncryptionKeyPair(undefined, {
+    identifier: 'wpm-composite', encryptionHolder: 'application',
+    keyAlg: 'ml-kem-1024-p384', commonName: 'wpm-composite-encrypt' });
+  t.check(kemPair.ok, 'precondition: a composite ML-KEM recipient',
+          JSON.stringify(kemPair.errors || ''));
+  config.setOverride('pki.paranoid', 'off');
+  config.setOverride('wstrust.signatureAlgorithm', 'ml-dsa-87-es384');
+  config.setOverride('wstrust.xmlComposites',
+                     'ML-DSA-87-ES384,ml-kem-1024-p384');
+  set('wstrustEncryptionCertificate', kemPair.issued.certificatePem);
+  configure({
+    wstrustSignResponseElements: presets('wstrustSignResponseElements',
+                                         true, true),
+    wstrustEncryptResponseElements: presets(
+      'wstrustEncryptResponseElements', true, false) });
+  const compositeBuilt = batch([protectItem(envelope('1.2'), SIGN_BODY,
+                                            null)]);
+  const onWsTrust = function (fn) {
+    log.debug("Entering onWsTrust().");
+    log.debug("Leaving onWsTrust().");
+    return signaturePolicy.withXmlSurface('wstrust', fn);
+  };
+  const compositeAnswer = await onWsTrust(function () {
+    return ask('1.2', String(compositeBuilt[0].xml));
+  });
+  const parse = function (xml) {
+    log.debug("Entering parse().");
+    log.debug("Leaving parse().");
+    return new xmldom.DOMParser().parseFromString(String(xml), 'text/xml');
+  };
+  const openedAnswer = onWsTrust(function () {
+    log.debug("Entering openedAnswer().");
+    const doc = parse(compositeAnswer.body);
+    const data = doc.getElementsByTagNameNS(XENC, 'EncryptedData')[0];
+    const out = stsCrypto.decryptElement(String(compositeAnswer.body),
+                                         kemPair.issued.privateKeyPem);
+    if (!data || !out.ok) {
+      log.debug("Leaving openedAnswer(). Not opened.");
+      return { xml: '', why: JSON.stringify(out) };
+    }
+    const holder = parse('<w xmlns:wst="' + WST + '">' + out.xml + '</w>')
+      .documentElement;
+    const parent = data.parentNode;
+    while (holder.firstChild) {
+      parent.insertBefore(doc.importNode(holder.firstChild, true), data);
+      holder.removeChild(holder.firstChild);
+    }
+    parent.removeChild(data);
+    const keys = doc.getElementsByTagNameNS(XENC, 'EncryptedKey');
+    for (let i = keys.length - 1; i >= 0; i--) {
+      keys[i].parentNode.removeChild(keys[i]);
+    }
+    log.debug("Leaving openedAnswer().");
+    return { xml: new xmldom.XMLSerializer().serializeToString(doc),
+             keyTransport: out.keyTransport };
+  });
+  const compositeCert = pki.publishedCertificateFor(realms.currentId(),
+    'xml', 'xml/ML-DSA-87-ES384', helpers.xmlCompositeKeyFor(
+      helpers.stsKeysFor(), 'ML-DSA-87-ES384').publicJwk.kid);
+  const compositeVerdict = openedAnswer.xml && compositeCert
+    ? onWsTrust(function () {
+      return stsCrypto.verifyWsSecuritySignature(openedAnswer.xml,
+        { certPem: compositeCert.certificatePem });
+    }) : { ok: false };
+  const answerBody = String(compositeAnswer.body || '');
+  t.check(compositeAnswer.status === HttpStatus.OK &&
+          answerBody.indexOf('Algorithm="' + MORE + 'ml-kem-1024-p384"') > 0 &&
+          openedAnswer.keyTransport === 'ml-kem-1024-p384' &&
+          String(openedAnswer.xml).indexOf('Algorithm="' + MORE +
+            'ml-dsa-87-es384"') > 0 &&
+          String(openedAnswer.xml).indexOf(USER) >= 0 &&
+          compositeVerdict.ok,
+          'G1. the answer is signed with ML-DSA-87-ES384 and encrypted to ' +
+          'the application\'s MLKEM1024-P384 certificate; it opens and ' +
+          'its signature verifies',
+          (openedAnswer.why || '') + ' ' + JSON.stringify(compositeVerdict) +
+          ' ' + brief(compositeAnswer));
+  config.setOverride('wstrust.xmlComposites', 'ML-DSA-87-ES384');
+  // A fresh request: a signed request is accepted once.
+  const refusedBuilt = batch([protectItem(envelope('1.2'), SIGN_BODY,
+                                          null)]);
+  const refusedAnswer = await onWsTrust(function () {
+    return ask('1.2', String(refusedBuilt[0].xml));
+  });
+  t.check(refusedAnswer.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+          refusedAnswer.errorCode === 'STS-WSTRUST-0077',
+          'G2. with ml-kem-1024-p384 not in wstrust.xmlComposites the ' +
+          'answer is not encrypted to it, and not sent (STS-WSTRUST-0077)',
+          brief(refusedAnswer));
+  config.clearOverride('wstrust.xmlComposites');
+  config.clearOverride('wstrust.signatureAlgorithm');
+  config.clearOverride('pki.paranoid');
+  set('wstrustEncryptionCertificate', recipient.certPem);
   configure({});
   log.debug("Leaving childBody().");
   return t.rows;

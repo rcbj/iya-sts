@@ -91,6 +91,22 @@
     "en": "56aed2e95604a1b4",
     "text": "從此叢集的儲存區中刪除已結束之產生數據列中早於 persistence.mintedRetention 的墓碑，每批 5000 筆、每次執行最多 20 批（在以單元方式部署的服務中，為此單元自己的數據庫）。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替換密鑰對的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "將輪換所替換、當時列入失敗的簽署密鑰對列入其簽發機構的 CRL，使讀取 CRL 或查詢 OCSP 回應器的依賴方無需此人再次操作即可得知它們已被撤銷。"
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 證書撤銷"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "撤銷輪換所替換的、或某次簽發產生卻未能保留的、當時未能撤銷的 TLS 用戶端證書及訊息簽署證書，並處理進程中途停止的簽發，使任何證書都不會在持有人未再次操作的情況下保持有效。"
+  },
   "sched.jobs.post-login.activity-mail.describe": {
     "en": "9e62432e54429d50",
     "text": "向進行中的登入後活動涵蓋的人員（#1111）寄送登入提醒，登入後該活動會請他們完成：註冊後量子通行金鑰、後量子電郵加密金鑰或新的 PIV 證書，每項活動都有自己的電郵。每次執行在游標之後讀取每個已啟動活動人群（領域，或其各群組的聯集）的一批，只向有待完成該活動的人寄送，絕不在提醒間隔內或超過其上限寄送，並為每個已啟動活動的每次執行寫一筆稽核紀錄。"
@@ -120,8 +136,8 @@
     "text": "風險數據保留"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "刪除被取代超過 risk.supersededRetentionDays 的數據集版本及被拒絕版本的數據列、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
+    "en": "85af10e4bd909eed",
+    "text": "刪除被取代超過 risk.supersededRetentionDays 的數據集版本及被拒絕版本的數據列、將每個數據集保持在 risk.maxVersionsKept 以內（最先刪除最舊的被取代版本，然後是最舊的就緒版本）、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
   },
   "sched.jobs.risk.stalled-imports.describe": {
     "en": "92f0f81938bbebfd",

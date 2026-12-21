@@ -56,11 +56,16 @@ CN="${POSTGRES_TLS_CN:-postgres}"
 
 mkdir -p "${TLS_DIR}"
 
+# RSA-3072 for every pair below (#2597, rcbj 2026-12-10): with paranoid PKI
+# mode on, the service holds the database's certificate to
+# keys.peerRsaMinBits, 3072 in product, and a 2048-bit pair made it refuse its
+# own bundled database. A pair already in TLS_DIR is kept, so an existing
+# install regenerates by deleting server.crt and server.key.
 if [ -s "${CRT}" ] && [ -s "${KEY}" ]; then
   echo "postgres-tls: a key pair is already in ${TLS_DIR}; keeping it."
 else
   echo "postgres-tls: generating a server key pair in ${TLS_DIR} for CN=${CN}."
-  openssl req -new -x509 -nodes -newkey rsa:2048 -sha256 -days 825 \
+  openssl req -new -x509 -nodes -newkey rsa:3072 -sha256 -days 825 \
     -subj "/CN=${CN}/O=iya-sts" \
     -addext "subjectAltName=DNS:${CN},DNS:localhost,IP:127.0.0.1" \
     -addext "basicConstraints=critical,CA:FALSE" \
@@ -116,7 +121,7 @@ case "${CLIENT_MODE}" in
     APP_ROLE="${STS_DB_APP_USER:-sts_app}"
     if [ ! -s "${CA_CRT}" ] || [ ! -s "${CA_KEY}" ]; then
       echo "postgres-tls: generating the client CA in ${TLS_DIR}."
-      openssl req -new -x509 -nodes -newkey rsa:2048 -sha256 -days 825 \
+      openssl req -new -x509 -nodes -newkey rsa:3072 -sha256 -days 825 \
         -subj "/CN=iya-sts database client CA/O=iya-sts" \
         -addext "basicConstraints=critical,CA:TRUE" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" \
@@ -129,7 +134,7 @@ case "${CLIENT_MODE}" in
       printf '%s\n' "basicConstraints=critical,CA:FALSE" \
         "keyUsage=critical,digitalSignature" \
         "extendedKeyUsage=clientAuth" > "${EXT}"
-      openssl req -new -nodes -newkey rsa:2048 -sha256 \
+      openssl req -new -nodes -newkey rsa:3072 -sha256 \
         -subj "/CN=${APP_ROLE}/O=iya-sts" \
         -keyout "${CL_KEY}" -out "${TLS_DIR}/client.csr" 2>/dev/null
       openssl x509 -req -in "${TLS_DIR}/client.csr" -CA "${CA_CRT}" \

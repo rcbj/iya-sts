@@ -34,10 +34,14 @@
 //      encapsulation key check) rather than a second implementation.
 //   E. Every post-quantum and HPKE alg against every `enc`, through the two
 //      public functions, and the refusals a wrong key or a malformed JWE gets.
-//   F. pqc-kem-05's KMAC256 derivation rebuilt here from the draft's own
-//      description (no draft carries a vector for it), the realm-key setting's
-//      value list against crypto.js's table, a derived key pair's
-//      determinism, and the cost that decided the worker pool question.
+//   F. pqc-kem-05's KMAC256 derivation, computed by node's OpenSSL
+//      (`crypto.createMac('kmac256')`) and rebuilt here from the draft's
+//      own description (no draft carries a vector for it), the realm-key
+//      setting's value list against crypto.js's table, a derived key
+//      pair's determinism, and the cost that decided the worker pool
+//      question. TurboSHAKE stays `@noble/hashes`.
+//   G. TurboSHAKE in product (#2617): both sides of its key schedule refused
+//      (STS-KEYS-0281), SHAKE256 and every offered JWE alg unaffected.
 //
 // The A-C corpora are fetched when the tests image is built
 // (tests/tools/fetch-vectors.sh, into tests/vectors/hpke/); STS_HPKE_DIR
@@ -149,6 +153,87 @@ function hpkePq(t) {
           ' suite(s) reproduced from the receiving side, key pair to ' +
           'export', failures.join('; '));
   log.debug('Leaving hpkePq().');
+}
+
+// ---------------------------------------------------------------------------
+// B2. X-Wing in common/crypto_impl/pqc.js (ASVS 5.0.0 11.2.4, 2026-11-30):
+// its X25519 half and its SHA3-256 combiner are node's OpenSSL now, where
+// they were @noble's JavaScript. The concrete hybrid KEM draft's
+// MLKEM768-X25519 vectors are X-Wing's (the same SHAKE256 expansion, the
+// same ct_M || ct_X and pk_M || pk_X, the same combiner and label), so the
+// engine must reach each vector's encapsulation key from its seed and its
+// shared secret from its ciphertext, and round-trip its own encapsulation.
+// Then, with no vectors needed, it must agree with crypto.js's HPKE
+// X-Wing both ways, and refuse a small-order X25519 share.
+// ---------------------------------------------------------------------------
+function xwingEngineVectors(t) {
+  log.debug('Entering xwingEngineVectors().');
+  const xwing = require('../common/crypto_impl/pqc').KEM_ALGS['X-Wing'];
+  const vectors = load('concrete-hybrid-kems.json').mlkem768_x25519 || [];
+  let pass = 0;
+  const failures = [];
+  vectors.forEach(function (v, i) {
+    try {
+      const seed = hex(v.seed);
+      const pk = Buffer.from(xwing.keygen(seed).publicKey);
+      const ss = Buffer.from(xwing.decapsulate(hex(v.ciphertext), seed));
+      const e = xwing.encapsulate(pk);
+      const back = Buffer.from(xwing.decapsulate(e.cipherText, seed));
+      if (pk.equals(hex(v.encapsulation_key)) &&
+          ss.equals(hex(v.shared_secret)) &&
+          back.equals(Buffer.from(e.sharedSecret))) {
+        pass++;
+      } else {
+        failures.push('#' + i);
+      }
+    } catch (err) {
+      log.debug('Caught in xwingEngineVectors(): ' +
+                ((err && err.message) || err));
+      failures.push('#' + i + ' threw ' + err.message);
+    }
+  });
+  t.check(pass > 0 && !failures.length, 'X-Wing in pqc.js (native X25519 ' +
+          'and SHA3-256): ' + pass + ' vector(s), public key from the ' +
+          'seed, decapsulation and a round trip', failures.join('; '));
+  log.debug('Leaving xwingEngineVectors().');
+}
+
+function xwingEngineAgreement(t) {
+  log.debug('Entering xwingEngineAgreement().');
+  const xwing = require('../common/crypto_impl/pqc').KEM_ALGS['X-Wing'];
+  const h = crypto.hpke;
+  const failures = [];
+  for (let i = 0; i < 4; i++) {
+    const seed = nodeCrypto.randomBytes(32);
+    const ours = xwing.keygen(seed);
+    const theirs = h.hybridExpand('MLKEM768-X25519', seed);
+    if (!Buffer.from(ours.publicKey).equals(theirs.ek)) {
+      failures.push('#' + i + ' public key');
+      continue;
+    }
+    const a = xwing.encapsulate(ours.publicKey);
+    if (!h.hybridDecaps('MLKEM768-X25519', seed, Buffer.from(a.cipherText))
+      .equals(Buffer.from(a.sharedSecret))) {
+      failures.push('#' + i + ' pqc.js to crypto.js');
+    }
+    const b = h.hybridEncaps('MLKEM768-X25519', theirs.ek);
+    if (!Buffer.from(xwing.decapsulate(b.ct, seed)).equals(b.ss)) {
+      failures.push('#' + i + ' crypto.js to pqc.js');
+    }
+  }
+  t.check(!failures.length, 'X-Wing in pqc.js agrees with crypto.js\'s ' +
+          'HPKE X-Wing: the same public key, and each decapsulates the ' +
+          'other\'s ciphertext', failures.join('; '));
+  // A small-order share (the all-zero point) makes X25519 all zeros, and
+  // OpenSSL refuses it as @noble did.
+  const seed = nodeCrypto.randomBytes(32);
+  const e = xwing.encapsulate(xwing.keygen(seed).publicKey);
+  const forged = Buffer.from(e.cipherText);
+  forged.fill(0, forged.length - 32);
+  refuses(t, function () {
+    xwing.decapsulate(forged, seed);
+  }, /./, 'pqc.js X-Wing with an all-zero X25519 ciphertext share');
+  log.debug('Leaving xwingEngineAgreement().');
 }
 
 // ---------------------------------------------------------------------------
@@ -437,11 +522,65 @@ function kdfAndSettings(t) {
     return b;
   };
   const ss = nodeCrypto.randomBytes(32);
-  const expected = Buffer.from(kmac(ss, Buffer.concat([
-    u32(7), Buffer.from('A256GCM'), u32(256)]), { dkLen: 32 }));
-  t.check(crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 32).equals(expected),
-          'pqc-kem-05 KMAC256 over AlgorithmID || SuppPubInfo, PartyU/V ' +
-          'left out, S empty', '');
+  ['A128GCM', 'A192GCM', 'A256GCM'].forEach(function (alg) {
+    const keyBytes = alg === 'A128GCM' ? 16 : (alg === 'A192GCM' ? 24 : 32);
+    const expected = Buffer.from(kmac(ss, Buffer.concat([
+      u32(alg.length), Buffer.from(alg), u32(keyBytes * 8)]),
+      { dkLen: keyBytes, personalization: new Uint8Array(0) }));
+    t.check(crypto.hpke.mlkemJoseKdf(ss, alg, keyBytes).equals(expected),
+            'pqc-kem-05 KMAC256, ' + keyBytes + '-octet key, PartyU/V ' +
+            'left out, S empty', '');
+  });
+  // NIST SP 800-185's KMAC256 samples 4, 6 and 5 (#2493): the published
+  // key, data, customization and 512-bit output, against the OpenSSL
+  // primitive mlkemJoseKdf() calls. These are an external answer; the
+  // noble comparison above is a second implementation, not an answer.
+  const kmacKey = Buffer.from(Array.from({ length: 32 }, function (_, i) {
+    return 0x40 + i;
+  }));
+  const kmacLong = Buffer.from(Array.from({ length: 200 }, function (_, i) {
+    return i;
+  }));
+  const tagged = Buffer.from('My Tagged Application', 'ascii');
+  [{ n: 4, data: Buffer.from([0, 1, 2, 3]), s: tagged,
+     out: '20C570C31346F703C9AC36C61C03CB64C3970D0CFC787E9B79599D273A68D2F7' +
+          'F69D4CC3DE9D104A351689F27CF6F5951F0103F33F4F24871024D9C27773A8DD' },
+   { n: 5, data: kmacLong, s: Buffer.alloc(0),
+     out: '75358CF39E41494E949707927CEE0AF20A3FF553904C86B08F21CC414BCFD691' +
+          '589D27CF5E15369CBBFF8B9A4C2EB17800855D0235FF635DA82533EC6B759B69' },
+   { n: 6, data: kmacLong, s: tagged,
+     out: 'B58618F71F92E1D56C1B8C55DDD7CD188B97B4CA4D99831EB2699A837DA2E4D9' +
+          '70FBACFDE50033AEA585F1A2708510C32D07880801BD182898FE476876FC8965' }
+  ].forEach(function (sample) {
+    const got = nodeCrypto.createMac('kmac256', kmacKey, {
+      outputLength: 64, customization: sample.s
+    }).update(sample.data).final().toString('hex').toUpperCase();
+    t.check(got === sample.out, 'SP 800-185 KMAC256 sample ' + sample.n +
+            ' through OpenSSL\'s createMac', got);
+  });
+  // A 64-octet derivation, beyond the three AES key lengths: the output
+  // length is KMAC's L, so a longer key is not a prefix of a shorter one.
+  const long = crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 64);
+  const expected64 = Buffer.from(kmac(ss, Buffer.concat([
+    u32('A256GCM'.length), Buffer.from('A256GCM'), u32(64 * 8)]),
+    { dkLen: 64, personalization: new Uint8Array(0) }));
+  t.check(long.length === 64 && long.equals(expected64) &&
+          !long.subarray(0, 32).equals(
+            crypto.hpke.mlkemJoseKdf(ss, 'A256GCM', 32)),
+          'pqc-kem-05 KMAC256, a 64-octet key: L is the output length, ' +
+          'so it is not the 32-octet key extended', '');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'common',
+                                        'crypto.js'), 'utf8');
+  const start = src.indexOf('function mlkemJoseKdf(');
+  const end = src.indexOf('\nfunction ', start + 1);
+  const body = src.slice(start, end);
+  t.check(start >= 0 && end > start &&
+          body.indexOf('nodeCrypto.createMac(') >= 0 &&
+          body.indexOf('\'kmac256\'') >= 0 &&
+          body.indexOf('kmac256(') < 0 &&
+          body.indexOf('noble') < 0,
+          'mlkemJoseKdf computes KMAC256 with node\'s OpenSSL createMac',
+          '');
 
   const config = require('../common/config');
   const row = (config.SETTINGS || []).filter(function (r) {
@@ -504,6 +643,69 @@ function kdfAndSettings(t) {
   log.debug('Leaving kdfAndSettings().');
 }
 
+// ---------------------------------------------------------------------------
+// G. TURBOSHAKE IS DEVELOPMENT MODE'S (#2617, ASVS 5.0.0 11.2.1). The HPKE
+// KDFs 0x0012 and 0x0013 run in @noble/hashes, on no validated
+// implementation: development seals and opens with them, product refuses
+// both the sending and the receiving key schedule (STS-KEYS-0281), and
+// every JWE alg this service offers still works there, none naming them.
+// ---------------------------------------------------------------------------
+function turboShakeInProduct(t) {
+  log.debug('Entering turboShakeInProduct().');
+  const config = require('../common/config');
+  const h = crypto.hpke;
+  const kp = h.deriveKeyPair(0x0020, nodeCrypto.randomBytes(32));
+  const suites = [0x0012, 0x0013].map(function (kdf) {
+    return { kem: 0x0020, kdf: kdf, aead: 0x0001 };
+  });
+  const sealed = suites.map(function (suite) {
+    const s = h.setupSender(suite, kp.pk, { info: Buffer.from('g') });
+    const r = h.setupReceiver(suite, s.enc, kp.sk,
+                              { info: Buffer.from('g') });
+    t.check(s.sharedSecret.equals(r.sharedSecret) &&
+            h.kdfUsable(suite.kdf), 'G1. development: ' +
+            h.KDFS[suite.kdf].name + ' sets up both sides');
+    return s.enc;
+  });
+  config.setOverride('global.mode', 'product');
+  try {
+    suites.forEach(function (suite, i) {
+      const name = h.KDFS[suite.kdf].name;
+      t.check(!h.kdfUsable(suite.kdf), 'G2. product: ' + name +
+              ' is not usable');
+      refuses(t, function () {
+        h.setupSender(suite, kp.pk, {});
+      }, /STS-KEYS-0281/, 'product: a sender over ' + name);
+      refuses(t, function () {
+        h.setupReceiver(suite, sealed[i], kp.sk, { info: Buffer.from('g') });
+      }, /STS-KEYS-0281/, 'product: a receiver over ' + name);
+    });
+    const shake = { kem: 0x0020, kdf: 0x0011, aead: 0x0001 };
+    const s = h.setupSender(shake, kp.pk, {});
+    t.check(h.setupReceiver(shake, s.enc, kp.sk, {}).sharedSecret
+      .equals(s.sharedSecret), 'G3. product: SHAKE256 (OpenSSL) still ' +
+            'sets up both sides');
+    const kdfIdByName = {};
+    Object.keys(h.KDFS).forEach(function (id) {
+      kdfIdByName[h.KDFS[id].name] = Number(id);
+    });
+    const unusable = crypto.JWE_HPKE_ALGS.filter(function (alg) {
+      return !h.kdfUsable(kdfIdByName[crypto.describeJweKemAlg(alg).kdf]);
+    });
+    t.check(unusable.length === 0, 'G4. product: no JWE alg offered names ' +
+            'a refused KDF (' + crypto.JWE_HPKE_ALGS.length + ' algs)',
+    unusable.join(', '));
+    const pair = crypto.generateJweKemKeyPair('HPKE-10-KE');
+    const jwe = crypto.encryptJweCompact('p', { alg: 'HPKE-10-KE',
+      enc: 'A256GCM', jwk: pair.publicJwk });
+    t.check(crypto.decryptJweCompact(jwe, { privateJwk: pair.privateJwk })
+      .plaintext === 'p', 'G5. product: an HPKE-10-KE JWE round-trips');
+  } finally {
+    config.clearOverride('global.mode');
+  }
+  log.debug('Leaving turboShakeInProduct().');
+}
+
 module.exports = {
   name: 'jwe_pq_kem',
   describe: 'ML-KEM and HPKE (PQ, hybrid, classical) as JWE key ' +
@@ -523,11 +725,14 @@ module.exports = {
       t.log.info('=== HPKE vectors: ' + commit + ' ===');
       hpkePq(t);
       concreteHybrids(t);
+      xwingEngineVectors(t);
       joseHpke(t);
     }
+    xwingEngineAgreement(t);
     againstOpenSsl(t);
     roundTrips(t);
     kdfAndSettings(t);
+    turboShakeInProduct(t);
     log.debug('Leaving run().');
   }
 };

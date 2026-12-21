@@ -34,6 +34,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' &&
     navigator: window.navigator, window: window
   }, {
     base: '/', api: '/home-api', pages: HomePages.PAGES,
-    namespaces: ['home'], frame: HomePages.frame, brand: ''
+    namespaces: ['home'], frame: HomePages.frame, brand: '',
+    leavingNotice: true
   }).start();
 }

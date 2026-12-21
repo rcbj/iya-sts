@@ -82,7 +82,8 @@ const AUDIENCE_DRAFT = 'draft-ietf-oauth-rfc7523bis-11';
  * The longest an authorization code may live in this mode, ten minutes (section
  * 4.1.2).
  */
-const MAX_CODE_TTL_MS = 10 * 60 * 1000;
+const OauthOidcProperties = require('./properties');
+const MAX_CODE_TTL_MS = OauthOidcProperties.MAX_CODE_TTL_MS;
 
 // The grants the registered-client rule applies to. Each is a grant a CLIENT
 // makes in its own name after an authorization this server gave it, or asks for

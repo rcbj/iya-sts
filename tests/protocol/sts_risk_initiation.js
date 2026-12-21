@@ -45,6 +45,7 @@ const assert = require("assert");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_risk_initiation");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const RP = "urn:sri:" + K.STAMP;
@@ -125,7 +126,8 @@ async function test() {
   K.check("W1. WS-Federation's initiation link on a session at MEDIUM is " +
           "sent to sign in again, a second factor demanded (STS-RISK-0017)",
   function () {
-    assert.strictEqual(got.answer.status, 303, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.SEE_OTHER, K.shown(got
+      .answer));
     assert.ok(/\/authn\/login/.test(got.answer.location));
     assert.ok(got.rose >= 1);
   });
@@ -134,7 +136,8 @@ async function test() {
   });
   K.check("W2. the link carrying the one-trip marker and still denied is " +
           "refused 403 (STS-WSFED-0029), not sent round again", function () {
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   got = await K.coded(D, "STS-WSFED-0011", function () {
@@ -143,7 +146,8 @@ async function test() {
   });
   K.check("W3. the relying party's own wsignin1.0 is refused on risk 403 " +
           "(STS-WSFED-0011), no step-up", function () {
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   const unsolicited = function (extra) {
@@ -159,7 +163,8 @@ async function test() {
   K.check("S1. SAML 2.0: an unsolicited Response for a session at MEDIUM " +
           "is STEPPED UP to the screen (STS-RISK-0017), not refused",
   function () {
-    assert.strictEqual(got.answer.status, 303, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.SEE_OTHER, K.shown(got
+      .answer));
     assert.ok(/\/authn\/login/.test(got.answer.location));
     assert.ok(got.rose >= 1);
   });
@@ -169,7 +174,7 @@ async function test() {
   const xml = S.messageOf(got.answer.text) || "";
   K.check("S2. back from that trip still unmet: RequestDenied, " +
           "STS-SAML-0112, and not sent round again", function () {
-    assert.strictEqual(got.answer.status, 200, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.OK, K.shown(got.answer));
     assert.ok(/status:RequestDenied"/.test(xml), xml.slice(0, 300));
     assert.ok(!/InResponseTo=/.test(xml));
     assert.ok(got.rose >= 1);
@@ -182,7 +187,8 @@ async function test() {
   });
   K.check("S3. SAML 1.1: a session at MEDIUM is stepped up too " +
           "(STS-RISK-0017)", function () {
-    assert.strictEqual(got.answer.status, 303, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.SEE_OTHER, K.shown(got
+      .answer));
     assert.ok(/\/authn\/login/.test(got.answer.location));
     assert.ok(got.rose >= 1);
   });
@@ -204,7 +210,8 @@ async function test() {
   K.check("S4. back at the held flow still unmet: refused on a page 403 " +
           "(STS-SAML-0115), no SAMLResponse", function () {
     assert.ok(/[?&]fid=/.test(back.search), back.toString());
-    assert.strictEqual(got.answer.status, 403, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.FORBIDDEN, K.shown(got
+      .answer));
     assert.ok(!/name="SAMLResponse"/.test(got.answer.text));
     assert.ok(got.rose >= 1);
   });

@@ -35,7 +35,10 @@
 //      second adopts it on 409 by externalId, and PATCHes its share in); a
 //      cell never removes another cell's member; the OWNER deletes only
 //      when every cell answers none, and not while one is unreachable — and
-//      a member-groups group with members in the other cell is kept.
+//      a member-groups group with members in the other cell is kept. A
+//      ROLE GROUP each cell linked is never deleted (#2767): each takes out
+//      its own members. A cell that cannot read its roster answers no share,
+//      so the owner waits, and PATCHes nobody out of its own.
 //   E. WITHOUT PATCH: the owner PUTs every cell's share merged, the other
 //      cell never writes the group, and nothing is PUT while a cell cannot
 //      be asked.
@@ -66,6 +69,7 @@ const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'scim_client_cells',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const BASE = 'https://sp.example.test/scim/v2';
@@ -187,21 +191,22 @@ function provider(from, options, text) {
     if ((!f.from || f.from === from) && f.method === options.method &&
         url.pathname.indexOf(f.path) >= 0) {
       sp.fail.splice(i, 1);
-      return f.status === 503
-        ? answer(503, { status: '503' }, { 'retry-after': '1' })
+      return f.status === HttpStatus.SERVICE_UNAVAILABLE
+        ? answer(HttpStatus.SERVICE_UNAVAILABLE, { status: '503' },
+                 { 'retry-after': '1' })
         : scimError(f.status, f.scimType);
     }
   }
   if (parts[0] === 'ServiceProviderConfig') {
     log.debug('Leaving provider(). Configuration.');
-    return answer(200, { patch: { supported: sp.patch },
+    return answer(HttpStatus.OK, { patch: { supported: sp.patch },
                          filter: { supported: true, maxResults: 100 },
                          etag: { supported: false },
                          bulk: { supported: false } });
   }
   if (parts[0] === 'ResourceTypes') {
     log.debug('Leaving provider(). Types.');
-    return answer(200, { Resources: [
+    return answer(HttpStatus.OK, { Resources: [
       { name: 'User', endpoint: '/Users', schemaExtensions: [] },
       { name: 'Group', endpoint: '/Groups', schemaExtensions: [] }] });
   }
@@ -211,7 +216,7 @@ function provider(from, options, text) {
   const id = parts[1];
   if (!type) {
     log.debug('Leaving provider(). No endpoint.');
-    return scimError(404);
+    return scimError(HttpStatus.NOT_FOUND);
   }
   if (!id && options.method === 'GET') {
     let all = Object.keys(store).map(function (k) {
@@ -230,7 +235,7 @@ function provider(from, options, text) {
       }
     }
     log.debug('Leaving provider(). A list.');
-    return answer(200, { totalResults: all.length, startIndex: 1,
+    return answer(HttpStatus.OK, { totalResults: all.length, startIndex: 1,
       Resources: all.map(function (r) {
         return withMeta(r, type);
       }) });
@@ -244,45 +249,45 @@ function provider(from, options, text) {
     });
     if (clash) {
       log.debug('Leaving provider(). Uniqueness.');
-      return scimError(409, 'uniqueness');
+      return scimError(HttpStatus.CONFLICT, 'uniqueness');
     }
     const made = { id: 'sp-' + (++sp.seq), v: 1, body: body };
     store[made.id] = made;
     log.debug('Leaving provider(). Created.');
-    return answer(201, withMeta(made, type));
+    return answer(HttpStatus.CREATED, withMeta(made, type));
   }
   const r = store[id];
   if (!r) {
     log.debug('Leaving provider(). Not there.');
-    return scimError(404);
+    return scimError(HttpStatus.NOT_FOUND);
   }
   if (options.method === 'GET') {
     log.debug('Leaving provider(). One.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'PUT') {
     r.body = body;
     r.v++;
     log.debug('Leaving provider(). Replaced.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'PATCH') {
     if (!sp.patch) {
       log.debug('Leaving provider(). No PATCH.');
-      return scimError(501);
+      return scimError(HttpStatus.NOT_IMPLEMENTED);
     }
     applyPatch(r, body.Operations || []);
     r.v++;
     log.debug('Leaving provider(). Patched.');
-    return answer(200, withMeta(r, type));
+    return answer(HttpStatus.OK, withMeta(r, type));
   }
   if (options.method === 'DELETE') {
     delete store[id];
     log.debug('Leaving provider(). Deleted.');
-    return answer(204);
+    return answer(HttpStatus.NO_CONTENT);
   }
   log.debug('Leaving provider(). A method.');
-  return scimError(405);
+  return scimError(HttpStatus.METHOD_NOT_ALLOWED);
 }
 
 // ---------------------------------------------------------------------------
@@ -996,7 +1001,126 @@ async function groupsWithPatch(t, a, b) {
   t.check(groupThere('ops').length === 0,
           'D12. the last member leaving in cell B tells the owner, which ' +
           'deletes it once every cell answers none');
+  await roleGroupAcrossCells(t, a, b);
+  await rosterUnreadable(t, a, b);
   log.debug('Leaving groupsWithPatch().');
+}
+
+// A group both cells pushed, and whose role makes it kept out from then on,
+// as an upgrade from a release before #2733 does.
+async function roleGroupAcrossCells(t, a, b) {
+  log.debug('Entering roleGroupAcrossCells().');
+  setClient({ scimClientGroupMode: 'all' });
+  const group = defineGroup('writers');
+  a.dir.join('gina', 'writers');
+  b.dir.join('hank', 'writers');
+  changed(a, 'gina', 'membership', 'writers');
+  await drain([a]);
+  changed(b, 'hank', 'membership', 'writers');
+  await drain([b]);
+  const there = groupThere('writers')[0];
+  t.check(!!there && memberNames(there) === 'gina,hank',
+          'D13. precondition: both cells have members in the group');
+  // One the provider's own operator put there.
+  there.body.members.push({ value: 'own-admin' });
+  const mark = sp.requests.length;
+  const writers = function (cell) {
+    const real = cell.deps.roleRegister;
+    cell.deps.roleRegister = function () {
+      return { roleGroupOf: function (name) {
+        return /writers/.test(String(name)) ? 'ADMIN_WRITE'
+                                            : real().roleGroupOf(name);
+      } };
+    };
+    return function () {
+      cell.deps.roleRegister = real;
+    };
+  };
+  const undo = [writers(a), writers(b)];
+  try {
+    b.instance.enqueue(clientOf(b), 'Group', group.uuid, 'writers');
+    await drain([b]);
+    t.check(memberNames(there) === '?own-admin,gina',
+            'D14. cell B takes its own member out of the role group and no ' +
+            'other', memberNames(there));
+    a.instance.enqueue(clientOf(a), 'Group', group.uuid, 'writers');
+    await drain([a]);
+    t.check(groupThere('writers').length === 1 &&
+            memberNames(there) === '?own-admin' &&
+            !sp.requests.slice(mark).some(function (r) {
+              return r.method === 'DELETE';
+            }),
+            'D15. the owner cell takes its own out and does not delete the ' +
+            'group, though no cell has a member left in it',
+            memberNames(there));
+    const later = sp.requests.length;
+    setClient({ scimClientGroupMode: 'none' });
+    a.instance.enqueue(clientOf(a), 'Group', group.uuid, 'writers');
+    await drain([a, b]);
+    t.check(groupThere('writers').length === 1 &&
+            !sp.requests.slice(later).some(function (r) {
+              return r.path.indexOf('/Groups') >= 0;
+            }),
+            'D16. with no link left it is never looked for again');
+  } finally {
+    undo.forEach(function (one) {
+      one();
+    });
+  }
+  undefineGroup('writers');
+  log.debug('Leaving roleGroupAcrossCells().');
+}
+
+// Cell B cannot read who administers the realm.
+async function rosterUnreadable(t, a, b) {
+  log.debug('Entering rosterUnreadable().');
+  setClient({ scimClientGroupMode: 'member-groups' });
+  const group = defineGroup('watch');
+  b.dir.join('hank', 'watch');
+  changed(b, 'hank', 'membership', 'watch');
+  await drain([b]);
+  t.check(groupThere('watch').length === 1,
+          'D17. precondition: a group with a member in cell B alone');
+  const real = b.deps.consoleRoster;
+  b.deps.consoleRoster = function () {
+    return { administers: function () {
+      throw new Error('the store did not answer');
+    } };
+  };
+  const rowOf = function (cell) {
+    return rowsOf(cell).filter(function (row) {
+      return row.uuid === group.uuid;
+    })[0] || {};
+  };
+  try {
+    a.instance.enqueue(clientOf(a), 'Group', group.uuid, 'watch');
+    await drain([a]);
+    t.check(groupThere('watch').length === 1 &&
+            rowOf(a).state === 'pending' &&
+            rowOf(a).errorCode === 'STS-SCIMC-0032',
+            'D18. cell B answers no share it is not sure of, so the owner ' +
+            'does not delete the group (retried)', rowOf(a));
+    b.instance.enqueue(clientOf(b), 'Group', group.uuid, 'watch');
+    await drain([b]);
+    t.check(memberNames(groupThere('watch')[0]) === 'hank' &&
+            rowOf(b).state === 'pending' &&
+            rowOf(b).errorCode === 'STS-SCIMC-0038',
+            'D19. and cell B takes nobody out of it (retried, ' +
+            'STS-SCIMC-0038)', rowOf(b));
+  } finally {
+    b.deps.consoleRoster = real;
+  }
+  world.t += 3600000;
+  await drain([a, b]);
+  t.check(groupThere('watch').length === 1 &&
+          memberNames(groupThere('watch')[0]) === 'hank' &&
+          rowsOf(a, 'dead').length === 0 && rowsOf(b, 'dead').length === 0,
+          'D20. readable again, the group stands as it was');
+  b.dir.leave('hank', 'watch');
+  changed(b, 'hank', 'membership', 'watch');
+  await drain([b, a]);
+  undefineGroup('watch');
+  log.debug('Leaving rosterUnreadable().');
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,7 +1198,7 @@ async function sharedPause(t, a, b) {
   a.dir.add('kim');
   b.dir.add('lee');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 503 });
+                 status: HttpStatus.SERVICE_UNAVAILABLE });
   changed(a, 'kim');
   await drain([a]);
   const paused = pauseRow();
@@ -1112,7 +1236,7 @@ async function sharedPause(t, a, b) {
   a.dir.add('mia');
   b.dir.add('ned');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 503 });
+                 status: HttpStatus.SERVICE_UNAVAILABLE });
   changed(a, 'mia');
   await drain([a]);
   changed(b, 'ned');
@@ -1195,9 +1319,9 @@ async function consoleAcrossCells(t, a, b) {
   a.dir.add('vic');
   b.dir.add('uma');
   sp.fail.push({ from: 'cella', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(a, 'vic');
   changed(b, 'uma');
   await drain([a, b]);
@@ -1236,7 +1360,7 @@ async function consoleAcrossCells(t, a, b) {
           'G5. an act with `cell` goes to that cell alone', purged);
   b.dir.add('wes');
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(b, 'wes');
   await drain([b]);
   const everywhere = await a.instance.act({ action: 'retry-dead', id: id },
@@ -1287,7 +1411,7 @@ async function consoleAcrossCells(t, a, b) {
   world.permitted = world.permitted.concat(['ca>us']);
   b.dir.add('xan');
   sp.fail.push({ from: 'cellb', method: 'POST', path: '/Users',
-                 status: 400 });
+                 status: HttpStatus.BAD_REQUEST });
   changed(b, 'xan');
   await drain([b]);
   const drawn = page2.detail({ t: tr, write: true },

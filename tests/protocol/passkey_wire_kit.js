@@ -63,6 +63,7 @@ const pqc = require("./pqc.js");
 
 const log = require("bunyan").createLogger({ name: "passkey_wire_kit",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const REDIRECT = "http://localhost:9999/cb";
 // A BROWSER'S User-Agent on every sign-in request: a product realm scores
@@ -201,7 +202,8 @@ function kit(jobName, options) {
       const name = jobName + " " + prefix + " " + STAMP;
       const made = await send("POST", root + "/admin-api/realms/create",
         { id: id, domain: id + ".example.net", name: name });
-      assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+      assert.ok(made.status === HttpStatus.OK && made.body && made.body
+        .ok !== false,
         "creating the realm " + id + " answered " + made.status + " " +
         made.raw.slice(0, 300));
       const realm = { id: id, name: name, base: root + "/realm/" + id,
@@ -209,7 +211,8 @@ function kit(jobName, options) {
       if (mode) {
         const set = await send("POST", root + "/admin-api/realms/set",
           { id: id, key: "global.mode", value: mode });
-        assert.ok(set.status === 200 && set.body && set.body.ok !== false,
+        assert.ok(set.status === HttpStatus.OK && set.body && set.body
+          .ok !== false,
           "setting " + id + "'s mode to " + mode + " answered " +
           set.status + " " + set.raw.slice(0, 300));
       }
@@ -235,7 +238,7 @@ function kit(jobName, options) {
     mustSet: async function (realm, key, value) {
       log.debug("Entering mustSet(). " + key);
       const r = await ctx.setting(realm, key, value);
-      assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+      assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
         "setting " + key + "=" + value + " in " + realm.id + " answered " +
         r.status + " " + r.raw.slice(0, 300));
       log.debug("Leaving mustSet().");
@@ -279,7 +282,7 @@ function kit(jobName, options) {
     mustSavePolicy: async function (realm, fields, profile, extra) {
       log.debug("Entering mustSavePolicy().");
       const r = await ctx.savePolicy(realm, fields, profile, extra);
-      assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+      assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
         "saving the passkey policy " + JSON.stringify(fields) + " in " +
         realm.id + " answered " + r.status + " " + r.raw.slice(0, 400));
       log.debug("Leaving mustSavePolicy().");
@@ -321,7 +324,7 @@ function kit(jobName, options) {
         body.password = ownPassword.temporaryFor(password);
       }
       const r = await ctx.call(realm, "POST", "/users/create", body);
-      assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+      assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
         "creating " + name + " in " + realm.id + " answered " + r.status +
         " " + r.raw.slice(0, 300));
       if (password) {
@@ -552,7 +555,8 @@ function kit(jobName, options) {
         begin.lane = e.lane;
       }
       const begun = await client.api("POST", "/account-api/keys", begin);
-      if (!(begun.status === 200 && begun.json && begun.json.ok !== false)) {
+      if (!(begun.status === HttpStatus.OK && begun.json && begun.json
+        .ok !== false)) {
         log.debug("Leaving enrol(). Not begun: " + begun.status);
         return { begun: begun, pending: null, done: null };
       }

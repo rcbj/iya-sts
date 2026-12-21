@@ -126,6 +126,9 @@ const errorCodes = require('../common/error_codes');
 // A LEAF with no requires: the three-way merge a directory upsert is written
 // through when another node has changed the row (#46 section 3).
 const directoryMerge = require('./directory_merge');
+// A merge into an entry of a removed realm, superseded rather than failing
+// the flush (#2597).
+const removedRealmRows = require('./removed_realm_rows');
 // The engines this store's SQL is compiled for (#677). A LEAF; Knex is
 // required lazily inside its create().
 const sqlDialect = require('./sql_dialect');
@@ -135,6 +138,8 @@ const clusterPortable = require('./cluster_portable');
 // The smaller tables' statements and the change log's, the same way (#677).
 // A LIBRARY, built in create() only when they are used.
 const storePortable = require('./store_portable');
+// What a flush, a minted write and a key row cost the store (#1590 P0).
+const storeMetrics = require('./store_metrics');
 // What this service mints, in statements a second engine runs (#677, 3b).
 // A LIBRARY, built in create() only when it is used.
 const mintedPortable = require('./minted_portable');
@@ -144,11 +149,17 @@ const directoryPortable = require('./directory_portable');
 // The one-time `grantinggroup` key backfill's walk (#1311): a library this
 // driver hands its statements to (`indexGrantingKeys()`). A leaf here.
 const grantingBackfill = require('./granting_index_backfill');
+// The second walk's (#1395): its handle, keys and candidates, a leaf too.
+const foldBackfill = require('./fold_index_backfill');
 // The risk engine's statements on MariaDB (#677). A LIBRARY, built in
 // create() only on an engine that is not PostgreSQL.
 const riskPortable = require('./risk_portable');
 // THE AUDIT LOG'S STATEMENTS ON MARIADB (#1616): `audit_portable.js`.
 const auditPortable = require('./audit_portable');
+// The transaction registry (#2447), both engines. A library, built in
+// create() on every engine: the redeem is one conditional UPDATE and
+// MariaDB answers it with an affected-row count.
+const transactionsPortable = require('./transactions_portable');
 // The directory's lookups as SQL (#349): one builder for this driver and the
 // bridge's thread. A leaf.
 const directoryQueries = require('./directory_queries');
@@ -190,15 +201,16 @@ const capabilities = require('../cluster/cluster_capabilities');
 // to buy concurrency the flush does not use. A write that still cannot get a
 // connection within the pool's wait now answers its request 503 rather than
 // being acknowledged and lost (`cluster/cluster_barrier.js`, rule 2).
-const POOL_FLOOR = 4;
+const PersistenceProperties = require('./properties');
+const POOL_FLOOR = PersistenceProperties.POOL_FLOOR;
 // THE POOL'S WAITS, WHERE THE CALLER NAMES NONE (#2220): the connect
 // timeout and the wait for a free connection were both 5 s and an idle
 // connection was closed after 30 s, fixed. `persistence.connectTimeoutMs`,
 // `persistence.poolWaitMs` and `persistence.idleTimeoutMs` set them now,
 // passed in by `persistence.js` (this driver reads no setting), and these
 // are their defaults — the numbers it always had.
-const CONNECT_TIMEOUT_MS = 5000;
-const IDLE_TIMEOUT_MS = 30000;
+const CONNECT_TIMEOUT_MS = PersistenceProperties.CONNECT_TIMEOUT_MS;
+const IDLE_TIMEOUT_MS = PersistenceProperties.IDLE_TIMEOUT_MS;
 
 // A PURE FUNCTION of the node's request-worker count, so the scheduler's cap
 // (cluster/scheduler.ts, maxConcurrentRuns()) and the pool agree. No log
@@ -236,10 +248,11 @@ const CHANNEL = 'sts_ldap_change';
 // server's notify-queue lock through a WAL flush — fall from one per
 // transaction to forty a second at most.
 const NOTIFY_COALESCE_MS = 25;
-// How many change-log rows go in one INSERT. Four bind parameters a row, and
-// the protocol's limit is 65,535, so 5,000 leaves room and still makes a large
-// flush a handful of statements. See recordChanges().
-const CHANGE_ROWS_PER_STATEMENT = 5000;
+// How many change-log rows go in one INSERT. Five bind parameters a row since
+// `txn` (#1590 P5), and the protocol's limit is 65,535, so 5,000 leaves room
+// and still makes a large flush a handful of statements. See recordChanges().
+const CHANGE_ROWS_PER_STATEMENT =
+  PersistenceProperties.CHANGE_ROWS_PER_STATEMENT;
 // 2 SINCE 2026-09-06, when `sts_keys` joined the three tables this driver has
 // always had. Nothing reads this yet — it is here so that a future change has
 // something to look at other than the shape of the tables — but leaving it at 1
@@ -352,12 +365,30 @@ const CHANGE_ROWS_PER_STATEMENT = 5000;
 // it can do — so `auditPrivileges()` reports whether this role can change
 // it, and `/admin/mode` says so. `postgres/upgrade-1.1.0.sql` builds it on a
 // 1.1.x store; the rows the ring held move in at the first start.
-const SCHEMA_VERSION = 33;
+// 34 SINCE 2026-12-01 (#1328): `sts_ldap_entries_asked_names` rebuilt with
+// `stslocalizedclaims` among the asked names, so a holder scan of a
+// language document reads the index. The same advisory step as 27, 28 and
+// 31, looking for the newest name; `postgres/upgrade-1.1.0.sql` takes it on
+// a 1.1.x store and records 34 (#2662), since the application role never
+// does.
+// 35 SINCE 2026-12-14 (#1590 P5): `sts_changes.txn`, the writing
+// transaction's number, nullable, added through SCHEMA_COLUMNS (the model's
+// `added`) and by `postgres/upgrade-1.1.0.sql`. See THE COMMIT WHOSE ANSWER
+// WAS LOST, at `transactionOn()`.
+const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 // How many times a directory flush re-reads the data-key rows and tries
 // again when a locked row is sealed under a key this process does not hold
 // yet, and the pause between tries (2026-10-27; saveDirectory()).
-const SEALED_FLUSH_RETRIES = 5;
-const SEALED_FLUSH_RETRY_PAUSE_MS = 200;
+const SEALED_FLUSH_RETRIES = PersistenceProperties.SEALED_FLUSH_RETRIES;
+const SEALED_FLUSH_RETRY_PAUSE_MS =
+  PersistenceProperties.SEALED_FLUSH_RETRY_PAUSE_MS;
+// THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5): how often it is asked about,
+// and how far apart, while the server process that ran it is still there.
+// A second in all: a COMMIT the server is finishing takes milliseconds,
+// and one still pending after that is in doubt.
+const COMMIT_RESOLVE_TRIES = PersistenceProperties.COMMIT_RESOLVE_TRIES;
+const COMMIT_RESOLVE_PAUSE_MS =
+  PersistenceProperties.COMMIT_RESOLVE_PAUSE_MS;
 
 // THE DATABASE'S CLOCK, in the milliseconds every cluster table stores. See the
 // cluster block in SCHEMA_OBJECTS for why no process's own clock is used.
@@ -431,7 +462,7 @@ const PARTIAL_CLAIM = 'sts_cluster_claims: a partial claim';
 // The advisory lock two joining nodes serialise on, so that "is every live
 // node configured the same as me" and "write my row" are one decision. An
 // advisory lock needs no privilege, which is why it is usable by `sts_app`.
-const JOIN_LOCK = 460046;
+const JOIN_LOCK = PersistenceProperties.JOIN_LOCK;
 
 // ---------------------------------------------------------------------------
 // WHAT AN ENDED MINTED ROW LEAVES BEHIND (2026-09-14, #46 section 3).
@@ -458,7 +489,11 @@ const JOIN_LOCK = 460046;
 // nothing in the text changed.
 // ---------------------------------------------------------------------------
 // Either envelope: AES-256-GCM (`$aesgcm$`) or AES-256-SIV (`$aessiv$`).
-const SEALED_VALUE = /\$aes(?:gcm|siv)\$2\$[A-Za-z0-9_.-]+\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
+// And either version: 2, or 3 for a value bound to its record, whose
+// digest field sits after the data key. A node older than 1.2.0 counts and
+// re-seals version 2 only; keystore.js writes no version 3 while one is
+// live (its cluster version gate), so no value escapes an older node's count.
+const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 const TOMBSTONE = '$tombstone$1';
 
@@ -599,58 +634,7 @@ function deleteSessionIndexRow(client, realm, key) {
 
 // How long a node row is kept after it expired, for `/admin/cluster` to show a
 // node that went away. A join purges older ones.
-const DEAD_NODE_RETENTION_MS = 24 * 60 * 60 * 1000;
-
-// ---------------------------------------------------------------------------
-// THE DIRECTORY'S GENERATED LOOKUP COLUMNS (#349, schema version 13), each a
-// column definition spelt ONCE, for the CREATE TABLE and the ADD COLUMN that
-// brings an older table level. Every expression is IMMUTABLE — the database
-// refuses a generated column otherwise — and mirrors a rule of
-// `ldap/ldap_server.js`, which `persistence/directory_queries.js`'s header
-// states one by one:
-//
-//   * `parent_key`: `parentDn()` of the key, everything after the first comma
-//     (`normalizeDn()` splits on every comma, so this does too);
-//   * `rdn_value`: the first RDN's value — lower-cased, because the key is;
-//   * `name_keys`, `mail_keys`: the `uid` and `mail` values lower-cased, as a
-//     JSON array: `lower()` over the array's own JSON text, then read back as
-//     JSON, since a set-returning function is not allowed here;
-//   * `uuid_keys`: `entryUUID` and `stsEntryUuidAlias` the same way;
-//   * `class_keys`: the `objectClass` values the same way — how a GROUP
-//     placed under `ou=users` or `ou=devices` is found without a walk.
-// ---------------------------------------------------------------------------
-const LDAP_GENERATED = {
-  parent_key: 'parent_key text GENERATED ALWAYS AS (CASE WHEN ' +
-    'strpos(dn_key, \',\') > 0 THEN substr(dn_key, strpos(dn_key, \',\') ' +
-    '+ 1) ELSE \'\' END) STORED',
-  rdn_value: 'rdn_value text GENERATED ALWAYS AS (substr(split_part(dn_key, ' +
-    '\',\', 1), strpos(split_part(dn_key, \',\', 1), \'=\') + 1)) STORED',
-  // ---------------------------------------------------------------------
-  // THE VALUE LOOKUPS ARE WRITTEN BY THE SERVICE SINCE #391 PHASE 6, not
-  // generated: `attrs` is a sealed blob the database cannot read, so each
-  // is a JSON array of KEYED DIGESTS `persistence/directory_codec.js`
-  // computes beside the blob (or `<kind>\n<value>` where nothing seals).
-  // `value_keys` is `name=value` of the attributes `byAttribute()` asks
-  // for; `attr_names` the attribute NAMES, in the clear, for "who holds
-  // one".
-  // ---------------------------------------------------------------------
-  name_keys: 'name_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  mail_keys: 'mail_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  uuid_keys: 'uuid_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  class_keys: 'class_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  value_keys: 'value_keys jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  attr_names: 'attr_names jsonb NOT NULL DEFAULT \'[]\'::jsonb',
-  // ---------------------------------------------------------------------
-  // `dek_keys` (#623, schema version 17): the DATA KEYS the entry holds
-  // values under, `{ "<dek id>": <values> }` — the blob's own key, and the
-  // key of every value sealed inside it (a TOTP secret, Kerberos keys, a
-  // client secret), which SQL cannot see. Written by the service beside the
-  // blob, as the lookups above are. NULL, and not '{}', is an entry written
-  // before the column existed: one whose keys are NOT KNOWN, which no count
-  // may read as "none" (see `indexSealed()`).
-  // ---------------------------------------------------------------------
-  dek_keys: 'dek_keys jsonb'
-};
+const DEAD_NODE_RETENTION_MS = PersistenceProperties.DEAD_NODE_RETENTION_MS;
 
 // The schema, created if it is not there. `IF NOT EXISTS` throughout rather
 // than a migration table, and that is a decision rather than laziness: this is
@@ -941,13 +925,15 @@ const SCHEMA_UPGRADES = [
   // owner's call (`postgres/schema.sql`), not a start-up's.
   // And again for #1290 (schema version 31), whose names replace two: a
   // definition still spelling `stsassertionjwks` answers "nobody" for the
-  // new key pair records.
+  // new key pair records. And again for #1328 (schema version 34):
+  // `stslocalizedclaims` joined them.
   { name: 'sts_ldap_entries_asked_names_v31', table: 'sts_ldap_entries',
     advisory: true, issue: '#1290',
     when: 'EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = ' +
           '\'sts_ldap_entries_asked_names\' AND (position(\'stsbackupcodes\' ' +
           'in indexdef) = 0 OR position(\'pwdaccountlockedtime\' in ' +
           'indexdef) = 0 OR position(\'stsassertionkeypair\' in ' +
+          'indexdef) = 0 OR position(\'stslocalizedclaims\' in ' +
           'indexdef) = 0))',
     statements: ['DROP INDEX IF EXISTS sts_ldap_entries_asked_names',
       SCHEMA_OBJECTS.filter(function (object) {
@@ -1039,7 +1025,7 @@ const COUNT_NOTE_FUNCTION =
 // process id. See `sts_ldap_counts` in SCHEMA_OBJECTS. Sixteen, the
 // replay's figure: a busy node opens a few tens of connections, and two
 // committing at one instant meet on a row one time in sixteen.
-const COUNT_SHARDS = 16;
+const COUNT_SHARDS = PersistenceProperties.COUNT_SHARDS;
 const SHARD_OF_THIS_CONNECTION =
   '(pg_backend_pid() % ' + COUNT_SHARDS + ')::smallint';
 
@@ -1239,7 +1225,7 @@ const SCHEMA_ROUTINES = [
 // fall between the count and the first trigger. Only when the counters hold
 // nothing: a second run, a second process, or the script after the driver,
 // adds nothing. Linear in the rows, ONCE: at 200M a long first start, said
-// in `docs/v1.2.0/postgres-schema.md`.
+// in `docs/v1.2.x/postgres-schema.md`.
 // ---------------------------------------------------------------------------
 const LOCK_FOR_BACKFILL =
   'LOCK TABLE sts_ldap_entries IN SHARE ROW EXCLUSIVE MODE';
@@ -2262,7 +2248,7 @@ function mintedFlushAnswer(result) {
 // expiry, one row per node name and slot, and only then swept. A process
 // whose claim has been lapsed for a day has been gone for a day.
 // ---------------------------------------------------------------------------
-const ORIGIN_RETAIN_MS = 24 * 60 * 60 * 1000;
+const ORIGIN_RETAIN_MS = PersistenceProperties.ORIGIN_RETAIN_MS;
 
 // ---------------------------------------------------------------------------
 // HOW A CONNECTION STRING BECOMES WHAT `pg` IS GIVEN — the one place, shared
@@ -2562,8 +2548,9 @@ function create(options) {
   function sealedLike(dekId) {
     log.debug("Entering sealedLike().");
     log.debug("Leaving sealedLike().");
-    // `$aes___$`: LIKE's `_` matches either envelope's three letters.
-    return '%$aes___$2$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
+    // `$aes___$`: LIKE's `_` matches either envelope's three letters, and
+    // `$_$` either version (2, or 3 for a value bound to its record).
+    return '%$aes___$_$' + String(dekId).replace(/[\\%_]/g, '\\$&') + '$%';
   }
 
   function resealText(text, reseal) {
@@ -2834,6 +2821,55 @@ function create(options) {
   }
 
   // -----------------------------------------------------------------------
+  // WHETHER THE STORE LISTS A REALM AS REMOVED (#2621): no `sts_realms` row
+  // and a tombstone in `sts_audit_realm_gone`. `removed_realm_rows.js`
+  // argues why both, and why it is asked only for a merged row that does
+  // not open and a realm this process still holds live.
+  //
+  // ON THE FLUSH'S OWN CONNECTION, inside its transaction, under a
+  // SAVEPOINT: a statement that fails in PostgreSQL aborts the whole
+  // transaction, and a store without the table (an older schema, a role
+  // that cannot read it) must cost the probe, never the flush. A failure
+  // answers false — the row then throws STS-STORE-0072 as before.
+  //
+  // `registryProbe`, when set, is asked instead (`setRegistryProbe()`): the
+  // tiered driver sets it on the CELL driver, whose own `sts_realms` is not
+  // the registry, to ask the global one.
+  // -----------------------------------------------------------------------
+  let registryProbe = null;
+
+  function realmGoneInStore(client, realmId) {
+    log.debug("Entering realmGoneInStore(). " + realmId);
+    if (registryProbe) {
+      log.debug("Leaving realmGoneInStore(). Asking the registry's driver.");
+      return Promise.resolve(registryProbe(String(realmId)));
+    }
+    let gone = false;
+    log.debug("Leaving realmGoneInStore().");
+    return client.query('SAVEPOINT sts_realm_gone').then(function () {
+      return client.query(removedRealmRows.REGISTRY_GONE_SQL.postgres,
+                          [String(realmId)]);
+    }).then(function (r) {
+      gone = removedRealmRows.goneOfRow((r && r.rows || [])[0]);
+      return client.query('RELEASE SAVEPOINT sts_realm_gone');
+    }).then(function () {
+      return gone;
+    }, function (e) {
+      log.debug("Caught in realmGoneInStore(): " + ((e && e.message) || e));
+      return client.query('ROLLBACK TO SAVEPOINT sts_realm_gone')
+        .then(function () {
+          return false;
+        }, function (again) {
+          // The transaction is then lost anyway; the row's own throw is
+          // what the caller reports, and the flush is retried as before.
+          log.debug("Caught in realmGoneInStore(): " +
+                    ((again && again.message) || again));
+          return false;
+        });
+    });
+  }
+
+  // -----------------------------------------------------------------------
   // A MERGED INSERT THAT LOST, MERGED AFTER THE FLUSH HAS COMMITTED (#447).
   //
   // The flush's transaction already holds every other row it locked, in
@@ -2865,17 +2901,33 @@ function create(options) {
       [row.realm, row.key]
     ).then(function (found) {
       const now = (found.rows || [])[0];
-      let theirs = null;
-      let base = null;
-      try {
-        theirs = now ? entryFromRow(now) : null;
-        base = row.base ? JSON.parse(row.base) : null;
-      } catch (e) {
+      // A REMOVED REALM'S ROW IS SUPERSEDED, not a failure (#2597): its
+      // data key went with the realm and the removal deletes it — removed
+      // here, or in the store before this process heard (#2621), asked on
+      // this transaction, which holds the row's lock.
+      return (now ? removedRealmRows.openOrSuperseded(entryFromRow, now,
+        removedRealmRows.storeAsker(function (realmId) {
+          return realmGoneInStore(client, realmId);
+        })) : Promise.resolve(null)).then(function (opened) {
+        return { now: now, theirs: opened };
+      }, function (e) {
         // The row does not open (STS-STORE-0072). saveDirectory() reads
         // the data keys again and retries the flush once. This transaction
         // rolls back with the throw, which is the whole result.
         log.debug("Caught in mergeLostRow(): " + ((e && e.message) || e));
         log.debug("Leaving mergeLostRow(). The row does not open.");
+        throw e;
+      });
+    }).then(function (read) {
+      const theirs = read.theirs;
+      let base = null;
+      try {
+        base = row.base ? JSON.parse(row.base) : null;
+      } catch (e) {
+        // The flush's own base does not parse: thrown, as it always was,
+        // and this transaction rolls back with it.
+        log.debug("Caught in mergeLostRow(): " + ((e && e.message) || e));
+        log.debug("Leaving mergeLostRow(). The base does not parse.");
         throw e;
       }
       // The flush may have recorded a merge against an empty row. Forget
@@ -2886,16 +2938,23 @@ function create(options) {
           outcomes.splice(i, 1);
         }
       }
-      const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+      if (theirs === removedRealmRows.SUPERSEDED) {
+        log.debug("Leaving mergeLostRow(). Its realm was removed.");
+        return null;
+      }
+      const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                                row.guard);
       if (verdict.outcome === 'theirs' || verdict.outcome === 'deleted') {
         outcomes.push({ realm: row.realm, key: row.key,
-                        outcome: verdict.outcome, entry: verdict.entry });
+                        outcome: verdict.outcome, entry: verdict.entry,
+                        conflicts: verdict.conflicts });
         log.debug("Leaving mergeLostRow(). The stored row stands.");
         return null;
       }
       if (verdict.outcome === 'merged') {
         outcomes.push({ realm: row.realm, key: row.key,
-                        outcome: 'merged', entry: verdict.entry });
+                        outcome: 'merged', entry: verdict.entry,
+                        conflicts: verdict.conflicts });
       }
       // After the two outcomes that do not write: a deleted verdict has no
       // entry, and entryParams() reads entry.dn.
@@ -3183,98 +3242,110 @@ function create(options) {
   // `attr_names` names a granting attribute; a write is compare-and-set on
   // the blob read, `value_keys` only, and logs no change.
   // ---------------------------------------------------------------------------
-  const grantingOps = {
-    readState: function () {
-      log.debug("Entering grantingOps.readState().");
-      log.debug("Leaving grantingOps.readState().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
-        'realm = \'\' AND index_key = ANY($2::text[])',
-        [grantingBackfill.HANDLE,
-         [grantingBackfill.MARK_KEY, grantingBackfill.CURSOR_KEY]]
-      ).then(function (r) {
-        const rows = (r && r.rows) || [];
-        const mark = rows.some(function (row) {
-          return row.index_key === grantingBackfill.MARK_KEY;
+  // ONE SET OF STATEMENTS PER WALK (#1395): `walker` is the walk's module —
+  // its handle, mark and cursor keys, candidate attributes and label
+  // (`granting_index_backfill.js`, `fold_index_backfill.js`).
+  function backfillOps(walker) {
+    log.debug("Entering backfillOps(). " + walker.HANDLE);
+    const step = walker.LABEL;
+    log.debug("Leaving backfillOps().");
+    return {
+      label: walker.LABEL,
+      skippedCode: walker.SKIPPED_CODE,
+      readState: function () {
+        log.debug("Entering grantingOps.readState().");
+        log.debug("Leaving grantingOps.readState().");
+        return maintenanceQuery(step,
+          'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
+          'realm = \'\' AND index_key = ANY($2::text[])',
+          [walker.HANDLE,
+           [walker.MARK_KEY, walker.CURSOR_KEY]]
+        ).then(function (r) {
+          const rows = (r && r.rows) || [];
+          const mark = rows.some(function (row) {
+            return row.index_key === walker.MARK_KEY;
+          });
+          const at = rows.filter(function (row) {
+            return row.index_key === walker.CURSOR_KEY;
+          })[0];
+          return { done: mark,
+                   cursor: at ? grantingBackfill.cursorOf(at.key) : null };
         });
-        const at = rows.filter(function (row) {
-          return row.index_key === grantingBackfill.CURSOR_KEY;
-        })[0];
-        return { done: mark,
-                 cursor: at ? grantingBackfill.cursorOf(at.key) : null };
-      });
-    },
-    readPage: function (cursor, limit) {
-      log.debug("Entering grantingOps.readPage().");
-      log.debug("Leaving grantingOps.readPage().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
-        '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
-        [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
-         require('./directory_codec').BACKFILL_ATTRIBUTES.slice(), limit]
-      ).then(function (r) {
-        return (r && r.rows) || [];
-      });
-    },
-    writeKeys: function (items) {
-      log.debug("Entering grantingOps.writeKeys(). " + items.length);
-      log.debug("Leaving grantingOps.writeKeys().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
-        'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
-        'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
-        'e.attrs = u.a::jsonb',
-        [items.map(function (one) { return one.realm; }),
-         items.map(function (one) { return one.dnKey; }),
-         items.map(function (one) { return JSON.stringify(one.attrs); }),
-         items.map(function (one) { return JSON.stringify(one.valueKeys); })]
-      ).then(function (u) {
-        return Number(u && u.rowCount) || 0;
-      });
-    },
-    saveCursor: function (realmId, dnKey) {
-      log.debug("Entering grantingOps.saveCursor().");
-      log.debug("Leaving grantingOps.saveCursor().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
-          'AND index_key = $2',
-          [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]
-        ).then(function () {
+      },
+      readPage: function (cursor, limit) {
+        log.debug("Entering grantingOps.readPage().");
+        log.debug("Leaving grantingOps.readPage().");
+        return maintenanceQuery(step,
+          'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
+          '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
+          [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
+           walker.ATTRIBUTES.slice(), limit]
+        ).then(function (r) {
+          return (r && r.rows) || [];
+        });
+      },
+      writeKeys: function (items) {
+        log.debug("Entering grantingOps.writeKeys(). " + items.length);
+        log.debug("Leaving grantingOps.writeKeys().");
+        return maintenanceQuery(step,
+          'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
+          'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
+          'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
+          'e.attrs = u.a::jsonb',
+          [items.map(function (one) { return one.realm; }),
+           items.map(function (one) { return one.dnKey; }),
+           items.map(function (one) { return JSON.stringify(one.attrs); }),
+           items.map(function (one) { return JSON.stringify(one.valueKeys); })]
+        ).then(function (u) {
+          return Number(u && u.rowCount) || 0;
+        });
+      },
+      saveCursor: function (realmId, dnKey) {
+        log.debug("Entering grantingOps.saveCursor().");
+        log.debug("Leaving grantingOps.saveCursor().");
+        return maintenanceTransaction(step,
+                                      function (client) {
+          return client.query(
+            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
+            'AND index_key = $2',
+            [walker.HANDLE, walker.CURSOR_KEY]
+          ).then(function () {
+            return client.query(
+              'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
+              'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
+              [walker.HANDLE, walker.CURSOR_KEY,
+               grantingBackfill.cursorValue(realmId, dnKey)]);
+          });
+        });
+      },
+      saveDone: function () {
+        log.debug("Entering grantingOps.saveDone().");
+        log.debug("Leaving grantingOps.saveDone().");
+        return maintenanceTransaction(step,
+                                      function (client) {
           return client.query(
             'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-            'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY,
-             grantingBackfill.cursorValue(realmId, dnKey)]);
+            'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
+            [walker.HANDLE, walker.MARK_KEY]
+          ).then(function () {
+            return client.query(
+              'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
+              '\'\' AND index_key = $2',
+              [walker.HANDLE, walker.CURSOR_KEY]);
+          });
         });
-      });
-    },
-    saveDone: function () {
-      log.debug("Entering grantingOps.saveDone().");
-      log.debug("Leaving grantingOps.saveDone().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-          'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
-          [grantingBackfill.HANDLE, grantingBackfill.MARK_KEY]
-        ).then(function () {
-          return client.query(
-            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
-            '\'\' AND index_key = $2',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]);
-        });
-      });
-    },
-    open: function (row) {
-      log.debug("Entering grantingOps.open().");
-      log.debug("Leaving grantingOps.open().");
-      return entryCodec.openAttributes(row.dn_key, row.attrs);
-    }
-  };
+      },
+      open: function (row) {
+        log.debug("Entering grantingOps.open().");
+        log.debug("Leaving grantingOps.open().");
+        return entryCodec.openAttributes(row.dn_key, row.attrs);
+      }
+    };
+  }
+  const grantingOps = backfillOps(grantingBackfill);
+  const foldOps = backfillOps(foldBackfill);
 
   // ---------------------------------------------------------------------------
   // WHAT THE DIRECTORY HOLDS UNDER EACH DATA KEY, READ (#623): the counters
@@ -3590,46 +3661,250 @@ function create(options) {
   });
 
   // -------------------------------------------------------------------------
-  // KEY-ROW WRITES NEVER HOLD THE WHOLE POOL (2026-11-10, #1590).
+  // THE KEY ROWS WAITING IN THIS PROCESS GO TO THE STORE IN ONE TRANSACTION
+  // (#1590 P4a part 2 (b), 2026-12-18).
   //
-  // `mergeKeys()` is a transaction that holds its `sts_keys` row FOR UPDATE
-  // while the caller's merge runs, and a certificate-authority rebuild saves
-  // several rows that every thread then adopts. In the fuzz run on 39c8248c8
-  // several such writes queued on one hot row's lock, each keeping its pooled
-  // connection while it waited, until a flush could not get one within the
-  // pool's 5 s (STS-STORE-0002) and its requests were answered 503
-  // (STS-STORE-0066). So at most `pool size - 2` key-row transactions run at
-  // once in a process (never fewer than one): the rest wait HERE, holding no
-  // connection, and at least two are always left for the flushes and the
-  // change-log pull. The wait is in memory and bounded by the transactions
-  // ahead of it; nothing is dropped. Whether a request's writes should share
-  // one transaction instead is #1590.
+  // `mergeKeys()` was a transaction per `sts_keys` row, about ten round
+  // trips each (BEGIN, the fence, the locking read, the write, the change
+  // row, COMMIT), holding a pooled connection for all of them while the row
+  // lock was waited for. In the fuzz run on 39c8248c8 several of them queued
+  // on one hot row until a flush could not get a connection within 5 s
+  // (STS-STORE-0002) and its requests were answered 503 (STS-STORE-0066).
+  // From 2026-11-10 to this change a cap (`withKeyWriteSlot()`, `pool size -
+  // 2` at once) kept two connections free for everything else.
+  //
+  // **NOW THERE IS ONE QUEUE, AND AT MOST ONE KEY TRANSACTION AT A TIME.**
+  // A merge is queued and answered after the COMMIT that carried it. What is
+  // waiting when the queue's transaction starts goes in it, in realm order
+  // (the same order on every node, so two nodes' groups cannot deadlock on
+  // each other), and what arrives while it runs waits for the next one: a
+  // CA rebuild's dozen rows, which used to be a dozen transactions, is one
+  // or two. **A flush takes what is waiting into its own transaction**
+  // (`saveTogether()`, after the realms and the settings and before the
+  // directory), so a flush that has key rows to carry costs no second
+  // transaction for them. Key rows therefore never hold more than one
+  // connection beside the flush's, and the cap had nothing left to do.
+  //
+  // **ONE ROW CANNOT FAIL THE OTHERS.** A merge that throws, or a row
+  // inserted and removed under us twice (STS-STORE-0050), is that row's
+  // answer, and the rest commit. A statement that fails aborts the whole
+  // transaction on PostgreSQL, so a group that fails is sent again ONE ROW
+  // PER TRANSACTION, which is what it was before: a poison row then fails
+  // alone. A merge must be pure, because a retry of the transaction (a
+  // deadlock, a data key read again) calls it again (`keystore.js` makes
+  // it so, P3).
   // -------------------------------------------------------------------------
-  const poolSize = Number(options.poolMax) > 0 ? Number(options.poolMax)
-    : POOL_FLOOR;
-  const keyWriteSlots = Math.max(1, poolSize - 2);
-  let keyWritesRunning = 0;
-  const keyWritesWaiting = [];
-  // A key-row transaction holds a slot from its start to its end. Hot path
-  // under a rebuild: no Entering/Leaving pair, which would add two lines
-  // for every key row every thread writes.
-  function withKeyWriteSlot(work) {
-    return new Promise(function (resolve) {
-      if (keyWritesRunning < keyWriteSlots) {
-        keyWritesRunning += 1;
-        resolve(null);
-      } else {
-        keyWritesWaiting.push(resolve);
+  const keyQueue = [];
+  let keyDrain = null;
+  let keyDrainAsked = false;
+  const keyGroupStats = { groups: 0, rows: 0, inFlush: 0, alone: 0 };
+
+  // One row's merge on a transaction the caller holds: the native
+  // statements, or the portable ones (`store_portable.js`).
+  function mergeKeyRowOn(client, id, merge) {
+    log.debug("Entering mergeKeyRowOn(). realm=" + id);
+    if (small) {
+      log.debug("Leaving mergeKeyRowOn(). Portable.");
+      return small.mergeKeysOn(client, id, merge);
+    }
+    function lockAndMerge() {
+      log.debug("Entering lockAndMerge().");
+      log.debug("Leaving lockAndMerge().");
+      return client.query(
+        'SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE', [id]
+      ).then(function (r) {
+        const row = (r.rows || [])[0] || null;
+        const current = row ? row.material : null;
+        const next = merge(current);
+        if (!next || next === current) {
+          return { written: false, inserted: false, material: current };
+        }
+        if (row) {
+          return client.query(
+            'UPDATE sts_keys SET material = $2, written_at = now() ' +
+            'WHERE realm = $1', [id, next]
+          ).then(function () {
+            return recordChanges(client, [{ kind: 'keys', realm: id }]);
+          }).then(function () {
+            return { written: true, inserted: false, material: next };
+          });
+        }
+        // NO ROW TO LOCK. The INSERT is the arbiter here: of two
+        // transactions reaching this line for one realm, the second waits
+        // on the first's uncommitted row and then inserts nothing — and is
+        // sent round again, where the row now exists and is locked.
+        return client.query(
+          'INSERT INTO sts_keys (realm, material, written_at) VALUES ' +
+          '($1, $2, now()) ON CONFLICT (realm) DO NOTHING', [id, next]
+        ).then(function (inserted) {
+          if (!inserted.rowCount) {
+            return null;
+          }
+          return recordChanges(client, [{ kind: 'keys', realm: id }])
+            .then(function () {
+              return { written: true, inserted: true, material: next };
+            });
+        });
+      });
+    }
+    log.debug("Leaving mergeKeyRowOn().");
+    return lockAndMerge().then(function (first) {
+      return first || lockAndMerge();
+    }).then(function (second) {
+      if (!second) {
+        throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
+                        '" row of sts_keys was inserted and removed by ' +
+                        'other writers while this one waited, twice; ' +
+                        'nothing was written.');
       }
+      return second;
+    });
+  }
+
+  // What is waiting, taken in realm order. The sort is stable, so two
+  // merges of one row keep the order they were asked in, and the second
+  // reads what the first wrote in the same transaction.
+  function takeKeyRows() {
+    log.debug("Entering takeKeyRows().");
+    const taken = keyQueue.splice(0, keyQueue.length);
+    taken.sort(function (x, y) {
+      return x.id < y.id ? -1 : (x.id > y.id ? 1 : 0);
+    });
+    log.debug("Leaving takeKeyRows(). " + taken.length);
+    return taken;
+  }
+
+  // The taken rows' merges on the caller's transaction. Each row's answer
+  // is recorded on it; a merge that throws is that row's answer and writes
+  // nothing. Run again from the start by a retry of the transaction, so
+  // what an attempt that rolled back recorded is forgotten here.
+  function keyRowsOn(client, taken) {
+    log.debug("Entering keyRowsOn(). " + taken.length);
+    let chain = Promise.resolve();
+    taken.forEach(function (one) {
+      one.answer = null;
+      one.failure = null;
+      chain = chain.then(function () {
+        // A MERGE THAT THROWS is a JavaScript error, not a statement's: the
+        // transaction is still good, so it is that row's answer, nothing is
+        // written for it, and the others go on.
+        let threw = null;
+        return mergeKeyRowOn(client, one.id, function (current) {
+          try {
+            return one.merge(current);
+          } catch (e) {
+            log.debug("Caught in keyRowsOn(): " + ((e && e.message) || e));
+            threw = e;
+            return null;
+          }
+        }).then(function (answer) {
+          if (threw) {
+            one.failure = threw;
+          } else {
+            one.answer = answer;
+          }
+        }, function (e) {
+          if (!e || errorCodes.codeOf(e) !== 'STS-STORE-0050') {
+            // A statement failed: on PostgreSQL the transaction is aborted
+            // and nothing after it can run, so the whole group fails.
+            throw e;
+          }
+          log.debug("Caught in keyRowsOn(): " + ((e && e.message) || e));
+          one.failure = e;
+        });
+      });
+    });
+    log.debug("Leaving keyRowsOn().");
+    return chain;
+  }
+
+  // After the COMMIT that carried them: each caller gets its row's answer.
+  function settleKeyRows(taken) {
+    log.debug("Entering settleKeyRows(). " + taken.length);
+    taken.forEach(function (one) {
+      if (one.failure) {
+        one.reject(one.failure);
+      } else {
+        one.resolve(one.answer);
+      }
+    });
+    log.debug("Leaving settleKeyRows().");
+  }
+
+  // A group that could not commit: one row alone fails with the error; a
+  // group is sent again one row per transaction, so a row that fails does
+  // not take the others with it.
+  function keyRowsAlone(taken, err) {
+    log.debug("Entering keyRowsAlone(). " + taken.length);
+    if (taken.length === 1) {
+      taken[0].reject(err);
+      log.debug("Leaving keyRowsAlone(). One row; it fails.");
+      return Promise.resolve();
+    }
+    let chain = Promise.resolve();
+    taken.forEach(function (one) {
+      chain = chain.then(function () {
+        keyGroupStats.alone += 1;
+        return withTransaction(function (client) {
+          return keyRowsOn(client, [one]);
+        }).then(function () {
+          settleKeyRows([one]);
+        }, function (e) {
+          log.debug("Caught in keyRowsAlone(): " + ((e && e.message) || e));
+          one.reject(e);
+        });
+      });
+    });
+    log.debug("Leaving keyRowsAlone().");
+    return chain;
+  }
+
+  // The queue's own transaction, when no flush took the rows first. One at
+  // a time; what arrives meanwhile waits for the next.
+  function drainKeyRows() {
+    log.debug("Entering drainKeyRows().");
+    keyDrainAsked = false;
+    if (keyDrain || !keyQueue.length) {
+      log.debug("Leaving drainKeyRows(). " +
+                (keyDrain ? 'One is running.' : 'Nothing waits.'));
+      return;
+    }
+    const taken = takeKeyRows();
+    keyGroupStats.groups += 1;
+    keyGroupStats.rows += taken.length;
+    keyDrain = withTransaction(function (client) {
+      return keyRowsOn(client, taken);
     }).then(function () {
-      return Promise.resolve().then(work);
+      settleKeyRows(taken);
+    }, function (err) {
+      log.debug("Caught in drainKeyRows(): " + ((err && err.message) || err));
+      return keyRowsAlone(taken, err);
     }).finally(function () {
-      const next = keyWritesWaiting.shift();
-      if (next) {
-        next(null);
-      } else {
-        keyWritesRunning -= 1;
-      }
+      keyDrain = null;
+      askKeyDrain();
+    });
+    log.debug("Leaving drainKeyRows(). " + taken.length + " row(s).");
+  }
+
+  // A drain on the next microtask, so merges asked in one turn share one
+  // transaction. Not a timer: nothing repeats (no_periodic_timers).
+  function askKeyDrain() {
+    log.debug("Entering askKeyDrain().");
+    if (!keyDrainAsked && keyQueue.length) {
+      keyDrainAsked = true;
+      Promise.resolve().then(drainKeyRows);
+    }
+    log.debug("Leaving askKeyDrain().");
+  }
+
+  // A merge, queued: answered after the COMMIT that carries it.
+  function queueKeyRow(id, merge) {
+    log.debug("Entering queueKeyRow(). realm=" + id);
+    log.debug("Leaving queueKeyRow().");
+    return new Promise(function (resolve, reject) {
+      keyQueue.push({ id: id, merge: merge, resolve: resolve,
+                      reject: reject, answer: null, failure: null });
+      askKeyDrain();
     });
   }
 
@@ -4238,6 +4513,17 @@ function create(options) {
       })
     : null;
 
+  // THE TRANSACTION REGISTRY (#2447), on both engines. Always attached:
+  // `clusterStore()` is this object, and a request worker that cannot find
+  // `redeemTransaction` fails closed rather than consulting a map of its own.
+  // `persistence/transactions_portable.js` argues the statements.
+  const transactions = transactionsPortable.forDriver({
+    dialect: dialect, pool: pool,
+    processId: function () {
+      return processId;
+    }
+  });
+
   // THE RISK ENGINE'S STATEMENTS ON MARIADB (#677), or null for
   // PostgreSQL's own. NOT under `persistence.sqlDialect=portable`: they are
   // written for MariaDB's INET6, prefix text and JSON lists, which are not
@@ -4302,6 +4588,10 @@ function create(options) {
         resealText: resealText,
         releaseClaims: function (client, rows) {
           return portable.releaseClaims(client, rows);
+        },
+        // Read at each question, so a probe set later is honoured (#2621).
+        registryProbe: function () {
+          return registryProbe;
         }
       })
     : null;
@@ -4651,6 +4941,50 @@ function create(options) {
   const uncommittedKinds = new WeakMap();
 
   // -------------------------------------------------------------------------
+  // THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5, ASVS 5.0.0 2.3.3).
+  //
+  // Every transaction is given a NUMBER, written as `txn` on each change row
+  // it records. It is origin-local: a counter that starts at this process's
+  // start time in microseconds and rises by one per transaction, so it does
+  // not repeat under one origin. An origin taken up again after a restart
+  // starts above anything it wrote before, unless the earlier process ran
+  // more than a thousand transactions a millisecond for its whole life.
+  //
+  // A COMMIT that fails without a SQLSTATE saying the transaction was
+  // rolled back — the connection was lost, the server shut down, the
+  // statement was cancelled — may have committed. Until P5 it was taken as
+  // rolled back, and the operation answered "failed" about writes that may
+  // be in the store. Now it is resolved BY READING, on another connection,
+  // for this transaction's change row (`commitOutcome()`):
+  //   * found: it committed, and is settled exactly as a commit is;
+  //   * not found, and the server process that held the connection is gone:
+  //     it rolled back, and the original error goes on as it always did;
+  //   * not found while that process is still there (its COMMIT may still be
+  //     finishing): asked again after a pause, COMMIT_RESOLVE_TRIES times;
+  //   * unreadable, still undecided, or a transaction that recorded no
+  //     change row to read: IN DOUBT (STS-STORE-0206). The error is marked
+  //     `inDoubt` and goes on as a failure, so the flush keeps its rows in
+  //     memory and writes them again (#351), which a flush's writes allow:
+  //     each is an upsert of the value now held.
+  // -------------------------------------------------------------------------
+  // A NUMBER NO EARLIER RUN UNDER THIS ORIGIN HAS IN THE LOG (#1590 P5
+  // review): a stable origin is taken back after a restart, and a counter
+  // from the clock could repeat a number still in the log on a host whose
+  // clock went back, and a lost COMMIT would then be settled as committed
+  // on the earlier run's row. So the high bits are a random epoch drawn at
+  // each start (`TXN_EPOCHS`) and the low 32 bits count from it: two runs
+  // whose rows are both in the log share a number once in a million starts
+  // of the origin, and a run would need four billion transactions to reach
+  // the next epoch. The total stays below 2^53.
+  let txnCounter = require('../common/crypto').randomInt(0,
+    PersistenceProperties.TXN_EPOCHS) * PersistenceProperties.TXN_EPOCH_SIZE;
+  // Each open transaction's `{ txn, origin, recorded }`, keyed by its client
+  // and removed on both endings, as `uncommittedRows` is.
+  const uncommittedTxn = new WeakMap();
+  const commitOutcomes = { asked: 0, committed: 0, rolledBack: 0,
+                           inDoubt: 0 };
+
+  // -------------------------------------------------------------------------
   // THE NUDGE, COALESCED (#630): at most one `pg_notify` per process per
   // NOTIFY_COALESCE_MS. The first commit after a quiet window is announced at
   // once (a lone write reaches the other processes as promptly as before);
@@ -4824,6 +5158,14 @@ function create(options) {
       }
     });
     const inTransaction = uncommittedRows.has(client);
+    // The transaction's number (#1590 P5), or null outside one. The origin
+    // it is read back under is the one written on its rows.
+    const open = uncommittedTxn.get(client) || null;
+    const txn = open ? open.txn : null;
+    if (open && txn !== null) {
+      open.recorded = true;
+      open.origin = processId;
+    }
     if (inTransaction) {
       classifyRows(uncommittedRows.get(client), rows);
       const held = uncommittedKinds.get(client) || [];
@@ -4856,18 +5198,20 @@ function create(options) {
         if (small) {
           // The same rows as one builder INSERT (#677): `key` is a reserved
           // word in MariaDB, and the builder quotes it.
-          return small.insertChanges(client, processId, chunk);
+          return small.insertChanges(client, processId, chunk, txn);
         }
         const values = [];
         const params = [];
         chunk.forEach(function (row, i) {
-          const base = i * 4;
+          const base = i * 5;
           values.push('($' + (base + 1) + ', $' + (base + 2) + ', $' +
-                      (base + 3) + ', $' + (base + 4) + ')');
-          params.push(processId, row.kind, row.realm || '', row.key || '');
+                      (base + 3) + ', $' + (base + 4) + ', $' +
+                      (base + 5) + ')');
+          params.push(processId, row.kind, row.realm || '', row.key || '',
+                      txn);
         });
         return client.query(
-          'INSERT INTO sts_changes (origin, kind, realm, key) VALUES ' +
+          'INSERT INTO sts_changes (origin, kind, realm, key, txn) VALUES ' +
           values.join(', '), params
         );
       });
@@ -5103,6 +5447,7 @@ function create(options) {
                      : 'a deadlock') + ' and was rolled back by ' +
                  'the database; running it again (attempt ' + (attempt + 2) +
                  ' of ' + (DEADLOCK_RETRIES + 1) + ').');
+        storeMetrics.retried();
         await new Promise(function (resolve) {
           // node's generator, as every random value here is (tests/
           // random_values.js); a jitter needs no more, and asks no less.
@@ -5428,6 +5773,54 @@ function create(options) {
   // Rows whose journal key is not one a lost fence dropped. The stored
   // key can differ from the journal key; the fence is registered on the
   // journal key, which is what allocate() undoes.
+  // A minted batch on a transaction the caller holds (#1590 P4a part 2
+  // (b), `saveTogether()`): what `saveMinted()` does under the claim fence,
+  // with `state` recording the plan, the fences lost and the answer for
+  // after the COMMIT. Run again from the start by a retry of the
+  // transaction.
+  function mintedOn(client, state) {
+    log.debug("Entering mintedOn().");
+    state.plan = null;
+    state.answer = null;
+    state.lostIds = [];
+    const send = function (ups, dels) {
+      if (!ups.length && !dels.length) {
+        state.answer = { refused: [], merged: [] };
+        return null;
+      }
+      const plan = planMintedFlush(ups, dels);
+      state.plan = plan;
+      return flushMintedOn(client, plan).then(function (settled) {
+        state.answer = { refused: settled.refused, merged: settled.merged,
+                         remember: settled };
+      });
+    };
+    const view = claimFences ? claimFences() : null;
+    const names = view && view.names && view.names.length
+      ? view.names : null;
+    if (!names) {
+      log.debug("Leaving mintedOn().");
+      return send(state.upserts, state.deletes);
+    }
+    state.view = view;
+    log.debug("Leaving mintedOn(). Under the claim fence.");
+    return shareClaimFences(client, names).then(function (held) {
+      const have = {};
+      held.forEach(function (name) {
+        have[name] = true;
+      });
+      state.lostIds = view.lose(names.filter(function (name) {
+        return !have[name];
+      }));
+      const drop = {};
+      state.lostIds.forEach(function (id) {
+        drop[id] = true;
+      });
+      return send(withoutLostFences(state.upserts, drop),
+                  withoutLostFences(state.deletes, drop));
+    });
+  }
+
   function withoutLostFences(rows, drop) {
     log.debug("Entering withoutLostFences().");
     const kept = (rows || []).filter(function (row) {
@@ -5517,6 +5910,137 @@ function create(options) {
     return flushMintedLocked(client, plan);
   }
 
+  // Whether a COMMIT's failure leaves its outcome unknown (#1590 P5): no
+  // SQLSTATE from the server (the connection or the socket failed), a lost
+  // connection (class 08), a server shutting down (57P01–57P03), a cancel
+  // (57014), or MariaDB's `fatal` and its 70100 (the statement or the
+  // connection killed, #1590 P4b). Any other SQLSTATE is the server saying
+  // it rolled the transaction back: a serialization failure at commit, a
+  // deferred constraint.
+  function commitOutcomeUnknown(err) {
+    log.debug('Entering commitOutcomeUnknown().');
+    if (!err || err.fenced) {
+      log.debug('Leaving commitOutcomeUnknown(). Known.');
+      return false;
+    }
+    if (err.fatal === true) {
+      log.debug('Leaving commitOutcomeUnknown(). The connection is gone.');
+      return true;
+    }
+    // A server's error carries its SQLSTATE: node-pg's beside `severity`,
+    // MariaDB's as `sqlState`. A socket's `code` (EPIPE, ECONNRESET) is not
+    // one, however it is spelled.
+    const state = String(err.sqlState ||
+                         (err.severity ? err.code || '' : ''));
+    log.debug('Leaving commitOutcomeUnknown().');
+    return !/^[0-9A-Z]{5}$/.test(state) || /^08/.test(state) ||
+      /^57P0[1-3]$/.test(state) || state === '57014' || state === '70100';
+  }
+
+  // The server's own number for the connection a client holds: node-pg's
+  // `processID`, the MariaDB connection's `threadId`; null when unknown.
+  function backendIdOf(client) {
+    log.debug('Entering backendIdOf().');
+    const held = (client && client.connection) || client || {};
+    const id = held.processID !== undefined && held.processID !== null
+      ? held.processID : held.threadId;
+    log.debug('Leaving backendIdOf().');
+    return id === undefined || id === null ? null : Number(id);
+  }
+
+  // Asks the store whether a transaction whose COMMIT's answer was lost
+  // committed: see THE COMMIT WHOSE ANSWER WAS LOST, above. On a connection
+  // of its own from `pool`; never throws.
+  async function commitOutcome(client, open, err) {
+    log.debug('Entering commitOutcome().');
+    commitOutcomes.asked += 1;
+    const backend = backendIdOf(client);
+    let problem = 'it recorded no change row to read back';
+    const tries = open && open.recorded ? COMMIT_RESOLVE_TRIES : 0;
+    // TWO STATEMENTS, THE SERVER PROCESS FIRST (#1590 P5 review). One
+    // statement reads the change log in a snapshot taken when it starts and
+    // the process list later, so a COMMIT that finished and whose process
+    // left in between read "not found, gone": rolled back, for a
+    // transaction that committed. Each is its own autocommit statement on
+    // the pool, so the change row is read in a snapshot taken AFTER the
+    // process was seen: once gone, its COMMIT has finished either way.
+    const askAlive = engine === 'mariadb'
+      ? 'SELECT EXISTS (SELECT 1 FROM information_schema.PROCESSLIST ' +
+        'WHERE ID = ?) AS alive'
+      : 'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1) ' +
+        'AS alive';
+    const askFound = engine === 'mariadb'
+      ? 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = ? AND ' +
+        'txn = ?) AS found'
+      : 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = $1 AND ' +
+        'txn = $2) AS found';
+    const yes = function (v) {
+      return v === true || Number(v) === 1;
+    };
+    for (let attempt = 0; attempt < tries; attempt++) {
+      if (attempt > 0) {
+        // A pause inside one operation, not periodic work.
+        await new Promise(function (resolve) {
+          setTimeout(resolve, COMMIT_RESOLVE_PAUSE_MS);
+        });
+      }
+      let alive = true;
+      let found = false;
+      try {
+        const life = await pool.query(askAlive,
+                                      [backend === null ? -1 : backend]);
+        alive = yes(((life && life.rows && life.rows[0]) || {}).alive);
+        const seen = await pool.query(askFound, [open.origin, open.txn]);
+        found = yes(((seen && seen.rows && seen.rows[0]) || {}).found);
+      } catch (readErr) {
+        log.debug("Caught in commitOutcome(): " +
+                  ((readErr && readErr.message) || readErr));
+        problem = 'the store could not be read (' +
+          ((readErr && readErr.message) || readErr) + ')';
+        continue;
+      }
+      if (found) {
+        commitOutcomes.committed += 1;
+        log.warn(errorCodes.tag('STS-STORE-0207') +
+                 'persistence: a COMMIT\'s answer was lost (' +
+                 ((err && err.message) || err) + '), and transaction ' +
+                 open.txn + ' of origin ' + open.origin + ' is in the ' +
+                 'store: it committed, and is settled as committed.');
+        log.debug('Leaving commitOutcome(). Committed.');
+        return 'committed';
+      }
+      if (!alive) {
+        commitOutcomes.rolledBack += 1;
+        log.debug('Leaving commitOutcome(). Rolled back.');
+        return 'rolled-back';
+      }
+      problem = 'the server process that ran it is still there';
+    }
+    commitOutcomes.inDoubt += 1;
+    if (err && typeof err === 'object') {
+      err.inDoubt = true;
+    }
+    log.warn(errorCodes.tag('STS-STORE-0206') +
+             'persistence: a COMMIT\'s answer was lost (' +
+             ((err && err.message) || err) + ') and whether transaction ' +
+             (open ? open.txn : '?') + ' committed cannot be told: ' +
+             problem + '. It is IN DOUBT; its writes stay in memory and ' +
+             'are written again, as after any failed flush.');
+    log.debug('Leaving commitOutcome(). In doubt.');
+    return 'in-doubt';
+  }
+
+  // One `sts_changes` row as the applier takes it; `txn` null for a row
+  // written outside a transaction or before schema version 35.
+  function changeRowOf(row) {
+    log.debug('Entering changeRowOf().');
+    log.debug('Leaving changeRowOf().');
+    return { seq: Number(row.seq), origin: row.origin, kind: row.kind,
+             realm: row.realm, key: row.key,
+             txn: row.txn === undefined || row.txn === null ? null
+               : Number(row.txn) };
+  }
+
   function transactionOnce(fn) {
     log.debug('Entering transactionOnce().');
     log.debug("Leaving transactionOnce().");
@@ -5536,6 +6060,9 @@ function create(options) {
       // client the pool hands to the next transaction starts at nothing.
       uncommittedRows.set(client, freshUncommitted());
       uncommittedKinds.set(client, []);
+      txnCounter += 1;
+      uncommittedTxn.set(client, { txn: txnCounter, origin: processId,
+                                   recorded: false });
       return client.query('BEGIN').then(function () {
         // THE FENCE FIRST, before the transaction has written anything. See
         // `fence` above.
@@ -5543,26 +6070,49 @@ function create(options) {
       }).then(function () {
         return fn(client);
       }).then(function (result) {
-        return client.query('COMMIT').then(function () {
+        // `broken`: the error a COMMIT whose answer was lost failed with,
+        // when reading showed it committed; that client is not reused.
+        const settle = function (broken) {
+          log.debug('Entering settle().');
           const held = uncommittedRows.get(client);
           const rows = held ? held.rows : 0;
           const kinds = uncommittedKinds.get(client) || [];
           commitClassified(held);
           uncommittedRows.delete(client);
           uncommittedKinds.delete(client);
+          uncommittedTxn.delete(client);
           // THE NUDGE, NOW THAT THERE IS SOMETHING TO FETCH (#630).
           announce(kinds, rows);
           unguard();
-          client.release();
-          log.debug('Leaving transactionOn(). Committed.');
+          client.release(broken || undefined);
+          log.debug('Leaving settle(). Committed.');
           return result;
+        };
+        return client.query('COMMIT').then(function () {
+          return settle(null);
+        }, function (commitErr) {
+          // THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5): read back.
+          if (!commitOutcomeUnknown(commitErr)) {
+            throw commitErr;
+          }
+          return commitOutcome(client, uncommittedTxn.get(client) || null,
+                               commitErr).then(function (outcome) {
+            if (outcome === 'committed') {
+              return settle(commitErr);
+            }
+            throw commitErr;
+          });
         });
       }).catch(function (err) {
         // NOTHING THIS TRANSACTION RECORDED WAS COMMITTED, so none of it is
         // counted — including a COMMIT that itself failed — and nothing is
-        // announced.
+        // announced. (A COMMIT whose answer was lost and that reading found
+        // committed went through settle() instead; one in doubt is here,
+        // marked `inDoubt`, and is counted nowhere until it is written
+        // again.)
         uncommittedRows.delete(client);
         uncommittedKinds.delete(client);
+        uncommittedTxn.delete(client);
         return client.query('ROLLBACK').catch(function (rollbackErr) {
           // The rollback itself failed, which means the connection is gone.
           // Logged and swallowed: the original error is the one worth
@@ -5589,7 +6139,137 @@ function create(options) {
     });
   }
 
+  // THE REALM ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION: what
+  // `saveRealms()` runs in its own, and `saveTogether()` in the flush's
+  // one (#1590 P4a).
+  // A realm save's upserts: the delta's, or every row whole without one.
+  //
+  // IN ID ORDER, AND THE SETTINGS IN KEY ORDER (#1590 P4b). Each row is
+  // locked as it is written and held to COMMIT, and a process's own order is
+  // its registry's, which differs between two nodes. In a transaction of
+  // their own two such saves rarely met; held through the directory's writes
+  // they do. Four MariaDB writers sending three realms in opposite orders
+  // deadlocked 120 times in 320 flushes, and five flushes ran out of
+  // retries.
+  function realmUpserts(rows, delta) {
+    log.debug('Entering realmUpserts().');
+    const upserts = delta && Array.isArray(delta.upserts)
+      ? delta.upserts.slice()
+      : (rows || []).map(function (row) {
+        return { row: row, name: true, description: true,
+                 set: row.overrides || {}, cleared: [], whole: true };
+      });
+    // Not sorted here: `realmsOn()`, which every path writes through on
+    // both engines, takes them in id order, ONE sort so that removing it is
+    // seen (the review of #2912).
+    log.debug('Leaving realmUpserts().');
+    return upserts;
+  }
+
+  function realmsOn(client, upserts, removed) {
+    log.debug('Entering realmsOn(). ' + upserts.length + ' upsert(s).');
+    if (small) {
+      log.debug('Leaving realmsOn(). Portable.');
+      return small.realmsOn(client, upserts, removed);
+    }
+    log.debug('Leaving realmsOn().');
+    // IN ID ORDER (#1590 P4a review): these rows stay locked for the whole
+    // directory write now, so two nodes taking them in opposite orders
+    // could deadlock.
+    let chain = Promise.resolve();
+    removed.slice().sort().forEach(function (id) {
+      chain = chain.then(function () {
+        return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
+      });
+    });
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
+      const row = one.row;
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_realms (id, name, description, created_at, ' +
+          'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
+          '$5::jsonb, $11, $12) ' +
+          'ON CONFLICT (id) DO UPDATE SET ' +
+          // ONE-WAY (#262): a mark once written stays until the row goes.
+          '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
+          '                         EXCLUDED.retiring_at), ' +
+          // FIXED AT CREATION, so the first value written stays.
+          '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
+          '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
+          '              ELSE sts_realms.name END, ' +
+          '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
+          '                     ELSE sts_realms.description END, ' +
+          '  created_at = COALESCE(sts_realms.created_at, ' +
+          '                        EXCLUDED.created_at), ' +
+          '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
+          '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
+          '     $8::text[]) || $9::jsonb END',
+          [row.id, row.name, row.description, row.createdAt,
+           JSON.stringify(row.overrides || {}), !!one.name,
+           !!one.description, (one.cleared || []).map(String),
+           JSON.stringify(one.set || {}), !!one.whole,
+           row.domain || null,
+           Number(row.retiringSince) > 0 ? Number(row.retiringSince)
+                                         : null]);
+      });
+    });
+    return chain.then(function () {
+      if (!upserts.length && !removed.length) {
+        return null;
+      }
+      // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
+      // whole table (a handful of rows) and merges what it finds.
+      return recordChanges(client, [{ kind: 'realms' }]);
+    });
+  }
+
+  // THE SETTINGS ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION,
+  // for `realmsOn()`'s reason.
+  function overridesOn(client, set, cleared) {
+    log.debug('Entering overridesOn(). ' + cleared.length + ' cleared.');
+    if (small) {
+      log.debug('Leaving overridesOn(). Portable.');
+      return small.overridesOn(client, set, cleared);
+    }
+    log.debug('Leaving overridesOn().');
+    let chain = Promise.resolve();
+    if (cleared.length) {
+      chain = chain.then(function () {
+        return client.query(
+          'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
+          [cleared.map(String).sort()]);
+      });
+    }
+    // In key order, for `realmsOn()`'s reason.
+    Object.keys(set).sort().forEach(function (key) {
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
+          '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
+          'EXCLUDED.value',
+          [key, JSON.stringify({ raw: set[key] })]);
+      });
+    });
+    return chain.then(function () {
+      if (!cleared.length && !Object.keys(set).length) {
+        return null;
+      }
+      return recordChanges(client, [{ kind: 'appconfig' }]);
+    });
+  }
+
   const api = {
+    // THE COMMITS WHOSE ANSWER WAS LOST (#1590 P5): how many were asked
+    // about, and how each was resolved.
+    commitOutcomes: function () {
+      log.debug('Entering commitOutcomes().');
+      log.debug('Leaving commitOutcomes().');
+      return Object.assign({}, commitOutcomes);
+    },
     name: 'postgres',
 
     open: function () {
@@ -5637,8 +6317,13 @@ function create(options) {
           // here: a plain CREATE INDEX in this transaction held every write
           // to its table for the build and refused a role that does not own
           // it. It is settled after the commit (`online_indexes.js`).
+          // AN OBJECT THE MODEL MARKS `ownerOnly` (#2585) is never built
+          // here either: made by this role it would be this role's to
+          // write, and what it records is meant to be beyond that role.
+          // Missing, it is the drift check's and `auditPrivileges()`'s to
+          // report.
           const absent = SCHEMA_OBJECTS.filter(function (object, index) {
-            return !row['o' + index];
+            return !row['o' + index] && object.ownerOnly !== true;
           });
           onlineMissing = absent.filter(function (object) {
             return object.online === true;
@@ -6377,6 +7062,12 @@ function create(options) {
       const mergingIds = new Set(merging.map(function (row) {
         return idOf(row.realm, row.key);
       }));
+      // A delete of one entry and no other is decided by the row (#1590).
+      change.deletes.forEach(function (row) {
+        if (row.onlyUuid) {
+          mergingIds.add(idOf(row.realm, row.key));
+        }
+      });
       log.debug("Leaving saveDirectory().");
       // Lost merged inserts, merged after this flush's transaction commits
       // (#447). Cleared at the start of the body as well as here: a deadlock
@@ -6430,7 +7121,18 @@ function create(options) {
           outcomes.length = 0;
           pendingLost.length = 0;
           try {
-            await transact(transactionBody);
+            await transact(function (client) {
+              // AND WHAT IT WRITES AFTER THE DIRECTORY (#1590 P4a part 2
+              // (b)): `saveTogether()`'s minted rows, last, on the same
+              // transaction. A retry of the body runs them again with it.
+              return Promise.resolve(transactionBody(client))
+                .then(function (value) {
+                  return how && typeof how.after === 'function'
+                    ? Promise.resolve(how.after(client)).then(function () {
+                      return value;
+                    }) : value;
+                });
+            });
             const merged = await mergeLostRows(pendingLost);
             log.debug("Leaving attempt().");
             return merged;
@@ -6463,25 +7165,38 @@ function create(options) {
         // directory and the shadow after the attempt that committed.
         outcomes.length = 0;
         pendingLost.length = 0;
+        // WHAT THE FLUSH WRITES BESIDE THE DIRECTORY, IN THIS TRANSACTION
+        // (#1590 P4a): `saveTogether()`'s realm and settings rows, first, in
+        // the order the step-by-step flush commits them. A retry of the body
+        // runs them again with it.
+        let chain = Promise.resolve(how && typeof how.before === 'function'
+          ? how.before(client) : null);
         if (directoryStore) {
           // MARIADB'S FLUSH (#677): the same locks, merge, writes, claims and
           // change rows, and the key rows and counts this engine keeps in
           // the driver (`directory_portable.js`).
-          return directoryStore.flushBody(client, {
-            merging: merging, blind: blind, deletes: change.deletes,
-            removedRealms: change.removedRealms,
-            releasing: change.releaseClaims || [], outcomes: outcomes,
-            pendingLost: pendingLost
+          return chain.then(function () {
+            return directoryStore.flushBody(client, {
+              merging: merging, blind: blind, deletes: change.deletes,
+              removedRealms: change.removedRealms,
+              releasing: change.releaseClaims || [], outcomes: outcomes,
+              pendingLost: pendingLost
+            });
           });
         }
-        let chain = Promise.resolve();
         const moved = [];
         const stored = new Map();
+        // Merged rows of a removed realm, written by nobody (#2597).
+        const superseded = new Set();
         pendingLost.length = 0;
 
         const entryOf = function (row) {
           return entryFromRow(row);
         };
+        // The store asked about a realm at most once per attempt (#2621).
+        const askStore = removedRealmRows.storeAsker(function (realmId) {
+          return realmGoneInStore(client, realmId);
+        });
 
         // THE LOCKS, in one statement per chunk and in primary-key order —
         // EVERY row this flush touches, blind ones included (2026-10-21):
@@ -6502,6 +7217,7 @@ function create(options) {
               [chunk.map(function (row) { return String(row.realm); }),
                chunk.map(function (row) { return String(row.key); })]
             ).then(function (r) {
+              let opening = Promise.resolve();
               (r.rows || []).forEach(function (found) {
                 const id = idOf(found.realm, found.dn_key);
                 // **ONLY A ROW BEING MERGED IS OPENED (2026-10-02).** A
@@ -6510,10 +7226,30 @@ function create(options) {
                 // keys went with it — so opening them threw STS-STORE-0072,
                 // rolled back the whole flush, and answered the removal 503
                 // (sts_scheduler and sts_xml_schema_validation, single-node).
+                //
+                // **AND A MERGED ROW OF A REMOVED REALM IS SUPERSEDED
+                // (#2597)**: it does not open for the same reason, and one
+                // such row failed every realm's writes in the flush. Only a
+                // realm this process saw removed; a live realm's row that
+                // does not open still throws (`removed_realm_rows.js`).
+                //
+                // **OR ONE THE STORE ALREADY LISTS AS REMOVED (#2621)**,
+                // asked on this transaction, at most once per realm, only
+                // for a row that does not open (`realmGoneInStore()`).
                 if (mergingIds.has(id)) {
-                  stored.set(id, entryOf(found));
+                  opening = opening.then(function () {
+                    return removedRealmRows.openOrSuperseded(entryOf, found,
+                                                             askStore);
+                  }).then(function (theirs) {
+                    if (theirs === removedRealmRows.SUPERSEDED) {
+                      superseded.add(id);
+                    } else {
+                      stored.set(id, theirs);
+                    }
+                  });
                 }
               });
+              return opening;
             });
           });
         }
@@ -6560,19 +7296,25 @@ function create(options) {
               inserts.push({ row: row, entry: row.entry, blind: true });
               return;
             }
+            if (superseded.has(idOf(row.realm, row.key))) {
+              return;
+            }
             const theirs = stored.get(idOf(row.realm, row.key)) || null;
             const base = row.base ? JSON.parse(row.base) : null;
-            const verdict = directoryMerge.mergeEntry(base, row.entry, theirs);
+            const verdict = directoryMerge.mergeEntry(base, row.entry, theirs,
+                                                      row.guard);
             if (verdict.outcome === 'theirs' ||
                 verdict.outcome === 'deleted') {
               outcomes.push({ realm: row.realm, key: row.key,
                               outcome: verdict.outcome,
-                              entry: verdict.entry });
+                              entry: verdict.entry,
+                              conflicts: verdict.conflicts });
               return;
             }
             if (verdict.outcome === 'merged') {
               outcomes.push({ realm: row.realm, key: row.key,
-                              outcome: 'merged', entry: verdict.entry });
+                              outcome: 'merged', entry: verdict.entry,
+                              conflicts: verdict.conflicts });
             }
             if (theirs) {
               updates.push({ row: row, entry: verdict.entry });
@@ -6598,14 +7340,27 @@ function create(options) {
           const chunk = change.deletes.slice(at,
                                              at + CHANGE_ROWS_PER_STATEMENT);
           chain = chain.then(function () {
-            chunk.forEach(function (row) {
+            const going = chunk.filter(function (row) {
+              const theirs = row.onlyUuid
+                ? stored.get(idOf(row.realm, row.key)) : null;
+              if (!directoryMerge.deleteMisses(row, theirs)) {
+                return true;
+              }
+              outcomes.push({ realm: row.realm, key: row.key,
+                              outcome: 'theirs', entry: theirs });
+              return false;
+            });
+            going.forEach(function (row) {
               moved.push({ realm: row.realm, dn: row.key, op: 'delete' });
             });
+            if (!going.length) {
+              return null;
+            }
             return client.query(
               'DELETE FROM sts_ldap_entries WHERE (realm, dn_key) IN ' +
               '(SELECT r, k FROM unnest($1::text[], $2::text[]) AS u(r, k))',
-              [chunk.map(function (row) { return String(row.realm); }),
-               chunk.map(function (row) { return String(row.key); })]);
+              [going.map(function (row) { return String(row.realm); }),
+               going.map(function (row) { return String(row.key); })]);
           });
         }
 
@@ -6721,11 +7476,7 @@ function create(options) {
     // -----------------------------------------------------------------------
     saveRealms: function (rows, delta) {
       log.debug('Entering the postgres driver saveRealms().');
-      const upserts = delta && Array.isArray(delta.upserts) ? delta.upserts
-        : (rows || []).map(function (row) {
-          return { row: row, name: true, description: true,
-                   set: row.overrides || {}, cleared: [], whole: true };
-        });
+      const upserts = realmUpserts(rows, delta);
       const removed = delta && Array.isArray(delta.removed) ? delta.removed
         : [];
       if (small) {
@@ -6734,51 +7485,7 @@ function create(options) {
       }
       log.debug("Leaving saveRealms().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        removed.forEach(function (id) {
-          chain = chain.then(function () {
-            return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
-          });
-        });
-        upserts.forEach(function (one) {
-          const row = one.row;
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_realms (id, name, description, created_at, ' +
-              'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
-              '$5::jsonb, $11, $12) ' +
-              'ON CONFLICT (id) DO UPDATE SET ' +
-              // ONE-WAY (#262): a mark once written stays until the row goes.
-              '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
-              '                         EXCLUDED.retiring_at), ' +
-              // FIXED AT CREATION, so the first value written stays.
-              '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
-              '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
-              '              ELSE sts_realms.name END, ' +
-              '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
-              '                     ELSE sts_realms.description END, ' +
-              '  created_at = COALESCE(sts_realms.created_at, ' +
-              '                        EXCLUDED.created_at), ' +
-              '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
-              '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
-              '     $8::text[]) || $9::jsonb END',
-              [row.id, row.name, row.description, row.createdAt,
-               JSON.stringify(row.overrides || {}), !!one.name,
-               !!one.description, (one.cleared || []).map(String),
-               JSON.stringify(one.set || {}), !!one.whole,
-               row.domain || null,
-               Number(row.retiringSince) > 0 ? Number(row.retiringSince)
-                                             : null]);
-          });
-        });
-        return chain.then(function () {
-          if (!upserts.length && !removed.length) {
-            return null;
-          }
-          // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
-          // whole table (a handful of rows) and merges what it finds.
-          return recordChanges(client, [{ kind: 'realms' }]);
-        });
+        return realmsOn(client, upserts, removed);
       }).then(function () {
         log.debug('Leaving the postgres driver saveRealms(). ' +
                   upserts.length + ' realm(s) written, ' + removed.length +
@@ -6806,34 +7513,148 @@ function create(options) {
       }
       log.debug("Leaving saveOverrides().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        if (cleared.length) {
-          chain = chain.then(function () {
-            return client.query(
-              'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
-              [cleared.map(String)]);
-          });
-        }
-        Object.keys(set).forEach(function (key) {
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
-              '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
-              'EXCLUDED.value',
-              [key, JSON.stringify({ raw: set[key] })]);
-          });
-        });
-        return chain.then(function () {
-          if (!cleared.length && !Object.keys(set).length) {
-            return null;
-          }
-          return recordChanges(client, [{ kind: 'appconfig' }]);
-        });
+        return overridesOn(client, set, cleared);
       }).then(function () {
         log.debug('Leaving the postgres driver saveOverrides(). ' +
                   Object.keys(set).length + ' set, ' + cleared.length +
                   ' cleared.');
       });
+    },
+
+    // -----------------------------------------------------------------------
+    // ONE TRANSACTION FOR WHAT A FLUSH WRITES (ASVS 5.0.0 2.3.3, #1590 P4a,
+    // rcbj's choice (a) of 2026-12-14). The realm rows, the settings rows
+    // and the directory rows of one flush commit together, so a unit whose
+    // writes span them is never in the store half-written, and a failure
+    // between them leaves nothing for the retry to finish. They are written
+    // in the order the step-by-step flush commits them: realms before the
+    // directory (persistence.js argues why). The minted rows and the key
+    // rows are still transactions of their own; that is choice (b).
+    //
+    // `plan` is `{ realms: { rows, delta }, overrides: { map, delta },
+    // directory: change }`, any of them null. Answers what `saveDirectory()`
+    // answers, or `{ outcomes: [] }` with no directory rows. On both engines
+    // since #1590 P4b: `realmsOn()` and `overridesOn()` are the portable
+    // statements' where those are in use, and `saveDirectory()`'s body is
+    // `directory_portable.js`'s on MariaDB, in this one transaction.
+    // -----------------------------------------------------------------------
+    saveTogether: function (plan) {
+      log.debug('Entering the postgres driver saveTogether().');
+      const p = plan || {};
+      const realmsPart = p.realms
+        ? { upserts: realmUpserts(p.realms.rows, p.realms.delta),
+            removed: p.realms.delta && Array.isArray(p.realms.delta.removed)
+              ? p.realms.delta.removed : [] } : null;
+      const overridesPart = p.overrides
+        ? { set: p.overrides.delta && p.overrides.delta.set
+              ? p.overrides.delta.set : (p.overrides.map || {}),
+            cleared: p.overrides.delta &&
+              Array.isArray(p.overrides.delta.cleared)
+              ? p.overrides.delta.cleared : [] } : null;
+      // THE KEY ROWS WAITING IN THIS PROCESS AND THE MINTED BATCH JOIN IT
+      // (#1590 P4a part 2 (b)): the key rows after the realms and the
+      // settings, in realm order (`takeKeyRows()`), and the minted rows after
+      // the directory, so every transaction that holds more than one of
+      // these takes them in one order: realms, settings, keys, directory,
+      // minted. `plan.keys === false` leaves the key rows to the queue.
+      const keyRows = p.keys === false ? [] : takeKeyRows();
+      if (keyRows.length) {
+        keyGroupStats.groups += 1;
+        keyGroupStats.rows += keyRows.length;
+        keyGroupStats.inFlush += keyRows.length;
+      }
+      const minted = p.minted && ((p.minted.upserts || []).length ||
+                                  (p.minted.deletes || []).length)
+        ? { upserts: p.minted.upserts || [], deletes: p.minted.deletes || [],
+            plan: null, view: null, lostIds: [], answer: null } : null;
+      const before = function (client) {
+        log.debug('Entering before().');
+        log.debug('Leaving before().');
+        return Promise.resolve(realmsPart
+          ? realmsOn(client, realmsPart.upserts, realmsPart.removed) : null)
+          .then(function () {
+            return overridesPart
+              ? overridesOn(client, overridesPart.set, overridesPart.cleared)
+              : null;
+          }).then(function () {
+            return keyRows.length ? keyRowsOn(client, keyRows) : null;
+          });
+      };
+      const after = function (client) {
+        log.debug('Entering after().');
+        log.debug('Leaving after().');
+        return minted ? mintedOn(client, minted) : null;
+      };
+      // After the one COMMIT: the key rows' callers are answered, and the
+      // minted rows' bodies remembered as `saveMinted()` remembers them.
+      const committed = function (result) {
+        log.debug('Entering committed().');
+        settleKeyRows(keyRows);
+        const out = result || { outcomes: [] };
+        if (minted) {
+          const answer = minted.answer || { refused: [], merged: [] };
+          if (minted.plan && answer.remember) {
+            rememberFlush(minted.plan, answer.remember.resolved,
+                          answer.refused);
+          }
+          if (minted.view) {
+            minted.view.commitLost(minted.lostIds);
+          }
+          out.minted = { refused: answer.refused, merged: answer.merged };
+        }
+        log.debug('Leaving committed().');
+        return out;
+      };
+      // Nothing committed. The key rows go back to the queue, whose own
+      // transaction writes them (a group that fails there is sent row by
+      // row), so a flush that failed for any reason keeps no key row
+      // waiting for its retry; the minted rows are the caller's to send
+      // again, and what the store holds for them is asked again then.
+      //
+      // A FAILURE AFTER THE COMMIT RE-SENDS WHAT COMMITTED (the #2928
+      // review): `saveDirectory()` rejects when what it does after its
+      // COMMIT fails (`mergeLostRows()`, the lost inserts' own
+      // transactions), and the key rows it carried are queued again here.
+      // A key row's merge is a merge, so writing it twice leaves the row as
+      // once; but a data-key row's merge reserves another block of its
+      // bounded encryption count, which is spent unused. Rare, and it errs
+      // the safe way: a budget used early, never a count reused.
+      const failed = function (err) {
+        log.debug('Entering failed().');
+        if (keyRows.length) {
+          for (const one of keyRows) {
+            keyQueue.push(one);
+          }
+          askKeyDrain();
+        }
+        if (minted && minted.plan) {
+          minted.plan.touched.forEach(function (row) {
+            mintedBodies.delete(mintedIdOf(row));
+          });
+        }
+        log.debug('Leaving failed().');
+        throw err;
+      };
+      if (p.directory) {
+        log.debug('Leaving the postgres driver saveTogether(). With the ' +
+                  'directory.');
+        // A synchronous throw is a rejection, so `failed()` gives the key
+        // rows taken above back to the queue (the #2928 review).
+        return Promise.resolve().then(function () {
+          return api.saveDirectory(p.directory, { before: before,
+                                                  after: after });
+        }).then(committed, failed);
+      }
+      log.debug('Leaving the postgres driver saveTogether().');
+      return Promise.resolve().then(function () {
+        return withTransaction(function (client) {
+          return before(client).then(function () {
+            return after(client);
+          });
+        });
+      }).then(function () {
+        return committed({ outcomes: [] });
+      }, failed);
     },
 
     // -----------------------------------------------------------------------
@@ -7569,17 +8390,48 @@ function create(options) {
       // always did — so nothing is applied twice.
       // ---------------------------------------------------------------------
       return dialect.run(readPool, 'changesSince',
-        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key')
+        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key',
+                                 'txn')
           .where('seq', '>', Number(afterSeq) || 0)
           .orderBy('seq', 'asc').limit(Number(limit) || 500)
       ).then(function (r) {
-        const rows = (r.rows || []).map(function (row) {
-          return { seq: Number(row.seq), origin: row.origin, kind: row.kind,
-                   realm: row.realm, key: row.key };
-        });
+        const rows = (r.rows || []).map(changeRowOf);
         log.debug('Leaving the postgres driver changesSince(). ' + rows.length +
                   ' row(s).');
         return rows;
+      });
+    },
+
+    // THE REST OF SOME TRANSACTIONS' ROWS (#1590 P6): every row after
+    // `afterSeq` up to the last one any of `groups` (`{ origin, txn }`)
+    // wrote, so an applier's page that stopped inside them ends where they
+    // do (`persistence_replication.js`, extendToGroupEnd()). The rows between
+    // are read as a page would read them. The search looks no further than
+    // `limit` sequence numbers past `afterSeq`, and answers at most `limit`
+    // rows.
+    changesThroughGroups: function (afterSeq, groups, limit) {
+      log.debug('Entering the postgres driver changesThroughGroups(). ' +
+                'after=' + afterSeq + ' groups=' + (groups || []).length);
+      const after = Number(afterSeq) || 0;
+      const most = Number(limit) || 500;
+      const pairs = (groups || []).map(function (one) {
+        return [String(one.origin), Number(one.txn)];
+      });
+      if (!pairs.length) {
+        log.debug("Leaving changesThroughGroups(). No groups.");
+        return Promise.resolve([]);
+      }
+      log.debug("Leaving changesThroughGroups().");
+      return dialect.run(readPool, 'changesThroughGroups',
+        kx('sts_changes').select('seq', 'origin', 'kind', 'realm', 'key',
+                                 'txn')
+          .where('seq', '>', after)
+          .where('seq', '<=', kx('sts_changes').max('seq')
+            .where('seq', '>', after).where('seq', '<=', after + most)
+            .whereIn(['origin', 'txn'], pairs))
+          .orderBy('seq', 'asc').limit(most)
+      ).then(function (r) {
+        return (r.rows || []).map(changeRowOf);
       });
     },
 
@@ -8163,6 +9015,38 @@ function create(options) {
 
     // The fence every transaction checks, and what to do when it fails. See
     // `fence` near the top of create().
+    // THE REGISTRY PROBE (#2621), `realmGoneInStore()`'s. The tiered
+    // driver sets it on its CELL driver, whose own `sts_realms` is not the
+    // registry, to ask the global driver's `realmGoneInRegistry()` instead.
+    // null puts the in-transaction question back.
+    setRegistryProbe: function (probe) {
+      log.debug("Entering setRegistryProbe().");
+      registryProbe = typeof probe === 'function' ? probe : null;
+      log.debug("Leaving setRegistryProbe().");
+    },
+
+    // Whether this database's registry lists a realm as removed (#2621):
+    // `removed_realm_rows.js`'s question, on the WRITER pool (a replica may
+    // not have the re-creation yet), outside any transaction. For the
+    // tiered driver's cell probe. Never rejects: a failure answers false.
+    realmGoneInRegistry: function (realmId) {
+      log.debug("Entering realmGoneInRegistry(). " + realmId);
+      const id = String(realmId);
+      const mariadb = dialect.engine !== 'postgres';
+      log.debug("Leaving realmGoneInRegistry().");
+      return Promise.resolve().then(function () {
+        return pool.query(mariadb ? removedRealmRows.REGISTRY_GONE_SQL.mariadb
+                                  : removedRealmRows.REGISTRY_GONE_SQL.postgres,
+                          mariadb ? [id, id] : [id]);
+      }).then(function (r) {
+        return removedRealmRows.goneOfRow(dialect.rowsOf(r)[0]);
+      }, function (e) {
+        log.debug("Caught in realmGoneInRegistry(): " +
+                  ((e && e.message) || e));
+        return false;
+      });
+    },
+
     setFence: function (provider, whenFenced) {
       log.debug("Entering setFence().");
       fence = typeof provider === 'function' ? provider : null;
@@ -9649,64 +10533,69 @@ function create(options) {
       };
       let statement;
       let params;
-      if (kind === 'geo') {
-        statement =
-          'INSERT INTO sts_risk_geo_ranges (dataset, version, range_start, ' +
-          'range_end, location_id, continent, country, subdivision, city, ' +
-          'registered_country, latitude, longitude, accuracy_km, ' +
-          'anonymous_proxy, satellite) SELECT $1, $2, u.* FROM unnest(' +
-          '$3::inet[], $4::inet[], $5::bigint[], $6::text[], $7::text[], ' +
-          '$8::text[], $9::text[], $10::text[], $11::float8[], ' +
-          '$12::float8[], $13::int[], $14::bool[], $15::bool[]) AS u ' +
-          'ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('start'), col('end'),
-                  col('locationId', 0), col('continent', ''),
-                  col('country', ''), col('subdivision', ''),
-                  col('city', ''), col('registeredCountry', ''),
-                  col('latitude'), col('longitude'), col('accuracyKm', 0),
-                  col('anonymousProxy', false), col('satellite', false)];
-      } else if (kind === 'asn') {
-        statement =
-          'INSERT INTO sts_risk_asn_ranges (dataset, version, range_start, ' +
-          'range_end, asn, as_org, as_domain) SELECT $1, $2, u.* FROM ' +
-          'unnest($3::inet[], $4::inet[], $5::bigint[], $6::text[], ' +
-          '$7::text[]) AS u ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('start'), col('end'),
-                  col('asn', 0), col('asOrg', ''), col('asDomain', '')];
-      } else if (kind === 'iplist') {
-        statement =
-          'INSERT INTO sts_risk_ip_lists (realm, dataset, version, ' +
-          'range_start, range_end, category, note) SELECT $1, $2, $3, u.* ' +
-          'FROM unnest($4::inet[], $5::inet[], $6::text[], $7::text[]) AS u ' +
-          'ON CONFLICT DO NOTHING';
-        params = [realm || '', dataset, version, col('start'), col('end'),
-                  col('category', ''), col('note', '')];
-      } else if (kind === 'fido') {
-        // One FIDO MDS3 entry per row (#62 P5): an authenticator model by
-        // its AAGUID, AAID or attestation key identifier, with its status
-        // reports and a copy of its metadata statement for the page.
-        statement =
-          'INSERT INTO sts_risk_fido_authenticators (dataset, version, ' +
-          'key_kind, authenticator_key, description, protocol_family, ' +
-          'certification_level, latest_status, latest_status_at, ' +
-          'compromised, status_reports, metadata_statement) SELECT $1, $2, ' +
-          'u.* FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], ' +
-          '$7::text[], $8::text[], $9::bigint[], $10::bool[], ' +
-          '$11::jsonb[], $12::jsonb[]) AS u ON CONFLICT DO NOTHING';
-        params = [dataset, version, col('keyKind', ''), col('key', ''),
-                  col('description', ''), col('protocolFamily', ''),
-                  col('certificationLevel', ''), col('latestStatus', ''),
-                  col('latestStatusAt', 0), col('compromised', false),
-                  rows.map(function (row) {
-                    return JSON.stringify(row.statusReports || []);
-                  }),
-                  rows.map(function (row) {
-                    return JSON.stringify(row.metadataStatement || {});
-                  })];
-      } else {
-        log.debug("Leaving riskInsertRows(). Unknown kind.");
-        return Promise.reject(new Error(errorCodes.tag('STS-RISK-0006') +
-          'no risk dataset table holds rows of kind "' + kind + '".'));
+      switch (kind) {
+        case 'geo':
+          statement =
+            'INSERT INTO sts_risk_geo_ranges (dataset, version, range_start, ' +
+            'range_end, location_id, continent, country, subdivision, city, ' +
+            'registered_country, latitude, longitude, accuracy_km, ' +
+            'anonymous_proxy, satellite) SELECT $1, $2, u.* FROM unnest(' +
+            '$3::inet[], $4::inet[], $5::bigint[], $6::text[], $7::text[], ' +
+            '$8::text[], $9::text[], $10::text[], $11::float8[], ' +
+            '$12::float8[], $13::int[], $14::bool[], $15::bool[]) AS u ' +
+            'ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('start'), col('end'),
+                    col('locationId', 0), col('continent', ''),
+                    col('country', ''), col('subdivision', ''),
+                    col('city', ''), col('registeredCountry', ''),
+                    col('latitude'), col('longitude'), col('accuracyKm', 0),
+                    col('anonymousProxy', false), col('satellite', false)];
+          break;
+        case 'asn':
+          statement =
+            'INSERT INTO sts_risk_asn_ranges (dataset, version, range_start, ' +
+            'range_end, asn, as_org, as_domain) SELECT $1, $2, u.* FROM ' +
+            'unnest($3::inet[], $4::inet[], $5::bigint[], $6::text[], ' +
+            '$7::text[]) AS u ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('start'), col('end'),
+                    col('asn', 0), col('asOrg', ''), col('asDomain', '')];
+          break;
+        case 'iplist':
+          statement =
+            'INSERT INTO sts_risk_ip_lists (realm, dataset, version, ' +
+            'range_start, range_end, category, note) SELECT $1, $2, $3, u.* ' +
+            'FROM unnest($4::inet[], $5::inet[], $6::text[], $7::text[]) AS u ' +
+            'ON CONFLICT DO NOTHING';
+          params = [realm || '', dataset, version, col('start'), col('end'),
+                    col('category', ''), col('note', '')];
+          break;
+        case 'fido':
+          // One FIDO MDS3 entry per row (#62 P5): an authenticator model by
+          // its AAGUID, AAID or attestation key identifier, with its status
+          // reports and a copy of its metadata statement for the page.
+          statement =
+            'INSERT INTO sts_risk_fido_authenticators (dataset, version, ' +
+            'key_kind, authenticator_key, description, protocol_family, ' +
+            'certification_level, latest_status, latest_status_at, ' +
+            'compromised, status_reports, metadata_statement) SELECT $1, $2, ' +
+            'u.* FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], ' +
+            '$7::text[], $8::text[], $9::bigint[], $10::bool[], ' +
+            '$11::jsonb[], $12::jsonb[]) AS u ON CONFLICT DO NOTHING';
+          params = [dataset, version, col('keyKind', ''), col('key', ''),
+                    col('description', ''), col('protocolFamily', ''),
+                    col('certificationLevel', ''), col('latestStatus', ''),
+                    col('latestStatusAt', 0), col('compromised', false),
+                    rows.map(function (row) {
+                      return JSON.stringify(row.statusReports || []);
+                    }),
+                    rows.map(function (row) {
+                      return JSON.stringify(row.metadataStatement || {});
+                    })];
+          break;
+        default:
+          log.debug("Leaving riskInsertRows(). Unknown kind.");
+          return Promise.reject(new Error(errorCodes.tag('STS-RISK-0006') +
+            'no risk dataset table holds rows of kind "' + kind + '".'));
       }
       log.debug("Leaving riskInsertRows().");
       return pool.query(statement, params).then(function (r) {
@@ -10162,11 +11051,38 @@ function create(options) {
         'AS functions, CASE WHEN to_regclass(\'sts_audit\') IS NULL THEN ' +
         'false ELSE has_table_privilege(\'sts_audit\', \'UPDATE\') OR ' +
         'has_table_privilege(\'sts_audit\', \'DELETE\') OR ' +
-        'has_table_privilege(\'sts_audit\', \'TRUNCATE\') END AS writable'
+        'has_table_privilege(\'sts_audit\', \'TRUNCATE\') END AS writable, ' +
+        // #2403: the thirty-day floor both functions read. A store that ran
+        // an earlier copy of upgrade-1.1.0.sql has the functions without it.
+        // `prosrc` is readable by any role.
+        '(to_regprocedure(\'sts_audit_floor_age_ms()\') IS NOT NULL AND ' +
+        '(SELECT count(*) FROM pg_proc WHERE oid IN ' +
+        '(to_regprocedure(\'sts_audit_retain(text,bigint)\'), ' +
+        'to_regprocedure(\'sts_audit_purge_realm(text)\')) AND prosrc LIKE ' +
+        '\'%sts_audit_floor_age_ms%\' AND ' +
+        // #2585: `pg_temp` last on each function's fixed path, or this role
+        // could shadow `sts_realms` with a temporary table of its own;
+        // `proconfig` is readable by any role.
+        'array_to_string(proconfig, \',\') LIKE \'%pg_temp%\') = 2 AND ' +
+        // #2585: the purge asks when the realm went, from the table only
+        // the owner's trigger writes — the table there, the trigger
+        // enabled, and this role unable to write a row of it.
+        '(SELECT count(*) FROM pg_proc WHERE oid = ' +
+        'to_regprocedure(\'sts_audit_purge_realm(text)\') AND prosrc LIKE ' +
+        '\'%sts_audit_realm_gone%\') = 1 AND ' +
+        'EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = ' +
+        'to_regclass(\'sts_realms\') AND tgname = ' +
+        '\'sts_realms_audit_gone\' AND tgenabled <> \'D\') AND ' +
+        'CASE WHEN to_regclass(\'sts_audit_realm_gone\') IS NULL THEN ' +
+        'false ELSE NOT (has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'INSERT\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'UPDATE\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'DELETE\') OR has_table_privilege(\'sts_audit_realm_gone\', ' +
+        '\'TRUNCATE\')) END) AS floor'
       ).then(function (r) {
         const row = r.rows[0] || {};
         return { present: !!row.present, functions: !!row.functions,
-                 writable: !!row.writable };
+                 writable: !!row.writable, floor: !!row.floor };
       });
     },
 
@@ -10941,71 +11857,29 @@ function create(options) {
       });
     },
 
-    mergeKeys: function (realmId, ciphertext, merge) {
+    // How many key rows wait for a transaction, for `persistence.js`'s
+    // flush: one that has any sends them in its own (#1590 P4a part 2 (b)).
+    pendingKeyRows: function () {
+      log.debug("Entering pendingKeyRows().");
+      log.debug("Leaving pendingKeyRows().");
+      return keyQueue.length;
+    },
+
+    // What the key-row queue has done since this process started.
+    keyRowGroups: function () {
+      log.debug("Entering keyRowGroups().");
+      log.debug("Leaving keyRowGroups().");
+      return Object.assign({}, keyGroupStats);
+    },
+
+    mergeKeys: function (realmId, _ciphertext, merge) {
       log.debug("Entering mergeKeys(). realm=" + realmId);
-      if (small) {
-        log.debug("Leaving mergeKeys(). Portable.");
-        return small.mergeKeys(realmId, merge);
-      }
-      const id = String(realmId);
       log.debug("Leaving mergeKeys().");
-      // IN A KEY-WRITE SLOT (withKeyWriteSlot()), so this process's key-row
-      // transactions never hold every pooled connection (#1590).
-      return withKeyWriteSlot(function () {
-      return withTransaction(function (client) {
-        function lockAndMerge() {
-          log.debug("Entering lockAndMerge().");
-          log.debug("Leaving lockAndMerge().");
-          return client.query(
-            'SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE', [id]
-          ).then(function (r) {
-            const row = (r.rows || [])[0] || null;
-            const current = row ? row.material : null;
-            const next = merge(current);
-            if (!next || next === current) {
-              return { written: false, inserted: false, material: current };
-            }
-            if (row) {
-              return client.query(
-                'UPDATE sts_keys SET material = $2, written_at = now() ' +
-                'WHERE realm = $1', [id, next]
-              ).then(function () {
-                return recordChanges(client, [{ kind: 'keys', realm: id }]);
-              }).then(function () {
-                return { written: true, inserted: false, material: next };
-              });
-            }
-            // NO ROW TO LOCK. The INSERT is the arbiter here: of two
-            // transactions reaching this line for one realm, the second waits
-            // on the first's uncommitted row and then inserts nothing — and
-            // is sent round again, where the row now exists and is locked.
-            return client.query(
-              'INSERT INTO sts_keys (realm, material, written_at) VALUES ' +
-              '($1, $2, now()) ON CONFLICT (realm) DO NOTHING', [id, next]
-            ).then(function (inserted) {
-              if (!inserted.rowCount) {
-                return null;
-              }
-              return recordChanges(client, [{ kind: 'keys', realm: id }])
-                .then(function () {
-                  return { written: true, inserted: true, material: next };
-                });
-            });
-          });
-        }
-        return lockAndMerge().then(function (first) {
-          return first || lockAndMerge();
-        }).then(function (second) {
-          if (!second) {
-            throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
-                            '" row of sts_keys was inserted and removed by ' +
-                            'other writers while this one waited, twice; ' +
-                            'nothing was written.');
-          }
-          return second;
-        });
-      });
-      });
+      // QUEUED (#1590 P4a part 2 (b)): written in one transaction with every
+      // other key row waiting in this process, or in a flush's. See
+      // `queueKeyRow()`. Both engines: `mergeKeyRowOn()` uses the portable
+      // statements where those are in use.
+      return queueKeyRow(String(realmId), merge);
     },
 
     // =====================================================================
@@ -11087,7 +11961,7 @@ function create(options) {
         log.debug("Leaving countAllSealed(). MariaDB.");
         return directoryStore.countAllSealed();
       }
-      const pattern = '\\$aes(?:gcm|siv)\\$2\\$([A-Za-z0-9_.-]+)\\$';
+      const pattern = '\\$aes(?:gcm|siv)\\$[23]\\$([A-Za-z0-9_.-]+)\\$';
       const one = function (table, column, where) {
         log.debug("Entering countAllSealed.one().");
         log.debug("Leaving countAllSealed.one().");
@@ -11150,6 +12024,27 @@ function create(options) {
       log.debug("Entering grantingKeysComplete().");
       const ops = directoryStore ? directoryStore.grantingOps : grantingOps;
       log.debug("Leaving grantingKeysComplete().");
+      return ops.readState().then(function (state) {
+        return !!(state && state.done);
+      });
+    },
+
+    // THE `usernamefold` AND `registrationpending` KEYS OF ENTRIES WRITTEN
+    // BEFORE #1395: the same walk under its own handle, mark and candidates
+    // (`fold_index_backfill.js`).
+    indexFoldKeys: function (options) {
+      log.debug("Entering indexFoldKeys().");
+      log.debug("Leaving indexFoldKeys().");
+      return grantingBackfill.walk(directoryStore
+        ? directoryStore.foldOps : foldOps,
+        Object.assign({ what: 'this database' }, options || {}));
+    },
+
+    // Whether that walk's done mark is written in this database.
+    foldKeysComplete: function () {
+      log.debug("Entering foldKeysComplete().");
+      const ops = directoryStore ? directoryStore.foldOps : foldOps;
+      log.debug("Leaving foldKeysComplete().");
       return ops.readState().then(function (state) {
         return !!(state && state.done);
       });
@@ -11382,6 +12277,125 @@ function create(options) {
     },
 
     // ---------------------------------------------------------------------
+    // THE ROLE CHANGES ITS OWN PASSWORD (#2412, ASVS 5.0.0 13.3.4): the
+    // database login's rotation (`common/database_login.ts`) hands the
+    // VERIFIER `common/crypto.js` made — SCRAM-SHA-256 for PostgreSQL,
+    // `mysql_native_password`'s hash for MariaDB — so the password itself
+    // is in no statement. Both engines let a role change its own password
+    // with no grant: PostgreSQL's `ALTER ROLE CURRENT_USER PASSWORD` (a
+    // verifier in the SCRAM form is stored as given) and MariaDB's `SET
+    // PASSWORD` for the current account. A utility statement takes no bind
+    // parameter, so the verifier is spliced — and checked against its own
+    // alphabet first, so nothing but a verifier can be. Runs on the writer;
+    // the open connections keep their sessions.
+    // ---------------------------------------------------------------------
+    changeOwnPassword: function (verifiers) {
+      log.debug("Entering changeOwnPassword(). engine=" + engine);
+      const given = verifiers || {};
+      const mariadb = engine === 'mariadb';
+      const verifier = String((mariadb ? given.mariadb : given.postgres) ||
+                              '');
+      const shape = mariadb ? /^\*[0-9A-F]{40}$/
+        : /^SCRAM-SHA-256\$\d{4,7}:[A-Za-z0-9+/=]{4,64}\$[A-Za-z0-9+/=]{44}:[A-Za-z0-9+/=]{44}$/;
+      if (!shape.test(verifier)) {
+        log.debug("Leaving changeOwnPassword(). Not a verifier.");
+        return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+          error: 'what was given is not a ' + (mariadb ? 'MariaDB password ' +
+            'hash' : 'SCRAM-SHA-256 verifier') + ', so nothing was sent' });
+      }
+      const sql = mariadb ? "SET PASSWORD = '" + verifier + "'"
+        : "ALTER ROLE CURRENT_USER PASSWORD '" + verifier + "'";
+      log.debug("Leaving changeOwnPassword(). Sent.");
+      return pool.query(sql, []).then(function () {
+        return { ok: true };
+      }, function (err) {
+        log.debug("Caught in changeOwnPassword(): " +
+                  ((err && err.message) || err));
+        return { ok: false, code: 'STS-STORE-0185',
+                 error: String((err && err.message) || err),
+                 sqlState: String((err && (err.code || err.errno)) || '') };
+      });
+    },
+
+    // HOW THE ROLE LOGS IN (#2412): the rotation hands MariaDB a
+    // `mysql_native_password` hash, so an account on another plugin (ed25519,
+    // PARSEC, a chain of several) would be moved to that one by the change
+    // (PARSEC itself is #2418).
+    // Asked with `SHOW CREATE USER CURRENT_USER`, which an account may ask of
+    // itself with no grant. PostgreSQL stores the SCRAM verifier as given,
+    // so there is nothing to ask. Never throws.
+    ownLoginPlugin: function () {
+      log.debug("Entering ownLoginPlugin(). engine=" + engine);
+      if (engine !== 'mariadb') {
+        log.debug("Leaving ownLoginPlugin(). PostgreSQL.");
+        return Promise.resolve({ ok: true, native: true,
+                                 plugin: 'scram-sha-256' });
+      }
+      log.debug("Leaving ownLoginPlugin(). Asking.");
+      return pool.query('SHOW CREATE USER CURRENT_USER', [])
+        .then(function (res) {
+          const row = (res && res.rows && res.rows[0]) || {};
+          const text = String(Object.keys(row).map(function (k) {
+            return row[k];
+          })[0] || '');
+          const via = /IDENTIFIED\s+VIA\s+([A-Za-z0-9_]+)/i.exec(text);
+          const chained = /\bOR\s+[A-Za-z0-9_]+\s+USING\b/i.test(text);
+          const plugin = via ? via[1].toLowerCase()
+            : (/IDENTIFIED\s+BY\s+PASSWORD/i.test(text)
+              ? 'mysql_native_password' : '');
+          return { ok: true, plugin: plugin,
+                   native: plugin === 'mysql_native_password' && !chained };
+        }, function (err) {
+          log.debug("Caught in ownLoginPlugin(): " +
+                    ((err && err.message) || err));
+          return { ok: false, native: false, plugin: '',
+                   error: String((err && err.message) || err) };
+        });
+    },
+
+    // ONE LOGIN, MADE AND ENDED (#2412): whether the database accepts a
+    // connection string — the rotation's check, after a password change
+    // that did not answer, of which password the role now has. Dialled as
+    // the pool dials (`dialOptions()`), on a connection of its own that is
+    // never pooled; never throws.
+    tryLogin: function (nextUrl) {
+      log.debug("Entering tryLogin().");
+      const nextDial = dialOptions(nextUrl, verify, tlsCa, engine,
+                                   tlsClient);
+      if (nextDial.refused) {
+        log.debug("Leaving tryLogin(). Refused.");
+        return Promise.resolve({ ok: false, error: nextDial.refused });
+      }
+      const one = knexStore.openConnection({
+        engine: engine, connectionString: nextDial.connectionString,
+        ssl: nextDial.ssl, connectionTimeoutMillis: connectMs });
+      log.debug("Leaving tryLogin(). Dialling.");
+      return one.connect().then(function () {
+        return one.query('SELECT 1', []);
+      }).then(function () {
+        return { ok: true };
+      }, function (err) {
+        log.debug("Caught in tryLogin(): " + ((err && err.message) || err));
+        return { ok: false, error: String((err && err.message) || err),
+                 code: String((err && (err.code || err.errno)) || '') };
+      }).then(function (out) {
+        return Promise.resolve(one.end()).catch(function (e) {
+          log.debug("Caught in tryLogin()'s end: " +
+                    ((e && e.message) || e));
+        }).then(function () {
+          return out;
+        });
+      });
+    },
+
+    // Which engine this driver speaks, for the verifier it is handed.
+    engineName: function () {
+      log.debug("Entering engineName().");
+      log.debug("Leaving engineName().");
+      return engine;
+    },
+
+    // ---------------------------------------------------------------------
     // A CLIENT CERTIFICATE READ AGAIN (#2254): a renewed certificate and
     // key for the connections made from now on, the way a password read
     // again is (#2220, above). The TLS options are decided again by
@@ -11440,6 +12454,22 @@ function create(options) {
       pool.onCreateFailure(fn);
       tallyPool.onCreateFailure(fn);
       log.debug("Leaving onConnectFailure().");
+    },
+
+    // A refused login read again and tried once more (#2412): `fn(err)`
+    // reads the password again and hands a changed one to
+    // `useConnectionString()`, and each pool of the writer — its dedicated
+    // connections included — dials once more when its string moved
+    // (`knex_store.js`, `withLoginRetry()`).
+    onLoginRefused: function (fn) {
+      log.debug("Entering onLoginRefused().");
+      // A test's pool double may not offer it; nothing to install there.
+      [pool, tallyPool].forEach(function (one) {
+        if (one && typeof one.setLoginRecovery === 'function') {
+          one.setLoginRecovery(fn);
+        }
+      });
+      log.debug("Leaving onLoginRefused().");
     },
 
     // THE ROW AS IT IS, for the shared secrets' refresh (#2220): null where
@@ -11573,6 +12603,71 @@ function create(options) {
       ).then(function (r) {
         return r.rowCount || 0;
       });
+    },
+
+    // The transaction registry (#2447). Both engines; the portable module
+    // holds the statements. These names are what `clusterStore()` publishes
+    // and what `GLOBAL_METHODS` sends to the writer.
+    insertTransaction: function (row) {
+      log.debug("Entering insertTransaction().");
+      log.debug("Leaving insertTransaction().");
+      return transactions.insertTransaction(row);
+    },
+    redeemTransaction: function (bind) {
+      log.debug("Entering redeemTransaction().");
+      log.debug("Leaving redeemTransaction().");
+      return transactions.redeemTransaction(bind);
+    },
+    settleTransaction: function (idHash, redemptionId, outcome) {
+      log.debug("Entering settleTransaction().");
+      log.debug("Leaving settleTransaction().");
+      return transactions.settleTransaction(idHash, redemptionId, outcome);
+    },
+    revokeTransaction: function (statusHash, realm, clientId, subject) {
+      log.debug("Entering revokeTransaction().");
+      log.debug("Leaving revokeTransaction().");
+      return transactions.revokeTransaction(statusHash, realm, clientId,
+                                            subject);
+    },
+    readByIdHash: function (idHash) {
+      log.debug("Entering readByIdHash().");
+      log.debug("Leaving readByIdHash().");
+      return transactions.readByIdHash(idHash);
+    },
+    readByStatusHash: function (statusHash) {
+      log.debug("Entering readByStatusHash().");
+      log.debug("Leaving readByStatusHash().");
+      return transactions.readByStatusHash(statusHash);
+    },
+    expireTransactions: function () {
+      log.debug("Entering expireTransactions().");
+      log.debug("Leaving expireTransactions().");
+      return transactions.expireTransactions();
+    },
+    purgeTransactionBodies: function (retentionMs) {
+      log.debug("Entering purgeTransactionBodies().");
+      log.debug("Leaving purgeTransactionBodies().");
+      return transactions.purgeTransactionBodies(retentionMs);
+    },
+    purgeTransactionTombstones: function (retentionMs) {
+      log.debug("Entering purgeTransactionTombstones().");
+      log.debug("Leaving purgeTransactionTombstones().");
+      return transactions.purgeTransactionTombstones(retentionMs);
+    },
+    countLiveTransactions: function (realm, limit) {
+      log.debug("Entering countLiveTransactions().");
+      log.debug("Leaving countLiveTransactions().");
+      return transactions.countLiveTransactions(realm, limit);
+    },
+    trimTransactionTombstones: function (keep) {
+      log.debug("Entering trimTransactionTombstones().");
+      log.debug("Leaving trimTransactionTombstones().");
+      return transactions.trimTransactionTombstones(keep);
+    },
+    retirePendingTransactions: function (olderThanMs) {
+      log.debug("Entering retirePendingTransactions().");
+      log.debug("Leaving retirePendingTransactions().");
+      return transactions.retirePendingTransactions(olderThanMs);
     },
 
     // ONE LIVE ROW BY ITS KEY, or null — `used_assertions.peek()`, the look an
@@ -11930,6 +13025,40 @@ function create(options) {
     // @ts-ignore a property added to this engine's driver only
     api.lendsNoBridge = true;
   }
+
+  /**
+   * Replaces each named method of a driver with one that runs it as an
+   * operation of `store_metrics.js`, answering what it answered.
+   *
+   * @param target - the driver
+   * @param kinds - method name to the kind it is measured as
+   */
+  function measureOperations(target, kinds) {
+    log.debug("Entering measureOperations().");
+    Object.keys(kinds).forEach(function (name) {
+      const inner = target[name];
+      if (typeof inner !== 'function') {
+        return;
+      }
+      target[name] = function () {
+        const self = this;
+        const args = arguments;
+        return storeMetrics.measure(kinds[name], function () {
+          return inner.apply(self, args);
+        });
+      };
+    });
+    log.debug("Leaving measureOperations().");
+  }
+
+  // WHAT A KEY ROW AND A MINTED WRITE COST THE STORE (#1590 P0): each call
+  // is one operation of `store_metrics.js`, counted with every connection,
+  // statement and retry it asked for — on either engine, because the
+  // portable statements run inside the same call. Wrapped here, once, rather
+  // than in each body, so no exit of a body can leave its measure open.
+  measureOperations(api, { saveKeys: 'keyRow', mergeKeys: 'keyRow',
+                           deleteKeys: 'keyRow',
+                           saveMinted: 'mintedFlush' });
   return api;
 }
 

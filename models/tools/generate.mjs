@@ -18,8 +18,8 @@ import fs from 'fs';
 import path from 'path';
 import url from 'url';
 import bunyan from 'bunyan';
-import { documents, everyOperation, projections, renderApiTypes }
-  from '../lib/api_lib.mjs';
+import { documents, everyOperation, projections, renderApiTypes,
+  transactionMap } from '../lib/api_lib.mjs';
 import { checkDomains, readDomains, renderClasses, renderTypes }
   from '../lib/domain_lib.mjs';
 import { checkScim, readScim } from '../lib/scim_lib.mjs';
@@ -34,7 +34,8 @@ import { checkSpiffe, describeProtos, readSpiffe }
 import { createRequire } from 'module';
 import { checkSaml, readSaml, unclaimed } from '../lib/saml_lib.mjs';
 import { checkFacts, factsOf, fieldsOf, linksIn, readDirectory, readPersistence,
-  readSpellings, renderScript, schemaOf } from '../lib/model_lib.mjs';
+  readProtected, readSpellings, renderScript, schemaOf }
+  from '../lib/model_lib.mjs';
 
 const log = bunyan.createLogger({
   name: 'sts-model-generate',
@@ -110,6 +111,10 @@ async function generate() {
     JSON.stringify(names));
   fs.writeFileSync(path.join(out, 'directory.facts.json'),
     JSON.stringify(factsOf(objects)));
+  // The protected fields of each object (#2971), which
+  // `common/protected_fields.ts` reads at every write door.
+  fs.writeFileSync(path.join(out, 'directory.protected.json'),
+    JSON.stringify(readProtected(program)));
   fs.writeFileSync(path.join(out, 'directory.links.json'),
     JSON.stringify(linksIn(objects)));
   const concepts = readDomains(program);
@@ -240,9 +245,13 @@ async function generate() {
     JSON.stringify(projected));
   fs.writeFileSync(path.join(out, 'openapi.every.json'),
     JSON.stringify(everyOperation(program)));
+  // The registry reads this at startup (#2447). Stable two-space JSON, the
+  // same shape a checkout commits, so the image and the tree agree.
+  fs.writeFileSync(path.join(out, 'transactions.json'),
+    JSON.stringify(transactionMap(program), null, 2) + '\n');
   const mariadb = readPersistence(program, 'mariadb');
   fs.writeFileSync(path.join(out, 'persistence.mariadb.json'),
-    JSON.stringify({ objects: mariadb.objects }));
+    JSON.stringify({ objects: mariadb.objects, added: mariadb.added }));
   fs.writeFileSync(path.join(out, 'mariadb.schema.sql'), renderScript(
     fs.readFileSync(path.join(ROOT, 'models', 'persistence',
       'mariadb.template.sql'), 'utf8'), mariadb));

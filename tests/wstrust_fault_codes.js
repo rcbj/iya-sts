@@ -44,11 +44,9 @@
 
 delete process.env.CONFIG_FILE;
 
-// An address compared by parsing it, not searched for as text
-// (`protocol/url_match.js`).
-const urls = require('./protocol/url_match.js');
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -446,7 +444,7 @@ function everyRefusal(t) {
           config.clearOverride(key);
         });
       }
-      t.check(r.errorCode === c[3] && r.status >= 400 &&
+      t.check(r.errorCode === c[3] && r.status >= HttpStatus.BAD_REQUEST &&
               carries(r.body, soap11, c[4], ns),
               c[1] + ': ' + label + ' is wst:' + c[4],
               r.status + ' ' + r.errorCode + ' ' +
@@ -465,12 +463,22 @@ function everyRefusal(t) {
       body: '<wst:KeyType>' + WST + '/PublicKey</wst:KeyType>' }),
     'application/soap+xml');
   });
-  // The element's whole value, bounded by its tags on both sides.
-  t.check(String(asked.body).indexOf('<wst:KeyType>' + WST +
-                                     '/Bearer</wst:KeyType>') > 0 &&
+  // EVERY KeyType ELEMENT'S WHOLE VALUE, whatever its prefix, compared
+  // exactly (#2744). A KeyType is a URI the specification fixes, so it is
+  // equal or it is not; `url_match.js`, required here by 6fb9f1253 and never
+  // called, would have let a query or a fragment after it pass. The text
+  // search this replaces found the right element but not a second one.
+  const keyTypes = [];
+  String(asked.body).replace(
+    /<(?:[A-Za-z_][\w.-]*:)?KeyType\b[^>]*>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?KeyType>/g,
+    function (_all, value) {
+      keyTypes.push(value.trim());
+      return '';
+    });
+  t.check(keyTypes.length === 1 && keyTypes[0] === WST + '/Bearer' &&
           String(asked.body).indexOf('/PublicKey') < 0,
-          'E. the RSTR states Bearer when PublicKey was asked for',
-          String(asked.body).slice(0, 400));
+          'E. the RSTR states Bearer, once, when PublicKey was asked for',
+          JSON.stringify(keyTypes) + ' ' + String(asked.body).slice(0, 400));
   // The cipher is the application's wstrustEncryptionAlgorithm. The
   // AppliesTo is not the application's identifier. The recipient is the
   // application's wstrustEncryptionCertificate, not a SAML encryption
@@ -518,7 +526,8 @@ function everyRefusal(t) {
 // A response object enough for the endpoint.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: null, locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null, locals:
+    {} };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -581,7 +590,7 @@ function receiverFault(t) {
     });
   };
   return ask(true).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<faultcode>soap:Server<\/faultcode>/.test(res.body) &&
             !/wst:/.test(res.body) &&
             /^text\/xml/.test(res.headers['content-type']),
@@ -591,7 +600,7 @@ function receiverFault(t) {
             String(res.body).slice(0, 400));
     return ask(false);
   }).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<soap:Value>soap:Receiver<\/soap:Value><\/soap:Code>/
               .test(res.body) && !/wst:/.test(res.body) &&
             /^application\/soap\+xml/.test(res.headers['content-type']),
@@ -637,13 +646,13 @@ function usersRow(t) {
     return String(one.name || one.key || '').toLowerCase() === 'wf-front';
   }), 'D2. and the requester, who did authenticate, is on it');
   r = ask('product', 'wf-front', actAs(signed('wf-dana', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-dana'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-dana'),
           'D3. product: an allowed delegation records its subject, as a ' +
           'delegated subject', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-dana'));
   r = ask('development', 'wf-front',
           onBehalfOf(signed('wf-erin', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-erin'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-erin'),
           'D4. development: an act that WOULD have been refused is issued, ' +
           'and its subject recorded', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-erin'));

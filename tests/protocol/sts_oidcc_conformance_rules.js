@@ -84,6 +84,7 @@ const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -181,7 +182,7 @@ async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, JSON.stringify(payload || {}),
                        { "Content-Type": "application/json" });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -259,12 +260,13 @@ async function authorize(realm, query, username, jarIn) {
   const jar = jarIn || {};
   let r = await call("GET", rb(realm) + "/oauth2/authorize?" + form(query),
                      undefined, {}, jar);
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login/.test(r.location)) {
     r = await authnSignin.signInWithJar(rb(realm), r.location,
       { action: "login", username: username, password: PASSWORD }, jar);
   }
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops += 1) {
     const next = /^https?:/.test(r.location) ? r.location
       : new URL(base).origin + r.location;
@@ -307,7 +309,7 @@ async function eddsaSection() {
   const onJwks = await call("GET", rb(ON) + "/oauth2/jwks");
   check("E10. a fresh realm's JWKS carries no OKP signing key, its RSA key " +
         "still first", function () {
-    assert.strictEqual(offJwks.status, 200);
+    assert.strictEqual(offJwks.status, HttpStatus.OK);
     assert.strictEqual(okpSigning(offJwks.json.keys).length, 0);
     assert.strictEqual(offJwks.json.keys[0].kty, "RSA");
   });
@@ -343,9 +345,11 @@ async function eddsaSection() {
                               json);
   check("E14. a registration naming EdDSA for its ID Tokens is refused by " +
         "default and accepted with the switch on", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.strictEqual(refused.json.error, "invalid_client_metadata");
-    assert.strictEqual(accepted.status, 201, accepted.text.slice(0, 300));
+    assert.strictEqual(accepted.status, HttpStatus.CREATED, accepted.text
+      .slice(0, 300));
     assert.strictEqual(accepted.json.id_token_signed_response_alg, "EdDSA");
   });
   log.debug("Leaving eddsaSection().");
@@ -421,7 +425,7 @@ async function refresh(scope, clientId) {
     fields.scope = scope;
   }
   const r = await token(OFF, withClient(clientId || "occ-one", fields));
-  assert.ok(r.status === 200 && r.json.refresh_token,
+  assert.ok(r.status === HttpStatus.OK && r.json.refresh_token,
             "the password grant: " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving refresh().");
   return r.json.refresh_token;
@@ -437,7 +441,7 @@ async function refreshSection() {
   check("1a–c. a refresh token issued to one client and presented by " +
         "another is refused invalid_grant with RFC 9700 mode off, citing " +
         "RFC 6749 (STS-OAUTH-0141)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_grant");
     assert.ok(/RFC 6749 section 6/.test(r.json.error_description),
               r.json.error_description);
@@ -446,7 +450,7 @@ async function refreshSection() {
   r = await token(OFF, withClient("occ-one", {
     grant_type: "refresh_token", refresh_token: rt }));
   check("1d. its own client redeems it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   rt = await refresh("openid offline_access");
   r = await token(OFF, withClient("occ-one", {
@@ -455,7 +459,7 @@ async function refreshSection() {
   const widerCode = await lastCode(OFF, "/oauth2/token");
   check("1e. a refresh asking for more than its grant is refused " +
         "invalid_scope, in every mode (STS-OAUTH-0142)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_scope");
     assert.strictEqual(widerCode, "STS-OAUTH-0142");
   });
@@ -464,7 +468,7 @@ async function refreshSection() {
     grant_type: "refresh_token", refresh_token: rt,
     scope: "openid offline_access" }));
   check("1f. and a narrower one is not", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   log.debug("Leaving refreshSection().");
 }
@@ -488,9 +492,9 @@ async function codeTwice(realm) {
       redirect_uri: REDIRECT, code_verifier: verifier }));
   };
   const first = await redeem();
-  assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+  assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
   const second = await redeem();
-  const code2 = second.status === 200 ? "" :
+  const code2 = second.status === HttpStatus.OK ? "" :
     await lastCode(realm, "/oauth2/token");
   const intro = await call("POST", rb(realm) + "/oauth2/introspect",
     form(withClient("occ-one", { token: first.json.access_token })),
@@ -506,7 +510,7 @@ async function codeSection() {
   const plain = await codeTwice(OFF);
   check("2a–b. a code presented twice is refused invalid_grant with RFC " +
         "9700 mode off (STS-OAUTH-0143)", function () {
-    assert.strictEqual(plain.second.status, 400,
+    assert.strictEqual(plain.second.status, HttpStatus.BAD_REQUEST,
                        plain.second.text.slice(0, 300));
     assert.strictEqual(plain.second.json.error, "invalid_grant");
     assert.strictEqual(plain.code, "STS-OAUTH-0143");
@@ -521,13 +525,13 @@ async function codeSection() {
            { key: "oauth2.codeReplayIdempotent" }, "reset the setting");
   check("2d. oauth2.codeReplayIdempotent restores the old courtesy",
         function () {
-    assert.strictEqual(courtesy.second.status, 200,
+    assert.strictEqual(courtesy.second.status, HttpStatus.OK,
                        courtesy.second.text.slice(0, 300));
   });
   await setting(BCP, "oauth2.codeReplayIdempotent", true);
   const strict = await codeTwice(BCP);
   check("2e. and RFC 9700 mode ignores it (STS-OAUTH-0143)", function () {
-    assert.strictEqual(strict.second.status, 400,
+    assert.strictEqual(strict.second.status, HttpStatus.BAD_REQUEST,
                        strict.second.text.slice(0, 300));
     assert.strictEqual(strict.code, "STS-OAUTH-0143");
   });
@@ -545,7 +549,8 @@ async function fragmentSection() {
   let hits = 0;
   const server = http.createServer(function (req, res) {
     hits += 1;
-    res.writeHead(200, { "content-type": "application/oauth-authz-req+jwt" });
+    res.writeHead(HttpStatus.OK, { "content-type":
+                  "application/oauth-authz-req+jwt" });
     res.end(object);
   });
   await new Promise(function (resolve) {
@@ -668,7 +673,8 @@ async function registeredListSection() {
         "ones or their number, for one address and for two (#1331)",
         function () {
     [single, plural].forEach(function (r) {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.strictEqual(r.json.error_description, SAYS);
       assert.ok(!discloses(r.text), r.text.slice(0, 300));
     });
@@ -678,7 +684,8 @@ async function registeredListSection() {
     post_logout_redirect_uri: "https://c.example/out" }));
   check("8b. an unregistered post_logout_redirect_uri is not followed, and " +
         "the page names no registered address", function () {
-    assert.ok(out.status === 200 || out.status === 400,
+    assert.ok(out.status === HttpStatus.OK || out
+      .status === HttpStatus.BAD_REQUEST,
               out.status + " " + out.location);
     assert.ok(!urls.isAt(out.location, "https://c.example/out"));
     assert.ok(!discloses(out.text), out.text.slice(0, 600));

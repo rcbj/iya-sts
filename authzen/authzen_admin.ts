@@ -77,15 +77,16 @@ const APPLICATION_CALLBACK = 'appAuthzenCallbackUri';
 const APPLICATION_CALLBACK_CONFIG = 'appAuthzenCallbackConfig';
 
 // The most callback URLs one caller may have registered.
-const MAX_CALLBACKS = 8;
+import AuthzenProperties = require('./properties');
+const MAX_CALLBACKS = AuthzenProperties.MAX_CALLBACKS;
 
 // The most access requests the tab lists.
-const MAX_REQUESTS = 200;
+const MAX_REQUESTS = AuthzenProperties.MAX_REQUESTS;
 
 // The most members the tab lists, and the most applications one caller may
 // be scoped to. Bounds, because both are drawn on one page.
-const MAX_MEMBERS = 200;
-const MAX_SCOPE = 64;
+const MAX_MEMBERS = AuthzenProperties.MAX_MEMBERS;
+const MAX_SCOPE = AuthzenProperties.MAX_SCOPE;
 
 // The acts.
 const ACTIONS = Object.freeze(['set-attribute', 'remove-attribute',
@@ -97,7 +98,7 @@ const ACTIONS = Object.freeze(['set-attribute', 'remove-attribute',
 
 // The most holders of REMOTE_PEPS one enable grants (#1210), for
 // MAX_MEMBERS' reason: the answer and the tab list each of them.
-const MAX_PEP_GRANT = 200;
+const MAX_PEP_GRANT = AuthzenProperties.MAX_PEP_GRANT;
 
 // What the directory slot carries.
 interface DirectoryHooks {
@@ -770,7 +771,9 @@ class AuthzenAdmin {
                          action.slice(0, 60) + '". The ' + ACTIONS.length +
                          ' are: ' + ACTIONS.join(', ') + '.');
     }
-    log.debug("Leaving AuthzenAdmin.act(). " + (out.ok ? 'ok' : 'refused'));
+    log.debug("Leaving AuthzenAdmin.act(). " +
+              (out && typeof out.then === 'function' ? 'a promise'
+                : out.ok ? 'ok' : 'refused'));
     return out;
   }
 
@@ -799,6 +802,14 @@ class AuthzenAdmin {
         fields[name] = String(body[name]).trim();
       }
     });
+    // Before the grammar, whose sentences can quote a member, and before
+    // the replaced row is removed: `updateApplication()`'s add refuses it
+    // too, but only after this act has taken the old row away (#3020).
+    const coded = catalogue.operatorCodeProblem(fields);
+    if (coded) {
+      log.debug("Leaving AuthzenAdmin.setAttribute(). An operator code.");
+      return self.refused('STS-AUTHZEN-0172', coded);
+    }
     const parsed = catalogue.parse(fields);
     if (!parsed.row) {
       log.debug("Leaving AuthzenAdmin.setAttribute(). " + parsed.code);
@@ -952,7 +963,8 @@ class AuthzenAdmin {
   }
 
   // One callback specification: a URL, or that URL followed by
-  // attempts=N and backoff=S. An array element is one specification, so it
+  // attempts=N, backoff=S and `subscribe` (#2022, a standing
+  // subscription). An array element is one specification, so it
   // may contain spaces. A string with a newline is one specification per
   // line. A string that names an override and has no newline is one
   // specification. Anything else is the old split on spaces and commas,
@@ -971,7 +983,7 @@ class AuthzenAdmin {
         items = text.split(/\r?\n/).map(function (one: string) {
           return one.trim();
         });
-      } else if (/attempts=|backoff=/.test(text)) {
+      } else if (/attempts=|backoff=|\ssubscribe(\s|$)/.test(text)) {
         items = [text.trim()];
       } else {
         items = text.split(/[\s,]+/);
@@ -1003,7 +1015,16 @@ class AuthzenAdmin {
     }
     let attempts: number | null = null;
     let backoff: number | null = null;
+    let subscribe = false;
     for (let i = 1; i < tokens.length; i += 1) {
+      if (tokens[i] === 'subscribe') {
+        if (subscribe) {
+          log.debug("Leaving AuthzenAdmin.parseCallbackItem(). Repeated.");
+          return { problem: 'override', url: urlText };
+        }
+        subscribe = true;
+        continue;
+      }
       const attemptsMatch = /^attempts=(\d+)$/.exec(tokens[i]);
       const backoffMatch = /^backoff=(\d+)$/.exec(tokens[i]);
       if (attemptsMatch) {
@@ -1032,7 +1053,8 @@ class AuthzenAdmin {
       }
     }
     log.debug("Leaving AuthzenAdmin.parseCallbackItem().");
-    return { url: urlText, attempts: attempts, backoff: backoff };
+    return { url: urlText, attempts: attempts, backoff: backoff,
+             subscribe: subscribe };
   }
 
   // THE CALLBACK URLS A CALLER MAY NAME (#1180, #1202): an
@@ -1072,8 +1094,8 @@ class AuthzenAdmin {
     if (badOverride) {
       log.debug("Leaving AuthzenAdmin.setCallbacks(). A bad override.");
       return self.refused('STS-AUTHZEN-0137', 'A callback override is ' +
-                          'attempts=N (1 to 20) or backoff=S (60 to 86400), ' +
-                          'each at most once; "' +
+                          'attempts=N (1 to 20), backoff=S (60 to 86400) ' +
+                          'or subscribe, each at most once; "' +
                           String(badOverride.url).slice(0, 120) +
                           '" is not.');
     }
@@ -1090,12 +1112,14 @@ class AuthzenAdmin {
     });
     if (caller.kind !== 'application') {
       if (specs.some(function (one: any) {
-        return one.attempts !== null || one.backoff !== null;
+        return one.attempts !== null || one.backoff !== null ||
+          one.subscribe;
       })) {
         log.debug("Leaving AuthzenAdmin.setCallbacks(). An override for " +
                   "a person.");
-        return self.refused('STS-AUTHZEN-0137', 'attempts=N and ' +
-                            'backoff=S are an application\'s; ' +
+        return self.refused('STS-AUTHZEN-0137', 'attempts=N, ' +
+                            'backoff=S and subscribe are an ' +
+                            'application\'s; ' +
                             caller.name + ' is a ' + caller.kind + ', ' +
                             'whose callbacks take the realm\'s settings.');
       }
@@ -1115,8 +1139,18 @@ class AuthzenAdmin {
       return { ok: true, changed: true,
                caller: Object.assign({}, caller, { callbacks: urls }) };
     }
+    // ONE STANDING SUBSCRIPTION PER APPLICATION (#2022): two would send
+    // every event twice, and which one a PEP reads would be a guess.
+    if (specs.filter(function (one: any) {
+      return one.subscribe;
+    }).length > 1) {
+      log.debug("Leaving AuthzenAdmin.setCallbacks(). Two subscriptions.");
+      return self.refused('STS-AUTHZEN-0169', 'An application has at most ' +
+                          'one standing subscription: one callback URL ' +
+                          'marked subscribe.');
+    }
     const configs = specs.filter(function (one: any) {
-      return one.attempts !== null || one.backoff !== null;
+      return one.attempts !== null || one.backoff !== null || one.subscribe;
     }).map(function (one: any) {
       let line = one.url;
       if (one.attempts !== null) {
@@ -1124,6 +1158,9 @@ class AuthzenAdmin {
       }
       if (one.backoff !== null) {
         line += ' backoff=' + one.backoff;
+      }
+      if (one.subscribe) {
+        line += ' subscribe';
       }
       return line;
     });
@@ -1179,15 +1216,16 @@ class AuthzenAdmin {
       out = this.refused('STS-AUTHZEN-0090', 'An access request act names ' +
                          'the request, and is made by a signed-in caller.');
     } else if (action === 'cancel-access-request') {
-      out = requests.cancelByAdministrator(id, String(who.actor));
+      // Through the task's one decision claim (#1590): a promise.
+      out = requests.cancelByAdministratorOnce(id, String(who.actor));
     } else {
-      out = requests.decide(id, action.replace(/-access-request$/, ''),
+      out = requests.decideOnce(id, action.replace(/-access-request$/, ''),
                             { username: String(who.actor),
                               door: 'admin-api',
                               roles: Array.isArray(who.roles)
                                 ? who.roles.map(String) : [] });
     }
-    log.debug("Leaving AuthzenAdmin.accessRequestAct(). " + !!out.ok);
+    log.debug("Leaving AuthzenAdmin.accessRequestAct().");
     return out;
   }
 }

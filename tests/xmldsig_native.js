@@ -93,7 +93,7 @@ function forgeSign(forge, keyPem, hash, octets) {
 async function run(t) {
   log.debug("Entering run().");
   // `common/crypto` first: it installs DOMParser and registers the
-  // registry's XML methods into the vendored tables.
+  // registry's XML methods into xmldsig.js's tables.
   const stsCrypto = require('../common/crypto');
   const xmldsig = require('../common/crypto_impl/xmldsig.js');
   const forge = xmldsig.forge;

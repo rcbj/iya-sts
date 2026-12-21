@@ -83,7 +83,8 @@ function childMain() {
           let parsed = null;
           try {
             parsed = text ? JSON.parse(text) : null;
-          } catch (e) {
+          } catch {
+            // Not JSON: the fallback below is what is read.
             parsed = { unparsed: text };
           }
           resolve({ status: res.statusCode, json: parsed,
@@ -234,6 +235,12 @@ function childMain() {
 
     await realms.run(realms.DEFAULT_REALM, async function () {
       ldap.createUser('wire-client', { invent: false });
+      // AN ADMINISTRATOR FOR THE STEPS THAT CHANGE A PROTECTED FIELD (#2971):
+      // a User's name and a Group's members, which a SCIM caller changes
+      // only holding ADMIN_WRITE. Held from 'put the user' to 'put the
+      // group' and no longer, because the caller's own User is in the
+      // listings before and after, and would show the Admin Write group.
+      const adminRbac = require(ROOT + '/admin-ui/admin_rbac');
       config.setOverride('scim.inventOnCreate', 'false');
       const auth = { authorization: 'Basic ' +
         Buffer.from('wire-client:whatever').toString('base64') };
@@ -321,6 +328,7 @@ function childMain() {
       await step('patch a whole extension away', 'PATCH', '/Users/' + aliceId,
         { json: { schemas: [PATCH], Operations: [
           { op: 'remove', path: IYA }] } });
+      adminRbac.grant('wire-client', 'write', { via: 'test', actor: 'test' });
       await step('put the user', 'PUT', '/Users/' + aliceId, { json: {
         schemas: [USER], userName: 'wire-alice', displayName: 'Alice2',
         active: true, phoneNumbers: [{ value: '+1 888' }] } });
@@ -340,6 +348,7 @@ function childMain() {
           { op: 'add', path: 'members', value: [{ value: bossId }] }] } });
       await step('put the group', 'PUT', '/Groups/' + groupId, { json: {
         schemas: [GROUP], displayName: 'wire-group', members: [] } });
+      adminRbac.revoke('wire-client', 'write', { via: 'test', actor: 'test' });
       await step('filter groups', 'GET', '/Groups?filter=' +
                  encodeURIComponent('displayName eq "wire-group"'));
 
@@ -519,8 +528,10 @@ function firstDifference(a, b, where) {
     }
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 300) + ' where ' +
-    JSON.stringify(a).slice(0, 300) + ' was recorded';
+  // String(): JSON.stringify(undefined) is undefined, a member one side
+  // lacks, which must be reported rather than thrown on.
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 300) + ' where ' +
+    String(JSON.stringify(a)).slice(0, 300) + ' was recorded';
 }
 
 function run(t) {

@@ -92,7 +92,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 // The error codes (common/error_codes.js), a leaf: requiring it moves nothing.
@@ -106,11 +105,7 @@ import InstanceSlot = require('../common/instance_slot');
 // `SECRET_NOTES` for the secrets namespace. Safe at the top: this module is
 // built at 18d, long after what server_prose.ts requires.
 import serverProse = require('../common/server_prose');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import SecretsPage = require('./web_secrets');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface SecretsAdminDeps {
@@ -181,8 +176,13 @@ const SECRET_NOTES = {
              'store, and <code>persistence.start()</code> is the one place ' +
              'in this repository where a failure to open something stops the ' +
              'process.',
-    rotating: 'Rotating it is the database\u2019s and the secret ' +
-              'store\u2019s job (OpenBao\u2019s database engine does both). ' +
+    rotating: 'This service rotates it itself where a write credential is ' +
+              'delivered (<code>persistence.databasePasswordWriteCredential' +
+              '</code>): the service account ' +
+              '<code>sts-database-login</code> pushes a new password to ' +
+              'the store first and changes the database role after, every ' +
+              '30 days by default. Without that credential it is the ' +
+              'database\u2019s and the secret store\u2019s job. ' +
               'This service reads it again every ' +
               '<code>persistence.databasePasswordRefreshS</code> and when ' +
               'the database refuses a login, and dials new connections with ' +
@@ -413,22 +413,22 @@ class SecretsAdmin {
       out.keySource = keys.source;
       out.kekHeld = !!keys.kekRead;
       out.notes = SECRET_NOTES;
+      // THE DATABASE LOGIN'S ROTATION (#2412): on or off and why, the
+      // account, the last rotation and the next due. Read lazily (a library
+      // built long after this page); a view that throws is said as off.
+      try {
+        out.databaseLogin = require('../common/database_login').view();
+      } catch (e) {
+        log.debug("Caught in SecretsAdmin.secretsJson(): " +
+                  ((e && e.message) || e));
+        out.databaseLogin = { on: false, offReason: 'the database login ' +
+                              'could not be read: ' +
+                              String((e && e.message) || e) };
+      }
       log.debug('Leaving SecretsAdmin.secretsJson(). ' + out.stores.length +
                 ' store(s), ' + out.failed.length + ' probe(s) unavailable.');
       return out;
     });
-  }
-
-  // DRAWN BY `web_secrets.ts` (#446): this page is converted for the static
-  // console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private body(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering SecretsAdmin.body().");
-    const drawn = SecretsPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving SecretsAdmin.body().");
-    return drawn;
   }
 
   // For `tests/secret_store_report.js`, which checks these against the
@@ -451,11 +451,10 @@ class SecretsAdmin {
   /**
    * Registers `GET /admin/secrets`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering SecretsAdmin.registerRoutes().");
     log.debug("Leaving SecretsAdmin.registerRoutes().");
   }

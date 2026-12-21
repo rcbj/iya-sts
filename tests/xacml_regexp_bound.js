@@ -74,11 +74,20 @@ function checkPatternSafety(t) {
       t.check(PatternSafety.nestedQuantifier(p),
               'A: "' + p + '" is the exponential shape');
     });
-  ['[a-z]+', '(ab)+', '[(a+)]+', '\\(a+\\)+', 'uid=[^,]+,ou=users,.*']
+  ['[a-z]+', '(ab)+', '[(a+)]+', '\\(a+\\)+', 'uid=[^,]+,ou=users,.*',
+   'uid=[^,]+,.*', '.*a.*', 'a.*b.*c.*d', 'J.* K.* Hibbert',
+   'B.* O.* Simpson', '^https://[^/]+\\.example\\.com/.*$']
     .forEach(function (p) {
       t.check(!PatternSafety.nestedQuantifier(p) &&
+              !PatternSafety.adjacentQuantifiedDots(p) &&
               PatternSafety.problem(p) === '',
               'A: "' + p + '" is accepted');
+    });
+  ['.*.*.*x', '.*.*', '(.*).*', '.*(?:.*)', '(?:.*).*'].forEach(
+    function (p) {
+      t.check(PatternSafety.adjacentQuantifiedDots(p) &&
+              /polynomial/.test(PatternSafety.problem(p)),
+              'A: "' + p + '" repeats a quantified dot');
     });
   t.check(/backreference/.test(PatternSafety.problem('(a)\\1')),
           'A: a backreference is refused');

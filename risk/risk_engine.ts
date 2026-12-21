@@ -304,7 +304,8 @@ const minimumHistory = function (): number {
 //     them, an automated client — is not capped, because none of it is
 //     shared by a network.
 //   * `risk.listsMatchSpecialPurpose` off makes a LIST signal inapplicable
-//     to a loopback, private, link-local or reserved address — below.
+//     to a loopback, private, link-local or reserved address — below. The
+//     reputation list never applies to one, whatever it says (#3003).
 // ---------------------------------------------------------------------------
 const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
                          'network-failures', 'network-signups'];
@@ -313,7 +314,24 @@ const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
 // and is not set aside for a special-purpose address: an operator vouching
 // for their own private network is saying exactly what they mean.
 const RAISING_LISTS = ['tor-exit', 'reputation', 'operator-deny'];
-const HOUR_MS = 3600 * 1000;
+
+// THE LIST NEVER COUNTED FOR A SPECIAL-PURPOSE ADDRESS, whatever
+// `risk.listsMatchSpecialPurpose` says (#3003, rcbj 2026-12-19: "The
+// default settings should allow risk scoring data to be loaded and basic
+// functionality to work without changes."). FireHOL's level 1 — the list
+// the catalogue suggests — carries the full bogons, 10/8, 172.16/12 and
+// 192.168/16 among them, so with the setting at its default every sign-in
+// from a corporate LAN, a VPN concentrator or a compose network scored
+// reputation ×5, and a person's FIRST sign-in in a product lab was refused.
+// A bogon on a reputation list is there for spoofed traffic on the public
+// internet; a connection from a private address that reached this service
+// came across the operator's own network, and the list says nothing about
+// the person on it. The Tor list never names such an address, and the
+// operator's deny list says what the operator means, so both keep the
+// setting.
+const NEVER_SPECIAL_PURPOSE_LISTS = ['reputation'];
+import RiskProperties = require('./properties');
+const HOUR_MS = RiskProperties.HOUR_MS;
 
 // The population's subject in `sts_risk_feature_counts`.
 const POPULATION = '*';
@@ -342,7 +360,7 @@ const POPULATION = '*';
 // (`tests/risk_engine.js` C2, H1). The count is asked every time until it
 // reaches the bound, and kept once it has.
 // ---------------------------------------------------------------------------
-const POPULATION_KEPT_FROM = 1000;
+const POPULATION_KEPT_FROM = RiskProperties.POPULATION_KEPT_FROM;
 interface HeldUsers {
   n: number;
   at: number;
@@ -517,7 +535,7 @@ const standingsCount = cacheRegistry.register({
 // since the process started, and the page says so. The durations are the
 // last DURATIONS_KEPT, which is what a percentile is taken over.
 // ---------------------------------------------------------------------------
-const DURATIONS_KEPT = 1000;
+const DURATIONS_KEPT = RiskProperties.DURATIONS_KEPT;
 const tally = {
   since: Date.now(),
   assessed: 0,
@@ -544,8 +562,34 @@ const parsedFactors = new Map<string, Json>();
 // How many calibration answers a signal needs before a factor is suggested
 // for it, and how many assessments a window needs before thresholds are:
 // below these a suggestion is noise, and the report says "not enough".
-const MIN_ANSWERS_PER_SIGNAL = 20;
-const MIN_ASSESSMENTS_FOR_THRESHOLDS = 100;
+const MIN_ANSWERS_PER_SIGNAL = RiskProperties.MIN_ANSWERS_PER_SIGNAL;
+const MIN_ASSESSMENTS_FOR_THRESHOLDS =
+  RiskProperties.MIN_ASSESSMENTS_FOR_THRESHOLDS;
+
+// ---------------------------------------------------------------------------
+// A TLS STACK HELD UNTIL THE SIGN-IN SUCCEEDS (#1389). `assessNow()` used to
+// count the JA4 while it scored, before any decision, so a refused attempt
+// taught the model the stack and the next attempt from the same browser was
+// no longer `new-tls-stack`. A sign-in with no session id yet holds the
+// value here and on the assessment (`tlsPending`, enumerable, so a step that
+// crosses to another worker still carries it). `settle()` counts it once,
+// on success. A second settle of the same assessment — WS-Trust settles at
+// the door and again when the session starts — is marked in `tlsLearned`
+// so it does not count twice.
+//
+// Neither map is a registered cache. A JA4 is identifying, and the caches
+// page is not where it belongs. Both are capped the way `parsedFactors` is.
+// ---------------------------------------------------------------------------
+interface PendingTls {
+  realm: string;
+  subject: string;
+  value: string;
+  at: number;
+}
+const pendingTls = new Map<string, PendingTls>();
+const tlsLearned = new Map<string, number>();
+const PENDING_TLS_KEPT = RiskProperties.PENDING_TLS_KEPT;
+const TLS_LEARNED_MS = RiskProperties.TLS_LEARNED_MS;
 
 // One more of `key` in a count table. A hot path's helper, no pair.
 function bump(table: Record<string, number>, key: string): void {
@@ -734,6 +778,17 @@ class RiskEngine {
       // caps the address evidence at MEDIUM — and so caps what the
       // `risk.rescore` job may raise the session to on a list it gains.
       knownContext: !!(modelled && modelled.knownContext),
+      // A TLS-ONLY RISE (#1389): `new-tls-stack` is the only raising signal
+      // and the score without it is below MEDIUM. Absent on an assessment
+      // made before that fact existed, which the policy reads as not
+      // tls-only. The level and the signal stay; the fact only tells the
+      // issuance rules not to step up on the stack alone.
+      tlsOnly: assessment.tlsOnly === true,
+      // THE COUNTRY THE SIGN-IN CAME FROM (#1396), the one dataset answer a
+      // session carries: conditional access's `network.country` condition
+      // reads it for every later issuance on the session, and a country is
+      // not an address. Empty where the address mapped to none.
+      country: String(assessment.country || ''),
       // THE DEVICE, AS A FAMILY (#62 P4): the browser and the operating
       // system without their versions, which is what continuous evaluation
       // compares a later request with. A browser updating itself mid-session
@@ -968,7 +1023,13 @@ class RiskEngine {
       signals: (risk.signals || []).map(String),
       satisfied: RiskEngine.satisfiedBy(amr, acr, kinds),
       enforced: this.enforced(),
-      assessmentId: String(risk.assessmentId || '')
+      assessmentId: String(risk.assessmentId || ''),
+      // Copied, never recomputed: a caller that built the risk by hand and
+      // left the flag off is not tls-only, which is the old step-up.
+      tlsOnly: risk.tlsOnly === true,
+      // The sign-in's country (#1396), for conditional access; empty when
+      // none was mapped.
+      country: String(risk.country || '')
     };
   }
 
@@ -1160,11 +1221,25 @@ class RiskEngine {
         log.debug("Leaving RiskEngine.loadStanding(). None.");
         return null;
       }
+      // THE STANDING CARRIES NO FACTORS (#1389). The subject row keeps the
+      // score and the signal NAMES. Whether the rise was the TLS stack
+      // alone is worked out again from the factors this process holds now,
+      // so another process — and this one after `noteStandingMoved()` drops
+      // and reloads — decides the same way the assessment did. An operator
+      // who changes a factor afterwards can change that reading; the score
+      // on the row does not move with it. A score that is not a number
+      // (`NaN < medium` is false) is not tls-only.
+      const names = String(row.reason || '').split(', ')
+        .filter(function (one: string): boolean {
+          return !!SIGNALS[one];
+        });
+      const factorOf = this.factors().factors;
+      const rows = names.map(function (one: string): Json {
+        return { signal: one, factor: factorOf[one] };
+      });
       const risk = { level: String(row.level), score: Number(row.score),
-                     signals: String(row.reason || '').split(', ')
-                       .filter(function (one: string): boolean {
-                         return !!SIGNALS[one];
-                       }),
+                     signals: names,
+                     tlsOnly: this.tlsOnlyElevation(Number(row.score), rows),
                      assessmentId: String(row.lastAssessment || ''),
                      at: Number(row.updatedAt) || 0 };
       this.holdStanding(realm, subject, username, risk);
@@ -1212,11 +1287,41 @@ class RiskEngine {
   }
 
   /**
+   * The kinds of unusual sign-in told to the person WHATEVER the level
+   * (ASVS 5.0.0 6.3.5, rcbj 2026-11-30): a country new to them, and a Tor
+   * exit. A subset of `alertKindsOf()`'s, read from the same facts; the
+   * other kinds still wait for `mail.signInAlertLevel`.
+   *
+   * @param signals - the evaluators' signals
+   * @param newCountry - whether the country was new to the person
+   * @returns the kinds, each once
+   */
+  static anyLevelKindsOf(signals: Json[], newCountry: boolean): string[] {
+    log.debug("Entering RiskEngine.anyLevelKindsOf().");
+    const kinds: string[] = [];
+    if (newCountry) {
+      kinds.push('new-country');
+    }
+    // ONLY THE TOR LIST, not every address list ALERT_KINDS calls an
+    // anonymiser: the owner's decision names Tor, and the reputation and
+    // deny lists are an operator's calibration, told at the level line.
+    const tor = (signals || []).some(function (s: Json): boolean {
+      return String((s && s.signal) || '') === 'tor-exit';
+    });
+    if (tor) {
+      kinds.push(ALERT_KINDS['tor-exit']);
+    }
+    log.debug("Leaving RiskEngine.anyLevelKindsOf(). " + kinds.join(','));
+    return kinds;
+  }
+
+  /**
    * A sign-in succeeded on this assessment (#2162): where it is at or above
-   * `mail.signInAlertLevel` and shows a kind of unusual sign-in, the person
-   * is mailed — when, roughly where, with what, how, and what was unusual
-   * (`common/mail_uses.ts`'s `signInAlert()`, which tells each kind at most
-   * once in its window). Not a reaction of the risk-response policy: it
+   * `mail.signInAlertLevel` and shows a kind of unusual sign-in, or shows a
+   * new country or a Tor exit at any level (`alertsAnyLevel`, ASVS 5.0.0
+   * 6.3.5), the person is mailed — when, roughly where, with what, how,
+   * and what was unusual (`common/mail_uses.ts`'s `signInAlert()`, which
+   * tells each kind at most once in its window). Not a reaction of the risk-response policy: it
    * decides nothing about anybody's access, it tells the person what they
    * are owed to know. Never throws.
    *
@@ -1238,14 +1343,27 @@ class RiskEngine {
       // The default line.
       wanted = 'MEDIUM';
     }
-    if (!username || a.phase === 'session' || !kinds.length ||
-        (RANK[String(a.level)] || 0) < (RANK[wanted] || RANK.MEDIUM)) {
+    // A NEW COUNTRY OR A TOR EXIT IS TOLD AT ANY LEVEL (ASVS 5.0.0 6.3.5,
+    // rcbj 2026-11-30: "send an alert for new countries or a new Tor
+    // exit"), LOW and UNSCORED included; the other kinds still wait for
+    // the line. "New" for a Tor exit is the outbox's: the kind is told at
+    // most once in `mail.signInAlertWindowS`. An assessment made before
+    // this field existed (a step persisted across an upgrade) carries none
+    // and is told as it was.
+    const always = (Array.isArray(a.alertsAnyLevel) ? a.alertsAnyLevel : [])
+      .map(String).filter(function (k: string): boolean {
+        return kinds.indexOf(k) >= 0;
+      });
+    const atLine = (RANK[String(a.level)] || 0) >=
+      (RANK[wanted] || RANK.MEDIUM);
+    const told = atLine ? kinds : always;
+    if (!username || a.phase === 'session' || !told.length) {
       log.debug("Leaving RiskEngine.signedIn(). Nothing to tell.");
       return false;
     }
     try {
       lazy('../common/mail_uses').signInAlert(username, {
-        kinds: kinds, at: Number(a.at) || 0, city: a.city,
+        kinds: told, at: Number(a.at) || 0, city: a.city,
         subdivision: a.subdivision, country: a.country,
         browser: a.uaFamily, os: a.uaOs, method: a.credentialKind });
     } catch (e) {
@@ -1260,15 +1378,182 @@ class RiskEngine {
   }
 
   // -------------------------------------------------------------------------
+  // WHETHER A TLS-ONLY RISE IS ALL THIS SCORE IS (#1389). True when
+  // `new-tls-stack` is on the score, no other raising signal is, and the
+  // score WITHOUT that factor is below the MEDIUM line. A lowering-only
+  // signal is not another signal. The level and the signal stay on the
+  // assessment; the issuance policy reads the fact and does not step up on
+  // the stack alone. ×2 cannot push a sub-MEDIUM score to HIGH, so the HIGH
+  // rule is unchanged. A factor an operator set large enough that the score
+  // without it is already at the line is not tls-only.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a score is elevated by `new-tls-stack` alone.
+   *
+   * @param score - the assessment's score, after the floor
+   * @param signals - the signals, each with `signal` and `factor`
+   * @returns true when the stack is the only raising signal and the score
+   *   without it is below MEDIUM
+   */
+  private tlsOnlyElevation(score: number, signals: Json[]): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering RiskEngine.tlsOnlyElevation().");
+    const list = signals || [];
+    const tls = list.filter(function (s: Json): boolean {
+      return !!s && s.signal === 'new-tls-stack';
+    });
+    if (!tls.length) {
+      log.debug("Leaving RiskEngine.tlsOnlyElevation(). No TLS signal.");
+      return false;
+    }
+    const raising = list.filter(function (s: Json): boolean {
+      return !!s && !!s.signal && s.signal !== 'model' &&
+        s.signal !== 'new-tls-stack' &&
+        LOWERING_ONLY.indexOf(String(s.signal)) < 0 &&
+        Number(s.factor) > 1;
+    });
+    if (raising.length) {
+      log.debug("Leaving RiskEngine.tlsOnlyElevation(). Another signal.");
+      return false;
+    }
+    const factor = Number(tls[0].factor);
+    if (!(factor > 0)) {
+      log.debug("Leaving RiskEngine.tlsOnlyElevation(). No factor.");
+      return false;
+    }
+    const without = Number(score) / factor;
+    const medium = Number(config.value('risk.mediumScorePercent')) / 100;
+    const only = without < medium;
+    log.debug("Leaving RiskEngine.tlsOnlyElevation(). " + only);
+    return only;
+  }
+
+  // A sign-in succeeded: a session was reached, or the decision permitted
+  // (including development's `observe:`, which issued the ticket). A refusal
+  // carries an error code. A step-up the person can still answer has not
+  // settled yet.
+  /**
+   * Says whether a settle outcome is a sign-in that succeeded.
+   *
+   * @param o - the outcome `settle()` was given
+   * @returns true when the stack may be recorded
+   */
+  static tlsSucceeded(o: Json): boolean {
+    log.debug("Entering RiskEngine.tlsSucceeded().");
+    const outcome = o || {};
+    if (outcome.sessionId) {
+      log.debug("Leaving RiskEngine.tlsSucceeded(). A session.");
+      return true;
+    }
+    if (outcome.errorCode) {
+      log.debug("Leaving RiskEngine.tlsSucceeded(). Refused.");
+      return false;
+    }
+    const decision = String(outcome.decision || '');
+    const ok = decision === 'permit' || decision.indexOf('observe:') === 0;
+    log.debug("Leaving RiskEngine.tlsSucceeded(). " + ok);
+    return ok;
+  }
+
+  // Marks this assessment's stack as counted, and drops marks older than
+  // `TLS_LEARNED_MS`. The id just learned is never the one dropped: WS-Trust
+  // settles twice in one turn, and losing the mark between them would count
+  // the stack twice.
+  private noteTlsLearned(id: string, at: number): void {
+    const { log, now } = this.deps;
+    log.debug("Entering RiskEngine.noteTlsLearned().");
+    const clock = now();
+    tlsLearned.forEach(function (when: number, key: string): void {
+      if (clock - when >= TLS_LEARNED_MS) {
+        tlsLearned.delete(key);
+      }
+    });
+    while (tlsLearned.size >= PENDING_TLS_KEPT) {
+      const oldest = tlsLearned.keys().next().value;
+      if (!oldest || oldest === id) {
+        break;
+      }
+      tlsLearned.delete(oldest);
+    }
+    tlsLearned.set(id, at);
+    log.debug("Leaving RiskEngine.noteTlsLearned().");
+  }
+
+  // Holds one pending stack, dropping the oldest past the cap. The id being
+  // written is kept even when it is already the oldest.
+  private notePendingTls(id: string, row: PendingTls): void {
+    const { log } = this.deps;
+    log.debug("Entering RiskEngine.notePendingTls().");
+    while (pendingTls.size >= PENDING_TLS_KEPT) {
+      const oldest = pendingTls.keys().next().value;
+      if (!oldest || oldest === id) {
+        break;
+      }
+      pendingTls.delete(oldest);
+    }
+    pendingTls.set(id, row);
+    log.debug("Leaving RiskEngine.notePendingTls().");
+  }
+
+  // Counts a held TLS stack once, when the sign-in succeeded, and drops the
+  // pending value either way. The learned mark is set before the increment's
+  // promise settles, because the second settle is in the same turn. A failed
+  // increment leaves the stack unseen for a later sign-in; the mark only
+  // stops that second settle, and is not a retry of this one.
+  private learnTlsStack(realm: string, assessmentId: string,
+                        outcome: Json): void {
+    const { log, store, now } = this.deps;
+    log.debug("Entering RiskEngine.learnTlsStack().");
+    const id = String(assessmentId || '');
+    const held = pendingTls.get(id);
+    const onObject = outcome.assessment
+      ? String(outcome.assessment.tlsPending || '') : '';
+    const value = onObject || (held && held.value) || '';
+    const learnedAt = tlsLearned.get(id) || 0;
+    const fresh = !!(learnedAt && (now() - learnedAt) < TLS_LEARNED_MS);
+    const success = RiskEngine.tlsSucceeded(outcome);
+    const subject = (outcome.assessment &&
+                     String(outcome.assessment.subject || '')) ||
+                    (held && held.subject) || '';
+    const where = String(realm || (held && held.realm) || '');
+    if (value && success && !fresh && subject && where) {
+      const countedAt = now();
+      this.noteTlsLearned(id, countedAt);
+      store.incrementCounts(where, [{ subject: subject,
+        feature: TLS_STACK_FEATURE, value: String(value) }], countedAt,
+        this.sealing())
+        .catch(function (e: Json): void {
+          log.debug("Caught in RiskEngine.learnTlsStack(): " +
+                    ((e && e.message) || e));
+          // The stack stays unseen: a later sign-in from it is new again.
+          // The learned mark only stops a second settle of THIS assessment.
+        });
+    }
+    pendingTls.delete(id);
+    if (outcome.assessment) {
+      delete outcome.assessment.tlsPending;
+    }
+    if (fresh || !success) {
+      tlsLearned.delete(id);
+    }
+    log.debug("Leaving RiskEngine.learnTlsStack().");
+  }
+
+  // -------------------------------------------------------------------------
   // WHAT WAS DECIDED, written onto the assessment (#62 P3): the policy's
   // answer — permit, step-up, refuse, or observed — the policy that gave it,
   // the code of a refusal, and the session it became. Not awaited by the
   // sign-in; never rejects.
+  //
+  // AND THE TLS STACK IS COUNTED HERE, ON SUCCESS ONLY (#1389). The
+  // assessment held it back when it had no session yet. A refusal clears
+  // the pending value and records nothing, so a retry from the same browser
+  // is still `new-tls-stack`.
   // -------------------------------------------------------------------------
   /**
    * Writes onto an assessment what was decided: permit, step-up, refuse or
    * observed, the policy, a refusal's code and the session. Not awaited;
-   * never rejects.
+   * never rejects. Counts a held TLS stack when the sign-in succeeded.
    *
    * @param realm - the realm
    * @param assessmentId - the assessment
@@ -1282,6 +1567,7 @@ class RiskEngine {
       return;
     }
     const o = outcome || {};
+    this.learnTlsStack(realm, assessmentId, o);
     // A SESSION STARTED ON IT: the sign-in succeeded (#2162), and the
     // person is told if it looked unusual. `assessment` and `username` are
     // the door's; a caller that hands neither tells nobody.
@@ -1333,12 +1619,14 @@ class RiskEngine {
   //     with the known-context cap, the floor under a compromising signal
   //     and the UNSCORED rule exactly as `assessNow()` applies them, so an
   //     unchanged device gives the same answer.
-  //   * THE HISTORY MOVES ONCE. The assessment counted the attempt — its
-  //     total, address, browser, TLS stack, credential, and the failures it
-  //     read — and held back only the device feature; this counts that one
-  //     feature, as `registered:<id>` for the person's own device and as the
-  //     fingerprint otherwise. An assessment never amended (a sign-in that
-  //     never reached a session) counts no device at all.
+  //   * THE HISTORY MOVES ONCE, FOR THE DEVICE. The assessment counted the
+  //     attempt — its total, address, browser, credential, and the failures
+  //     it read — and held back the device feature. The TLS stack is held
+  //     back the same way when the assessment had no session yet (#1389),
+  //     and `settle()` counts it on success; this does not. This counts the
+  //     device feature, as `registered:<id>` for the person's own device and
+  //     as the fingerprint otherwise. An assessment never amended (a sign-in
+  //     that never reached a session) counts no device at all.
   //   * THE ROW, THE STANDING AND THE REACTIONS follow a CHANGE only: the
   //     same row rewritten, the standing set to the amended level, and the
   //     risk-response policy asked about the move from the assessed level
@@ -1420,13 +1708,20 @@ class RiskEngine {
       capped: capped ? capped.why : '',
       device: RiskEngine.deviceOnAssessment(fact, own) });
     const amended: Json = Object.assign({}, assessment, {
-      signals: [model].concat(signals), score: score, level: level });
+      signals: [model].concat(signals), score: score, level: level,
+      // Recomputed: a device signal that arrived here is another raising
+      // signal, and a stale tls-only flag must not survive it (#1389).
+      tlsOnly: this.tlsOnlyElevation(score, signals) });
     delete amended.deviceAwaited;
     // The alert's kinds follow the amended signals and level (#2162); a new
     // country is the assessment's, which the device does not move.
-    amended.alerts = RiskEngine.alertKindsOf(signals, level,
+    const amendedNewCountry =
       (Array.isArray(assessment.alerts) ? assessment.alerts : [])
-        .indexOf('new-country') >= 0);
+        .indexOf('new-country') >= 0;
+    amended.alerts = RiskEngine.alertKindsOf(signals, level,
+                                             amendedNewCountry);
+    amended.alertsAnyLevel = RiskEngine.anyLevelKindsOf(signals,
+                                                        amendedNewCountry);
     const context = assessment.sessionContext;
     if (context) {
       Object.defineProperty(amended, 'sessionContext', {
@@ -1469,7 +1764,8 @@ class RiskEngine {
       if (changed) {
         await store.amendAssessment({ realm: realm, id: amended.id,
           signals: amended.signals, score: amended.score,
-          level: amended.level }, sealing);
+          level: amended.level, tlsOnly: amended.tlsOnly === true },
+          sealing);
         await store.upsertSubject({ realm: realm, subject: subject,
           score: amended.score, level: amended.level,
           reason: amended.signals.filter(function (s: Json): boolean {
@@ -1738,13 +2034,16 @@ class RiskEngine {
   // THE LISTS THAT COUNT for an address (#226): every match whose category
   // is a signal — except, while `risk.listsMatchSpecialPurpose` is off, a
   // list that RAISES risk matching a loopback, private, link-local or
-  // reserved address. It is ON by default: a list says what it says, and
-  // FireHOL's level 1 carries the bogons on purpose. Off is for a service
-  // tested on one machine, or run behind a bridge or a NAT that every
-  // person arrives through, where a bogon on a list is a signal on
-  // everybody. The set of addresses is the one the outbound rules refuse to
-  // dial (`federation_http.ts`'s `internalAddressProblem()`), so this
-  // service has one opinion of what is internal, not two.
+  // reserved address. It is ON by default: the Tor and deny lists say what
+  // they say. Off is for a service tested on one machine, or run behind a
+  // bridge or a NAT that every person arrives through, where an address on
+  // a list is a signal on everybody. THE REPUTATION LIST IS SET ASIDE FOR
+  // SUCH AN ADDRESS EITHER WAY (#3003, `NEVER_SPECIAL_PURPOSE_LISTS`):
+  // FireHOL's level 1 carries the bogons, and a bogon there is about the
+  // public internet, not the operator's own network. The set of addresses
+  // is the one the outbound rules refuse to dial (`federation_http.ts`'s
+  // `internalAddressProblem()`), so this service has one opinion of what
+  // is internal, not two.
   // -------------------------------------------------------------------------
   private countedLists(found: Json, address: string): Json[] {
     const { log, config, lazy } = this.deps;
@@ -1752,11 +2051,14 @@ class RiskEngine {
     const all = (found.lists || []).filter(function (l: Json): boolean {
       return !!SIGNALS[l.category];
     });
+    const matchesSpecial =
+      config.value('risk.listsMatchSpecialPurpose') !== false;
     const raising = all.filter(function (l: Json): boolean {
-      return RAISING_LISTS.indexOf(l.category) >= 0;
+      return RAISING_LISTS.indexOf(l.category) >= 0 &&
+        (!matchesSpecial ||
+         NEVER_SPECIAL_PURPOSE_LISTS.indexOf(l.category) >= 0);
     });
-    if (!raising.length ||
-        config.value('risk.listsMatchSpecialPurpose') !== false) {
+    if (!raising.length) {
       log.debug("Leaving RiskEngine.countedLists(). " + all.length + ".");
       return all;
     }
@@ -2099,6 +2401,10 @@ class RiskEngine {
     });
     const level = modelled.score === null && !evidence.length ? 'UNSCORED'
       : this.levelOf(score);
+    // Before the row, so the record keeps the fact the policy is about to
+    // read (#1389). The pending stack is set AFTER the row, as
+    // `deviceAwaited` is: the store must not keep a value `settle()` learns.
+    const tlsOnly = this.tlsOnlyElevation(score, signals);
     const assessment: Json = {
       realm: realm, id: randomId(), at: at,
       // `user` for a sign-in; `session` for a live session whose context
@@ -2165,7 +2471,7 @@ class RiskEngine {
                   // beside the browser. Never a key, never a thumbprint.
                   device: RiskEngine.deviceOnAssessment(registered, own)
                 }].concat(signals),
-      score: score, level: level, decision: 'observe'
+      score: score, level: level, tlsOnly: tlsOnly, decision: 'observe'
     };
     await store.recordAssessment(assessment, sealing);
     // WHAT THE PERSON WOULD BE TOLD OF (#2162), on the answer only — set
@@ -2177,6 +2483,8 @@ class RiskEngine {
     const newCountry = enough && !riskModel.missing(attempt.country) &&
       user.count('country', attempt.country) === 0;
     assessment.alerts = RiskEngine.alertKindsOf(signals, level, newCountry);
+    assessment.alertsAnyLevel = RiskEngine.anyLevelKindsOf(signals,
+                                                           newCountry);
 
     // THE HISTORY MOVES ON, after the score was taken against it — for a
     // sign-in. A live session's re-assessment (#62 P4) is not an attempt to
@@ -2218,9 +2526,19 @@ class RiskEngine {
       });
     });
     move(POPULATION, 'user', subject);
-    if (context.tlsStack || context.ja4) {
-      move(subject, TLS_STACK_FEATURE,
-           String(context.tlsStack || context.ja4));
+    // THE TLS STACK IS NOT COUNTED UNTIL THE SIGN-IN SUCCEEDS (#1389). A
+    // sign-in is assessed before any session exists (`sessionId` empty) and
+    // before the issuance policy is asked, so counting the JA4 here taught a
+    // refused attempt's browser to the history and the retry was no longer
+    // `new-tls-stack`. A session that already exists — a door that assessed
+    // after the sign-in, or a caller that named one — still counts it now.
+    // A live session's re-assessment (`phase` `session`) still pushes the
+    // feature onto `moves` and does not increment (`counting` is false), and
+    // holds nothing pending, because nothing settles it as a sign-in.
+    const tlsValue = String(context.tlsStack || context.ja4 || '');
+    const holdTls = !!tlsValue && counting && !String(input.sessionId || '');
+    if (tlsValue && !holdTls) {
+      move(subject, TLS_STACK_FEATURE, tlsValue);
     }
     if (deviceFeature && !awaiting) {
       move(subject, DEVICE_ID_FEATURE, deviceFeature);
@@ -2272,6 +2590,16 @@ class RiskEngine {
     if (awaiting) {
       assessment.deviceAwaited = { fingerprint: String(context.device || ''),
                                    enough: enough };
+    }
+    // THE STACK `settle()` COUNTS ON SUCCESS (#1389), on the answer only —
+    // after the row, so the store does not keep it — and enumerable, because
+    // the answer may cross a persisted step onto another worker, whose map
+    // does not hold it. The process-local map covers a settle that is given
+    // the id and not the object (the KDC, WS-Trust's door).
+    if (holdTls) {
+      assessment.tlsPending = tlsValue;
+      this.notePendingTls(String(assessment.id), {
+        realm: realm, subject: subject, value: tlsValue, at: at });
     }
     // ASSESSED AFTER THE SESSION STARTED (a door that assessed nothing
     // before, `authn.ts`'s `assessRisk()`): the sign-in has succeeded, so
@@ -2486,6 +2814,19 @@ class RiskEngine {
              (decided.reactions.join(', ') || 'nothing') +
              (observed.length ? ' (observed only: ' + observed.join(', ') +
                                 ')' : '') + '.');
+    // ONGOING EVALUATION (#1396). A risk change asks conditional access
+    // again. A throw here must not reject respond(): the reactions above
+    // already ran.
+    try {
+      lazy('../conditional-access/ca_service').reevaluate(change.username,
+        (change.signals || []).join(','));
+    } catch (e) {
+      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
+      // This class's logger has warn, not error. The code stays on the line.
+      log.warn(errorCodes.tag('STS-CA-0002') +
+        'risk: conditional access could not be reevaluated for ' +
+        change.username + ': ' + ((e && e.message) || e));
+    }
     log.debug("Leaving RiskEngine.respond().");
     return { reactions: decided.reactions, taken: taken, observed: observed,
              failed: failed, alreadySent: alreadySent };
@@ -2496,58 +2837,67 @@ class RiskEngine {
     const { log, lazy } = this.deps;
     log.debug("Entering RiskEngine.take(). " + reaction);
     const reason = (change.signals || []).join(', ');
-    if (reaction === 'risk-announce') {
-      await lazy('../ssf/ssf').riskAutoEmit({ username: change.username,
-        sub: change.subject, previous: change.previousLevel,
-        current: change.level, reason: reason });
-    } else if (reaction === 'risk-end-sessions') {
-      // A sign-in's reaction ends only what was held BEFORE it (#226; see
-      // noteChange()), and nothing when nothing was — an empty selection
-      // is a GLOBAL logout to `terminate()`, which would end exactly the
-      // session this is sparing.
-      const before = Array.isArray(change.heldBefore)
-        ? change.heldBefore : null;
-      if (before && !before.length) {
-        log.debug("Leaving RiskEngine.take(). Nothing was held before.");
-        return;
+    switch (reaction) {
+      case 'risk-announce':
+        await lazy('../ssf/ssf').riskAutoEmit({ username: change.username,
+          sub: change.subject, previous: change.previousLevel,
+          current: change.level, reason: reason });
+        break;
+      case 'risk-end-sessions': {
+        // A sign-in's reaction ends only what was held BEFORE it (#226; see
+        // noteChange()), and nothing when nothing was — an empty selection
+        // is a GLOBAL logout to `terminate()`, which would end exactly the
+        // session this is sparing.
+        const before = Array.isArray(change.heldBefore)
+          ? change.heldBefore : null;
+        if (before && !before.length) {
+          log.debug("Leaving RiskEngine.take(). Nothing was held before.");
+          return;
+        }
+        const ended = lazy('../common/account_state').endEverything(
+          change.username, { actor: 'risk scoring', channel: 'internal',
+            selection: before || undefined,
+            // A policy decided it (#242): the risk-response rule.
+            initiatingEntity: 'policy',
+            by: 'the person\'s risk going to ' + change.level +
+                (reason ? ' (' + reason + ')' : '') });
+        if (ended && ended.ended === false) {
+          throw new Error(String(ended.message || 'nothing was ended'));
+        }
+        break;
       }
-      const ended = lazy('../common/account_state').endEverything(
-        change.username, { actor: 'risk scoring', channel: 'internal',
-          selection: before || undefined,
-          // A policy decided it (#242): the risk-response rule.
-          initiatingEntity: 'policy',
-          by: 'the person\'s risk going to ' + change.level +
-              (reason ? ' (' + reason + ')' : '') });
-      if (ended && ended.ended === false) {
-        throw new Error(String(ended.message || 'nothing was ended'));
+      case 'risk-credential-compromise': {
+        const signals = lazy('../ssf/account_signals');
+        // WHICH CREDENTIAL: the security key where the evidence is its model
+        // (#62 P5), the password otherwise.
+        const aKey = (change.signals || []).indexOf(
+          'authenticator-compromised') >= 0;
+        await signals.credentialCompromised({
+          username: change.username,
+          credentialType: aKey ? signals.KEY_CREDENTIAL_TYPE : 'password',
+          initiatingEntity: 'system',
+          reasonAdmin: change.username + '\'s risk went to ' + change.level +
+                       ' on evidence about their ' +
+                       (aKey ? 'security key' : 'password') + ' (' + reason +
+                       ').',
+          reasonUser: aKey
+            ? 'The model of security key you signed in with is reported ' +
+              'compromised. Replace it.'
+            : 'Your password may be known to somebody else. Change it.' });
+        break;
       }
-    } else if (reaction === 'risk-credential-compromise') {
-      const signals = lazy('../ssf/account_signals');
-      // WHICH CREDENTIAL: the security key where the evidence is its model
-      // (#62 P5), the password otherwise.
-      const aKey = (change.signals || []).indexOf(
-        'authenticator-compromised') >= 0;
-      await signals.credentialCompromised({
-        username: change.username,
-        credentialType: aKey ? signals.KEY_CREDENTIAL_TYPE : 'password',
-        initiatingEntity: 'system',
-        reasonAdmin: change.username + '\'s risk went to ' + change.level +
-                     ' on evidence about their ' +
-                     (aKey ? 'security key' : 'password') + ' (' + reason +
-                     ').',
-        reasonUser: aKey
-          ? 'The model of security key you signed in with is reported ' +
-            'compromised. Replace it.'
-          : 'Your password may be known to somebody else. Change it.' });
-    } else if (reaction === 'risk-disable') {
-      const done = lazy('../common/account_state').setDisabled(
-        change.username, true, { actor: 'risk scoring', via: 'internal',
-          door: 'risk scoring', riscReason: 'hijacking',
-          by: 'risk scoring disabling the account (its risk went to ' +
-              change.level + ' at a score of ' + change.score + ')',
-          reason: 'risk ' + change.level + ' (' + reason + ')' });
-      if (!done || !done.ok) {
-        throw new Error(((done && done.errors) || ['not disabled']).join(' '));
+      case 'risk-disable': {
+        const done = lazy('../common/account_state').setDisabled(
+          change.username, true, { actor: 'risk scoring', via: 'internal',
+            door: 'risk scoring', riscReason: 'hijacking',
+            by: 'risk scoring disabling the account (its risk went to ' +
+                change.level + ' at a score of ' + change.score + ')',
+            reason: 'risk ' + change.level + ' (' + reason + ')' });
+        if (!done || !done.ok) {
+          throw new Error(((done && done.errors) ||
+            ['not disabled']).join(' '));
+        }
+        break;
       }
     }
     log.debug("Leaving RiskEngine.take().");
@@ -2690,6 +3040,10 @@ class RiskEngine {
         })),
       score: score, level: level, decision: 'rescore'
     };
+    // A fresh raising signal beside a held TLS stack is no longer tls-only
+    // (#1389). Set before the row and before `riskOf()`, which copies it
+    // onto the standing the session then carries.
+    assessment.tlsOnly = this.tlsOnlyElevation(score, assessment.signals);
     await store.recordAssessment(assessment, sealing);
     const before = await store.subjectOf(realm, subject, sealing);
     await store.upsertSubject({ realm: realm, subject: subject,

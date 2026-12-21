@@ -32,7 +32,7 @@
 // (`docker compose restart` rather than `up`) has nothing to unwrap, and it
 // starts without the start-up secrets — the management API client then gets a
 // secret minted at start, and an operator gets in through an application of
-// their own (`docs/v1.2.0/management-api.md`). It says so on stderr.
+// their own (`docs/v1.2.x/management-api.md`). It says so on stderr.
 //
 // WHY A SCRIPT RUN AS ROOT, AND NOT THE SERVICE READING THE STORE ITSELF: the
 // service seeds its management API client as it LOADS, before anything
@@ -49,6 +49,11 @@ const https = require('https');
 // To stderr: stdout is what the command evaluates.
 const log = require('bunyan').createLogger({ name: 'sts-startup-secrets',
   level: process.env.LOG_LEVEL || 'info', stream: process.stderr });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NO_CONTENT: 204 };
 
 const ADDR = process.env.STS_BAO_ADDR || process.env.STS_KEYS_KEK_VAULT ||
              'https://openbao:8200';
@@ -62,14 +67,18 @@ const OUT_DIR = process.env.STS_STARTUP_SECRETS_DIR || '/run/sts-startup';
 const SERVICE_UID = Number(process.env.STS_BAO_SERVICE_UID || 10001);
 const SERVICE_GID = Number(process.env.STS_BAO_SERVICE_GID || 10001);
 // THE FIELDS `openbao/seed.js` WRITES, and the setting's variable each one is
-// delivered as. `common/delivered_secrets.ts` lists the same six settings.
+// delivered as. `common/delivered_secrets.ts` lists the same seven settings.
 const FIELDS = [
   { field: 'adminApiClientSecret', env: 'ADMIN_API_CLIENT_SECRET' },
   { field: 'krb5KrbtgtPassword', env: 'KRB5_KRBTGT_PASSWORD' },
   { field: 'krb5ServicePassword', env: 'KRB5_SERVICE_PASSWORD' },
   { field: 'edgeSecret', env: 'STS_EDGE_SECRET' },
   { field: 'adminBootstrapPassword', env: 'STS_ADMIN_BOOTSTRAP_PASSWORD' },
-  { field: 'scimDigestPassword', env: 'SCIM_DIGEST_PASSWORD' }
+  { field: 'scimDigestPassword', env: 'SCIM_DIGEST_PASSWORD' },
+  // #2412: the token the database login's rotation writes secret/sts-database
+  // with.
+  { field: 'databasePasswordWriteCredential',
+    env: 'STS_DATABASE_PASSWORD_WRITE_CREDENTIAL' }
 ];
 
 let ca = null;
@@ -175,7 +184,7 @@ async function main() {
                                wrapping);
   const token = unwrapped.body && unwrapped.body.auth &&
                 unwrapped.body.auth.client_token;
-  if (unwrapped.status !== 200 || !token) {
+  if (unwrapped.status !== HttpStatus.OK || !token) {
     throw new Error('the start-up token for ' + NODE + ' could not be ' +
                     'unwrapped (' + errorsOf(unwrapped) + '). It is single-' +
                     'use: either somebody else unwrapped it — and has the ' +
@@ -187,12 +196,13 @@ async function main() {
                           token);
   // Revoked whether or not the read worked: it has no other use.
   const revoked = await call('POST', '/v1/auth/token/revoke-self', {}, token);
-  if (revoked.status !== 204 && revoked.status !== 200) {
+  if (revoked.status !== HttpStatus.NO_CONTENT && revoked
+    .status !== HttpStatus.OK) {
     log.warn('startup-secrets: the start-up token could not be revoked (' +
              errorsOf(revoked) + '); it expires on its own.');
   }
   const values = (read.body && read.body.data && read.body.data.data) || null;
-  if (read.status !== 200 || !values) {
+  if (read.status !== HttpStatus.OK || !values) {
     throw new Error('the start-up token for ' + NODE + ' could not read ' +
                     'secret/' + SECRET_PATH + ' (' + errorsOf(read) + ').');
   }

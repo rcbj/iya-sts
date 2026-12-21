@@ -33,6 +33,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'social_idp_signins',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const { SocialIdps } = require(path.join(ROOT, 'companion', 'social_idps'));
@@ -229,7 +230,8 @@ function childMain() {
                                    '/federation/login/' + rel);
       for (let hop = 0; hop < 16; hop += 1) {
         const at = whereNext(response);
-        if (response.status >= 300 && response.status < 400 && at) {
+        if (response.status >= HttpStatus.MULTIPLE_CHOICES && response
+          .status < HttpStatus.BAD_REQUEST && at) {
           response = await request('GET',
                                    new URL(at, response.final).toString());
           continue;
@@ -302,7 +304,7 @@ function childMain() {
       const entry = entryOf(name);
       const stopped = response.status + ' ' + response.final + ' ' +
                       String(response.text || '').slice(0, 400);
-      note(response.status === 200 && !!entry,
+      note(response.status === HttpStatus.OK && !!entry,
            id + ': signs in ' + account.subject,
            stopped);
       if (!entry) {
@@ -385,7 +387,7 @@ async function run(t) {
     const missing = SocialIdps.ids().filter(function (id) {
       return page.text.indexOf('href="/social/' + id + '"') < 0;
     });
-    t.check(page.status === 200 && missing.length === 0 &&
+    t.check(page.status === HttpStatus.OK && missing.length === 0 &&
             page.text.indexOf('generic-oidc') < 0 &&
             page.text.indexOf('generic-oauth2') < 0 &&
             !/<script/i.test(page.text),
@@ -405,7 +407,10 @@ async function run(t) {
     }
   });
   const child = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'],
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'],
     { env: Object.assign(clean, {
         LOG_LEVEL: 'fatal', SOCIAL_ROOT: ROOT, SOCIAL_OUT: out }),
       encoding: 'utf8', timeout: 420000, maxBuffer: 64 * 1024 * 1024 });

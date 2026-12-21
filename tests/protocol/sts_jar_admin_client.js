@@ -54,6 +54,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 const testCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -145,7 +146,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -224,18 +225,18 @@ async function clientHost(tls) {
     const path = String(req.url || "").split("?")[0];
     hits.push(path);
     if (path === "/jwks") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ keys: [ES.jwk, RS.jwk] }));
       return;
     }
     const name = path.replace(/^\/req\//, "");
     if (objects[name]) {
-      res.writeHead(200,
+      res.writeHead(HttpStatus.OK,
         { "Content-Type": "application/oauth-authz-req+jwt" });
       res.end(objects[name]);
       return;
     }
-    res.writeHead(404);
+    res.writeHead(HttpStatus.NOT_FOUND);
     res.end();
   };
   const server = tls ? https.createServer(tls, handler)
@@ -297,7 +298,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -375,7 +376,8 @@ async function goodRequest(realm, host) {
   });
   r = await authnSignin.signInWithJar(rb, r.location,
     { action: "login", username: PERSON, password: PASSWORD }, b.jar);
-  for (let hops = 0; hops < 6 && (r.status === 302 || r.status === 303) &&
+  for (let hops = 0; hops < 6 && (r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
        !urls.isAt(r.location, REDIRECT); hops++) {
     r = await b.go("GET", r.location);
   }
@@ -394,7 +396,7 @@ async function goodRequest(realm, host) {
         .toString("base64") });
   check(realm + ": and the code is redeemed with the object's PKCE " +
         "verifier", function () {
-    assert.strictEqual(token.status, 200, token.text.slice(0, 300));
+    assert.strictEqual(token.status, HttpStatus.OK, token.text.slice(0, 300));
   });
   log.debug("Leaving goodRequest().");
 }
@@ -459,7 +461,8 @@ async function product(plainHost) {
                             form({ application: APP }));
   check(PROD + ": a client registering a plain-http request_uri is refused " +
         "at the create, and nothing is dialled", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/RFC 9101 section 5\.2/.test(refused.text),
               refused.text.slice(0, 300));
     assert.ok(!(listed.json && listed.json.found), listed.text.slice(0, 200));
@@ -478,16 +481,20 @@ async function product(plainHost) {
   const secure = await clientHost(await testCa.listenerCertificate(ca, HOST));
   try {
     await makeClient(PROD, secure);
-    // A PRODUCT REALM DIALS NOTHING AT A PRIVATE ADDRESS (2026-10-13). The
-    // jwks_uri, and since ASVS 5.0.0 1.3.6 the request_uri itself, go
-    // through the federation outbound policy, which in product resolves the
-    // name once and refuses a loopback, private, link-local or reserved
-    // address (`mode.dialsInternalAddresses()`), with no override. The
-    // compose stacks' `tests` container is such an address, so there the
-    // product half asserts that refusal; only a job host with a public
-    // address can see the object verified (the first full run on develop
-    // 754d4c29 failed asserting the success).
+    // A PRODUCT REALM WHOSE OUTBOUND LIST ADMITS NO PRIVATE ADDRESS DIALS
+    // NOTHING AT ONE (2026-10-13, #2587). The jwks_uri, and since ASVS
+    // 5.0.0 1.3.6 the request_uri itself, go through the federation
+    // outbound policy, which then resolves the name once and refuses a
+    // loopback, private, link-local or reserved address
+    // security.outboundAllowedHosts does not admit. The compose stacks'
+    // `tests` container is such an address, so there the product half
+    // writes a list that names HOST and admits no internal address, and
+    // asserts that refusal; only a job host with a public address can see
+    // the object verified (the first full run on develop 754d4c29 failed
+    // asserting the success). The default list dials it.
     if (await isPrivateHost(HOST)) {
+      await setting(PROD, "security.outboundAllowedHosts",
+                    net.isIP(HOST) ? "unlisted.invalid" : HOST);
       await privateKeysRefused(PROD, secure);
     } else {
       await goodRequest(PROD, secure);
@@ -570,7 +577,15 @@ async function test() {
            "; the client's host is " + HOST);
   await ok(base + "/admin-api/realms/create",
            { id: PROD, domain: PROD + ".example.net", name: "#293 product",
-             overrides: { "global.mode": "product" } },
+             // Product's empty outbound list (#2481) would refuse the
+             // client's host by name before the private-address rule
+             // `privateKeysRefused()` asserts, and before the request on a
+             // public host; the realm names it, as an operator would, and
+             // keeps the default's internal groups (#2587), since the host's
+             // address on the stack's network is private.
+             overrides: { "global.mode": "product",
+                          "security.outboundAllowedHosts":
+                            HOST + ",private,loopback" } },
            "created the product realm");
   await ok(base + "/admin-api/realms/create",
            { id: DEV, domain: DEV + ".example.net",

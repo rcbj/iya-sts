@@ -37,6 +37,7 @@ const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_wstrust_register");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const W = require("./wstrust_wire_kit.js").wsKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const PASSWORD = "Wsr-Passw0rd!-" + K.rand(4);
@@ -187,7 +188,7 @@ async function users(P, D) {
   const carl = await delegatedRow(P, "wsr-carl");
   K.check("D1. product: a delegation the policy refused (STS-WSTRUST-0018) " +
           "leaves its subject without the delegated method", function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1);
     assert.ok(!carl.delegated, carl.text.slice(0, 600));
   });
@@ -204,7 +205,7 @@ async function users(P, D) {
   }
   K.check("D3. product: an allowed delegation records its subject, as a " +
           "delegated subject", function () {
-    assert.strictEqual(ok.status, 200, K.shown(ok));
+    assert.strictEqual(ok.status, HttpStatus.OK, K.shown(ok));
     assert.ok(dana.delegated, dana.text.slice(0, 600));
   });
   const dev = await ask(D, "wsr-erin", "OnBehalfOf");
@@ -215,7 +216,7 @@ async function users(P, D) {
   }
   K.check("D4. development: an anonymous OnBehalfOf is issued, and its " +
           "subject recorded as delegated", function () {
-    assert.strictEqual(dev.status, 200, K.shown(dev));
+    assert.strictEqual(dev.status, HttpStatus.OK, K.shown(dev));
     assert.ok(erin.delegated, erin.text.slice(0, 600));
   });
   log.debug("Leaving users().");

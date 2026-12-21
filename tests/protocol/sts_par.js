@@ -68,6 +68,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_par");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const SECRET = "par-client-secret-" + K.rand(16);
@@ -248,7 +249,7 @@ async function discoveryAndFlow() {
     headers: { Authorization: K.basic("par-a", SECRET) }, form: form });
   check("B1. a push is 201 { request_uri, expires_in }, JSON, no-store, a " +
         "256-bit base64url reference and the default 60 s", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.ok(/application\/json/.test(r.headers.get("content-type")));
     assert.ok(/no-store/.test(r.headers.get("cache-control") || ""));
     assert.ok(/^urn:ietf:params:oauth:request_uri:[A-Za-z0-9_-]{43}$/.test(
@@ -258,7 +259,7 @@ async function discoveryAndFlow() {
   const uri = r.json.request_uri;
   const second = await push(D, "par-a");
   check("B2. two pushes are two references", function () {
-    assert.strictEqual(second.status, 201);
+    assert.strictEqual(second.status, HttpStatus.CREATED);
     assert.notStrictEqual(second.json.request_uri, uri);
   });
   let row = await listed(D, uri);
@@ -296,7 +297,7 @@ async function discoveryAndFlow() {
   r = await redeem(D, "par-a", params.get("code"));
   check("B7. the code redeems with the pushed PKCE challenge's verifier",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(r.json.access_token && r.json.id_token);
   });
   row = await listed(D, uri, { state: "spent" });
@@ -312,7 +313,8 @@ async function discoveryAndFlow() {
   });
   check("B9. a replay of a spent request_uri is refused 400 on this " +
         "server, recorded STS-OAUTH-0412", function () {
-    assert.ok(refused(replay.answer, 400, "invalid_request_uri",
+    assert.ok(refused(replay.answer, HttpStatus.BAD_REQUEST,
+                      "invalid_request_uri",
                       /already used/), K.shown(replay.answer));
     assert.ok(replay.rose >= 1);
   });
@@ -328,14 +330,14 @@ async function section23() {
     return K.send(rb + "/oauth2/par");
   });
   check("C1. GET is 405 with Allow: POST (STS-OAUTH-0401)", function () {
-    assert.strictEqual(c.answer.status, 405);
+    assert.strictEqual(c.answer.status, HttpStatus.METHOD_NOT_ALLOWED);
     assert.strictEqual(c.answer.headers.get("allow"), "POST");
     assert.ok(c.rose >= 1);
   });
   let r = await K.send(rb + "/oauth2/par", { method: "PUT",
                                             form: pushForm() });
   check("C2. and so is PUT", function () {
-    assert.strictEqual(r.status, 405);
+    assert.strictEqual(r.status, HttpStatus.METHOD_NOT_ALLOWED);
   });
   await K.set(D, "oauth2.parMaxBodyBytes", 1024);
   try {
@@ -348,9 +350,10 @@ async function section23() {
   }
   check("C3. a push past oauth2.parMaxBodyBytes is 413 (STS-OAUTH-0402), " +
         "and one under it is not", function () {
-    assert.strictEqual(c.answer.status, 413, K.shown(c.answer));
+    assert.strictEqual(c.answer.status, HttpStatus.CONTENT_TOO_LARGE, K.shown(c
+      .answer));
     assert.ok(c.rose >= 1);
-    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.status, HttpStatus.CREATED);
   });
   c = await K.coded(D, "STS-OAUTH-0403", function () {
     return K.send(rb + "/oauth2/par", { headers: {
@@ -359,19 +362,21 @@ async function section23() {
       raw: JSON.stringify(pushForm()) });
   });
   check("C4. a JSON body is refused (STS-OAUTH-0403)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request",
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request",
                       /x-www-form-urlencoded/), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   r = await push(D, "par-a", { max_age: "not-a-number" });
   check("C5. a malformed parameter is refused", function () {
-    assert.ok(refused(r, 400, "invalid_request"), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request"), K
+      .shown(r));
   });
   r = await K.send(rb + "/oauth2/par", {
     headers: { Authorization: K.basic("par-a", SECRET) },
     form: new URLSearchParams(pushForm()).toString() + "&state=again" });
   check("C6. a repeated state is refused", function () {
-    assert.ok(refused(r, 400, "invalid_request", /repeats state/),
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /repeats state/),
               K.shown(r));
   });
   r = await K.send(rb + "/oauth2/par", {
@@ -379,10 +384,11 @@ async function section23() {
     form: new URLSearchParams(pushForm()).toString() +
       "&resource=" + encodeURIComponent("https://api1.par.example/") +
       "&resource=" + encodeURIComponent("https://api2.par.example/") });
-  const two = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  const two = r.status === HttpStatus.CREATED ? await listed(D, r.json
+    .request_uri) : null;
   check("C7. resource may repeat (RFC 8707), and both are kept",
         function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.ok(two && Array.isArray(two.parameters.resource) &&
               two.parameters.resource.length === 2,
               JSON.stringify(two && two.parameters));
@@ -393,7 +399,7 @@ async function section23() {
   });
   check("C8. request_uri in a push is refused (section 2.1, " +
         "STS-OAUTH-0404)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request",
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request",
                       /MUST NOT be provided/), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -402,7 +408,8 @@ async function section23() {
   });
   check("C9. a push naming no client is refused (STS-OAUTH-0405)",
         function () {
-    assert.ok(refused(c.answer, 400, "invalid_request", /requires client_id/),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /requires client_id/),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -411,7 +418,7 @@ async function section23() {
   });
   check("C10. a body client_id that is not the authenticated client is " +
         "refused (STS-OAUTH-0406)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request",
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request",
                       /must\s+be the same client/), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -435,12 +442,13 @@ async function section23() {
     assert.deepStrictEqual(statuses.map(function (one) {
       return one.status;
     }), [201, 201, 201]);
-    assert.strictEqual(rate.answer.status, 429, K.shown(rate.answer));
+    assert.strictEqual(rate.answer.status, HttpStatus.TOO_MANY_REQUESTS, K
+      .shown(rate.answer));
     assert.ok(Number(rate.answer.headers.get("retry-after")) > 0);
     assert.ok(rate.rose >= 1);
   });
   check("C12. and another client is not affected", function () {
-    assert.strictEqual(other.status, 201, K.shown(other));
+    assert.strictEqual(other.status, HttpStatus.CREATED, K.shown(other));
   });
 
   log.info("=== D. validated as an authorization request ===");
@@ -467,9 +475,10 @@ async function section23() {
     r = await push(D, "par-a", one[1]);
     check(one[0], function () {
       if (one[2]) {
-        assert.ok(refused(r, 400, one[2], one[3]), K.shown(r));
+        assert.ok(refused(r, HttpStatus.BAD_REQUEST, one[2], one[3]), K
+          .shown(r));
       } else {
-        assert.strictEqual(r.status, 400, K.shown(r));
+        assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
       }
     });
   }
@@ -498,16 +507,18 @@ async function clientAuthentication() {
   log.debug("Entering clientAuthentication().");
   log.info("=== E. client authentication as at the token endpoint ===");
   let r = await push(D, "par-a", {}, { secret: "wrong-secret" });
-  let row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  let row = r.status === HttpStatus.CREATED ? await listed(D, r.json
+    .request_uri) : null;
   check("E1. development: a wrong secret is observed, not refused, and " +
         "the push is not authenticated", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.client_authenticated, false);
   });
   r = await push(D, "par-public", {}, { basic: false });
-  row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  row = r.status === HttpStatus.CREATED ? await listed(D, r.json.request_uri) :
+    null;
   check("E2. a public client pushes with client_id alone", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.client_authenticated, false);
   });
   const audiences = [
@@ -521,9 +532,10 @@ async function clientAuthentication() {
   for (const one of audiences) {
     r = await push(D, "par-jwt", {}, { basic: false,
                                        form: assertionForm(one[1]) });
-    row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+    row = r.status === HttpStatus.CREATED ? await listed(D, r.json
+      .request_uri) : null;
     check(one[0], function () {
-      assert.strictEqual(r.status, 201, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
       assert.strictEqual(row && row.client_authenticated, one[2]);
       if (one[2]) {
         assert.strictEqual(row.authentication_method, "private_key_jwt");
@@ -533,42 +545,46 @@ async function clientAuthentication() {
   r = await push(R9700, "par-a", {}, { secret: "wrong-secret" });
   check("E7. RFC 9700 mode: a wrong secret at PAR is 401 invalid_client " +
         "with the Basic challenge", function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
     assert.strictEqual(r.json.error, "invalid_client");
     assert.ok(/^Basic /.test(r.headers.get("www-authenticate") || ""));
   });
   r = await push(R9700, "par-a");
   check("E8. and the right one is accepted", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
   });
   r = await K.send(K.rb(R9700) + "/oauth2/par", {
     form: assertionForm("https://somebody-else.example/token") });
   check("E9. RFC 9700 mode: a client assertion for another audience is " +
         "refused", function () {
-    assert.ok(refused(r, 401, "invalid_client"), K.shown(r));
+    assert.ok(refused(r, HttpStatus.UNAUTHORIZED, "invalid_client"), K
+      .shown(r));
   });
   r = await push(R21, "par-a", { client_secret: SECRET });
   check("E10. OAuth 2.1 mode: Basic and a body secret together are refused",
         function () {
-    assert.ok(refused(r, 400, "invalid_request", /2\.4/), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request", /2\.4/), K
+      .shown(r));
   });
   r = await push(R21, "par-a", { redirect_uri: undefined });
-  row = r.status === 201 ? await listed(R21, r.json.request_uri) : null;
+  row = r.status === HttpStatus.CREATED ? await listed(R21, r.json
+    .request_uri) : null;
   check("E11. OAuth 2.1 mode: a push with no redirect_uri takes the one " +
         "registered (section 4.1.1)", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.redirect_uri, REDIRECT);
   });
   r = await push(PROD, "par-public", {}, { basic: false });
   check("E12. product mode: a PUBLIC client may push without a credential",
         function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.ok(r.json.request_uri);
   });
   r = await push(PROD, "par-a", {}, { basic: false });
   check("E13. product mode: a CONFIDENTIAL client that presents no " +
         "credential is still refused 401", function () {
-    assert.ok(refused(r, 401, "invalid_client"), K.shown(r));
+    assert.ok(refused(r, HttpStatus.UNAUTHORIZED, "invalid_client"), K
+      .shown(r));
   });
   log.debug("Leaving clientAuthentication().");
 }
@@ -583,7 +599,8 @@ async function atTheAuthorizationEndpoint() {
   });
   check("F1. an unknown request_uri is refused 400, not redirected " +
         "(STS-OAUTH-0410)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request_uri", /not one this/),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request_uri",
+                      /not one this/),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -594,20 +611,20 @@ async function atTheAuthorizationEndpoint() {
   });
   check("F2. another client's request_uri is refused (STS-OAUTH-0413)",
         function () {
-    assert.ok(refused(c.answer, 400, "invalid_request_uri",
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request_uri",
                       /different client/), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   r = await authorize(D, { request_uri: uri });
   check("F3. a request_uri with no client_id is refused", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   c = await K.coded(D, "STS-OAUTH-0414", function () {
     return authorize(D, { client_id: "par-a", request_uri: uri }, "/parAS");
   });
   check("F4. a request_uri pushed at the default authorization server is " +
         "refused at a named one (STS-OAUTH-0414)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request_uri",
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request_uri",
                       /authorization server/), K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -620,7 +637,8 @@ async function atTheAuthorizationEndpoint() {
   check("F5. one pushed at the named server works there, and not at the " +
         "default one", function () {
     assert.ok(K.toSignIn(there), K.shown(there));
-    assert.ok(refused(here, 400, "invalid_request_uri"), K.shown(here));
+    assert.ok(refused(here, HttpStatus.BAD_REQUEST, "invalid_request_uri"), K
+      .shown(here));
   });
   await K.set(D, "oauth2.parRequestUriLifetimeS", 5);
   let shortUri;
@@ -639,7 +657,8 @@ async function atTheAuthorizationEndpoint() {
   });
   check("F7. an expired request_uri is refused (STS-OAUTH-0411)",
         function () {
-    assert.ok(refused(c.answer, 400, "invalid_request_uri", /expired/),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request_uri",
+                      /expired/),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -648,16 +667,16 @@ async function atTheAuthorizationEndpoint() {
   r = await push(R9700, "par-a", { redirect_uri: UNREGISTERED });
   check("G1. RFC 9700 mode, setting off: an unregistered redirect_uri is " +
         "refused at the push", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(/redirect/i.test(r.json.error_description || ""));
   });
   await K.set(R9700, "oauth2.parAllowUnregisteredRedirectUris", true);
   r = await push(R9700, "par-a", { redirect_uri: UNREGISTERED });
-  const relaxed = r.status === 201 ? r.json.request_uri : "";
+  const relaxed = r.status === HttpStatus.CREATED ? r.json.request_uri : "";
   const row = relaxed ? await listed(R9700, relaxed) : null;
   check("G2. setting on: an AUTHENTICATED client may push one, and the " +
         "row says so", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.redirect_uri_unregistered, true);
   });
   const run = await flow(R9700, "par-a", relaxed);
@@ -669,13 +688,13 @@ async function atTheAuthorizationEndpoint() {
                  { secret: "wrong" });
   check("G4. a client whose credential fails gets no such thing",
         function () {
-    assert.strictEqual(r.status, 401, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, K.shown(r));
   });
   r = await push(R9700, "par-public", { redirect_uri: UNREGISTERED },
                  { basic: false });
   check("G5. a PUBLIC client may not push an unregistered redirect_uri " +
         "even with the setting on (section 7.2)", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   r = await push(R9700, "par-a", { redirect_uri: UNREGISTERED });
   const later = r.json && r.json.request_uri;
@@ -683,7 +702,7 @@ async function atTheAuthorizationEndpoint() {
   r = await authorize(R9700, { client_id: "par-a", request_uri: later });
   check("G6. turned off after the push, the authorization endpoint " +
         "refuses the same request_uri (section 7.4)", function () {
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     assert.ok(!K.toSignIn(r));
   });
   log.debug("Leaving atTheAuthorizationEndpoint().");
@@ -715,7 +734,8 @@ async function requirePolicy() {
   });
   check("H2. a plain authorization request is refused 400 on this server " +
         "(STS-OAUTH-0419)", function () {
-    assert.ok(refused(plain.answer, 400, "invalid_request", /not pushed/),
+    assert.ok(refused(plain.answer, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /not pushed/),
               K.shown(plain.answer));
     assert.ok(plain.rose >= 1);
   });
@@ -724,7 +744,7 @@ async function requirePolicy() {
   });
   let w = await K.appSet(D, "par-b",
                          "oauthRequirePushedAuthorizationRequests", "TRUE");
-  assert.strictEqual(w.status, 200, K.shown(w));
+  assert.strictEqual(w.status, HttpStatus.OK, K.shown(w));
   let r = await authorize(D, Object.assign({ client_id: "par-b" },
                                            pushForm()));
   const notB = await authorize(D, Object.assign({ client_id: "par-a" },
@@ -734,7 +754,8 @@ async function requirePolicy() {
                                     request_uri: pb.json.request_uri });
   check("H4. a client carrying require_pushed_authorization_requests is " +
         "refused a plain request, by name", function () {
-    assert.ok(refused(r, 400, "invalid_request", /par-b/), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request", /par-b/), K
+      .shown(r));
   });
   check("H5. and another client is not; the requiring client's pushed " +
         "request works", function () {
@@ -744,7 +765,8 @@ async function requirePolicy() {
   w = await K.appSet(D, "par-b", "oauthRequirePushedAuthorizationRequests",
                      "maybe");
   check("H6. a write of \"maybe\" is refused at the registry", function () {
-    assert.ok(w.status >= 400 || (w.json && w.json.ok === false),
+    assert.ok(w.status >= HttpStatus.BAD_REQUEST || (w.json && w.json
+      .ok === false),
               K.shown(w));
   });
   await K.appSet(D, "par-b", "oauthRequirePushedAuthorizationRequests",
@@ -755,7 +777,7 @@ async function requirePolicy() {
   const registered = r.json || {};
   check("H7. RFC 7591 registration records require_pushed_authorization_" +
         "requests, and echoes it", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(registered.require_pushed_authorization_requests,
                        true);
   });
@@ -763,7 +785,8 @@ async function requirePolicy() {
     response_type: "code", redirect_uri: REDIRECT,
     code_challenge: PKCE.challenge, code_challenge_method: "S256" });
   check("H8. and the registered client is then held to it", function () {
-    assert.ok(refused(r, 400, "invalid_request", /not pushed/), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /not pushed/), K.shown(r));
   });
   const reg = await K.coded(D, "STS-REG-0120", function () {
     return K.send(rb + "/oauth2/register", { json: {
@@ -772,7 +795,8 @@ async function requirePolicy() {
   });
   check("H9. a registration giving it as a string is refused " +
         "invalid_client_metadata (STS-REG-0120)", function () {
-    assert.ok(refused(reg.answer, 400, "invalid_client_metadata"),
+    assert.ok(refused(reg.answer, HttpStatus.BAD_REQUEST,
+                      "invalid_client_metadata"),
               K.shown(reg.answer));
     assert.ok(reg.rose >= 1);
   });
@@ -789,7 +813,8 @@ async function requirePolicy() {
   check("H10. a named authorization server publishing the requirement " +
         "refuses a plain request, and the default server does not",
         function () {
-    assert.ok(refused(r, 400, "invalid_request", /parReq/), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request", /parReq/), K
+      .shown(r));
     assert.ok(K.toSignIn(atDefault), K.shown(atDefault));
   });
   await K.ok(api + "/remove", { profile: "parReq",
@@ -825,10 +850,11 @@ async function requestObjects() {
   const auth = { Authorization: K.basic("par-a", SECRET) };
   let r = await K.send(rb + "/oauth2/par", { headers: auth,
     form: { request: object({ state: "from-object" }) } });
-  const row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  const row = r.status === HttpStatus.CREATED ? await listed(D, r.json
+    .request_uri) : null;
   check("I1. a signed request object pushed alone is verified and kept as " +
         "its parameters", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.source, "request");
     assert.strictEqual(row.request_object_alg, "ES256");
     assert.strictEqual(row.parameters.state, "from-object");
@@ -844,27 +870,31 @@ async function requestObjects() {
   });
   check("I3. authorization parameters beside the object are refused " +
         "(STS-OAUTH-0409)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_request", /section 3/),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /section 3/),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
   r = await K.send(rb + "/oauth2/par", { headers: auth,
     form: { request: object({ client_id: "par-b" }) } });
   check("I4. an object naming another client_id is refused", function () {
-    assert.ok(refused(r, 400, "invalid_request_object"), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request_object"), K
+      .shown(r));
   });
   r = await K.send(rb + "/oauth2/par", { headers: auth,
     form: { request: object({ client_id: undefined }) } });
   check("I5. an authenticated client's object with no client_id claim is " +
         "refused", function () {
-    assert.ok(refused(r, 400, "invalid_request_object", /no client_id claim/),
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request_object",
+                      /no client_id claim/),
               K.shown(r));
   });
   r = await K.send(rb + "/oauth2/par", { headers: auth, form: {
     request: object({}, { kid: "nobody" }).slice(0, -8) + "AAAAAAAA" } });
   check("I6. an object whose signature does not verify is refused",
         function () {
-    assert.ok(refused(r, 400, "invalid_request_object"), K.shown(r));
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request_object"), K
+      .shown(r));
   });
   await K.appSet(D, "par-ro", "oauthRequireSignedRequestObject", "TRUE");
   const plain = await K.coded(D, "STS-OAUTH-0415", function () {
@@ -872,7 +902,7 @@ async function requestObjects() {
   });
   check("I7. a plain push from a client requiring signed objects is " +
         "refused (section 2.3, STS-OAUTH-0415)", function () {
-    assert.ok(refused(plain.answer, 400, "invalid_request",
+    assert.ok(refused(plain.answer, HttpStatus.BAD_REQUEST, "invalid_request",
                       /signed request object is/), K.shown(plain.answer));
     assert.ok(plain.rose >= 1);
   });
@@ -883,7 +913,8 @@ async function requestObjects() {
   r = await authorize(D, { client_id: "par-ro", request_uri: plainUri });
   check("I8. pushed plain before the requirement, refused at the " +
         "authorization endpoint after it (section 7.4)", function () {
-    assert.ok(refused(r, 400, "invalid_request", /pushed as plain/),
+    assert.ok(refused(r, HttpStatus.BAD_REQUEST, "invalid_request",
+                      /pushed as plain/),
               K.shown(r));
   });
   await K.appSet(D, "par-ro", "oauthRequireSignedRequestObject", "FALSE");
@@ -898,10 +929,11 @@ async function dpopAndMarkers() {
   const parUrl = ISS + "/oauth2/par";
   let r = await push(D, "par-a", {},
                      { headers: { DPoP: K.dpop(key, "POST", parUrl) } });
-  let row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  let row = r.status === HttpStatus.CREATED ? await listed(D, r.json
+    .request_uri) : null;
   check("J1. a DPoP proof at the push binds the request to its key",
         function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row && row.dpop_jkt, K.thumbprint(key.jwk));
     assert.strictEqual(row.parameters.dpop_jkt, K.thumbprint(key.jwk));
   });
@@ -911,7 +943,7 @@ async function dpopAndMarkers() {
   check("J2. the code it bought is refused without a proof from that key",
         function () {
     assert.ok(p && p.get("code"), K.shown(run.final));
-    assert.strictEqual(r.status, 400, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
   });
   // A CODE IS PRESENTED ONCE, WHATEVER THE OUTCOME (#424): a second code
   // bought the same way is the one redeemed with the proof.
@@ -923,7 +955,7 @@ async function dpopAndMarkers() {
                    { DPoP: K.dpop(key, "POST", ISS + "/oauth2/token") });
   check("J3. and a code bought the same way is redeemed with one",
         function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(/dpop/i.test(r.json.token_type || ""));
   });
   let c = await K.coded(D, "STS-OAUTH-0417", function () {
@@ -933,7 +965,8 @@ async function dpopAndMarkers() {
   });
   check("J4. a dpop_jkt naming another key than the proof is refused " +
         "(STS-OAUTH-0417)", function () {
-    assert.ok(refused(c.answer, 400, "invalid_dpop_proof", /same key/),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_dpop_proof",
+                      /same key/),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -947,7 +980,7 @@ async function dpopAndMarkers() {
   check("J5. a proof made for another URL is refused, recorded with the " +
         "checker's htu code STS-OAUTH-0106",
         function () {
-    assert.ok(refused(c.answer, 400, "invalid_dpop_proof"),
+    assert.ok(refused(c.answer, HttpStatus.BAD_REQUEST, "invalid_dpop_proof"),
               K.shown(c.answer));
     assert.ok(c.rose >= 1);
   });
@@ -955,10 +988,11 @@ async function dpopAndMarkers() {
   log.info("=== K. this service's own markers are not the client's ===");
   r = await push(D, "par-a", { authn_error: "access_denied",
                                consent_error: "access_denied" });
-  row = r.status === 201 ? await listed(D, r.json.request_uri) : null;
+  row = r.status === HttpStatus.CREATED ? await listed(D, r.json.request_uri) :
+    null;
   check("K1. a push cannot pre-load the sign-in or consent screens' own " +
         "round-trip fields", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
     assert.strictEqual(row.parameters.authn_error, undefined);
     assert.strictEqual(row.parameters.consent_error, undefined);
   });
@@ -994,7 +1028,7 @@ async function offAndFull() {
   }
   check("L1. switched off, a push is 404 invalid_request (STS-OAUTH-0400)",
         function () {
-    assert.ok(refused(off.answer, 404, "invalid_request"),
+    assert.ok(refused(off.answer, HttpStatus.NOT_FOUND, "invalid_request"),
               K.shown(off.answer));
     assert.ok(off.rose >= 1);
   });
@@ -1018,16 +1052,17 @@ async function offAndFull() {
   check("M1. the eleventh push to a realm holding ten is 503 " +
         "temporarily_unavailable (STS-OAUTH-0408)", function () {
     assert.ok(fills.every(function (one) {
-      return one.status === 201;
+      return one.status === HttpStatus.CREATED;
     }), fills.map(function (one) {
       return one.status;
     }).join(","));
-    assert.ok(refused(full.answer, 503, "temporarily_unavailable"),
+    assert.ok(refused(full.answer, HttpStatus.SERVICE_UNAVAILABLE,
+                      "temporarily_unavailable"),
               K.shown(full.answer));
     assert.ok(full.rose >= 1);
   });
   check("M2. and another realm is unaffected", function () {
-    assert.strictEqual(r.status, 201, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, K.shown(r));
   });
   log.debug("Leaving offAndFull().");
 }
@@ -1077,10 +1112,12 @@ async function administrator() {
                                     request_uri: kept.json.request_uri });
   check("N5. an administrator deletes a pushed request once; the " +
         "request_uri is then unknown", function () {
-    assert.strictEqual(del.status, 200, K.shown(del));
-    assert.ok(again.status >= 400 || (again.json && again.json.ok === false),
+    assert.strictEqual(del.status, HttpStatus.OK, K.shown(del));
+    assert.ok(again.status >= HttpStatus.BAD_REQUEST || (again.json && again
+      .json.ok === false),
               K.shown(again));
-    assert.ok(refused(gone, 400, "invalid_request_uri"), K.shown(gone));
+    assert.ok(refused(gone, HttpStatus.BAD_REQUEST, "invalid_request_uri"), K
+      .shown(gone));
   });
   m = await monitor(D, { per: "200" });
   const a = (m.clients || []).find(function (one) {

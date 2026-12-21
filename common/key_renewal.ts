@@ -7,7 +7,7 @@
 //
 // ===========================================================================
 // THREE RENEWALS NOTHING DID ON ITS OWN, ON THE SCHEDULER (#2220, ASVS 5.0.0
-// Level 3; the Known gaps of docs/v1.2.0/key-management.md).
+// Level 3; the Known gaps of docs/v1.2.x/key-management.md).
 //
 // This module decides WHEN; what each renewal IS belongs to the module that
 // owns the key, as `common/signing_rotation.ts` decides when a signing key
@@ -33,8 +33,10 @@
 //                                     its key is as old as its setting asks
 //                                     (keys.credentialSignerRotationInterval
 //                                     Days), through `credential_signer.js`'s
-//                                     `rotateFamilyAsync()`; the one it
-//                                     replaces stays published and accepted.
+//                                     `rotateFamiliesAsync()`, every family
+//                                     due made first and joined in one write
+//                                     (#2781); the one it replaces stays
+//                                     published and accepted.
 //   `keys.encryption-key-rotate`      cluster, realm; hourly. Replaces the
 //                                     request object encryption keys, the
 //                                     OpenID4VCI request-encryption key and
@@ -44,6 +46,18 @@
 //                                     the new one published first and the old
 //                                     one still decrypting for
 //                                     `keys.encryptionKeyOverlapDays`.
+//   `pki.hsm-key-destroy`             cluster, service; daily (#2354).
+//                                     Destroys a CA key in the HSM that no
+//                                     CA holds any more, once
+//                                     `pki.hsmKeyDestroyGraceDays` have
+//                                     passed and its certificate has
+//                                     expired — `common/pki.js`'s
+//                                     `sweepHsmCaKeys()` and
+//                                     `destroySupersededHsmCaKey()`, whose
+//                                     header argues what "nothing needs it"
+//                                     means. Each key audited. No Run now:
+//                                     a destruction is irreversible, and
+//                                     waits for its schedule.
 //
 // **THE AGE OF A KEY IS COUNTED FROM WHEN IT WAS FIRST SEEN HERE**, in a
 // small per-realm store of this module's (`keys.renewalClock`, a kid to an
@@ -55,7 +69,7 @@
 // own keys' first sight. The two key schedules are off in development mode
 // (`mode.rotatesSigningKeys()`), whose keys are made anew at every start.
 //
-// A LIBRARY (rule 3): it registers three jobs and no route, built by
+// A LIBRARY (rule 3): it registers four jobs and no route, built by
 // `common/protocol_stack.ts` beside `common/signing_rotation` (23b-ii-c).
 // Everything it drives is reached lazily.
 // ===========================================================================
@@ -65,6 +79,7 @@ import config = require('./config');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -74,7 +89,10 @@ const CA_JOB = 'pki.ca-renew';
 const CREDENTIAL_JOB = 'keys.credential-signer-rotate';
 /** The request-decryption key rotation job. */
 const ENCRYPTION_JOB = 'keys.encryption-key-rotate';
-const HOUR_MS = 3600000;
+/** The superseded HSM CA key destruction job (#2354). */
+const HSM_DESTROY_JOB = 'pki.hsm-key-destroy';
+import CommonProperties = require('./properties');
+const HOUR_MS = CommonProperties.HOUR_MS;
 const DAY_MS = 86400000;
 
 // ---------------------------------------------------------------------------
@@ -122,6 +140,8 @@ class KeyRenewal {
   static readonly CREDENTIAL_JOB = CREDENTIAL_JOB;
   /** The request-decryption key rotation job. */
   static readonly ENCRYPTION_JOB = ENCRYPTION_JOB;
+  /** The superseded HSM CA key destruction job (#2354). */
+  static readonly HSM_DESTROY_JOB = HSM_DESTROY_JOB;
 
   /**
    * Builds the instance over its dependencies.
@@ -273,11 +293,16 @@ class KeyRenewal {
                    renewed: renewed };
         }
         const one = due[i];
-        const done = await pki().renewCaCertificate(one.scope, one.tier,
-                                                    one.useCase, nowMs);
         const named = one.tier + (one.useCase ? ' ' + one.useCase : '') +
                       ' of ' + (one.tier === 'root' ? 'the service'
                                 : '"' + (one.scope || 'default') + '"');
+        // EACH AUTHORITY ITS OWN UNIT (#1590 P7): a renewal that fails
+        // undoes only itself, and the next tier is still planned.
+        const done = await writeScope.item('the renewal of the ' + named +
+                                           ' CA', function (): Json {
+          return pki().renewCaCertificate(one.scope, one.tier, one.useCase,
+                                          nowMs);
+        });
         if (done && done.ok && done.renewed) {
           renewed.push({ scope: one.scope, tier: one.tier,
                          useCase: one.useCase, from: done.from,
@@ -325,6 +350,101 @@ class KeyRenewal {
                       (waiting ? ', ' + waiting + ' waiting for a parent'
                                : ''),
              renewed: renewed };
+  }
+
+  // -------------------------------------------------------------------------
+  // THE SUPERSEDED CA KEYS IN THE HSM (#2354).
+  // -------------------------------------------------------------------------
+  /**
+   * Why the destruction of superseded HSM CA keys is off, or ''.
+   *
+   * @returns the reason
+   */
+  hsmDestroyOffReason(): string {
+    const { log, config, pki } = this.deps;
+    log.debug("Entering KeyRenewal.hsmDestroyOffReason().");
+    let why = '';
+    if (!(Number(config.value('pki.hsmKeyDestroyGraceDays')) > 0)) {
+      why = 'pki.hsmKeyDestroyGraceDays is 0, so superseded CA keys stay ' +
+            'in the token';
+    } else if (!pki().caKeysInHsm().token &&
+               !pki().hsmCaKeyPlan().keys.length) {
+      why = 'no CA key is held in an HSM here';
+    }
+    log.debug("Leaving KeyRenewal.hsmDestroyOffReason(). " + (why || 'on'));
+    return why;
+  }
+
+  /**
+   * The scheduled run: every CA key in the HSM that no CA holds, past its
+   * grace and its certificate's validity, destroyed in its token, each one
+   * audited. A key that could not be destroyed fails the run (with its
+   * code) after the others have been tried; the next run tries it again.
+   *
+   * @param ctx - the scheduler's run context
+   * @returns a promise of `{ summary, destroyed }`
+   */
+  async destroySupersededHsmKeys(ctx?: Json): Promise<Json> {
+    const { log, pki, audit, errorCodes } = this.deps;
+    log.debug("Entering KeyRenewal.destroySupersededHsmKeys().");
+    const nowMs = ctx && ctx.nowMs ? ctx.nowMs() : this.deps.now();
+    const swept = pki().sweepHsmCaKeys(nowMs);
+    const destroyed: Json[] = [];
+    const failed: Json[] = [];
+    for (let i = 0; i < swept.due.length; i++) {
+      if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
+        log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). No " +
+                  "longer the owner.");
+        return { summary: destroyed.length + ' destroyed; stopped, this ' +
+                          'node no longer owns the run',
+                 destroyed: destroyed };
+      }
+      const done = await pki().destroySupersededHsmCaKey(swept.due[i], nowMs);
+      const named = 'the ' + (done.label || 'CA') + ' key' +
+                    (done.tier === 'root' ? ''
+                      : ' of "' + (done.scope || 'default') + '"');
+      const detail = { id: done.id, scope: done.scope, tier: done.tier,
+                       useCase: done.useCase, label: done.label };
+      if (done.ok) {
+        destroyed.push(Object.assign({ objects: done.objects }, detail));
+        audit().record({
+          action: 'pki.ca.hsm-key-destroy', protocol: 'PKI',
+          channel: 'scheduler', outcome: 'success',
+          summary: 'The superseded HSM key of ' + named + ' was destroyed ' +
+                   'in its token (' + done.objects + ' object(s))',
+          detail: Object.assign({ objects: done.objects }, detail)
+        });
+      } else {
+        const why = (done.errors || []).join(' ');
+        const code = errorCodes.codeOf(done) || 'STS-PKI-0331';
+        failed.push(Object.assign({ why: why, code: code }, detail));
+        audit().record({
+          action: 'pki.ca.hsm-key-destroy', protocol: 'PKI',
+          channel: 'scheduler', outcome: 'failure', errorCode: code,
+          summary: 'The superseded HSM key of ' + named + ' was not ' +
+                   'destroyed',
+          detail: Object.assign({ why: why }, detail)
+        });
+      }
+    }
+    const hard = failed.filter(function (one: Json): boolean {
+      return one.code === 'STS-PKI-0331';
+    });
+    if (hard.length) {
+      log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). " +
+                hard.length + " failed.");
+      throw errorCodes.mark(new Error(hard.length + ' superseded HSM CA ' +
+        'key(s) could not be destroyed: ' + hard.map(function (one: Json) {
+          return (one.label || one.id) + ' (' + one.why + ')';
+        }).join('; ')), 'STS-PKI-0331');
+    }
+    const waiting = swept.superseded - swept.due.length;
+    log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). " +
+              destroyed.length + " destroyed.");
+    return { summary: destroyed.length + ' destroyed' +
+                      (waiting > 0 ? ', ' + waiting + ' waiting' : '') +
+                      (failed.length ? ', ' + failed.length + ' kept' : ''),
+             destroyed: destroyed };
   }
 
   // -------------------------------------------------------------------------
@@ -404,53 +524,70 @@ class KeyRenewal {
       });
       self.forgetOthers('vc:', kept);
     });
-    const rotated: Json[] = [];
-    for (let i = 0; i < due.length; i++) {
-      if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
-        break;
-      }
-      let done = null;
-      try {
-        done = await this.inRealm(realmId, function (): Json {
-          return credentialSigner().rotateFamilyAsync(set,
-            due[i].familySlot, keys().CURVE_KEY_SPECS);
-        });
-      } catch (e) {
-        log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-PKI-0312') +
-                  'key renewal: the "' + (realmId || 'default') + '" ' +
-                  'realm\'s ' + due[i].familySlot + ' credential signer ' +
-                  'could not be rotated: ' + ((e && e.message) || e) +
-                  '. It goes on signing.');
-        audit().record({
-          action: 'keys.credential-signer.rotate', protocol: 'Keys',
-          channel: 'scheduler', outcome: 'failure', realm: realmId,
-          errorCode: errorCodes.codeOf(e) || 'STS-PKI-0312',
-          summary: 'The ' + due[i].familySlot + ' credential signer could ' +
-                   'not be rotated',
-          detail: { family: due[i].familySlot,
-                    why: String((e && e.message) || e) }
-        });
-        log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
-                  "Failed.");
-        throw errorCodes.mark(new Error('the ' + due[i].familySlot +
-          ' credential signer could not be rotated: ' +
-          ((e && e.message) || e)), errorCodes.codeOf(e) || 'STS-PKI-0312');
-      }
-      this.inRealm(realmId, function (): void {
-        self.firstSeen('vc:' + done.to, nowMs);
+    if (!due.length || (ctx && typeof ctx.stillOwner === 'function' &&
+                        !ctx.stillOwner())) {
+      log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
+                "Nothing to rotate.");
+      return { summary: '0 rotated of ' + families.length + ' famil' +
+                        (families.length === 1 ? 'y' : 'ies'),
+               rotated: [] };
+    }
+    const names = due.map(function (one: Json): string {
+      return String(one.familySlot);
+    });
+    // EVERY FAMILY DUE, MADE FIRST AND JOINED ONCE (#2781): a refusal while
+    // making any of them leaves the realm with the signers it had. Each
+    // family names the key it moves on from, so a run beside another
+    // rotates a family once. Not an item (#1590 P7, the #2766 review): the
+    // join is `keystore.remember()`, which no unit can put back, and a
+    // refused run joined nothing.
+    let done: Json = null;
+    try {
+      done = await this.inRealm(realmId, function (): Json {
+        return credentialSigner().rotateFamiliesAsync(set,
+          due.map(function (one: Json): Json {
+            return { familySlot: one.familySlot,
+                     fromKid: one.current.publicJwk.kid };
+          }), keys().CURVE_KEY_SPECS);
       });
-      rotated.push({ family: due[i].familySlot, from: done.from,
-                     to: done.to });
+    } catch (e) {
+      const code = errorCodes.codeOf(e) || 'STS-PKI-0312';
+      log.error(errorCodes.tag(code) + 'key renewal: the "' +
+                (realmId || 'default') + '" realm\'s ' + names.join(', ') +
+                ' credential signer(s) could not be rotated: ' +
+                ((e && e.message) || e) + '. None of them moved, and each ' +
+                'goes on signing.');
+      audit().record({
+        action: 'keys.credential-signer.rotate', protocol: 'Keys',
+        channel: 'scheduler', outcome: 'failure', realm: realmId,
+        errorCode: code,
+        summary: 'The ' + names.join(', ') + ' credential signer(s) could ' +
+                 'not be rotated',
+        detail: { family: names.join(', '), families: names,
+                  why: String((e && e.message) || e) }
+      });
+      log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
+                "Failed.");
+      throw errorCodes.mark(new Error('the ' + names.join(', ') +
+        ' credential signer(s) could not be rotated: ' +
+        ((e && e.message) || e)), code);
+    }
+    const rotated: Json[] = [];
+    (done.rotated || []).forEach(function (one: Json): void {
+      self.inRealm(realmId, function (): void {
+        self.firstSeen('vc:' + one.to, nowMs);
+      });
+      rotated.push({ family: one.family, from: one.from, to: one.to });
       audit().record({
         action: 'keys.credential-signer.rotate', protocol: 'Keys',
         channel: 'scheduler', outcome: 'success', realm: realmId,
-        summary: 'The ' + due[i].familySlot + ' credential signer moved on ' +
-                 'to ' + done.to + '; ' + done.from + ' is retired and ' +
+        summary: 'The ' + one.family + ' credential signer moved on ' +
+                 'to ' + one.to + '; ' + one.from + ' is retired and ' +
                  'stays published',
-        detail: { family: due[i].familySlot, from: done.from, to: done.to,
-                  slot: done.slot }
+        detail: { family: one.family, from: one.from, to: one.to,
+                  slot: one.slot }
       });
-    }
+    });
     log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
               rotated.length + ".");
     return { summary: rotated.length + ' rotated of ' + families.length +
@@ -554,6 +691,10 @@ class KeyRenewal {
       return { summary: 'not rotated: this node no longer owns the run',
                rotated: [] };
     }
+    // ONE GENERATION (#2781): every kind due is made first and the set is
+    // offered once, so a refusal leaves every key as it was. Not an item
+    // (#1590 P7, the #2766 review): nothing a unit could put back is
+    // written, and a refused rotation wrote nothing.
     const done = await keys().rotateEncryptionKeys(realmId, kinds,
       this.encryptionOverlapMs(), 'a scheduled rotation of the ' +
       'request-decryption keys (' + kinds.join(', ') + ')');
@@ -594,9 +735,9 @@ class KeyRenewal {
              rotated: done.rotated };
   }
 
-  // The three jobs, registered once per process.
+  // The four jobs, registered once per process.
   /**
-   * Registers the three jobs, once per process.
+   * Registers the four jobs, once per process.
    *
    * @returns whether they were registered now
    */
@@ -629,6 +770,28 @@ class KeyRenewal {
       manual: false,
       run: function (ctx: Json): Promise<Json> {
         return self.renewCasDue(ctx);
+      }
+    });
+    s.register({
+      id: HSM_DESTROY_JOB,
+      title: 'Superseded HSM CA key destruction',
+      describe: 'Destroys a certificate authority key in the HSM that no ' +
+                'CA holds any more (a reissued Issuing CA, a rebuilt ' +
+                'branch, a replaced Root, a removed realm) once ' +
+                'pki.hsmKeyDestroyGraceDays have passed and the last ' +
+                'certificate over the key has expired, so the token does ' +
+                'not fill. Each destruction is audited and irreversible.',
+      owner: 'common/key_renewal.ts',
+      kind: 'cluster', scope: 'service',
+      everyMs: function (): number {
+        return DAY_MS;
+      },
+      off: function (): string {
+        return self.hsmDestroyOffReason();
+      },
+      manual: false,
+      run: function (ctx: Json): Promise<Json> {
+        return self.destroySupersededHsmKeys(ctx);
       }
     });
     s.register({
@@ -713,6 +876,17 @@ export = {
   CA_JOB: CA_JOB,
   CREDENTIAL_JOB: CREDENTIAL_JOB,
   ENCRYPTION_JOB: ENCRYPTION_JOB,
+  HSM_DESTROY_JOB: HSM_DESTROY_JOB,
+  /**
+   * Forwards to `KeyRenewal.destroySupersededHsmKeys()` on the installed
+   * instance (#2354).
+   */
+  destroySupersededHsmKeys: slot.forward('destroySupersededHsmKeys'),
+  /**
+   * Forwards to `KeyRenewal.hsmDestroyOffReason()` on the installed
+   * instance.
+   */
+  hsmDestroyOffReason: slot.forward('hsmDestroyOffReason'),
   /** Forwards to `KeyRenewal.renewCasDue()` on the installed instance. */
   renewCasDue: slot.forward('renewCasDue'),
   /**

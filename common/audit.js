@@ -92,9 +92,15 @@ const replication = require('../persistence/persistence_replication');
 // the service. See common/error_codes.js for why a code is recorded here and
 // never sent to the client whose request produced it.
 const errorCodes = require('./error_codes');
+// A LEAF: a row is written outside the caller's unit of work (#1590 P1).
+const writeScope = require('../persistence/write_scope');
 // WHO A REQUEST CAME FROM (2026-09-18). A LEAF (rule 3) that `helpers.js`
 // already requires, so it adds nothing to what this file loads.
 const clientAddress = require('./client_address');
+// THE ONE CRYPTO MODULE (rule 3r), for its constant-time compare of the
+// checksums below (ASVS 5.0.0 11.2.4). A LEAF that requires nothing here and
+// that `helpers.js` has already loaded, so this is a cache hit.
+const { constantTimeEquals } = require('./crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 // ---------------------------------------------------------------------------
@@ -304,7 +310,15 @@ const CATEGORIES = [
     what: 'A message was queued, sent, captured, dead-lettered or refused ' +
           '(a rate ceiling, an opt-out, no address), and the mail ' +
           'channel\'s own acts: a retry, a test message, a template saved. ' +
-          'A row names the recipient and the category, never the body.' }
+          'A row names the recipient and the category, never the body.' },
+  // THE TRANSACTION REGISTRY (#2447). Its own category because the question
+  // is "was this identifier used, and by whom", and the row names the hash
+  // of the identifier. The identifier itself is a secret for one call.
+  { category: 'transaction', label: 'Transactions',
+    what: 'A transaction was created, redeemed, settled, revoked, retired, ' +
+          'or refused. The row names the hash of the id and, once one ' +
+          'exists, the redemption id. It does not carry the id or the ' +
+          'status handle.' }
 ];
 
 /**
@@ -573,6 +587,11 @@ const ACTIONS = [
   { action: 'keys.rotate.emergency', category: 'service',
     label: 'A realm\'s signing keys were rotated in an EMERGENCY: ' +
            'certificates revoked for keyCompromise, sessions ended' },
+  // A next key whose certificate was revoked (#1392). It had signed nothing,
+  // so it is replaced rather than promoted.
+  { action: 'keys.next-replaced', category: 'service',
+    label: 'A realm\'s next signing key was replaced after its ' +
+           'certificate was revoked' },
   // CLIENT-SECRET EXPIRY (#49 P5): the daily sweep's two warnings.
   { action: 'application.secret-expiring', category: 'admin',
     label: 'An application\'s client secret expires soon' },
@@ -586,6 +605,10 @@ const ACTIONS = [
   { action: 'pki.ca.renew', category: 'service',
     label: 'A certificate authority\'s certificate was renewed over its ' +
            'own key' },
+  // #2354: a superseded CA key destroyed in its HSM token by its job.
+  { action: 'pki.ca.hsm-key-destroy', category: 'service',
+    label: 'A superseded certificate authority key was destroyed in the ' +
+           'HSM' },
   { action: 'tls.server-certificate.renew', category: 'service',
     label: 'The listener certificate was renewed' },
   { action: 'keys.credential-signer.rotate', category: 'service',
@@ -816,6 +839,42 @@ const ACTIONS = [
     label: 'A user was exported to an LDIF file' },
   { action: 'user.import', category: 'directory',
     label: 'A user was imported from an LDIF file' },
+  // SELF-REGISTRATION (#1395). Beside user.create, which the directory
+  // still writes. The ceremony's own rows are these.
+  { action: 'registration.create', category: 'directory',
+    label: 'A person registered themselves' },
+  { action: 'registration.collision', category: 'directory',
+    label: 'A registration collided with an existing person' },
+  { action: 'registration.refuse', category: 'directory',
+    label: 'A registration was refused' },
+  { action: 'registration.verify', category: 'directory',
+    label: 'A registration\'s mail proof advanced its status' },
+  { action: 'registration.approve', category: 'directory',
+    label: 'An administrator approved a registration' },
+  { action: 'registration.reject', category: 'directory',
+    label: 'An administrator rejected a registration' },
+  { action: 'registration.expire', category: 'directory',
+    label: 'An incomplete registration expired' },
+  { action: 'registration.delete-request', category: 'directory',
+    label: 'A person asked for their account to be deleted' },
+  { action: 'registration.delete', category: 'directory',
+    label: 'A registration was deleted after its retention' },
+  { action: 'registration.link', category: 'directory',
+    label: 'A registration linked a provider subject' },
+  { action: 'registration.unlink', category: 'directory',
+    label: 'A registration link or mechanism was removed' },
+  { action: 'registration.export', category: 'directory',
+    label: 'A person exported their registration record' },
+  { action: 'registration.consent', category: 'directory',
+    label: 'A registration recorded consent' },
+  // A MASKED VALUE SHOWN ON THE CONSOLE (ASVS 5.0.0 14.2.6,
+  // `common/sensitive_values.ts`): who pressed Show, on which entry, for
+  // which attribute — never the value. Not written for the administrator's
+  // own entry, nor for anything the portal reveals: a person reading their
+  // own data is not an access to somebody else's.
+  { action: 'directory.value-revealed', category: 'directory',
+    label: 'Show was pressed on a masked value of somebody\'s entry in ' +
+           'the console' },
   // A PERSON'S HOME MOVED TO ANOTHER CELL (#98): an administrator's act, one
   // row at the cell that held them, naming the cell they went to.
   { action: 'cells.rehome', category: 'directory',
@@ -843,6 +902,23 @@ const ACTIONS = [
   { action: 'directory.compare', category: 'directory',
     label: 'An attribute value was compared' },
   { action: 'directory.bind', category: 'directory', label: 'A bind' },
+  // THE END OF A BOUND CONNECTION, LDAP's SESSION (#2603): the client's
+  // Unbind, or the connection closing without one, `detail.reason` saying
+  // how. Only a connection bound as somebody; ldap_server.js's
+  // `recordConnectionEnd()` argues both.
+  { action: 'directory.unbind', category: 'directory',
+    label: 'A bound connection ended with an Unbind' },
+  { action: 'directory.disconnect', category: 'directory',
+    label: 'A bound connection closed without an Unbind' },
+  // WHAT THE memberOf UPGRADE DROPPED (#1622, rcbj's decision of
+  // 2026-12-19): one row per value an entry wrote for itself in its own
+  // memberOf that the group's member list did not back, naming the entry
+  // (the target, and `detail.entry`) and the group (`detail.group`), so an
+  // administrator can add back a membership that was real. Written once per
+  // realm, by `ldap/back_links.ts`'s first repair.
+  { action: 'directory.memberof-dropped', category: 'directory',
+    label: 'The memberOf upgrade dropped a value an entry had written for ' +
+           'itself that its group did not list' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering
@@ -959,6 +1035,11 @@ const ACTIONS = [
   // Sign-in names (#644). The address is absent from the detail.
   { action: 'admin.pseudonym.set', category: 'admin',
     label: 'A person\'s sign-in names were changed by an administrator' },
+  // A language of a name, address, profile or website (#1328). The value
+  // is absent from the detail.
+  { action: 'admin.localized-claims.set', category: 'admin',
+    label: 'A person\'s language of a claim was changed by an ' +
+           'administrator' },
   { action: 'admin.mfa.totp.cleared', category: 'admin',
     label: 'An operator cleared somebody\'s authenticator app' },
   { action: 'admin.mfa.hotp.cleared', category: 'admin',
@@ -1203,6 +1284,22 @@ const ACTIONS = [
   // has: `ssf.event.transmit` and `ssf.event.refused` are the same push seen
   // from the two ends, and a receiver's refusal is a fact only the
   // transmitter can record.
+  // CONDITIONAL ACCESS (#1396). The decision is a protocol fact about an
+  // issuance. The administrator's acts are `admin`, with the token's
+  // caller as the actor, as every other management change is.
+  { action: 'conditional-access.decide', category: 'protocol',
+    label: 'Conditional access decided an issuance' },
+  { action: 'conditional-access.save', category: 'admin',
+    label: 'An administrator saved a conditional access policy' },
+  { action: 'conditional-access.remove', category: 'admin',
+    label: 'An administrator removed a conditional access policy' },
+  { action: 'conditional-access.import', category: 'admin',
+    label: 'An administrator imported conditional access policies' },
+  { action: 'conditional-access.simulate', category: 'admin',
+    label: 'An administrator simulated a conditional access decision' },
+  { action: 'conditional-access.clear', category: 'admin',
+    label: 'An administrator cleared a person\'s conditional access ' +
+           'restrictions and signals' },
   { action: 'xacml.decision', category: 'authorization',
     label: 'The PDP reached a decision' },
   { action: 'xacml.enforcement', category: 'authorization',
@@ -1512,6 +1609,13 @@ const ACTIONS = [
   // THE DATABASE CLIENT CERTIFICATE READ AGAIN (#2254), changed or refused.
   { action: 'persistence.database-certificate-changed', category: 'service',
     label: 'The database client certificate was read again and changed' },
+  // #1590 P6: an operation that had written was rolled back.
+  { action: 'persistence.unit-rolled-back', category: 'service',
+    label: 'An operation was rolled back and its writes undone' },
+  // #1590: what a partner did for this service and this service never
+  // recorded, undone there or given up.
+  { action: 'persistence.remote-compensation', category: 'service',
+    label: 'An unrecorded change at another party was undone or given up' },
   // ---------------------------------------------------------------------
   // ACTIONS RECORDED AND NEVER LISTED (2026-09-26). Each was written by its
   // module and had no row here, so the audit filter could not name it — and
@@ -1682,6 +1786,8 @@ const ACTIONS = [
     label: 'A group was given a named policy, or the name was cleared' },
   { action: 'krb5.keytab.person', category: 'authentication',
     label: 'A person\'s keytab was made from a password in hand' },
+  { action: 'krb5.keytab.superseded', category: 'authentication',
+    label: 'A person\'s exported keytab was superseded by new keys' },
   { action: 'logout.backchannel.retry', category: 'session',
     label: 'A dead back-channel Logout Token delivery was retried' },
   { action: 'oauth.device-secret.revoke', category: 'protocol',
@@ -1707,6 +1813,11 @@ const ACTIONS = [
     label: 'An OpenID Provider tenant command was carried out' },
   { action: 'oauth2.grant-revoked', category: 'protocol',
     label: 'A Grant Management grant was revoked' },
+  // ASVS 5.0.0 8.3.2: one row per change, with the count of tokens revoked
+  // (oauth-oidc/authorization_revocation.ts).
+  { action: 'oauth2.authorization-change-revoked', category: 'admin',
+    label: 'Tokens carrying an authorization that was taken away were ' +
+           'revoked' },
   { action: 'oauth2.par.withdraw', category: 'admin',
     label: 'A pushed authorization request was withdrawn' },
   { action: 'password.set', category: 'authentication',
@@ -1845,6 +1956,11 @@ const ACTIONS = [
     label: 'An outbound SCIM client reconciled its service provider' },
   { action: 'scim-client.queue', category: 'admin',
     label: 'A dead letter of an outbound SCIM client was retried or purged' },
+  // #2733: an administrator or a role group kept out of a client, and
+  // released again; one row per change of the decision.
+  { action: 'scim-client.kept-out', category: 'admin',
+    label: 'An outbound SCIM client kept an administrator or a role group ' +
+           'out, or stopped keeping one out' },
   { action: 'secret-destination.push', category: 'admin',
     label: 'A service account\'s password was pushed to a secret ' +
            'destination' },
@@ -2094,6 +2210,16 @@ const ACTIONS = [
     label: 'A person\'s account was disabled' },
   { action: 'account.enable', category: 'directory',
     label: 'A person\'s account was enabled' },
+  // common/account_review.ts (ASVS 5.0.0 14.2.7): the optional delete job's
+  // run; each account it deletes is its own `user.delete` row.
+  { action: 'account.dormant-delete', category: 'directory',
+    label: 'Dormant and disabled accounts were deleted by the optional job' },
+  // common/ida_evidence_retention.ts (ASVS 5.0.0 14.2.7)
+  { action: 'identity-assurance.evidence-expired', category: 'directory',
+    label: 'A person\'s identity-verification evidence was removed after ' +
+           'its retention' },
+  { action: 'identity-assurance.evidence-retention', category: 'directory',
+    label: 'The identity-verification evidence retention job ran' },
   // common/cert_enrollment.ts, whose site names `configuration`, which is
   // not a category.
   { action: 'enrollment.hostname.add', category: 'admin',
@@ -2205,7 +2331,39 @@ const ACTIONS = [
   { action: 'xacml.pep.cluster.proxy.set', category: 'authorization',
     label: 'A remote PEP cluster\'s reverse-proxy configuration was set' },
   { action: 'xacml.pep.cluster.proxy.clear', category: 'authorization',
-    label: 'A remote PEP cluster\'s reverse-proxy configuration was removed' }
+    label: 'A remote PEP cluster\'s reverse-proxy configuration was removed' },
+
+  // TRANSACTION REPLAY PROTECTION (#2447). The target of a request row is
+  // the hash of the identifier. A sweep's target is the table, with the
+  // count in the detail. None of these rows carries the identifier.
+  { action: 'transaction.created', category: 'transaction',
+    label: 'A transaction identifier was created' },
+  { action: 'transaction.redeemed', category: 'transaction',
+    label: 'A transaction identifier was redeemed' },
+  { action: 'transaction.completed', category: 'transaction',
+    label: 'A redeemed transaction completed' },
+  { action: 'transaction.failed', category: 'transaction',
+    label: 'A redeemed transaction failed' },
+  { action: 'transaction.revoked', category: 'transaction',
+    label: 'A transaction identifier was revoked before it was used' },
+  { action: 'transaction.replay', category: 'transaction',
+    label: 'A transaction identifier was presented again after it was used' },
+  { action: 'transaction.context', category: 'transaction',
+    label: 'A transaction identifier was presented for a different ' +
+           'operation' },
+  { action: 'transaction.unavailable', category: 'transaction',
+    label: 'The transaction registry could not be asked' },
+  // #2482: an identifier the registry holds no row for. It was audited as
+  // `transaction.unavailable` until then, which an outage alarm reads.
+  { action: 'transaction.missing', category: 'transaction',
+    label: 'A marked operation ran without a transaction identifier' },
+  { action: 'transaction.unknown', category: 'transaction',
+    label: 'A transaction identifier the registry does not hold was ' +
+           'presented' },
+  { action: 'transaction.expired', category: 'transaction',
+    label: 'Issued transaction identifiers passed their lifetime' },
+  { action: 'transaction.retired', category: 'transaction',
+    label: 'Pending transaction redemptions were retired' }
 ];
 
 const CATEGORY_OF_ACTION = {};
@@ -2296,7 +2454,10 @@ const stored = realms.obj(function () {
 // chain on each row finds one deleted from the middle.
 const nums = realms.obj(function () {
   return { seq: 0, recorded: 0, head: '', headSeq: 0, headMac: '' };
-}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true });
+// `independent` (#1590): the log's numbers are no request's change, as its
+// rows are not.
+}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true,
+     independent: 'an audit row recorded was recorded' });
 
 
 let dropped = 0;
@@ -2522,6 +2683,20 @@ function ambientRequest() {
 }
 
 /**
+ * The stable session id of a request, or '' (#1332). The error page's
+ * diagnostics ask this of the ambient request. Never throws.
+ *
+ * @param req - the request, or null
+ * @returns the sid, or ''
+ */
+function sessionIdOf(req) {
+  log.debug("Entering sessionIdOf().");
+  const sid = req ? actorSessionOfRequest(req) : '';
+  log.debug("Leaving sessionIdOf().");
+  return sid;
+}
+
+/**
  * Installs the function that names the signed-in user of an HTTP request, for
  * `recordHttp()`.
  *
@@ -2536,8 +2711,9 @@ function setActorResolver(fn) {
 }
 
 /**
- * Installs the function that names the session an HTTP request acted as,
- * for `recordHttp()`'s `detail.sessionId` (#561).
+ * Installs the function that names the session an HTTP request acted as
+ * (#561, #1332). `record()` and `recordHttp()` put that sid in
+ * `detail.sessionId` whatever `authn.multipleAccounts` says.
  *
  * @param fn - a function from a request to a session id, '' for none
  */
@@ -2647,11 +2823,12 @@ function actorOfRequest(req) {
 // number of events is the memory leak the cap above exists to prevent, arriving
 // through the side door.
 // ---------------------------------------------------------------------------
-const MAX_DETAIL_KEYS = 12;
+const CommonProperties = require('./properties');
+const MAX_DETAIL_KEYS = CommonProperties.MAX_DETAIL_KEYS;
 
-const MAX_DETAIL_LENGTH = 200;
+const MAX_DETAIL_LENGTH = CommonProperties.MAX_DETAIL_LENGTH;
 
-const MAX_SUMMARY_LENGTH = 400;
+const MAX_SUMMARY_LENGTH = CommonProperties.MAX_SUMMARY_LENGTH;
 
 function trimmed(value, limit) {
   log.debug("Entering trimmed().");
@@ -2687,6 +2864,71 @@ function detailOf(source) {
   return out;
 }
 
+// The detail a row stores, with the ambient browser's stable sid
+// attached when the caller did not name one and there is room (#1332).
+//
+// A string detail is the summary, or `note` beside a summary of its own;
+// the sid is added beside that and the sentence is not passed to
+// `detailOf()`, which would keep it as character keys. A caller-supplied
+// `sessionId` is kept, including an empty one: a sign-out names the
+// session that ended, not the browser that recorded the row. A detail
+// that already holds MAX_DETAIL_KEYS keys is left alone — the HTTP row
+// of the same request still carries the sid, and raising the cap would
+// move every other row's `(more)`.
+function sessionDetail(info) {
+  log.debug("Entering sessionDetail().");
+  const given = info ? info.detail : undefined;
+  const object = !!given && typeof given === 'object' &&
+                 !Array.isArray(given);
+  if (object &&
+      Object.prototype.hasOwnProperty.call(given, 'sessionId')) {
+    log.debug("Leaving sessionDetail(). Already named.");
+    return given;
+  }
+  const req = ambientRequest();
+  const sid = req ? actorSessionOfRequest(req) : '';
+  if (!sid) {
+    log.debug("Leaving sessionDetail(). No session.");
+    return given;
+  }
+  if (typeof given === 'string') {
+    const attached = info.summary
+      ? { note: given, sessionId: sid } : { sessionId: sid };
+    log.debug("Leaving sessionDetail(). On a sentence.");
+    return attached;
+  }
+  if (given != null && !object) {
+    log.debug("Leaving sessionDetail(). Not an object.");
+    return given;
+  }
+  const base = object ? given : {};
+  if (Object.keys(base).length >= MAX_DETAIL_KEYS) {
+    log.debug("Leaving sessionDetail(). Full.");
+    return given;
+  }
+  const copy = Object.assign({}, base);
+  copy.sessionId = sid;
+  log.debug("Leaving sessionDetail().");
+  return copy;
+}
+
+// What `record()` stores. A string the caller passed, and that
+// `sessionDetail()` did not turn into an object, stays today's reading:
+// the summary, or `note` beside one.
+function storedDetail(info) {
+  log.debug("Entering storedDetail().");
+  const given = info ? info.detail : undefined;
+  const attached = sessionDetail(info);
+  if (typeof given === 'string' && attached === given) {
+    const out = info.summary ? detailOf({ note: given }) : {};
+    log.debug("Leaving storedDetail(). A sentence.");
+    return out;
+  }
+  const out = detailOf(attached);
+  log.debug("Leaving storedDetail().");
+  return out;
+}
+
 // Drop as many of the oldest events as the cap now requires. A LOOP rather than
 // a single shift, because `audit.maxEvents` is a runtime setting: lowering it
 // from 5,000 to 100 has to take effect on the next event rather than one row
@@ -2701,8 +2943,46 @@ function trimToCap() {
   log.debug("Leaving trimToCap().");
 }
 
+// AN AUDIT ROW IS NEVER ROLLED BACK (ASVS 5.0.0 2.3.3 and 16, #1590 P1):
+// an attempt is a fact whether or not the operation that made it stands,
+// and the row's number and the chain's head are counters a rollback would
+// reuse. Written outside the caller's unit of work.
+// A ROLLED-BACK OPERATION IS RECORDED ONCE (ASVS 5.0.0 2.3.3, #1590 P6).
+// The rows its steps wrote stand, because each attempt is a fact, so a
+// reader who finds a `created` row must also be able to find that the
+// operation it belonged to was undone. One row per top-level unit that
+// had written, naming the operation and the reason.
+writeScope.onRolledBack(function auditRolledBack(info) {
+  log.debug("Entering auditRolledBack().");
+  record({
+    action: 'persistence.unit-rolled-back',
+    category: 'service',
+    outcome: 'error',
+    errorCode: info.code || 'STS-STORE-0201',
+    protocol: 'persistence',
+    channel: 'internal',
+    target: String(info.name || 'an operation'),
+    detail: 'The operation ' + String(info.name || '') + ' was rolled back ' +
+      'because ' + String(info.why || 'it failed') + '; ' +
+      (info.writes < 0 ? 'more writes than are counted'
+        : String(info.writes) + ' write(s)') + ' of it were undone, and ' +
+      'any row this log holds of its steps records an attempt that does ' +
+      'not stand. #1590.'
+  });
+  log.debug("Leaving auditRolledBack().");
+});
+
 function record(event) {
   log.debug("Entering record().");
+  const row = writeScope.independent(function () {
+    return recordRow(event);
+  });
+  log.debug("Leaving record().");
+  return row;
+}
+
+function recordRow(event) {
+  log.debug("Entering recordRow().");
   const info = event || {};
   const action = String(info.action || 'protocol.call');
   const category = CATEGORY_OF_ACTION[action] ||
@@ -2772,14 +3052,13 @@ function record(event) {
     // callers pass `detail: '<what happened>'`, and detailOf() reads its
     // argument's keys — so a string became {"0":"a","1":"d",…} and the row's
     // summary was empty. Without a summary of its own the sentence IS the
-    // summary; beside one it is kept as `note`.
+    // summary; beside one it is kept as `note`. The session id is attached
+    // in `storedDetail()` and does not replace that sentence.
     summary: trimmed((errorCode ? errorCodes.tag(errorCode) : '') +
                      (info.summary ||
                       (typeof info.detail === 'string' ? info.detail : '')),
                      MAX_SUMMARY_LENGTH),
-    detail: typeof info.detail === 'string'
-      ? (info.summary ? detailOf({ note: info.detail }) : {})
-      : detailOf(info.detail)
+    detail: storedDetail(info)
   };
   // THE CHAIN (ASVS 5.0.0 16.4.2): the checksum of the row this process wrote
   // before it in this realm, covered by this row's own checksum. A row taken
@@ -2814,7 +3093,7 @@ function record(event) {
   if (errorCode && info.summarised !== true) {
     logFailure(row);
   }
-  log.debug("Leaving record().");
+  log.debug("Leaving recordRow().");
   return row;
 }
 
@@ -2964,7 +3243,7 @@ function verifyIntegrity(held) {
     }
     out.checked += 1;
     const again = rowMac(row);
-    if (again && again !== row.mac) {
+    if (again && !constantTimeEquals(again, row.mac)) {
       out.altered.push(row.seq);
     }
     const origin = String(row.origin || '');
@@ -2980,7 +3259,8 @@ function verifyIntegrity(held) {
       return (a.seq || 0) - (b.seq || 0);
     });
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i].prev !== undefined && rows[i].prev !== rows[i - 1].mac) {
+      if (rows[i].prev !== undefined &&
+          !constantTimeEquals(rows[i].prev, rows[i - 1].mac)) {
         out.missing.push({ origin: origin, after: rows[i - 1].seq,
                            before: rows[i].seq });
       }
@@ -2989,9 +3269,12 @@ function verifyIntegrity(held) {
   if (nums.head) {
     const own = byOrigin.get(String(processOrigin())) || [];
     const newest = own.length ? own[own.length - 1] : null;
-    if (headMac(processOrigin(), nums.headSeq, nums.head) !== nums.headMac) {
+    // Every checksum here is compared in constant time (ASVS 5.0.0
+    // 11.2.4): a `!==` returns at the first differing character.
+    if (!constantTimeEquals(headMac(processOrigin(), nums.headSeq, nums.head),
+                            nums.headMac)) {
       out.head = 'altered';
-    } else if (!newest || newest.mac !== nums.head) {
+    } else if (!newest || !constantTimeEquals(newest.mac, nums.head)) {
       out.head = 'truncated';
     } else {
       out.head = 'intact';
@@ -3041,7 +3324,7 @@ function audit(event) {
 // would put a live bearer credential on a page and in a JSON reply. The value
 // is capped as well, because it is caller-supplied and reaches the console's
 // markup.
-const MAX_ACTION_LENGTH = 60;
+const MAX_ACTION_LENGTH = CommonProperties.MAX_ACTION_LENGTH;
 
 function actionOf(req) {
   log.debug("Entering actionOf().");
@@ -3068,7 +3351,6 @@ function actionOf(req) {
     log.debug("Leaving actionOf().");
     return '';
   }
-  log.debug("Leaving actionOf().");
 }
 
 // What a status code means as an outcome. See OUTCOMES above for why 4xx and
@@ -3185,7 +3467,8 @@ function isQuietProbe(req, res, path) {
  * @returns the row written, or null when nothing was recorded
  */
 function recordHttp(req, res, detail) {
-  log.debug("Entering recordHttp(). " + req.method + " " + req.originalUrl);
+  log.debug("Entering recordHttp(). " + req.method + " " +
+            loggedPath(String(req.originalUrl || "")));
   const info = detail || {};
   // The URL WITHOUT its query string. The query is on the row as a detail where
   // it is interesting, and a path that carried it would make every distinct
@@ -3225,14 +3508,15 @@ function recordHttp(req, res, detail) {
   }
   // THE MANAGEMENT API'S CALLER IS THE SUBJECT OF ITS TOKEN (#446,
   // 2026-10-05): `mgmt-api/admin_api.ts`'s gate leaves the subject it
-  // verified on `res.locals.apiCaller`, and that is who made this call —
-  // not whoever's sign-on cookie the request happened to carry, which is
-  // what the resolver reads. Only the token gates of the three APIs write it.
+  // verified on `res.locals.apiCaller`, and that is who made this call.
+  // Only the token gates of the three APIs write it.
+  // THE BROWSER SESSION IS A DIFFERENT FACT (#1332). A console call is
+  // made by the token's subject and by the browser that holds the
+  // sign-on cookie. The actor stays the token subject. The session id
+  // is the cookie's stable sid, recorded even when `apiCaller` is set.
   const caller = res.locals && res.locals.apiCaller;
   const actor = (caller && String(caller.name || '')) || actorOfRequest(req);
-  // WHICH SESSION (#561): named only where the resolver names one — with
-  // several accounts in one browser — so a row is unchanged otherwise.
-  const actorSession = caller ? '' : actorSessionOfRequest(req);
+  const actorSession = actorSessionOfRequest(req);
   const posted = (action === 'admin.change' || action === 'api.change')
     ? actionOf(req) : '';
   const statusOutcome = outcomeOfStatus(res.statusCode);
@@ -3332,10 +3616,83 @@ function redactedQuery(query) {
   return out;
 }
 
+// The query names whose value is a credential or a bearer of one. Since
+// #2403 the debug call log redacts them too, in product, so the rest
+// (each a credential some URL in a protocol this service speaks may carry)
+// were added beside the ten the audit row always redacted.
 const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              'assertion', 'client_secret', 'password',
-                             'credential', 'vp_token', 'response']
+                             'credential', 'vp_token', 'response',
+                             'id_token', 'refresh_token', 'client_assertion',
+                             'samlresponse', 'samlart', 'wresult',
+                             // YK-VAL's one-time password and signature,
+                             // OpenID4VCI's codes, RFC 8693's tokens, RFC
+                             // 8628's device code, PKCE's verifier and a
+                             // back-channel Logout Token (#2403's review).
+                             'otp', 'h', 'pre-authorized_code', 'tx_code',
+                             'subject_token', 'actor_token', 'device_code',
+                             'code_verifier', 'logout_token']
   .concat(REDACTED_CAPABILITIES);
+
+const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +
+  REDACTED_QUERY_KEYS.join('|') + ')=)[^&#]*', 'gi');
+
+// ---------------------------------------------------------------------------
+// WHAT THE DEBUG CALL LOG WRITES OF A URL (#2403, ASVS 5.0.0 16.2.5). The
+// capabilities are always replaced (`redactedPath()`, `redactedQuery()`); in
+// product (`mode.redactsRequestLog()`, the rule the headers and bodies of
+// the same lines already follow) so is every value `REDACTED_QUERY_KEYS`
+// names, in the query AND the fragment — an authorization code, a token, an
+// assertion — because raising the level must not write a credential.
+// Development keeps them: there the log is how an exchange is read.
+// Required lazily: `mode.js` reaches this module through `helpers.js`.
+// ---------------------------------------------------------------------------
+function redactsCredentials() {
+  log.debug("Entering redactsCredentials().");
+  log.debug("Leaving redactsCredentials().");
+  return require('./mode').redactsRequestLog();
+}
+
+/**
+ * A URL or path as the debug call log may write it: its capabilities
+ * replaced, and in product every credential in its query or fragment too.
+ *
+ * @param text - the URL, path or `Location` value
+ * @returns the text a log line may carry
+ */
+function loggedPath(text) {
+  log.debug("Entering loggedPath().");
+  const capabilitiesOut = redactedPath(text);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedPath(). Development.");
+    return capabilitiesOut;
+  }
+  log.debug("Leaving loggedPath(). Credentials redacted.");
+  return capabilitiesOut.replace(CREDENTIAL_URL_VALUES, '$1(redacted)');
+}
+
+/**
+ * A parsed query as the debug call log may write it: `redactedQuery()`, and
+ * in product every credential `REDACTED_QUERY_KEYS` names too.
+ *
+ * @param query - the query, name → value
+ * @returns a copy a log line may carry
+ */
+function loggedQuery(query) {
+  log.debug("Entering loggedQuery().");
+  const out = redactedQuery(query);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedQuery(). Development.");
+    return out;
+  }
+  Object.keys(out).forEach(function (key) {
+    if (REDACTED_QUERY_KEYS.indexOf(String(key).toLowerCase()) >= 0) {
+      out[key] = '(redacted)';
+    }
+  });
+  log.debug("Leaving loggedQuery(). Credentials redacted.");
+  return out;
+}
 
 function queryText(query) {
   log.debug("Entering queryText().");
@@ -3673,14 +4030,56 @@ function fresh() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A REALM'S ROWS ARE ITS OWN INSTANCE'S (#2403). The table keys a row by the
+// realm's ID, and an ID can be removed and defined again; the purge removes
+// only rows older than thirty days (`sts_audit_floor_age_ms()`), so a realm
+// re-created within that time would read the rows of the one that went —
+// rows its own administrators, confined to it (#32), have no business with
+// ("deleted objects inherit nothing", rcbj 2026-11-10). So a read keeps only
+// the rows recorded since THIS realm was defined. `createdAt` is the
+// registry's own name for which realm of an ID this is (#137's remove
+// carries it for the same question); the default realm has none and is
+// never removed, so it keeps everything. Reading rather than writing an
+// instance into each row keeps the row, its chain checksums and the API's
+// closed model as they are, and covers the rows already stored.
+// ---------------------------------------------------------------------------
+//
+// The instant is read once per read (`instanceSince()`) and the per-row test
+// is inlined in each filter: it runs once per row of the ring and of the
+// table's answer, and an Entering line there would be the log.
+//
+// TWO CLOCKS: `createdAt` is the defining node's clock and a row's `at` the
+// recording node's, so where nodes' clocks disagree, rows recorded within
+// that skew of the moment the realm was defined may be shown or hidden.
+/**
+ * The instant the ambient realm's present instance was defined, or 0 when
+ * every row is its own (the default realm, or a realm with no `createdAt`).
+ *
+ * @returns milliseconds since the epoch, or 0
+ */
+function instanceSince() {
+  log.debug("Entering instanceSince().");
+  const realm = realms.current() || {};
+  const since = Number(realm.createdAt);
+  log.debug("Leaving instanceSince().");
+  return realm.builtin || !(since > 0) ? 0 : since;
+}
+
 function merged() {
   log.debug("Entering merged().");
-  const mine = events.slice(0);
+  const since = instanceSince();
+  const mine = events.slice(0).filter(function (row) {
+    return !since || Number((row || {}).at) >= since;
+  });
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   // THE TABLE'S ROWS (#1616), as `fresh()` last read them, with this
   // process's own events beside them — those not yet written, and those
   // written since — each event once, by its origin and seq.
-  const fromStore = Array.isArray(stored.rows) ? stored.rows : null;
+  const fromStore = Array.isArray(stored.rows)
+    ? stored.rows.filter(function (row) {
+      return !since || Number((row || {}).at) >= since;
+    }) : null;
   if (!fromStore || !fromStore.length) {
     log.debug("Leaving merged().");
     // ONE PROCESS AND NO TABLE — memory, an LDIF store, development — or a
@@ -3758,8 +4157,10 @@ function restoreFromStore(opts) {
           const have = new Set(events.map(function (row) {
             return String(row.seq);
           }));
+          const since = instanceSince();
           const back = (rows || []).slice().reverse().filter(function (row) {
-            return !have.has(String(row.seq));
+            return !have.has(String(row.seq)) &&
+              (!since || Number((row || {}).at) >= since);
           });
           if (back.length) {
             const now = events.splice(0, events.length);
@@ -3954,6 +4355,9 @@ module.exports = {
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
   redactedQuery: redactedQuery,
+  loggedPath: loggedPath,
+  loggedQuery: loggedQuery,
+  REDACTED_QUERY_KEYS: REDACTED_QUERY_KEYS,
   ACTIONS: ACTIONS,
   OUTCOMES: OUTCOMES,
   audit: audit,
@@ -3970,9 +4374,11 @@ module.exports = {
   withSource: withSource,
   currentAddress: ambientAddress,
   currentRequest: ambientRequest,
+  sessionIdOf: sessionIdOf,
   currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
+  instanceSince: instanceSince,
   authenticationEventsFor: authenticationEventsFor,
   authenticationEventsForPerson: authenticationEventsForPerson,
   summary: summary,

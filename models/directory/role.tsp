@@ -27,21 +27,25 @@ namespace IyaSts.Directory;
   ]
 })
 model Role {
+  @protectedField(#{why: "It names the role."})
   @attr(#{
     kind: "single",
     what: "The role name, which is also the `cn`. Carried explicitly as well so that a reader who has only the attributes has the name."
   })
   roleName?: string;
+  @protectedField(#{why: "Role membership: a person who holds the role."})
   @attr(#{
     kind: "multi",
     what: "A username that holds this role. Multi-valued. The person need not exist yet — this service creates a directory entry for any name on first sight, so a role may be granted before its holder has ever signed in."
   })
   roleMemberUser?: (string)[];
+  @protectedField(#{why: "Role membership: a group whose members hold the role."})
   @attr(#{
     kind: "multi",
     what: "A group whose every member holds this role. Multi-valued. Resolved at DECISION TIME rather than expanded on write, so an `ldapmodify` adding somebody to the group changes the very next token."
   })
   roleMemberGroup?: (string)[];
+  @protectedField(#{why: "Role membership: an application that holds the role as itself."})
   @attr(#{
     kind: "multi",
     what: "An application that holds this role AS ITSELF — what a client_credentials grant is decided on, where there is no person. Multi-valued. NOT the same relation as `appRequiredRole` on the application entry, which is what that application DEMANDS of others."

@@ -54,7 +54,8 @@ type NodeAttestationContext =
 type NodeAttestationResult =
   import('../types/spiffe-attestation').NodeAttestationResult;
 
-const NONCE_LENGTH = 32;
+import SpiffeProperties = require('./properties');
+const NONCE_LENGTH = SpiffeProperties.NONCE_LENGTH;
 const DEFAULT_TEMPLATE = '/{{ .PluginName }}/{{ .Fingerprint }}';
 
 interface SshpopDeps {

@@ -56,6 +56,7 @@ const kit = require('./wallet_kit');
 const log = require('bunyan').createLogger({
   name: 'credential_signer_certificate',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -130,7 +131,7 @@ function childMain() {
     async function presentToBarDoor(credential, holder) {
       const begun = await w.verificationStart('by=reference&format=' +
                                               encodeURIComponent('dc+sd-jwt'));
-      if (begun.status !== 302) {
+      if (begun.status !== HttpStatus.FOUND) {
         return { status: begun.status, text: JSON.stringify(begun.json) };
       }
       const url = new URL(begun.headers.location);
@@ -161,6 +162,14 @@ function childMain() {
       w.provision();
       const rootPem = pki.serviceRoot().certificatePem;
       const rootCert = new nodeCrypto.X509Certificate(rootPem);
+
+      // Every section below was written around the RSA credential signer
+      // (`vc-issuer:RSA`), what this setting defaulted to until #2529 made
+      // it ES384: held at RS256 for the whole file, which is about the
+      // certificate mechanism and not the algorithm (D covers the others).
+      w.inRealm(function () {
+        m.config.setOverride('oid4vci.credentialSigningAlgorithm', 'RS256');
+      });
 
       // ================================================================
       // A. THE DEFAULT, UNPINNED
@@ -227,8 +236,9 @@ function childMain() {
            '(HAIP 1.0 section 6.1.1)', last && last.subject);
       let verified = null;
       try {
+        // The leaf's key decides which algorithms count, never the token.
         verified = m.stsCrypto.verifyJws(jwt, leaf.publicKey,
-                                         { algorithms: [header.alg] });
+          { algorithms: m.stsCrypto.jwsAlgorithmsForKey(leaf.publicKey) });
       } catch (e) {
         verified = { error: e.message };
       }
@@ -401,7 +411,7 @@ function childMain() {
              (h.x5c || []).length + ' overItself=' + overItself);
       }
       await w.inRealm(function () {
-        m.config.clearOverride('oid4vci.credentialSigningAlgorithm');
+        m.config.setOverride('oid4vci.credentialSigningAlgorithm', 'RS256');
       });
 
       // ================================================================
@@ -424,8 +434,9 @@ function childMain() {
       const oldAnswer = await presentToBarDoor(old.credential, oldHolder);
       const newAnswer = await presentToBarDoor(pinned.credential, holder);
       const firstAnswer = await presentToBarDoor(sd.credential, holder);
-      note(oldAnswer.status === 200 && newAnswer.status === 200 &&
-           firstAnswer.status === 200,
+      note(oldAnswer.status === HttpStatus.OK && newAnswer
+        .status === HttpStatus.OK &&
+           firstAnswer.status === HttpStatus.OK,
            'E2. this realm\'s Verifier accepts a credential signed by the ' +
            'general key, one by the credential signer, and one issued ' +
            'under the certificate that was replaced',
@@ -495,7 +506,8 @@ function childMain() {
            ' ' + (reissuedLeaf && reissuedLeaf.serialNumber));
       const oldRefused = await presentToBarDoor(pinned.credential, holder);
       const newAccepted = await presentToBarDoor(reissued.credential, holder);
-      note(oldRefused.status !== 200 && newAccepted.status === 200,
+      note(oldRefused.status !== HttpStatus.OK && newAccepted
+        .status === HttpStatus.OK,
            'F2b. a credential the compromised key signed is refused by ' +
            'this realm\'s Verifier; one the new key signed is accepted',
            oldRefused.status + ' ' + newAccepted.status);
@@ -522,7 +534,7 @@ function childMain() {
            spkiOf(supersededLeaf.publicKey) === spkiB &&
            supersededHeader.kid === reissuedHeader.kid &&
            !revocation.isRevoked('', 'jose', supersededLeaf.serialNumber) &&
-           stillGood.status === 200,
+           stillGood.status === HttpStatus.OK,
            'F3b. revoked superseded, the SAME key gets a new certificate, ' +
            'and what it signed before still verifies',
            (liveB && liveB.serialHex) + ' -> ' +
@@ -539,7 +551,7 @@ function childMain() {
         ? headerOf(afterHold.credential) : {};
       const heldRefused = await presentToBarDoor(reissued.credential, holder);
       note(holdHeader.kid && holdHeader.kid !== reissuedHeader.kid &&
-           heldRefused.status !== 200,
+           heldRefused.status !== HttpStatus.OK,
            'F3c. put on hold, the key signs no more — a new one does — and ' +
            'what it signed is refused while the hold stands',
            holdHeader.kid + ' ' + heldRefused.status);
@@ -551,7 +563,7 @@ function childMain() {
       const releaseHeader = nextAfterRelease.credential
         ? headerOf(nextAfterRelease.credential) : {};
       note(released && released.ok !== false &&
-           afterRelease.status === 200 &&
+           afterRelease.status === HttpStatus.OK &&
            releaseHeader.kid === holdHeader.kid,
            'F3d. the hold released, what the held key signed verifies ' +
            'again, and the newer key goes on signing',
@@ -578,6 +590,53 @@ function childMain() {
       note(recertified && afterRecertify.revoked.length === 0,
            'F5. and the same after its leaves are re-certified in place',
            JSON.stringify(afterRecertify.revoked));
+
+      // AN ADMINISTRATOR'S REVOKE ROTATES, WHATEVER THE REASON (#1392's
+      // review). `superseded` through the console's action, which alone
+      // re-certifies the same key (F3b): the next credential is signed by a
+      // NEW key, the old key is never certified again, and what it signed
+      // still verifies.
+      const pkiAdmin = require(ROOT + '/admin-ui/pki_admin');
+      const signer = require(ROOT + '/common/credential_signer');
+      const before6 = await w.issue('cs-alice', holder);
+      const before6Header = before6.credential
+        ? headerOf(before6.credential) : {};
+      const before6Leaf = (before6Header.x5c || []).length
+        ? new nodeCrypto.X509Certificate(pemOf(before6Header.x5c[0])) : null;
+      const revoked6 = before6Leaf && await pkiAdmin.pkiAction({
+        action: 'revoke-certificate', scope: '', ca: 'jose',
+        serialHex: before6Leaf.serialNumber, reason: 'superseded' });
+      const after6 = await w.issue('cs-alice', holder);
+      const after6Header = after6.credential
+        ? headerOf(after6.credential) : {};
+      const after6Leaf = (after6Header.x5c || []).length
+        ? new nodeCrypto.X509Certificate(pemOf(after6Header.x5c[0])) : null;
+      const oldMember = w.inRealm(function () {
+        const keys6 = m.helpers.keySetIfMade('default') ||
+                      m.helpers.keySetIfMade('');
+        return signer.membersOf(keys6 || {}).filter(function (one) {
+          return one.publicJwk && one.publicJwk.kid === before6Header.kid;
+        })[0] || null;
+      });
+      const oldHeld = oldMember && pki.certificateFor('', 'jose',
+        signer.pkiSlotOf(oldMember.slot));
+      const stillVerifies = await presentToBarDoor(before6.credential,
+                                                   holder);
+      note(revoked6 && revoked6.ok && after6Leaf && before6Leaf &&
+           after6Header.kid !== before6Header.kid &&
+           spkiOf(after6Leaf.publicKey) !== spkiOf(before6Leaf.publicKey) &&
+           oldHeld && String(oldHeld.serialHex).toLowerCase()
+             .replace(/^0+/, '') === String(before6Leaf.serialNumber)
+             .toLowerCase().replace(/^0+/, '') &&
+           stillVerifies.status === HttpStatus.OK,
+           'F6. an administrator\'s revoke of the live credential-signing ' +
+           'certificate (superseded) moves the family to a new key; the ' +
+           'old key is not certified again and what it signed verifies',
+           JSON.stringify({ why: revoked6 && revoked6.why,
+                            before: before6Header.kid,
+                            after: after6Header.kid,
+                            held: oldHeld && oldHeld.serialHex,
+                            status: stillVerifies.status }));
 
       await w.inRealm(function () {
         m.config.clearOverride('global.publicBaseUrl');

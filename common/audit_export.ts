@@ -54,6 +54,23 @@
 // Secrets are sealed when the keystore persists, and no view, log line or
 // audit row carries one.
 //
+// PRODUCT DOES NOT START WITH NOWHERE TO SEND THE LOG (ASVS 5.0.0 16.4.3,
+// #2510). startupProblem() refuses when a product realm has audit export
+// off or no enabled destination, unless auditExport.allowNone is on.
+// Development starts either way. With the waiver the warning stays
+// (STS-AUDIT-0017). Any enabled destination, including a file, clears
+// the check. A realm that appears after start is warned until the next
+// start. The argument is common/CLAUDE.md, 3da.
+//
+// THE LOCAL DATABASE IS A TARGET, BY DEFAULT (rcbj, 2026-12-09, #2572).
+// While auditExport.localDatabase is on, the audit log this service keeps
+// in its own store counts as where the log goes: the start check passes,
+// nothing warns, and the view says so (`localDatabase`), with whether the
+// store keeps the log across a restart (`localDatabaseKept`, a postgres or
+// MariaDB store; ldif and memory hold it in memory). Off, every check
+// above is #2510's exactly. The predicates are mode.js's, so the start
+// check, the tick's warning and the console cannot disagree.
+//
 // A LIBRARY (rule 3da). It registers no route. The job is registered when
 // the instance is wired. The console's API is `mgmt-api/audit_export_api.ts`.
 // ===========================================================================
@@ -76,12 +93,16 @@ import tls = require('tls');
 import audit = require('./audit');
 import config = require('./config');
 import errorCodes = require('./error_codes');
+import OutboundLimits = require('./outbound_limits');
+// The cloud metadata names and addresses (#2480). A leaf.
+import CloudMetadata = require('./cloud_metadata');
 import InstanceSlot = require('./instance_slot');
 import keystore = require('./keystore');
 import mode = require('./mode');
 import OutboundTls = require('./outbound_tls');
 import realms = require('./realms');
 import version = require('./version');
+import HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({ name: 'sts-audit-export' });
 config.registerLogger(log);
@@ -128,7 +149,9 @@ const JOB_ID = 'audit.export';
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TYPES = ['syslog', 'file', 'webhook', 'splunk', 'logrhythm'];
 const SECRET_LABEL = 'audit-export-secret';
-const BODY_CAP = 65536;
+import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const BODY_CAP = CommonProperties.BODY_CAP;
 const NIL = '-';
 
 // The family's three outbound settings. `STS-AUDIT-0012` is what product
@@ -196,6 +219,13 @@ class AuditExport {
       errorCodes: errorCodes,
       keystore: keystore,
       outbound: OutboundTls,
+      // `security.outboundAllowedHosts` (#2481), asked of the federation
+      // module that owns it. Lazily: it requires `helpers`, and this
+      // module is built long before the outbound policy is needed.
+      outboundList: function (host: string): Json {
+        return require('../federation/federation_http')
+          .outboundListPermits(host);
+      },
       version: version,
       scheduler: function (): Json {
         return require('../cluster/scheduler');
@@ -299,6 +329,25 @@ class AuditExport {
   }
 
   /**
+   * Whether the ambient realm is in product and sends its audit log nowhere
+   * (ASVS 5.0.0 16.4.3, #2403): export off, or no destination enabled.
+   * This is the warning the console and the mode page draw. The refusal
+   * to start is `startupProblem()` (#2510); with `auditExport.allowNone`
+   * the process is up and this warning still stands. The scheduler's tick
+   * logs it once (`STS-AUDIT-0017`, `offIn()`).
+   *
+   * @returns true when the warning stands
+   */
+  withoutDestination(): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AuditExport.withoutDestination().");
+    const warns = require('./mode').warnsWithoutAuditDestination();
+    const without = warns && this.offHere() !== '';
+    logger.debug("Leaving AuditExport.withoutDestination(). " + without);
+    return without;
+  }
+
+  /**
    * The off reason in the ambient realm.
    *
    * @returns the sentence, or ''
@@ -322,6 +371,50 @@ class AuditExport {
     }
     logger.debug("Leaving AuditExport.offHere(). On.");
     return '';
+  }
+
+  /**
+   * Why this process must not start, or ''.
+   *
+   * Product mode refuses a realm whose audit export is off or that has
+   * no enabled destination, unless auditExport.localDatabase (on by
+   * default, #2572) or auditExport.allowNone is on (ASVS 5.0.0 16.4.3,
+   * #2510). Development starts either way. Asked
+   * once, before a socket is bound. A realm that appears after start is
+   * still only warned (`offIn`, STS-AUDIT-0017). Any enabled
+   * destination, including a file, clears the check.
+   *
+   * @returns the sentence, already tagged STS-AUDIT-0025, or ''
+   */
+  startupProblem(): string {
+    const { log: logger, realms: realmBook, mode: modeBook,
+            errorCodes: codes } = this.deps;
+    logger.debug("Entering AuditExport.startupProblem().");
+    let found = '';
+    const self = this;
+    realmBook.list().forEach(function (realm: Json): void {
+      if (found) {
+        return;
+      }
+      const why = realmBook.run(realm, function (): string {
+        if (!modeBook.requiresAuditDestination()) {
+          return '';
+        }
+        return self.offHere();
+      });
+      if (why) {
+        const id = realm && realm.id ? String(realm.id) : '';
+        found = codes.tag('STS-AUDIT-0025') + 'audit export: realm "' +
+          id + '" sends its audit log nowhere (' + why + '). Product ' +
+          'mode does not start until a destination is enabled, ' +
+          'auditExport.localDatabase is on, or auditExport.allowNone is ' +
+          'on for this one start. Add and enable a destination, turn ' +
+          'the waiver off and restart.';
+      }
+    });
+    logger.debug("Leaving AuditExport.startupProblem(). " +
+                 (found ? 'refused' : 'ok'));
+    return found;
   }
 
   /**
@@ -378,7 +471,7 @@ class AuditExport {
    * @param ctx - the run context
    */
   async walkDestination(id: string, ctx: Json): Promise<void> {
-    const { log: logger, audit: auditLog, config: cfg } = this.deps;
+    const { log: logger, config: cfg } = this.deps;
     logger.debug("Entering AuditExport.walkDestination(). " + id);
     const dest = this.readDest(id);
     if (!dest || !dest.enabled) {
@@ -717,16 +810,29 @@ class AuditExport {
     const { log: logger } = this.deps;
     logger.debug("Entering AuditExport.offerEvent(). " + dest.id);
     let result: SendResult;
+    const open = dest.type === 'file' ? ''
+      : writeScope.insideUnit('an audit event');
+    if (open) {
+      logger.debug("Leaving AuditExport.offerEvent(). Inside a unit.");
+      return this.failed('transient', 'STS-STORE-0212', open);
+    }
     try {
-      if (dest.type === 'file') {
-        result = await this.sendFile(dest, event);
-      } else if (dest.type === 'syslog' || dest.type === 'logrhythm') {
-        result = await this.sendSyslog(dest, event, pipe);
-      } else if (dest.type === 'webhook' || dest.type === 'splunk') {
-        result = await this.sendHttp(dest, event);
-      } else {
-        result = this.failed('pause', 'STS-AUDIT-0001',
-          'The destination type is not usable.');
+      switch (dest.type) {
+        case 'file':
+          result = await this.sendFile(dest, event);
+          break;
+        case 'syslog':
+        case 'logrhythm':
+          result = await this.sendSyslog(dest, event, pipe);
+          break;
+        case 'webhook':
+        case 'splunk':
+          result = await this.sendHttp(dest, event);
+          break;
+        default:
+          result = this.failed('pause', 'STS-AUDIT-0001',
+            'The destination type is not usable.');
+          break;
       }
     } catch (e) {
       logger.debug("Caught in AuditExport.offerEvent(): " +
@@ -797,6 +903,12 @@ class AuditExport {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         let rotated = checked.path + '.' + stamp;
         rotated = await this.freeName(rotated);
+        if (!rotated) {
+          logger.debug("Leaving AuditExport.sendFile(). No rotation name.");
+          return this.failed('pause', 'STS-AUDIT-0023',
+            'the log could not be rotated: no destination name could be ' +
+            'claimed');
+        }
         await files.rename(checked.path, rotated);
         held.fh = await files.open(checked.path, 'a', modeBits);
       }
@@ -811,31 +923,46 @@ class AuditExport {
   }
 
   /**
-   * A rotation name `stat` does not already find. The timestamp is tried
-   * first, then the same name with this process's pid, because two
-   * processes can rotate one path in the same millisecond.
+   * A rotation name this process has claimed with an exclusive create.
+   * `stat` then `rename` was a check-then-act window (ASVS 15.4.2): the
+   * name could appear, as a file or a link, between the two. `wx` creates
+   * the name or fails, and the later rename replaces that directory entry.
+   * On Linux rename does not follow a symlink in the final component, so
+   * a swap of the placeholder for a link replaces the link rather than
+   * the file it names.
    *
    * @param base - the path plus the timestamp
-   * @returns a free name
+   * @returns a claimed name, or '' when none could be created
    */
   async freeName(base: string): Promise<string> {
     const { log: logger, fs: files } = this.deps;
     logger.debug("Entering AuditExport.freeName().");
-    const candidates = [base, base + '-' + process.pid];
+    const tail = stsCrypto.randomBytes(4).toString('hex');
+    const candidates = [base, base + '-' + process.pid,
+                        base + '-' + process.pid + '-' + tail];
     for (let i = 0; i < candidates.length; i++) {
+      let claimed = null;
       try {
-        await files.stat(candidates[i]);
+        claimed = await files.open(candidates[i], 'wx', 0o600);
       } catch (e) {
-        // The name is free when stat cannot see it. A permission error
-        // fails the same way, and the rename then holds the destination.
         logger.debug("Caught in AuditExport.freeName(): " +
           ((e && e.message) || e));
-        logger.debug("Leaving AuditExport.freeName(). Free.");
-        return candidates[i];
+        claimed = null;
       }
+      if (!claimed) {
+        continue;
+      }
+      try {
+        await claimed.close();
+      } catch (e) {
+        logger.debug("Caught in AuditExport.freeName(): " +
+          ((e && e.message) || e));
+      }
+      logger.debug("Leaving AuditExport.freeName(). Claimed.");
+      return candidates[i];
     }
-    logger.debug("Leaving AuditExport.freeName(). Stamped.");
-    return base + '-' + process.pid + '-' + Date.now();
+    logger.debug("Leaving AuditExport.freeName(). None.");
+    return '';
   }
 
   /**
@@ -1348,7 +1475,8 @@ class AuditExport {
         request = (secure ? httpsMod : httpMod).request(options,
                                                          function (response) {
           const status = response.statusCode || 0;
-          if (status >= 300 && status < 400) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST) {
             response.destroy();
             done({
               ok: false, status: status, code: 'STS-AUDIT-0014',
@@ -1387,7 +1515,8 @@ class AuditExport {
               }
             }
             done({
-              ok: status >= 200 && status < 300,
+              ok: status >= HttpStatus.OK &&
+                status < HttpStatus.MULTIPLE_CHOICES,
               status: status,
               code: '',
               why: overflow ? 'the response was longer than ' + BODY_CAP +
@@ -1426,9 +1555,40 @@ class AuditExport {
           why: err && err.message, retryAfterMs: 0, json: null
         });
       });
+      // The shared target and header bound (ASVS 4.2.5). Over size, the
+      // request is destroyed and the error handler above reports it.
+      OutboundLimits.guard(request, {
+        timeoutMs: timeout,
+        secure: secure,
+        where: target.origin
+      });
       request.write(buf);
       request.end();
     });
+  }
+
+  /**
+   * Whether the audit log this service keeps in its own store survives a
+   * restart (#2572): a postgres or MariaDB store writing `sts_audit`.
+   * ldif and memory hold the log in memory. Asked lazily, so this module
+   * never loads the store at require time; a store that cannot answer is
+   * not keeping it.
+   *
+   * @returns true when audit events are written to `sts_audit` now
+   */
+  static localDatabaseKept(): boolean {
+    log.debug("Entering AuditExport.localDatabaseKept().");
+    let kept = false;
+    try {
+      kept = require('../persistence/audit_store').active() === true;
+    } catch (e) {
+      log.debug("Caught in AuditExport.localDatabaseKept(): " +
+                ((e && e.message) || e));
+      // Not loaded (a test of one module): nothing is kept.
+      kept = false;
+    }
+    log.debug("Leaving AuditExport.localDatabaseKept(). " + kept);
+    return kept;
   }
 
   /**
@@ -1447,7 +1607,8 @@ class AuditExport {
     const status = posted.status || 0;
     const retryAfterMs = posted.retryAfterMs || 0;
     if (posted.code === 'STS-AUDIT-0014' ||
-        (status >= 300 && status < 400)) {
+        (status >= HttpStatus.MULTIPLE_CHOICES &&
+         status < HttpStatus.BAD_REQUEST)) {
       log.debug("Leaving AuditExport.classifyHttp(). Redirect.");
       return {
         ok: false, kind: 'pause', disposition: 'failed',
@@ -1464,7 +1625,7 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status >= 200 && status < 300) {
+    if (status >= HttpStatus.OK && status < HttpStatus.MULTIPLE_CHOICES) {
       const collector = posted.json && posted.json.code;
       if (collector) {
         log.debug("Leaving AuditExport.classifyHttp(). Collector code.");
@@ -1488,7 +1649,7 @@ class AuditExport {
         why: '', retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 400) {
+    if (status === HttpStatus.BAD_REQUEST) {
       log.debug("Leaving AuditExport.classifyHttp(). Rejected.");
       return {
         ok: false, kind: 'permanent', disposition: 'failed',
@@ -1497,7 +1658,7 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 401 || status === 403) {
+    if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.FORBIDDEN) {
       log.debug("Leaving AuditExport.classifyHttp(). Credentials.");
       return {
         ok: false, kind: 'pause', disposition: 'failed',
@@ -1506,7 +1667,9 @@ class AuditExport {
         retryAfterMs: 0, ackId: null
       };
     }
-    if (status === 429 || status === 408 || status >= 500 || status === 0) {
+    if (status === HttpStatus.TOO_MANY_REQUESTS ||
+        status === HttpStatus.REQUEST_TIMEOUT ||
+          status >= HttpStatus.INTERNAL_SERVER_ERROR || status === 0) {
       log.debug("Leaving AuditExport.classifyHttp(). Transient.");
       return {
         ok: false, kind: 'transient', disposition: 'failed',
@@ -1644,6 +1807,12 @@ class AuditExport {
       protocol: one.protocol || '',
       channel: one.channel || '',
       message: one.summary || '',
+      // THE SESSION (#1332). The stable sid from `detail.sessionId`,
+      // empty when the row names none. A first-class field so a
+      // template can say `{session}` without reading attributes.
+      // `session` and `sessionId` are not redacted names: `token` does
+      // not match them.
+      session: String(detail.sessionId || ''),
       attributes: AuditExport.redact(detail, opts.names)
     };
   }
@@ -1674,7 +1843,8 @@ class AuditExport {
       address: event.address || '',
       origin: event.origin || '',
       protocol: event.protocol || '',
-      channel: event.channel || ''
+      channel: event.channel || '',
+      session: event.session || ''
     };
     const out = String(template).replace(/\{([a-z_]+)\}/g,
                                           function (whole, key) {
@@ -1731,7 +1901,7 @@ class AuditExport {
     const params: string[][] = [
       ['id', one.id], ['realm', one.realm], ['origin', one.origin],
       ['seq', one.seq], ['category', one.category],
-      ['outcome', one.outcome]
+      ['outcome', one.outcome], ['session', one.session]
     ];
     const parts = params.map(function (pair) {
       return pair[0] + '="' + AuditExport.sdEscape(pair[1]) + '"';
@@ -2068,25 +2238,33 @@ class AuditExport {
     const action = String(asked.action || '');
     logger.debug("Entering AuditExport.act(). " + action);
     let result: Json;
-    if (action === 'add') {
-      result = await this.addDest(asked);
-    } else if (action === 'update') {
-      result = await this.updateDest(asked);
-    } else if (action === 'remove') {
-      result = this.removeDest(asked);
-    } else if (action === 'enable' || action === 'disable') {
-      result = this.setEnabled(asked, action === 'enable');
-    } else if (action === 'test') {
-      result = await this.testDestination(asked);
-    } else {
-      // THE SENTENCE NAMES THE ACTIONS, in the "Unknown action" shape every
-      // other resource writes: `sts_admin_api_operations` compares it with
-      // the OpenAPI document, and `tests/admin_api.js`'s parity check reads
-      // it. "The action is not known." turned both checks off for this
-      // resource (2026-11-02).
-      result = this.refusal('STS-AUDIT-0001',
-        'Unknown action "' + action + '". The six are: add, update, ' +
-        'remove, enable, disable, test.');
+    switch (action) {
+      case 'add':
+        result = await this.addDest(asked);
+        break;
+      case 'update':
+        result = await this.updateDest(asked);
+        break;
+      case 'remove':
+        result = this.removeDest(asked);
+        break;
+      case 'enable':
+      case 'disable':
+        result = this.setEnabled(asked, action === 'enable');
+        break;
+      case 'test':
+        result = await this.testDestination(asked);
+        break;
+      default:
+        // THE SENTENCE NAMES THE ACTIONS, in the "Unknown action" shape every
+        // other resource writes: `sts_admin_api_operations` compares it with
+        // the OpenAPI document, and `tests/admin_api.js`'s parity check reads
+        // it. "The action is not known." turned both checks off for this
+        // resource (2026-11-02).
+        result = this.refusal('STS-AUDIT-0001',
+          'Unknown action "' + action + '". The six are: add, update, ' +
+          'remove, enable, disable, test.');
+        break;
     }
     logger.debug("Leaving AuditExport.act(). ok=" + result.ok);
     return result;
@@ -2221,7 +2399,12 @@ class AuditExport {
         'No destination has that id.');
     }
     const event = this.testEvent(dest);
-    const sent = await this.offerEvent(dest, event, { socket: null });
+    // With no unit open (#1590): the answer reports the delivery, so it
+    // cannot wait for the commit.
+    const self = this;
+    const sent = await writeScope.outside('audit-export.test', function () {
+      return self.offerEvent(dest, event, { socket: null });
+    });
     if (!sent.ok) {
       auditLog.audit({
         action: 'admin.audit-export.test',
@@ -2358,146 +2541,156 @@ class AuditExport {
                   existing: Json | null): Promise<Json> {
     const { log: logger } = this.deps;
     logger.debug("Entering AuditExport.fillTyped(). " + dest.type);
-    if (dest.type === 'syslog' || dest.type === 'logrhythm') {
-      dest.host = AuditExport.picked(body, existing, 'host', '');
-      dest.port = AuditExport.picked(body, existing, 'port', 0);
-      dest.transport = AuditExport.picked(body, existing, 'transport',
-                                           'tcp');
-      dest.facility = AuditExport.picked(body, existing, 'facility', 16);
-      dest.appName = AuditExport.picked(body, existing, 'appName',
-                                         'iya-sts');
-      if (!dest.host || String(dest.host).length > 255) {
-        logger.debug("Leaving AuditExport.fillTyped(). No host.");
-        return this.refusal('STS-AUDIT-0001',
-          'A syslog destination needs a host.');
+    switch (dest.type) {
+      case 'syslog':
+      case 'logrhythm': {
+        dest.host = AuditExport.picked(body, existing, 'host', '');
+        dest.port = AuditExport.picked(body, existing, 'port', 0);
+        dest.transport = AuditExport.picked(body, existing, 'transport',
+                                             'tcp');
+        dest.facility = AuditExport.picked(body, existing, 'facility', 16);
+        dest.appName = AuditExport.picked(body, existing, 'appName',
+                                           'iya-sts');
+        if (!dest.host || String(dest.host).length > 255) {
+          logger.debug("Leaving AuditExport.fillTyped(). No host.");
+          return this.refusal('STS-AUDIT-0001',
+            'A syslog destination needs a host.');
+        }
+        if (String(dest.appName).length > 48) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long app name.");
+          return this.refusal('STS-AUDIT-0001',
+            'The application name is too long.');
+        }
+        if (['udp', 'tcp', 'tls'].indexOf(dest.transport) < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad transport.");
+          return this.refusal('STS-AUDIT-0001',
+            'The transport must be udp, tcp or tls.');
+        }
+        // ASVS 5.0.0 12.3.1: the audit log leaves encrypted in product (#1527).
+        if (dest.transport !== 'tls' &&
+            require('./mode').refusesPlainSyslog()) {
+          logger.debug("Leaving AuditExport.fillTyped(). Plain syslog.");
+          return this.refusal('STS-AUDIT-0016', 'Product mode sends syslog ' +
+            'over tls only, unless audit.allowPlainSyslog is on.');
+        }
+        const facility = Number(dest.facility);
+        if (!isFinite(facility) || facility < 0 || facility > 23) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad facility.");
+          return this.refusal('STS-AUDIT-0001',
+            'The facility must be from 0 to 23.');
+        }
+        dest.facility = facility;
+        const port = Number(dest.port) || 0;
+        if (port !== 0 && (port < 1 || port > 65535)) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad port.");
+          return this.refusal('STS-AUDIT-0001',
+            'The port must be from 1 to 65535.');
+        }
+        dest.port = port;
+        const screened = await this.screenHost(String(dest.host), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Host refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
-      if (String(dest.appName).length > 48) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long app name.");
-        return this.refusal('STS-AUDIT-0001',
-          'The application name is too long.');
+      case 'file': {
+        dest.path = AuditExport.picked(body, existing, 'path', '');
+        if (String(dest.path).length > 1024) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long path.");
+          return this.refusal('STS-AUDIT-0001',
+            'The path is too long.');
+        }
+        dest.mode = AuditExport.picked(body, existing, 'mode', '');
+        dest.rotateBytes = Number(AuditExport.picked(body, existing,
+          'rotateBytes', 0)) || 0;
+        if (AuditExport.parseMode(dest.mode) < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad mode.");
+          return this.refusal('STS-AUDIT-0001',
+            'The mode must be three octal digits, such as 640.');
+        }
+        if (dest.rotateBytes < 0) {
+          logger.debug("Leaving AuditExport.fillTyped(). Bad rotation.");
+          return this.refusal('STS-AUDIT-0001',
+            'The rotation size cannot be negative.');
+        }
+        const checked = this.checkPath(dest.path);
+        if (!checked.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Path refused.");
+          return this.refusal('STS-AUDIT-0004', checked.why);
+        }
+        dest.path = checked.path;
+        break;
       }
-      if (['udp', 'tcp', 'tls'].indexOf(dest.transport) < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad transport.");
-        return this.refusal('STS-AUDIT-0001',
-          'The transport must be udp, tcp or tls.');
+      case 'webhook': {
+        dest.url = AuditExport.picked(body, existing, 'url', '');
+        dest.template = AuditExport.picked(body, existing, 'template', '');
+        dest.contentType = AuditExport.picked(body, existing, 'contentType',
+                                              '');
+        if (String(dest.url).length > 2048 ||
+            String(dest.template).length > 4000 ||
+            String(dest.contentType).length > 200) {
+          logger.debug("Leaving AuditExport.fillTyped(). Too long.");
+          return this.refusal('STS-AUDIT-0001',
+            'A webhook field is too long.');
+        }
+        const headers = await this.takeHeaders(body, existing, false);
+        if (!headers.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Headers.");
+          return headers;
+        }
+        dest.headers = headers.headers;
+        const secrets = await this.takeHeaders(body, existing, true);
+        if (!secrets.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Secret headers.");
+          return secrets;
+        }
+        dest.secretHeaders = secrets.headers;
+        const moved = await this.sealSensitive(dest);
+        if (!moved.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Sensitive.");
+          return moved;
+        }
+        const screened = await this.screenUrl(String(dest.url), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
-      // ASVS 5.0.0 12.3.1: the audit log leaves encrypted in product (#1527).
-      if (dest.transport !== 'tls' &&
-          require('./mode').refusesPlainSyslog()) {
-        logger.debug("Leaving AuditExport.fillTyped(). Plain syslog.");
-        return this.refusal('STS-AUDIT-0016', 'Product mode sends syslog ' +
-          'over tls only, unless audit.allowPlainSyslog is on.');
-      }
-      const facility = Number(dest.facility);
-      if (!isFinite(facility) || facility < 0 || facility > 23) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad facility.");
-        return this.refusal('STS-AUDIT-0001',
-          'The facility must be from 0 to 23.');
-      }
-      dest.facility = facility;
-      const port = Number(dest.port) || 0;
-      if (port !== 0 && (port < 1 || port > 65535)) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad port.");
-        return this.refusal('STS-AUDIT-0001',
-          'The port must be from 1 to 65535.');
-      }
-      dest.port = port;
-      const screened = await this.screenHost(String(dest.host), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Host refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
-      }
-    } else if (dest.type === 'file') {
-      dest.path = AuditExport.picked(body, existing, 'path', '');
-      if (String(dest.path).length > 1024) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long path.");
-        return this.refusal('STS-AUDIT-0001',
-          'The path is too long.');
-      }
-      dest.mode = AuditExport.picked(body, existing, 'mode', '');
-      dest.rotateBytes = Number(AuditExport.picked(body, existing,
-        'rotateBytes', 0)) || 0;
-      if (AuditExport.parseMode(dest.mode) < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad mode.");
-        return this.refusal('STS-AUDIT-0001',
-          'The mode must be three octal digits, such as 640.');
-      }
-      if (dest.rotateBytes < 0) {
-        logger.debug("Leaving AuditExport.fillTyped(). Bad rotation.");
-        return this.refusal('STS-AUDIT-0001',
-          'The rotation size cannot be negative.');
-      }
-      const checked = this.checkPath(dest.path);
-      if (!checked.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Path refused.");
-        return this.refusal('STS-AUDIT-0004', checked.why);
-      }
-      dest.path = checked.path;
-    } else if (dest.type === 'webhook') {
-      dest.url = AuditExport.picked(body, existing, 'url', '');
-      dest.template = AuditExport.picked(body, existing, 'template', '');
-      dest.contentType = AuditExport.picked(body, existing, 'contentType',
-                                            '');
-      if (String(dest.url).length > 2048 ||
-          String(dest.template).length > 4000 ||
-          String(dest.contentType).length > 200) {
-        logger.debug("Leaving AuditExport.fillTyped(). Too long.");
-        return this.refusal('STS-AUDIT-0001',
-          'A webhook field is too long.');
-      }
-      const headers = await this.takeHeaders(body, existing, false);
-      if (!headers.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Headers.");
-        return headers;
-      }
-      dest.headers = headers.headers;
-      const secrets = await this.takeHeaders(body, existing, true);
-      if (!secrets.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Secret headers.");
-        return secrets;
-      }
-      dest.secretHeaders = secrets.headers;
-      const moved = await this.sealSensitive(dest);
-      if (!moved.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Sensitive.");
-        return moved;
-      }
-      const screened = await this.screenUrl(String(dest.url), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
-      }
-    } else if (dest.type === 'splunk') {
-      dest.url = AuditExport.picked(body, existing, 'url', '');
-      if (String(dest.url).length > 2048) {
-        logger.debug("Leaving AuditExport.fillTyped(). Long URL.");
-        return this.refusal('STS-AUDIT-0001',
-          'The collector URL is too long.');
-      }
-      dest.index = AuditExport.picked(body, existing, 'index', '');
-      dest.sourcetype = AuditExport.picked(body, existing, 'sourcetype',
-                                           'iya:audit');
-      dest.source = AuditExport.picked(body, existing, 'source', 'iya-sts');
-      dest.ack = body && body.ack !== undefined ? !!body.ack
-        : !!(existing && existing.ack);
-      const token = await this.takeSecret(body, existing, 'token');
-      if (!token.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). Token.");
-        return token;
-      }
-      dest.token = token.box;
-      if (!dest.token) {
-        logger.debug("Leaving AuditExport.fillTyped(). No token.");
-        return this.refusal('STS-AUDIT-0001',
-          'A Splunk destination needs a token.');
-      }
-      const screened = await this.screenUrl(String(dest.url), false);
-      if (!screened.ok) {
-        logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
-        return this.refusal(screened.code || 'STS-AUDIT-0005',
-          screened.why);
+      case 'splunk': {
+        dest.url = AuditExport.picked(body, existing, 'url', '');
+        if (String(dest.url).length > 2048) {
+          logger.debug("Leaving AuditExport.fillTyped(). Long URL.");
+          return this.refusal('STS-AUDIT-0001',
+            'The collector URL is too long.');
+        }
+        dest.index = AuditExport.picked(body, existing, 'index', '');
+        dest.sourcetype = AuditExport.picked(body, existing, 'sourcetype',
+                                             'iya:audit');
+        dest.source = AuditExport.picked(body, existing, 'source', 'iya-sts');
+        dest.ack = body && body.ack !== undefined ? !!body.ack
+          : !!(existing && existing.ack);
+        const token = await this.takeSecret(body, existing, 'token');
+        if (!token.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). Token.");
+          return token;
+        }
+        dest.token = token.box;
+        if (!dest.token) {
+          logger.debug("Leaving AuditExport.fillTyped(). No token.");
+          return this.refusal('STS-AUDIT-0001',
+            'A Splunk destination needs a token.');
+        }
+        const screened = await this.screenUrl(String(dest.url), false);
+        if (!screened.ok) {
+          logger.debug("Leaving AuditExport.fillTyped(). URL refused.");
+          return this.refusal(screened.code || 'STS-AUDIT-0005',
+            screened.why);
+        }
+        break;
       }
     }
     logger.debug("Leaving AuditExport.fillTyped().");
@@ -2886,10 +3079,18 @@ class AuditExport {
         }
       }
     });
+    const local = !!require('./mode').countsLocalAuditDatabase();
+    const kept = AuditExport.localDatabaseKept();
     logger.debug("Leaving AuditExport.view().");
     return {
       thisProcess: true,
       enabled: !!cfg.value('auditExport.enabled'),
+      // Product with nowhere to send the log (#2403, ASVS 5.0.0 16.4.3).
+      withoutDestination: this.withoutDestination(),
+      // The local database as the target (#2572), and whether this store
+      // keeps the log across a restart.
+      localDatabase: local,
+      localDatabaseKept: kept,
       job: { id: JOB_ID, kind: 'per-process', scope: 'realm' },
       destinations: destinations,
       stats: {
@@ -3032,6 +3233,19 @@ class AuditExport {
       logger.debug("Leaving AuditExport.screenHost(). Metadata.");
       return { ok: false, code: 'STS-AUDIT-0005',
                why: 'Cloud metadata addresses are refused.', addresses: [] };
+    }
+    // THE HOSTS THIS SERVICE MAY DIAL (#2481, rcbj: every outbound call
+    // checks the list), at the save and at every delivery, before the name
+    // is resolved. A private address needs no entry, as everywhere; this
+    // module's own `auditExport.allowPrivateDestinations` still decides it
+    // below.
+    const permit = this.deps.outboundList
+      ? this.deps.outboundList(bare) : { ok: true };
+    if (!permit.ok) {
+      logger.debug("Leaving AuditExport.screenHost(). Not on the list.");
+      return { ok: false, code: 'STS-AUDIT-0005',
+               why: permit.why || 'The host is not in ' +
+                    'security.outboundAllowedHosts.', addresses: [] };
     }
     let addresses: string[] = [];
     let looked = false;
@@ -3186,30 +3400,18 @@ class AuditExport {
   }
 
   /**
-   * Tells whether a host is a cloud metadata name or the metadata address.
+   * Tells whether a host is a cloud metadata name or address: the one list,
+   * and every spelling of it, in `common/cloud_metadata.ts` (#2480), which
+   * `federation/federation_http.ts` reads too.
    *
    * @param host - the bare host or address
    * @returns true for metadata
    */
   static isMetadata(host: string): boolean {
     log.debug("Entering AuditExport.isMetadata().");
-    const name = AuditExport.bareHost(host);
-    const names = ['metadata.google.internal', 'metadata.azure.com',
-      'instance-data', 'instance-data.ec2.internal'];
-    for (let i = 0; i < names.length; i++) {
-      if (name === names[i] || name.endsWith('.' + names[i])) {
-        log.debug("Leaving AuditExport.isMetadata(). Yes.");
-        return true;
-      }
-    }
-    const v4 = AuditExport.ipv4Of(name);
-    if (v4 && v4[0] === 169 && v4[1] === 254 && v4[2] === 169 &&
-        v4[3] === 254) {
-      log.debug("Leaving AuditExport.isMetadata(). Address.");
-      return true;
-    }
-    log.debug("Leaving AuditExport.isMetadata(). No.");
-    return false;
+    const metadata = CloudMetadata.isMetadata(host);
+    log.debug("Leaving AuditExport.isMetadata(). " + metadata);
+    return metadata;
   }
 
   /**
@@ -3635,5 +3837,7 @@ export = {
   runAsync: slot.forward('runAsync'),
   act: slot.forward('act'),
   view: slot.forward('view'),
+  withoutDestination: slot.forward('withoutDestination'),
+  startupProblem: slot.forward('startupProblem'),
   resetForTests: slot.forward('resetForTests')
 };

@@ -44,11 +44,7 @@ import InstanceSlot = require('../common/instance_slot');
 import cells = require('../common/cells');
 import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
-// The page's renderer (#446): a `web_` module, loadable in a browser.
-import CellsPage = require('./web_cells');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -56,7 +52,8 @@ type Json = any;
  */
 const PAGE = '/admin/cells';
 // The most people one `directory-people` page answers.
-const PEOPLE_PAGE = 50;
+import AdminUiProperties = require('./properties');
+const PEOPLE_PAGE = AdminUiProperties.PEOPLE_PAGE;
 
 interface CellsAdminDeps {
   log: typeof helpers.log;
@@ -180,11 +177,51 @@ class CellsAdmin {
     }
     log.debug("Leaving CellsAdmin.clusterSummaryHere().");
     return { cell: cells.id(), jurisdiction: cells.jurisdiction(),
+             build: CellsAdmin.thisBuild(),
              at: now, clustered: !!(state && state.available),
              mode: (state && state.self && state.self.mode) || 'off',
              members: { live: live, restarts: folded.restarts || {},
                         gone: gone },
              leases: leases, pools: pools, poolsError: poolsError };
+  }
+
+  // -------------------------------------------------------------------------
+  // WHICH BUILD ANSWERED (#2671). The summary's model is THIS build's
+  // (`cluster-summary` in `models/api/common.tsp`), closed like every other
+  // answer, so a summary is relayed only when the other cell runs this very
+  // build. Another build's summary may carry a member this one's model does
+  // not name, or lack one it requires, and relaying it unchecked was the one
+  // place the Cluster page's answer was free-form. A cell on another build —
+  // during a rolling upgrade, the ordinary case — is drawn as that: its
+  // build, and that its summary is not shown, never as a cell that did not
+  // answer. A cell old enough to send no `build` is another build too.
+  //
+  // The build is `common/version.js`'s whole version (`M.N.O.<build>`), the
+  // one string every node of a cluster already reports as its own; it is
+  // fixed when the image is built, so two cells on one image agree.
+  // -------------------------------------------------------------------------
+  /**
+   * This process's build, as `cluster-summary` names it.
+   *
+   * @returns the version, `M.N.O.<build>`, or '' when it cannot be read
+   */
+  static thisBuild(): string {
+    helpers.log.debug("Entering CellsAdmin.thisBuild().");
+    try {
+      // LAZY, as `cluster/cluster.js`'s versionString() is: the version
+      // record is read once per process and cached by its module.
+      const v = require('../common/version').load();
+      helpers.log.debug("Leaving CellsAdmin.thisBuild().");
+      return String((v && v.version) || '');
+    } catch (e) {
+      helpers.log.debug("Caught in CellsAdmin.thisBuild(): " +
+                        ((e && e.message) || e));
+      // A version may never be the thing that stops an answer (root
+      // CLAUDE.md, *Versioning*): an unread one is '', which no other
+      // cell's build equals, so the summary is not relayed.
+      helpers.log.debug("Leaving CellsAdmin.thisBuild(). Unknown.");
+      return '';
+    }
   }
 
   /**
@@ -202,13 +239,29 @@ class CellsAdmin {
       return [];
     }
     const channel = require('../common/cell_channel');
+    const mine = CellsAdmin.thisBuild();
     const rows = await Promise.all(cells.peers().map(function (peer: any) {
       const began = Date.now();
       return channel.call(peer.id, 'cluster-summary', {}).then(
         function (summary: Json) {
-          return { cell: peer.id, jurisdiction: peer.jurisdiction,
-                   reachable: true, answeredMs: Date.now() - began,
-                   summary: summary };
+          const theirs = summary && typeof summary === 'object' &&
+            typeof summary.build === 'string' ? summary.build : '';
+          const row: Json = { cell: peer.id, jurisdiction: peer.jurisdiction,
+                              reachable: true,
+                              answeredMs: Date.now() - began,
+                              build: theirs };
+          if (mine !== '' && theirs === mine) {
+            row.summary = summary;
+          } else {
+            // Not an error: the other cell answered, and this is what an
+            // upgrade in progress looks like. Debug, not info: the page
+            // says it, and a line per page view is not a state change.
+            log.debug('cells: cell "' + peer.id + '" runs build "' +
+                     (theirs || 'unknown') + '", this one "' +
+                     (mine || 'unknown') + '"; its cluster summary is ' +
+                     'not relayed.');
+          }
+          return row;
         }, function (err: any) {
           log.warn(errorCodes.tag('STS-CELL-0194') + 'cells: cell "' +
                    peer.id + '" did not answer cluster-summary: ' +
@@ -473,26 +526,14 @@ class CellsAdmin {
     return Object.assign({}, both[0], both[1] ? { people: both[1] } : {});
   }
 
-  // DRAWN BY `web_cells.ts` (#446): this page is converted for the static
-  // console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private html(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering CellsAdmin.html().");
-    const drawn = CellsPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving CellsAdmin.html().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/cells` and the two operations this page answers
    * for other cells.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin } = this.deps;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering CellsAdmin.registerRoutes().");
     const channel = require('../common/cell_channel');

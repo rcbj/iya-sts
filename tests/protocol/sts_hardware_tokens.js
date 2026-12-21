@@ -61,6 +61,7 @@
 const assert = require("assert");
 const https = require("https");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -156,13 +157,14 @@ async function test() {
   check("the console page answers its shell, both operations are " +
         "published, and the view refuses a caller with no token",
         function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/<html/i.test(shell.raw), shell.raw.slice(0, 200));
     const paths = Object.keys((doc.json && doc.json.paths) || {});
     [OPERATION, OPERATION + "/lost"].forEach(function (p) {
       assert.ok(paths.indexOf(p) >= 0, p + " is not in the document");
     });
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   log.info("=== b. the view ===");
@@ -172,18 +174,18 @@ async function test() {
                           encodeURIComponent("no-such-serial-" + STAMP));
   check("the view answers tokens, paging and capped, filtered and " +
         "searched", function () {
-    assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
     const v = view.json || {};
     assert.ok(Array.isArray(v.tokens), view.raw.slice(0, 300));
     assert.ok(v.tokens.length <= 5, view.raw.slice(0, 300));
     assert.strictEqual(typeof v.capped, "boolean");
     assert.strictEqual((v.paging || {}).perPage, 5,
                        JSON.stringify(v.paging));
-    assert.strictEqual(lost.status, 200, lost.raw.slice(0, 300));
+    assert.strictEqual(lost.status, HttpStatus.OK, lost.raw.slice(0, 300));
     (lost.json.tokens || []).forEach(function (one) {
       assert.strictEqual(one.status, "lost", JSON.stringify(one));
     });
-    assert.strictEqual(none.status, 200, none.raw.slice(0, 300));
+    assert.strictEqual(none.status, HttpStatus.OK, none.raw.slice(0, 300));
     assert.strictEqual(none.json.tokens.length, 0, none.raw.slice(0, 300));
   });
 
@@ -194,9 +196,11 @@ async function test() {
     { json: { key: "yubico/no-such-serial-" + STAMP } });
   check("a token nobody holds is 404, an unknown action is refused, and " +
         "neither answer names an error code", function () {
-    assert.strictEqual(missing.status, 404, missing.raw.slice(0, 300));
+    assert.strictEqual(missing.status, HttpStatus.NOT_FOUND, missing.raw
+      .slice(0, 300));
     assert.strictEqual(missing.json.ok, false);
-    assert.ok(unknown.status === 400 || unknown.status === 404,
+    assert.ok(unknown.status === HttpStatus.BAD_REQUEST || unknown
+      .status === HttpStatus.NOT_FOUND,
               unknown.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(missing.raw + unknown.raw),
               missing.raw + unknown.raw);
@@ -206,9 +210,10 @@ async function test() {
   const index = await send("GET", "/account-api", { bare: true });
   check("the account API publishes /account-api/tokens", function () {
     const text = index.raw || "";
-    assert.ok(index.status === 200 || index.status === 401,
+    assert.ok(index.status === HttpStatus.OK || index
+      .status === HttpStatus.UNAUTHORIZED,
               text.slice(0, 200));
-    if (index.status === 200) {
+    if (index.status === HttpStatus.OK) {
       assert.ok(/\/account-api\/tokens/.test(text), text.slice(0, 400));
     }
   });

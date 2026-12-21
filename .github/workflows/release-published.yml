@@ -1,0 +1,118 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# REPAIRS the floating image tags `M.N` and `latest`: dispatch only
+# (#2806, rcbj 2026-12-17).
+#
+# A release moves its own floating tags, in the same approved job that
+# publishes it (.github/workflows/build-container.yml's `release`, step
+# *Move M.N and latest*). This workflow is the REPAIR PATH, for when that
+# step did not finish and "Re-run failed jobs" cannot be used (the run is
+# older than GitHub keeps it re-runnable), or when a tag must be decided
+# again. It runs the same command, `tests/tools/publish-images.sh floats`,
+# and point-latest.yml is the operator's override of `latest`:
+#
+#   gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
+#
+#   `M.N`     that line's newest real release, moved only by a release of the
+#             line;
+#   `latest`  the newest real release of all.
+#
+# NEITHER EVER MOVES TO A LOWER VERSION THAN THE ONE IT HOLDS NOW (rcbj,
+# 2026-12-17). The rule is tests/tools/release-floats.js, held by
+# tests/release_floats.js; this job hands it a release, the PUBLISHED
+# releases (drafts and pre-releases left out), and what the registries'
+# `latest` and `M.N` images report NOW (their version.json, the higher of
+# the two registries), all read immediately before the move and read AGAIN
+# immediately before each copy. Only M.N.O is compared, a candidate's build
+# number ignored. So with `latest` on the unreleased 1.2.0 candidate
+# 1.2.0.20261214144905, releasing 1.1.1 moves `1.1` and leaves `latest`;
+# releasing 1.2.0 moves `1.2` and `latest`; 1.1.2 after 1.2.0, or 1.2.1
+# after 2.0.0, moves its line only.
+#
+# EVERY RUN DOES EVERY LINE. Whatever release it is given, a run takes each
+# line's newest published release, oldest line first, and applies the rule
+# to it — so `latest` is decided last, by the newest line. A run that finds
+# a tag already right moves it onto the same manifest, which changes
+# nothing.
+#
+# ONE AT A TIME with point-latest.yml (the group `image-floating-tags`),
+# never cancelled in progress. A release job's own move is not in this
+# group (it would hold it while it waits for its approval); the re-read
+# before each copy is what keeps the two from taking a tag lower.
+#
+# BEHIND THE `release` ENVIRONMENT: moving a floating tag is a publish no
+# one can take back from everybody who pulled it. Its required reviewer
+# approves the run before it moves anything. Its token reads contents and
+# writes packages only, so it cannot mark a GitHub release the latest: when
+# its summary says `latest` moved, mark that release on the Releases page.
+# Dispatched from `main` or the line's `M.N.x` (the environment admits
+# those branches). Until #2806 it ran by itself on `release: released`,
+# when a draft release was published; releases are no longer drafts.
+#
+# THE IMAGES IT RETAGS ARE THE RELEASE'S OWN, `:M.N.O` in each registry:
+# both registries must hold one build of M.N.O under it for the release
+# named, or nothing moves (another line whose images are not all there is
+# left, with a warning). The tag is read ONCE, as a manifest digest; the
+# version is read from the image AT THAT DIGEST, and `imagetools create
+# --prefer-index=false` makes the floating tag that very digest. Nothing is
+# pulled into a build or rebuilt. Both images, the service and the remote
+# XACML PEP, move together, decided by the service image.
+name: Move floating image tags
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The published release whose image tags move (vM.N.O)'
+        type: string
+        required: true
+
+concurrency:
+  group: image-floating-tags
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  floats:
+    name: Move M.N and latest
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      # The releases list and the rule's source, read.
+      contents: read
+      # The public ghcr.io/rcbj/iya-sts packages, retagged.
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The rule and the commands alone; nothing is built here.
+      - name: Check out the rule
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            tests/tools/release-floats.js
+            tests/tools/publish-images.sh
+          sparse-checkout-cone-mode: false
+
+      # For `imagetools`, which reads and retags in the registry.
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Required: a release's floating tags move in both registries or in
+      # neither, so a job without the secrets fails here.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tests/tools/publish-images.sh docker-hub-login
+
+      - name: Decide and move M.N and latest, line by line
+        run: bash tests/tools/publish-images.sh floats "${TAG}"

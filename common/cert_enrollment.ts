@@ -43,7 +43,8 @@
 // reaches the directory through `setDirectory()`, which `ldap/ldap_server.js`
 // fills — a require in that direction would drag every `/ldap` route to the
 // front of the router. Beyond `common/`'s leaves (helpers, config, audit,
-// error_codes, keystore, mode, realms and the two vendored PKI modules) it
+// error_codes, keystore, mode, realms, and crypto.js, through which it reads
+// the two PKI modules since #2647 — this service's own since #1280) it
 // requires `common/pki.js`, `common/credentials.ts`,
 // `common/applications.js`, `admin-ui/admin_rbac.ts`, `oauth-oidc/mtls.js`
 // and `cluster/cluster_claims.js` / `cluster_capabilities.js`, all
@@ -79,6 +80,7 @@ import pkijs = require('pkijs');
 
 import helpers = require('./helpers');
 import Classes = require('./domain_classes');
+import HttpStatus = require('./http_status');
 const { log } = helpers;
 import applications = require('./applications');
 import audit = require('./audit');
@@ -90,7 +92,6 @@ import stsCrypto = require('./crypto');
 import credentials = require('./credentials');
 import enrollmentProfiles = require('./enrollment_profiles');
 import errorCodes = require('./error_codes');
-import keyMaterial = require('./crypto_impl/key_material');
 import keystore = require('./keystore');
 import mode = require('./mode');
 import CertificateTrust = require('./certificate_trust');
@@ -98,7 +99,7 @@ import CertificateTrust = require('./certificate_trust');
 import SubjectUrn = require('./subject_urn');
 import pki = require('./pki');
 import realms = require('./realms');
-import x509 = require('./crypto_impl/x509');
+import holderLock = require('./holder_lock');
 import adminRbac = require('../admin-ui/admin_rbac');
 import mtls = require('../oauth-oidc/mtls');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2): the atomic
@@ -140,7 +141,17 @@ const FAMILY_LABELS = { acme: 'ACME', est: 'EST', scep: 'SCEP' };
  * The smallest RSA modulus a certificate request may carry, in bits, in every
  * mode (#35): the floor `acme_jws.ts` holds an account key to.
  */
-const MIN_RSA_BITS = 2048;
+import CommonProperties = require('./properties');
+const MIN_RSA_BITS = CommonProperties.MIN_RSA_BITS;
+
+/**
+ * The profiles whose certificate signs an XML message this realm verifies,
+ * and so is held to saml.xmlSignatureMinRsaBits as well (#2602). None today:
+ * see `rsaFloorFor()`.
+ *
+ * @type {string[]}
+ */
+const XML_SIGNING_PROFILES: string[] = [];
 
 // ---------------------------------------------------------------------------
 // THE PROFILES.
@@ -316,7 +327,18 @@ const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
 /**
  * The most live EAB keys or SCEP challenges one entry may hold.
  */
-const MAX_CREDENTIALS_PER_ENTRY = 10;
+const MAX_CREDENTIALS_PER_ENTRY = CommonProperties.MAX_CREDENTIALS_PER_ENTRY;
+// AND EVERY EAB KEY AN ENTRY KEEPS, BOUND ONES INCLUDED (ASVS 5.0.0 5.2.4,
+// #2373). A key that bound an ACME account is kept for as long as the entry,
+// because the account's binding is described by it, and only UNUSED keys
+// were counted — so binding each one and making another grew the entry
+// without bound. Past this many kept keys no new one is made
+// (STS-ENROLL-0098); an entry already holding more keeps them.
+/**
+ * The most EAB keys, bound or unused, one entry may keep.
+ */
+const MAX_EAB_KEYS_KEPT_PER_ENTRY =
+  CommonProperties.MAX_EAB_KEYS_KEPT_PER_ENTRY;
 
 // The OID of Microsoft's UPN otherName, which is what the smartcard-logon
 // profile's subjectAltName carries.
@@ -324,7 +346,7 @@ const UPN_OID = '1.3.6.1.4.1.311.20.2.3';
 
 
 // How long an EAB key's claim is held — see `bindEabOnce()`.
-const EAB_CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const EAB_CLAIM_TTL_MS = CommonProperties.EAB_CLAIM_TTL_MS;
 
 // What `CertEnrollment` needs from the rest of the service: the modules this
 // file used to reach for itself, passed in so that the composition root can
@@ -341,12 +363,10 @@ interface CertEnrollmentDeps {
   config: typeof config;
   credentials: typeof credentials;
   errorCodes: typeof errorCodes;
-  keyMaterial: typeof keyMaterial;
   keystore: typeof keystore;
   mode: typeof mode;
   pki: typeof pki;
   realms: typeof realms;
-  x509: typeof x509;
   adminRbac: typeof adminRbac;
   mtls: typeof mtls;
   claims: typeof claims;
@@ -463,12 +483,10 @@ class CertEnrollment {
       config: config,
       credentials: credentials,
       errorCodes: errorCodes,
-      keyMaterial: keyMaterial,
       keystore: keystore,
       mode: mode,
       pki: pki,
       realms: realms,
-      x509: x509,
       adminRbac: adminRbac,
       mtls: mtls,
       claims: claims,
@@ -792,7 +810,7 @@ class CertEnrollment {
       return null;
     }
     log.debug("Leaving CertEnrollment.serviceAccountUriRefusal(). Refused.");
-    return this.refuse('STS-ENROLL-0097', 403, 'The name "' +
+    return this.refuse('STS-ENROLL-0097', HttpStatus.FORBIDDEN, 'The name "' +
                        String(uri).slice(0, 200) + '" says that "' +
                        parsed.name.slice(0, 200) + '" is a service account, ' +
                        'and in this realm that entry is not one. This ' +
@@ -1298,7 +1316,7 @@ class CertEnrollment {
    * @returns a promise of `ok` and the principal, or a refusal
    */
   async authenticatePresentedCertificate(pem, via?, options?) {
-    const { stsCrypto, log, pki, realms, x509 } = this.deps;
+    const { stsCrypto, log, realms } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.authenticatePresentedCertificate().");
     const opts = options || {};
@@ -1325,7 +1343,7 @@ class CertEnrollment {
     }
     const ekus = (cert && cert.keyUsage) || [];
     if (opts.clientAuth !== false &&
-        ekus.indexOf(x509.EKU_OIDS.clientAuth) < 0) {
+        ekus.indexOf(stsCrypto.X509_EKU_OIDS.clientAuth) < 0) {
       log.debug("Leaving CertEnrollment.authenticatePresentedCertificate(). " +
                 "No clientAuth.");
       return self.refuse('STS-ENROLL-0019', 401, 'The client certificate ' +
@@ -1804,8 +1822,8 @@ class CertEnrollment {
   // is different: the CSR is the ONLY thing binding the key to the request, and
   // an unverified one lets somebody enroll a public key they do not hold — then
   // present somebody else's certificate as their own. So the signature is
-  // checked with the request's own key, for every algorithm the vendored
-  // encoder can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
+  // checked with the request's own key, for every algorithm `x509.js`
+  // can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
   // (pkijs cannot read an Ed25519 SPKI), and the post-quantum and composite
   // families through `x509.verifyBytes()`.
   //
@@ -1881,7 +1899,7 @@ class CertEnrollment {
    *   kind, and the subject and names requested; or a refusal
    */
   async parseCsr(bytes, options?) {
-    const { asn1js, pkijs, log, keyMaterial } = this.deps;
+    const { asn1js, pkijs, log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.parseCsr().");
     const opts = options || {};
@@ -1910,7 +1928,7 @@ class CertEnrollment {
     try {
       spkiPem = self.derToPem(
         csr.subjectPublicKeyInfo.toSchema().toBER(false), 'PUBLIC KEY');
-      desc = await keyMaterial.describePublicPem(spkiPem);
+      desc = await stsCrypto.describePublicKeyPem(spkiPem);
     } catch (e) {
       log.debug("Caught in CertEnrollment.parseCsr(): " +
                 ((e && e.message) || e));
@@ -2042,6 +2060,111 @@ class CertEnrollment {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE REALM'S RSA FLOOR, BY PROFILE (#2602, rcbj 2026-12-10).
+  //
+  // parseCsr()'s 2048 is this authority's floor for anything it certifies;
+  // this is the REALM's, read per request in the ambient realm, and a request
+  // under it is refused (STS-ENROLL-0099) rather than certified into a
+  // certificate the realm itself would refuse. Every enrolled certificate is
+  // presented back to this realm — at a sign-in for the clientAuth, PIV and
+  // smart-card profiles, at an EST re-enrollment or a SCEP renewal for all of
+  // them — where `certificateKeyStrengthProblem()` holds its key to
+  // keys.peerRsaMinBits in every mode, so that is every profile's floor.
+  // `XML_SIGNING_PROFILES` is where a profile whose certificate signs an XML
+  // message this realm verifies would take saml.xmlSignatureMinRsaBits as
+  // well, the stricter binding: none does today, since WS-Trust takes only
+  // #521's message-signing certificates and a stored one
+  // (`tls_client_certificates.js`, #2595), never an enrolled certificate.
+  // ---------------------------------------------------------------------------
+  /**
+   * The RSA floor a certificate under this profile is held to in the ambient
+   * realm: the strictest of the floors its uses meet.
+   *
+   * @param profile - the profile id
+   * @returns `{ name, bits }`, the setting that binds and its value
+   */
+  rsaFloorFor(profile) {
+    const { log, config } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorFor(). " + profile);
+    let floor = { name: 'keys.peerRsaMinBits',
+                  bits: Math.max(MIN_RSA_BITS, Math.floor(Number(
+                    config.value('keys.peerRsaMinBits')) || 0)) };
+    if (XML_SIGNING_PROFILES.indexOf(String(profile || '')) >= 0) {
+      const xml = Math.floor(Number(
+        config.value('saml.xmlSignatureMinRsaBits')) || 0);
+      if (xml > floor.bits) {
+        floor = { name: 'saml.xmlSignatureMinRsaBits', bits: xml };
+      }
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorFor(). " + floor.bits);
+    return floor;
+  }
+
+  /**
+   * The refusal for an RSA key under the profile's floor, or null.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the key, as `keyAlgName()` names it
+   * @returns a refusal (STS-ENROLL-0099, 400), or null
+   */
+  rsaFloorRefusal(profile, keyAlg) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorRefusal(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    if (!rsa) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Not RSA.");
+      return null;
+    }
+    const floor = this.rsaFloorFor(profile);
+    if (Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). At the floor.");
+      return null;
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Under it.");
+    return this.refuse('STS-ENROLL-0099', HttpStatus.BAD_REQUEST,
+                       'The request carries a ' +
+      rsa[1] + '-bit RSA key, and this realm refuses an RSA key under ' +
+      floor.bits + ' bits (' + floor.name + ') wherever a ' +
+      String(profile) + ' certificate is used, so it does not certify one. ' +
+      'Send a request for an RSA key of at least ' + floor.bits +
+      ' bits or an elliptic-curve key.');
+  }
+
+  /**
+   * The key algorithm a server-generated key takes for this profile: the one
+   * asked for, raised to the smallest RSA size the profile's floor admits
+   * when it names a smaller RSA key.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the algorithm asked for, or the family's default
+   * @returns an algorithm id `generateCertificateKeyPair()` generates
+   */
+  admittedKeyAlg(profile, keyAlg) {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering CertEnrollment.admittedKeyAlg(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    const floor = this.rsaFloorFor(profile);
+    if (!rsa || Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.admittedKeyAlg(). As asked.");
+      return String(keyAlg);
+    }
+    const larger = (stsCrypto.certificateKeyAlgorithmIds() || [])
+      .map(function (id) {
+        return /^rsa-(\d+)$/.exec(String(id));
+      })
+      .filter(function (one) {
+        return one && Number(one[1]) >= floor.bits;
+      })
+      .sort(function (a, b) {
+        return Number(a[1]) - Number(b[1]);
+      });
+    const chosen = larger.length ? larger[0][0] : 'ec-p256';
+    log.debug("Leaving CertEnrollment.admittedKeyAlg(). Raised to " +
+              chosen + ".");
+    return chosen;
+  }
+
   // A key described by `describePublicPem()` in the vocabulary /admin/pki and
   // `keyMaterial.KEY_ALGS` use — `rsa-2048`, `ec-p256`, `ed25519`, `ml-dsa-44`.
   /**
@@ -2081,36 +2204,45 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.readGeneralName().");
       return;
     }
-    if (name.type === 1) {
-      requested.emails.push(String(name.value));
-    } else if (name.type === 2) {
-      requested.dns.push(String(name.value));
-    } else if (name.type === 6) {
-      requested.uris.push(String(name.value));
-    } else if (name.type === 7) {
-      const raw = Buffer.from(name.value.valueBlock.valueHexView);
-      requested.ips.push(self.ipText(raw));
-    } else if (name.type === 0) {
-      const other = name.value || {};
-      const id = other.type || (other.valueBlock && other.valueBlock.value &&
-        other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
-        other.valueBlock.value[0].valueBlock.toString());
-      const inner = other.value ||
-        (other.valueBlock && other.valueBlock.value &&
-         other.valueBlock.value[1]);
-      if (String(id) === UPN_OID) {
-        const text = inner && inner.valueBlock && inner.valueBlock.value &&
-          inner.valueBlock.value[0]
-          ? self.stringOfAsn1(inner.valueBlock.value[0])
-          : self.stringOfAsn1(inner);
-        requested.upns.push(text);
-      } else {
-        // An otherName this authority does not issue. Recorded as a URI the
-        // entry can never own, so it refuses the request by name.
-        requested.uris.push('otherName:' + String(id || 'unknown'));
+    switch (name.type) {
+      case 1:
+        requested.emails.push(String(name.value));
+        break;
+      case 2:
+        requested.dns.push(String(name.value));
+        break;
+      case 6:
+        requested.uris.push(String(name.value));
+        break;
+      case 7: {
+        const raw = Buffer.from(name.value.valueBlock.valueHexView);
+        requested.ips.push(self.ipText(raw));
+        break;
       }
-    } else {
-      requested.uris.push('generalName:' + String(name.type));
+      case 0: {
+        const other = name.value || {};
+        const id = other.type || (other.valueBlock && other.valueBlock.value &&
+          other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
+          other.valueBlock.value[0].valueBlock.toString());
+        const inner = other.value ||
+          (other.valueBlock && other.valueBlock.value &&
+           other.valueBlock.value[1]);
+        if (String(id) === UPN_OID) {
+          const text = inner && inner.valueBlock && inner.valueBlock.value &&
+            inner.valueBlock.value[0]
+            ? self.stringOfAsn1(inner.valueBlock.value[0])
+            : self.stringOfAsn1(inner);
+          requested.upns.push(text);
+        } else {
+          // An otherName this authority does not issue. Recorded as a URI the
+          // entry can never own, so it refuses the request by name.
+          requested.uris.push('otherName:' + String(id || 'unknown'));
+        }
+        break;
+      }
+      default:
+        requested.uris.push('generalName:' + String(name.type));
+        break;
     }
     log.debug("Leaving CertEnrollment.readGeneralName().");
   }
@@ -2901,6 +3033,13 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.issue(). A name was refused.");
       return auditRefusal(names);
     }
+    // UNDER THE REALM'S RSA FLOOR FOR THE PROFILE (#2602): refused rather
+    // than certified into a certificate this realm would refuse.
+    const underFloor = self.rsaFloorRefusal(profile.profile, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issue(). Under the RSA floor.");
+      return auditRefusal(underFloor);
+    }
     // THE PIV ATTESTATION (#1955 P2, `piv_attestation.ts`): read from the
     // request or the form, verified against the request's key, the realm's
     // anchors and its PIN and touch policy. One that does not verify is a
@@ -3245,7 +3384,7 @@ class CertEnrollment {
     }
     if (errorCodes.codeOf(spent) === 'STS-DEVICE-0028') {
       log.debug("Leaving CertEnrollment.attestationFreshness(). Store.");
-      return Object.assign({ status: 503 }, spent);
+      return Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE }, spent);
     }
     log.debug("Leaving CertEnrollment.attestationFreshness(). Unproven.");
     return { ok: true, status: 'unproven', detail: 'its extraData is not ' +
@@ -3286,6 +3425,12 @@ class CertEnrollment {
     if (!profile.ok) {
       log.debug("Leaving CertEnrollment.issueForDevice(). Profile.");
       return refused(profile);
+    }
+    const underFloor = self.rsaFloorRefusal(DEVICE_PROFILE, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issueForDevice(). Under the RSA " +
+                "floor.");
+      return refused(underFloor);
     }
     if (asked.keySource === 'server') {
       log.debug("Leaving CertEnrollment.issueForDevice(). A server key.");
@@ -3368,7 +3513,8 @@ class CertEnrollment {
     if (!attested.ok) {
       deviceRecognition.noteAttestationRefused('tcg-tpm2-key');
       log.debug("Leaving CertEnrollment.issueForDevice(). Attestation.");
-      return refused(errorCodes.mark(Object.assign({ status: 400 },
+      return refused(errorCodes.mark(Object.assign({ status:
+                                                   HttpStatus.BAD_REQUEST },
         attested, { why: attested.error }),
         errorCodes.codeOf(attested) || 'STS-DEVICE-0020'));
     }
@@ -3418,7 +3564,7 @@ class CertEnrollment {
         keys: [] }, actor);
       if (!made.ok) {
         log.debug("Leaving CertEnrollment.issueForDevice(). Not created.");
-        return refused(Object.assign({ status: 409 }, made));
+        return refused(Object.assign({ status: HttpStatus.CONFLICT }, made));
       }
       device = made.device;
       created = true;
@@ -3473,7 +3619,8 @@ class CertEnrollment {
                 'device certificate (serial ' + issued.serialHex + ') was ' +
                 'issued for device ' + device.id + ' and could not be ' +
                 'recorded on it: ' + String((added.errors || [])[0] || ''));
-      return refused(Object.assign({ status: 503 }, added));
+      return refused(Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE },
+                                   added));
     }
     deviceRecognition.noteEnrolment(family, level,
                                     attested.attestation.format);
@@ -3533,21 +3680,22 @@ class CertEnrollment {
    *   refusal
    */
   async issueWithServerKey(spec?) {
-    const { log, keyMaterial } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.issueWithServerKey().");
     const asked = spec || {};
     const keyAlg = String(asked.keyAlg || 'ec-p256');
-    if ((keyMaterial.keyAlgIds() || []).indexOf(keyAlg) < 0) {
+    if ((stsCrypto.certificateKeyAlgorithmIds() || []).indexOf(keyAlg) < 0) {
       log.debug("Leaving CertEnrollment.issueWithServerKey(). Unknown " +
                 "algorithm.");
       return self.refuse('STS-ENROLL-0035', 400, '"' + keyAlg + '" is not a ' +
                          'key algorithm this service generates. They are ' +
-                         keyMaterial.keyAlgIds().join(', ') + '.');
+                         stsCrypto.certificateKeyAlgorithmIds().join(', ') +
+                         '.');
     }
     let pair = null;
     try {
-      pair = await keyMaterial.generateKeyPair(keyAlg);
+      pair = await stsCrypto.generateCertificateKeyPair(keyAlg);
     } catch (e) {
       log.debug("Caught in CertEnrollment.issueWithServerKey(): " +
                 ((e && e.message) || e));
@@ -3841,9 +3989,11 @@ class CertEnrollment {
    *
    * @param entry - the entry
    * @param serialHex - the certificate's serial
+   * @param escrowed - true for an escrowed piv-key-management key, which
+   *   `sealEscrow()` sealed under its own data-key class
    * @returns the private key PEM, or ''
    */
-  serverKeyOf(entry, serialHex) {
+  serverKeyOf(entry, serialHex, escrowed?) {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.serverKeyOf().");
@@ -3853,10 +4003,15 @@ class CertEnrollment {
       return String(one).indexOf(prefix) === 0;
     })[0];
     log.debug("Leaving CertEnrollment.serverKeyOf().");
+    // OPENED AS THE CLASS IT WAS SEALED AS (2026-12-02): the keystore
+    // refuses a value read as another class, and an escrowed key is sealed
+    // as `piv-escrow-key` (`sealEscrow()`), a served one as the holder's
+    // private-key class (`sealText()`).
     return hit
       ? self.openText(String(hit).slice(prefix.length),
-                      entry.kind === 'person' ? 'person-private-key'
-                                              : 'application-private-key')
+                      escrowed ? 'piv-escrow-key'
+                        : entry.kind === 'person' ? 'person-private-key'
+                          : 'application-private-key')
       : null;
   }
 
@@ -3930,7 +4085,7 @@ class CertEnrollment {
         String(serialHex || '').slice(0, 64) + ' of ' +
         String(username || '').slice(0, 128) + '.');
     }
-    const opened = self.serverKeyOf(resolved.entry, wanted);
+    const opened = self.serverKeyOf(resolved.entry, wanted, true);
     if (!opened || !require('./crypto').isEncryptedWithKek(
           String((self.heldValues(resolved, 'privateKey') || [])
             .filter(function (one) {
@@ -4072,6 +4227,14 @@ class CertEnrollment {
                          MAX_CREDENTIALS_PER_ENTRY + ' unused EAB keys. ' +
                          'Delete one first.');
     }
+    if (kept.length >= MAX_EAB_KEYS_KEPT_PER_ENTRY) {
+      log.debug("Leaving CertEnrollment.createEab(). Too many kept.");
+      return self.refuse('STS-ENROLL-0098', 429, 'The ' +
+                         self.entryLabel(resolved.entry) + ' already keeps ' +
+                         kept.length + ' EAB keys, bound and unused, and ' +
+                         'may keep at most ' + MAX_EAB_KEYS_KEPT_PER_ENTRY +
+                         '. Delete one first.');
+    }
     const kid = self.credentialId('eab', resolved.entry);
     const hmacKey = stsCrypto.randomBytes(32).toString('base64url');
     const sealed = self.sealText(hmacKey, 'acme-eab-key',
@@ -4114,6 +4277,42 @@ class CertEnrollment {
     log.debug("Leaving CertEnrollment.createEab().");
     return { ok: true, kid: kid, hmacKey: hmacKey, alg: 'HS256',
              expiresAt: record.expiresAt, target: resolved.entry };
+  }
+
+  /**
+   * Creates an ACME External Account Binding key under the holder's
+   * issuance lock (#2373's follow-up): the 50-key cap is counted and the key
+   * written by one door at a time for an entry, on every node, as every
+   * other capped credential is (`holder_lock.js`). A second create for the
+   * same entry meanwhile is refused STS-PKI-0317 (429).
+   *
+   * @param spec - as `createEab()`
+   * @returns what `createEab()` answers, or the lock's refusal
+   */
+  async createEabHeld(spec?) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.createEabHeld().");
+    const target = (spec && spec.target) || {};
+    if (!target.id) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). No holder named.");
+      return self.createEab(spec);
+    }
+    const lock = await holderLock.acquire({ realm: realms.currentId(),
+      kind: 'acme-eab', purpose: 'eab',
+      holderKind: String(target.kind || 'person'),
+      holder: String(target.id), noun: 'EAB key' });
+    if (!lock.ok) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). Not locked.");
+      return lock.refusal;
+    }
+    try {
+      const out = self.createEab(spec);
+      log.debug("Leaving CertEnrollment.createEabHeld().");
+      return out;
+    } finally {
+      await holderLock.release(lock);
+    }
   }
 
   /**
@@ -4218,6 +4417,34 @@ class CertEnrollment {
     }
     log.debug("Leaving CertEnrollment.bindEab(). ok=" + !!result.ok);
     return result;
+  }
+
+  /**
+   * Moves a bound EAB key's binding with its account: to the key the account
+   * has now, or to a name no key has once the account is deactivated. The
+   * directory can outlive the accounts (a store kept only for the process),
+   * and the binding is then all that says what became of one (#1590).
+   *
+   * @param kid - the key id; one that is gone is left gone
+   * @param binding - the account's key's thumbprint now, or the mark
+   */
+  moveEabBinding(kid, binding) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.moveEabBinding().");
+    const entry = kid ? self.entryOfCredentialId('eab', kid) : null;
+    const values = entry ? self.readAttribute(entry, 'eab') : null;
+    const records = values ? self.parseJsonValues(values) : [];
+    const bound = records.filter(function (one) {
+      return one.kid === String(kid);
+    })[0];
+    if (bound) {
+      bound.boundAccount = String(binding);
+      self.writeAttribute(entry, 'eab', records.map(function (one) {
+        return JSON.stringify(one);
+      }));
+    }
+    log.debug("Leaving CertEnrollment.moveEabBinding(). " + !!bound);
   }
 
   // ---------------------------------------------------------------------------
@@ -5476,6 +5703,9 @@ export = {
   sharesThrottle: slot.forward('sharesThrottle'),
   retryAfterOf: slot.forward('retryAfterOf'),
   keyAlgName: slot.forward('keyAlgName'),
+  rsaFloorFor: slot.forward('rsaFloorFor'),
+  rsaFloorRefusal: slot.forward('rsaFloorRefusal'),
+  admittedKeyAlg: slot.forward('admittedKeyAlg'),
   FAMILY_LABELS: CertEnrollment.FAMILY_LABELS,
   PROFILE_IDS: CertEnrollment.PROFILE_IDS,
   REFUSED_PROFILES: CertEnrollment.REFUSED_PROFILES,
@@ -5536,9 +5766,11 @@ export = {
   pivCardHolders: slot.forward('pivCardHolders'),
   certificateBindingHolders: slot.forward('certificateBindingHolders'),
   createEab: slot.forward('createEab'),
+  createEabHeld: slot.forward('createEabHeld'),
   findEab: slot.forward('findEab'),
   bindEab: slot.forward('bindEab'),
   bindEabOnce: slot.forward('bindEabOnce'),
+  moveEabBinding: slot.forward('moveEabBinding'),
   deleteEab: slot.forward('deleteEab'),
   eabsOf: slot.forward('eabsOf'),
   createScepChallenge: slot.forward('createScepChallenge'),

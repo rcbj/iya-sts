@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "En token som inte verifieras mot den här sfärens signeringsnyckel, eller som den här sfären har återkallat, avvisas med invalid_token (HTTP 401) innan något utfärdas."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "Credential-slutpunkten utfärdar bara en konfiguration som åtkomsttoken auktoriserar"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "En credential_configuration_id som denna utfärdare erbjuder utfärdas på vilken åtkomsttoken som helst, eftersom en token från en annan auktoriseringsserver läses overifierad och dess scope namnger den serverns scopes."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "Tokens scope måste innehålla konfigurationens scope, eller dess authorization_details en openid_credential-post för den credential_configuration_id; annars avvisas begäran med unknown_credential_configuration (HTTP 400, STS-VC-0188) och ingenting utfärdas (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "En mottagen Security Event Token vars signatur inte verifieras avvisas"
@@ -215,6 +227,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Den avvisas. En nyckel läggs till på /portal/keys bakom en session, via en aktiveringslänk eller av en operatör."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "En lösenordsfri inloggning avslöjar inte om det angivna namnet har en nyckel"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Ett namn utan nyckel erbjuds registreringen, så skärmen visar vilka namn som har en, och en misslyckad nyckel avvisas med namnet på kontrollen som misslyckades."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Varje namn får en autentiseringsceremoni: innehavarens nycklar, eller autentiseringsuppgifts-id:n härledda ur namnet som ingen autentiserare har. Ett misslyckat svar avvisas med samma mening i båda fallen, och kontrollen som misslyckades registreras i loggen och granskningsloggen."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Ett självutfärdat did:web-subjekt loggar bara in med en nyckel som fästes när det registrerades"
@@ -287,6 +311,18 @@
     "en": "e9c9138415ca5310",
     "text": "En förtroendepost med quarantined avslaget hänvisar ingen och accepterar ingenting (STS-KRB-0229 säger varför) medan krb5.requireSidFilteringInProduct är på, vilket är standard. Att slå av den inställningen på sfären är operatören som accepterar partnerns SID:er."
   },
+  "mode.requirements.kerberos-key-iterations.what": {
+    "en": "fb1d8e172d15e045",
+    "text": "En persons Kerberos-nyckel härledd med färre iterationer än krb5.s2kIterations kräver nekas efter en övergångsperiod"
+  },
+  "mode.requirements.kerberos-key-iterations.development": {
+    "en": "e8a529285908c7de",
+    "text": "Varje lagrad nyckel används, oavsett vilket antal den skapades med."
+  },
+  "mode.requirements.kerberos-key-iterations.product": {
+    "en": "37862aa0c072962a",
+    "text": "Från krb5.s2kIterationsGraceDays (90 som standard) efter att sfären först körde 1.2.0 nekas en AS-REQ som skulle besvaras med en sådan AES-SHA2-nyckel med KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, och personen uppmanas att logga in en gång på webben, vilket härleder nyckeln på nytt. De AES-SHA1-nycklar som krb5.allowSha1Enctypes behåller stannar på 4096."
+  },
   "mode.requirements.kerberos-second-factor.what": {
     "en": "6bb019d0381a77a4",
     "text": "En person som har eller måste ha en andra faktor får ingen Kerberos-biljett på enbart ett lösenord"
@@ -320,8 +356,8 @@
     "text": "Ett dokument som hämtats från en URL importeras med en varning när dess `resource` inte matchar den well-known-URL det kom från (avsnitt 3.3) eller inte är https, och URL:en får lösas upp till loopback eller en privat adress."
   },
   "mode.requirements.resource-metadata-import.product": {
-    "en": "3364c42939a2cbce",
-    "text": "Båda avvisas, och en URL som löses upp till en loopback-, privat, länklokal eller reserverad adress anropas inte — namnet löses upp en gång och anslutningen låses till den adress som kontrollerades. Ett felformat dokument avvisas i båda lägena."
+    "en": "521e1874a6929cd3",
+    "text": "Båda avvisas. En privat, loopback-, länklokal eller reserverad adress anropas, och anslutningen låses till den adress som kontrollerades, bara när security.outboundAllowedHosts tillåter den, så som den som standard tillåter privata adresser och loopback-adresser. En bokstavlig publik IP-adress anropas inte. En molnmetadataadress anropas inte. Ett felformat dokument avvisas i båda lägena."
   },
   "mode.requirements.mail.what": {
     "en": "8b83e20e2d14d9a9",
@@ -332,8 +368,8 @@
     "text": "mail.transport `default` är CAPTURE-transporten: varje meddelande behålls med sin brödtext och visas på Övervakning → E-post i stället för att skickas, om inte en riktig transport är konfigurerad. En e-postad länk byggs på global.publicBaseUrl, eller på lyssnarens konfigurerade värd och port när den är tom — aldrig på begäran."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` är `off`, och `capture` avvisas vid skrivning och vid start (STS-MAIL-0003), eftersom en fångad länk för lösenordsåterställning är en inloggningsuppgift i konsolen. En konfigurerad transport som inte kan byggas hindrar tjänsten från att starta (STS-MAIL-0002). En länk e-postas bara när global.publicBaseUrl är satt (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` är den transport vars inställningar är konfigurerade, och `off` när ingen eller fler än en är det (STS-MAIL-0248). Och `capture` avvisas vid skrivning och vid start (STS-MAIL-0003), eftersom en fångad länk för lösenordsåterställning är en inloggningsuppgift i konsolen. En angiven transport som inte kan byggas hindrar tjänsten från att starta (STS-MAIL-0002); en konfigurerad som `default` fann loggas i stället (STS-MAIL-0249). En länk e-postas bara när global.publicBaseUrl är satt (STS-MAIL-0015)."
   },
   "mode.requirements.secret-destinations.what": {
     "en": "745eb3890b07294e",
@@ -356,8 +392,8 @@
     "text": "GNAP-push-avslutningar, SSF-push-leveranser, federationens bakkanaler och XACML PEP-knuffar respekterar sina …SkipTlsVerification-inställningar (verifiering avstängd, varnas vid varje begäran) och sina …AllowHttp-inställningar (vanlig http till vilken värd som helst). SPIRE:s spiffe.k8sSkipKubeletVerification respekteras också."
   },
   "mode.requirements.outbound-tls.product": {
-    "en": "32e402ebc2350105",
-    "text": "Varje …SkipTlsVerification-inställning, och spiffe.k8sSkipKubeletVerification, IGNORERAS — loggas en gång med sin kod — och avvisas vid skrivning via /admin och /admin-api (STS-CORE-0103); en privat CA nås via familjens …CaFile med verifiering påslagen. Vanlig http avvisas för SSF, federation och XACML oavsett vad …AllowHttp säger, och tillåts för en GNAP-push-avslutning bara till en loopback-adress (RFC 9635 avsnitt 2.5.2.1) — vilket reglerna för utgående adresser avvisar, så ingen push i vanlig http levereras (#1614)."
+    "en": "628d4a412b5ae28d",
+    "text": "Varje …SkipTlsVerification-inställning, och spiffe.k8sSkipKubeletVerification, IGNORERAS — loggas en gång med sin kod — och avvisas vid skrivning via /admin och /admin-api (STS-CORE-0103); en privat CA nås via familjens …CaFile med verifiering påslagen. Vanlig http avvisas för SSF, federation och XACML oavsett vad …AllowHttp säger, och tillåts för en GNAP-push-avslutning bara till en loopback-adress (RFC 9635 avsnitt 2.5.2.1). Den loopback-pushen levereras när security.outboundAllowedHosts tillåter loopback, vilket den gör som standard, och avvisas annars av reglerna för utgående adresser (#1614, #2587)."
   },
   "mode.requirements.deliberate-defects.what": {
     "en": "055db67685f19f36",
@@ -376,12 +412,12 @@
     "text": "Ingen bruten algoritm används: SHA-1 i en signatur, eller RSA PKCS#1 v1.5-nyckeltransport"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "448d4e1f57c8cc23",
-    "text": "saml.signatureAlgorithm rsa-sha1 signerar varje XML-signatur med SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (eller en applikations saml2KeyTransportAlgorithm) omsluter ett krypterat intygs nyckel med RSAES-PKCS1-v1_5, saml.allowSha1Signatures påslaget godtar SHA-1 i en signatur som den här tjänsten verifierar, pki.signatureAlgorithm sha1-rsa eller sha1-ecdsa (eller ett byggformulär som anger någon av dem) får en certifikatutfärdare att signera med SHA-1, och ett XML-element krypterat till den här tjänsten med rsa-1_5 packas upp, och scim.digestMd5 påslaget erbjuder och godtar MD5 i SCIM:s HTTP Digest. Var och en är avstängd om den inte sätts."
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm rsa-sha1 signerar varje XML-signatur med SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (eller en applikations saml2KeyTransportAlgorithm) omsluter ett krypterat intygs nyckel med RSAES-PKCS1-v1_5, saml.allowSha1Signatures påslaget godtar SHA-1 i en signatur som den här tjänsten verifierar, pki.signatureAlgorithm sha1-rsa eller sha1-ecdsa (eller ett byggformulär som anger någon av dem) får en certifikatutfärdare att signera med SHA-1, och ett XML-element krypterat till den här tjänsten med rsa-1_5 packas upp, och scim.digestMd5 påslaget erbjuder och godtar MD5 i SCIM:s HTTP Digest. Var och en är avstängd om den inte sätts. En XML-signatur eller DigestMethod med RIPEMD-160, SHA-224 eller SHA3-224 accepteras och registreras som svag. En TLS-klientcertifikatkedja med en SHA-224- eller SHA3-224-signatur verifieras."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "173ed3ea10d31cc3",
-    "text": "Varje svagt värde IGNORERAS där det läses (loggas en gång, STS-CORE-0106) och avvisas vid skrivning (STS-CORE-0103, och STS-REG-0193 på en applikation): XML signeras med standardvärdet rsa-sha256, nycklar omsluts med rsa-oaep (och med rsa-oaep-mgf1p bara när crypto.allowLegacyHashes är på), en SHA-1-signatur avvisas, ett CA-bygge eller nyckelpar som anger SHA-1 avvisas (STS-PKI-0191) och ett som ärvts från en gren byggd i utvecklingsläge ersätts av nyckelns standardvärde, och en rsa-1_5-EncryptedKey avvisas innan den packas upp (STS-KEYS-0070) — XML Encryption 1.1 avsnitt 6.1.2. scim.digestMd5 saknar betydelse, eftersom produktläget inte erbjuder någon Digest alls (STS-SCIM-0056). De starkare värdena för varje inställning förblir tillgängliga. JOSE RSA1_5 avvisas i båda lägena."
+    "en": "c0cfc4877a41d476",
+    "text": "Varje svagt värde IGNORERAS där det läses (loggas en gång, STS-CORE-0106) och avvisas vid skrivning (STS-CORE-0103, och STS-REG-0193 på en applikation): XML signeras med standardvärdet rsa-sha256, nycklar omsluts med rsa-oaep (och med rsa-oaep-mgf1p bara när crypto.allowLegacyHashes är på), en SHA-1-signatur avvisas, ett CA-bygge eller nyckelpar som anger SHA-1 avvisas (STS-PKI-0191) och ett som ärvts från en gren byggd i utvecklingsläge ersätts av nyckelns standardvärde, och en rsa-1_5-EncryptedKey avvisas innan den packas upp (STS-KEYS-0070) — XML Encryption 1.1 avsnitt 6.1.2. scim.digestMd5 saknar betydelse, eftersom produktläget inte erbjuder någon Digest alls (STS-SCIM-0056). De starkare värdena för varje inställning förblir tillgängliga. JOSE RSA1_5 avvisas i båda lägena. En XML-signatur eller DigestMethod med RIPEMD-160, SHA-224 eller SHA3-224 avvisas (STS-KEYS-0275) om inte saml.acceptedSignatureAlgorithms eller saml.acceptedDigestAlgorithms anger den, och accepteras då med en varning som loggas en gång (STS-KEYS-0276). En TLS-klientcertifikatkedja med en SHA-224- eller SHA3-224-signatur behandlas som overifierad (STS-TLS-0104), och en sådan X509-SVID avvisas (STS-SPIFFE-0160), utom när tls.acceptSha224ClientCertificates är på; då godtas båda och loggas en gång som svaga (STS-TLS-0105)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -392,8 +428,8 @@
     "text": "En RSA-nyckel under 2048 bitar (RFC 7518 avsnitt 3.3, RFC 8230 avsnitt 5 för COSE) och en HMAC-nyckel kortare än sin hashutdata (RFC 7518 avsnitt 3.2) — en kort client_secret under client_secret_jwt — verifieras fortfarande, så att en klient som har en kan testas. SVAGARE ÄN SPECIFIKATIONEN: båda är MUST."
   },
   "mode.requirements.jose-key-sizes.product": {
-    "en": "d1fb3763f55efbde",
-    "text": "Båda avvisas vid signaturkontrollen, i den delade verifieraren, i verifyJws() och (RSA) för en WebAuthn-nyckel. En skapad client_secret är 48 slumpmässiga byte som standard (oauth2.registeredSecretBytes), tillräckligt lång för HS512. I BÅDA lägena avvisas en tom HMAC-nyckel, en RSA-exponent under 3 eller jämn (en förfalskning, inte en svag nyckel), en RSA-modul med ROCA-fingeravtrycket (CVE-2017-15361), en JWK vars use inte är \"sig\" eller vars key_ops saknar \"verify\", och ett segment som inte är kanonisk base64url."
+    "en": "8f5a025a69b5ee60",
+    "text": "Båda avvisas vid signaturkontrollen, i den gemensamma verifieraren, i verifyJws() och (RSA) för en WebAuthn-nyckel. En ny RSA-nyckel från en partner under keys.peerRsaMinBits (3072 som standard, NIST SP 800-57) avvisas också; en WebAuthn-nyckel och tjänstens egna nycklar hålls vid 2048, och en redan registrerad nyckel på minst 2048 bitar fortsätter att verifiera så länge keys.peerRsaHonourGrandfathered är på. En utfärdad client_secret är som standard 48 slumpmässiga byte (oauth2.registeredSecretBytes), tillräckligt lång för HS512. I BÅDA lägena avvisas en tom HMAC-nyckel, en RSA-exponent under 3 eller jämn (en förfalskning, inte en svag nyckel), en RSA-modul med ROCA-fingeravtrycket (CVE-2017-15361), en JWK vars use inte är \"sig\" eller vars key_ops saknar \"verify\", och ett segment som inte är kanonisk base64url."
   },
   "mode.requirements.unapproved-curves.what": {
     "en": "3103323f7fdc6789",
@@ -418,6 +454,18 @@
   "mode.requirements.xml-ecdsa-curves.product": {
     "en": "83ca2ed6f0591c63",
     "text": "Bara P-256, P-384, P-521 och brainpoolP256r1 och större verifierar, och secp256k1 där keys.acceptedSigningAlgorithms eller keys.signingAlgorithms nämner ES256K; alla andra kurvor avvisas (STS-KEYS-0077) och ett certifikat på en sådan registreras inte."
+  },
+  "mode.requirements.xml-rsa-floor.what": {
+    "en": "733c9f83d366bffd",
+    "text": "En XML-signatur verifieras endast med en RSA-nyckel på minst saml.xmlSignatureMinRsaBits"
+  },
+  "mode.requirements.xml-rsa-floor.development": {
+    "en": "8a5a4d572a9e85ce",
+    "text": "Inget golv (saml.xmlSignatureMinRsaBits är 0), så en partner med en 1024-bitarsnyckel kan provas."
+  },
+  "mode.requirements.xml-rsa-floor.product": {
+    "en": "ff5ca754c3f0f442",
+    "text": "En RSA-nyckel under 3072 bitar nekas (STS-KEYS-0255) och ett certifikat med en sådan registreras inte (STS-KEYS-0256), om inte dess hash finns i saml.xmlSignatureRsaExemptKeys. En nyckel som registrerades före 1.2.0 fortsätter verifiera genom 1.2.x medan saml.xmlSignatureRsaHonourGrandfathered är på; var och en listas nedan."
   },
   "mode.requirements.kerberos-deprecated-enctypes.what": {
     "en": "d0088e020fb9a13e",
@@ -479,6 +527,18 @@
     "en": "636b38aec05ad6d5",
     "text": "En klient som inte deklarerar några behörighetstyper får bara använda authorization_code och refresh_token, om inte oauth2.allowUndeclaredGrants är på (STS-OAUTH-0598)."
   },
+  "mode.requirements.derived-response-modes.what": {
+    "en": "28762a0ce63cc55a",
+    "text": "En klient som inte listar några svarslägen använder bara de som dess svarstyper behöver"
+  },
+  "mode.requirements.derived-response-modes.development": {
+    "en": "714c8359e14d5dc1",
+    "text": "En klient vars oauthResponseMode inte listar något får använda alla svarslägen servern erbjuder."
+  },
+  "mode.requirements.derived-response-modes.product": {
+    "en": "b09a04fbf9716182",
+    "text": "En klient vars oauthResponseMode inte listar något hålls vid auktoriseringsslutpunkten till de lägen dess svarstyper härleder (code där den inte deklarerar någon), så som en ny klients lista skrivs, om inte oauth2.emptyResponseModesMeanAny är på (STS-OAUTH-1016). Inget lagrat ändras."
+  },
   "mode.requirements.no-default-admin-name.what": {
     "en": "be402fb23aecd2d4",
     "text": "Inget konto har ett administratörsnamn som är standard"
@@ -502,6 +562,18 @@
   "mode.requirements.legacy-hashes.product": {
     "en": "eb55e63c70e4152c",
     "text": "De är av om inte crypto.allowLegacyHashes är på. TOTP är fortfarande HMAC-SHA-1 som standard, för kompatibilitet med autentiseringsappar, och PKINIT behåller den SHA-1-paChecksum som RFC 4556 definierar."
+  },
+  "mode.requirements.outbound-tls-suites.what": {
+    "en": "48bfbd3076760fb4",
+    "text": "En utgående TLS-anslutning erbjuder bara sviter med framåtsekretess"
+  },
+  "mode.requirements.outbound-tls-suites.development": {
+    "en": "b92916974522fae9",
+    "text": "Med outboundTls.defaultProfile satt till auto erbjuder en anslutning som ingen regel matchar Node.js egen lista, som innehåller RSA-nyckelutbyte och CBC-sviter för TLS 1.2."
+  },
+  "mode.requirements.outbound-tls-suites.product": {
+    "en": "d62e4521f511cb46",
+    "text": "Med outboundTls.defaultProfile satt till auto använder en anslutning som ingen regel matchar den inbyggda profilen forward-secret: TLS 1.2 eller 1.3, TLS 1.3-sviterna och de fyra ECDHE AES-GCM-sviterna för TLS 1.2, hybrida ML-KEM-grupper först. En partner som inte talar något annat nås genom att matcha den mot en bredare profil i outboundTls.rules."
   },
   "mode.requirements.named-file-roots.what": {
     "en": "947df8a88522b407",
@@ -527,6 +599,18 @@
     "en": "1eb106bd8b0a4050",
     "text": "Alla behöver en andra faktor, oavsett policy, om inte authn.allowOptionalSecondFactor är på."
   },
+  "mode.requirements.attested-hardware-everyone.what": {
+    "en": "4faf672d61c1b731",
+    "text": "En nätfiske-resistent hårdvarufaktor krävs av alla"
+  },
+  "mode.requirements.attested-hardware-everyone.development": {
+    "en": "c438b633c0c8e7ad",
+    "text": "Autentiseringspolicyn avgör, och som standard krävs ingen hårdvarufaktor."
+  },
+  "mode.requirements.attested-hardware-everyone.product": {
+    "en": "01cbab0336c35632",
+    "text": "Autentiseringspolicyn avgör, som i utveckling, så länge authn.allowOptionalAttestedHardware är på, standardvärdet. Med den av behöver en inloggning i webbläsaren en passnyckel, säkerhetsnyckel eller ett smartkort som personen agerar på. Federation, den inbyggda administratören och en programsession tillfrågas inte."
+  },
   "mode.requirements.factor-clear-evidence.what": {
     "en": "d4453639b3500b23",
     "text": "Att rensa en andra faktor kräver ett angivet identitetsbevis"
@@ -550,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "En upprepad tokenparameter avvisas, en partners utloggningstoken måste ha typen logout+jwt om inte federation.allowUntypedLogoutToken är på, vidarebefordrade adresser kräver global.trustedProxies, och texten i ett internt fel stannar i loggen."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "En SAML-, WS-Federation- eller federationsbegäran anger varje parameter en gång"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "En parameter som upprepas i frågesträngen eller i brödtexten, eller anges i båda, slås samman: brödtexten vinner över frågan, och det sista av ett upprepat formulärfält räknas."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "Den avvisas med HTTP 400 (STS-CORE-0173): på protokollets felsida vid en slutpunkt som har en, som invalid_request vid slutpunkten för utloggning via bakkanal, och som ren text på varje annan sökväg under /saml2, /saml11 och /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
@@ -647,6 +743,18 @@
     "en": "421ebab018244a91",
     "text": "Varje händelse är en förseglad rad i sts_audit, där tjänstens databasroll får lägga till och läsa rader och inget annat; gamla rader lämnar tabellen bara genom tabellägarens gallringsfunktion, som behåller minst 1000 i varje sfär. Där rollen kan ändra tabellen — den äger den eller har UPDATE, DELETE eller TRUNCATE på den — rapporteras detta som ej uppfyllt (STS-AUDIT-0019) och tjänsten fortsätter köra."
   },
+  "mode.requirements.audit-export-destination.what": {
+    "en": "ecfcbe9dbce61ef6",
+    "text": "Granskningsloggen har ett mål: tjänstens egen databas eller ett mål utanför den"
+  },
+  "mode.requirements.audit-export-destination.development": {
+    "en": "e1f70f500f02611e",
+    "text": "Inget sägs när ingen mottagare för granskningsexport är aktiverad."
+  },
+  "mode.requirements.audit-export-destination.product": {
+    "en": "d34f5cf5b385c157",
+    "text": "Granskningsloggen som den här tjänsten för i sitt eget lager räknas som målet så länge auditExport.localDatabase är på, standardvärdet; bara ett postgres- eller MariaDB-lager behåller den över en omstart. Med den inställningen av startar inte en sfär vars granskningsexport är av, eller som saknar aktiverat mål, om inte auditExport.allowNone är på. Med det undantaget rapporteras bristen som inte uppfylld här, på sidan Granskningsexport och i GET /admin-api/audit-export (withoutDestination), och loggas en gång per process (STS-AUDIT-0017)."
+  },
   "mode.requirements.malware-scan-tls.what": {
     "en": "926957ee32cf2309",
     "text": "Filer når skannern krypterade"
@@ -706,6 +814,18 @@
   "mode.requirements.jwe-cbc.product": {
     "en": "b8bdc8b82bb08a9e",
     "text": "Endast AES-GCM erbjuds eller godtas, och det används när en klient inte namnger enc, om inte crypto.allowCbcJwe är på."
+  },
+  "mode.requirements.unvalidated-implementations.what": {
+    "en": "247d07228cc55f4c",
+    "text": "Kryptografin körs på validerade implementationer"
+  },
+  "mode.requirements.unvalidated-implementations.development": {
+    "en": "de23d3edcf93c8a8",
+    "text": "HPKE-KDF:erna TurboSHAKE128 och TurboSHAKE256, som körs i JavaScript eftersom OpenSSL saknar dem, får användas. Ingen JWE-alg som den här tjänsten erbjuder nämner dem."
+  },
+  "mode.requirements.unvalidated-implementations.product": {
+    "en": "38ba44353f6e31d7",
+    "text": "De avvisas innan någon hemlighet når dem (STS-KEYS-0281). Varje HPKE-KDF som en JWE-alg här nämner är HKDF eller SHAKE256 på OpenSSL, så inget annat ändras."
   },
   "mode.requirements.smime-authenticated-encryption.what": {
     "en": "e4e548f216488a28",
@@ -1318,6 +1438,18 @@
   "mode.requirements.admin-compliant-device.product": {
     "en": "b0228891759cb8fd",
     "text": "PÅ (devices.requireCompliantDeviceForAdmin=auto): utfärdandepolicyns regel device-required-admin avvisar vid tokenslutpunkten varje konsoltoken och varje persons admin:*-token som inte kom från en egen kompatibel registrerad enhet (STS-DEVICE-0054). Den AKTIVERAS per sfär första gången en konsoladministratör får en från en kompatibel enhet, och fram till dess släpps varje administratör in, så en installation utan kompatibel enhet låses aldrig ute; när den väl är aktiverad förblir den aktiverad, och ett program (driftsättningens hanteringsbehörighet) är vägen tillbaka. Katalog > Enheter visar om den här sfären är aktiverad."
+  },
+  "mode.requirements.authorization-change-revocation.what": {
+    "en": "1204ab2eedd505e1",
+    "text": "Att ta bort en roll, ett medlemskap eller en behörighet återkallar de utestående token som bär den"
+  },
+  "mode.requirements.authorization-change-revocation.development": {
+    "en": "bedf91dcc090bfdd",
+    "text": "AV (oauth2.revokeOnAuthorizationChange=auto): en token behåller det den utfärdades med tills den löper ut, och CAEP:s token-claims-change är den enda reaktionen. Ange oauth2.revokeOnAuthorizationChange=on för att återkalla här."
+  },
+  "mode.requirements.authorization-change-revocation.product": {
+    "en": "4615537a934343b9",
+    "text": "PÅ (oauth2.revokeOnAuthorizationChange=auto): en roll eller ett rollmedlemskap som tas från en person, en person som lämnar en grupp, en återkallad delegerad behörighet, en behörighet som tas bort från sin resurs eller ett borttaget tillåtet omfång återkallar de berörda åtkomst- och uppdateringstoken omedelbart, hittade via tokenregistrets index, så att introspektion, uppdateringen och tjänstens egna resursservrar nekar dem. En JWT-åtkomsttoken som en tredje part validerar enbart genom sin signatur nås inte; CAEP-signalen skickas fortfarande."
   },
   "mode.requirements.ocsp-stapling.what": {
     "en": "f035976359152279",

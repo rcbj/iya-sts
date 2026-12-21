@@ -12,7 +12,7 @@
 // rcbj, 2026-09-21: anything this service does periodically in the
 // background is a job on `cluster/scheduler.ts`, and no module starts a
 // repeating timer of its own. This test reads the service's own source —
-// every `.js` and `.ts` outside the vendored copies, the tests, the embedded
+// every `.js` and `.ts` outside the tests, the embedded
 // debugger's build output, the remote PEP (a second container) and the
 // Terraform — and finds every REPEATING timer:
 //
@@ -50,6 +50,17 @@ const log = require('bunyan').createLogger({ name: 'no_periodic_timers',
 const SKIP = new RegExp('(^|/)(node_modules|tests|coverage|debugger/embedded|' +
                         'node-ldapjs|deploy|xacml-pep|docs|' +
                         '\\.claude|types|companion)(/|$)');
+
+// AND THE LOAD AND SOAK CLIENTS UNDER utilities/ (2026-12-17). The million-
+// person loader and the million-session driver (`utilities/README.md`) run
+// on an operator's machine AGAINST a service, over its management API and
+// LDAPS; their `setInterval`s are a client's progress line, checkpoint and
+// pacing, not work this service does, so there is no scheduler for them to
+// be jobs on. `.dockerignore` keeps them out of the image. The rest of
+// utilities/ stays walked, so a timer added to a tool the image does ship
+// (`config-dump.js`, `register-remote-pep.js`) is still found.
+const OUTSIDE_THE_SERVICE = new RegExp('^utilities/(load-users\\.js|' +
+                                       'sessions-1m)(/|$)');
 
 // The scheduler itself is the one place a repeating timer belongs.
 const THE_SCHEDULER = 'cluster/scheduler.ts';
@@ -138,14 +149,22 @@ const ALLOWED = {
   // bundle's poll above is the precedent.
   'report/report.bundle.js|tick|timeout': { permanent:
     'the announcement poll of common/web_announcements.ts, in the reports ' +
-    'bundle the image build writes, in the browser (#1086)' }
+    'bundle the image build writes, in the browser (#1086)' },
+  'risk/risk_install.ts|download|timeout': { permanent:
+    'not periodic: one download\'s idle timeout, which destroys the ' +
+    'request (#2403). Caught by the recursion rule because a redirect ' +
+    'calls download() again, at most MAX_REDIRECTS times' },
+  'risk/risk_install.ts|fetchText|timeout': { permanent:
+    'not periodic: one page fetch\'s idle timeout, which destroys the ' +
+    'request (#2403). Caught by the recursion rule because a redirect ' +
+    'calls fetchText() again, once' }
 };
 
 // ---------------------------------------------------------------------------
 // THE RETRY DELAYS THE DETECTOR DOES NOT SEE, RECORDED ALL THE SAME (#2220).
 // Two timers re-arm themselves from somewhere other than their own body, so
 // the shapes above do not find them, and the ASVS 5.0.0 L3 dependency review
-// (docs/v1.2.0/dependencies.md) asked whether each should be a scheduler
+// (docs/v1.2.x/dependencies.md) asked whether each should be a scheduler
 // job. Each is a retry delay inside one operation, which the directive
 // leaves where it is, and the reason is kept here beside the others. The
 // check below holds that each function still arms a `setTimeout`, so an
@@ -171,7 +190,7 @@ function walk(dir, out) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
     const full = path.join(dir, entry.name);
     const rel = path.relative(ROOT, full).split(path.sep).join('/');
-    if (SKIP.test(rel)) {
+    if (SKIP.test(rel) || OUTSIDE_THE_SERVICE.test(rel)) {
       return;
     }
     if (entry.isDirectory()) {

@@ -92,6 +92,7 @@ const browserFlags = require("./browser_flags.js");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -183,7 +184,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && (!r.json || r.json.ok !== false),
+  assert.ok(r.status === HttpStatus.OK && (!r.json || r.json.ok !== false),
             what + ": POST " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.info("  " + what);
@@ -209,7 +210,8 @@ async function codeCount(code) {
 async function sessionRows(before) {
   log.debug("Entering sessionRows().");
   const r = await send(api + "/audit?per=500");
-  assert.strictEqual(r.status, 200, "GET " + api + "/audit answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + api +
+                     "/audit answered " +
                      r.status + " " + r.text.slice(0, 300));
   const body = r.json && typeof r.json === "object" ? r.json : {};
   const seen = new Set((before || []).map(function (row) {
@@ -249,7 +251,8 @@ async function statusesAt(uri, indices) {
   log.debug("Entering statusesAt(). " + uri);
   const r = await send(uri, { headers: {
     Accept: "application/statuslist+jwt" } });
-  assert.strictEqual(r.status, 200, "GET " + uri + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + uri + " answered " + r
+    .status +
                      " " + r.text.slice(0, 300));
   const parts = r.text.trim().split(".");
   assert.strictEqual(parts.length, 3, "the status list is not a compact " +
@@ -385,7 +388,7 @@ async function startWallet() {
     }
     try {
       const r = await fetch(url + "/healthz");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         break;
       }
     } catch (e) {
@@ -432,7 +435,8 @@ async function startWallet() {
 async function walletListing(wallet) {
   log.debug("Entering walletListing().");
   const r = await send(wallet.url + "/api/credentials");
-  assert.strictEqual(r.status, 200, "the wallet's GET /api/credentials " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the wallet's GET /api/credentials " +
                      "answered " + r.status + " " + r.text.slice(0, 300));
   const listed = Array.isArray(r.json) ? r.json
     : ((r.json && (r.json.credentials || r.json.items)) || []);
@@ -1026,7 +1030,8 @@ async function revokedInTheList(driver, wallet, issued) {
                        encodeURIComponent(issued.walletId),
                        { method: "DELETE" });
   check("the wallet deletes the removed credential", function () {
-    assert.ok(r.status >= 200 && r.status < 300, "DELETE " +
+    assert.ok(r.status >= HttpStatus.OK && r
+      .status < HttpStatus.MULTIPLE_CHOICES, "DELETE " +
               issued.walletId + " answered " + r.status + " " +
               r.text.slice(0, 200));
   });

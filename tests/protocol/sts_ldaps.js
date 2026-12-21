@@ -46,7 +46,7 @@
 // product mode requires of everybody it signs in. The /admin-api token is
 // attached by the runner (tests/tools/attach-admin-token.js).
 //
-// A LOCAL JOB (tests/vendored/MANIFEST.js): this repository's own directory
+// A LOCAL JOB (tests/protocol/MANIFEST.js): this repository's own directory
 // and its own sockets.
 // ---------------------------------------------------------------------------
 const assert = require("assert");
@@ -58,6 +58,7 @@ const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -274,7 +275,7 @@ async function codeCount(code) {
   const r = await fetch(base + "/admin-api/audit?per=500&code=" +
                         encodeURIComponent(code));
   const body = await r.json();
-  assert.strictEqual(r.status, 200, "GET /admin-api/audit answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/audit answered " +
                      r.status);
   log.debug("Leaving codeCount().");
   return ((body && body.events) || []).length;
@@ -362,7 +363,7 @@ async function createThePerson() {
                     displayName: "LDAPS " + PERSON,
                     mail: PERSON + "@ldaps.test" } }) });
   const body = await r.json();
-  assert.ok(r.status === 200 && body && body.ok && body.dn,
+  assert.ok(r.status === HttpStatus.OK && body && body.ok && body.dn,
     "POST /admin-api/users/create should create " + PERSON + " with a " +
     "password and name its DN; it answered " + r.status + " " +
     JSON.stringify(body).slice(0, 300));

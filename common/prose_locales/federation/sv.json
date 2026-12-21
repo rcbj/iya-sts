@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "Partnerns publika nycklar som ett JWKS-dokument, ordagrant. Läses FÖRE fedJwksUri och uppdateras aldrig, så en relation med detta gör ingen utgående begäran efter nycklar alls."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "ENDAST REN OAUTH 2.0, OCH OBLIGATORISK DÄR fedJwks ELLER fedJwksUri ÄR SATT (#2980). Den identifierare som den här relationen förväntar sig för sig själv i en JWT-åtkomsttokens aud-anspråk: RFC 9068 avsnitt 4 gör den förlitande parten till tokenets resursserver, och en resursserver MÅSTE avvisa en token vars aud inte innehåller dess egen identifierare (STS-FED-0273), och en vars typ i huvudet inte är at+jwt (STS-FED-0272). Utan den skulle en token som partnern utfärdat för någon av sina andra API:er logga in en person här, så en relation som läser JWT-åtkomsttoken är inte redo förrän den är satt. En absolut URI skickas också som RFC 8707:s resource-parameter i auktoriserings- och tokenbegäran, standardsättet att be partnern om den målgruppen; alla andra värden (en partner som adresserar token till ett API:s namn eller till ett scope) kontrolleras och skickas inte, eftersom RFC 8707 bara tar en absolut URI. Ogenomskinliga åtkomsttoken som läses via fedUserinfoUrl påverkas inte."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "ENDAST OPENID CONNECT. Entity Identifier för ett av den här sfärens Trust Anchors (/admin/oidfed). Satt löses den OP som fedPeer namnger upp genom sin Trust Chain till det ankaret, dess slutpunkter och nycklar är den openid_provider-metadata som kedjan går i god för, och den här tjänsten registrerar sig hos den AUTOMATISKT under sin egen Entity Identifier och signerar sina begäranden och sin autentisering vid tokenslutpunkten med sin ES256-nyckel — så fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId och fedClientSecret läses inte. Tom konfigureras relationen för hand som alltid."
@@ -324,8 +328,8 @@
     "text": "Den algoritm ett begäranobjekt signeras med: RS256 (standardvärdet), PS256 eller ES256 under den här realmens nyckel, eller none — ett OSIGNERAT, som Core 6.2 bara tillåter som referens över https; en varning: partnern har då bara hämtningens TLS som belägg för att den här tjänsten skrev det."
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "ENDAST OPENID CONNECT, med fedDiscovery. TRUE besvarar /federation/webfinger/{id}, där en PERSON skriver en identifierare (acct:user@host eller en URL) och den här tjänsten frågar den värden vilken personens OpenID-leverantör är (OpenID Connect Discovery 1.0 avsnitt 2, RFC 7033). EN VARNING: värden som anropas har valts av en anropare — tjänstens enda argumenterade undantag av det slaget bland federationsbegäranden, under den utgående policyn (ingen intern adress i produktläge, ingen omdirigering, taket). Den utfärdare som hittas måste börja med fedPeer, vilket begränsar den till den partner en administratör har konfigurerat; personen visas utfärdaren och fortsätter bara genom att trycka på en knapp. FALSE, standardvärdet, avvisar."
+    "en": "216a338e617c8ac5",
+    "text": "ENDAST OPENID CONNECT, med fedDiscovery. TRUE besvarar /federation/webfinger/{id}, där en PERSON skriver en identifierare (acct:user@host eller en URL) och den här tjänsten frågar den värden vilken personens OpenID-leverantör är (OpenID Connect Discovery 1.0 avsnitt 2, RFC 7033). EN VARNING: värden som anropas har valts av en anropare — tjänstens enda argumenterade undantag av det slaget bland federationsbegäranden, under den utgående policyn (en privat adress vald och fäst i produktläge när security.outboundAllowedHosts tillåter den, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad, ingen omdirigering, taket). Den utfärdare som hittas måste börja med fedPeer, vilket begränsar den till den partner en administratör har konfigurerat; personen visas utfärdaren och fortsätter bara genom att trycka på en knapp. FALSE, standardvärdet, avvisar."
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",
@@ -334,6 +338,14 @@
   "fed.schema.attributes.fedFapi.what": {
     "en": "f2b7f8d0b97ba58f",
     "text": "ENDAST OPENID CONNECT. Den FAPI-klientprofil som används när den här tjänsten loggar in en person hos partnern (#931). Tomt, standardvärdet, är dagens OpenID Connect-förlitande part. 1-advanced (FAPI 1.0 Advanced) tvingar svarstypen code id_token, PKCE S256 och ett PS256-begäransobjekt som värde, visar upp relationens TLS-klientcertifikat (fedClientCertificate) för token- och UserInfo-slutpunkterna så att partnern kan binda sina åtkomsttoken till det (RFC 8705), autentiserar med private_key_jwt eller, där fedTokenAuth är tls_client_auth, med det certifikatet, och använder inte DPoP. 2-security (FAPI 2.0 Security Profile) tvingar discovery, en pushad auktoriseringsbegäran, svarstypen code, PKCE S256, private_key_jwt och DPoP. 2-message-signing lägger till ett PS256-begäransobjekt i den pushade begäran och ett signerat auktoriseringssvar (JARM). En 2.x-profil tvingar private_key_jwt oavsett vad fedTokenAuth anger. Den här tjänsten fungerar inte som CIBA-klient, och bara 1-advanced visar upp ett klientcertifikat."
+  },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "ENDAST OPENID CONNECT, ENDAST fedFapi (#2694). Algoritmen som den här tjänsten signerar sin private_key_jwt och sitt request object med, under denna realms nyckel: PS256 (tomt, standardvärdet) eller ES256, de två som FAPI 1.0 Advanced och FAPI 2.0 anger; eller ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) eller en av de sju sammansatta ML-DSA-algoritmerna, som ingen FAPI-profil anger och som är avsedda för en partner som har sagt att den tar emot dem. Nyckeln som registrerats hos partnern (fedRegister) samt token_endpoint_auth_signing_alg och request_object_signing_alg följer den. Ett postkvantiskt val medan keys.postQuantumSigning är av signerar med PS256, vilket rapporteras en gång (STS-KEYS-0178)."
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security OCH 2-message-signing, OCH EN BLUESKY-RELATION (atproto-oauth) (#2694). Algoritmen för den nyckel som skapas för varje inloggning och som dess DPoP-bevis (RFC 9449) signeras med: ES256 (tomt, standardvärdet), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 eller en av de sju sammansatta ML-DSA-algoritmerna. En Bluesky-server vars metadata listar dpop_signing_alg_values_supported utan den avvisar inloggningen och namnger den (STS-FED-0270); AT Protocols servrar listar endast ES256. Ett postkvantiskt val medan keys.postQuantumSigning är av skapar en ES256-nyckel, vilket rapporteras en gång (STS-KEYS-0178)."
   },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
@@ -362,6 +374,10 @@
   "fed.schema.attributes.fedAutocreateUsers.what": {
     "en": "bfd1076470982a0d",
     "text": "DYNAMISK ETABLERING: skapa en katalogpost första gången den här partnern loggar in någon. Skrivs TRUE när en relation skapas i utveckling och FALSE i produktläge (mode.defaultsFederatedAutocreate()); en relation som inte lagrar något av dem läses på samma sätt. AV betyder att personen REDAN måste ha en post här — etablerad i förväg, via SCIM eller för hand — och en inloggning för någon som saknar en avvisas, eftersom en session behöver en post att vara subjekt för. (Fram till 2026-09-14 gav AV en session utan post; ett stabilt subjekt gjorde det tillståndet omöjligt.)"
+  },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
   },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
@@ -464,8 +480,8 @@
     "text": "KRÄV ATT PARTNERNS SAML LogoutRequest OCH LogoutResponse ÄR SIGNERADE, som saml-profiles-2.0-os avsnitt 4.4.4.1 säger att de MUST vara. PÅ som standard och ALLTID på i produktläge, där det avvisas att stänga av det (STS-FED-0132). Av — endast utveckling — godtar ett OSIGNERAT utloggningsmeddelande, vilket låter vem som helst som kan namnge en persons partnersession avsluta den: en partner under test som ännu inte kan signera är det enda skälet att göra det. En signatur som FINNS verifieras i båda fallen."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "DEN TYP AV NYCKEL SOM EN PARTNER KRYPTERAR TILL: rsa-3072 (standard för SAML 2.0 och WS-Federation) eller ec-p256 (standard för OpenID Connect) — eller, endast för OpenID Connect, en postkvantnyckel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) eller ml-kem-768 (ML-KEM-768), en AKP-nyckel som publiceras i relationens JWKS utan certifikat, från Internet-Drafts som få partner har implementerat än. Att ändra den utfärdar genast en ny nyckel av den typen och behåller den gamla i federation.encryptionKeyGraceS, som en rotation gör."
+    "en": "3c1a87044ac471e4",
+    "text": "DEN TYP AV NYCKEL SOM EN PARTNER KRYPTERAR TILL: rsa-3072 (standard för SAML 2.0 och WS-Federation) eller ec-p256 (standard för OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — eller, endast för OpenID Connect, en postkvantnyckel (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) eller ml-kem-768 (ML-KEM-768), en AKP-nyckel som publiceras i relationens JWKS utan certifikat, från Internet-Drafts som få partner har implementerat än. Att ändra den utfärdar genast en ny nyckel av den typen och behåller den gamla i federation.encryptionKeyGraceS, som en rotation gör."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",

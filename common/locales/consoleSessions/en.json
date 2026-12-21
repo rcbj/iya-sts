@@ -67,6 +67,8 @@
   "notRecorded": "not recorded",
   "issuedOnItTitle": "Every credential issued under this session",
   "issuedOnIt": "issued on it",
+  "auditRows": "audit rows",
+  "auditRowsTitle": "Every audit row recorded while this browser held this session",
   "ticketTableTitle": "Every Kerberos ticket this KDC has minted. There is no per-session link: a ticket carries no identifier this service keeps a handle on.",
   "ticketTable": "the ticket table",
   "grantListTitle": "The grants this authorization server holds, with the tokens each issued",

@@ -284,5 +284,8 @@
   "labelClientSecret": "سر العميل",
   "buttonAddProvider": "إضافة",
   "providerDocs": "توثيق الموفّر",
-  "providerRealmOff": "موفّرو الاستهلاك والتواصل الاجتماعي متوقفون في نطاق الثقة هذا، لذا ترفض هذه العلاقة كل تسجيل دخول حتى يكون <code>federation.consumerProviders</code> قيد التشغيل."
+  "providerRealmOff": "موفّرو الاستهلاك والتواصل الاجتماعي متوقفون في نطاق الثقة هذا، لذا ترفض هذه العلاقة كل تسجيل دخول حتى يكون <code>federation.consumerProviders</code> قيد التشغيل.",
+  "grandfatheredIntro": "مفاتيح RSA هذه أقل من 2048 بت وسُجِّلت قبل الإصدار 1.2.0 (سُجِّل ذلك في {at}). تظل تتحقق من توقيعات XML خلال 1.2.x وتُرفض بدءًا من 1.3.0. اطلب من الشريك مفتاحًا بطول 2048 بت أو أكثر، أو احتفظ بأحدها بإضافة القيمة المعروضة إلى <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "grandfatheredRow": "<strong>{partners}</strong>: مفتاح RSA بطول {bits} بت. أضف <code>{value}</code> إلى <code>saml.xmlSignatureRsaExemptKeys</code> للاحتفاظ به بعد 1.2.x.",
+  "grandfatheredOff": "الإعداد <code>saml.xmlSignatureRsaHonourGrandfathered</code> متوقف، لذا تُرفض هذه المفاتيح الآن."
 }

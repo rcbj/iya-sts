@@ -67,15 +67,21 @@ const http = require("http");
 const https = require("https");
 const fs = require("fs");
 const util = require("./companion_util.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FORBIDDEN: 403 };
 
 const log = util.logger("iya-sts-companion-pep-app-identity");
 
 const COOKIE = "pep_app_saml";
-const MAX_SESSIONS = 2000;
-const SESSION_TTL_MS = 60 * 60 * 1000;
-const JWKS_TTL_MS = 60 * 1000;
-const FETCH_MAX_BYTES = 1024 * 1024;
-const FETCH_TIMEOUT_MS = 10000;
+const CompanionProperties = require("./properties");
+const MAX_SESSIONS = CompanionProperties.MAX_SESSIONS;
+const SESSION_TTL_MS = CompanionProperties.SESSION_TTL_MS;
+const JWKS_TTL_MS = CompanionProperties.JWKS_TTL_MS;
+const FETCH_MAX_BYTES = CompanionProperties.FETCH_MAX_BYTES;
+const FETCH_TIMEOUT_MS = CompanionProperties.FETCH_TIMEOUT_MS;
 
 /**
  * base64url (or base64) text as a Buffer.
@@ -234,7 +240,7 @@ class PepAppIdentity {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          if (res.statusCode !== 200) {
+          if (res.statusCode !== HttpStatus.OK) {
             reject(new Error(url + " answered " + res.statusCode));
             return;
           }
@@ -567,7 +573,7 @@ class PepAppIdentity {
     if (!checked.ok) {
       log.info("pep-app: the ACS refused a SAMLResponse: " + checked.why);
       log.debug("Leaving PepAppIdentity.acs(). Refused.");
-      return { status: 403, why: checked.why };
+      return { status: HttpStatus.FORBIDDEN, why: checked.why };
     }
     while (this.sessions.size >= MAX_SESSIONS) {
       this.sessions.delete(this.sessions.keys().next().value);
@@ -584,7 +590,7 @@ class PepAppIdentity {
     log.info("pep-app: the ACS accepted an assertion about " +
              checked.nameId + " from " + checked.issuer);
     log.debug("Leaving PepAppIdentity.acs(). Accepted.");
-    return { status: 200, saml: saml,
+    return { status: HttpStatus.OK, saml: saml,
              cookie: COOKIE + "=" + id + "; Path=/pep-app; HttpOnly; " +
                      "SameSite=Lax" };
   }

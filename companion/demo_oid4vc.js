@@ -61,12 +61,19 @@
 
 const QRCode = require("qrcode");
 const util = require("./companion_util.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404,
+  INTERNAL_SERVER_ERROR: 500 };
 
 const log = util.logger("demo_oid4vc");
 const esc = util.esc;
 
 // The verifications a session keeps, newest last.
-const KEPT = 5;
+const CompanionProperties = require("./properties");
+const KEPT = CompanionProperties.KEPT;
 
 /**
  * An SVG QR code of a URI, drawn here.
@@ -163,9 +170,9 @@ class Oid4vcDemo {
    * `GET /issuer`.
    *
    * @param {object} res - the response
-   * @param {object} ctx - the request's context
+   * @param {object} _ctx - the request's context
    */
-  async issuerPage(res, ctx) {
+  async issuerPage(res, _ctx) {
     log.debug("Entering Oid4vcDemo.issuerPage().");
     const meta = await this.sts.issuerMetadata();
     const supported = meta.credential_configurations_supported || {};
@@ -247,7 +254,7 @@ class Oid4vcDemo {
   async verifierPage(res, ctx) {
     log.debug("Entering Oid4vcDemo.verifierPage().");
     const r = await this.sts.adminApi("GET", "/verifier-request");
-    if (r.status !== 200 || !r.json) {
+    if (r.status !== HttpStatus.OK || !r.json) {
       util.sendError(res, 502, "The Verifier is not answering",
                      "GET /admin-api/verifier-request answered HTTP " +
                      r.status + ".");
@@ -309,8 +316,9 @@ class Oid4vcDemo {
       asked.redirect_uri = this.completionUrl();
     }
     const r = await this.sts.adminApi("POST", "/verifications/start", asked);
-    if (r.status !== 200 || !r.json || !r.json.ok) {
-      util.sendError(res, r.status >= 400 && r.status < 500 ? 400 : 502,
+    if (r.status !== HttpStatus.OK || !r.json || !r.json.ok) {
+      util.sendError(res, r.status >= HttpStatus.BAD_REQUEST && r
+        .status < HttpStatus.INTERNAL_SERVER_ERROR ? 400 : 502,
                      "The verification did not start",
                      ((r.json && r.json.errors) || [r.text.slice(0, 300)])
                        .join(" "));
@@ -361,10 +369,11 @@ class Oid4vcDemo {
     }
     const r = await this.sts.adminApi("GET", "/verifications?state=" +
                                       encodeURIComponent(latest.state));
-    const found = r.status === 200 && r.json ? r.json : null;
+    const found = r.status === HttpStatus.OK && r.json ? r.json : null;
     if (!found) {
-      util.sendError(res, r.status === 404 ? 404 : 502, "The Bar Door",
-                     r.status === 404
+      util.sendError(res, r.status === HttpStatus.NOT_FOUND ? 404 : 502,
+                     "The Bar Door",
+                     r.status === HttpStatus.NOT_FOUND
                        ? "The Verifier no longer holds this presentation: " +
                          "it expired. Start another."
                        : "GET /admin-api/verifications answered HTTP " +

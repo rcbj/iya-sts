@@ -79,7 +79,7 @@ class XacmlPage {
   // sentence (`Infinity`): each says what the field does, its values and
   // default, when it takes effect and, where it applies, the precedence.
   // The prose has two other doors, which is the condition admin-ui/CLAUDE.md
-  // sets for a tooltip-only sentence: docs/v1.2.0/remote-pep.md and the
+  // sets for a tooltip-only sentence: docs/v1.2.x/remote-pep.md and the
   // management API's own descriptions.
   // ---------------------------------------------------------------------------
   static tipOf(t: Json, key: string, vars?: Json): string {
@@ -369,7 +369,6 @@ class XacmlPage {
    */
   static overviewBody(ctx, json) {
     const t = ctx.t;
-    const self = this;
     const tiles = '<div class="tiles">' +
       kit.tile(json.policies, t.text('consoleXacml.tile.policies')) +
       kit.tile(json.enabledPolicies, t.text('consoleXacml.tile.enabled')) +
@@ -696,9 +695,14 @@ class XacmlPage {
           .replace(/^.*combining-algorithm:/, '')) +
         '</td><td>' + (row.enabled ? t.html('consoleXacml.policies.enabled')
           : '<em>' + t.html('consoleXacml.policies.disabled') + '</em>') +
+        // #2352: the server-assigned revision of its last change.
+        '</td><td>' + (typeof row.revision === 'number'
+          ? '<code>' + esc(String(row.revision)) + '</code>'
+          : '<span class="sub">' + t.html('consoleXacml.policies.unnumbered') +
+            '</span>') +
         '</td><td>' + actions + '</td></tr>';
     }).join('') ||
-      '<tr><td colspan="6">' + t.html('consoleXacml.policies.empty') +
+      '<tr><td colspan="7">' + t.html('consoleXacml.policies.empty') +
       '</td></tr>';
 
     // THE TEMPLATE FORMS ARE DERIVED FROM `xacml_templates.ts`'s table.
@@ -740,9 +744,15 @@ class XacmlPage {
       t.html('consoleXacml.th.kind') + '</th>' +
       '<th>' + t.html('consoleXacml.th.combining') + '</th><th>' +
       t.html('consoleXacml.th.state') + '</th><th>' +
+      t.html('consoleXacml.th.revision') + '</th><th>' +
       t.html('consoleXacml.th.actions') +
       '</th></tr>' + rows +
-      '</table>') +
+      '</table>' +
+      // #2352: the repository's revision, under its table.
+      (typeof json.revision === 'number'
+        ? '<p class="sub">' + t.html('consoleXacml.policies.revision',
+            { n: String(json.revision) }) + '</p>'
+        : '')) +
       self.applicationPoliciesSection(json, writable, t) +
       self.renderServiceOwnPolicies(json.serviceOwn, writable, t) +
       (writable
@@ -4787,6 +4797,17 @@ class XacmlPage {
            'consoleXacml.tip.overview.pullScope') +
       line(t.html('consoleXacml.pepPage.th.syncToken'),
            code(row.syncToken), 'consoleXacml.tip.overview.syncToken') +
+      // THE REVISION IT HOLDS (#2352), beside the repository's: "not
+      // reported" from a PEP that sends none, current by token alone.
+      line(t.html('consoleXacml.pepPage.th.policyRevision'),
+           typeof row.policyRevision === 'number'
+             ? t.html('consoleXacml.pepPage.policyRevision.of', {
+                 held: String(row.policyRevision),
+                 current: String(json.revision === undefined ? ''
+                                                             : json.revision)
+               })
+             : code(''),
+           'consoleXacml.tip.overview.policyRevision') +
       line(t.html('consoleXacml.th.notify'), self.pepNotify(t, row),
            'consoleXacml.tip.peps.notify') +
       line(t.html('consoleXacml.th.actions'), self.pepActions(ctx, row),

@@ -25,7 +25,8 @@
 // WHAT THE FAMILY SWITCHES COVER, AND WHAT THEY DO NOT.
 //
 // `keys.postQuantumSigning` governs JOSE and the HTTP signatures that use a
-// JWS name, in both directions. `keys.eddsaSigning` governs JOSE signing only:
+// JWS name, in both directions, and the signing of a hybrid COSE_Sign1
+// (#2635), which is also made only where `cose.algorithms` names it. `keys.eddsaSigning` governs JOSE signing only:
 // it was never about what this realm accepts (#1292). **Neither touches COSE
 // passkeys, XML signatures, TLS or certificate algorithms**, as their rows say:
 // a realm with post-quantum signing off and a post-quantum CA must still be
@@ -65,6 +66,7 @@ import bunyan = require('bunyan');
 import config = require('./config');
 import mode = require('./mode');
 import algorithmRegistry = require('./crypto_impl/algorithm_registry');
+import asyncHooks = require('async_hooks');
 
 const log = bunyan.createLogger({
   name: 'signature_policy',
@@ -80,9 +82,13 @@ interface Cause {
   message: string;
 }
 
-// What a signature is for, where that changes the answer.
+// What a signature is for, where that changes the answer. `chosenBy`
+// (#2686) names the setting an administrator chose the algorithm in, where
+// that is not the surface's own list: a status-list CWT is signed in
+// `oid4vci.credentialSigningAlgorithm`, the credentials' algorithm.
 interface SignContext {
   idToken?: boolean;
+  chosenBy?: string;
 }
 
 // The setting holding each surface's list, and its code when it refuses.
@@ -105,6 +111,47 @@ const LISTS: Record<string, any> = {
 
 // The surfaces `keys.pqcOnly` narrows.
 const PQC_ONLY_SURFACES = ['jose', 'cose', 'xml', 'di'];
+
+// ---------------------------------------------------------------------------
+// THE XML SURFACES, EACH CONFIGURED ON ITS OWN (#2696, rcbj's decision 6 of
+// 2026-12-12). WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation sign, verify,
+// encrypt and decrypt XML through the same functions in `crypto.js`, and
+// until #2696 one setting chose the signature for all four. A composite —
+// ML-DSA-65-ES384 or ML-DSA-87-ES384 signing, a composite ML-KEM encrypting —
+// is ENABLED PER SURFACE, never by one switch for every XML surface: only
+// where `<surface>.xmlComposites` lists it is it signed with, accepted,
+// encrypted to or decrypted from, and `<surface>.signatureAlgorithm` (empty:
+// `saml.signatureAlgorithm`, as before) is where a surface chooses its
+// signature.
+//
+// WHICH SURFACE A CALL IS ON IS AMBIENT, as the realm is: each surface's
+// routes run inside `xmlSurfaceHandler()`, so a SAML 2.0 assertion signed for
+// a WS-Trust RSTR, a WS-Federation sign-in response or a SAML 2.0 response is
+// signed under the surface that asked, through the same builder. Code outside
+// those routes — a federation relationship, the console, a scheduler job —
+// is on no XML surface, and no composite is enabled there. The four
+// identifiers are this service's own and provisional
+// (`algorithm_registry.js`, PROVISIONAL_XML).
+// ---------------------------------------------------------------------------
+const XML_SURFACES: Record<string, string> = {
+  wstrust: 'WS-Trust',
+  saml2: 'SAML 2.0',
+  saml11: 'SAML 1.1',
+  wsfed: 'WS-Federation'
+};
+const xmlSurfaceStore = new asyncHooks.AsyncLocalStorage<string>();
+
+// The XML DigestMethods by label, as `acceptXmlDigestCause()` is asked: built
+// once at load from the registry, a leaf, and never written after.
+const XML_DIGESTS_BY_LABEL: Record<string, any> = {};
+(function indexXmlDigests(): void {
+  log.debug("Entering indexXmlDigests().");
+  const digests = algorithmRegistry.xmlDigestMethods();
+  Object.keys(digests).forEach(function (uri: string) {
+    XML_DIGESTS_BY_LABEL[String(digests[uri].label)] = digests[uri];
+  });
+  log.debug("Leaving indexXmlDigests().");
+})();
 
 // A setting that names the one algorithm a use case signs with, and the list it
 // must be within. A value outside it is refused at the write; one that reached
@@ -243,6 +290,27 @@ class SignaturePolicy {
   }
 
   /**
+   * Says whether the surface's configured sign list NAMES an algorithm
+   * (#2686): what an offer of a post-quantum algorithm waits for. An empty
+   * list names nothing, whatever it signs with.
+   *
+   * @param surface - the surface
+   * @param alg - the surface's name for it, or its row id
+   * @returns true where the list names it
+   */
+  static signListNames(surface: Surface, alg: string): boolean {
+    log.debug("Entering SignaturePolicy.signListNames(). " + surface + " " +
+              alg);
+    const lists = LISTS[surface];
+    const row = SignaturePolicy.rowOf(surface, String(alg));
+    const list = lists && lists.sign
+      ? SignaturePolicy.parsed(config.value(lists.sign)) : [];
+    const out = !!list && list.indexOf(row ? row.id : String(alg)) >= 0;
+    log.debug("Leaving SignaturePolicy.signListNames(). " + out);
+    return out;
+  }
+
+  /**
    * Why the ambient realm may not sign with an algorithm.
    *
    * @param surface - the surface
@@ -258,6 +326,11 @@ class SignaturePolicy {
       return null;
     }
     const row = SignaturePolicy.rowOf(surface, name);
+    // A COMPOSITE XML SIGNATURE (#2696) is its surface's choice and no other
+    // list's: the realm-wide lists never name one.
+    if (surface === 'xml' && row && row.pqc === 'composite') {
+      return SignaturePolicy.xmlCompositeCause(row.id);
+    }
     if (surface === 'httpsig') {
       return row && row.pqc !== null && !SignaturePolicy.postQuantumOn()
         ? { code: 'STS-KEYS-0177',
@@ -271,6 +344,35 @@ class SignaturePolicy {
       return { code: lists.signCode,
                message: 'this realm does not sign with ' + name + ': ' +
                  lists.sign + ' does not list it.' };
+    }
+    // A HYBRID COSE SIGNATURE IS AN ADMINISTRATOR'S CHOICE (#2635). Its COSE
+    // identifier is draft-ietf-jose-pq-composite-sigs-07's provisional one
+    // (`algorithm_registry.js`, PROVISIONAL_COSE), which IANA may yet give
+    // another number, so an empty `cose.algorithms` — "what each use case
+    // does today" — never signs with one: only a list that NAMES it does.
+    // And `keys.postQuantumSigning` off refuses it whatever the list says, as
+    // JOSE refuses every post-quantum row below. The same code as an
+    // unlisted algorithm for the first: the list is what would admit it.
+    if (surface === 'cose' && row && row.pqc === 'composite') {
+      if (!SignaturePolicy.postQuantumOn()) {
+        return { code: 'STS-KEYS-0282',
+                 message: 'this realm does not sign with ' + name +
+                   ': keys.postQuantumSigning is off.' };
+      }
+      // OR WHERE ANOTHER SETTING AN ADMINISTRATOR SET CHOSE IT (#2686): a
+      // status-list CWT is signed with the key and algorithm of the
+      // credentials it describes (draft-ietf-oauth-status-list section
+      // 11.3), so a realm whose `oid4vci.credentialSigningAlgorithm` is a
+      // composite has chosen it there, and asking for it again here would
+      // leave the CWT unsigned under an empty list that means "what each
+      // use case does today". A list that NAMES other algorithms still
+      // refuses it, above.
+      if (!ids && !(context && context.chosenBy)) {
+        return { code: lists.signCode,
+                 message: 'this realm does not sign with ' + name + ': its ' +
+                   'COSE identifier is provisional, so it is signed with ' +
+                   'only where ' + lists.sign + ' lists it.' };
+      }
     }
     // The same code as an unlisted algorithm: the list is what would admit it.
     if (surface === 'jose' && SignaturePolicy.unapprovedCurve(name)) {
@@ -304,6 +406,114 @@ class SignaturePolicy {
   }
 
   /**
+   * The XML surfaces, by the prefix of each one's settings, with the name a
+   * page shows (#2696).
+   *
+   * @returns `{ wstrust, saml2, saml11, wsfed }` to their names
+   */
+  static xmlSurfaces(): Record<string, string> {
+    return Object.assign({}, XML_SURFACES);
+  }
+
+  /**
+   * Runs a function on an XML surface (#2696): every signature, verification,
+   * encryption and decryption inside it, awaited ones included, is that
+   * surface's.
+   *
+   * @param surface - `wstrust`, `saml2`, `saml11` or `wsfed`
+   * @param fn - what to run
+   * @returns what it returns
+   */
+  static withXmlSurface<T>(surface: string, fn: () => T): T {
+    log.debug("Entering SignaturePolicy.withXmlSurface(). " + surface);
+    if (!XML_SURFACES[String(surface)]) {
+      log.debug("Leaving SignaturePolicy.withXmlSurface(). Not one.");
+      // error-code: none — a programming error; the four are fixed
+      throw new Error('"' + surface + '" is not an XML surface; they are ' +
+                      Object.keys(XML_SURFACES).join(', ') + '.');
+    }
+    log.debug("Leaving SignaturePolicy.withXmlSurface().");
+    return xmlSurfaceStore.run(String(surface), fn);
+  }
+
+  /**
+   * An express middleware that puts every request under its paths on an XML
+   * surface (#2696). A surface registers it ahead of its own routes, so it
+   * covers them and nothing registered before them.
+   *
+   * @param surface - the surface
+   * @returns the middleware
+   */
+  static xmlSurfaceMiddleware(surface: string):
+    (req: any, res: any, next: () => void) => void {
+    log.debug("Entering SignaturePolicy.xmlSurfaceMiddleware(). " + surface);
+    if (!XML_SURFACES[String(surface)]) {
+      log.debug("Leaving SignaturePolicy.xmlSurfaceMiddleware(). Not one.");
+      // error-code: none — a programming error; the four are fixed
+      throw new Error('"' + surface + '" is not an XML surface.');
+    }
+    log.debug("Leaving SignaturePolicy.xmlSurfaceMiddleware().");
+    // A HOT PATH, on every request to the surface: no Entering/Leaving pair.
+    return function onXmlSurface(req: any, res: any,
+                                 next: () => void): void {
+      xmlSurfaceStore.run(String(surface), next);
+    };
+  }
+
+  /**
+   * @returns the XML surface the current call is on, or '' outside every one
+   */
+  static xmlSurface(): string {
+    return xmlSurfaceStore.getStore() || '';
+  }
+
+  /**
+   * The composites an XML surface enables (#2696): `<surface>.xmlComposites`,
+   * each a name `algorithm_registry.js`'s PROVISIONAL_XML gives an
+   * identifier.
+   *
+   * @param surface - the surface; the ambient one when absent
+   * @returns the names it lists, none outside every surface
+   */
+  static xmlComposites(surface?: string): string[] {
+    const which = String(surface || SignaturePolicy.xmlSurface());
+    if (!XML_SURFACES[which]) {
+      return [];
+    }
+    const known = algorithmRegistry.provisionalXmlIds().ids;
+    return SignaturePolicy.parsed(config.value(which + '.xmlComposites'))
+      .filter(function (name: string) {
+        return Object.prototype.hasOwnProperty.call(known, name);
+      });
+  }
+
+  /**
+   * Why the ambient XML surface may not sign, accept, encrypt to or decrypt
+   * from a composite (#2696).
+   *
+   * @param name - the composite's name: `ML-DSA-65-ES384`, `ML-DSA-87-ES384`,
+   *   `ml-kem-768-x25519`, `ml-kem-768-p256` or `ml-kem-1024-p384`
+   * @returns the cause, or null where its surface lists it
+   */
+  static xmlCompositeCause(name: string): Cause | null {
+    const surface = SignaturePolicy.xmlSurface();
+    if (!surface) {
+      return { code: 'STS-KEYS-0296',
+               message: name + ' is a composite whose XML identifier is ' +
+                 'provisional, and it is enabled per XML surface ' +
+                 '(wstrust, saml2, saml11 or wsfed .xmlComposites); this is ' +
+                 'none of them.' };
+    }
+    if (SignaturePolicy.xmlComposites(surface).indexOf(String(name)) < 0) {
+      return { code: 'STS-KEYS-0296',
+               message: name + ' is a composite whose XML identifier is ' +
+                 'provisional, and ' + XML_SURFACES[surface] + ' does not ' +
+                 'use it: ' + surface + '.xmlComposites does not list it.' };
+    }
+    return null;
+  }
+
+  /**
    * Why the ambient realm may not accept a signature in an algorithm. Asked
    * before any key operation.
    *
@@ -316,6 +526,9 @@ class SignaturePolicy {
     const row = algorithmRegistry.bySpelling(surface, name);
     if (!row) {
       return null;
+    }
+    if (surface === 'xml' && row.pqc === 'composite') {
+      return SignaturePolicy.xmlCompositeCause(row.id);
     }
     if ((surface === 'jose' || surface === 'httpsig') && row.pqc !== null &&
         !SignaturePolicy.postQuantumOn()) {
@@ -342,7 +555,42 @@ class SignaturePolicy {
                  'not an approved curve, and in product mode a signature on ' +
                  'it is accepted only where ' + lists.accept + ' lists it.' };
     }
+    if (SignaturePolicy.refusesWeak(row, row.id, accepted)) {
+      return { code: 'STS-KEYS-0275',
+               message: 'this signature is in ' + row.id + ', a weak ' +
+                 'algorithm, and in product mode a weak algorithm is ' +
+                 'accepted only where ' + lists.accept + ' lists it.' };
+    }
     return null;
+  }
+
+  // -------------------------------------------------------------------------
+  // A WEAK ROW IS ACCEPTED IN PRODUCT ONLY WHERE A LIST NAMES IT (#2584, ASVS
+  // 5.0.0 11.4.1, 11.4.3, 11.6.1). `weak` is SHA-1, RIPEMD-160, SHA-224 and
+  // SHA3-224 today. RIPEMD-160's 160 bits are SHA-1's, so product refuses it
+  // wherever it refuses SHA-1, and the two 224-bit hashes (#3037) give 112
+  // bits of collision resistance where ASVS 11.4.3 asks a signature's hash
+  // for at least 256 bits of output, so they take the same rule. SHA-1
+  // keeps its own settings (`saml.allowSha1Signatures`, which product
+  // ignores), so a SHA-1 row is left to them and not admitted by a list:
+  // naming it in one never let product accept it, and still does not. With
+  // an accept list the list decides first, as for every row; with
+  // none, development accepts a weak row as it always did and product
+  // refuses it. A row admitted by name in product is still `weak` to its
+  // caller, and `crypto.js` warns of it (STS-KEYS-0276).
+  // -------------------------------------------------------------------------
+  /**
+   * @param row - the registry row, or the digest's row
+   * @param id - the name the accept list would carry for it
+   * @param accepted - the surface's accept list, parsed
+   * @returns whether a weak row is refused for being weak
+   */
+  static refusesWeak(row: any, id: string, accepted: string[]): boolean {
+    if (!row || row.weak !== true || row.sha1 === true ||
+        accepted.indexOf(id) >= 0) {
+      return false;
+    }
+    return !mode.usesBrokenAlgorithms();
   }
 
   // -------------------------------------------------------------------------
@@ -406,11 +654,19 @@ class SignaturePolicy {
   static acceptXmlDigestCause(label: string): Cause | null {
     const accepted = SignaturePolicy.parsed(
       config.value('saml.acceptedDigestAlgorithms'));
-    return accepted.length && accepted.indexOf(String(label)) < 0
-      ? { code: 'STS-KEYS-0183',
-          message: 'the DigestMethod ' + String(label) + ' is not one ' +
-            'saml.acceptedDigestAlgorithms lists' }
-      : null;
+    if (accepted.length && accepted.indexOf(String(label)) < 0) {
+      return { code: 'STS-KEYS-0183',
+               message: 'the DigestMethod ' + String(label) + ' is not one ' +
+                 'saml.acceptedDigestAlgorithms lists' };
+    }
+    if (SignaturePolicy.refusesWeak(XML_DIGESTS_BY_LABEL[String(label)],
+                                    String(label), accepted)) {
+      return { code: 'STS-KEYS-0275',
+               message: 'the DigestMethod ' + String(label) + ' is weak, ' +
+                 'and in product mode a weak digest is accepted only where ' +
+                 'saml.acceptedDigestAlgorithms lists it' };
+    }
+    return null;
   }
 
   /**
@@ -612,7 +868,11 @@ class SignaturePolicy {
    * each kind "listed in order of preference", so this is the accept list and
    * NOT what this realm signs with: a peer picks the first it supports to send
    * here. Preference order, strongest first. Never a weak method, and never an
-   * HMAC, which is a Kerberos session key's and no certificate's.
+   * HMAC, which is a Kerberos session key's and no certificate's. Never weak
+   * in EITHER mode, and not even where an accept list names it: naming one
+   * is an operator's escape for a partner that already signs with it, not
+   * an invitation to others (so SHA-224 and SHA3-224 left the list with
+   * #3037, in development too, where they still verify).
    *
    * @param digests - every digest method's URI to its row
    * @returns `{ signing, digests }`, URIs

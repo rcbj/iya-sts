@@ -68,6 +68,7 @@ const assert = require("assert");
 const ldapjs = require("ldapjs");
 const serviceTrust = require("../tools/service_trust.js");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -150,7 +151,7 @@ function apiOf(realm) {
 async function ok(promise, what) {
   log.debug("Entering ok().");
   const r = await promise;
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     what + ": answered " + r.status + " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -205,7 +206,7 @@ function policy(api, action, payload) {
 async function attributesView(api, query) {
   log.debug("Entering attributesView().");
   const r = await send(api + "/policies" + (query || ""));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving attributesView().");
   return r.body;
 }
@@ -356,7 +357,8 @@ async function saves(api) {
     });
     check("B. " + one[1] + " cannot be required (STS-LDAP-0166)",
           function () {
-      assert.strictEqual(r.out.status, 400, r.out.raw.slice(0, 300));
+      assert.strictEqual(r.out.status, HttpStatus.BAD_REQUEST, r.out.raw
+        .slice(0, 300));
       assert.ok(r.recorded, "no STS-LDAP-0166 row");
     });
   }
@@ -370,10 +372,10 @@ async function saves(api) {
   check("B. a profile name no cn can be is refused by the request's schema " +
         "(STS-API-0009); a save with no list by the action (STS-LDAP-0166)",
         function () {
-    assert.ok(badName.out.status === 400 && badName.recorded,
+    assert.ok(badName.out.status === HttpStatus.BAD_REQUEST && badName.recorded,
               badName.out.raw.slice(0, 300));
     assert.ok(/"profile" must match pattern/.test(errorsOf(badName.out)));
-    assert.ok(noList.out.status === 400 && noList.recorded,
+    assert.ok(noList.out.status === HttpStatus.BAD_REQUEST && noList.recorded,
               noList.out.raw.slice(0, 300));
   });
   const coded = await recording(api, "STS-LDAP-0211", function () {
@@ -385,7 +387,7 @@ async function saves(api) {
   check("B. a description carrying an operator code is refused " +
         "(STS-LDAP-0211), the refusal names no code, nothing is stored",
         function () {
-    assert.ok(coded.out.status === 400 && coded.recorded,
+    assert.ok(coded.out.status === HttpStatus.BAD_REQUEST && coded.recorded,
               coded.out.raw.slice(0, 300));
     assert.ok(errorsOf(coded.out).indexOf("STS-") < 0);
     assert.ok(afterCoded.description.indexOf("STS-LDAP-0001") < 0);
@@ -427,7 +429,8 @@ async function custom(api) {
                              { name: "9lives", label: "x" });
   check("C. a name that is no RFC 4512 descr is refused by the schema",
         function () {
-    assert.strictEqual(descr.status, 400, descr.raw.slice(0, 300));
+    assert.strictEqual(descr.status, HttpStatus.BAD_REQUEST, descr.raw.slice(0,
+      300));
     assert.ok(/"name" must match pattern/.test(errorsOf(descr)));
   });
   for (const one of [["stsShadow", "a name beginning sts"],
@@ -440,7 +443,8 @@ async function custom(api) {
                     { name: one[0], label: "x" });
     });
     check("C. " + one[1] + " is refused as STS-LDAP-0170", function () {
-      assert.ok(r.out.status === 400 && r.recorded, r.out.raw.slice(0, 300));
+      assert.ok(r.out.status === HttpStatus.BAD_REQUEST && r.recorded, r.out.raw
+        .slice(0, 300));
     });
   }
   log.debug("Leaving custom().");
@@ -456,7 +460,7 @@ async function enforcement(api) {
   const bareAfter = await person(api, BARE);
   check("D. a create with nothing typed is refused as STS-LDAP-0162, " +
         "naming what is missing, and nothing is written", function () {
-    assert.ok(bare.out.status === 400 && bare.recorded,
+    assert.ok(bare.out.status === HttpStatus.BAD_REQUEST && bare.recorded,
               bare.out.raw.slice(0, 300));
     assert.deepStrictEqual(bare.out.body.missing,
                            ["cn", "sn", "givenName", "mail"]);
@@ -482,8 +486,10 @@ async function enforcement(api) {
   const badValue = await setAttribute(api, WHOLE, "clearanceLevel", "three");
   check("C. a custom attribute's values are checked against its syntax",
         function () {
-    assert.strictEqual(goodValue.status, 200, goodValue.raw.slice(0, 300));
-    assert.strictEqual(badValue.status, 400, badValue.raw.slice(0, 300));
+    assert.strictEqual(goodValue.status, HttpStatus.OK, goodValue.raw.slice(0,
+      300));
+    assert.strictEqual(badValue.status, HttpStatus.BAD_REQUEST, badValue.raw
+      .slice(0, 300));
     assert.ok(/not a whole number/.test(errorsOf(badValue)));
   });
   await ok(policy(api, "save-attributes-policy", { requiredAttributes:
@@ -494,9 +500,11 @@ async function enforcement(api) {
     Object.assign(full("Grace", "Hopper"), { employeeBadge: "B-1" }));
   check("D. a required custom attribute is asked for, and accepted once " +
         "given", function () {
-    assert.strictEqual(noBadge.status, 400, noBadge.raw.slice(0, 300));
+    assert.strictEqual(noBadge.status, HttpStatus.BAD_REQUEST, noBadge.raw
+      .slice(0, 300));
     assert.deepStrictEqual(noBadge.body.missing, ["employeeBadge"]);
-    assert.strictEqual(withBadge.status, 200, withBadge.raw.slice(0, 300));
+    assert.strictEqual(withBadge.status, HttpStatus.OK, withBadge.raw.slice(0,
+      300));
   });
   const emptied = await recording(api, "STS-LDAP-0164", function () {
     return setAttribute(api, WHOLE, "givenName", "");
@@ -504,7 +512,7 @@ async function enforcement(api) {
   const keptName = attributeOf(await person(api, WHOLE), "givenName");
   check("E. an edit emptying a required attribute is refused as " +
         "STS-LDAP-0164, and the value is kept", function () {
-    assert.ok(emptied.out.status === 400 && emptied.recorded,
+    assert.ok(emptied.out.status === HttpStatus.BAD_REQUEST && emptied.recorded,
               emptied.out.raw.slice(0, 300));
     assert.deepStrictEqual(keptName, ["Ada"]);
   });
@@ -513,8 +521,9 @@ async function enforcement(api) {
   const unphone = await setAttribute(api, WHOLE, "telephoneNumber", "");
   check("E. an attribute nothing requires is set and emptied freely",
         function () {
-    assert.strictEqual(phone.status, 200, phone.raw.slice(0, 300));
-    assert.strictEqual(unphone.status, 200, unphone.raw.slice(0, 300));
+    assert.strictEqual(phone.status, HttpStatus.OK, phone.raw.slice(0, 300));
+    assert.strictEqual(unphone.status, HttpStatus.OK, unphone.raw.slice(0,
+      300));
   });
   // A person made under the default list holds no employeeBadge, which is
   // required now: a person who never held a required attribute may still
@@ -522,7 +531,8 @@ async function enforcement(api) {
   const lacking = await setAttribute(api, WHOLE, "title", "Administrator");
   check("E. a person who never held a required attribute may still be " +
         "edited", function () {
-    assert.strictEqual(lacking.status, 200, lacking.raw.slice(0, 300));
+    assert.strictEqual(lacking.status, HttpStatus.OK, lacking.raw.slice(0,
+      300));
   });
 
   log.info("=== F. a custom attribute removed ===");
@@ -545,14 +555,17 @@ async function enforcement(api) {
   check("F. a custom attribute is not removed while the profile requires " +
         "it (0173) or a person holds a value (0172), and is once neither " +
         "does; an unknown one is refused (0174)", function () {
-    assert.ok(whileRequired.out.status === 400 && whileRequired.recorded,
+    assert.ok(whileRequired.out.status === HttpStatus.BAD_REQUEST &&
+              whileRequired.recorded,
               whileRequired.out.raw.slice(0, 300));
-    assert.ok(whileHeld.out.status === 400 && whileHeld.recorded,
+    assert.ok(whileHeld.out.status === HttpStatus.BAD_REQUEST && whileHeld
+      .recorded,
               whileHeld.out.raw.slice(0, 300));
     assert.strictEqual(whileHeld.out.body.holders, 1);
-    assert.strictEqual(nobodyHolds.status, 200, nobodyHolds.raw.slice(0, 300));
+    assert.strictEqual(nobodyHolds.status, HttpStatus.OK, nobodyHolds.raw
+      .slice(0, 300));
     assert.strictEqual(nobodyHolds.body.removed, true);
-    assert.ok(unknown.out.status === 400 && unknown.recorded,
+    assert.ok(unknown.out.status === HttpStatus.BAD_REQUEST && unknown.recorded,
               unknown.out.raw.slice(0, 300));
   });
   log.debug("Leaving enforcement().");
@@ -573,7 +586,7 @@ async function development(devApi, productApi) {
   });
   check("G. a create with nothing typed succeeds in development",
         function () {
-    assert.strictEqual(bare.status, 200, bare.raw.slice(0, 300));
+    assert.strictEqual(bare.status, HttpStatus.OK, bare.raw.slice(0, 300));
   });
   const other = (await attributesView(productApi)).attributes;
   check("C. a realm does not see another realm's custom attributes",
@@ -609,8 +622,10 @@ async function theView(api) {
   const removed = await policy(api, "remove-person-attribute",
                                { name: "viewProbe" });
   check("I. the define and remove acts reach the register", function () {
-    assert.strictEqual(defined.status, 200, defined.raw.slice(0, 300));
-    assert.strictEqual(removed.status, 200, removed.raw.slice(0, 300));
+    assert.strictEqual(defined.status, HttpStatus.OK, defined.raw.slice(0,
+      300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.raw.slice(0,
+      300));
     assert.strictEqual(removed.body.removed, true);
   });
   log.debug("Leaving theView().");
@@ -643,7 +658,8 @@ async function named(api, devApi) {
         "(STS-LDAP-0166)", function () {
     assert.deepStrictEqual(order, ["default:0", "strict:10",
                                    "contractors:50"]);
-    assert.ok(badPrecedence.out.status === 400 && badPrecedence.recorded,
+    assert.ok(badPrecedence.out.status === HttpStatus.BAD_REQUEST &&
+              badPrecedence.recorded,
               badPrecedence.out.raw.slice(0, 300));
     assert.ok(/"precedence" must be <= 1000/.test(errorsOf(numeric)),
               numeric.raw.slice(0, 300));
@@ -671,13 +687,13 @@ async function named(api, devApi) {
   check("B. a newcomer naming a profile is held to its list (0162) and made " +
         "once it is met; one naming none is held to default; a profile the " +
         "realm does not hold is refused at the write (0106)", function () {
-    assert.ok(lacking.out.status === 400 && lacking.recorded,
+    assert.ok(lacking.out.status === HttpStatus.BAD_REQUEST && lacking.recorded,
               lacking.out.raw.slice(0, 300));
     assert.deepStrictEqual(lacking.out.body.missing, ["telephoneNumber"]);
     assert.ok(/"contractors"/.test(errorsOf(lacking.out)));
-    assert.strictEqual(whole.status, 200, whole.raw.slice(0, 300));
-    assert.strictEqual(plain.status, 200, plain.raw.slice(0, 300));
-    assert.ok(ghost.out.status === 400 && ghost.recorded,
+    assert.strictEqual(whole.status, HttpStatus.OK, whole.raw.slice(0, 300));
+    assert.strictEqual(plain.status, HttpStatus.OK, plain.raw.slice(0, 300));
+    assert.ok(ghost.out.status === HttpStatus.BAD_REQUEST && ghost.recorded,
               ghost.out.raw.slice(0, 300));
   });
   const GROUP = "np-group-" + TAG;
@@ -705,17 +721,19 @@ async function named(api, devApi) {
         "non-member may", function () {
     assert.strictEqual(memberRow.required, true);
     assert.strictEqual(outsiderRow.required, false);
-    assert.ok(kept.out.status === 400 && kept.recorded,
+    assert.ok(kept.out.status === HttpStatus.BAD_REQUEST && kept.recorded,
               kept.out.raw.slice(0, 300));
     assert.ok(/"strict"/.test(errorsOf(kept.out)));
-    assert.strictEqual(dropped.status, 200, dropped.raw.slice(0, 300));
+    assert.strictEqual(dropped.status, HttpStatus.OK, dropped.raw.slice(0,
+      300));
   });
   await ok(setAttribute(api, MEMBER, "stsAttributePolicy", "contractors"),
            "the member names contractors");
   const cleared = await setAttribute(api, MEMBER, "title", "");
   check("C. between the person's reference and their group's, the lowest " +
         "precedence (the group's strict) still holds", function () {
-    assert.strictEqual(cleared.status, 400, cleared.raw.slice(0, 300));
+    assert.strictEqual(cleared.status, HttpStatus.BAD_REQUEST, cleared.raw
+      .slice(0, 300));
     assert.ok(/"strict"/.test(errorsOf(cleared)));
   });
   const groupHeld = await recording(api, "STS-LDAP-0197", function () {
@@ -732,10 +750,12 @@ async function named(api, devApi) {
     })[0];
   check("F. a named profile a group or a person names is not deleted " +
         "(0197), and the view lists the people naming it", function () {
-    assert.ok(groupHeld.out.status === 400 && groupHeld.recorded,
+    assert.ok(groupHeld.out.status === HttpStatus.BAD_REQUEST && groupHeld
+      .recorded,
               groupHeld.out.raw.slice(0, 300));
     assert.ok(errorsOf(groupHeld.out).indexOf(GROUP) >= 0);
-    assert.ok(personHeld.out.status === 400 && personHeld.recorded,
+    assert.ok(personHeld.out.status === HttpStatus.BAD_REQUEST && personHeld
+      .recorded,
               personHeld.out.raw.slice(0, 300));
     const people = (contractors && contractors.namedBy &&
                     contractors.namedBy.people) || [];
@@ -757,9 +777,10 @@ async function named(api, devApi) {
   const free = await policy(api, "remove-person-attribute", { name: BADGE });
   check("F. a custom attribute a named profile requires is not removed " +
         "(0173), and is once none does", function () {
-    assert.ok(required.out.status === 400 && required.recorded,
+    assert.ok(required.out.status === HttpStatus.BAD_REQUEST && required
+      .recorded,
               required.out.raw.slice(0, 300));
-    assert.strictEqual(free.status, 200, free.raw.slice(0, 300));
+    assert.strictEqual(free.status, HttpStatus.OK, free.raw.slice(0, 300));
   });
   const gone = await ok(policy(api, "reset-attributes-policy",
                                { profile: "strict" }), "deleted strict");

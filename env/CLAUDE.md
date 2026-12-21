@@ -26,8 +26,19 @@ it is what an operator may replace. `common/CLAUDE.md` (*The image's floor*)
 argues the whole layering and is the one place it is written down; this file
 lists the files. A regenerated `defaults.js` is still owed with every new row:
 `tests/config_defaults_layer.js` fails until the file and the table agree.
-`docs/v1.2.0/configuration.md`'s *Every setting* lists every setting, its environment
+`docs/v1.2.x/configuration.md`'s *Every setting* lists every setting, its environment
 variable and its default.
+
+**A `derived` row is not compared, so a stale value of one is silent.** The
+case that matters is 1.1.x's `outboundAllowedHosts: ""`, which meant any host
+then and refuses every public host since #2474. An upgraded database store
+carries the marker `security.outboundEmptyMeansAny`, which reads an EMPTY
+effective list as `*` and warns once (`STS-FED-0254`); a list that names hosts
+is used as written, so the upgrade never stores a `*` list that would sit
+above this directory's values (rcbj, #2481, 2026-12-08). Without the marker
+(the in-memory and ldif stores) the mounted `""` is strict, and that is
+documented rather than warned: `docs/v1.2.x/configuration.md`, *From 1.1.x: an
+empty `security.outboundAllowedHosts` now refuses every public host*.
 
 **`common/config_file.js` makes `CONFIG_FILE` absolute before anything reads
 it**, because a relative path resolves against the directory of the module doing
@@ -61,7 +72,7 @@ setting" warning at startup rather than a silent no-op.
 
 What it costs is that the FIRST fetch of the certificate cannot be verified —
 there is no plain listener left and the key does not exist until the process
-starts. `docs/v1.2.0/configuration.md`'s `global.https` section is the user-facing half;
+starts. `docs/v1.2.x/configuration.md`'s `global.https` section is the user-facing half;
 `tls/CLAUDE.md` says what it takes away from the truststore's first add, and
 `tests/tools/trust.js` is what pays for it in a test run.
 

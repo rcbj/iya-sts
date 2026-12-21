@@ -45,6 +45,7 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'xacml_pep',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const PEP_DIR = path.join(ROOT, 'xacml-pep');
@@ -52,7 +53,7 @@ const PEP_DIR = path.join(ROOT, 'xacml-pep');
 const registry = require('../xacml/xacml_pep_registry');
 const pepHttp = require('../xacml/xacml_pep_http');
 const store = require('../xacml/xacml_store');
-const model = require('../xacml/xacml_model');
+require('../xacml/xacml_model');
 
 // ---------------------------------------------------------------------------
 // A THROWAWAY ou=policies AND ou=peps, held here.
@@ -193,7 +194,11 @@ async function run(t) {
   // The inventory and the OpenSSL built in (#2220): an OS scan cannot see a
   // crate, so the image carries cargo-cyclonedx's SBOM, and the version of
   // OpenSSL the page publishes is the one Cargo.lock's openssl-src builds.
-  t.check(/cargo install cargo-cyclonedx --version \d+\.\d+\.\d+ --locked/
+  // Built from its crate, pinned by version and sha256, `--locked` and
+  // offline (#2854: only the download is retried).
+  t.check(/^ARG CYCLONEDX_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CYCLONEDX_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-cyclonedx-\$\{CYCLONEDX_VERSION\}\.crate/
             .test(dockerfile) &&
           /cargo cyclonedx --manifest-path bins\/xacml-pep\/Cargo\.toml/
             .test(dockerfile) &&
@@ -205,12 +210,12 @@ async function run(t) {
                                     'utf8');
   const opensslSrc = /\[\[package\]\]\nname = "openssl-src"\nversion = "([^"+]+)\+([^"]+)"/
     .exec(cargoLock);
-  const risky = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.0',
+  const risky = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
                                           'risky-components.md'), 'utf8');
   t.check(!!opensslSrc &&
           risky.indexOf('OpenSSL ' + opensslSrc[2] +
                         ' built in (`openssl-src` ' + opensslSrc[1] + ')') >= 0,
-          'docs/v1.2.0/risky-components.md names the OpenSSL Cargo.lock ' +
+          'docs/v1.2.x/risky-components.md names the OpenSSL Cargo.lock ' +
           'builds into the PEP (' + (opensslSrc ?
             opensslSrc[2] + ', openssl-src ' + opensslSrc[1] : 'none') + ')');
   t.check(/^ignore = \[/m.test(fs.readFileSync(
@@ -219,14 +224,23 @@ async function run(t) {
   'is there for the daily `cargo audit`');
   // The audit is daily (dependency-windows.yml), never in the merge-gating
   // `rust` job: an advisory published today must fail the check that
-  // watches for it, not every merge.
+  // watches for it, not every merge. The tool is the Dockerfile's `audit`
+  // stage since #2854 (from its prebuilt image when that is there), and
+  // the advisory database stays what `cargo audit` fetches when it runs.
   const daily = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
                                           'dependency-windows.yml'), 'utf8');
-  t.check(/cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/
-            .test(daily) && /&& cargo audit"/.test(daily) &&
-          /-w \/src\/rust/.test(daily),
+  t.check(/^ARG CARGO_AUDIT_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CARGO_AUDIT_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-audit-\$\{CARGO_AUDIT_VERSION\}\.crate/
+            .test(dockerfile) &&
+          /^FROM \$\{STS_FETCH_XACML_PEP_AUDIT\} AS audit$/m
+            .test(dockerfile) &&
+          /file: xacml-pep\/Dockerfile\n\s+target: audit\n\s+tags: iya-sts-cargo-audit:scan\n/
+            .test(daily) &&
+          /-w \/src\/rust\n.*\n\s+iya-sts-cargo-audit:scan cargo audit$/m
+            .test(daily),
           'the daily workflow audits rust/Cargo.lock with a pinned ' +
-          'cargo-audit');
+          'cargo-audit, the Dockerfile\'s audit stage');
   t.check(!/cargo audit/.test(fs.readFileSync(
     path.join(ROOT, '.github', 'workflows', 'tests.yml'), 'utf8')),
   'and no job of tests.yml, which gates the merge queue, runs it');
@@ -453,7 +467,8 @@ async function run(t) {
                                                        decisions: 99 });
     const viaRegister = registry.register({ name: 'pep-1',
       identity: identity.dn, authenticated: true, hostname: bad });
-    t.check(!viaHeartbeat.ok && viaHeartbeat.status === 400 &&
+    t.check(!viaHeartbeat.ok && viaHeartbeat
+      .status === HttpStatus.BAD_REQUEST &&
             errorCodes.codeOf(viaHeartbeat) === 'STS-XACML-0261' &&
             !viaRegister.ok &&
             errorCodes.codeOf(viaRegister) === 'STS-XACML-0261',
@@ -489,12 +504,12 @@ async function run(t) {
   // EVERY REFUSAL CARRIES THE STATUS IT IS ANSWERED WITH (#1830): register
   // and heartbeat answer the registry's status, so each is asserted here,
   // where each refusal can be reached.
-  t.check(orphan.status === 404 &&
+  t.check(orphan.status === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(orphan) === 'STS-XACML-0021',
           'a heartbeat from a PEP never registered is 404 (STS-XACML-0021)',
           JSON.stringify(orphan));
   const nameless = registry.register({ name: '   ', authenticated: false });
-  t.check(!nameless.ok && nameless.status === 400 &&
+  t.check(!nameless.ok && nameless.status === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(nameless) === 'STS-XACML-0019',
           'a registration with no usable name is 400 (STS-XACML-0019)',
           JSON.stringify(nameless));
@@ -502,9 +517,11 @@ async function run(t) {
   const noDirRegister = registry.register({ name: 'pep-2' });
   const noDirHeartbeat = registry.heartbeat('pep-1', { decisions: 1 });
   registry.setDirectory(directory);
-  t.check(!noDirRegister.ok && noDirRegister.status === 503 &&
+  t.check(!noDirRegister.ok && noDirRegister
+    .status === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(noDirRegister) === 'STS-XACML-0026' &&
-          !noDirHeartbeat.ok && noDirHeartbeat.status === 503 &&
+          !noDirHeartbeat.ok && noDirHeartbeat
+            .status === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(noDirHeartbeat) === 'STS-XACML-0026',
           'with no directory, register and heartbeat are 503 ' +
           '(STS-XACML-0026): the fault is this service\'s, not the PEP\'s',
@@ -526,9 +543,11 @@ async function run(t) {
                                                       version: 'full' });
   const fullCounters = registry.heartbeat('pep-1', { decisions: 2 });
   registry.setDirectory(directory);
-  t.check(!fullRegister.ok && fullRegister.status === 507 &&
+  t.check(!fullRegister.ok &&
+          fullRegister.status === HttpStatus.INSUFFICIENT_STORAGE &&
           errorCodes.codeOf(fullRegister) === 'STS-XACML-0027' &&
-          !fullHeartbeat.ok && fullHeartbeat.status === 507 &&
+          !fullHeartbeat.ok &&
+          fullHeartbeat.status === HttpStatus.INSUFFICIENT_STORAGE &&
           errorCodes.codeOf(fullHeartbeat) === 'STS-XACML-0027',
           'when the directory refuses the write (ou=peps full), register ' +
           'and a heartbeat that changes something durable are 507 ' +

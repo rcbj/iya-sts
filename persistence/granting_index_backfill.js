@@ -82,6 +82,13 @@
 // libraries that own jobs. It reaches the scheduler, the persistence module
 // and the keystore lazily. Its `off()` answers from the mark as every process
 // reads it, so the finished job is off in all of them (#1316, below).
+//
+// **THE JOB IS MADE BY `keyBackfill(spec)` SINCE #1395**, so a second walk
+// over the same table — `fold_index_backfill.js`, the `usernamefold` and
+// `registrationpending` keys — is the same walk, the same compare-and-set
+// and the same off-everywhere rule under a handle, a mark, a cursor, a
+// candidate list and a job of its own, not a copy of them. This module's
+// exports are the granting walk's instance, as they always were.
 // ===========================================================================
 
 const errorCodes = require('../common/error_codes');
@@ -96,15 +103,16 @@ const log = require('bunyan').createLogger({
 const JOB = 'persistence.granting-key-backfill';
 // How often it runs until the mark is written: one run's budget in every
 // two minutes of a busy store.
-const EVERY_MS = 2 * 60 * 1000;
+const PersistenceProperties = require('./properties');
+const EVERY_MS = PersistenceProperties.EVERY_MS;
 // How long one run may walk. A run that has not finished stops at the next
 // page boundary past it; the next run resumes from the cursor.
-const BUDGET_MS = 45 * 1000;
+const BUDGET_MS = PersistenceProperties.BUDGET_MS;
 // How many rows one page reads. The bound on one statement, one transaction
 // and one turn of the event loop.
 const PAGE = 500;
 // How many skipped entries are named one line each.
-const SKIP_LINES = 10;
+const SKIP_LINES = PersistenceProperties.SKIP_LINES;
 
 // The rows of `sts_minted_index` this walk keeps: a handle no minted store
 // declares (`realms.handles()` never names it, so no lookup, purge or
@@ -121,18 +129,8 @@ const SKIP_LINES = 10;
 const HANDLE = 'ldap.grantinggroup';
 const MARK_KEY = '$index-complete-2$';
 const CURSOR_KEY = '$cursor-2$';
-
-// Whether this process has seen the mark in every database it walks, so the
-// job says it is off rather than asking again. Set by a run that finds or
-// writes the mark, and by a read of the mark (`primeAsync()`); never unset,
-// since the mark is never removed.
-let completeHere = false;
-let installed = false;
-// The read of the mark in flight, so `off()` asked again meanwhile starts no
-// second one; and when the last one started, so a process that has not seen
-// the mark asks the store at most once an interval (#1316).
-let priming = null;
-let primedAtMs = 0;
+// The step's name in a store error, and the walk's in its log lines.
+const LABEL = 'the grantinggroup key backfill (#1311)';
 
 /**
  * The cursor row's `key` for a position: realm and DN key, which a realm id
@@ -246,6 +244,11 @@ async function walk(ops, options) {
   const budget = Math.max(0, Number(o.budgetMs) || 0);
   const limit = Math.max(1, Number(o.page) || PAGE);
   const what = String(o.what || 'the store');
+  // The walk's name and the code a skipped entry is logged under: the
+  // statements carry them (`keyBackfill()`'s spec, through the driver),
+  // and a set without them is the granting walk's.
+  const label = String(ops.label || LABEL);
+  const skippedCode = String(ops.skippedCode || 'STS-STORE-0167');
   const started = Date.now();
   const out = { complete: false, already: false, stopped: false,
                 examined: 0, candidates: 0, written: 0, skipped: 0 };
@@ -286,8 +289,8 @@ async function walk(ops, options) {
       if (opened[i] === null) {
         out.skipped += 1;
         if (out.skipped <= SKIP_LINES) {
-          log.warn(errorCodes.tag('STS-STORE-0167') + 'persistence: the ' +
-                   'grantinggroup key backfill (#1311) skipped the ' +
+          log.warn(errorCodes.tag(skippedCode) +
+                   'persistence: ' + label + ' skipped the ' +
                    'directory entry "' + row.dn_key + '" in realm "' +
                    row.realm + '" of ' + what + ': it does not open here. ' +
                    'It is keyed when it is next written.');
@@ -317,8 +320,8 @@ async function walk(ops, options) {
     });
   }
   if (out.skipped) {
-    log.warn(errorCodes.tag('STS-STORE-0167') + 'persistence: the ' +
-             'grantinggroup key backfill (#1311) skipped ' + out.skipped +
+    log.warn(errorCodes.tag(skippedCode) +
+             'persistence: ' + label + ' skipped ' + out.skipped +
              ' directory entr' + (out.skipped === 1 ? 'y' : 'ies') + ' of ' +
              what + ' this run that do not open here.');
   }
@@ -352,11 +355,12 @@ function combined(first, second) {
 
 /**
  * The store this process walks, when it can be walked here: the active
- * driver with an `indexGrantingKeys()`.
+ * driver with the walk's run method (`indexGrantingKeys()` for this one).
  *
+ * @param runMethod - the driver method that runs one walk
  * @returns the driver, or null
  */
-function walkableDriver() {
+function walkableDriver(runMethod) {
   log.debug("Entering walkableDriver().");
   let driver = null;
   try {
@@ -367,8 +371,7 @@ function walkableDriver() {
     driver = null;
   }
   log.debug("Leaving walkableDriver().");
-  return driver && typeof driver.indexGrantingKeys === 'function'
-    ? driver : null;
+  return driver && typeof driver[runMethod] === 'function' ? driver : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -400,218 +403,282 @@ function walkableDriver() {
 // (`persistence_tiered.js`'s `grantingKeysComplete()`), so "finished" means
 // the global tier and this cell's database are both keyed.
 // ---------------------------------------------------------------------------
+
 /**
- * Reads the done mark from the store, once at a time, and remembers a true
- * answer. Never throws and never rejects: a store that cannot be asked
- * leaves the job on.
+ * One one-time key backfill: its job, and what this process knows of its
+ * mark. `spec`:
  *
- * @returns whether this process now knows the walk is complete
+ *   job, title, describe, owner   the scheduler registration
+ *   label                         the walk's name in a log line
+ *   runMethod, completeMethod     the driver's two methods: one walk of
+ *                                 every database, and whether every mark
+ *                                 is written
+ *   doneReason                    `off()` once the mark is seen
+ *   stoppedCode                   a run that stopped on a store error
+ *
+ * Each instance keeps its own state, so two walks never read each other's
+ * mark.
+ *
+ * @param spec - the walk
+ * @returns the instance
  */
-function primeAsync() {
-  log.debug("Entering primeAsync().");
-  if (completeHere) {
-    log.debug("Leaving primeAsync(). Known.");
-    return Promise.resolve(true);
-  }
-  if (priming) {
-    log.debug("Leaving primeAsync(). In flight.");
+function keyBackfill(spec) {
+  log.debug("Entering keyBackfill(). " + spec.job);
+  // Whether this process has seen the mark in every database it walks, so
+  // the job says it is off rather than asking again. Set by a run that
+  // finds or writes the mark, and by a read of the mark (`primeAsync()`);
+  // never unset, since the mark is never removed.
+  let completeHere = false;
+  let installed = false;
+  // The read of the mark in flight, so `off()` asked again meanwhile starts
+  // no second one; and when the last one started, so a process that has not
+  // seen the mark asks the store at most once an interval (#1316).
+  let priming = null;
+  let primedAtMs = 0;
+
+  /**
+   * Reads the done mark from the store, once at a time, and remembers a
+   * true answer. Never throws and never rejects: a store that cannot be
+   * asked leaves the job on.
+   *
+   * @returns whether this process now knows the walk is complete
+   */
+  function primeAsync() {
+    log.debug("Entering primeAsync(). " + spec.job);
+    if (completeHere) {
+      log.debug("Leaving primeAsync(). Known.");
+      return Promise.resolve(true);
+    }
+    if (priming) {
+      log.debug("Leaving primeAsync(). In flight.");
+      return priming;
+    }
+    const driver = walkableDriver(spec.runMethod);
+    if (!driver || typeof driver[spec.completeMethod] !== 'function') {
+      log.debug("Leaving primeAsync(). Nothing to ask.");
+      return Promise.resolve(false);
+    }
+    primedAtMs = Date.now();
+    let asked;
+    try {
+      asked = Promise.resolve(driver[spec.completeMethod]());
+    } catch (e) {
+      // A driver that throws rather than rejects: the same answer as below.
+      log.debug("Caught in primeAsync(): " + ((e && e.message) || e));
+      asked = Promise.reject(e);
+    }
+    priming = asked.then(function (done) {
+      if (done === true) {
+        completeHere = true;
+      }
+      priming = null;
+      return completeHere;
+    }, function (e) {
+      // No code: nothing failed that anyone has to act on. The job stays
+      // on, the next interval asks again, and a store that is really down
+      // fails the job's own run, which carries the walk's stopped code.
+      log.debug("Caught in primeAsync(): " + ((e && e.message) || e));
+      priming = null;
+      return false;
+    });
+    log.debug("Leaving primeAsync(). Asked.");
     return priming;
   }
-  const driver = walkableDriver();
-  if (!driver || typeof driver.grantingKeysComplete !== 'function') {
-    log.debug("Leaving primeAsync(). Nothing to ask.");
-    return Promise.resolve(false);
-  }
-  primedAtMs = Date.now();
-  let asked;
-  try {
-    asked = Promise.resolve(driver.grantingKeysComplete());
-  } catch (e) {
-    // A driver that throws rather than rejects: the same answer as below.
-    log.debug("Caught in primeAsync(): " + ((e && e.message) || e));
-    asked = Promise.reject(e);
-  }
-  priming = asked.then(function (done) {
-    if (done === true) {
-      completeHere = true;
+
+  /**
+   * Why the job is off here, or ''. Starts a read of the mark, without
+   * waiting for it, when this process has not seen it and has not asked in
+   * the last interval.
+   *
+   * @returns the reason
+   */
+  function offReason() {
+    log.debug("Entering offReason(). " + spec.job);
+    if (completeHere) {
+      log.debug("Leaving offReason(). Complete.");
+      return spec.doneReason;
     }
-    priming = null;
-    return completeHere;
-  }, function (e) {
-    // No code: nothing failed that anyone has to act on. The job stays on,
-    // the next interval asks again, and a store that is really down fails
-    // the job's own run, which is STS-STORE-0166.
-    log.debug("Caught in primeAsync(): " + ((e && e.message) || e));
-    priming = null;
-    return false;
-  });
-  log.debug("Leaving primeAsync(). Asked.");
-  return priming;
-}
+    if (!walkableDriver(spec.runMethod)) {
+      log.debug("Leaving offReason(). No database.");
+      return 'the directory is not kept in a database here';
+    }
+    if (!priming && Date.now() - primedAtMs >= EVERY_MS) {
+      primeAsync();
+    }
+    log.debug("Leaving offReason(). On.");
+    return '';
+  }
 
-/**
- * Why the job is off here, or ''. Starts a read of the mark, without
- * waiting for it, when this process has not seen it and has not asked in
- * the last interval.
- *
- * @returns the reason
- */
-function offReason() {
-  log.debug("Entering offReason().");
-  if (completeHere) {
-    log.debug("Leaving offReason(). Complete.");
-    return 'finished: every directory entry has its grantinggroup keys';
+  /**
+   * One run of the job.
+   *
+   * @param ctx - the scheduler's run context (`stillOwner()` is asked
+   *   before each page)
+   * @returns the run's result and summary
+   */
+  async function runOnce(ctx) {
+    log.debug("Entering runOnce(). " + spec.job);
+    const driver = walkableDriver(spec.runMethod);
+    if (!driver) {
+      log.debug("Leaving runOnce(). No database.");
+      return { summary: 'the directory is not kept in a database here' };
+    }
+    try {
+      const done = await driver[spec.runMethod]({
+        budgetMs: BUDGET_MS,
+        stillOwner: ctx && typeof ctx.stillOwner === 'function'
+          ? function () {
+            return ctx.stillOwner();
+          } : undefined
+      });
+      if (done.complete) {
+        completeHere = true;
+      }
+      if (done.written || (done.complete && !done.already)) {
+        log.info('persistence: ' + spec.label + ' examined ' +
+                 done.examined + ' directory entr' +
+                 (done.examined === 1 ? 'y' : 'ies') + ' and gave ' +
+                 done.written + ' of them their keys' +
+                 (done.complete ? '; it is complete.'
+                   : '; the next run resumes after the last page.'));
+      }
+      log.debug("Leaving runOnce().");
+      return Object.assign({}, done, {
+        summary: done.already ? 'already complete'
+          : (done.complete ? 'complete' : 'continues next run') + ': ' +
+            done.examined + ' examined, ' + done.written + ' keyed' +
+            (done.skipped ? ', ' + done.skipped + ' skipped' : '')
+      });
+    } catch (e) {
+      log.debug("Caught in runOnce(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag(spec.stoppedCode) + 'persistence: ' +
+               spec.label + ' stopped: ' + ((e && e.message) || e) +
+               '. What it finished is kept, and the next run resumes ' +
+               'after the last page it wrote.');
+      log.debug("Leaving runOnce(). Failed.");
+      return { failed: true, summary: 'stopped: ' + ((e && e.message) || e) };
+    }
   }
-  if (!walkableDriver()) {
-    log.debug("Leaving offReason(). No database.");
-    return 'the directory is not kept in a database here';
-  }
-  if (!priming && Date.now() - primedAtMs >= EVERY_MS) {
-    primeAsync();
-  }
-  log.debug("Leaving offReason(). On.");
-  return '';
-}
 
-/**
- * One run of the job.
- *
- * @param ctx - the scheduler's run context (`stillOwner()` is asked before
- *   each page)
- * @returns the run's result and summary
- */
-async function runOnce(ctx) {
-  log.debug("Entering runOnce().");
-  const driver = walkableDriver();
-  if (!driver) {
-    log.debug("Leaving runOnce(). No database.");
-    return { summary: 'the directory is not kept in a database here' };
-  }
-  try {
-    const done = await driver.indexGrantingKeys({
-      budgetMs: BUDGET_MS,
-      stillOwner: ctx && typeof ctx.stillOwner === 'function'
-        ? function () {
-          return ctx.stillOwner();
-        } : undefined
+  /**
+   * Registers the job, once per process. Called by
+   * `common/protocol_stack.ts` in every process, so every process lists it.
+   *
+   * @param schedulerInstance - the scheduler, for the tests
+   * @returns true when registered here, false when it already was
+   */
+  function install(schedulerInstance) {
+    log.debug("Entering install(). " + spec.job);
+    const scheduler = schedulerInstance || require('../cluster/scheduler');
+    if (installed && !schedulerInstance) {
+      log.debug("Leaving install(). Installed.");
+      return false;
+    }
+    if (scheduler.job(spec.job)) {
+      installed = true;
+      log.debug("Leaving install(). Registered elsewhere.");
+      return false;
+    }
+    scheduler.register({
+      id: spec.job,
+      title: spec.title,
+      describe: spec.describe,
+      owner: spec.owner,
+      kind: 'cluster', scope: 'service',
+      everyMs: function () {
+        return EVERY_MS;
+      },
+      off: function () {
+        return offReason();
+      },
+      manual: true,
+      run: function (ctx) {
+        return runOnce(ctx);
+      }
     });
-    if (done.complete) {
-      completeHere = true;
-    }
-    if (done.written || (done.complete && !done.already)) {
-      log.info('persistence: the grantinggroup key backfill (#1311) ' +
-               'examined ' + done.examined + ' directory entr' +
-               (done.examined === 1 ? 'y' : 'ies') + ' and gave ' +
-               done.written + ' of them their keys' +
-               (done.complete ? '; it is complete.'
-                 : '; the next run resumes after the last page.'));
-    }
-    log.debug("Leaving runOnce().");
-    return Object.assign({}, done, {
-      summary: done.already ? 'already complete'
-        : (done.complete ? 'complete' : 'continues next run') + ': ' +
-          done.examined + ' examined, ' + done.written + ' keyed' +
-          (done.skipped ? ', ' + done.skipped + ' skipped' : '')
-    });
-  } catch (e) {
-    log.debug("Caught in runOnce(): " + ((e && e.message) || e));
-    log.warn(errorCodes.tag('STS-STORE-0166') + 'persistence: the ' +
-             'grantinggroup key backfill (#1311) stopped: ' +
-             ((e && e.message) || e) + '. What it finished is kept, and ' +
-             'the next run resumes after the last page it wrote.');
-    log.debug("Leaving runOnce(). Failed.");
-    return { failed: true, summary: 'stopped: ' + ((e && e.message) || e) };
-  }
-}
-
-/**
- * Registers the job, once per process. Called by `common/protocol_stack.ts`
- * in every process, so every process lists it.
- *
- * @param schedulerInstance - the scheduler, for the tests
- * @returns true when registered here, false when it already was
- */
-function install(schedulerInstance) {
-  log.debug("Entering install().");
-  const scheduler = schedulerInstance || require('../cluster/scheduler');
-  if (installed && !schedulerInstance) {
-    log.debug("Leaving install(). Installed.");
-    return false;
-  }
-  if (scheduler.job(JOB)) {
+    // Set after the registration, never before (`cluster/CLAUDE.md`).
     installed = true;
-    log.debug("Leaving install(). Registered elsewhere.");
-    return false;
-  }
-  scheduler.register({
-    id: JOB,
-    title: 'Granting-group index backfill',
-    describe: 'Gives every directory entry written before #1306 the ' +
-              'grantinggroup index keys of its granting attributes, a page ' +
-              'of the store at a time, so federated provisioning\'s store ' +
-              'question finds a group such an entry names; marks the store ' +
-              'complete once, and is off from then on (#1311).',
-    owner: 'persistence/granting_index_backfill.js',
-    kind: 'cluster', scope: 'service',
-    everyMs: function () {
-      return EVERY_MS;
-    },
-    off: function () {
-      return offReason();
-    },
-    manual: true,
-    run: function (ctx) {
-      return runOnce(ctx);
-    }
-  });
-  // Set after the registration, never before (`cluster/CLAUDE.md`).
-  installed = true;
-  // A process whose store is already open learns the mark now (#1316).
-  primeAsync();
-  log.debug("Leaving install().");
-  return true;
-}
-
-/**
- * Whether every directory row is keyed under this walk's attributes, as far
- * as this process knows: true where the mark was seen, and where there is no
- * store to walk (every entry is then resident, and a question walks them).
- * Otherwise false, and a read of the mark is started for the next question
- * (#2012: a low-affinity `upn` binding is not asked before this is true, so a
- * duplicate UPN on an entry not yet keyed cannot make a match look unique).
- *
- * @returns true when the keys are complete
- */
-function keysComplete() {
-  log.debug("Entering keysComplete().");
-  if (completeHere || !walkableDriver()) {
-    log.debug("Leaving keysComplete(). Yes.");
+    // A process whose store is already open learns the mark now (#1316).
+    primeAsync();
+    log.debug("Leaving install().");
     return true;
   }
-  primeAsync().catch(function (e) {
-    log.debug("Caught in keysComplete(): " + ((e && e.message) || e));
-  });
-  log.debug("Leaving keysComplete(). Not yet.");
-  return false;
+
+  /**
+   * Whether every directory row is keyed under this walk's attributes, as
+   * far as this process knows: true where the mark was seen, and where
+   * there is no store to walk (every entry is then resident, and a
+   * question walks them). Otherwise false, and a read of the mark is
+   * started for the next question (#2012: a low-affinity `upn` binding is
+   * not asked before the granting walk's is true, so a duplicate UPN on an
+   * entry not yet keyed cannot make a match look unique).
+   *
+   * @returns true when the keys are complete
+   */
+  function keysComplete() {
+    log.debug("Entering keysComplete(). " + spec.job);
+    if (completeHere || !walkableDriver(spec.runMethod)) {
+      log.debug("Leaving keysComplete(). Yes.");
+      return true;
+    }
+    primeAsync().catch(function (e) {
+      log.debug("Caught in keysComplete(): " + ((e && e.message) || e));
+    });
+    log.debug("Leaving keysComplete(). Not yet.");
+    return false;
+  }
+
+  /**
+   * Forgets what this process learned, for the tests.
+   */
+  function reset() {
+    log.debug("Entering reset(). " + spec.job);
+    completeHere = false;
+    installed = false;
+    priming = null;
+    primedAtMs = 0;
+    log.debug("Leaving reset().");
+  }
+
+  log.debug("Leaving keyBackfill().");
+  return {
+    JOB: spec.job,
+    offReason: offReason,
+    primeAsync: primeAsync,
+    keysComplete: keysComplete,
+    runOnce: runOnce,
+    install: install,
+    reset: reset
+  };
 }
 
-/**
- * Forgets what this process learned, for the tests.
- */
-function reset() {
-  log.debug("Entering reset().");
-  completeHere = false;
-  installed = false;
-  priming = null;
-  primedAtMs = 0;
-  log.debug("Leaving reset().");
-}
+// The granting walk (#1311, #2012), the instance this module has always
+// been.
+const granting = keyBackfill({
+  job: JOB,
+  title: 'Granting-group index backfill',
+  describe: 'Gives every directory entry written before #1306 the ' +
+            'grantinggroup index keys of its granting attributes, a page ' +
+            'of the store at a time, so federated provisioning\'s store ' +
+            'question finds a group such an entry names; marks the store ' +
+            'complete once, and is off from then on (#1311).',
+  owner: 'persistence/granting_index_backfill.js',
+  label: LABEL,
+  runMethod: 'indexGrantingKeys',
+  completeMethod: 'grantingKeysComplete',
+  doneReason: 'finished: every directory entry has its grantinggroup keys',
+  stoppedCode: 'STS-STORE-0166'
+});
 
 module.exports = {
   JOB: JOB,
   HANDLE: HANDLE,
   MARK_KEY: MARK_KEY,
   CURSOR_KEY: CURSOR_KEY,
+  // The candidates: a row is opened only when its clear names hold one.
+  ATTRIBUTES: codec.BACKFILL_ATTRIBUTES,
+  LABEL: LABEL,
+  SKIPPED_CODE: 'STS-STORE-0167',
   PAGE: PAGE,
   BUDGET_MS: BUDGET_MS,
   cursorValue: cursorValue,
@@ -619,10 +686,11 @@ module.exports = {
   sameKeys: sameKeys,
   walk: walk,
   combined: combined,
-  offReason: offReason,
-  primeAsync: primeAsync,
-  keysComplete: keysComplete,
-  runOnce: runOnce,
-  install: install,
-  reset: reset
+  keyBackfill: keyBackfill,
+  offReason: granting.offReason,
+  primeAsync: granting.primeAsync,
+  keysComplete: granting.keysComplete,
+  runOnce: granting.runOnce,
+  install: granting.install,
+  reset: granting.reset
 };

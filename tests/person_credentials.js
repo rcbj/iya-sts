@@ -24,7 +24,7 @@
 //      is refused, because nothing registered for RFC 7522 answers to them.
 //   3. A CERTIFICATE MAY REPLACE A PERSON'S KEY PAIR — an external authority's
 //      with its whole chain, or this realm's alone — and what it replaces goes
-//      whole: the private key an earlier issue left is gone afterwards. The
+//      whole. The
 //      replaced JWT key pair is then what the JWT grant verifies against.
 //   4. A CERTIFICATE THIS REALM ISSUED TO SOMEBODY ELSE IS REFUSED FOR THIS
 //      PERSON (`STS-PKI-0155`) — an application's leaf and another person's —
@@ -47,6 +47,7 @@ const personAssertions = require('../common/person_assertions');
 const samlGrant = require('../oauth-oidc/saml_assertion_grant');
 const assertionGrant = require('../oauth-oidc/assertion_grant');
 const errorCodes = require('../common/error_codes');
+const config = require('../common/config');
 const x509 = require('../common/crypto_impl/x509');
 const keyMaterial = require('../common/crypto_impl/key_material');
 // What fills `person_assertions.setDirectory()`. Without it every person is
@@ -54,7 +55,7 @@ const keyMaterial = require('../common/crypto_impl/key_material');
 const ldap = require('../ldap/ldap_server');
 const pkiAdmin = require('../admin-ui/pki_admin');
 const adminViews = require('../admin-core/admin_views');
-const admin = require('../admin-ui/admin');
+require('../admin-ui/admin');
 // This suite's own XML Signature, for `tests/saml_assertion_grant.js`'s reason:
 // a document built by the module that verifies it proves nothing.
 const signer = require('./protocol/saml_xmldsig.js');
@@ -65,6 +66,7 @@ const log = require('bunyan').createLogger({ name: 'person_credentials',
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const ALICE = 'pc-alice-' + RUN;
 const BOB = 'pc-bob-' + RUN;
+const CAROL = 'pc-carol-' + RUN;
 const AUD = 'https://localhost:8081/oauth2/token';
 
 // A console action carries its code under the symbol `mark()` uses; a grant's
@@ -143,6 +145,7 @@ async function runBody(t) {
           (built.errors || []).join(' '));
   ldap.createUser(ALICE, {});
   ldap.createUser(BOB, {});
+  ldap.createUser(CAROL, {});
 
   try {
     // -----------------------------------------------------------------------
@@ -170,24 +173,23 @@ async function runBody(t) {
     t.check(personAssertions.SEALED_ATTRIBUTES
               .indexOf('stsSamlAssertionPrivateKey') >= 0,
             'the SAML private key is on the sealed list beside the JWT one');
-    // HELD, so that section 3's "it is gone" is about a key that was there.
-    // Without this a write that never wrote the private key passes the file.
-    t.check(/PRIVATE KEY/.test(samlHeld.privateKeyPem || ''),
-            'and the issued private key IS on the entry, opened for this ' +
-            'register');
-    // THE MODEL WHILE A PRIVATE KEY IS HELD, which is the only state in which
-    // it could leak one — asked here rather than only at the end, where every
-    // key pair on the entry is an upload with no private key to leak.
+    // NOT HELD (#3036): the private half was handed over and not stored.
+    t.check(!samlHeld.privateKeyHeld && !('privateKeyPem' in samlHeld),
+            'and the issued private key is NOT on the entry — the reply was ' +
+            'its only copy');
+    // THE MODEL AFTER AN ISSUE: it says no private key is held (#3036) and
+    // carries none.
     const heldState = adminViews.personCredentialsState(ALICE);
     t.check(heldState.purposes.some(function (p) {
-              return p.id === 'saml' && p.keys.some(function (one) {
-                return one.privateKeyHeld;
-              });
+              return p.id === 'saml' && p.keys.length > 0 &&
+                p.keys.every(function (one) {
+                  return one.privateKeyHeld === false;
+                });
             }) &&
             JSON.stringify(heldState.purposes).indexOf('PRIVATE KEY') < 0 &&
             JSON.stringify(heldState.json).indexOf('PRIVATE KEY') < 0,
-            'THE PAGE\'S MODEL SAYS A PRIVATE KEY IS HELD AND CARRIES NONE — ' +
-            'a person\'s private key has no read door');
+            'THE PAGE\'S MODEL SAYS NO PRIVATE KEY IS HELD AND CARRIES NONE ' +
+            '— a person\'s private key is not kept (#3036)');
     t.check(!!personAssertions.issuerFor(ALICE, 'saml') &&
             !personAssertions.issuerFor(ALICE, 'jwt'),
             'A PERSON IS AN ISSUER UNDER THE PROFILE THEY HOLD A KEY PAIR ' +
@@ -466,6 +468,77 @@ async function runBody(t) {
     t.equal(codeOf(badPurpose), 'STS-PKI-0011',
             'a profile that does not exist is refused, not defaulted');
 
+    // -----------------------------------------------------------------------
+    t.log.info('=== 6. an upload holds the cap against a racing upload or ' +
+               'issue (#2373) ===');
+    // AN UPLOAD ADDS A KEY PAIR, SO IT TAKES THE HOLDER'S ISSUANCE LOCK: two
+    // at once, or an upload beside an issue, may not both pass a cap with
+    // one place left. One of each pair is refused, at the cap (STS-PKI-0223)
+    // or while the other holds the lock (STS-PKI-0317).
+    const carolCounted = function () {
+      return personAssertions.listFor(CAROL, 'jwt').filter(function (one) {
+        return one.state !== 'expired' && !one.replacedBy;
+      }).length;
+    };
+    const carolLeaf = async function () {
+      const made = await pki.issueSigningKeyPair(undefined, {
+        identifier: CAROL, purpose: 'jwt', subjectKind: 'person' });
+      return made.issued.certificatePem;
+    };
+    config.setOverride('pki.personSigningKeyMax', '1');
+    try {
+      const leaves = [await carolLeaf(), await carolLeaf()];
+      const uploads = await Promise.all(leaves.map(function (pem) {
+        return pkiAdmin.pkiAction({
+          action: 'upload-certificate', target: 'person', purpose: 'jwt',
+          identifier: CAROL, certificate: pem });
+      }));
+      const upOk = uploads.filter(function (one) {
+        return one.ok;
+      });
+      const upRefused = uploads.filter(function (one) {
+        return !one.ok;
+      });
+      t.check(upOk.length === 1 && upRefused.length === 1 &&
+              ['STS-PKI-0223', 'STS-PKI-0317']
+                .indexOf(codeOf(upRefused[0])) >= 0,
+              'TWO UPLOADS AT ONCE WITH ONE PLACE LEFT: one is added and ' +
+              'the other is refused (at the cap, or while the first holds ' +
+              'the lock)',
+              JSON.stringify(uploads.map(function (one) {
+                return { ok: one.ok, code: codeOf(one) };
+              })));
+      t.equal(carolCounted(), 1, 'and Carol holds exactly the cap');
+      // One place again: an upload and an issue race for it.
+      config.setOverride('pki.personSigningKeyMax', '2');
+      // The leaf is made first, so that both actions start together.
+      const leaf = await carolLeaf();
+      const raced = await Promise.all([
+        pkiAdmin.pkiAction({
+          action: 'upload-certificate', target: 'person', purpose: 'jwt',
+          identifier: CAROL, certificate: leaf }),
+        pkiAdmin.pkiAction({
+          action: 'issue', target: 'person', purpose: 'jwt',
+          identifier: CAROL, leafKeyAlg: 'ec-p256' })
+      ]);
+      t.check(raced.filter(function (one) {
+        return one.ok;
+      }).length === 1 &&
+              raced.filter(function (one) {
+                return !one.ok &&
+                       ['STS-PKI-0223', 'STS-PKI-0317']
+                         .indexOf(codeOf(one)) >= 0;
+              }).length === 1,
+              'AN UPLOAD AND AN ISSUE AT ONCE WITH ONE PLACE LEFT: one ' +
+              'succeeds and the other is refused',
+              JSON.stringify(raced.map(function (one) {
+                return { ok: one.ok, code: codeOf(one) };
+              })));
+      t.equal(carolCounted(), 2, 'and the count never passes the cap');
+    } finally {
+      config.clearOverride('pki.personSigningKeyMax');
+    }
+
     t.check((errorCodes.describe('STS-PKI-0108') || {}).retired &&
             (errorCodes.describe('STS-PKI-0153') || {}).retired,
             'the two refusals this change reversed stay registered, RETIRED ' +
@@ -473,7 +546,7 @@ async function runBody(t) {
   } finally {
     // Every key pair still valid is revoked: there is no take-off any
     // more (#1290), and a test leaves nothing that would sign.
-    [ALICE, BOB].forEach(function (name) {
+    [ALICE, BOB, CAROL].forEach(function (name) {
       personAssertions.PURPOSE_IDS.forEach(function (purpose) {
         personAssertions.activeFor(name, purpose).forEach(function (one) {
           personAssertions.revoke(name, purpose, one.id);

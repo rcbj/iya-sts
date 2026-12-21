@@ -87,7 +87,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 // The error codes (common/error_codes.js), a leaf: requiring it moves nothing.
@@ -98,8 +97,6 @@ import InstanceSlot = require('../common/instance_slot');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import DatabasePage = require('./web_database');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface DatabaseAdminDeps {
@@ -390,26 +387,13 @@ class DatabaseAdmin {
     return SECTIONS.slice();
   }
 
-  // DRAWN BY `web_database.ts` (#446): this page is converted for the static
-  // console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private body(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering DatabaseAdmin.body().");
-    const drawn = DatabasePage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving DatabaseAdmin.body().");
-    return drawn;
-  }
-
   /**
    * Registers `GET /admin/database`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
+  registerRoutes(_app: { get: Function }): void {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering DatabaseAdmin.registerRoutes().");
     log.debug("Leaving DatabaseAdmin.registerRoutes().");
   }

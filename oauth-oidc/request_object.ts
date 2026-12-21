@@ -37,7 +37,9 @@
 //      entry — by an operator, or by a registration — before any request named
 //      it. No redirect is followed, the body is capped
 //      (`oauth2.requestUriMaxBytes`), the wait is bounded
-//      (`oauth2.requestUriTimeoutMs`), and in product mode it must be https and
+//      (`oauth2.requestUriTimeoutMs`, the whole fetch's deadline since
+//      #2321, under the shared outbound caps and connect timeout of
+//      `common/outbound_limits.ts`), and in product mode it must be https and
 //      answer `application/oauth-authz-req+jwt` or `application/jwt`
 //      (`mode.acceptsLooseRequestUris()`).
 //   2. AN UNSIGNED REQUEST OBJECT (`alg: none`) IS ACCEPTED IN DEVELOPMENT AND
@@ -191,6 +193,10 @@ import usedAssertions = require('../common/used_assertions');
 import assertionGrant = require('./assertion_grant');
 // FAPI 1.0 Advanced's request-object rules (#139). A leaf.
 import fapi = require('./fapi');
+// The shared agent, overall deadline and connect timeout every outbound call
+// takes (#2220; this fetch since #2321). A library.
+import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 // A loose JSON-shaped object: the claims, clients, profiles and results this
 // file reads and answers. Their shapes are the libraries' own, and those
@@ -249,7 +255,8 @@ const PAR_URN_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 // after a restart would be the one thing the cache must not hand out.
 const requestUriCache = realms.map();
 
-const MAX_CACHED_REQUEST_URIS = 256;
+import OauthOidcProperties = require('./properties');
+const MAX_CACHED_REQUEST_URIS = OauthOidcProperties.MAX_CACHED_REQUEST_URIS;
 
 // Described to `/admin/caches` (#74, rule 3ap). Only lookups made while the
 // cache is on are counted: with `oauth2.requestUriCacheS` at 0 a fetch is not
@@ -632,16 +639,21 @@ class RequestObject {
           requestOptions.checkServerIdentity = policy.checkServerIdentity;
         }
       }
+      // THE SHARED AGENT (#2321, ASVS 5.0.0 13.2.6): the caps per
+      // destination and in all, with the pinned lookup and the identity
+      // check in the pool key so a socket is never lent across them.
+      OutboundLimits.useAgent(requestOptions, secure);
       let request = null;
       try {
         request = (secure ? https : http).request(requestOptions,
                                                   function (response) {
           const status = response.statusCode;
-          if (status !== 200) {
+          if (status !== HttpStatus.OK) {
             response.resume();
             done(self.refusal('STS-OAUTH-0347', 'invalid_request_uri',
               'the request_uri "' + target.href + '" answered HTTP ' + status +
-              (status >= 300 && status < 400
+              (status >= HttpStatus.MULTIPLE_CHOICES &&
+               status < HttpStatus.BAD_REQUEST
                 ? ' — a redirect, which is not followed (RFC 9101 section 10.4)'
                 : '') + ', where a request object was expected.'));
             return;
@@ -704,6 +716,23 @@ class RequestObject {
       request.on('timeout', function () {
         request.destroy(new Error('no answer within ' + timeout + 'ms ' +
                                   '(oauth2.requestUriTimeoutMs)'));
+      });
+      // THE OVERALL DEADLINE AND THE CONNECT TIMEOUT (#2321). Until then
+      // `oauth2.requestUriTimeoutMs` was only an inactivity timeout, so a
+      // host answering a byte at a time held an authorization request open
+      // as long as it liked. It is now ALSO the deadline for the whole
+      // fetch — the wait for a socket, the connect, the handshake and the
+      // answer — and `federation.outboundConnectTimeoutMs` bounds a new
+      // connection. Either ends the fetch with STS-OAUTH-0347, as a
+      // timeout always did.
+      OutboundLimits.guard(request, {
+        deadlineMs: timeout, deadlineSetting: 'oauth2.requestUriTimeoutMs',
+        secure: secure, where: target.origin,
+        onTimeout: function (why) {
+          done(self.refusal('STS-OAUTH-0347', 'invalid_request_uri',
+            'the request_uri "' + target.href + '" ' +
+            String(why).replace(/\.+$/, '') + '.'));
+        }
       });
       request.on('error', function (e) {
         log.debug("Caught in RequestObject.dialRequestUri(): " +
@@ -780,6 +809,27 @@ class RequestObject {
           'this ' +
         'client registered request_object_encryption_alg "' + registeredAlg +
         '" with enc "' + registeredEnc + '".');
+    }
+    // PBES2 ONLY FOR A CLIENT THAT REGISTERED IT. A PBES2 request object is
+    // keyed by the client secret stretched with a `p2c` the SENDER chose
+    // (RFC 7518 section 4.8), so opening one costs this service up to
+    // PBES2_MAX_ITERATIONS of PBKDF2 on libuv's thread pool, and at
+    // /authorize that is spent before anything about the request is
+    // authenticated: the client_id is the request's own claim. So it is
+    // opened only for a client whose registration says
+    // request_object_encryption_alg is that PBES2 alg (the check above has
+    // already held a registered client to its alg). The algorithms stay in
+    // request_object_encryption_alg_values_supported: that member is what a
+    // client may REGISTER (OpenID Connect Dynamic Client Registration section
+    // 2 is checked against it), and taking them out would refuse the one
+    // client that should be served. Every other alg is opened as before.
+    if (/^PBES2-/.test(alg) && registeredAlg !== alg) {
+      log.debug("Leaving RequestObject.decrypt(). PBES2 not registered.");
+      return self.refusal('STS-KEYS-0269', 'invalid_request_object',
+        'the request object is encrypted "' + alg + '", a password-based ' +
+        'algorithm, and this authorization server opens one only for a ' +
+        'client that registered request_object_encryption_alg "' + alg +
+        '".');
     }
     // The ML-KEM and HPKE algs only where the realm holds a key (#82).
     const offeredAlgs = helpers.decryptableJweAlgs(
@@ -956,7 +1006,7 @@ class RequestObject {
   // ---------------------------------------------------------------------------
   private async verify(jws: Json, client: Json, clientId: Json,
                        profile: Json, required: Json): Promise<Json> {
-    const { stsCrypto, pki, errorCodes, revocationStatus, applications, config,
+    const { stsCrypto, errorCodes, revocationStatus, applications, config,
             mode, assertionGrant, log } = this.deps;
     const self = this;
     log.debug("Entering RequestObject.verify().");
@@ -1652,7 +1702,7 @@ class RequestObject {
       log.debug("Leaving RequestObject.spend(). A replay.");
       return Object.assign(self.refusal('STS-OAUTH-0374',
         'invalid_request_object', self.replayDescription(spent.existing)),
-        { status: 400 });
+        { status: HttpStatus.BAD_REQUEST });
     }
     if (spent.reason === 'full') {
       log.warn(errorCodes.tag('STS-OAUTH-0375') +
@@ -1667,7 +1717,7 @@ class RequestObject {
         'documents as it is configured to remember ' +
         '(oauth2.assertionReplayCacheSize), and it will not forget one that ' +
         'could still be replayed in order to accept this request object. ' +
-        'Retry shortly.'), { status: 503 });
+        'Retry shortly.'), { status: HttpStatus.SERVICE_UNAVAILABLE });
     }
     log.error(errorCodes.tag('STS-OAUTH-0376') +
               'request_object: the used-assertion history could not record ' +
@@ -1677,7 +1727,8 @@ class RequestObject {
     log.debug("Leaving RequestObject.spend(). The store could not be asked.");
     return Object.assign(self.refusal('STS-OAUTH-0376', 'server_error',
       'this authorization server could not record that the request object ' +
-      'has been used, so it has issued nothing on it.'), { status: 500 });
+      'has been used, so it has issued nothing on it.'), { status:
+        HttpStatus.INTERNAL_SERVER_ERROR });
   }
 
   // A pushed authorization request's URN, handed to `par.ts` where it exists.

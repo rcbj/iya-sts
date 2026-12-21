@@ -295,7 +295,20 @@ async function aRename(t) {
   const oldDn = dnOf(ldap.createUser(before, { invent: false,
                                                attributes: {} }));
   const things = ownedThings(t, 'renamed', oldDn, '');
+  // A RENAME CHANGES A PROTECTED FIELD (#2971): the uid, which an LDAP
+  // connection changes only bound as somebody holding Admin Write, in
+  // development too. So it is an operator's.
+  const operator = 'dr-operator-' + RUN;
+  ldap.createUser(operator, { invent: false,
+    attributes: { cn: operator, givenName: 'Op', sn: operator,
+                  mail: operator + '@example.test' } });
+  const granted = require('../admin-ui/admin_rbac').grant(operator, 'write',
+    { via: 'test', actor: 'test', realm: realms.currentId() });
+  t.check(!!granted && granted.ok !== false,
+          'D0. the operator who renames holds Admin Write',
+          JSON.stringify(granted));
   const renamed = await ldapOp('modifyDN', { dn: oldDn,
+    boundDn: 'uid=' + operator + ',' + ldap.usersDn(),
     newRdn: 'uid=' + after, newSuperior: '', deleteOldRdn: true });
   const newDn = 'uid=' + after + ',' + ldap.usersDn();
   const now = ownersNow(things);

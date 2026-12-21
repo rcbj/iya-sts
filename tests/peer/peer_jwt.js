@@ -16,6 +16,11 @@
 
 const nodeCrypto = require("crypto");
 const util = require("./peer_util.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const log = util.logger("peer_jwt");
 
@@ -84,7 +89,7 @@ async function keysOf(cache, jwksUri, ca, fresh) {
     return cache[jwksUri];
   }
   const r = await util.outbound("GET", jwksUri, { ca: ca });
-  if (r.status !== 200 || !r.json || !Array.isArray(r.json.keys)) {
+  if (r.status !== HttpStatus.OK || !r.json || !Array.isArray(r.json.keys)) {
     log.debug("Leaving keysOf(). " + r.status);
     throw new Error("the key set at " + jwksUri + " answered " + r.status);
   }

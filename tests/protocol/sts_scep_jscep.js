@@ -49,6 +49,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -56,7 +57,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -220,7 +221,7 @@ async function test() {
     assert.strictEqual(next.answer.ok, false);
     assert.strictEqual(next.answer.exception,
                        "java.lang.UnsupportedOperationException");
-    assert.strictEqual(raw.status, 501);
+    assert.strictEqual(raw.status, HttpStatus.NOT_IMPLEMENTED);
   });
 
   // -------------------------------------------------------------------------
@@ -329,9 +330,9 @@ async function test() {
   // verifying its signature with its own key, and logs this WARN when the
   // verifier THROWS rather than answering no. Java's RSA verifier throws when
   // the signature's length is not the key's: in product the SCEP Issuing CA
-  // is RSA-3072 (pki.keyAlgorithm's product default, ASVS 11.2.3) and this
-  // job's key is RSA-2048, so the probe throws; in development both are 2048
-  // and it answers no in silence. Either way jscep concludes "not
+  // may be RSA-3072 while this job's key is another size (RSA-3072 since
+  // #2602, which refuses a request under keys.peerRsaMinBits), so the probe
+  // may throw; where the sizes agree it answers no in silence. Either way jscep concludes "not
   // self-signed", which is right, and the renewal is what is asserted. The
   // line is accepted for the two renewals only, where an identity is given.
   const notSelfSigned = new RegExp("WARN org\\.jscep\\.client\\.Client - " +

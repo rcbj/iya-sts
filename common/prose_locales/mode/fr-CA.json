@@ -8,8 +8,8 @@
     "text": "Le mail.transport `default` est le transport de CAPTURE : chaque message est conservé avec son corps et affiché sur Surveillance → Courriel plutôt qu’envoyé, sauf si un vrai transport est configuré. Un lien envoyé par courriel est construit sur global.publicBaseUrl, ou sur l’hôte et le port configurés de l’écouteur lorsque celui-ci est vide — jamais sur la requête."
   },
   "mode.requirements.mail.product": {
-    "en": "497ff2ab5fad4b85",
-    "text": "`default` vaut `off`, et `capture` est refusé à l’écriture et au démarrage (STS-MAIL-0003), car un lien de réinitialisation de mot de passe capturé est un identifiant visible sur la console. Un transport configuré qui ne peut pas être construit empêche le service de démarrer (STS-MAIL-0002). Un lien n’est envoyé par courriel que lorsque global.publicBaseUrl est défini (STS-MAIL-0015)."
+    "en": "921621279cbd2d79",
+    "text": "`default` est le transport dont les paramètres sont configurés, et `off` quand aucun ne l’est ou que plusieurs le sont (STS-MAIL-0248). De plus, `capture` est refusé à l’écriture et au démarrage (STS-MAIL-0003), car un lien de réinitialisation de mot de passe capturé est un identifiant visible sur la console. Un transport nommé qui ne peut pas être construit empêche le service de démarrer (STS-MAIL-0002) ; un transport configuré que `default` a trouvé est journalisé à la place (STS-MAIL-0249). Un lien n’est envoyé par courriel que lorsque global.publicBaseUrl est défini (STS-MAIL-0015)."
   },
   "mode.requirements.fresh-key-attestation.development": {
     "en": "f1d730667e165896",

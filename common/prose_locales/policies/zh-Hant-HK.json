@@ -7,6 +7,10 @@
     "en": "9abc8e368dbfdf05",
     "text": "本服務「自行產生」的密碼有多長——用於從主控台或 /admin-api 建立的新用戶、營運者的「產生」，以及產品模式的啟動帳戶。它必須至少等於最小長度，且至少為符號數的兩倍加二。從 90 個字元的字母表中取二十個字元約為 130 位元。"
   },
+  "authn.FIELDS.requireAttestedHardware.what": {
+    "en": "2ac1dc57bed7309d",
+    "text": "`no`：除機制列外沒有其他要求。`always`：只有當完成登入的證書（通行金鑰、安全金鑰、證書或智能卡）位於登記冊記錄了其證明的有效硬體權杖上時，才會開始工作階段，這與應用程式的 `attested-hardware` 機制所做的檢查相同。僅憑密碼、驗證器應用程式、電郵代碼、錢包、聯合夥伴或 Kerberos 票證將被拒絕。預設領域的內建管理員（admin.bootstrapUsername）不受此限，以免服務無人能夠登入。"
+  },
   "authn.FIELDS.emailCodePrimary.label": {
     "en": "76c9a682be0fce8d",
     "text": "以電郵寄送的六位數代碼——作為第一因素"
@@ -47,6 +51,30 @@
     "en": "f2fbb7dc9d0fa190",
     "text": "不是智能卡的已驗證 TLS 客戶端證書：GET /tls/sign-in，或在登入頁面上使用「使用您的憑證繼續」。智能卡證書屬於智能卡一列，該列在未設定時跟隨本列（#2031）。"
   },
+  "authn.FIELDS.smartCardPrimary.label": {
+    "en": "2fd7ffc9233a4399",
+    "text": "智能卡（PIV/CAC）證書——作為第一因素"
+  },
+  "authn.FIELDS.smartCardPrimary.what": {
+    "en": "f6aef9c35bb76d49",
+    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
+  },
+  "authn.FIELDS.smartCardCardAuthPrimary.what": {
+    "en": "88e3b2ac8204a8ad",
+    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
+  },
+  "authn.FIELDS.kerberosPrimary.what": {
+    "en": "0507278dcc36c133",
+    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
+  },
+  "authn.FIELDS.pkinitSmartCardPrimary.label": {
+    "en": "9c5eeb540b2f1c36",
+    "text": "使用智能卡的 Kerberos PKINIT——作為第一因素"
+  },
+  "authn.FIELDS.pkinitSmartCardPrimary.what": {
+    "en": "475e236f74379392",
+    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
+  },
   "authn.FIELDS.emailCodeTtlS.label": {
     "en": "a0d3df11fd93619b",
     "text": "以電郵寄送的代碼或連結有效期"
@@ -62,6 +90,10 @@
   "authn.FIELDS.rememberedBrowserSkipsSecondFactor.what": {
     "en": "dc03d1b953cb0b33",
     "text": "預設關閉。開啟時，在自己選擇記住的瀏覽器上登入的人，若距上次在該瀏覽器上提供第二因素未超過下方期間，就不會再被要求提供。管理主控台、用戶入口網站或協定偵錯工具「絕不」適用；管理員絕不適用；登入風險為中等或更高時絕不適用；而且此時該登入對每個依賴方而言都只是「單一」因素——amr [\"pwd\"] 與 acr \"1\"，等同只憑密碼——因此要求 \"mfa\" 的應用程式會被拒絕。瀏覽器是以持有者 Cookie 辨識的：任何複製了該 Cookie 的人也能略過第二因素，直到複本被發現為止。"
+  },
+  "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
+    "en": "2ac1dc57bed7309d",
+    "text": "`no`：除機制列外沒有其他要求。`always`：只有當完成登入的證書（通行金鑰、安全金鑰、證書或智能卡）位於登記冊記錄了其證明的有效硬體權杖上時，才會開始工作階段，這與應用程式的 `attested-hardware` 機制所做的檢查相同。僅憑密碼、驗證器應用程式、電郵代碼、錢包、聯合夥伴或 Kerberos 票證將被拒絕。預設領域的內建管理員（admin.bootstrapUsername）不受此限，以免服務無人能夠登入。"
   },
   "authn.SCHEMA.attributes.stsAuthnEmailCodePrimary.what": {
     "en": "7e2e9c139d23367e",
@@ -82,6 +114,22 @@
   "authn.SCHEMA.attributes.stsAuthnCertificatePrimary.what": {
     "en": "f2fbb7dc9d0fa190",
     "text": "不是智能卡的已驗證 TLS 客戶端證書：GET /tls/sign-in，或在登入頁面上使用「使用您的憑證繼續」。智能卡證書屬於智能卡一列，該列在未設定時跟隨本列（#2031）。"
+  },
+  "authn.SCHEMA.attributes.stsAuthnSmartCardPrimary.what": {
+    "en": "f6aef9c35bb76d49",
+    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
+  },
+  "authn.SCHEMA.attributes.stsAuthnSmartCardCardAuthPrimary.what": {
+    "en": "88e3b2ac8204a8ad",
+    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
+  },
+  "authn.SCHEMA.attributes.stsAuthnKerberosPrimary.what": {
+    "en": "0507278dcc36c133",
+    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
+  },
+  "authn.SCHEMA.attributes.stsAuthnPkinitSmartCardPrimary.what": {
+    "en": "475e236f74379392",
+    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
   },
   "authn.SCHEMA.attributes.stsAuthnEmailCodeAttempts.what": {
     "en": "f01dd1453c1c4690",
@@ -123,6 +171,30 @@
     "en": "f2fbb7dc9d0fa190",
     "text": "不是智能卡的已驗證 TLS 客戶端證書：GET /tls/sign-in，或在登入頁面上使用「使用您的憑證繼續」。智能卡證書屬於智能卡一列，該列在未設定時跟隨本列（#2031）。"
   },
+  "authn.MECHANISMS.smartCard.label": {
+    "en": "055e41994165a328",
+    "text": "智能卡（PIV/CAC）證書"
+  },
+  "authn.MECHANISMS.smartCard.what": {
+    "en": "f6aef9c35bb76d49",
+    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
+  },
+  "authn.MECHANISMS.smartCardCardAuth.what": {
+    "en": "88e3b2ac8204a8ad",
+    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
+  },
+  "authn.MECHANISMS.kerberos.what": {
+    "en": "0507278dcc36c133",
+    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
+  },
+  "authn.MECHANISMS.pkinitSmartCard.label": {
+    "en": "62046e8418115023",
+    "text": "使用智能卡的 Kerberos PKINIT"
+  },
+  "authn.MECHANISMS.pkinitSmartCard.what": {
+    "en": "475e236f74379392",
+    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
+  },
   "authn.nistWarning": {
     "en": "a84b99742bf880e2",
     "text": "NIST SP 800-63B-4 第 3.1.3.1 節：「Email SHALL NOT be used for out-of-band authentication」，因為郵箱可能只憑密碼就能進入，郵件也可能在傳輸中被讀取或被轉送。因此預設關閉；只有在這是可接受的風險時才開啟。"
@@ -134,6 +206,10 @@
   "authn.sentences.emailTtlInactive": {
     "en": "20f80fea7980a662",
     "text": "以電郵寄送的代碼或連結有效期為 {{n}} 秒——未啟用：此領域無法傳送郵件"
+  },
+  "authn.sentences.attestedAlways": {
+    "en": "7feb965c44fd5614",
+    "text": "每次登入都必須以保存在經過證明的硬體權杖上的證書完成（內建管理員除外）"
   },
   "serviceAccount.FIELDS.allowBrowserSignIn.what": {
     "en": "ea2f29b5622a8b61",
@@ -207,86 +283,6 @@
     "en": "89e2cb66e39ae79a",
     "text": "「Use a security key」要求 residentKey {{value}}，因此透過它註冊的金鑰登入時可能需要用戶名稱"
   },
-  "page.mailWhy": {
-    "en": "c7aa023cc0d9c95a",
-    "text": "此領域無法傳送郵件，因此兩種電郵機制無法開啟，也從不提供。請在「伺服器設定 > 郵件」上設定傳輸方式。"
-  },
-  "authn.FIELDS.requireAttestedHardware.what": {
-    "en": "2ac1dc57bed7309d",
-    "text": "`no`：除機制列外沒有其他要求。`always`：只有當完成登入的證書（通行金鑰、安全金鑰、證書或智能卡）位於登記冊記錄了其證明的有效硬體權杖上時，才會開始工作階段，這與應用程式的 `attested-hardware` 機制所做的檢查相同。僅憑密碼、驗證器應用程式、電郵代碼、錢包、聯合夥伴或 Kerberos 票證將被拒絕。預設領域的內建管理員（admin.bootstrapUsername）不受此限，以免服務無人能夠登入。"
-  },
-  "authn.FIELDS.smartCardPrimary.label": {
-    "en": "2fd7ffc9233a4399",
-    "text": "智能卡（PIV/CAC）證書——作為第一因素"
-  },
-  "authn.FIELDS.smartCardPrimary.what": {
-    "en": "f6aef9c35bb76d49",
-    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
-  },
-  "authn.FIELDS.smartCardCardAuthPrimary.what": {
-    "en": "88e3b2ac8204a8ad",
-    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
-  },
-  "authn.FIELDS.kerberosPrimary.what": {
-    "en": "0507278dcc36c133",
-    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
-  },
-  "authn.FIELDS.pkinitSmartCardPrimary.label": {
-    "en": "9c5eeb540b2f1c36",
-    "text": "使用智能卡的 Kerberos PKINIT——作為第一因素"
-  },
-  "authn.FIELDS.pkinitSmartCardPrimary.what": {
-    "en": "475e236f74379392",
-    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
-  },
-  "authn.SCHEMA.attributes.stsAuthnRequireAttestedHardware.what": {
-    "en": "2ac1dc57bed7309d",
-    "text": "`no`：除機制列外沒有其他要求。`always`：只有當完成登入的證書（通行金鑰、安全金鑰、證書或智能卡）位於登記冊記錄了其證明的有效硬體權杖上時，才會開始工作階段，這與應用程式的 `attested-hardware` 機制所做的檢查相同。僅憑密碼、驗證器應用程式、電郵代碼、錢包、聯合夥伴或 Kerberos 票證將被拒絕。預設領域的內建管理員（admin.bootstrapUsername）不受此限，以免服務無人能夠登入。"
-  },
-  "authn.SCHEMA.attributes.stsAuthnSmartCardPrimary.what": {
-    "en": "f6aef9c35bb76d49",
-    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
-  },
-  "authn.SCHEMA.attributes.stsAuthnSmartCardCardAuthPrimary.what": {
-    "en": "88e3b2ac8204a8ad",
-    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
-  },
-  "authn.SCHEMA.attributes.stsAuthnKerberosPrimary.what": {
-    "en": "0507278dcc36c133",
-    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
-  },
-  "authn.SCHEMA.attributes.stsAuthnPkinitSmartCardPrimary.what": {
-    "en": "475e236f74379392",
-    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
-  },
-  "authn.MECHANISMS.smartCard.label": {
-    "en": "055e41994165a328",
-    "text": "智能卡（PIV/CAC）證書"
-  },
-  "authn.MECHANISMS.smartCard.what": {
-    "en": "f6aef9c35bb76d49",
-    "text": "智能卡（PIV/CAC）證書，用於 GET /tls/sign-in 或「使用您的證書繼續」：經過證明的 PIV 金鑰、在此以 PIV 插槽設定檔註冊的證書、依卡 UUID 對應的外部卡（piv.externalIssuers、stsPivCardUuid），或屬於標記為 smartCard 的 certSignIn.profiles 設定檔的證書。未設定時，它跟隨 stsAuthnCertificatePrimary，因此在它之前撰寫的原則保持原有含義（#2031）。"
-  },
-  "authn.MECHANISMS.smartCardCardAuth.what": {
-    "en": "88e3b2ac8204a8ad",
-    "text": "PIV 卡驗證（插槽 9e）證書，其金鑰無需 PIN 即可使用。它也是智能卡，因此智能卡列也必須開啟。未設定時，它跟隨 piv.cardAuthSignIn 設定（#2031）。"
-  },
-  "authn.MECHANISMS.kerberos.what": {
-    "en": "0507278dcc36c133",
-    "text": "使用 Kerberos 票證存取 GET /authn/spnego，但使用智能卡的 PKINIT 除外，它有自己的列，並在未設定時跟隨本列（#2031）。"
-  },
-  "authn.MECHANISMS.pkinitSmartCard.label": {
-    "en": "62046e8418115023",
-    "text": "使用智能卡的 Kerberos PKINIT"
-  },
-  "authn.MECHANISMS.pkinitSmartCard.what": {
-    "en": "475e236f74379392",
-    "text": "使用帶有本領域 pkinit-smartcard 指示符的 Kerberos 票證存取 GET /authn/spnego：KDC 透過智能卡 PKINIT 簽發了該票證。未設定時，它跟隨 stsAuthnKerberosPrimary（#2031）。"
-  },
-  "authn.sentences.attestedAlways": {
-    "en": "7feb965c44fd5614",
-    "text": "每次登入都必須以保存在經過證明的硬體權杖上的證書完成（內建管理員除外）"
-  },
   "postLogin.FIELDS.mailEnabled.label": {
     "en": "40a2cfe48791e921",
     "text": "要求電郵加密使用後量子金鑰"
@@ -324,8 +320,8 @@
     "text": "電郵加密：提供什麼"
   },
   "postLogin.FIELDS.mailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 證書，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供上傳的 ML-KEM S/MIME 證書（本領域不簽發）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 證書，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供在此步驟貼上的 ML-KEM S/MIME 證書（入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一張）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
   },
   "postLogin.FIELDS.mailKeepClassical.label": {
     "en": "771fd3ea4d36a053",
@@ -364,8 +360,8 @@
     "text": "當 pivTrigger 為 expiring 或 both 時，PIV 插槽證書在到期前多少天需要續約。"
   },
   "postLogin.FIELDS.pivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新證書針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新證書，由本領域的 EST 簽發 CA 簽署。rekey：卡片上的後量子金鑰，目前沒有 PIV 卡能產生，因此設為 rekey 的設定檔不會要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新證書針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新證書，由本領域的 EST 簽發 CA 簽署。rekey：簽署插槽（9a、9c 或 9e）中由卡片證明的後量子主體金鑰（ML-DSA 或 SLH-DSA）。主體金鑰已是後量子的插槽不會被要求。插槽 9d 不會被要求：它的金鑰是 KEM，而 KEM 無法簽署今次登記的證書請求。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailEnabled.what": {
     "en": "6a3caab0724b6deb",
@@ -384,8 +380,8 @@
     "text": "電郵完全未加密的人（stsMailEncryption 為 none 或未設定）。leave：不詢問。invite：請其註冊後量子金鑰，且永遠可以略過。require：詢問，且只能在允許的時間內略過。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailPrefer.what": {
-    "en": "98b3aa16d7513d5f",
-    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 證書，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供上傳的 ML-KEM S/MIME 證書（本領域不簽發）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
+    "en": "0ea2a72f3b4cdde8",
+    "text": "此步驟提供什麼。either：OpenPGP 金鑰與 S/MIME 證書，先提供此人現在使用的那種。openpgp：僅提供 RFC 9980 OpenPGP 金鑰。smime：僅提供在此步驟貼上的 ML-KEM S/MIME 證書（入口網站的 OpenPGP 與 S/MIME 分頁可以簽發一張）。本領域無法接受的種類絕不提供；兩種都不能時不詢問任何人。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginMailKeepClassical.what": {
     "en": "c8030fa81a2f934d",
@@ -412,8 +408,8 @@
     "text": "當 pivTrigger 為 expiring 或 both 時，PIV 插槽證書在到期前多少天需要續約。"
   },
   "postLogin.SCHEMA.attributes.stsPostLoginPivTarget.what": {
-    "en": "3ebbad69d34f11b3",
-    "text": "新證書針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新證書，由本領域的 EST 簽發 CA 簽署。rekey：卡片上的後量子金鑰，目前沒有 PIV 卡能產生，因此設為 rekey 的設定檔不會要求任何人。"
+    "en": "62cd10d46f6184a6",
+    "text": "新證書針對什麼。reissue：針對卡片在同一插槽中重新產生的金鑰簽發新證書，由本領域的 EST 簽發 CA 簽署。rekey：簽署插槽（9a、9c 或 9e）中由卡片證明的後量子主體金鑰（ML-DSA 或 SLH-DSA）。主體金鑰已是後量子的插槽不會被要求。插槽 9d 不會被要求：它的金鑰是 KEM，而 KEM 無法簽署今次登記的證書請求。"
   },
   "postLogin.sentences.mailMigration": {
     "en": "51b2d82c00bdd004",
@@ -458,5 +454,9 @@
   "postLogin.sentences.pivSuperseded": {
     "en": "89b3974d23046244",
     "text": "新證書首次用於登入時，舊證書會被撤銷"
+  },
+  "page.mailWhy": {
+    "en": "c7aa023cc0d9c95a",
+    "text": "此領域無法傳送郵件，因此兩種電郵機制無法開啟，也從不提供。請在「伺服器設定 > 郵件」上設定傳輸方式。"
   }
 }

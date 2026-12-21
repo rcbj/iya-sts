@@ -78,6 +78,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -137,6 +138,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -201,6 +203,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -259,6 +262,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -296,6 +300,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -322,6 +327,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -369,6 +375,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -430,7 +437,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/oauth2/device_authorization",
@@ -461,6 +477,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -528,6 +545,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -634,6 +652,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -711,7 +730,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -776,6 +795,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -835,6 +855,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -899,6 +920,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -957,6 +979,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -994,6 +1017,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1020,6 +1044,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1067,6 +1092,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1128,7 +1154,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/oauth2/device_authorization",
@@ -1159,6 +1194,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1226,6 +1262,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1332,6 +1369,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1407,9 +1445,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>",
+       "iss": "http://<port>",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -1494,6 +1532,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1553,6 +1592,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1617,6 +1657,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1675,6 +1716,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1712,6 +1754,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1738,6 +1781,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1785,6 +1829,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -1846,7 +1891,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/oauth2/device_authorization",
@@ -1861,7 +1915,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -1926,6 +1980,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -1985,6 +2040,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2049,6 +2105,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2107,6 +2164,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2144,6 +2202,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2170,6 +2229,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2217,6 +2277,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -2278,7 +2339,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/oauth2/device_authorization",
@@ -2291,9 +2361,9 @@
        ],
        "grant_management_endpoint": "http://<port>/oauth2/grants",
        "sub": "http://<port>",
+       "iss": "http://<port>",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -2369,77 +2439,214 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -3461,7 +3668,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -4784,7 +4991,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4833,7 +5040,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4882,7 +5089,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -4931,7 +5138,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5090,7 +5297,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5164,7 +5371,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5260,7 +5467,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5399,7 +5606,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5514,7 +5721,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -5547,20 +5754,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "development",
@@ -5977,7 +6184,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#6>",
     "x-frame-options": "DENY"
@@ -6053,7 +6260,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#9>",
     "x-frame-options": "DENY"
@@ -6592,7 +6799,7 @@
    },
    "body": {
     "error": "invalid_client_metadata",
-    "error_description": "id_token_signed_response_alg: 5 is not an algorithm this service signs with; it signs with HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ES256K, ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448."
+    "error_description": "id_token_signed_response_alg: 5 is not an algorithm this service signs with; it signs with HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ES256K, ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448."
    }
   },
   {
@@ -6636,7 +6843,7 @@
    },
    "body": {
     "error": "invalid_client_metadata",
-    "error_description": "userinfo_signed_response_alg: 5 is not an algorithm this service signs with; it signs with HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ES256K, ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448, none."
+    "error_description": "userinfo_signed_response_alg: 5 is not an algorithm this service signs with; it signs with HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, ES256K, ML-DSA-44, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384, ML-DSA-44-Ed25519, ML-DSA-65-Ed25519, ML-DSA-87-Ed448, none."
    }
   },
   {
@@ -7873,7 +8080,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#11>",
     "x-frame-options": "DENY"
@@ -8056,6 +8263,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8114,6 +8322,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8178,6 +8387,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8236,6 +8446,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8273,6 +8484,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8299,6 +8511,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8346,6 +8559,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8406,7 +8620,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/realm/wire9700/oauth2/device_authorization",
@@ -8437,6 +8660,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8504,6 +8728,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8610,6 +8835,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -8687,7 +8913,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -8748,6 +8974,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -8806,6 +9033,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -8870,6 +9098,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -8928,6 +9157,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -8965,6 +9195,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -8991,6 +9222,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9038,6 +9270,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9098,7 +9331,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/realm/wire9700/oauth2/device_authorization",
@@ -9129,6 +9371,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9196,6 +9439,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9302,6 +9546,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9377,9 +9622,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wire9700",
+       "iss": "http://<port>/realm/wire9700",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire9700"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -9460,6 +9705,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9518,6 +9764,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9582,6 +9829,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9640,6 +9888,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9677,6 +9926,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9703,6 +9953,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9750,6 +10001,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -9810,7 +10062,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/realm/wire9700/oauth2/device_authorization",
@@ -9825,7 +10086,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -9886,6 +10147,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -9944,6 +10206,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10008,6 +10271,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10066,6 +10330,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10103,6 +10368,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10129,6 +10395,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10176,6 +10443,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -10236,7 +10504,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/realm/wire9700/oauth2/device_authorization",
@@ -10249,9 +10526,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wire9700/oauth2/grants",
        "sub": "http://<port>/realm/wire9700",
+       "iss": "http://<port>/realm/wire9700",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire9700"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -10327,77 +10604,214 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -11419,7 +11833,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -12706,7 +13120,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -12755,7 +13169,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -12827,7 +13241,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -13030,7 +13444,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -13257,7 +13671,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -13290,20 +13704,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wire9700/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wire9700/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wire9700/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "rfc9700",
@@ -13669,7 +14083,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#16>",
     "x-frame-options": "DENY"
@@ -14377,7 +14791,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#21>",
     "x-frame-options": "DENY"
@@ -14520,6 +14934,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14578,6 +14993,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14641,6 +15057,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14699,6 +15116,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14736,6 +15154,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14762,6 +15181,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14809,6 +15229,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14869,7 +15290,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/realm/wire21/oauth2/device_authorization",
@@ -14900,6 +15330,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -14967,6 +15398,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -15073,6 +15505,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -15150,7 +15583,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -15211,6 +15644,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15269,6 +15703,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15332,6 +15767,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15390,6 +15826,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15427,6 +15864,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15453,6 +15891,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15500,6 +15939,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15560,7 +16000,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/realm/wire21/oauth2/device_authorization",
@@ -15591,6 +16040,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15658,6 +16108,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15764,6 +16215,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -15839,9 +16291,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wire21",
+       "iss": "http://<port>/realm/wire21",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire21"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -15922,6 +16374,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -15980,6 +16433,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16043,6 +16497,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16101,6 +16556,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16138,6 +16594,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16164,6 +16621,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16211,6 +16669,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -16271,7 +16730,16 @@
      "EdDSA",
      "ML-DSA-44",
      "ML-DSA-65",
-     "ML-DSA-87"
+     "ML-DSA-87",
+     "SLH-DSA-SHA2-128s",
+     "SLH-DSA-SHAKE-128s",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
     ],
     "tls_client_certificate_bound_access_tokens": false,
     "device_authorization_endpoint": "http://<port>/realm/wire21/oauth2/device_authorization",
@@ -16286,7 +16754,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -16347,6 +16815,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16405,6 +16874,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16468,6 +16938,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16526,6 +16997,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16563,6 +17035,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16589,6 +17062,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16636,6 +17110,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -16696,7 +17171,16 @@
         "EdDSA",
         "ML-DSA-44",
         "ML-DSA-65",
-        "ML-DSA-87"
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-128s",
+        "SLH-DSA-SHAKE-128s",
+        "ML-DSA-44-ES256",
+        "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
+        "ML-DSA-87-ES384",
+        "ML-DSA-44-Ed25519",
+        "ML-DSA-65-Ed25519",
+        "ML-DSA-87-Ed448"
        ],
        "tls_client_certificate_bound_access_tokens": false,
        "device_authorization_endpoint": "http://<port>/realm/wire21/oauth2/device_authorization",
@@ -16709,9 +17193,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wire21/oauth2/grants",
        "sub": "http://<port>/realm/wire21",
+       "iss": "http://<port>/realm/wire21",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wire21"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -16787,77 +17271,214 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -17879,7 +18500,7 @@
    "body": {
     "authorization_server": "default",
     "server_setting": null,
-    "access_token_signing_alg": "RS256",
+    "access_token_signing_alg": "ES384",
     "profile": null,
     "enabled": false,
     "profiles_supported": [
@@ -19166,7 +19787,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19215,7 +19836,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19464,7 +20085,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19691,7 +20312,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -19724,20 +20345,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wire21/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wire21/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wire21/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "oauth21",
@@ -20103,7 +20724,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#26>",
     "x-frame-options": "DENY"
@@ -20811,7 +21432,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#31>",
     "x-frame-options": "DENY"
@@ -20986,6 +21607,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -21367,7 +21989,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -21460,6 +22082,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -21839,9 +22462,9 @@
        "attachments_supported": [],
        "native_sso_supported": true,
        "sub": "http://<port>/realm/wirefapi",
+       "iss": "http://<port>/realm/wirefapi",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wirefapi"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -21954,6 +22577,7 @@
      "SLH-DSA-SHAKE-128s",
      "ML-DSA-44-ES256",
      "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
      "ML-DSA-87-ES384",
      "ML-DSA-44-Ed25519",
      "ML-DSA-65-Ed25519",
@@ -22134,7 +22758,7 @@
     "signed_metadata": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "JWT",
        "kid": "<kid>"
       },
@@ -22227,6 +22851,7 @@
         "SLH-DSA-SHAKE-128s",
         "ML-DSA-44-ES256",
         "ML-DSA-65-ES256",
+        "ML-DSA-65-ES384",
         "ML-DSA-87-ES384",
         "ML-DSA-44-Ed25519",
         "ML-DSA-65-Ed25519",
@@ -22405,9 +23030,9 @@
        ],
        "grant_management_endpoint": "http://<port>/realm/wirefapi/oauth2/grants",
        "sub": "http://<port>/realm/wirefapi",
+       "iss": "http://<port>/realm/wirefapi",
        "iat": "<epoch>",
-       "exp": "<epoch>",
-       "iss": "http://<port>/realm/wirefapi"
+       "exp": "<epoch>"
       },
       "signed": true
      }
@@ -22483,77 +23108,214 @@
       "kty": "AKP",
       "alg": "ML-DSA-44",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHA2-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "SLH-DSA-SHAKE-128s",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-ES256",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-ES384",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-44-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-65-Ed25519",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
       "kty": "AKP",
       "alg": "ML-DSA-87-Ed448",
       "use": "sig",
-      "pub": "<random>",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
       "kid": "<kid>"
      },
      {
@@ -25214,20 +25976,20 @@
    "step": "token, GET",
    "method": "GET",
    "path": "/oauth2/token",
-   "status": 404,
+   "status": 405,
    "headers": {
-    "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /realm/wirefapi/web/csp-report; report-to csp-endpoint",
-    "content-type": "text/html; charset=utf-8",
-    "cross-origin-opener-policy": "same-origin",
+    "allow": "POST",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+    "content-type": "text/plain; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
-    "reporting-endpoints": "csp-endpoint=\"/realm/wirefapi/web/csp-report\"",
     "vary": "Origin",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /realm/wirefapi/oauth2/token</pre>\n</body>\n</html>\n"
+   "body": "The method is not allowed for this resource.\n"
   },
   {
    "mode": "fapi2",
@@ -25553,7 +26315,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#36>",
     "x-frame-options": "DENY"
@@ -26101,7 +26863,7 @@
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
     "referrer-policy": "no-referrer",
     "vary": "Origin",
-    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87\", Bearer",
+    "www-authenticate": "DPoP algs=\"RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K EdDSA ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-128s ML-DSA-44-ES256 ML-DSA-65-ES256 ML-DSA-65-ES384 ML-DSA-87-ES384 ML-DSA-44-Ed25519 ML-DSA-65-Ed25519 ML-DSA-87-Ed448\", Bearer",
     "x-content-type-options": "nosniff",
     "x-fapi-interaction-id": "<uuid#41>",
     "x-frame-options": "DENY"
@@ -26277,7 +27039,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -26401,7 +27163,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -26590,7 +27352,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26611,7 +27373,7 @@
      "url": "https://rp.wire.example/cb",
      "query": [
       "code=<code>",
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26649,7 +27411,7 @@
     "location": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26669,7 +27431,7 @@
     "redirecting": {
      "url": "https://rp.wire.example/cb",
      "query": [
-      "access_token={\"jwt\":{\"header\":{\"alg\":\"RS256\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
+      "access_token={\"jwt\":{\"header\":{\"alg\":\"ES384\",\"typ\":\"at+jwt\",\"kid\":\"<kid>\"},\"claims\":{\"iss\":\"http://<port>\",\"sub\":\"urn:uuid:<uuid#1>\",\"aud\":\"http://<port>/resource\",\"client_id\":\"wire-flow\",\"typ\":\"Bearer\",\"jti\":\"<jti>\",\"iat\":\"<epoch>\",\"nbf\":\"<epoch>\",\"exp\":\"<epoch>\",\"status\":{\"status_list\":{\"idx\":\"<idx>\",\"uri\":\"http://<port>/status-lists/access-tokens\"}},\"username\":\"wire-user\",\"scope\":\"openid profile email\",\"auth_time\":\"<epoch>\",\"amr\":[\"pwd\"],\"acr\":\"1\"},\"signed\":true}}",
       "token_type=Bearer",
       "expires_in=3600",
       "scope=openid profile email",
@@ -26753,7 +27515,7 @@
    "status": 200,
    "headers": {
     "cache-control": "no-store",
-    "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /web/csp-report; report-to csp-endpoint",
+    "content-security-policy": "default-src 'none'; script-src <scripts>; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; report-uri /web/csp-report; report-to csp-endpoint",
     "content-type": "text/html; charset=utf-8",
     "cross-origin-resource-policy": "same-site",
     "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self), digital-credentials-get=(self), clipboard-write=(self), fullscreen=(self), camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), accelerometer=(), gyroscope=(), magnetometer=(), browsing-topics=()",
@@ -26763,7 +27525,7 @@
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
-   "body": "<!doctype html><html lang=\"en\" dir=\"ltr\"><head><meta charset=\"utf-8\"><title>Returning to the client</title><style>body{font-family:system-ui,sans-serif;margin:2rem;max-width:52rem;color:#222}code{font-family:ui-monospace,Menlo,monospace;font-size:.85rem;background:#f4f4f8;padding:.1rem .25rem;border-radius:3px;word-break:break-all}.sub{color:#666}.meta{margin-top:1.5rem;font-size:.9rem;color:#444}button{font:inherit;padding:.4rem .9rem}</style></head><body><h1>Returning to the client</h1><p class=\"sub\">OAuth 2.0 Form Post Response Mode — the authorization response travels in a form POST rather than in a redirect, so it never appears in a URL, in browser history or in a <code>Referer</code> header (RFC 9700 section 4.3).</p><form method=\"post\" action=\"https://rp.wire.example/cb\" id=\"oauth2-form\"><input type=\"hidden\" name=\"code\" value=\"<code>\"><input type=\"hidden\" name=\"state\" value=\"st-flow\"><input type=\"hidden\" name=\"iss\" value=\"http://<port>\"><div><button type=\"submit\">Continue to the client</button></div></form><div class=\"meta\"><div>posting to: <code>https://rp.wire.example/cb</code></div><div>code: <code><random></code></div><div>state: <code>st-flow</code></div><div>iss: <code>http://<port></code></div><div>The form submits itself from <code>/oauth2/autopost.js</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page relaxes it to <code>'self'</code>; with scripting off the button IS the mechanism.</div></div><script src=\"/oauth2/autopost.js\"></script></body></html>"
+   "body": "<!doctype html><html lang=\"en\" dir=\"ltr\"><head><meta charset=\"utf-8\"><title>Returning to the client</title><style>body{font-family:system-ui,sans-serif;margin:2rem;max-width:52rem;color:#222}code{font-family:ui-monospace,Menlo,monospace;font-size:.85rem;background:#f4f4f8;padding:.1rem .25rem;border-radius:3px;word-break:break-all}.sub{color:#666}.meta{margin-top:1.5rem;font-size:.9rem;color:#444}button{font:inherit;padding:.4rem .9rem}</style></head><body><h1>Returning to the client</h1><p class=\"sub\">OAuth 2.0 Form Post Response Mode — the authorization response travels in a form POST rather than in a redirect, so it never appears in a URL, in browser history or in a <code>Referer</code> header (RFC 9700 section 4.3).</p><form method=\"post\" action=\"https://rp.wire.example/cb\" id=\"oauth2-form\"><input type=\"hidden\" name=\"code\" value=\"<code>\"><input type=\"hidden\" name=\"state\" value=\"st-flow\"><input type=\"hidden\" name=\"iss\" value=\"http://<port>\"><div><button type=\"submit\">Continue to the client</button></div></form><div class=\"meta\"><div>posting to: <code>https://rp.wire.example/cb</code></div><div>code: <code><random></code></div><div>state: <code>st-flow</code></div><div>iss: <code>http://<port></code></div><div>The form submits itself from <code>/oauth2/autopost.js</code>. It is a separate resource because this service sets <code>script-src 'none'</code> on every response and this page admits only that one script, by its hash and a nonce fresh for each response; with scripting off the button IS the mechanism.</div></div><script src=\"/oauth2/autopost.js\" <sri>></script></body></html>"
   },
   {
    "mode": "flows",
@@ -27119,7 +27881,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -27250,7 +28012,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
@@ -27425,7 +28187,7 @@
     "access_token": {
      "jwt": {
       "header": {
-       "alg": "RS256",
+       "alg": "ES384",
        "typ": "at+jwt",
        "kid": "<kid>"
       },
