@@ -2014,8 +2014,17 @@ things in this module's policy, all fixed here.
   **The wait runs above the cell placement in `common/app.js`**, because
   `request_pool.peerOf()` forwards `socket.authorized` to the cell a request
   is relayed to; below it, a pending session was relayed as verified.
-  `peerOf()` also reports a socket still marked pending as unverified. A
-  check that throws writes nothing. Only `holdToPathRules()` writes `paths`,
+  `peerOf()` also reports a socket still marked pending as unverified, and
+  so does `recordClientCertificate()`, by the one predicate
+  `revocationStatus.resumedVerdictPending()`; the observer records a pending
+  resumption only after `awaitResumedChain()` has settled it (one wait per
+  socket, which the middleware joins). **A throw can only demote**: the
+  record is read after the hold's try, so a throw from `applies()` or
+  `holdPeer()` cannot leave a refused resumption verified, and a full
+  handshake whose check threw writes nothing. **A handshake made under
+  paranoid PKI mode** wrote `held` and no `paths`, so `rememberedPathVerdict()`
+  falls back to `held` and a session made then and resumed after the mode
+  is turned off keeps that verdict. Only `holdToPathRules()` writes `paths`,
   and only a chain meeting the rules earns `true`: a leaf #201 exists for
   verifies only through the path that breaks them.
   `tests/tls_resumed_path_rules.js` holds it.

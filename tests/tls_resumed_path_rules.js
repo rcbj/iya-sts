@@ -63,7 +63,18 @@
 //      `common/app.js` the wait runs above the cell placement, and
 //      `request_pool.peerOf()`, which forwards `authorized` to the cell a
 //      request is relayed to, reports a socket still marked pending as
-//      unverified.
+//      unverified;
+//   I. nothing is RECORDED unsettled (the second review):
+//      `recordClientCertificate()`, which files a sighting, an audit success
+//      and a person, records nothing for a socket still marked pending, by
+//      the predicate `peerOf()` asks;
+//   J. a throw cannot un-demote (the second review): with the full
+//      handshake's record false, a resumption whose
+//      `CertificateTrust.applies()` throws is still unverified;
+//   K. a handshake made under paranoid PKI mode (the second review) wrote
+//      `held: false` and no `paths`; once paranoid mode is turned off, a
+//      resumption of it on a single node is held to that verdict, not to
+//      OpenSSL's.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -474,6 +485,77 @@ async function run(t) {
               'as unverified', JSON.stringify(forwarded &&
                                               forwarded.authorized));
     }
+
+    // -----------------------------------------------------------------------
+    t.log.info('I. nothing is recorded as an authentication unsettled');
+    // -----------------------------------------------------------------------
+    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
+                        'stsResumedPathPending']) {
+      const socket = pendingSocket(mark);
+      socket.getPeerCertificate = function () {
+        throw new Error('a pending socket was read for recording');
+      };
+      let recorded = 'threw';
+      try {
+        recorded = tlsServer.recordClientCertificate(socket, 'optional',
+                                                     null);
+      } catch (e) {
+        log.debug("Caught in I: " + ((e && e.message) || e));
+        recorded = 'threw: ' + e.message;
+      }
+      t.equal(recorded, null, 'recordClientCertificate(): a socket still ' +
+              'marked ' + mark + ' is not read or recorded');
+    }
+
+    // -----------------------------------------------------------------------
+    t.log.info('J. a throw in the hold cannot un-demote a resumption');
+    // -----------------------------------------------------------------------
+    activeActive = false;
+    config.setOverride('global.mode', 'development');
+    revocation.resetCache();
+    const throwMade = await ask(nodes.a, broken, null);
+    t.equal(revocation.rememberedPathVerdict(brokenLeaf), false,
+            'J. the full handshake recorded the refusal');
+    const trust = require('../common/certificate_trust');
+    const realApplies = trust.applies;
+    let thrown = null;
+    trust.applies = function () {
+      log.debug("Entering the throwing applies().");
+      log.debug("Leaving the throwing applies().");
+      throw new Error('applies() made to throw by the test');
+    };
+    try {
+      thrown = await ask(nodes.a, broken, throwMade.session);
+    } finally {
+      trust.applies = realApplies;
+    }
+    t.check(thrown.resumed && thrown.line === 'unverified' &&
+            thrown.error.indexOf('ERR_STS_PATH_RULES') === 0,
+            'J. with applies() throwing, the resumption of the refused ' +
+            'handshake is still unverified', JSON.stringify(thrown));
+
+    // -----------------------------------------------------------------------
+    t.log.info('K. a handshake made under paranoid PKI mode, then mode off');
+    // -----------------------------------------------------------------------
+    revocation.resetCache();
+    config.setOverride('pki.paranoid', 'on');
+    let underParanoid = null;
+    try {
+      underParanoid = await ask(nodes.a, broken, null);
+    } finally {
+      config.setOverride('pki.paranoid', 'off');
+    }
+    t.check(underParanoid.line === 'unverified' && !!underParanoid.session,
+            'K. under paranoid PKI mode the full handshake is demoted',
+            JSON.stringify(underParanoid));
+    t.equal(revocation.rememberedHold(brokenLeaf), false,
+            'K. and its hold recorded the refusal');
+    const offNow = await ask(nodes.a, broken, underParanoid.session);
+    t.check(offNow.resumed && offNow.line === 'unverified' &&
+            offNow.error.indexOf('ERR_STS_PATH_RULES') === 0,
+            'K. paranoid mode turned off, a resumption of it on a single ' +
+            'node is held to the hold\'s verdict, not OpenSSL\'s',
+            JSON.stringify(offNow));
   } finally {
     if (cluster) {
       cluster.isActiveActive = realActiveActive;

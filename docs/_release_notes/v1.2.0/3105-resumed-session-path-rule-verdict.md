@@ -32,7 +32,9 @@ replicates to every node, as #3082 did for the SHA-224 and curve checks:
   its record has been dropped from the store, OpenSSL's verdict stands, as
   before.
 * A resumed session whose verdict is still being settled is no longer
-  relayed to another cell as verified.
+  relayed to another cell as verified, nor recorded as an authentication.
+* A session made while paranoid PKI mode was on, and resumed after it was
+  turned off, keeps the verdict paranoid mode gave its full handshake.
 * Paranoid PKI mode is unchanged.
 
 **Upgrading.** Nothing to run. In an active-active cluster, a client whose

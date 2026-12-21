@@ -7249,7 +7249,10 @@ function screenCertificateHolder(req) {
 // ---------------------------------------------------------------------------
 function recordClientCertificate(socket, mode, revocation) {
   log.debug('Entering recordClientCertificate(). mode=' + mode);
-  if (!socket || socket.authorized !== true) {
+  // A resumption whose verdict is still pending is not verified yet (#3105
+  // review): the same predicate `request_pool.peerOf()` asks.
+  if (!socket || socket.authorized !== true ||
+      revocationStatus.resumedVerdictPending(socket)) {
     log.debug('Leaving recordClientCertificate(). Nothing verified here.');
     return null;
   }
@@ -7624,11 +7627,16 @@ function holdToPathRules(socket, label) {
   const trust = require('../common/certificate_trust');
   let inForce = false;
   let problem = null;
+  let peer = null;
+  // Whether the rules were asked: a full handshake whose check threw records
+  // no verdict for its leaf.
+  let asked = false;
   try {
     inForce = trust.applies('tls-client', realms.DEFAULT_ID);
-    const peer = socket.getPeerCertificate(true);
+    peer = socket.getPeerCertificate(true);
     const held = trust.holdPeer('tls-client', peer,
                                 { realmId: realms.DEFAULT_ID });
+    asked = true;
     if (!held.ok) {
       problem = { check: held.check, why: held.why, code: held.code };
     }
@@ -7643,8 +7651,6 @@ function holdToPathRules(socket, label) {
         }
         revocationStatus.rememberHold(peer.raw, !problem);
       }
-    } else if (peer && peer.raw) {
-      problem = pathVerdictOfResumption(socket, peer, problem);
     }
   } catch (e) {
     // Not in force: a defect here must not make an unverified chain look
@@ -7656,6 +7662,24 @@ function holdToPathRules(socket, label) {
               ((e && e.message) || e));
     problem = inForce ? { check: 'path', code: 'STS-PKI-0198',
                           why: 'the checks could not be made' } : null;
+    // Out of force, the certificate is read again if the throw came first,
+    // so its record can still be asked below.
+    if (!inForce && !peer) {
+      try {
+        peer = socket.getPeerCertificate(true);
+      } catch (again) {
+        log.debug("Caught in holdToPathRules(): " +
+                  ((again && again.message) || again));
+        peer = null;
+      }
+    }
+  }
+  // OUTSIDE THE TRY ABOVE (#3105 review): a throw there leaves `problem`
+  // null outside paranoid PKI mode, and a resumption of a demoted chain must
+  // still meet its record, so the record is read here whether the rules
+  // could be asked or not. A throw can only demote.
+  if (!inForce) {
+    problem = pathVerdictOfResumption(socket, peer, problem, asked);
   }
   if (problem) {
     socket.authorized = false;
@@ -7703,7 +7727,13 @@ function holdToPathRules(socket, label) {
 //     demotes it. Anywhere else the session was made by this process, a
 //     missing record is a row evicted or expired rather than one in
 //     transit, and OpenSSL's verdict stands
-//     (`resumptionMayComeFromAnotherNode()`). IN EVERY MODE, because these
+//     (`resumptionMayComeFromAnotherNode()`). Until it is settled, nothing
+//     records or forwards the session as verified
+//     (`revocationStatus.resumedVerdictPending()`, asked by
+//     `recordClientCertificate()` and `request_pool.peerOf()`). The record
+//     is read after the hold's try, so a throw there can only demote. A
+//     handshake made under paranoid PKI mode left `held`, not `paths`, and
+//     `rememberedPathVerdict()` reads `held` then. IN EVERY MODE, because these
 //     rules demote in every mode — unlike the guards' wait, which is
 //     product's because the hash guard is.
 //
@@ -7722,12 +7752,32 @@ function holdToPathRules(socket, label) {
 // ---------------------------------------------------------------------------
 // The rules' verdict of a full handshake recorded, and a resumption held to
 // it. `problem` is what the rules said of what this connection presented,
-// for a socket OpenSSL verified; the answer is the problem to demote it for,
-// or null.
-function pathVerdictOfResumption(socket, peer, problem) {
+// for a socket OpenSSL verified, and `asked` whether they could be asked;
+// `peer` is null when the certificate could not be read. The answer is the
+// problem to demote it for, or null. Every failure on a resumption demotes.
+function pathVerdictOfResumption(socket, peer, problem, asked) {
   log.debug("Entering pathVerdictOfResumption().");
-  if (!sessionResumed(socket)) {
-    revocationStatus.rememberPathVerdict(peer.raw, !problem);
+  const resumed = sessionResumed(socket);
+  const unsettled = {
+    check: 'path', code: 'STS-TLS-0058',
+    why: 'this session resumes a handshake whose path-rule verdict could ' +
+         'not be read'
+  };
+  if (!peer || !peer.raw || !peer.raw.length) {
+    log.debug("Leaving pathVerdictOfResumption(). No certificate read.");
+    return resumed ? (problem || unsettled) : problem;
+  }
+  if (!resumed) {
+    if (asked) {
+      try {
+        revocationStatus.rememberPathVerdict(peer.raw, !problem);
+      } catch (e) {
+        // Unrecorded: a resumption of it meets no record, and fails closed
+        // where one could be on its way.
+        log.debug("Caught in pathVerdictOfResumption(): " +
+                  ((e && e.message) || e));
+      }
+    }
     log.debug("Leaving pathVerdictOfResumption(). Recorded.");
     return problem;
   }
@@ -7736,11 +7786,19 @@ function pathVerdictOfResumption(socket, peer, problem) {
     log.debug("Leaving pathVerdictOfResumption(). The leaf.");
     return problem;
   }
-  const held = revocationStatus.rememberedPathVerdict(peer.raw);
-  if (held !== null) {
-    // A session in use keeps its record: rewritten only when half its life
-    // has gone, so a resumption costs no replicated write otherwise.
-    revocationStatus.rememberPathVerdict(peer.raw, held);
+  let held = null;
+  try {
+    held = revocationStatus.rememberedPathVerdict(peer.raw);
+    if (held !== null) {
+      // A session in use keeps its record: rewritten only when half its
+      // life has gone, so a resumption costs no replicated write otherwise.
+      revocationStatus.rememberPathVerdict(peer.raw, held);
+    }
+  } catch (e) {
+    log.debug("Caught in pathVerdictOfResumption(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pathVerdictOfResumption(). Unreadable.");
+    return unsettled;
   }
   if (held === false) {
     log.debug("Leaving pathVerdictOfResumption(). Refused.");
@@ -7990,7 +8048,25 @@ function observeConnectionsOn(server, label) {
   }
   server.on('secureConnection', function (socket) {
     holdToPathRules(socket, label);
-    checkedSocket(socket).then(function (revocation) {
+    // A RESUMPTION WHOSE VERDICT IS PENDING IS RECORDED ONLY ONCE SETTLED
+    // (#3105 review): `authorized` is still OpenSSL's `true` until
+    // `awaitResumedChain()` has settled it, and a sighting, an audit success
+    // and a person filed for a session about to be demoted would be an
+    // authentication that never was. The wait is the one `common/app.js`'s
+    // middleware joins, so the store is pulled once.
+    const settled = revocationStatus.resumedVerdictPending(socket)
+      ? revocationStatus.awaitResumedChain(socket).then(function () {
+        return null;
+      }, function (e) {
+        log.debug("Caught in the observer's wait: " +
+                  ((e && e.message) || e));
+        socket.authorized = false;
+        socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+      })
+      : Promise.resolve(null);
+    settled.then(function () {
+      return checkedSocket(socket);
+    }).then(function (revocation) {
       recordClientCertificate(socket, 'optional', revocation);
     });
   });
@@ -9314,6 +9390,10 @@ module.exports = {
   // #201: the path rules asked of a chain OpenSSL verified; exported for
   // tests/x509_limbo.js, which holds the main port's posture to x509-limbo.
   holdToPathRules: holdToPathRules,
+  // #3105: what the main port's observer records, exported for
+  // tests/tls_resumed_path_rules.js, which asks that a resumption whose
+  // verdict is pending is not recorded as an authentication.
+  recordClientCertificate: recordClientCertificate,
   anchorCertificates: anchorCertificates,
   // #2012: a certificate a TLS-terminating proxy forwarded is held to what the
   // listener the proxy reached holds a handshake's to — its own `ca` list and

@@ -785,16 +785,23 @@ function rememberPathVerdict(raw, ok) {
   log.debug("Leaving rememberPathVerdict().");
 }
 
+// A HANDSHAKE MADE UNDER PARANOID PKI MODE WROTE `held` AND NO `paths`
+// (#3105 review): its hold asked these rules and more, so when an operator
+// turns paranoid mode off, a session resumed from it is held to that
+// verdict rather than to none. `held` true means the rules held; false may
+// be a rule or one of paranoid mode's own checks, and the session stays
+// demoted either way, which is the side to err on.
 /**
  * What the path rules said of a leaf on its full handshake, outside paranoid
- * PKI mode.
+ * PKI mode; for a handshake made under it, what its hold said.
  *
  * @param raw - the leaf's DER
  * @returns true, false, or null when nothing is remembered
  */
 function rememberedPathVerdict(raw) {
   log.debug("Entering rememberedPathVerdict().");
-  const verdict = rememberedVerdictField(raw, 'paths');
+  const own = rememberedVerdictField(raw, 'paths');
+  const verdict = own !== null ? own : rememberedVerdictField(raw, 'held');
   log.debug("Leaving rememberedPathVerdict().");
   return verdict;
 }
@@ -884,12 +891,56 @@ function rememberedChain(raw) {
  * @returns a promise of true when no wait was needed or the chain arrived,
  *   false when the wait ran out
  */
-async function awaitResumedChain(socket, options) {
+function awaitResumedChain(socket, options) {
   log.debug("Entering awaitResumedChain().");
-  const arrived = await waitForResumedRow(socket, options || {});
-  settleResumedHold(socket);
-  log.debug("Leaving awaitResumedChain(). " + arrived);
-  return arrived;
+  // ONE SETTLEMENT PER SOCKET WHILE A VERDICT IS PENDING (#3105 review):
+  // `tls_server.js`'s observer and `common/app.js`'s middleware both wait on
+  // a pending resumption, and the second caller joins the first one's wait
+  // rather than pulling the store again. Once settled the memo is dropped,
+  // so a later request on the connection asks afresh, as before.
+  if (socket && socket.stsResumedSettling) {
+    log.debug("Leaving awaitResumedChain(). Joining the wait in progress.");
+    return socket.stsResumedSettling;
+  }
+  const pending = resumedVerdictPending(socket);
+  const settling = waitForResumedRow(socket, options || {})
+    .then(function (arrived) {
+      settleResumedHold(socket);
+      return arrived;
+    });
+  if (pending) {
+    socket.stsResumedSettling = settling;
+    settling.then(function () {
+      socket.stsResumedSettling = null;
+    }, function (e) {
+      log.debug("Caught in awaitResumedChain(): " + ((e && e.message) || e));
+      socket.stsResumedSettling = null;
+    });
+  }
+  log.debug("Leaving awaitResumedChain().");
+  return settling;
+}
+
+// WHETHER A RESUMED SESSION'S VERDICT IS STILL TO BE SETTLED (#3105 review):
+// paranoid PKI mode's hold (#1360), the chain guards' (#3082) or the path
+// rules' (#3105). Until `awaitResumedChain()` settles it, `authorized` is
+// OpenSSL's `true` for a chain this process may already have demoted, so
+// every reader that records or forwards a verdict — `tls_server.js`'s
+// `recordClientCertificate()`, `request_pool.peerOf()` — treats such a socket
+// as unverified. One predicate, so the readers cannot disagree.
+/**
+ * Says whether a socket's resumed-session verdict is still pending.
+ *
+ * @param socket - a TLS socket
+ * @returns true while a hold, guard or path-rule verdict is awaited
+ */
+function resumedVerdictPending(socket) {
+  log.debug("Entering resumedVerdictPending().");
+  const pending = !!(socket && (socket.stsResumedHoldPending ||
+                                socket.stsResumedGuardPending ||
+                                socket.stsResumedPathPending));
+  log.debug("Leaving resumedVerdictPending(). " + pending);
+  return pending;
 }
 
 // A RESUMED SESSION WHOSE HOLD IS NOT KNOWN HERE YET (#1360). The hold ran on
@@ -6409,6 +6460,7 @@ module.exports = {
   rememberedGuardVerdict: rememberedGuardVerdict,
   rememberPathVerdict: rememberPathVerdict,
   rememberedPathVerdict: rememberedPathVerdict,
+  resumedVerdictPending: resumedVerdictPending,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the
   // same question about the same chain — which held authority signed each
