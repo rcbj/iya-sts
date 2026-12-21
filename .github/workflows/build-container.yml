@@ -894,7 +894,8 @@ jobs:
   # finds what an earlier attempt made and keeps it, or refuses when it is
   # not this build's. "Re-run all jobs" builds a NEW image, and step 1
   # refuses it once anything was pushed (an earlier attempt's *Publish the
-  # images* is read from the Actions API, #3114), because a release's tags
+  # images* is read from the Actions API, and counts when its log names
+  # another build than this one's STS_ID, #3114), because a release's tags
   # are made once. When every image tag already holds this build, the download, load
   # and push are skipped, so a re-run works after the artifact's seven days.
   #
