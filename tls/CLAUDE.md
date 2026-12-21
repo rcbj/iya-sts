@@ -1964,92 +1964,80 @@ things in this module's policy, all fixed here.
   neither alternative exists in node: a session carries no data of the
   server's own (no `SSL_SESSION_set1_ticket_appdata()`), and a ticket is
   resumed inside OpenSSL with no event to refuse it in. Every full
-  handshake OpenSSL verified writes the guards' verdict on the leaf's
-  `tls.presentedChains` row (`rememberGuardVerdict()`: false on a demotion
-  or a curve refusal in every mode, true in product); a resumption recorded
-  false is demoted in every mode; and in product, outside paranoid PKI
-  mode, a resumption with NO record here is marked `stsResumedGuardPending`
-  and settled by `awaitResumedChain()` before any request is read
-  (`common/app.js` on the main port and the custom listeners,
-  `holdConnectionsOn()` on LDAPS and the debugger's, which does that much
-  even out of force), demoted unless `true` arrives within
-  `tls.resumedChainWaitMs`. **The verdict is a field of its own (`guards`),
-  never paranoid mode's `held`**: that is the path rules' verdict, and
-  writing it here let a session made before paranoid mode was turned on
-  resume as held. A `true` is written only for a chain OpenSSL verified,
-  last write wins between two chains of one leaf (either is an authentic
-  leaf), and eviction or expiry reads as no record, so the failure mode is
-  a demoted connection, never a trusted one.
+  handshake OpenSSL verified records the guards' verdict for its listener
+  and leaf in `tls.handshakeVerdicts` (`recordVerdict()`, kind `guards`, in
+  every mode); a resumption whose record holds a refusal is demoted
+  (`STS-TLS-0058`); and one with NO record here, on a listener that may
+  resume another node's session, is marked
+  (`revocation_status.markVerdictPending()`) and settled by
+  `awaitResumedChain()` before any request is read (`common/app.js` on the
+  main port and the custom listeners, `holdConnectionsOn()` on LDAPS and the
+  debugger's, which does that much even out of force), demoted unless `ok`
+  arrives within `tls.resumedChainWaitMs`.
   `tests/tls_resumed_chain_guards.js` holds it with two listeners sharing a
   ticket key and the row withheld.
 * **A RESUMED SESSION MEETS THE PATH RULES' VERDICT TOO, ON ANY NODE, IN
   EVERY MODE (#3105, rcbj 2026-12-21).** `holdToPathRules()` (#201, the
   sighting above) asks `pki.peerChainProblem()` of the chain OpenSSL built,
   and a resumption shows it the leaf alone, with its issuer completed from
-  the listener's anchors, so the Intermediate that broke a rule is never asked
-  again. Outside paranoid PKI mode it now does what `holdChainGuardVerdict()`
-  does, with **a field of its own, `paths`**: a full handshake OpenSSL verified
-  writes `rememberPathVerdict(leaf, ok)`, a resumption recorded false is
-  demoted (`STS-TLS-0058`), and one with no record here is marked
-  `stsResumedPathPending` and settled by the same `awaitResumedChain()` in
-  `common/app.js`, demoted unless `true` arrives in time. A socket marked by
-  both waits for both, and either `false` settles it at once. **Not `guards`**,
-  because the row is the leaf's and not the listener's: the guards write
-  `guards: true` on LDAPS and the debugger's listener too, where these rules
-  are not asked outside paranoid mode, and would have overwritten a refusal
-  written here (and on the main port the guards' handler runs first, so the
-  two writes could replicate apart). **Not `held`**, so paranoid mode is
-  untouched: under it `resumedProblem()` and `held` are what they were, and
-  `paths` is neither read nor written. **In every mode**, unlike the guards'
-  wait, because these rules demote in development too. **The wait is a
-  shared-ticket listener's only** (`resumptionMayComeFromAnotherNode()`,
-  asking `session_tickets.sharesKey()` of `socket.server`, the merger's
-  second and third reviews): only a listener sealing tickets under the key
-  the nodes share can open another node's ticket, so only there can a
-  record still be on its way — not a custom listener (never tracked), not
-  the main port with `tls.mainPortSharedTickets` off, not outside
-  active-active. Elsewhere a session resumed here was made
-  here, a missing record is a row evicted (1024 rows, oldest first) or
-  expired, and waiting would stall a good session and then demote it; there
-  OpenSSL's verdict stands, as before #3105. The residue is a demoted chain
-  whose row was evicted by a thousand newer verified leaves within its
-  session's life: it resumes verified on a single node. A resumption read
-  true or false refreshes its row, so a session in use keeps its record.
+  the listener's anchors, so the Intermediate that broke a rule is never
+  asked again. A full handshake OpenSSL verified records what the rules
+  ALONE said (kind `paths`), under paranoid PKI mode too, so a session made
+  while that mode was on and resumed after it was turned off meets its own
+  handshake's verdict and never paranoid mode's `held` in its place; a
+  resumption is held to it outside paranoid mode exactly as to the guards'.
+* **THE RECORD BOTH ARE HELD TO, AND WHY IT IS NOT A CACHE (#3105, rcbj's
+  redesign of 2026-12-21: "a refusal may never be lost, overwritten or
+  out-voted").** The first version of #3082 and of #3105 kept these
+  verdicts as `guards` and `paths` on the leaf's `tls.presentedChains` row:
+  a cache of 1024 rows, oldest first, last write wins, every write a copy of
+  the whole row. So a refusal could be evicted by a thousand newer leaves,
+  overwritten by another handshake's `true`, or put back by a copy taken
+  before it arrived; and a good session on one node whose row was evicted
+  stalled for `tls.resumedChainWaitMs` and was demoted. Now
+  `tls.handshakeVerdicts` (`common/revocation_status.js`, which argues the
+  store and its concurrency):
+  - **keyed by (listener, leaf)**: `listenerIdOf()` is the listener's
+    registered kind and id (`main`, `ldaps`, `debugger`, `custom:<id>`), the
+    same on every node; not its anchor set, which a rotation would move out
+    from under a refusal. A verdict asked on LDAPS never meets one asked on
+    the main port;
+  - **monotonic**: per kind absent < ok < refused, and the later `until`,
+    through ONE merge every write, flush and arriving change goes through;
+  - **never evicted while it holds a refusal**: at
+    `HANDSHAKE_VERDICT_ENTRIES` an `ok` row is forgotten from this process's
+    memory to make room, and a refusal is kept past the bound
+    (`STS-TLS-0106`); a row leaves only once expired, at least a session
+    lifetime after the last handshake or resumption that met it;
+  - **cell-tier**, beside `tls.sessionTicketKey`.
+  **Where a missing record fails closed** (`missingRecordFailsClosed()`): on
+  a listener sealing tickets under the key the nodes share
+  (`resumptionMayComeFromAnotherNode()`, `session_tickets.sharesKey()` of
+  `socket.server`), where it can be on its way; and everywhere once this
+  process has failed to record a verdict (`STS-TLS-0107`), since the one
+  lost may have been a refusal. Elsewhere the session was made here, its
+  record written before its first request and never evicted, so OpenSSL's
+  verdict stands — which is what ends #3082's single-node stall.
+  **The consequence**: a leaf refused on a listener stays refused for that
+  listener's resumptions until its row expires, even after a full handshake
+  through a good chain (an Intermediate re-issued); that handshake itself is
+  judged afresh. Node gives no per-ticket identity to key by instead.
   **The wait runs above every reader of `socket.authorized` in
   `common/app.js`**: the RFC 9440 adopter, the edge's empty view, the cell
   placement (whose relay forwards `authorized` through
   `request_pool.peerOf()`) and the pool; below the realm middleware and the
-  edge refusal, which read no certificate. Below the placement, a pending
-  session was relayed as verified; below the adopter, a pending proxy
-  vouched for a forwarded certificate. **There, a proxy's own socket waits
-  only for a pending verdict** (the fourth and fifth reviews): for a peer
-  in `global.edgeProxies` (whose certificate the edge view replaces,
-  whoever it is), or a peer in `tls.trustedProxyAddresses` presenting a
-  pinned certificate (`fromPinnedProxy()`, the adopter's own test; an
-  ordinary client from inside the range keeps #406's chain wait),
-  `resumedChainMiddleware()` settles a
-  marked socket for its verdict alone (`verdictOnly`) and lets an unmarked
-  one straight on, because the chain it would wait for is one the view
-  below discards or does not use. The observer's wait is verdict-only too
-  (before #3105 it waited for nothing), and `awaitResumedChain()` keeps a
-  verdict-only wait and a chain wait apart, so neither caller is held for,
-  or released by, the other's.
-  `peerOf()` also reports a socket still marked pending as unverified, and
-  so do `recordClientCertificate()` and the RFC 9440 adopter's
-  `fromTrustedProxy()` (whose proxy socket it then hides behind a view), by
-  the one predicate
-  `revocationStatus.resumedVerdictPending()`; the observer records a pending
-  resumption only after `awaitResumedChain()` has settled it (one wait per
-  socket, which the middleware joins). **A throw can only demote**: the
-  record is read after the hold's try, so a throw from `applies()` or
-  `holdPeer()` cannot leave a refused resumption verified, and a full
-  handshake whose check threw writes nothing. **A handshake made under
-  paranoid PKI mode** wrote `held` and no `paths`, so `rememberedPathVerdict()`
-  falls back to `held` and a session made then and resumed after the mode
-  is turned off keeps that verdict. Only `holdToPathRules()` writes `paths`,
-  and only a chain meeting the rules earns `true`: a leaf #201 exists for
-  verifies only through the path that breaks them.
-  `tests/tls_resumed_path_rules.js` holds it.
+  edge refusal, which read no certificate. **There, a proxy's own socket
+  waits only for a pending verdict**: for a peer in `global.edgeProxies`,
+  or a peer in `tls.trustedProxyAddresses` presenting a pinned certificate
+  (`fromPinnedProxy()`, the adopter's own test; an ordinary client from
+  inside the range keeps #406's chain wait), `resumedChainMiddleware()`
+  settles a marked socket for its verdict alone (`verdictOnly`) and lets an
+  unmarked one straight on. `peerOf()`, `recordClientCertificate()` and the
+  adopter's `fromTrustedProxy()` treat a socket still marked pending as
+  unverified, by the one predicate `revocationStatus.resumedVerdictPending()`.
+  **A throw can only demote**: the record is read after the hold's try, and
+  a record that cannot be read demotes.
+  `tests/tls_resumed_path_rules.js` holds it, section Q the store itself.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048

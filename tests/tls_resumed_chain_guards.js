@@ -12,17 +12,19 @@
 // A resumption hands a listener the client's leaf alone, so #3070's hash
 // guard (an Intermediate signed over SHA-224) and #212's curve guard (an
 // Intermediate on a curve outside the NIST set) cannot ask the chain again.
-// The demotion is recorded on the replicated `tls.presentedChains` row, and
-// until #3082 a session resumed on a node that row had not reached yet
-// verified. `tls/tls_server.js`'s `holdChainGuardVerdict()` now records every
-// full handshake's verdict and, in product outside paranoid PKI mode, keeps a
-// resumed session whose leaf has no record here from being trusted until one
-// arrives (`revocation_status.awaitResumedChain()`); nothing arriving demotes
-// it.
+// Until #3082 a session resumed on a node the demotion's record had not
+// reached yet verified. `tls/tls_server.js`'s `holdChainGuardVerdict()`
+// records every full handshake's verdict for its listener and leaf in
+// `tls.handshakeVerdicts` (#3105's redesign: merged, so a refusal is never
+// written over or evicted), and on a listener sealing tickets under the key
+// the nodes share keeps a resumed session whose leaf has no record here from
+// being trusted until one arrives (`revocation_status.awaitResumedChain()`);
+// nothing arriving demotes it, in every mode.
 //
 // Two listeners stand for two nodes: one process, so one store, and they
 // share a session-ticket key as an active-active cluster's nodes do
-// (`tls/session_tickets.ts`). "Replication withheld" is
+// (`tls/session_tickets.ts`; its `sharesKey()` is stubbed to say so of
+// them, since the test sets the key itself). "Replication withheld" is
 // `revocation_status.resetCache()` between the full handshake on A and the
 // resumption on B, which leaves B holding no row, exactly as a node the row
 // has not reached yet; "the row arriving" is a second full handshake on A,
@@ -40,8 +42,13 @@
 //      the gap #3082 closes;
 //   C. a chain with an Intermediate on brainpoolP256r1: refused on A, its
 //      refusal recorded, and no resumption of it on B is trusted;
-//   D. development: nothing waits and a withheld row changes nothing for a
-//      resumption, as before.
+//   D. development: a resumption meets the record as in product, and with
+//      the row withheld on a listener sharing the key it fails closed too
+//      (#3105's redesign: no longer product's alone);
+//   E. #3082'S OWN STALL: on a listener with tickets of its own, a good
+//      session whose row is gone verifies rather than being demoted, and a
+//      refused one is still demoted, because the refusal's row is not one
+//      anything removes.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -212,6 +219,10 @@ async function run(t) {
   const config = require('../common/config');
   const tlsServer = require('../tls/tls_server');
   const revocation = require('../common/revocation_status');
+  const tickets = require('../tls/session_tickets');
+  const realSharesKey = tickets.sharesKey;
+  // The listeners that seal tickets under the cluster's shared key.
+  const sharing = new Set();
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-3082-'));
   const stamp = String(process.pid) + '-' + Date.now();
   const listeners = [];
@@ -303,6 +314,15 @@ async function run(t) {
       }));
     const added = tlsServer.truststore.add(root.cert, { strict: true });
     t.equal(added.added, 1, 'the test Root is an anchor');
+    tickets.sharesKey = function (server) {
+      log.debug("Entering the stubbed sharesKey().");
+      log.debug("Leaving the stubbed sharesKey().");
+      return sharing.has(server);
+    };
+    for (const shape of shapes) {
+      sharing.add(shape.a);
+      sharing.add(shape.b);
+    }
     config.setOverride('global.mode', 'product');
     config.setOverride('pki.paranoid', 'off');
     config.setOverride('tls.resumedChainWaitMs', 1500);
@@ -382,8 +402,9 @@ async function run(t) {
               on + ': the full handshake on A is refused (#212)',
               JSON.stringify(curved));
       const leafDer = new crypto.X509Certificate(underCurve.cert).raw;
-      t.equal(revocation.rememberedGuardVerdict(leafDer), false,
-              on + ': and its refusal is recorded for the leaf');
+      t.equal(revocation.handshakeVerdict('main', leafDer, ['guards']),
+              false, on + ': and its refusal is recorded for the listener ' +
+              'and the leaf');
       // A connection closed at once may leave the client no ticket, which
       // is nothing to resume; one that does leaves a resumption that must
       // not be trusted, with the row there or withheld.
@@ -404,20 +425,54 @@ async function run(t) {
     }
 
     // -----------------------------------------------------------------------
-    t.log.info('D. development: unchanged');
+    t.log.info('D. development: the record is held to as in product');
     // -----------------------------------------------------------------------
     config.setOverride('global.mode', 'development');
     const stream = shapes[1];
+    // Product's refusal of this leaf above is still held, and a refusal is
+    // never written over, so development starts from no record.
+    revocation.resetCache();
     const devMade = await ask(stream.a, weakChain, null, false);
     t.equal(devMade.line, 'verified', 'development: the SHA-224 ' +
             'Intermediate chain verifies, as it always did');
+    const devThere = await ask(stream.b, weakChain, devMade.session, false);
+    t.check(devThere.resumed && devThere.line === 'verified' &&
+            devThere.ms < 1000,
+            'development: resumed on B with the row there, nothing waits ' +
+            'and it verifies', JSON.stringify(devThere));
+    const devAgain = await ask(stream.a, weakChain, null, false);
     revocation.resetCache();
-    const devResumed = await ask(stream.b, weakChain, devMade.session, false);
-    t.check(devResumed.resumed && devResumed.line === 'verified' &&
-            devResumed.ms < 1000,
-            'development: resumed on B with the row withheld, nothing ' +
-            'waits and it verifies', JSON.stringify(devResumed));
+    const devWithheld = await ask(stream.b, weakChain, devAgain.session,
+                                  false);
+    t.check(devWithheld.resumed && devWithheld.line === 'unverified' &&
+            devWithheld.ms >= 1400,
+            'development: resumed on B with the row withheld on a listener ' +
+            'sharing the key, it fails closed as in product',
+            JSON.stringify(devWithheld));
+
+    // -----------------------------------------------------------------------
+    t.log.info('E. a listener with tickets of its own: #3082\'s stall');
+    // -----------------------------------------------------------------------
+    config.setOverride('global.mode', 'product');
+    sharing.clear();
+    const own = shapes[0];
+    const ownMade = await ask(own.a, good, null, true);
+    revocation.resetCache();
+    const ownGone = await ask(own.a, good, ownMade.session, true);
+    // `resetCache()` also drops the chain, which #406's own wait looks for
+    // whatever the listener, so the time is not asserted: the verdict is.
+    t.check(ownGone.resumed && ownGone.line === 'verified',
+            'product, a listener with tickets of its own: a good session ' +
+            'whose row is gone is not demoted', JSON.stringify(ownGone));
+    const ownWeak = await ask(own.a, weakChain, null, true);
+    const ownWeakResumed = await ask(own.a, weakChain, ownWeak.session, true);
+    t.check(ownWeakResumed.resumed && ownWeakResumed.line === 'unverified',
+            'product, the same listener: a session resumed from a demoted ' +
+            'handshake is still demoted — its refusal is not a row ' +
+            'anything removes', JSON.stringify(ownWeakResumed));
   } finally {
+    tickets.sharesKey = realSharesKey;
+    sharing.clear();
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');
@@ -441,9 +496,11 @@ async function run(t) {
 module.exports = {
   name: 'tls_resumed_chain_guards',
   describe: 'a TLS session resumed on another node meets its full ' +
-            'handshake\'s chain-guard verdict in product outside paranoid ' +
-            'PKI mode, however late the record replicates: a good chain ' +
-            'waits for it, a SHA-224 or non-NIST-curve chain is never ' +
-            'trusted, and nothing arriving fails closed (#3082)',
+            'handshake\'s chain-guard verdict outside paranoid PKI mode, ' +
+            'however late the record replicates: a good chain waits for ' +
+            'it, a SHA-224 or non-NIST-curve chain is never trusted, ' +
+            'nothing arriving fails closed on a listener sharing the key, ' +
+            'and a listener with tickets of its own neither waits nor ' +
+            'forgets a refusal (#3082, #3105)',
   run: run
 };

@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "不过期：替换签发 CA 会改变键。满时一次性清空整个记忆表。"
   },
+  "caches.store.tls.handshake-verdicts.title": {
+    "en": "d87f3259bf14b9b8",
+    "text": "客户端证书握手，用于恢复的会话"
+  },
+  "caches.store.tls.handshake-verdicts.description": {
+    "en": "c4ada56187cc53c7",
+    "text": "链检查和路径规则在完整 TLS 握手中对已验证的客户端证书链得出的结论，按监听器和叶证书记录，从该握手恢复的每个会话都以此为准（#3105）。拒绝永远不会被覆盖，在由其产生的每个会话过期之前也永远不会被遗忘。"
+  },
+  "caches.store.tls.handshake-verdicts.bound": {
+    "en": "f86575996b6fbbdb",
+    "text": "强制：每个领域 65536 行；为腾出空间，会在此忘记本进程持有的第一条未拒绝任何内容的行，而拒绝即使超出上限也会保留（STS-TLS-0106）。"
+  },
+  "caches.store.tls.handshake-verdicts.lifetime": {
+    "en": "f80c368ccf7039a5",
+    "text": "复制并合并，拒绝永不被覆盖：一小时，或任一监听器最长的会话生存期再加一分钟（如更长），在该监听器上叶证书的下一次完整握手或遇到它的会话恢复时续期。"
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "TLS 1.2 票据名称，用于恢复的会话"

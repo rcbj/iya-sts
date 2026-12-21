@@ -238,41 +238,39 @@ on the full handshake: the SHA-224 check above, and the check that every key
 in the chain is on a NIST curve. In an active-active cluster the main port
 and LDAPS share one session-ticket key, so a client can resume on any node.
 
-Each full handshake records its verdict for the client's certificate in the
-store, and the record replicates to every node (#3082). A resumed session
-then gets the verdict of the full handshake it resumes:
+The same is true of the path rules: on the main port and the custom
+listeners, every chain OpenSSL verifies is also held to RFC 5280's path
+rules, which OpenSSL does not fully enforce, and a chain that breaks one is
+unverified (#201).
+
+Each full handshake records what these checks said of the chain, for the
+listener and the client's certificate, and the record replicates to every
+node (#3082, #3105). A record that says refused is never overwritten: not by
+a later handshake that passed, not by another node's copy, and not by the
+store making room. It stays until every session made from that handshake
+has expired. A resumed session then gets the verdict of the full handshake
+it resumes, in every mode:
 
 * **The full handshake was refused**: the resumed session is unverified
-  (`STS-TLS-0058`), in every mode.
-* **No record has reached this node yet, in product mode**: the connection
-  waits for the record before any request on it is answered, for at most
-  `tls.resumedChainWaitMs` (2000 ms by default). If the record says the
-  chain was accepted, the session is verified. If it says refused, or
-  nothing arrives in time, the session is unverified (`STS-TLS-0058`) until
-  the client's next full handshake. With `tls.resumedChainWaitMs` at `0`,
-  such a session is unverified at once.
-* **Development mode** does not wait. A session with no record resumes as it
-  always did.
+  (`STS-TLS-0058`).
+* **No record has reached this node yet, on a listener that shares an
+  active-active cluster's session-ticket key** (the main port unless
+  `tls.mainPortSharedTickets` is off, and LDAPS): the connection waits for
+  the record before any request on it is answered or relayed to another
+  cell, for at most `tls.resumedChainWaitMs` (2000 ms by default). If the
+  record says the chain was accepted, the session is verified. If it says
+  refused, or nothing arrives in time, the session is unverified
+  (`STS-TLS-0058`). With `tls.resumedChainWaitMs` at `0`, such a session is
+  unverified at once.
+* **On a single node, in an active-passive pair, and on a listener with
+  tickets of its own** (a custom listener), a session always resumes on the
+  node that made it, whose record was written before the session's first
+  request, so nothing waits.
 
-**The path rules get the same treatment, in every mode (#3105).** On the
-main port and the custom listeners, every chain OpenSSL verifies is also
-held to the path rules (RFC 5280's, which OpenSSL does not fully enforce),
-and a chain that breaks one is unverified. A resumed session cannot be
-checked against them either, so each full handshake records that verdict
-too:
-
-* **The full handshake broke a path rule**: the resumed session is
-  unverified (`STS-TLS-0058`).
-* **No record has reached this node yet, in an active-active cluster, on a
-  listener that shares the cluster's session-ticket key** (the main port,
-  unless `tls.mainPortSharedTickets` is off): the connection waits for it,
-  as above, in development mode as well as product. On a single node, in an
-  active-passive pair, and on a listener with tickets of its own (a custom
-  listener), a session is always resumed on the node that made it, so the
-  path-rule verdict is not waited for. If that record is gone, because the
-  session outlived 1,024 newer client certificates in the store, OpenSSL's
-  verdict stands. (In product mode the chain-check verdict above is still
-  waited for.)
+A certificate refused on a listener stays refused for sessions resumed on
+that listener until its record expires, even if the client later makes a
+full handshake with the same certificate through a chain that passes. That
+full handshake is judged on its own; a new session resumed from it is not.
 
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.

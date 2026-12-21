@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "Aucune expiration : une Issuing CA remplacée change la clé. Une fois plein, le mémo entier est vidé d’un coup."
   },
+  "caches.store.tls.handshake-verdicts.title": {
+    "en": "d87f3259bf14b9b8",
+    "text": "Négociations avec certificat client, pour les sessions reprises"
+  },
+  "caches.store.tls.handshake-verdicts.description": {
+    "en": "c4ada56187cc53c7",
+    "text": "Ce que les contrôles de chaîne et les règles de chemin ont conclu d'une chaîne de certificat client vérifiée lors d'une négociation TLS complète, par écouteur et par certificat feuille, et à quoi est tenue toute session reprise à partir d'elle (#3105). Un refus n'est jamais écrasé ni oublié avant l'expiration de toutes les sessions issues de cette négociation."
+  },
+  "caches.store.tls.handshake-verdicts.bound": {
+    "en": "f86575996b6fbbdb",
+    "text": "Appliquée : 65536 lignes par domaine ; pour faire de la place, la première ligne de ce processus qui n'a rien refusé est oubliée ici, et un refus est conservé au-delà de la limite (STS-TLS-0106)."
+  },
+  "caches.store.tls.handshake-verdicts.lifetime": {
+    "en": "f80c368ccf7039a5",
+    "text": "Répliqué et fusionné, un refus n'étant jamais écrasé : une heure, ou la plus longue durée de session de tous les écouteurs plus une minute si elle est plus longue, renouvelée par la prochaine négociation complète du certificat feuille sur cet écouteur ou par une reprise qui la rencontre."
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "Noms de ticket TLS 1.2, pour les sessions reprises"

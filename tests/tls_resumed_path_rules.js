@@ -16,10 +16,12 @@
 // listener the leaf alone, so an Intermediate that broke a rule is never
 // asked again: outside paranoid PKI mode a session resumed from a demoted
 // handshake verified, on the same node and on another. The rules' verdict is
-// now written on the leaf's replicated `tls.presentedChains` row (`paths`),
-// a resumption recorded false is demoted, and one with no record here waits
-// for it (`revocation_status.awaitResumedChain()`), demoted unless `true`
-// arrives.
+// now recorded for the listener and the leaf in `tls.handshakeVerdicts`
+// (kind `paths`, rcbj's redesign of 2026-12-21: merged, so a refusal is
+// never written over, out-voted or evicted), a resumption whose record holds
+// a refusal is demoted, and one with no record here waits for it
+// (`revocation_status.awaitResumedChain()`) where it may be on its way,
+// demoted unless `ok` arrives.
 //
 // The fixture that breaks a rule: an Intermediate carrying an EMPTY
 // nameConstraints, which RFC 5280 section 4.2.1.10 forbids, x509-limbo found
@@ -36,7 +38,7 @@
 // ask these rules only under paranoid PKI mode. A record can be on its way
 // only to a listener sealing tickets under the key an active-active
 // cluster's nodes share, which is where the wait is
-// (`resumptionMayComeFromAnotherNode()`, asking
+// (`missingRecordFailsClosed()`, asking
 // `session_tickets.sharesKey()` of the socket's listener). This process is
 // no cluster, so the facade is stubbed, as `tests/answer_after_commit.js`
 // stubs `cluster.isActiveActive()`: E and F name both nodes as sharing the
@@ -55,13 +57,11 @@
 //      2. the good chain resumes verified with the row there, waits for a
 //         withheld row and verifies once it arrives, and is demoted when it
 //         never does (fails closed, after `tls.resumedChainWaitMs`);
-//   G. a single node: in development a good chain whose row is gone
-//      (evicted or expired — `resetCache()`) resumes verified AT ONCE, on
-//      OpenSSL's verdict, where before the merger's review it stalled for
-//      `tls.resumedChainWaitMs` and was demoted (in product #3082's guard
-//      wait still fails closed there, unchanged); in both modes the broken
-//      chain with its row still there is demoted on resumption, and the
-//      record survives it;
+//   G. a single node, in both modes: a good chain whose row is gone
+//      (`resetCache()`; nothing evicts one now) resumes verified on
+//      OpenSSL's verdict rather than being demoted — #3082's own stall, in
+//      product too; the broken chain with its row still there is demoted on
+//      resumption, and the record survives it;
 //   H. nothing is relayed unsettled (the merger's review): in
 //      `common/app.js` the wait runs above the cell placement, and
 //      `request_pool.peerOf()`, which forwards `authorized` to the cell a
@@ -74,15 +74,17 @@
 //   J. a throw cannot un-demote (the second review): with the full
 //      handshake's record false, a resumption whose
 //      `CertificateTrust.applies()` throws is still unverified;
-//   K. a handshake made under paranoid PKI mode (the second review) wrote
-//      `held: false` and no `paths`; once paranoid mode is turned off, a
-//      resumption of it on a single node is held to that verdict, not to
-//      OpenSSL's;
+//   K. a handshake made under paranoid PKI mode (the second review)
+//      records the path rules' own verdict too, so once paranoid mode is
+//      turned off a resumption of it on a single node is held to its own
+//      handshake's refusal, not to OpenSSL's, and not through paranoid
+//      mode's `held` (no fallback to a field written for something else);
 //   L. the wait is a LISTENER's (the third review): beside a listener that
 //      shares the key, one with tickets of its own (a custom listener, or
 //      the main port with `tls.mainPortSharedTickets` off) resumes a good
-//      chain whose row is gone at once, while the sharing one waits; and the
-//      real `sharesKey()` says an untracked listener shares nothing;
+//      chain whose row is gone, while the sharing one waits and demotes;
+//      and the real `sharesKey()` says an untracked listener shares
+//      nothing;
 //   M. a TLS-terminating proxy whose own resumption is unsettled vouches
 //      for no forwarded certificate (the third review):
 //      `fromTrustedProxy()` refuses a proxy socket marked pending, and in
@@ -99,7 +101,13 @@
 //   P. an RFC 9440 proxy is one by its address AND its pin (the fifth
 //      review): an ordinary client from inside `tls.trustedProxyAddresses`,
 //      its certificate unpinned, still waits for its chain; pinned, the
-//      same client is a proxy and does not.
+//      same client is a proxy and does not;
+//   Q. THE STORE (the redesign): the merge is commutative, idempotent and
+//      keeps a refusal whichever side it is on and the later `until`; an
+//      `ok` recorded after a refusal, or a resumption renewing the row,
+//      leaves the refusal; a refusal of either kind answers false for a
+//      reader asking the other; another listener's record is not this
+//      one's.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -285,7 +293,7 @@ async function goodResumes(t, nodes, good, leafDer, mode) {
   t.check(made.line === 'verified' && !made.resumed && !!made.session,
           mode + ': a full handshake on A verifies the good chain and gives ' +
           'the client a ticket', JSON.stringify(made));
-  t.equal(revocation.rememberedPathVerdict(leafDer), true,
+  t.equal(revocation.handshakeVerdict('main', leafDer, ['paths']), true,
           mode + ': and the path rules\' verdict is recorded as held');
   const there = await ask(nodes.b, good, made.session);
   t.check(there.resumed && there.line === 'verified' && there.ms < WAIT_MS,
@@ -316,7 +324,7 @@ async function brokenStaysDemoted(t, nodes, broken, leafDer, mode) {
           made.error.indexOf('ERR_STS_PATH_RULES') === 0 && !!made.session,
           mode + ': the full handshake on A is demoted by a path rule ' +
           '(#201), and the client still has a ticket', JSON.stringify(made));
-  t.equal(revocation.rememberedPathVerdict(leafDer), false,
+  t.equal(revocation.handshakeVerdict('main', leafDer, ['paths']), false,
           mode + ': and the refusal is recorded for the leaf');
   const here = await ask(nodes.a, broken, made.session);
   t.check(here.resumed && here.line === 'unverified' &&
@@ -442,18 +450,16 @@ async function run(t) {
     sharing.clear();
     for (const mode of ['development', 'product']) {
       config.setOverride('global.mode', mode);
-      // In product the chain guards' own wait (#3082) still fails closed on
-      // a row that is gone; that is #3082's, not this file's, to change.
-      if (mode === 'development') {
-        const made = await ask(nodes.a, good, null);
-        revocation.resetCache();
-        const gone = await ask(nodes.a, good, made.session);
-        t.check(gone.resumed && gone.line === 'verified' &&
-                gone.ms < WAIT_MS - 300,
-                mode + ', one node: a good chain whose row is gone resumes ' +
-                'verified at once, on OpenSSL\'s verdict',
-                JSON.stringify(gone));
-      }
+      // In product too since the redesign: #3082's guard wait no longer
+      // fails closed on a row that is gone where none can be on its way.
+      // `resetCache()` also drops the chain, which #406's own wait looks
+      // for, so the time is not asserted: the verdict is.
+      const made = await ask(nodes.a, good, null);
+      revocation.resetCache();
+      const gone = await ask(nodes.a, good, made.session);
+      t.check(gone.resumed && gone.line === 'verified',
+              mode + ', one node: a good chain whose row is gone resumes ' +
+              'verified, on OpenSSL\'s verdict', JSON.stringify(gone));
       const refused = await ask(nodes.a, broken, null);
       t.check(refused.line === 'unverified' &&
               refused.error.indexOf('ERR_STS_PATH_RULES') === 0,
@@ -464,9 +470,9 @@ async function run(t) {
               resumed.error.indexOf('ERR_STS_PATH_RULES') === 0,
               mode + ', one node: and resumed with its row there, it is ' +
               'unverified', JSON.stringify(resumed));
-      t.equal(revocation.rememberedPathVerdict(brokenLeaf), false,
-              mode + ', one node: the refusal is still recorded after ' +
-              'the resumption');
+      t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+              false, mode + ', one node: the refusal is still recorded ' +
+              'after the resumption');
     }
 
     // -----------------------------------------------------------------------
@@ -483,6 +489,15 @@ async function run(t) {
             'placement, so a relay reads a settled verdict',
             'wait at ' + waitAt + ', placement at ' + placeAt);
     const pool = require('../common/request_pool');
+    // Paranoid PKI mode's hold, and the listener's record of the chain
+    // guards and the path rules (`markVerdictPending()`).
+    const PENDING_MARKS = ['stsResumedHoldPending', 'stsResumedVerdictWanted'];
+    const markValue = function (mark) {
+      log.debug("Entering markValue(). " + mark);
+      log.debug("Leaving markValue().");
+      return mark === 'stsResumedVerdictWanted'
+        ? { listener: 'main', kinds: ['guards', 'paths'] } : true;
+    };
     const pendingSocket = function (mark) {
       log.debug("Entering pendingSocket(). " + mark);
       const socket = {
@@ -495,7 +510,7 @@ async function run(t) {
         }
       };
       if (mark) {
-        socket[mark] = true;
+        socket[mark] = markValue(mark);
       }
       log.debug("Leaving pendingSocket().");
       return socket;
@@ -504,8 +519,7 @@ async function run(t) {
     t.check(!!settled && settled.authorized === true,
             'peerOf(): a settled verified socket is forwarded as verified',
             JSON.stringify(settled && settled.authorized));
-    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
-                        'stsResumedPathPending']) {
+    for (const mark of PENDING_MARKS) {
       const forwarded = pool.peerOf({ socket: pendingSocket(mark) });
       t.check(!!forwarded && forwarded.authorized === false,
               'peerOf(): a socket still marked ' + mark + ' is forwarded ' +
@@ -516,8 +530,7 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('I. nothing is recorded as an authentication unsettled');
     // -----------------------------------------------------------------------
-    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
-                        'stsResumedPathPending']) {
+    for (const mark of PENDING_MARKS) {
       const socket = pendingSocket(mark);
       socket.getPeerCertificate = function () {
         throw new Error('a pending socket was read for recording');
@@ -541,8 +554,8 @@ async function run(t) {
     config.setOverride('global.mode', 'development');
     revocation.resetCache();
     const throwMade = await ask(nodes.a, broken, null);
-    t.equal(revocation.rememberedPathVerdict(brokenLeaf), false,
-            'J. the full handshake recorded the refusal');
+    t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+            false, 'J. the full handshake recorded the refusal');
     const trust = require('../common/certificate_trust');
     const realApplies = trust.applies;
     let thrown = null;
@@ -575,13 +588,14 @@ async function run(t) {
     t.check(underParanoid.line === 'unverified' && !!underParanoid.session,
             'K. under paranoid PKI mode the full handshake is demoted',
             JSON.stringify(underParanoid));
-    t.equal(revocation.rememberedHold(brokenLeaf), false,
-            'K. and its hold recorded the refusal');
+    t.equal(revocation.handshakeVerdict('main', brokenLeaf, ['paths']),
+            false, 'K. and the path rules\' own refusal is recorded for ' +
+            'the listener and the leaf, beside the hold\'s');
     const offNow = await ask(nodes.a, broken, underParanoid.session);
     t.check(offNow.resumed && offNow.line === 'unverified' &&
             offNow.error.indexOf('ERR_STS_PATH_RULES') === 0,
             'K. paranoid mode turned off, a resumption of it on a single ' +
-            'node is held to the hold\'s verdict, not OpenSSL\'s',
+            'node is held to its own handshake\'s refusal, not OpenSSL\'s',
             JSON.stringify(offNow));
 
     // -----------------------------------------------------------------------
@@ -595,11 +609,10 @@ async function run(t) {
     const own = await ask(nodes.a, good, null);
     revocation.resetCache();
     const ownGone = await ask(nodes.a, good, own.session);
-    t.check(ownGone.resumed && ownGone.line === 'verified' &&
-            ownGone.ms < WAIT_MS - 300,
+    t.check(ownGone.resumed && ownGone.line === 'verified',
             'L. on a listener with tickets of its own, a good chain whose ' +
-            'row is gone resumes verified at once, though another listener ' +
-            'shares the key', JSON.stringify(ownGone));
+            'row is gone resumes verified, though another listener shares ' +
+            'the key', JSON.stringify(ownGone));
     const viaShared = await ask(nodes.a, good, null);
     revocation.resetCache();
     const sharedGone = await ask(nodes.b, good, viaShared.session);
@@ -636,7 +649,7 @@ async function run(t) {
                          return { raw: goodLeaf };
                        } };
       if (mark) {
-        socket[mark] = true;
+        socket[mark] = markValue(mark);
       }
       log.debug("Leaving proxySocket().");
       return socket;
@@ -644,8 +657,7 @@ async function run(t) {
     t.check(proxyDoor.fromTrustedProxy({ socket: proxySocket('') }) === true,
             'M. a settled proxy socket with the pinned certificate is ' +
             'trusted (the control)');
-    for (const mark of ['stsResumedHoldPending', 'stsResumedGuardPending',
-                        'stsResumedPathPending']) {
+    for (const mark of PENDING_MARKS) {
       t.check(proxyDoor.fromTrustedProxy({ socket: proxySocket(mark) }) ===
               false,
               'M. a proxy socket still marked ' + mark + ' is not trusted ' +
@@ -670,8 +682,9 @@ async function run(t) {
       log.debug("Entering verdictNoChain().");
       const made = await ask(nodes.a, good, null);
       revocation.resetCache();
-      // The verdict replicated and the chain not yet: a row with no chain.
-      revocation.rememberPathVerdict(goodLeaf, true);
+      // The verdicts replicated and the chain not yet.
+      revocation.recordHandshakeVerdict('main', goodLeaf, 'guards', true);
+      revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', true);
       const answer = await ask(nodes.b, good, made.session);
       log.debug("Leaving verdictNoChain().");
       return answer;
@@ -726,6 +739,58 @@ async function run(t) {
             'P. the same client, pinned, is a proxy and is answered at once',
             JSON.stringify(pinned));
     sharing.clear();
+
+    // -----------------------------------------------------------------------
+    t.log.info('Q. the store: a refusal is never written over');
+    // -----------------------------------------------------------------------
+    const handle = require('../common/realms')
+      .handleFor('tls.handshakeVerdicts') || {};
+    t.check(handle.mergeRow === revocation.mergeHandshakeVerdict &&
+            handle.mergeOnApply === true && handle.retain === 'keep' &&
+            typeof handle.expiresAt === 'function',
+            'Q. the store is declared with the merge at the flush and on ' +
+            'every arriving change, kept until it expires',
+            JSON.stringify({ mergeOnApply: handle.mergeOnApply,
+                             retain: handle.retain }));
+    const merge = revocation.mergeHandshakeVerdict;
+    const okRow = { listener: 'main', until: 2000, paths: 'ok',
+                    guards: 'ok' };
+    const refusedRow = { listener: 'main', until: 1000, paths: 'refused' };
+    const one = merge(okRow, refusedRow);
+    const other = merge(refusedRow, okRow);
+    t.equal(JSON.stringify(one), JSON.stringify(other),
+            'Q. the merge is commutative');
+    t.check(one.paths === 'refused' && one.guards === 'ok' &&
+            one.until === 2000,
+            'Q. it keeps the refusal, whichever side it is on, and the ' +
+            'later until', JSON.stringify(one));
+    t.equal(JSON.stringify(merge(one, one)), JSON.stringify(one),
+            'Q. and is idempotent');
+    t.equal(JSON.stringify(merge(merge(one, okRow), refusedRow)),
+            JSON.stringify(one), 'Q. and merging either side again ' +
+            'changes nothing');
+    t.check(okRow.paths === 'ok' && refusedRow.until === 1000,
+            'Q. neither argument is changed');
+    revocation.resetCache();
+    revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', false);
+    revocation.recordHandshakeVerdict('main', goodLeaf, 'paths', true);
+    revocation.recordHandshakeVerdict('main', goodLeaf, 'guards', true);
+    revocation.keepHandshakeVerdict('main', goodLeaf);
+    t.equal(revocation.handshakeVerdict('main', goodLeaf, ['paths']), false,
+            'Q. an ok recorded after a refusal, and a renewal, leave the ' +
+            'refusal');
+    t.equal(revocation.handshakeVerdict('main', goodLeaf, ['guards']), false,
+            'Q. a refusal of the path rules answers false for a reader ' +
+            'asking the guards: a refusal is never out-voted');
+    t.equal(revocation.handshakeVerdict('custom:other', goodLeaf,
+                                        ['paths']), null,
+            'Q. another listener\'s record is not this one\'s');
+    revocation.recordHandshakeVerdict('ldaps', goodLeaf, 'guards', true);
+    t.equal(revocation.handshakeVerdict('ldaps', goodLeaf, ['guards']), true,
+            'Q. a listener whose own handshake held answers true');
+    t.equal(revocation.handshakeVerdict('ldaps', goodLeaf,
+                                        ['guards', 'paths']), null,
+            'Q. and null while a kind it asks is missing');
   } finally {
     tickets.sharesKey = realSharesKey;
     config.clearOverride('global.edgeProxies');
@@ -757,7 +822,8 @@ module.exports = {
             'path-rule verdict outside paranoid PKI mode, in every mode: a ' +
             'chain a path rule demoted is never trusted on resumption, in ' +
             'active-active a good chain waits for a withheld row and ' +
-            'nothing arriving fails closed, a single node does not wait, ' +
-            'and nothing is relayed to another cell unsettled (#3105)',
+            'nothing arriving fails closed, a single node does not demote, ' +
+            'nothing is relayed to another cell unsettled, and the record ' +
+            'never lets a refusal be written over (#3105)',
   run: run
 };

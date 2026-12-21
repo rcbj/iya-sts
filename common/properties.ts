@@ -696,6 +696,10 @@ class CommonProperties {
   static readonly PRESENTED_CHAIN_ENTRIES = 1024;
   // common/revocation_status.js
   static readonly PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+  // common/revocation_status.js: the rows of `tls.handshakeVerdicts` a
+  // process holds per realm before an `ok` row is forgotten to make room
+  // (#3105); a refusal is kept past it
+  static readonly HANDSHAKE_VERDICT_ENTRIES = 65536;
   // common/revocation_status.js
   static readonly ALL_REASONS = 0x1FE;
   // common/revocation_status.js

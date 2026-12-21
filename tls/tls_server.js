@@ -4066,14 +4066,14 @@ function nonNistCurvePeerCertificate(socket) {
 //
 // A RESUMED SESSION hands over the leaf alone, with OpenSSL's verdict of the
 // full handshake, so an Intermediate's signature cannot be asked again. The
-// demotion is therefore written down on the replicated row of the leaf,
-// `revocation_status.rememberGuardVerdict(leaf, false)`, which other nodes
-// pull, and `holdChainGuardVerdict()` below is what a resumption of it
+// demotion is therefore recorded for the listener and the leaf in
+// `tls.handshakeVerdicts` (`revocation_status.recordHandshakeVerdict()`,
+// #3105), which other nodes pull and merge so a refusal is never written
+// over, and `holdChainGuardVerdict()` below is what a resumption of it
 // meets, on this node or another (#3082).
 //
-// Shared state: none of its own. The record is `revocation_status`'s map,
-// written from this process's one thread, last write wins, and replicated
-// the way that module replicates it.
+// Shared state: none of its own. The record is `revocation_status`'s store,
+// argued there.
 // ---------------------------------------------------------------------------
 /**
  * Marks a connection whose verified client chain carries a SHA-224 or
@@ -4114,7 +4114,7 @@ function demoteWeakHashChain(socket, read, label) {
   socket.authorized = false;
   socket.authorizationError = 'ERR_STS_WEAK_SIGNATURE: ' + problem;
   if (!resumed) {
-    revocationStatus.rememberGuardVerdict(leafRaw, false);
+    recordVerdict(socket, label, leafRaw, 'guards', false);
   }
   log.warn(errorCodes.tag('STS-TLS-0104') + 'tls: a client certificate ' +
            'chain on ' + label + ' from ' + (socket.remoteAddress ||
@@ -4143,39 +4143,18 @@ function sessionResumed(socket) {
   }
 }
 
-// Whether paranoid PKI mode's hold is in force for a client certificate,
-// as `holdToPathRules()` asks it. Required lazily: `certificate_trust` is
-// loaded after this module. A check that cannot be made answers false, and
-// that only ever ADDS this module's own record and wait (below).
-function paranoidHoldInForce() {
-  log.debug("Entering paranoidHoldInForce().");
-  let inForce = false;
-  try {
-    inForce = require('../common/certificate_trust')
-      .applies('tls-client', realms.DEFAULT_ID) === true;
-  } catch (e) {
-    log.debug("Caught in paranoidHoldInForce(): " + ((e && e.message) || e));
-    inForce = false;
-  }
-  log.debug("Leaving paranoidHoldInForce(). " + inForce);
-  return inForce;
-}
-
 // ---------------------------------------------------------------------------
 // WHAT A RESUMED SESSION MEETS: THE CHAIN GUARDS' VERDICT, ON ANY NODE
-// (#3082, rcbj 2026-12-20: "close the gap").
+// (#3082, rcbj 2026-12-20: "close the gap"; its record is #3105's since
+// rcbj's redesign of 2026-12-21).
 //
 // A resumption hands this listener the leaf alone, so neither guard can ask
 // the Intermediates of the chain the session was made from: #3070's hash
 // guard demotes a chain with a SHA-224 link, and #212's curve guard closes a
 // connection whose chain has a key outside the NIST curves, but a session
-// resumed from either handshake presents only a leaf, which may hold. Under
-// paranoid PKI mode `resumedProblem()` and `awaitResumedChain()` already make
-// a resumption wait for its full handshake's verdict. Outside it, until this,
-// a demotion recorded on one node protected a resumption only on a node the
-// record had already reached; behind a balancer with the cluster's ticket
-// key (the main port and LDAPS) the next connection could resume first on
-// another, and its chain verified.
+// resumed from either handshake presents only a leaf, which may hold.
+// Behind a balancer with the cluster's ticket key (the main port and LDAPS)
+// the next connection can resume on another node from the one that refused.
 //
 // THE SESSION CANNOT CARRY THE VERDICT, AND THE RESUMPTION CANNOT BE REFUSED.
 // Node exposes no session-ticket data of the server's own (OpenSSL's
@@ -4185,45 +4164,37 @@ function paranoidHoldInForce() {
 // `secureConnection` the resumption has happened. What remains is to make the
 // verdict a precondition:
 //
-//   * EVERY FULL HANDSHAKE WHOSE CHAIN OPENSSL VERIFIED RECORDS ITS VERDICT
-//     for its leaf on the replicated `tls.presentedChains` row
-//     (`rememberGuardVerdict()`): false where either guard refused (the hash
-//     guard writes it, the curve guard's handler below), true where both
-//     held — in product; development writes true only to clear a false. It
-//     is a field of its own, NOT paranoid PKI mode's `held`: that is the
-//     path rules' verdict, and a session whose full handshake paranoid mode
-//     never held (one made before it was turned on) must stay unknown to
-//     `resumedProblem()`, whatever the guards concluded.
-//   * A RESUMED SESSION WHOSE LEAF IS RECORDED false IS DEMOTED, in every
-//     mode (`STS-TLS-0058`): that covers a curve refused on an Intermediate
-//     on this very node, which nothing covered before.
-//   * IN PRODUCT (where the hash guard is in force, `usesBrokenAlgorithms()`
-//     false) A RESUMED SESSION WITH NO RECORD HERE IS NOT TRUSTED UNTIL ONE
-//     ARRIVES: the socket is marked `stsResumedGuardPending` and
-//     `revocation_status.awaitResumedChain()` settles it before any request
-//     is answered or dispatched (`common/app.js` on the main port and the
-//     custom listeners; `holdConnectionsOn()` on LDAPS and the debugger's),
-//     pulling the store for at most `tls.resumedChainWaitMs`; a `true`
-//     arriving leaves it verified, `false` or nothing demotes it
-//     (`STS-TLS-0058`). Under paranoid PKI mode its own mark
-//     (`stsResumedHoldPending`) is what waits: a `held` of true is only ever
-//     written for a handshake both guards passed, since a demoted one never
-//     reaches the hold and a refused one is closed.
+//   * EVERY FULL HANDSHAKE WHOSE CHAIN OPENSSL VERIFIED RECORDS ITS VERDICT,
+//     in every mode, for this listener and its leaf, in
+//     `tls.handshakeVerdicts` (`revocation_status.recordHandshakeVerdict()`,
+//     kind `guards`): `refused` where either guard refused (the hash guard
+//     writes it, the curve guard's handler below), `ok` where both held. The
+//     store merges so that `refused` is never written over and never
+//     forgotten while a session made from it can resume; `revocation_status`
+//     argues it.
+//   * A RESUMED SESSION WHOSE RECORD HOLDS A REFUSAL IS DEMOTED
+//     (`STS-TLS-0058`), in every mode.
+//   * ONE WITH NO RECORD HERE, ON A LISTENER SEALING TICKETS UNDER THE KEY
+//     THE NODES SHARE (`resumptionMayComeFromAnotherNode()`), is not trusted
+//     until the record arrives: the socket is marked
+//     (`revocation_status.markVerdictPending()`) and `awaitResumedChain()`
+//     settles it before any request is answered or dispatched
+//     (`common/app.js` on the main port and the custom listeners;
+//     `holdConnectionsOn()` on LDAPS and the debugger's), pulling the store
+//     for at most `tls.resumedChainWaitMs`: `ok` leaves it verified, a
+//     refusal or nothing demotes it. ANYWHERE ELSE the session was made by
+//     this process, whose record was written before the handshake's first
+//     request and is never evicted, so OpenSSL's verdict stands — which
+//     also ends #3082's own stall, a good session on one node waiting and
+//     then demoted because its row had been evicted from a cache.
 //
-// Concurrency: the shared state is the `tls.presentedChains` row, a
-// replicated shared map, last write wins, written by each process from its
-// one thread. A resumed connection keeps `authorized` only when THIS node
-// holds `true` for its leaf, and only a full handshake whose guards held
-// writes `true`, so replication timing decides how long a good session
-// waits, never whether a demoted chain is trusted. Two full handshakes of
-// one leaf over different chains race, last write wins, and either answer is
-// sound: a leaf whose exact bytes verified through a chain the guards hold is
-// authentic, and a forgery made through a SHA-224 collision is other bytes,
-// with no such chain. A row evicted or past its `until` reads as no record,
-// and fails closed. Only a chain OpenSSL verified writes, so a client without
-// a certificate from a trusted CA cannot churn the store, and
-// `rememberGuardVerdict()` rewrites a row only when its verdict changes or
-// half its life has gone.
+// Concurrency: `revocation_status`'s, above `recordHandshakeVerdict()`. A
+// resumption keeps `authorized` only when THIS node holds `ok` and no
+// refusal for its listener and leaf, and only a full handshake whose guards
+// held writes `ok`, so replication timing decides how long a good session
+// waits, never whether a demoted chain is trusted. Only a chain OpenSSL
+// verified writes, so a client without a certificate from a trusted CA
+// cannot churn the store.
 // ---------------------------------------------------------------------------
 /**
  * Records the chain guards' verdict of a full handshake, and holds a resumed
@@ -4242,43 +4213,104 @@ function holdChainGuardVerdict(socket, read, label) {
     return false;
   }
   const leafRaw = read.chain[0].raw;
-  const held = revocationStatus.rememberedGuardVerdict(leafRaw);
-  const product = !serviceMode.usesBrokenAlgorithms();
   if (!sessionResumed(socket)) {
-    // Both guards held. In product this is the record a resumption anywhere
-    // will need; in development only an earlier demotion of the same leaf
-    // (an Intermediate re-issued) is cleared.
-    if (product || held === false) {
-      revocationStatus.rememberGuardVerdict(leafRaw, true);
-    }
+    // Both guards held: the record a resumption anywhere will need.
+    recordVerdict(socket, label, leafRaw, 'guards', true);
     log.debug("Leaving holdChainGuardVerdict(). Full handshake recorded.");
     return false;
   }
+  const listener = listenerIdOf(socket, label);
+  let held = null;
+  let why = 'its full handshake was refused, and this session resumes it';
+  try {
+    held = revocationStatus.handshakeVerdict(listener, leafRaw, ['guards']);
+    if (held === true) {
+      // A session in use keeps its record.
+      revocationStatus.keepHandshakeVerdict(listener, leafRaw);
+    }
+  } catch (e) {
+    // A record that cannot be read can only demote.
+    log.debug("Caught in holdChainGuardVerdict(): " +
+              ((e && e.message) || e));
+    held = false;
+    why = 'this session resumes a handshake whose verdict could not be read';
+  }
   if (held === false) {
-    const problem = 'its full handshake was refused, and this session ' +
-                    'resumes it';
     socket.authorized = false;
-    socket.authorizationError = 'ERR_STS_PATH_RULES: ' + problem;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: ' + why;
     log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
              'certificate on ' + label + ' from ' + (socket.remoteAddress ||
              'an unknown address') + ' is treated as unverified: ' +
-             problem + '.');
+             why + '.');
     audit.failure('STS-TLS-0058', {
       protocol: 'TLS', channel: 'tls', target: label,
       summary: 'a resumed client certificate was treated as unverified: ' +
-               problem,
+               why,
       outcome: 'refused'
     });
     log.debug("Leaving holdChainGuardVerdict(). Demoted.");
     return true;
   }
-  if (held === null && product && !paranoidHoldInForce()) {
-    socket.stsResumedGuardPending = true;
+  if (held === null && missingRecordFailsClosed(socket)) {
+    revocationStatus.markVerdictPending(socket, listener, 'guards');
     log.debug("Leaving holdChainGuardVerdict(). Pending.");
     return false;
   }
   log.debug("Leaving holdChainGuardVerdict(). " + held);
   return false;
+}
+
+// WHETHER A RESUMPTION THAT FINDS NO RECORD HERE IS HELD UNTIL ONE ARRIVES,
+// and demoted when none does (#3105's redesign): on a listener that may
+// resume a session another node made, whose record can be on its way; and
+// anywhere once this process has failed to record a verdict, which might
+// have been a refusal. Otherwise the session was made here, its record was
+// written before its first request and nothing evicts it, so OpenSSL's
+// verdict stands.
+function missingRecordFailsClosed(socket) {
+  log.debug("Entering missingRecordFailsClosed().");
+  const closed = verdictRecordFailed ||
+    resumptionMayComeFromAnotherNode(socket);
+  log.debug("Leaving missingRecordFailsClosed(). " + closed);
+  return closed;
+}
+
+// THE LISTENER A VERDICT IS RECORDED FOR (#3105's redesign): its registered
+// kind and id (`main`, `ldaps`, `debugger`, `custom:<id>`), which is the
+// same string on every node, so a session resumed on another node finds the
+// record its full handshake left. A listener nothing registered (a test's)
+// is named by its label. A HOT PATH (every handshake with a client
+// certificate), so no Entering/Leaving pair.
+function listenerIdOf(socket, label) {
+  const server = socket && socket.server;
+  const entry = server ? externalServers.find(function (one) {
+    return one.server === server;
+  }) : null;
+  if (entry) {
+    return entry.kind + (entry.realm ? ':' + entry.realm : '');
+  }
+  return 'listener:' + String(label || 'a listener');
+}
+
+// One kind of check's verdict of a full handshake, recorded for its
+// listener and leaf. A write that throws is logged with its code, and from
+// then on this process no longer takes a missing record for one evicted
+// rather than lost (`missingRecordFailsClosed()`): the record that failed
+// may have been a refusal, and a refusal may never be lost.
+let verdictRecordFailed = false;
+
+function recordVerdict(socket, label, leafRaw, kind, ok) {
+  log.debug("Entering recordVerdict(). " + kind);
+  try {
+    revocationStatus.recordHandshakeVerdict(listenerIdOf(socket, label),
+                                            leafRaw, kind, ok);
+  } catch (e) {
+    verdictRecordFailed = true;
+    log.error(errorCodes.tag('STS-TLS-0107') + 'tls: the ' + kind +
+              ' verdict of a client-certificate handshake on ' + label +
+              ' could not be recorded: ' + ((e && e.message) || e));
+  }
+  log.debug("Leaving recordVerdict().");
 }
 
 /**
@@ -4332,7 +4364,7 @@ function refuseNonNistCurveCertificatesOn(server, label) {
     // only kind whose resumption would be trusted.
     if (socket.authorized === true && !sessionResumed(socket) &&
         read.chain.length) {
-      revocationStatus.rememberGuardVerdict(read.chain[0].raw, false);
+      recordVerdict(socket, label, read.chain[0].raw, 'guards', false);
     }
     socket.getPeerCertificate = function () {
       log.debug("Entering getPeerCertificate() (refused).");
@@ -7631,6 +7663,7 @@ function holdToPathRules(socket, label) {
   // Whether the rules were asked: a full handshake whose check threw records
   // no verdict for its leaf.
   let asked = false;
+  let ruled = null;
   try {
     inForce = trust.applies('tls-client', realms.DEFAULT_ID);
     peer = socket.getPeerCertificate(true);
@@ -7640,6 +7673,9 @@ function holdToPathRules(socket, label) {
     if (!held.ok) {
       problem = { check: held.check, why: held.why, code: held.code };
     }
+    // What the rules alone said, before paranoid PKI mode adds its own: the
+    // verdict recorded for this listener and leaf in every mode.
+    ruled = problem;
     if (inForce) {
       problem = problem || resumedProblem(socket, peer);
       if (peer && peer.raw && (typeof socket.isSessionReused !== 'function' ||
@@ -7678,9 +7714,9 @@ function holdToPathRules(socket, label) {
   // null outside paranoid PKI mode, and a resumption of a demoted chain must
   // still meet its record, so the record is read here whether the rules
   // could be asked or not. A throw can only demote.
-  if (!inForce) {
-    problem = pathVerdictOfResumption(socket, peer, problem, asked);
-  }
+  problem = pathVerdictOfResumption(socket, label, peer,
+                                    { problem: problem, ruled: ruled,
+                                      asked: asked, inForce: inForce });
   if (problem) {
     socket.authorized = false;
     socket.authorizationError = 'ERR_STS_PATH_RULES: ' + problem.why;
@@ -7696,67 +7732,47 @@ function holdToPathRules(socket, label) {
 
 // ---------------------------------------------------------------------------
 // A RESUMED SESSION OUTSIDE PARANOID PKI MODE, AND THE PATH RULES (#3105,
-// rcbj 2026-12-21, following #3082).
+// rcbj 2026-12-21, following #3082; redesigned the same day).
 //
 // The rules above are asked of the chain OpenSSL built, and a resumption
 // hands over the leaf alone, with its issuer completed from this listener's
 // anchors: the Intermediate that broke a rule at the full handshake is never
 // asked again, so a session resumed from a demoted handshake verified, on
 // this node and on any other that shares the ticket key. Paranoid PKI mode
-// closed that for itself (`resumedProblem()`, its `held`); outside it this
-// does, by #3082's mechanism and with a field of its own:
+// closes that for itself (`resumedProblem()`, its `held`); outside it this
+// does, through the same record as the chain guards':
 //
-//   * A FULL HANDSHAKE whose chain OpenSSL verified records the rules'
-//     verdict for its leaf on the replicated `tls.presentedChains` row
-//     (`revocation_status.rememberPathVerdict()`): false where a rule broke,
-//     true where every rule held. NOT the guards' field: the row is the
-//     leaf's, and the guards write theirs on LDAPS and the debugger's
-//     listener too, where these rules are not asked outside paranoid mode,
-//     so a `guards: true` from there would overwrite a refusal from here.
-//     Only this function writes `paths`. A check that threw writes nothing,
-//     and a resumption of that handshake is treated as one with no record.
-//   * A RESUMED SESSION recorded false is demoted at once (`STS-TLS-0058`),
-//     and a resumption read true or false refreshes its row, so a session in
-//     use keeps its record. ONE WITH NO RECORD HERE, ON A LISTENER SEALING
-//     TICKETS UNDER THE KEY THE NODES SHARE, where the record may still be
-//     on its way, is marked `stsResumedPathPending`, and
-//     `revocation_status.awaitResumedChain()` (`common/app.js`'s middleware,
-//     above every reader of `authorized` there) settles it before any
-//     request is answered or relayed, pulling the store for at most
-//     `tls.resumedChainWaitMs`: true leaves it verified, false or nothing
-//     demotes it. Anywhere else the session was made by this process, a
-//     missing record is a row evicted or expired rather than one in
-//     transit, and OpenSSL's verdict stands
-//     (`resumptionMayComeFromAnotherNode()`). Until it is settled, nothing
-//     records or forwards the session as verified
-//     (`revocationStatus.resumedVerdictPending()`, asked by
-//     `recordClientCertificate()` and `request_pool.peerOf()`). The record
-//     is read after the hold's try, so a throw there can only demote. A
-//     handshake made under paranoid PKI mode left `held`, not `paths`, and
-//     `rememberedPathVerdict()` reads `held` then. IN EVERY MODE, because these
-//     rules demote in every mode — unlike the guards' wait, which is
-//     product's because the hash guard is.
+//   * A FULL HANDSHAKE whose chain OpenSSL verified records what the rules
+//     ALONE said, for this listener and its leaf, in `tls.handshakeVerdicts`
+//     (kind `paths`; `revocation_status.recordHandshakeVerdict()`), in every
+//     mode and under paranoid PKI mode too, so a session made while that
+//     mode was on and resumed after it was turned off meets a verdict of its
+//     own handshake rather than a field written for something else. A check
+//     that threw records nothing.
+//   * A RESUMED SESSION whose record holds a refusal — of the rules or of the
+//     guards — is demoted at once (`STS-TLS-0058`). One with no record here,
+//     where `missingRecordFailsClosed()` says it may be on its way, is marked
+//     (`markVerdictPending()`) and `awaitResumedChain()` settles it before
+//     any request is answered or relayed (`common/app.js`'s middleware, above
+//     every reader of `authorized` there): `ok` leaves it verified, a refusal
+//     or nothing demotes it. Until it is settled nothing records or forwards
+//     the session as verified (`revocationStatus.resumedVerdictPending()`).
+//     The record is read after the hold's try, so a throw there can only
+//     demote. IN EVERY MODE, because these rules demote in every mode.
 //
-// Concurrency: the shared state is that row, a replicated shared map, last
-// write wins, written by each process from its one thread synchronously in
-// `secureConnection`, before node's HTTP parser reads the first request. A
-// resumption keeps `authorized` only when THIS node holds `paths: true` for
-// its leaf, and only a full handshake whose chain met the rules writes it,
-// so replication timing decides how long a good session waits, never
-// whether a demoted chain is trusted. Two full handshakes of one leaf over
-// different chains: last write wins, and either answer is sound — a leaf
-// these rules exist for verifies only through the path that breaks them,
-// and so never earns true. An evicted or expired row reads as no record and
-// fails closed. Only a chain OpenSSL verified writes, and a row is rewritten
-// only when its verdict changes or half its life has gone.
+// Concurrency: `revocation_status`'s, above `recordHandshakeVerdict()`: the
+// store merges so that a refusal is never written over, out-voted or
+// evicted, and only a full handshake whose chain met the rules writes `ok`.
 // ---------------------------------------------------------------------------
 // The rules' verdict of a full handshake recorded, and a resumption held to
-// it. `problem` is what the rules said of what this connection presented,
-// for a socket OpenSSL verified, and `asked` whether they could be asked;
+// it. `how.problem` is what the hold decided for this connection,
+// `how.ruled` what the rules alone said, `how.asked` whether they could be
+// asked and `how.inForce` whether paranoid PKI mode's hold is in force;
 // `peer` is null when the certificate could not be read. The answer is the
 // problem to demote it for, or null. Every failure on a resumption demotes.
-function pathVerdictOfResumption(socket, peer, problem, asked) {
+function pathVerdictOfResumption(socket, label, peer, how) {
   log.debug("Entering pathVerdictOfResumption().");
+  const problem = how.problem;
   const resumed = sessionResumed(socket);
   const unsettled = {
     check: 'path', code: 'STS-TLS-0058',
@@ -7765,34 +7781,29 @@ function pathVerdictOfResumption(socket, peer, problem, asked) {
   };
   if (!peer || !peer.raw || !peer.raw.length) {
     log.debug("Leaving pathVerdictOfResumption(). No certificate read.");
-    return resumed ? (problem || unsettled) : problem;
+    return resumed && !how.inForce ? (problem || unsettled) : problem;
   }
   if (!resumed) {
-    if (asked) {
-      try {
-        revocationStatus.rememberPathVerdict(peer.raw, !problem);
-      } catch (e) {
-        // Unrecorded: a resumption of it meets no record, and fails closed
-        // where one could be on its way.
-        log.debug("Caught in pathVerdictOfResumption(): " +
-                  ((e && e.message) || e));
-      }
+    if (how.asked) {
+      recordVerdict(socket, label, peer.raw, 'paths', !how.ruled);
     }
     log.debug("Leaving pathVerdictOfResumption(). Recorded.");
     return problem;
   }
-  if (problem) {
-    // The leaf itself breaks a rule, whatever its full handshake said.
-    log.debug("Leaving pathVerdictOfResumption(). The leaf.");
+  if (how.inForce || problem) {
+    // Paranoid PKI mode's hold settles its own resumptions; and the leaf
+    // itself breaks a rule, whatever its full handshake said.
+    log.debug("Leaving pathVerdictOfResumption(). Decided.");
     return problem;
   }
+  const listener = listenerIdOf(socket, label);
   let held = null;
   try {
-    held = revocationStatus.rememberedPathVerdict(peer.raw);
-    if (held !== null) {
-      // A session in use keeps its record: rewritten only when half its
-      // life has gone, so a resumption costs no replicated write otherwise.
-      revocationStatus.rememberPathVerdict(peer.raw, held);
+    held = revocationStatus.handshakeVerdict(listener, peer.raw, ['paths']);
+    if (held === true) {
+      // A session in use keeps its record: renewed only when half its life
+      // has gone, so a resumption costs no replicated write otherwise.
+      revocationStatus.keepHandshakeVerdict(listener, peer.raw);
     }
   } catch (e) {
     log.debug("Caught in pathVerdictOfResumption(): " +
@@ -7806,8 +7817,8 @@ function pathVerdictOfResumption(socket, peer, problem, asked) {
              why: 'its full handshake was refused, and this session ' +
                   'resumes it' };
   }
-  if (held === null && resumptionMayComeFromAnotherNode(socket)) {
-    socket.stsResumedPathPending = true;
+  if (held === null && missingRecordFailsClosed(socket)) {
+    revocationStatus.markVerdictPending(socket, listener, 'paths');
   }
   log.debug("Leaving pathVerdictOfResumption(). " + held);
   return null;
@@ -7821,10 +7832,11 @@ function pathVerdictOfResumption(socket, peer, problem, asked) {
 // `tls.mainPortSharedTickets` off; any listener outside active-active,
 // where no shared key exists — resumes only from its own key and this
 // process's TLS 1.2 session cache, so a session resumed there was made here
-// and no record can still be on its way. A missing record there is a row
-// evicted (`PRESENTED_CHAIN_ENTRIES`, oldest first) or expired, and waiting
-// for it would only stall a good session for `tls.resumedChainWaitMs` and
-// then demote it: OpenSSL's verdict stands instead, as before #3105. Read at
+// and no record can still be on its way. Its record was written before its
+// first request and nothing evicts it, so a session made here meets it;
+// waiting for one that is not here would only stall a good session for
+// `tls.resumedChainWaitMs` and then demote it (`missingRecordFailsClosed()`
+// says when this process waits anyway). Read at
 // the call, through the module, so it follows a rotation or a switch. A
 // socket with no listener to ask, or a check that cannot be made, answers
 // true, which only ever adds the wait.
@@ -7908,7 +7920,7 @@ function holdConnectionsOn(server, label) {
       // (#3082, `holdChainGuardVerdict()`) waits for it here as under
       // paranoid PKI mode, paused, and the debugger's requests through
       // `settledRequest()`: settled, it is demoted unless the verdict held.
-      if (socket.stsResumedGuardPending) {
+      if (revocationStatus.resumedVerdictPending(socket)) {
         socket.pause();
         socket.certificateTrustSettled = revocationStatus
           .awaitResumedChain(socket, { verdictOnly: true })

@@ -1,5 +1,5 @@
 ---
-title: "A TLS session resumed on any node gets its full handshake's path-rule verdict"
+title: "A resumed TLS session is held to its full handshake's refusal on every node, and the refusal is never lost"
 kind: security
 issue: 3105
 pr: 3106
@@ -10,41 +10,46 @@ On the main port and the custom listeners, every client certificate chain
 that OpenSSL verifies is also held to this service's path rules (#201). A
 chain that breaks one of them is unverified. A resumed TLS session carries
 the client's certificate but not the chain above it, so the rules could not
-be asked of it again.
+be asked of it again. Outside paranoid PKI mode, a session resumed from a
+handshake that broke a path rule therefore authenticated with that chain,
+on the same node and on any other that shares the session-ticket key, in
+every mode.
 
-Outside paranoid PKI mode, a session resumed from a handshake that broke a
-path rule therefore authenticated with that chain. This happened on the same
-node and on any other node that shares the session-ticket key. It happened
-in every mode.
+#3082 recorded the SHA-224 and curve checks' verdicts for resumed sessions.
+That record was kept in a bounded cache, where a refusal could be pushed out
+by newer certificates or replaced by a later write.
 
-Now every full handshake records the path rules' verdict, and the record
-replicates to every node, as #3082 did for the SHA-224 and curve checks:
+Now every full handshake records what the SHA-224 and curve checks and the
+path rules said, per listener and client certificate, in a store that
+replicates to every node and merges so that a refusal always wins:
 
-* A resumed session whose full handshake broke a path rule is unverified
-  (`STS-TLS-0058`).
-* In an active-active cluster, on a listener that shares the cluster's
-  session-ticket key (the main port, unless `tls.mainPortSharedTickets` is
-  off), a resumed session whose record has not reached the node waits for
-  it before any request is answered or relayed to another cell, for at
-  most `tls.resumedChainWaitMs`. It is verified
-  only if the record says the chain met the rules. This applies in
-  development mode as well as product, because the rules demote in both.
-* On a single node, in an active-passive pair, and on a listener that does
-  not share the ticket key (a custom listener), a session always resumes on
-  the node that made it, so the path-rule verdict is not waited for. If
-  its record has been dropped from the store, OpenSSL's verdict stands, as
-  before.
-* A resumed session whose verdict is still being settled is no longer
-  relayed to another cell as verified, recorded as an authentication, or
+* A recorded refusal is never overwritten: not by a later handshake that
+  passed, not by another node's copy, and not to make room. It stays until
+  every session made from that handshake has expired.
+* A resumed session whose full handshake was refused is unverified
+  (`STS-TLS-0058`), in every mode.
+* On a listener that shares an active-active cluster's session-ticket key
+  (the main port unless `tls.mainPortSharedTickets` is off, and LDAPS), a
+  resumed session whose record has not reached the node waits for it
+  before any request is answered or relayed to another cell, for at most
+  `tls.resumedChainWaitMs`, and is verified only if the record says the
+  chain passed. This now applies in development mode too.
+* On a single node, in an active-passive pair, and on a listener with
+  tickets of its own, a session resumes on the node that made it and finds
+  its record there, so nothing waits. A good session in product no longer
+  waits and is then refused because its record was pushed out of the
+  cache.
+* A resumed session whose verdict is still being settled is not relayed to
+  another cell as verified, not recorded as an authentication, and not
   trusted as a TLS-terminating proxy forwarding a client certificate.
 * A session made while paranoid PKI mode was on, and resumed after it was
-  turned off, keeps the verdict paranoid mode gave its full handshake.
-* Paranoid PKI mode is unchanged.
+  turned off, is held to its own handshake's path-rule verdict.
+* A certificate refused on a listener stays refused for that listener's
+  resumed sessions until its record expires, even after a full handshake
+  through a chain that passes. That handshake itself is judged on its own.
 
-**Upgrading.** Nothing to run. In an active-active cluster, a client whose
-session resumes on another node before the record replicates may wait up to
-`tls.resumedChainWaitMs` (2000 ms by default) on its first request. A
-session resumed just after the upgrade, from a full handshake made before
-it, has no record. After that wait it is unverified until the client's next
-full handshake. See
+**Upgrading.** Nothing to run. A session resumed on a shared-key listener
+just after the upgrade, from a full handshake made before it, has no record:
+after `tls.resumedChainWaitMs` it is unverified until the client's next full
+handshake. See
 [A resumed session on another node](tls.md#a-resumed-session-on-another-node).

@@ -673,14 +673,6 @@ function rememberChain(raw, chain) {
   if (held && typeof held.held === 'boolean') {
     row.held = held.held;
   }
-  // And the chain guards' verdict (#3082) and the path rules' (#3105), for
-  // the same reason.
-  if (held && typeof held.guards === 'boolean') {
-    row.guards = held.guards;
-  }
-  if (held && typeof held.paths === 'boolean') {
-    row.paths = held.paths;
-  }
   presentedChains.set(key, row);
   log.debug("Leaving rememberChain().");
 }
@@ -729,113 +721,251 @@ function rememberedHold(raw) {
   return known ? held.held : null;
 }
 
-// WHAT THE CHAIN GUARDS SAID OF THIS LEAF (#3082): `tls_server.js`'s hash
-// guard (#3070) and curve guard (#212), which ask the whole chain at a full
-// handshake and cannot at a resumption. A field of its own beside the hold's,
-// not the hold's: paranoid PKI mode's verdict is the path rules', and a
-// session whose full handshake that mode never held must stay unknown to it
-// (`resumedProblem()`), whatever the guards concluded. The same row, so it
-// replicates with the chain and the hold's verdict, and `rememberChain()`
-// keeps it.
-/**
- * Remembers what the chain guards said of a leaf on a full handshake.
- *
- * @param raw - the leaf's DER
- * @param ok - whether both guards held
- */
-function rememberGuardVerdict(raw, ok) {
-  log.debug("Entering rememberGuardVerdict().");
-  rememberVerdictField(raw, 'guards', ok);
-  log.debug("Leaving rememberGuardVerdict().");
-}
+// ---------------------------------------------------------------------------
+// WHAT A FULL HANDSHAKE'S CHECKS SAID, FOR EVERY SESSION RESUMED FROM IT
+// (#3105, rcbj's redesign of 2026-12-21: "a refusal may never be lost,
+// overwritten or out-voted").
+//
+// A resumed session hands a listener the leaf alone, with OpenSSL's verdict
+// of the full handshake, so what this service asks of the CHAIN after
+// OpenSSL — `tls_server.js`'s hash and curve guards (#3070, #212: kind
+// `guards`) and #201's path rules (kind `paths`) — cannot be asked again.
+// Their verdict of the full handshake is written here, and a resumption,
+// on this node or another that shares the ticket key, is held to it.
+//
+// IT REPLACES TWO FIELDS ON `tls.presentedChains` (#3082's `guards`,
+// #3105's first `paths`). That row is a cache: last write wins, the oldest
+// of 1024 dropped when full, and every write a copy of the whole row. So a
+// refusal could be evicted, overwritten by another handshake's `true`, or
+// put back to `true` by a copy made before it arrived.
+//
+//   * PER REALM AT ITS DECLARATION (`tests/realm_isolation.js`), in the
+//     partition of the realm whose rules decided the verdict: every
+//     listener asks `tls-client` trust of the default realm today.
+//   * KEYED BY (LISTENER, LEAF): the listener's registered kind and id
+//     (`main`, `ldaps`, `debugger`, `custom:<id>`), the same string on every
+//     node, so a verdict asked on one listener never meets another's. NOT
+//     its anchor set: a rotation would move the key, and a refusal would no
+//     longer be found by sessions that outlive it.
+//   * MONOTONIC (`mergeHandshakeVerdict()`): per kind absent < ok <
+//     refused, and the later `until`. Every write is that merge — the
+//     local `set()` with what is held, the flush with the row read under
+//     its lock (`mergeRow`), an arriving change with the local copy
+//     (`mergeOnApply`) — so `refused` is written over `ok` and never the
+//     reverse, and nothing writes a copy of a row it read earlier.
+//   * A REFUSAL IS NEVER EVICTED. A row leaves only when its `until` has
+//     passed, which is at least every listener's session lifetime after
+//     its last full handshake or resumption: from this process's memory
+//     through `dropHeld()`, which journals no delete, so a node whose copy
+//     expired cannot delete a row another node has just renewed; from the
+//     database by `persistence.minted-expiry-purge`, by the `expires_at`
+//     the merged row carries. At the bound (`HANDSHAKE_VERDICT_ENTRIES`) an
+//     `ok` row is forgotten from THIS process's memory to make room —
+//     which only makes a resumption of it wait and fail closed on a
+//     shared-key listener — and a refusal is written whatever the bound
+//     says (`STS-TLS-0106` past it).
+//   * CELL-TIER (`persistence/tiers.js`), beside `tls.sessionTicketKey`: a
+//     ticket resumes only inside the cell whose key sealed it.
+//
+// Concurrency: the shared state is a row per (listener, leaf), written by
+// each process from its one thread, synchronously in `secureConnection`,
+// before node's HTTP parser reads a request, and replicated by the change
+// log. The merge is commutative, associative and idempotent, so neither the
+// order two nodes write in nor the order a node pulls in can change the
+// answer; a resumption keeps `authorized` only when this node holds `ok`
+// for every kind its listener asks and `refused` for none, and only a
+// handshake whose checks held writes `ok`. Replication timing decides how
+// long a good session waits, never whether a refused one is trusted.
+// ---------------------------------------------------------------------------
+const VERDICT_KINDS = ['guards', 'paths'];
+const VERDICT_RANK = { ok: 1, refused: 2 };
+const HANDSHAKE_VERDICT_ENTRIES =
+  CommonProperties.HANDSHAKE_VERDICT_ENTRIES;
 
-/**
- * What the chain guards said of a leaf on its full handshake.
- *
- * @param raw - the leaf's DER
- * @returns true, false, or null when nothing is remembered
- */
-function rememberedGuardVerdict(raw) {
-  log.debug("Entering rememberedGuardVerdict().");
-  const verdict = rememberedVerdictField(raw, 'guards');
-  log.debug("Leaving rememberedGuardVerdict().");
-  return verdict;
-}
-
-// WHAT THE PATH RULES SAID OF THIS LEAF OUTSIDE PARANOID PKI MODE (#3105):
-// `tls_server.js`'s `holdToPathRules()` (#201), which asks `pki`'s rules of
-// the chain OpenSSL built at a full handshake, and at a resumption sees the
-// leaf alone. A field of its own, beside the guards' and the hold's, because
-// the row is the LEAF's and not the listener's: the guards write theirs on
-// every guarded listener, LDAPS and the debugger's included, where these
-// rules are not asked outside paranoid mode, so a `guards: true` from there
-// would have overwritten a path rule's refusal on the main port. Only
-// `holdToPathRules()` writes this one, and only where it asks the rules.
-// Paranoid PKI mode keeps its own verdict (`held`), which includes these
-// rules, and neither reads nor writes this.
-/**
- * Remembers what the path rules said of a leaf on a full handshake.
- *
- * @param raw - the leaf's DER
- * @param ok - whether the chain met every path rule
- */
-function rememberPathVerdict(raw, ok) {
-  log.debug("Entering rememberPathVerdict().");
-  rememberVerdictField(raw, 'paths', ok);
-  log.debug("Leaving rememberPathVerdict().");
-}
-
-// A HANDSHAKE MADE UNDER PARANOID PKI MODE WROTE `held` AND NO `paths`
-// (#3105 review): its hold asked these rules and more, so when an operator
-// turns paranoid mode off, a session resumed from it is held to that
-// verdict rather than to none. `held` true means the rules held; false may
-// be a rule or one of paranoid mode's own checks, and the session stays
-// demoted either way, which is the side to err on.
-/**
- * What the path rules said of a leaf on its full handshake, outside paranoid
- * PKI mode; for a handshake made under it, what its hold said.
- *
- * @param raw - the leaf's DER
- * @returns true, false, or null when nothing is remembered
- */
-function rememberedPathVerdict(raw) {
-  log.debug("Entering rememberedPathVerdict().");
-  const own = rememberedVerdictField(raw, 'paths');
-  const verdict = own !== null ? own : rememberedVerdictField(raw, 'held');
-  log.debug("Leaving rememberedPathVerdict().");
-  return verdict;
-}
-
-// One verdict field of a leaf's row, written only when it changes or half the
-// row's life has gone: every full handshake with a client certificate would
-// otherwise be a replicated write. Written from this process's one thread,
-// last write wins, replicated with the row.
-function rememberVerdictField(raw, field, ok) {
-  log.debug("Entering rememberVerdictField(). " + field);
-  const key = leafKey(raw);
-  const held = presentedChains.get(key);
-  const life = presentedChainLifetimeMs();
-  const now = Date.now();
-  if (!held || held[field] !== !!ok || Number(held.until) - now <= life / 2) {
-    const row = held ? Object.assign({}, held) : { chain: [] };
-    row.until = now + life;
-    row[field] = !!ok;
-    if (!held) {
-      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
-                             { counter: presentedCount });
+// THE ONE WAY TWO COPIES OF A ROW BECOME ONE. Pure: neither argument is
+// changed. A HOT PATH (every write, every flush of the store and every
+// arriving change), so no Entering/Leaving pair — one would drown the log.
+function mergeHandshakeVerdict(mine, theirs) {
+  const a = mine && typeof mine === 'object' ? mine : {};
+  const b = theirs && typeof theirs === 'object' ? theirs : {};
+  const out = {
+    listener: String(a.listener || b.listener || ''),
+    until: Math.max(Number(a.until) || 0, Number(b.until) || 0)
+  };
+  VERDICT_KINDS.forEach(function (kind) {
+    const ra = VERDICT_RANK[a[kind]] || 0;
+    const rb = VERDICT_RANK[b[kind]] || 0;
+    if (ra || rb) {
+      out[kind] = ra >= rb ? a[kind] : b[kind];
     }
-    presentedChains.set(key, row);
-  }
-  log.debug("Leaving rememberVerdictField().");
+  });
+  return out;
 }
 
-// A HOT PATH: read per pull while a resumed session waits, so no
-// Entering/Leaving pair — one would drown the log.
-function rememberedVerdictField(raw, field) {
-  const held = presentedChains.get(leafKey(raw));
-  const known = held && Number(held.until) > Date.now() &&
-                typeof held[field] === 'boolean';
-  return known ? held[field] : null;
+const handshakeVerdicts = realms.map({
+  persist: 'tls.handshakeVerdicts',
+  retain: 'keep',
+  expiresAt: realms.expiryField('until', 1),
+  mergeRow: mergeHandshakeVerdict,
+  mergeOnApply: true
+});
+let handshakeVerdictCount = NO_COUNT;
+let pastBoundSaid = false;
+
+// The partition every listener's verdicts are in: the default realm's,
+// whose `tls-client` trust each of them asks. A HOT PATH, no pair.
+function verdictsHere() {
+  return handshakeVerdicts.realmMap(realms.DEFAULT_ID);
+}
+
+// A HOT PATH: one per handshake and per pull while waiting, no pair.
+function verdictKey(listener, raw) {
+  return stsCrypto.digest('sha256', 'tls-handshake-verdict\n' +
+                          String(listener) + '\n' + leafKey(raw), 'hex');
+}
+
+// Room for one more row: the first `ok`-only row this process holds is
+// forgotten here (never journalled as a delete), and a refusal goes in
+// whatever is left. Nothing with a refusal in it is ever chosen.
+function makeRoomForVerdict(store, refusing) {
+  log.debug("Entering makeRoomForVerdict().");
+  if (store.size < HANDSHAKE_VERDICT_ENTRIES) {
+    log.debug("Leaving makeRoomForVerdict(). Room.");
+    return true;
+  }
+  let dropped = false;
+  for (const [key, row] of store) {
+    const refusal = VERDICT_KINDS.some(function (kind) {
+      return row && row[kind] === 'refused';
+    });
+    if (!refusal &&
+        handshakeVerdicts.dropHeld(realms.DEFAULT_ID, key) === true) {
+      if (typeof handshakeVerdictCount.evicted === 'function') {
+        handshakeVerdictCount.evicted(1);
+      }
+      dropped = true;
+      break;
+    }
+  }
+  if (!dropped && refusing && !pastBoundSaid) {
+    pastBoundSaid = true;
+    log.warn(errorCodes.tag('STS-TLS-0106') + 'tls: the record of ' +
+             'refused client-certificate handshakes holds ' + store.size +
+             ' rows, every one a refusal, past its bound of ' +
+             HANDSHAKE_VERDICT_ENTRIES + '; refusals are kept anyway, ' +
+             'because forgetting one would let a session resumed from it ' +
+             'verify.');
+  }
+  log.debug("Leaving makeRoomForVerdict(). " + dropped);
+  return dropped || refusing;
+}
+
+/**
+ * Records what one kind of check said of a full handshake's chain, for
+ * every session resumed from it on that listener.
+ *
+ * @param listener - the listener's id, the same on every node
+ * @param raw - the leaf's DER
+ * @param kind - `guards` or `paths`
+ * @param ok - whether the chain met them
+ */
+function recordHandshakeVerdict(listener, raw, kind, ok) {
+  log.debug("Entering recordHandshakeVerdict(). " + kind);
+  if (VERDICT_KINDS.indexOf(kind) === -1) {
+    log.debug("Leaving recordHandshakeVerdict(). Unknown kind.");
+    throw new Error('recordHandshakeVerdict(): unknown kind ' + kind);
+  }
+  const store = verdictsHere();
+  const key = verdictKey(listener, raw);
+  const held = store.get(key);
+  const now = Date.now();
+  const life = presentedChainLifetimeMs();
+  const patch = { listener: String(listener), until: now + life };
+  patch[kind] = ok ? 'ok' : 'refused';
+  const merged = mergeHandshakeVerdict(held, patch);
+  if (held && held[kind] === merged[kind] &&
+      Number(held.until) - now > life / 2) {
+    // A rewrite would change nothing a reader asks: every full handshake
+    // with a client certificate would otherwise be a replicated write.
+    log.debug("Leaving recordHandshakeVerdict(). Already held.");
+    return;
+  }
+  if (!held && !makeRoomForVerdict(store, !ok)) {
+    // Not recorded: a resumption of it finds nothing, which fails closed
+    // where it may resume on another node and leaves OpenSSL's `ok`
+    // standing elsewhere — what an `ok` would have said.
+    log.debug("Leaving recordHandshakeVerdict(). No room for an ok.");
+    return;
+  }
+  store.set(key, merged);
+  log.debug("Leaving recordHandshakeVerdict(). " + merged[kind]);
+}
+
+/**
+ * Keeps a listener's record of a leaf for another session lifetime, when
+ * half of it has gone; for a resumption that met it.
+ *
+ * @param listener - the listener's id
+ * @param raw - the leaf's DER
+ */
+function keepHandshakeVerdict(listener, raw) {
+  log.debug("Entering keepHandshakeVerdict().");
+  const store = verdictsHere();
+  const key = verdictKey(listener, raw);
+  const held = store.get(key);
+  const now = Date.now();
+  const life = presentedChainLifetimeMs();
+  if (held && Number(held.until) - now <= life / 2) {
+    // Through the merge, with `until` alone: the verdicts are what is held
+    // (and, at the flush, what the stored row says), never a copy's.
+    store.set(key, mergeHandshakeVerdict(held,
+      { listener: String(listener), until: now + life }));
+  }
+  log.debug("Leaving keepHandshakeVerdict().");
+}
+
+// What a listener's record says of a leaf: false when any check refused
+// its full handshake, true when every kind asked held, null while one is
+// missing or the row has expired. A refusal of a kind not asked still
+// answers false: a refusal is never out-voted. A HOT PATH (per resumption
+// and per pull while waiting), so no Entering/Leaving pair.
+function handshakeVerdict(listener, raw, kinds) {
+  const held = verdictsHere().get(verdictKey(listener, raw));
+  if (held) {
+    handshakeVerdictCount.hit();
+  } else {
+    handshakeVerdictCount.miss();
+  }
+  if (!held || !(Number(held.until) > Date.now())) {
+    return null;
+  }
+  if (VERDICT_KINDS.some(function (kind) {
+    return held[kind] === 'refused';
+  })) {
+    return false;
+  }
+  return (kinds || []).every(function (kind) {
+    return held[kind] === 'ok';
+  }) ? true : null;
+}
+
+/**
+ * Marks a resumed session as waiting for its listener's record of one kind
+ * of check; `awaitResumedChain()` settles it.
+ *
+ * @param socket - the TLS socket
+ * @param listener - the listener's id
+ * @param kind - `guards` or `paths`
+ */
+function markVerdictPending(socket, listener, kind) {
+  log.debug("Entering markVerdictPending(). " + kind);
+  const wanted = socket.stsResumedVerdictWanted ||
+    { listener: String(listener), kinds: [] };
+  if (wanted.kinds.indexOf(kind) === -1) {
+    wanted.kinds.push(kind);
+  }
+  socket.stsResumedVerdictWanted = wanted;
+  log.debug("Leaving markVerdictPending().");
 }
 
 // A HOT PATH: one lookup per resumed connection and per pull while waiting,
@@ -930,60 +1060,51 @@ function awaitResumedChain(socket, options) {
 }
 
 // WHETHER A RESUMED SESSION'S VERDICT IS STILL TO BE SETTLED (#3105 review):
-// paranoid PKI mode's hold (#1360), the chain guards' (#3082) or the path
-// rules' (#3105). Until `awaitResumedChain()` settles it, `authorized` is
-// OpenSSL's `true` for a chain this process may already have demoted, so
-// every reader that records or forwards a verdict — `tls_server.js`'s
-// `recordClientCertificate()`, `request_pool.peerOf()` — treats such a socket
-// as unverified. One predicate, so the readers cannot disagree.
+// paranoid PKI mode's hold (#1360), or its listener's record of the chain
+// guards and the path rules (`stsResumedVerdictWanted`, #3105's redesign).
+// Until `awaitResumedChain()` settles it, `authorized` is OpenSSL's `true`
+// for a chain this process may already have demoted, so every reader that
+// records or forwards a verdict — `tls_server.js`'s
+// `recordClientCertificate()`, `request_pool.peerOf()`, the RFC 9440
+// adopter — treats such a socket as unverified. One predicate, so the
+// readers cannot disagree.
 /**
  * Says whether a socket's resumed-session verdict is still pending.
  *
  * @param socket - a TLS socket
- * @returns true while a hold, guard or path-rule verdict is awaited
+ * @returns true while a hold or a listener's record is awaited
  */
 function resumedVerdictPending(socket) {
   log.debug("Entering resumedVerdictPending().");
   const pending = !!(socket && (socket.stsResumedHoldPending ||
-                                socket.stsResumedGuardPending ||
-                                socket.stsResumedPathPending));
+                                socket.stsResumedVerdictWanted));
   log.debug("Leaving resumedVerdictPending(). " + pending);
   return pending;
 }
 
-// A RESUMED SESSION WHOSE HOLD IS NOT KNOWN HERE YET (#1360). The hold ran on
-// whichever node saw the full handshake and its verdict is on its way in the
-// same row as the chain, so the hold cannot answer inside the handshake that
-// resumes. It leaves the socket marked, this settles it before any request is
-// answered, and what nothing established after the wait is demoted.
-// THE CHAIN GUARDS' VERDICT IS SETTLED THE SAME WAY (#3082): in product,
-// outside paranoid PKI mode, `tls_server.js`'s `holdChainGuardVerdict()`
-// marks a resumed session whose leaf has no record here
-// (`stsResumedGuardPending`), and the same rule applies to it. SO IS THE
-// PATH RULES' (#3105), in every mode outside paranoid PKI mode:
-// `holdToPathRules()` marks `stsResumedPathPending`. A socket marked by both
-// needs both: either one refused, or either one missing, demotes it.
+// A RESUMED SESSION WHOSE VERDICT IS NOT KNOWN HERE YET. Paranoid PKI mode's
+// hold (#1360) ran on whichever node saw the full handshake, and its verdict
+// is on its way in the same row as the chain; the listener's record of the
+// chain guards and the path rules (#3105) is on its way in
+// `tls.handshakeVerdicts`. Neither can answer inside the handshake that
+// resumes, so the socket is left marked, this settles it before any request
+// is answered, and what nothing established after the wait is demoted. A
+// socket marked for both needs both.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
-  if (!socket || (!socket.stsResumedHoldPending &&
-                  !socket.stsResumedGuardPending &&
-                  !socket.stsResumedPathPending)) {
+  if (!resumedVerdictPending(socket)) {
     log.debug("Leaving settleResumedHold(). Nothing pending.");
     return;
   }
   const holdPending = !!socket.stsResumedHoldPending;
-  const guardPending = !!socket.stsResumedGuardPending;
-  const pathPending = !!socket.stsResumedPathPending;
+  const wanted = socket.stsResumedVerdictWanted || null;
   socket.stsResumedHoldPending = false;
-  socket.stsResumedGuardPending = false;
-  socket.stsResumedPathPending = false;
-  // The verdict the socket was marked for: the hold's, or the guards' and
-  // the path rules'.
+  socket.stsResumedVerdictWanted = null;
   let held = null;
+  let raw = null;
   try {
-    const raw = socket.getPeerCertificate().raw;
-    held = holdPending ? rememberedHold(raw)
-      : pendingVerdict(raw, guardPending, pathPending);
+    raw = socket.getPeerCertificate().raw;
+    held = pendingVerdict(raw, holdPending, wanted);
   } catch (e) {
     log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
   }
@@ -996,37 +1117,39 @@ function settleResumedHold(socket) {
     socket.authorizationError = 'ERR_STS_PATH_RULES: ' + why;
     log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
              'certificate is treated as unverified: ' + why + '.');
+  } else if (wanted) {
+    // A session in use keeps its record.
+    keepHandshakeVerdict(wanted.listener, raw);
   }
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
-// What the verdicts a socket outside paranoid PKI mode is marked for say of
-// its leaf together: false when either says false, true when every one
-// asked says true, null while one is still missing. A HOT PATH: read per pull
-// while a resumed session waits, so no Entering/Leaving pair.
-function pendingVerdict(raw, guardPending, pathPending) {
+// What the verdicts a socket is marked for say of its leaf together: false
+// when either says false, true when every one asked says true, null while
+// one is still missing. A HOT PATH: read per pull while a resumed session
+// waits, so no Entering/Leaving pair.
+function pendingVerdict(raw, holdPending, wanted) {
   const verdicts = [];
-  if (guardPending) {
-    verdicts.push(rememberedGuardVerdict(raw));
+  if (holdPending) {
+    verdicts.push(rememberedHold(raw));
   }
-  if (pathPending) {
-    verdicts.push(rememberedPathVerdict(raw));
+  if (wanted) {
+    verdicts.push(handshakeVerdict(wanted.listener, raw, wanted.kinds));
   }
   if (verdicts.indexOf(false) !== -1) {
     return false;
   }
-  return verdicts.indexOf(null) === -1 ? true : null;
+  return verdicts.length && verdicts.indexOf(null) === -1 ? true : null;
 }
 
 async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
   // What the socket is marked as waiting for: paranoid PKI mode's hold
-  // (#1360) needs the verdict AND the chain; the chain guards' verdict
-  // (#3082) the verdict, and the chain only where this wait is for it too.
+  // (#1360) needs the verdict AND the chain; the listener's record of the
+  // chain guards and the path rules (#3105) the verdict, and the chain only
+  // where this wait is for it too.
   const holdPending = !!(socket && socket.stsResumedHoldPending);
-  const guardPending = !!(socket && socket.stsResumedGuardPending);
-  // And the path rules' verdict (#3105), the same way as the guards'.
-  const pathPending = !!(socket && socket.stsResumedPathPending);
+  const wanted = (socket && socket.stsResumedVerdictWanted) || null;
   if (!socket || typeof socket.isSessionReused !== 'function' ||
       socket.authorized !== true || !socket.isSessionReused()) {
     log.debug("Leaving waitForResumedRow(). Nothing to wait for.");
@@ -1044,22 +1167,20 @@ async function waitForResumedRow(socket, options) {
     peer.issuerCertificate.raw &&
     !peer.issuerCertificate.raw.equals(peer.raw));
   if (!peer || !peer.raw || !peer.raw.length ||
-      (!holdPending && !guardPending && !pathPending && chainShown)) {
+      (!holdPending && !wanted && chainShown)) {
     log.debug("Leaving waitForResumedRow(). No certificate, or a chain.");
     return true;
   }
   const key = leafKey(peer.raw);
-  const needsChain = !(options && options.verdictOnly) && !chainShown;
+  const needsChain = holdPending ||
+    (!(options && options.verdictOnly) && !chainShown);
   const here = function () {
     // A HOT PATH: one lookup per pull while waiting, so no Entering/Leaving
-    // pair. The chain alone will not do while the hold's verdict is awaited.
-    if (holdPending) {
-      return !!heldChain(key) && rememberedHold(peer.raw) !== null;
-    }
-    if (guardPending || pathPending) {
+    // pair. The chain alone will not do while a verdict is awaited.
+    if (holdPending || wanted) {
       // A refusal settles it at once; verdicts that held, with the chain
       // when the chain is what this wait is also for.
-      const verdict = pendingVerdict(peer.raw, guardPending, pathPending);
+      const verdict = pendingVerdict(peer.raw, holdPending, wanted);
       return verdict === false ||
              (verdict === true && (!needsChain || !!heldChain(key)));
     }
@@ -6434,6 +6555,64 @@ function registerCaches() {
       return out;
     }
   });
+  handshakeVerdictCount = cacheRegistry.register({
+    name: 'tls.handshake-verdicts',
+    title: 'Client certificate handshakes, for resumed sessions',
+    description: 'What the chain guards and the path rules said of a ' +
+      'verified client certificate chain on a full TLS handshake, per ' +
+      'listener and leaf, which every session resumed from it is held to ' +
+      '(#3105). A refusal is never written over and never forgotten ' +
+      'before every session made from it has expired.',
+    owner: 'common/revocation_status.js',
+    scope: 'realm',
+    persisted: true,
+    maxEntries: function () {
+      return HANDSHAKE_VERDICT_ENTRIES;
+    },
+    bound: 'Enforced: ' + HANDSHAKE_VERDICT_ENTRIES + ' rows per realm; ' +
+      'the first row this process holds that refused nothing is forgotten ' +
+      'here to make room, and a refusal is kept past the bound ' +
+      '(STS-TLS-0106).',
+    lifetime: function () {
+      return 'Replicated and merged, a refusal never overwritten: an ' +
+        'hour, or the longest session lifetime of any listener and a ' +
+        'minute when longer, renewed by the next full handshake of the ' +
+        'leaf on that listener or a resumption that meets it.';
+    },
+    // Ejected from THIS process's memory only (`dropHeld()`, no delete
+    // journalled): a node whose copy has expired must not delete a row
+    // another node has just renewed. The database's copy goes by its
+    // `expires_at` (`persistence.minted-expiry-purge`).
+    eject: function (now) {
+      log.debug("Entering eject() (handshake verdicts).");
+      const at = Number(now) || Date.now();
+      const gone = [];
+      verdictsHere().forEach(function (row, key) {
+        if (!row || !(Number(row.until) > at)) {
+          gone.push(key);
+        }
+      });
+      const n = gone.filter(function (key) {
+        return handshakeVerdicts.dropHeld(realms.DEFAULT_ID, key) === true;
+      }).length;
+      log.debug("Leaving eject() (handshake verdicts). " + n);
+      return n;
+    },
+    entries: function () {
+      const out = [];
+      verdictsHere().forEach(function (row, key) {
+        const until = row && Number(row.until) > 0 ? Number(row.until) : null;
+        out.push({ realm: realms.DEFAULT_ID,
+                   key: String(key).slice(0, 16) + '… (' +
+                        String((row && row.listener) || '?') + ': ' +
+                        VERDICT_KINDS.map(function (kind) {
+                          return kind + ' ' + ((row && row[kind]) || '-');
+                        }).join(', ') + ')',
+                   validUntil: until, basis: 'content-keyed' });
+      });
+      return out;
+    }
+  });
   pemFilesCount = cacheRegistry.register({
     name: 'revocation.pem-files',
     title: 'Trust files read from disk',
@@ -6483,6 +6662,7 @@ function resetCache() {
   inFlight.clear();
   parsed.clear();
   presentedChains.clear();
+  verdictsHere().clear();
   certCache.clear();
   pemFiles.clear();
   log.debug("Leaving resetCache().");
@@ -6520,10 +6700,11 @@ module.exports = {
   rememberHold: rememberHold,
   rememberedHold: rememberedHold,
   awaitResumedChain: awaitResumedChain,
-  rememberGuardVerdict: rememberGuardVerdict,
-  rememberedGuardVerdict: rememberedGuardVerdict,
-  rememberPathVerdict: rememberPathVerdict,
-  rememberedPathVerdict: rememberedPathVerdict,
+  recordHandshakeVerdict: recordHandshakeVerdict,
+  keepHandshakeVerdict: keepHandshakeVerdict,
+  handshakeVerdict: handshakeVerdict,
+  markVerdictPending: markVerdictPending,
+  mergeHandshakeVerdict: mergeHandshakeVerdict,
   resumedVerdictPending: resumedVerdictPending,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the

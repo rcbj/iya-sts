@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "不會過期：被取代的 Issuing CA 會改變鍵。滿時一次清空整個備忘錄。"
   },
+  "caches.store.tls.handshake-verdicts.title": {
+    "en": "d87f3259bf14b9b8",
+    "text": "用戶端憑證交握，供恢復的工作階段使用"
+  },
+  "caches.store.tls.handshake-verdicts.description": {
+    "en": "c4ada56187cc53c7",
+    "text": "鏈結檢查與路徑規則在完整 TLS 交握中對已驗證的用戶端憑證鏈得出的結論，依監聽器與葉憑證記錄，從該交握恢復的每個工作階段都以此為準（#3105）。拒絕永遠不會被覆寫，在由其產生的每個工作階段過期之前也永遠不會被遺忘。"
+  },
+  "caches.store.tls.handshake-verdicts.bound": {
+    "en": "f86575996b6fbbdb",
+    "text": "強制：每個領域 65536 列；為騰出空間，會在此忘記本程序持有的第一列未拒絕任何內容的列，而拒絕即使超出上限也會保留（STS-TLS-0106）。"
+  },
+  "caches.store.tls.handshake-verdicts.lifetime": {
+    "en": "f80c368ccf7039a5",
+    "text": "複寫並合併，拒絕永不被覆寫：一小時，或任一監聽器最長的工作階段存續期間再加一分鐘（如更長），在該監聽器上葉憑證的下一次完整交握或遇到它的工作階段恢復時續期。"
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "TLS 1.2 票證名稱，用於恢復的工作階段"

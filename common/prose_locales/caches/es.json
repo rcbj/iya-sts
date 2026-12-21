@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "Sin caducidad: una CA emisora reemplazada cambia la clave. Cuando está llena, toda la memoria se vacía de una vez."
   },
+  "caches.store.tls.handshake-verdicts.title": {
+    "en": "d87f3259bf14b9b8",
+    "text": "Negociaciones con certificado de cliente, para sesiones reanudadas"
+  },
+  "caches.store.tls.handshake-verdicts.description": {
+    "en": "c4ada56187cc53c7",
+    "text": "Lo que los controles de la cadena y las reglas de ruta concluyeron de una cadena de certificado de cliente verificada en una negociación TLS completa, por receptor y certificado hoja, y a lo que se somete toda sesión reanudada a partir de ella (#3105). Un rechazo nunca se sobrescribe ni se olvida antes de que haya caducado toda sesión creada a partir de ella."
+  },
+  "caches.store.tls.handshake-verdicts.bound": {
+    "en": "f86575996b6fbbdb",
+    "text": "Aplicado: 65536 filas por dominio; para hacer sitio se olvida aquí la primera fila de este proceso que no rechazó nada, y un rechazo se conserva más allá del límite (STS-TLS-0106)."
+  },
+  "caches.store.tls.handshake-verdicts.lifetime": {
+    "en": "f80c368ccf7039a5",
+    "text": "Replicado y fusionado, sin sobrescribir nunca un rechazo: una hora, o la mayor duración de sesión de cualquier receptor más un minuto si es mayor, renovada por la siguiente negociación completa del certificado hoja en ese receptor o por una reanudación que la encuentre."
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "Nombres de ticket TLS 1.2, para sesiones reanudadas"

@@ -11196,17 +11196,20 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
-**The chain guards' verdict rides on the same row, in a field of its own
-(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
-and in product a resumed session with none here waits for it the same way
-outside paranoid mode too. It is not `held`, so it can never stand in for the
-path rules' verdict; `tls/CLAUDE.md` argues it.
-**So does the path rules' verdict outside paranoid mode (#3105):** `paths`,
-written only by `holdToPathRules()`, and a resumed session with none here waits
-for it in every mode on a listener that shares the cluster's ticket key
-(`session_tickets.sharesKey()`). The wait runs above the RFC 9440 adopter and
-the cell placement, so nothing reads an unsettled `authorized`. It is neither
-`guards` (which LDAPS writes too) nor `held`; `tls/CLAUDE.md` argues it.
+**The chain guards' and the path rules' verdicts are NOT on that row (#3082,
+#3105; rcbj's redesign of 2026-12-21, "a refusal may never be lost,
+overwritten or out-voted").** They are in `tls.handshakeVerdicts`, a per-realm
+`realms.map()` keyed by (listener, leaf), whose `mergeRow` keeps per kind the
+higher of absent < ok < refused and the later `until`, with `mergeOnApply`, so
+no write, flush or arriving change can put a refusal back to `ok`. A row is
+never evicted for room while it holds a refusal, and leaves memory only once
+expired, through `dropHeld()` (no delete journalled, so a node whose copy
+expired cannot delete a row another renewed). A resumed session with no record
+waits for one only on a listener sharing the cluster's ticket key
+(`session_tickets.sharesKey()`), in every mode; elsewhere OpenSSL's verdict
+stands. Paranoid mode's `held` is never read in their place. The store and its
+concurrency argument are above `recordHandshakeVerdict()` in
+`revocation_status.js`; `tls/CLAUDE.md` argues the rest.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS

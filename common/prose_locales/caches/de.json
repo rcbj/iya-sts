@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "Kein Ablauf: Eine ersetzte ausstellende CA ändert den Schlüssel. Ist er voll, wird das gesamte Memo auf einmal geleert."
   },
+  "caches.store.tls.handshake-verdicts.title": {
+    "en": "d87f3259bf14b9b8",
+    "text": "Client-Zertifikat-Handshakes, für fortgesetzte Sitzungen"
+  },
+  "caches.store.tls.handshake-verdicts.description": {
+    "en": "c4ada56187cc53c7",
+    "text": "Was die Kettenprüfungen und die Pfadregeln über eine verifizierte Client-Zertifikatskette bei einem vollständigen TLS-Handshake ergeben haben, je Listener und Blattzertifikat; jede daraus fortgesetzte Sitzung wird daran gemessen (#3105). Eine Ablehnung wird nie überschrieben und nie vergessen, bevor jede daraus entstandene Sitzung abgelaufen ist."
+  },
+  "caches.store.tls.handshake-verdicts.bound": {
+    "en": "f86575996b6fbbdb",
+    "text": "Durchgesetzt: 65536 Zeilen je Realm; um Platz zu schaffen, wird hier die erste Zeile dieses Prozesses vergessen, die nichts abgelehnt hat, und eine Ablehnung wird über die Grenze hinaus behalten (STS-TLS-0106)."
+  },
+  "caches.store.tls.handshake-verdicts.lifetime": {
+    "en": "f80c368ccf7039a5",
+    "text": "Repliziert und zusammengeführt, eine Ablehnung nie überschrieben: eine Stunde oder, wenn länger, die längste Sitzungsdauer eines Listeners plus eine Minute, verlängert durch den nächsten vollständigen Handshake des Blattzertifikats auf diesem Listener oder eine Fortsetzung, die darauf trifft."
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "TLS-1.2-Ticketnamen für fortgesetzte Sitzungen"

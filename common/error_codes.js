@@ -21162,6 +21162,22 @@ const CODES = [
       'certificate and process, naming its SHA-256 fingerprint: turn the ' +
       'setting off once the issuing CA signs with SHA-256 or better.',
     spec: 'none (logged): the certificate is accepted' },
+  { code: 'STS-TLS-0106',
+    summary: 'The record of client-certificate handshakes that resumed ' +
+      'sessions are held to (tls.handshakeVerdicts, #3105) is at its bound ' +
+      'and holds nothing but refusals, so a new refusal is kept past the ' +
+      'bound: a refusal is never forgotten while a session resumed from it ' +
+      'can still be presented. Logged once per process. Each row leaves ' +
+      'once every session made from its handshake has expired.',
+    spec: 'none (logged): the refusal is recorded' },
+  { code: 'STS-TLS-0107',
+    summary: 'What the chain guards or the path rules said of a client ' +
+      'certificate on a full TLS handshake could not be recorded in ' +
+      'tls.handshakeVerdicts (#3105). The handshake itself is judged as ' +
+      'usual; from then on this process treats every resumed session that ' +
+      'finds no record as unverified, on every listener, because the ' +
+      'record that was lost may have been a refusal. A restart ends that.',
+    spec: 'none (logged): the handshake is answered as judged' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
