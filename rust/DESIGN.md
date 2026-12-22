@@ -270,6 +270,12 @@ rust/
     sts-policy/                  the named policies (rule 3cx) and the seven kinds on
                                  Directory > Policies, over ports to the directory and
                                  the registers (phase 4, held to 321 Node cases)
+    sts-pdp/                     the service's own policy decisions (phase 4): the
+                                 built-in policies, the policy store and its revision,
+                                 the enforcement points for issuance, delegation, access,
+                                 reactions and dynamic roles, and conditional access,
+                                 over sts-xacml and ports. Its README.md is the survey.
+                                 Held to Node by tests/tools/pdp-vectors.js
     sts-registers/               the registers over the directory: roles, the console
                                  roster, role and application permissions, ownership,
                                  the groups claim, account state, the user and group acts,
