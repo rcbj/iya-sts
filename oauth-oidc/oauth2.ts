@@ -4671,7 +4671,8 @@ class OAuth2Server {
     // The projection's situation (#3028). Each claim is copied only
     // when the exchange supplied a non-empty string. A token no agent
     // was a party to, and a client-credentials token, do not gain
-    // them. An object is not turned into a claim.
+    // them. An object is not turned into a claim. The execution
+    // session is sessionId, not sid.
     const situationClaim = this.agentClaimText(opts.situation);
     if (situationClaim) {
       payload.situation = situationClaim;
@@ -4687,6 +4688,10 @@ class OAuth2Server {
     const relationshipClaim = this.agentClaimText(opts.relationshipId);
     if (relationshipClaim) {
       payload.relationshipId = relationshipClaim;
+    }
+    const sessionClaim = this.agentClaimText(opts.sessionId);
+    if (sessionClaim) {
+      payload.sessionId = sessionClaim;
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -9102,10 +9107,14 @@ class OAuth2Server {
    * the projection's sentence and the code it already marked.
    * An acceptance carries the projected lists, and situation,
    * subject, actor and relationshipId when each is already a
-   * non-empty string. A host id is not written onto the call.
+   * non-empty string. The execution session id is added the
+   * same way, from that agent's newest live row, and not from
+   * the subject token. A host id is not written onto the call.
    * After that pass, stored risk facts are read when the agent,
    * the relationship id and the session id are already non-blank.
-   * A facts refusal has the same shape and does not copy the four.
+   * That session id stays the subject token's sid. A facts
+   * refusal has the same shape and does not copy the four or
+   * the execution session.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
@@ -9349,6 +9358,40 @@ class OAuth2Server {
       evaluated.relationshipId);
     if (relationshipId) {
       out.relationshipId = relationshipId;
+    }
+    // The execution session (#3028). The subject token's sid stays
+    // the facts argument above. This id is the newest live row for
+    // the agent already named, walked from the end of that agent's
+    // index. Audience and delegation are not filters. Two live rows
+    // do not refuse: the newest wins. No row leaves the claim off.
+    // A throw omits it and does not refuse the exchange. The request
+    // is not read for an id.
+    let found = '';
+    try {
+      const agentSessions = require('../common/agent_sessions');
+      const listed = agentSessions.forAgent(agentId);
+      const rows = listed && Array.isArray(listed.sessions) ?
+        listed.sessions : [];
+      let i = rows.length - 1;
+      while (i >= 0 && !found) {
+        const row = rows[i];
+        const same = !!(row && row.live === true &&
+          row.agentId === agentId);
+        if (same && typeof row.id === 'string' && row.id) {
+          found = row.id;
+        }
+        i -= 1;
+      }
+    } catch (e) {
+      // The session index could not be read. The exchange already
+      // passed, so the claim is omitted and the token is still issued.
+      log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+                ((e && e.message) || e));
+      found = '';
+    }
+    const sessionClaim = this.agentClaimText(found);
+    if (sessionClaim) {
+      out.sessionId = sessionClaim;
     }
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
     return out;
@@ -10394,6 +10437,8 @@ class OAuth2Server {
     // exchange supplied a non-empty string, is recorded on the token
     // object beside them. `c.subject` remains the Kerberos principal.
     // The token response is a closed set and does not gain them.
+    // The execution session is recorded the same way. It is not the
+    // principal and it is not the ticket bytes.
     const situation = this.agentClaimText(c.agentSituation);
     if (situation) {
       minted.situation = situation;
@@ -10409,6 +10454,10 @@ class OAuth2Server {
     const relationshipId = this.agentClaimText(c.agentRelationship);
     if (relationshipId) {
       minted.relationshipId = relationshipId;
+    }
+    const sessionClaim = this.agentClaimText(c.agentSession);
+    if (sessionClaim) {
+      minted.sessionId = sessionClaim;
     }
     log.debug("Leaving OAuth2Server.kerberosExchangeToken(). " +
               minted.servicePrincipal);
@@ -21489,6 +21538,8 @@ class OAuth2Server {
         // record under their own names when the projection supplied
         // a non-empty string. A skip leaves them off. The ticket
         // bytes and the closed token response do not gain them.
+        // The execution session rides beside them, not on the
+        // principal.
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
@@ -21500,7 +21551,9 @@ class OAuth2Server {
           agentActor: self.agentClaimText(projected.actor) ||
             undefined,
           agentRelationship: self.agentClaimText(
-            projected.relationshipId) || undefined });
+            projected.relationshipId) || undefined,
+          agentSession: self.agentClaimText(projected.sessionId) ||
+            undefined });
         if (minted.error) {
           errorCodes.mark(res, minted.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). " + minted.code);
@@ -21525,6 +21578,7 @@ class OAuth2Server {
         let agentSubjectClaim = '';
         let agentActorClaim = '';
         let agentRelationship = '';
+        let agentSession = '';
         if (config.value('authzen.externalPdp') === true) {
           const externalPdp = require('../authzen/authzen_external_pdp');
           const subjectIsClient = /^urn:sts:client:/.test(subjectSub) ||
@@ -21650,7 +21704,8 @@ class OAuth2Server {
         // ID-JAG whose projection did not skip is the pure check.
         // This handler passes no host id. The grant looks up the one
         // host bound to the authenticated client. A host on the body
-        // is not authority. A workload grant has no situation.
+        // is not authority. A workload grant has no situation or
+        // execution session.
         if (projected.skip === true || !agentKind) {
           if (projected.refused === true) {
             if (projected.code) {
@@ -21672,6 +21727,7 @@ class OAuth2Server {
             agentActorClaim = self.agentClaimText(projected.actor);
             agentRelationship = self.agentClaimText(
               projected.relationshipId);
+            agentSession = self.agentClaimText(projected.sessionId);
           }
         } else {
           const exchangeParties = [
@@ -21800,11 +21856,13 @@ class OAuth2Server {
             ? agentOperations.slice() : undefined,
           // The projection's situation, and only when it supplied a
           // non-empty string. A skip, a refusal and a workload or
-          // identity-assertion grant leave these off.
+          // identity-assertion grant leave these off. The execution
+          // session is copied the same way, and it is not sid.
           situation: agentSituation || undefined,
           subject: agentSubjectClaim || undefined,
           actor: agentActorClaim || undefined,
           relationshipId: agentRelationship || undefined,
+          sessionId: agentSession || undefined,
           // The PDP's token_lifetime, when it named one. null does not cap:
           // Number(null) is 0, and the cap only shortens a positive life.
           lifetimeCapS: lifetimeCapS,
@@ -22896,12 +22954,14 @@ class OAuth2Server {
         ? claims.sts_agent : undefined,
       // The access token's situation (#3028). Only when the token
       // already carries a non-empty string, so a token no agent was
-      // a party to gains no member. JSON drops the absence.
+      // a party to gains no member. JSON drops the absence. The
+      // execution session is copied the same way, and it is not sid.
       situation: this.agentClaimText(claims.situation) || undefined,
       subject: this.agentClaimText(claims.subject) || undefined,
       actor: this.agentClaimText(claims.actor) || undefined,
       relationshipId: this.agentClaimText(claims.relationshipId) ||
         undefined,
+      sessionId: this.agentClaimText(claims.sessionId) || undefined,
       // RFC 8693 section 7.2 registers `act` and `may_act` as introspection
       // response members (#469). Without them a resource server that
       // introspects — an opaque-token deployment, or one asking for RFC
