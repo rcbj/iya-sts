@@ -17,9 +17,9 @@ use base64::Engine;
 use regex::Regex;
 use serde_json::Value as Json;
 use sts_crypto::content_hash::sha1;
-use sts_crypto::raw_sig::Sha256Digester;
 
 use crate::js;
+use crate::registry::sha256_hex;
 
 /// The sprig functions a template may call, in the order a refusal lists
 /// them. Each takes the piped value LAST, as sprig does.
@@ -368,14 +368,7 @@ fn call(name: &str, args: &[Option<Json>]) -> Result<Json, String> {
         }
         "nospace" => arg(0).replace(js::is_space, ""),
         "sha1sum" => sts_pki::der::hex(&sha1(arg(0).as_bytes())),
-        "sha256sum" => {
-            let mut digest =
-                Sha256Digester::new().map_err(|e| e.to_string())?;
-            digest
-                .update(arg(0).as_bytes())
-                .map_err(|e| e.to_string())?;
-            digest.hex().map_err(|e| e.to_string())?
-        }
+        "sha256sum" => sha256_hex(&arg(0))?,
         "b64enc" => base64::engine::general_purpose::STANDARD.encode(arg(0)),
         "b32enc" => base32(arg(0).as_bytes()),
         "quote" => Json::String(arg(0)).to_string(),

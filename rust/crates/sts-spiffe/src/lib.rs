@@ -8,6 +8,8 @@
 //! | [`id`] | `spiffe/spiffe_id.ts` |
 //! | [`model`] | `spiffe/spiffe_model.ts` over `models/generated/spiffe.json` |
 //! | [`agent_path`] | `spiffe/spiffe_agent_path.ts` |
+//! | [`registry`] | `spiffe/spiffe_registry.ts` |
+//! | [`patterns`] | `csvPatternProblem()`, `common/pattern_safety.js` |
 //!
 //! A library: no socket, no gRPC server, no route, no timer. What a module
 //! needs to know about the service arrives as an argument or through a
@@ -20,3 +22,6 @@ pub mod agent_path;
 pub mod id;
 mod js;
 pub mod model;
+pub mod patterns;
+pub mod ports;
+pub mod registry;

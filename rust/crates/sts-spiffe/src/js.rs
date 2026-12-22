@@ -4,6 +4,8 @@
 //! JAVASCRIPT'S STRING RULES, where Node's answers depend on them: what it
 //! trims, what it counts (UTF-16 units) and how `String(value)` reads.
 
+use std::cmp::Ordering;
+
 use serde_json::Value as Json;
 
 /// The white space of `String.prototype.trim()` and `\s`: ECMAScript's
@@ -68,6 +70,33 @@ pub(crate) fn string(value: Option<&Json>) -> String {
             .join(","),
         Some(Json::Object(_)) => "[object Object]".to_string(),
     }
+}
+
+/// `a.localeCompare(b)` for text in the characters of a SPIFFE ID and of an
+/// entry's id: ICU's root collation, which orders punctuation before digits
+/// before letters, and lets case decide only when nothing else does, lower
+/// first. Anything beyond ASCII comes after the letters.
+// A hot path, every comparison of a sort: no span.
+pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
+    const PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let primary = |c: char| {
+        let folded = u32::from(c.to_lowercase().next().unwrap_or(c));
+        match PUNCTUATION.find(c) {
+            Some(at) => (1, at as u32),
+            None if c.is_whitespace() => (0, folded),
+            None if c.is_ascii_digit() => (2, folded),
+            None if c.is_ascii_alphabetic() => (3, folded),
+            None => (4, folded),
+        }
+    };
+    let upper = |text: &str| text.chars().map(char::is_uppercase).collect();
+    a.chars()
+        .map(primary)
+        .cmp(b.chars().map(primary))
+        .then_with(|| {
+            let (a, b): (Vec<bool>, Vec<bool>) = (upper(a), upper(b));
+            a.cmp(&b)
+        })
 }
 
 /// Whether JavaScript takes the value for true.
