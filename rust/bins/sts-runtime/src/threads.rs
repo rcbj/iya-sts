@@ -62,6 +62,9 @@ impl Threads {
                     e
                 )
             })?;
+        // What it writes is its caller's operation's (`UNITS_OF_WORK.md`),
+        // and the operation ends after it.
+        crypto.carry(Box::new(sts_core::unit::carried));
         // A ROW WRITTEN BY WORK DONE THERE IS STILL THE REQUEST'S: its call
         // log, and the address an audit row carries.
         crypto.carry(Box::new(sts_http::call_log::carried));

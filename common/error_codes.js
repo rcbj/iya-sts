@@ -2756,6 +2756,27 @@ const CODES = [
       'read or written. Start a build of the version that wrote it, or ' +
       'restore the database as it was before the upgrade.',
     spec: 'none — the service refuses to start' },
+  // The Rust runtime's units of work (rust/UNITS_OF_WORK.md, #444, D17),
+  // whose write set is private until it is committed: Node's units wait for
+  // each other instead (STS-STORE-0194 to 0196).
+  { code: 'STS-STORE-0217',
+    summary: 'An operation was not committed because another one had ' +
+      'changed, and committed first, something it had read and then ' +
+      'written. Nothing of it was kept; the client sends it again. The ' +
+      'line names the store and the operation.',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After), or the ' +
+      'protocol\'s own refusal where the operation has one' },
+  { code: 'STS-STORE-0218',
+    summary: 'A job or a background sweep, which belongs to no operation, ' +
+      'wrote a key while an operation that wrote it too was being ' +
+      'committed. The two were settled as the store declares, or the ' +
+      'operation\'s value stands, and the key is written again.',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0219',
+    summary: 'An operation wrote more keys than one unit of work may hold ' +
+      'without declaring its steps. It was committed whole. A defect in ' +
+      'this service: a bulk operation commits in steps.',
+    spec: 'none — an error in the log' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

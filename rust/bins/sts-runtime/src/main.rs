@@ -70,6 +70,8 @@ mod solo;
 mod stack;
 mod store;
 mod threads;
+#[cfg(test)]
+mod unit_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;

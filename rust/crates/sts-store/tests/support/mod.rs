@@ -11,6 +11,8 @@
 
 #![allow(clippy::unwrap_used, dead_code)] // test support
 
+pub mod proxy;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -22,11 +24,13 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::Units;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
 };
 use sts_store::postgres::PostgresDriver;
+use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::{Driver, StoredEntry};
 
 pub const ORG: &str = "saml.organizationName";
@@ -250,6 +254,7 @@ pub struct Process {
     pub settings: Arc<Settings>,
     pub directory: Arc<MemoryDirectory>,
     pub minted: RealmMap<Json>,
+    pub units: Arc<Units>,
 }
 
 pub fn kek_file() -> String {
@@ -266,13 +271,23 @@ pub fn kek_file() -> String {
 }
 
 pub fn process(mode: StoreMode, driver: Arc<dyn Driver>) -> Process {
+    process_with(mode, Some(driver), false)
+}
+
+/// The same, with the switch of the units of work.
+pub fn process_with(
+    mode: StoreMode,
+    driver: Option<Arc<dyn Driver>>,
+    atomic: bool,
+) -> Process {
     let settings = Arc::new(Settings::new(
         json!({ "mode": "product",
                 "keys": { "kekFile": kek_file() },
                 // The key-encryption key is this test's own file, which
                 // product refuses unless it is accepted by name.
                 "secrets": { "allowLocalSecrets": true },
-                "persistence": { "writeDelay": 0, "coordinate": true } }),
+                "persistence": { "writeDelay": 0, "coordinate": true,
+                                 "atomicUnits": atomic } }),
         HashMap::new(),
     ));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
@@ -289,18 +304,21 @@ pub fn process(mode: StoreMode, driver: Arc<dyn Driver>) -> Process {
     let directory = Arc::new(MemoryDirectory::default());
     let persistence = Persistence::new(
         mode,
-        Some(driver),
+        driver,
         settings.clone(),
         lifecycle.clone(),
         directory.clone(),
     );
     persistence.attach_minted(handles);
+    let units = Units::new(settings.clone());
+    units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
     Process {
         persistence,
         lifecycle,
         settings,
         directory,
         minted,
+        units,
     }
 }
 

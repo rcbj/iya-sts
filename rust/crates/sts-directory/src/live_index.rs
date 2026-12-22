@@ -12,11 +12,14 @@
 //! it is asked about, after a realm is replaced, or where the log no longer
 //! reaches back. An index proposes and the entry decides, so a caller
 //! checks what it was handed against the rule it is applying.
+//!
+//! It files what is COMMITTED, being every request's; what the caller's own
+//! unit of work wrote (`rust/UNITS_OF_WORK.md`) is laid over the answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sts_store::persistence::{LiveDirectory, MemoryDirectory};
+use sts_store::persistence::MemoryDirectory;
 use sts_store::shadow::EntryLookup;
 
 use crate::entries::{Field, Index};
@@ -58,8 +61,8 @@ impl LiveIndex {
                 Some(changed) => {
                     for (one, key) in changed {
                         if let Some(index) = kept.realms.get_mut(&one) {
-                            let entry = self.live.entry_at(&one, &key);
-                            index.set(&key, entry.as_ref());
+                            let entry = self.live.committed_row(&one, &key);
+                            index.set(&key, entry.as_deref());
                         }
                     }
                 }
@@ -69,7 +72,7 @@ impl LiveIndex {
         }
         let index = kept.realms.entry(realm.to_string()).or_insert_with(|| {
             let mut index = Index::default();
-            for (key, entry) in self.live.realm_entries(realm) {
+            for (key, entry) in self.live.committed_rows(realm) {
                 index.set(&key, Some(&entry));
             }
             index
@@ -86,7 +89,18 @@ impl LiveIndex {
         field: Field,
         value: &str,
     ) -> Vec<(String, Entry)> {
-        let keys = self.with(realm, |i| i.keys(field, value).to_vec());
+        let mut keys = self.with(realm, |i| i.keys(field, value).to_vec());
+        let own = self.live.own_changes(realm);
+        if !own.is_empty() {
+            let mut mine = Index::default();
+            for (key, entry) in &own {
+                mine.set(key, entry.as_deref());
+            }
+            let changed: HashSet<&str> =
+                own.iter().map(|(k, _)| k.as_str()).collect();
+            keys.retain(|k| !changed.contains(&**k));
+            keys.extend(mine.keys(field, value).iter().cloned());
+        }
         keys.iter()
             .filter_map(|k| {
                 let entry = self.live.entry_at(realm, k)?;
@@ -98,6 +112,15 @@ impl LiveIndex {
     /// How many entries a realm holds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn count(&self, realm: &str) -> usize {
-        self.with(realm, Index::len)
+        let mut count = self.with(realm, Index::len);
+        for (key, entry) in self.live.own_changes(realm) {
+            let held = self.live.committed_row(realm, &key).is_some();
+            match (held, entry.is_some()) {
+                (false, true) => count += 1,
+                (true, false) => count = count.saturating_sub(1),
+                _ => {}
+            }
+        }
+        count
     }
 }

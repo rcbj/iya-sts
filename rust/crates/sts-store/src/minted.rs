@@ -34,7 +34,9 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, RealmRegistry};
-use sts_core::realm_store::{DeclaredHandle, Merge, Retain, StoreHandles};
+use sts_core::realm_store::{
+    DeclaredHandle, Merge, MergeRow, Retain, StoreHandles,
+};
 use sts_core::settings::Settings;
 
 use crate::batch::FlushBatch;
@@ -63,7 +65,14 @@ const ORPHAN_GRACE_MS: i64 = 60 * 60 * 1000;
 
 /// A page read ahead: `(handle, realm, key)` to the row, or `None` for
 /// one that is gone.
-type Page = HashMap<(String, String, String), Option<MintedRow>>;
+type Rows = HashMap<(String, String, String), Option<MintedRow>>;
+
+struct Page {
+    /// How often this process had written the store when the page was read:
+    /// a row of a page older than that may be one it has replaced since.
+    writes: u64,
+    rows: Rows,
+}
 
 type Journal = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
 
@@ -97,6 +106,63 @@ pub(crate) struct TakenMinted {
     unsealable: u64,
     pub(crate) upserts: Vec<MintedWrite>,
     pub(crate) deletes: Vec<MintedWrite>,
+}
+
+/// What one key comes to for the store.
+pub(crate) enum RowOf {
+    Upsert(Box<MintedWrite>),
+    Delete(Box<MintedWrite>),
+    /// Its name holds a character PostgreSQL cannot store.
+    Nul,
+    Unsealed,
+}
+
+/// The row a merging store writes where another node changed the stored one.
+fn merge_of(
+    merge_row: MergeRow,
+    h: &DeclaredHandle,
+    keys: &Arc<DataKeys>,
+    hooks: &IndexHooks,
+    mine: Json,
+    realm: &str,
+    key: &str,
+) -> MintedMerge {
+    let keys = keys.clone();
+    let hook = h.spec.expires_at.clone();
+    let hooks = hooks.clone();
+    let (handle, realm, key) =
+        (h.handle.clone(), realm.to_string(), key.to_string());
+    Arc::new(move |stored: &str| {
+        let Some(text) = keys.open(stored, BODY_LABEL) else {
+            tracing::warn!(
+                "{}persistence: the \"{}\" row another node wrote will not open here, so this \
+                 process's copy is written as it is.",
+                tag(codes::STS_STORE_0056),
+                handle
+            );
+            return None;
+        };
+        let theirs: Json = serde_json::from_str(&text).ok()?;
+        let merged = merge_row(&mine, &theirs);
+        // THE MERGED RECORD'S EXPIRY IS WHAT IS WRITTEN: the other node may
+        // have extended it.
+        let expires = hook
+            .as_ref()
+            .and_then(|f| f(&merged, &key))
+            .filter(|n| n.is_finite() && *n > 0.0)
+            .map(|n| n.floor() as i64);
+        // ...and so are its side-table columns.
+        Some(MergedRow {
+            body: keys.seal(&merged.to_string(), BODY_LABEL, &realm)?,
+            expires_at: expires,
+            session_index: hooks
+                .index_of
+                .as_ref()
+                .and_then(|f| f(&keys, &merged)),
+            lookups: hooks.lookups(&keys, &handle, &realm, &key, &merged),
+            sort_at: hooks.sort_at(&merged, &key),
+        })
+    })
 }
 
 #[derive(Default)]
@@ -459,106 +525,13 @@ impl Minted {
             };
             for (realm, journalled) in by_realm {
                 for key in journalled {
-                    if key.contains('\0') || realm.contains('\0') {
-                        if self.state().warned.insert(format!("nul:{}", handle))
-                        {
-                            tracing::error!(
-                                "{}persistence: \"{}\" journalled a key holding a NUL character; PostgreSQL cannot \
-                                 store it, so that row is kept in memory only. Said once per store.",
-                                tag(codes::STS_STORE_0063),
-                                handle
-                            );
-                        }
-                        continue;
+                    let value = h.access.read(realm, key);
+                    match self.row_of(keys, &h, realm, key, value) {
+                        RowOf::Upsert(row) => upserts.push(*row),
+                        RowOf::Delete(row) => deletes.push(*row),
+                        RowOf::Nul => {}
+                        RowOf::Unsealed => unsealable += 1,
                     }
-                    let name = stored_key(&h, key, &self.origin);
-                    let (column, sealed_name) =
-                        Minted::columns_for(keys, handle, realm, &name);
-                    let hooks = self.hooks_for(handle);
-                    let Some(value) = h.access.read(realm, key) else {
-                        deletes.push(MintedWrite {
-                            handle: handle.clone(),
-                            realm: realm.clone(),
-                            key: column,
-                            key_sealed: sealed_name,
-                            journal_key: key.clone(),
-                            body: String::new(),
-                            expires_at: None,
-                            own: h.spec.merge == Merge::Own,
-                            tombstone: h.spec.tombstone,
-                            merge: None,
-                            session_index: None,
-                            lookups: None,
-                            sort_at: None,
-                            indexed: hooks.indexed(),
-                        });
-                        continue;
-                    };
-                    // Of the plaintext about to be sealed, not of the
-                    // ciphertext (`indexColumns()`, `indexKeysFor()`).
-                    let session_index =
-                        hooks.index_of.as_ref().and_then(|f| f(keys, &value));
-                    let lookups =
-                        hooks.lookups(keys, handle, realm, key, &value);
-                    let sort_at = hooks.sort_at(&value, key);
-                    let Some(body) =
-                        keys.seal(&value.to_string(), BODY_LABEL, realm)
-                    else {
-                        unsealable += 1;
-                        continue;
-                    };
-                    let expires_at = self.expiry_of(&h, &value, key, realm);
-                    let merge: Option<MintedMerge> = h.spec.merge_row.clone().map(|merge_row| {
-                        let keys = keys.clone();
-                        let mine = value.clone();
-                        let hook = h.spec.expires_at.clone();
-                        let hooks = hooks.clone();
-                        let (handle, realm, key) = (handle.clone(), realm.clone(), key.clone());
-                        Arc::new(move |stored: &str| {
-                            let Some(text) = keys.open(stored, BODY_LABEL) else {
-                                tracing::warn!(
-                                    "{}persistence: the \"{}\" row another node wrote will not open here, so this \
-                                     process's copy is written as it is.",
-                                    tag(codes::STS_STORE_0056),
-                                    handle
-                                );
-                                return None;
-                            };
-                            let theirs: Json = serde_json::from_str(&text).ok()?;
-                            let merged = merge_row(&mine, &theirs);
-                            // THE MERGED RECORD'S EXPIRY IS WHAT IS WRITTEN:
-                            // the other node may have extended it.
-                            let expires = hook
-                                .as_ref()
-                                .and_then(|f| f(&merged, &key))
-                                .filter(|n| n.is_finite() && *n > 0.0)
-                                .map(|n| n.floor() as i64);
-                            // ...and so are its side-table columns.
-                            Some(MergedRow {
-                                body: keys.seal(&merged.to_string(), BODY_LABEL, &realm)?,
-                                expires_at: expires,
-                                session_index: hooks.index_of.as_ref().and_then(|f| f(&keys, &merged)),
-                                lookups: hooks.lookups(&keys, &handle, &realm, &key, &merged),
-                                sort_at: hooks.sort_at(&merged, &key),
-                            })
-                        }) as MintedMerge
-                    });
-                    upserts.push(MintedWrite {
-                        handle: handle.clone(),
-                        realm: realm.clone(),
-                        key: column,
-                        key_sealed: sealed_name,
-                        journal_key: key.clone(),
-                        body,
-                        expires_at,
-                        own: h.spec.merge == Merge::Own,
-                        tombstone: h.spec.tombstone,
-                        merge,
-                        session_index,
-                        lookups,
-                        sort_at,
-                        indexed: hooks.indexed(),
-                    });
                 }
             }
         }
@@ -576,6 +549,114 @@ impl Minted {
             upserts,
             deletes,
         }))
+    }
+
+    /// What one key of a declared store comes to as a row, sealed, or a
+    /// delete where it holds nothing (`value` is `None`).
+    // Hot path (every row a flush or a unit writes): no span.
+    pub(crate) fn row_of(
+        &self,
+        keys: &Arc<DataKeys>,
+        h: &DeclaredHandle,
+        realm: &str,
+        key: &str,
+        value: Option<Json>,
+    ) -> RowOf {
+        let handle = &h.handle;
+        if key.contains('\0') || realm.contains('\0') {
+            if self.state().warned.insert(format!("nul:{}", handle)) {
+                tracing::error!(
+                    "{}persistence: \"{}\" journalled a key holding a NUL character; PostgreSQL cannot \
+                     store it, so that row is kept in memory only. Said once per store.",
+                    tag(codes::STS_STORE_0063),
+                    handle
+                );
+            }
+            return RowOf::Nul;
+        }
+        let name = stored_key(h, key, &self.origin);
+        let (column, sealed_name) =
+            Minted::columns_for(keys, handle, realm, &name);
+        let hooks = self.hooks_for(handle);
+        let Some(value) = value else {
+            return RowOf::Delete(Box::new(MintedWrite {
+                handle: handle.clone(),
+                realm: realm.to_string(),
+                key: column,
+                key_sealed: sealed_name,
+                journal_key: key.to_string(),
+                body: String::new(),
+                expires_at: None,
+                own: h.spec.merge == Merge::Own,
+                tombstone: h.spec.tombstone,
+                merge: None,
+                session_index: None,
+                lookups: None,
+                sort_at: None,
+                indexed: hooks.indexed(),
+            }));
+        };
+        // Of the plaintext about to be sealed, not of the ciphertext
+        // (`indexColumns()`, `indexKeysFor()`).
+        let session_index =
+            hooks.index_of.as_ref().and_then(|f| f(keys, &value));
+        let lookups = hooks.lookups(keys, handle, realm, key, &value);
+        let sort_at = hooks.sort_at(&value, key);
+        let Some(body) = keys.seal(&value.to_string(), BODY_LABEL, realm)
+        else {
+            return RowOf::Unsealed;
+        };
+        let expires_at = self.expiry_of(h, &value, key, realm);
+        let merge = h.spec.merge_row.clone().map(|merge_row| {
+            merge_of(merge_row, h, keys, &hooks, value, realm, key)
+        });
+        RowOf::Upsert(Box::new(MintedWrite {
+            handle: handle.clone(),
+            realm: realm.to_string(),
+            key: column,
+            key_sealed: sealed_name,
+            journal_key: key.to_string(),
+            body,
+            expires_at,
+            own: h.spec.merge == Merge::Own,
+            tombstone: h.spec.tombstone,
+            merge,
+            session_index,
+            lookups,
+            sort_at,
+            indexed: hooks.indexed(),
+        }))
+    }
+
+    /// Whether rows are written at all here and can be sealed: a unit's go
+    /// with its transaction only then.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn seals(&self, keys: &DataKeys) -> bool {
+        self.enabled(keys) && keys.sealed()
+    }
+
+    /// The store of a handle.
+    // Hot path (every part of a unit): no span.
+    pub(crate) fn declared(&self, handle: &str) -> Option<Arc<DeclaredHandle>> {
+        self.handles.handle_for(handle)
+    }
+
+    /// A stored body, opened.
+    // Hot path (a row the store merged): no span.
+    pub(crate) fn opened(&self, keys: &DataKeys, body: &str) -> Option<Json> {
+        serde_json::from_str(&keys.open(body, BODY_LABEL)?).ok()
+    }
+
+    /// Counts what a unit's transaction stored.
+    // Hot path (every unit): no span.
+    pub(crate) fn count_stored(&self, written: usize, deleted: usize) {
+        if written + deleted == 0 {
+            return;
+        }
+        let mut st = self.state();
+        st.writes += 1;
+        st.rows_written += written as u64;
+        st.rows_deleted += deleted as u64;
     }
 
     /// What was taken is stored, but for `dropped` rows the store can never
@@ -655,23 +736,47 @@ impl Minted {
             let Some(h) = self.handles.handle_for(&handle) else {
                 continue;
             };
-            let journalled = self
-                .state()
-                .journal
-                .get(&handle)
-                .and_then(|r| r.get(&realm))
-                .map(|s| s.contains(&key))
-                .unwrap_or(false);
-            if journalled {
+            let Some(value) = self.opened(keys, &body) else {
                 continue;
-            }
-            if let Some(value) = keys
-                .open(&body, BODY_LABEL)
-                .and_then(|t| serde_json::from_str::<Json>(&t).ok())
-            {
-                self.apply_locally(&h, &realm, &key, Some(value));
-            }
+            };
+            restoring(|| {
+                h.access.decide(&realm, &key, &mut |_| {
+                    let changed = self.journalled(&handle, &realm, &key);
+                    (!changed).then(|| Some(value.clone()))
+                })
+            });
         }
+    }
+
+    /// Another node's row, or its removal, over what is held here.
+    ///
+    /// A WRITE MADE HERE AND NOT STORED YET IS NOT UNDONE BY IT. The row was
+    /// read a moment ago, so whether the key is journalled is asked under
+    /// the lock its writes are made and journalled under. What is kept is
+    /// what the store will come to when that write reaches it: a store that
+    /// merges merges here too, a row a tombstone ended stays ended, and
+    /// otherwise the write made here is the later one.
+    fn take_in(
+        &self,
+        h: &DeclaredHandle,
+        realm: &str,
+        key: &str,
+        theirs: Option<Json>,
+    ) {
+        restoring(|| {
+            h.access.decide(realm, key, &mut |held| {
+                if !self.journalled(&h.handle, realm, key) {
+                    return Some(theirs.clone());
+                }
+                match (&theirs, held, &h.spec.merge_row) {
+                    (None, _, _) if h.spec.tombstone => Some(None),
+                    (Some(theirs), Some(mine), Some(merge)) => {
+                        Some(Some(merge(mine, theirs)))
+                    }
+                    _ => None,
+                }
+            })
+        });
     }
 
     /// Writes into a store without journalling it.
@@ -1039,14 +1144,13 @@ impl Minted {
             return 0;
         }
         let asked = refs.len();
+        let writes = self.state().writes;
         match self.driver.read_minted_many(refs.clone()).await {
             Ok(rows) => {
                 // Every reference asked is answered: found, or gone (a
                 // delete), which the applier must not read again for.
-                let mut page: HashMap<
-                    (String, String, String),
-                    Option<MintedRow>,
-                > = refs.into_iter().map(|r| (r, None)).collect();
+                let mut page: Rows =
+                    refs.into_iter().map(|r| (r, None)).collect();
                 for row in rows {
                     let reference = (
                         row.handle.clone(),
@@ -1058,7 +1162,8 @@ impl Minted {
                 *self
                     .prefetched
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(page);
+                    .unwrap_or_else(PoisonError::into_inner) =
+                    Some(Page { writes, rows: page });
                 asked
             }
             Err(e) => {
@@ -1113,12 +1218,18 @@ impl Minted {
             && origin != self.origin;
         let column = Minted::key_column_of(keys, &handle, &change.realm, &name);
         let reference = (handle.clone(), change.realm.clone(), column);
+        // NO FLUSH OF THIS PROCESS FROM THE READ TO THE WRITE: one that
+        // stored a newer row in between had its journal emptied, and the
+        // older row read before it would be put over it.
+        let _turn = self.turn().await;
+        let writes = self.state().writes;
         let held = self
             .prefetched
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .and_then(|page| page.get(&reference).cloned());
+            .filter(|page| page.writes == writes)
+            .and_then(|page| page.rows.get(&reference).cloned());
         let row = match held {
             Some(row) => {
                 self.state().prefetch_hits += 1;
@@ -1142,7 +1253,7 @@ impl Minted {
                     None,
                 );
             } else {
-                self.apply_locally(&h, &change.realm, &key, None);
+                self.take_in(&h, &change.realm, &key, None);
             }
             return Ok(true);
         };
@@ -1171,7 +1282,7 @@ impl Minted {
                 Some(value),
             );
         } else {
-            self.apply_locally(&h, &change.realm, &key, Some(value));
+            self.take_in(&h, &change.realm, &key, Some(value));
         }
         Ok(true)
     }
