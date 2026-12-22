@@ -50,11 +50,15 @@
 // expired or revoked row of that Map is evicted, oldest first, and a
 // new live row is never refused merely because dead rows filled the
 // cap. A directory row is not evicted. Revoke replaces the entry. The
-// index lives on the instance. Nothing here is a module-global array.
-// The delegate index is the other one: an identity to the ids of rows
-// whose delegate is that party, in store order, then newly written
-// ids. delegatorsOf reads it. A client id is not a party. The list is
-// not filtered, and it is not authority.
+// indexes live on the instance. Nothing here is a module-global
+// array. The delegate index maps an identity to the ids of rows whose
+// delegate is that party, in store order, then newly written ids.
+// delegatorsOf reads it. The delegator index is that map for the
+// delegator, and delegatesOf reads it. A delegator that is not a
+// party is not filed. The sponsor index uses the same party identity,
+// and sponsoredBy reads it. A row with no sponsor party is not filed.
+// A client id is not a party. The lists are not filtered, and none of
+// them is authority.
 //
 // Parties are syntactic. A person, a group, an application, an agent
 // urn:uuid, or a DN whose immediate parent RDN is exactly ou=agents.
@@ -567,6 +571,17 @@ class AgentDelegations {
    * written after the index was built. It grants nothing.
    */
   private readonly byDelegate = new Map<string, string[]>();
+  /**
+   * Delegator identity to relationship ids, the same order. A
+   * delegator that is not a party is not filed. It grants nothing.
+   */
+  private readonly byDelegator = new Map<string, string[]>();
+  /**
+   * Sponsor identity to relationship ids, the same order. The key is
+   * the party identity, which is what a sponsor comparison uses. A
+   * row with no sponsor party is not filed. It grants nothing.
+   */
+  private readonly bySponsor = new Map<string, string[]>();
   private indexed = false;
   private seq = 0;
 
@@ -988,7 +1003,26 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.writeRow().");
     try {
+      this.activeStore();
+      let oldDelegator = '';
+      let oldDelegate = '';
+      let oldSponsor = '';
+      let had = false;
+      if (this.indexed && row && row.id) {
+        const prior = this.readRow(row.id);
+        if (prior) {
+          oldDelegator = String(prior.delegator || '');
+          oldDelegate = String(prior.delegate || '');
+          oldSponsor = String(prior.sponsor || '');
+          had = true;
+        }
+      }
       this.activeStore().write(row);
+      if (had && this.indexed) {
+        const stored = this.readRow(row.id) || row;
+        this.moveSides(row.id, oldDelegator, oldDelegate, oldSponsor,
+          stored);
+      }
       log.debug("Leaving AgentDelegations.writeRow().");
     } catch (e) {
       const err = e as { message?: string };
@@ -1038,8 +1072,9 @@ class AgentDelegations {
   }
 
   /**
-   * Builds the pair, parent, and delegate indexes from the store,
-   * once. Later writes update them. A hop does not list the store.
+   * Builds the pair, parent, delegate, delegator, and sponsor indexes
+   * from the store, once. Later writes update them. A hop does not
+   * list the store.
    */
   private ensure(): void {
     const { log } = this.deps;
@@ -1052,11 +1087,15 @@ class AgentDelegations {
     this.pairs.clear();
     this.children.clear();
     this.byDelegate.clear();
+    this.byDelegator.clear();
+    this.bySponsor.clear();
     const rows = this.readAll();
     for (let i = 0; i < rows.length; i++) {
       this.remember(rows[i]);
       this.link(rows[i]);
       this.indexDelegate(rows[i]);
+      this.indexDelegator(rows[i]);
+      this.indexSponsor(rows[i]);
     }
     this.indexed = true;
     log.debug("Leaving AgentDelegations.ensure().");
@@ -1159,6 +1198,159 @@ class AgentDelegations {
       this.byDelegate.delete(to.identity);
     }
     log.debug("Leaving AgentDelegations.dropDelegate().");
+  }
+
+  /**
+   * Records the row under its delegator's identity. A party that does
+   * not parse is not indexed. The same id is not recorded twice, and
+   * a new id is appended so the first stays first.
+   *
+   * @param row - the stored row
+   */
+  private indexDelegator(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.indexDelegator().");
+    const from = AgentDelegations.party(row && row.delegator);
+    if (!from || !row.id) {
+      log.debug("Leaving AgentDelegations.indexDelegator(). None.");
+      return;
+    }
+    let ids = this.byDelegator.get(from.identity);
+    if (!ids) {
+      ids = [];
+      this.byDelegator.set(from.identity, ids);
+    }
+    if (ids.indexOf(row.id) < 0) {
+      ids.push(row.id);
+    }
+    log.debug("Leaving AgentDelegations.indexDelegator().");
+  }
+
+  /**
+   * Drops the row's id from the delegator index. A missing id is left
+   * alone. The remaining ids keep their order.
+   *
+   * @param row - the row being removed, or the previous delegator
+   */
+  private dropDelegator(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.dropDelegator().");
+    const from = AgentDelegations.party(row && row.delegator);
+    if (!from) {
+      log.debug("Leaving AgentDelegations.dropDelegator(). None.");
+      return;
+    }
+    const ids = this.byDelegator.get(from.identity);
+    if (!ids) {
+      log.debug("Leaving AgentDelegations.dropDelegator(). Missing.");
+      return;
+    }
+    const at = ids.indexOf(row.id);
+    if (at >= 0) {
+      ids.splice(at, 1);
+    }
+    if (ids.length === 0) {
+      this.byDelegator.delete(from.identity);
+    }
+    log.debug("Leaving AgentDelegations.dropDelegator().");
+  }
+
+  /**
+   * Records the row under its sponsor's identity. A row with no
+   * sponsor party is not filed. The same id is not recorded twice,
+   * and a new id is appended so the first stays first.
+   *
+   * @param row - the stored row
+   */
+  private indexSponsor(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.indexSponsor().");
+    const sponsor = AgentDelegations.party(row && row.sponsor);
+    if (!sponsor || !row.id) {
+      log.debug("Leaving AgentDelegations.indexSponsor(). None.");
+      return;
+    }
+    let ids = this.bySponsor.get(sponsor.identity);
+    if (!ids) {
+      ids = [];
+      this.bySponsor.set(sponsor.identity, ids);
+    }
+    if (ids.indexOf(row.id) < 0) {
+      ids.push(row.id);
+    }
+    log.debug("Leaving AgentDelegations.indexSponsor().");
+  }
+
+  /**
+   * Drops the row's id from the sponsor index. A missing id is left
+   * alone. The remaining ids keep their order.
+   *
+   * @param row - the row being removed, or the previous sponsor
+   */
+  private dropSponsor(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.dropSponsor().");
+    const sponsor = AgentDelegations.party(row && row.sponsor);
+    if (!sponsor) {
+      log.debug("Leaving AgentDelegations.dropSponsor(). None.");
+      return;
+    }
+    const ids = this.bySponsor.get(sponsor.identity);
+    if (!ids) {
+      log.debug("Leaving AgentDelegations.dropSponsor(). Missing.");
+      return;
+    }
+    const at = ids.indexOf(row.id);
+    if (at >= 0) {
+      ids.splice(at, 1);
+    }
+    if (ids.length === 0) {
+      this.bySponsor.delete(sponsor.identity);
+    }
+    log.debug("Leaving AgentDelegations.dropSponsor().");
+  }
+
+  /**
+   * Moves one row when a write changes a party. The same identity is
+   * left where it is: dropping and filing again would put a status
+   * change last, and delegatorsOf keeps store order. A side that is
+   * no longer a party is only dropped.
+   *
+   * @param id - the relationship id
+   * @param oldDelegator - the delegator before the write
+   * @param oldDelegate - the delegate before the write
+   * @param oldSponsor - the sponsor before the write
+   * @param next - the row after the write
+   */
+  private moveSides(id: string, oldDelegator: string, oldDelegate: string,
+      oldSponsor: string, next: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.moveSides().");
+    const beforeFrom = AgentDelegations.party(oldDelegator);
+    const afterFrom = AgentDelegations.party(next && next.delegator);
+    const fromWas = beforeFrom ? beforeFrom.identity : '';
+    const fromNow = afterFrom ? afterFrom.identity : '';
+    if (fromWas !== fromNow) {
+      this.dropDelegator({ id: id, delegator: oldDelegator } as Row);
+      this.indexDelegator(next);
+    }
+    const beforeTo = AgentDelegations.party(oldDelegate);
+    const afterTo = AgentDelegations.party(next && next.delegate);
+    const toWas = beforeTo ? beforeTo.identity : '';
+    const toNow = afterTo ? afterTo.identity : '';
+    if (toWas !== toNow) {
+      this.dropDelegate({ id: id, delegate: oldDelegate } as Row);
+      this.indexDelegate(next);
+    }
+    const beforeSponsor = AgentDelegations.party(oldSponsor);
+    const afterSponsor = AgentDelegations.party(next && next.sponsor);
+    const sponsorWas = beforeSponsor ? beforeSponsor.identity : '';
+    const sponsorNow = afterSponsor ? afterSponsor.identity : '';
+    if (sponsorWas !== sponsorNow) {
+      this.dropSponsor({ id: id, sponsor: oldSponsor } as Row);
+      this.indexSponsor(next);
+    }
+    log.debug("Leaving AgentDelegations.moveSides().");
   }
 
   /**
@@ -1384,6 +1576,8 @@ class AgentDelegations {
       this.ensure();
       this.forget(victim);
       this.dropDelegate(victim);
+      this.dropDelegator(victim);
+      this.dropSponsor(victim);
       this.unlink(victim);
       this.removeRow(victim.id);
     }
@@ -2027,6 +2221,8 @@ class AgentDelegations {
     }
     this.forget(row);
     this.dropDelegate(row);
+    this.dropDelegator(row);
+    this.dropSponsor(row);
     this.unlink(row);
     this.removeRow(row.id);
     log.debug("Leaving AgentDelegations.takePair(). Replaced.");
@@ -2071,6 +2267,8 @@ class AgentDelegations {
     this.writeRow(row);
     this.remember(row);
     this.indexDelegate(row);
+    this.indexDelegator(row);
+    this.indexSponsor(row);
     this.link(row);
     const out = {
       ok: true,
@@ -2576,6 +2774,86 @@ class AgentDelegations {
   }
 
   /**
+   * Every row whose delegator is this party, in index order.
+   *
+   * Not a refusal when the text is not a party: a client id, a bare
+   * username, and `urn:sts:client:` are not agents. Revoked, expired,
+   * and client delegates stay in the list. The caller decides what
+   * is live. `authority` is false. This method grants nothing.
+   *
+   * @param delegator - the delegator, as a urn or a DN
+   * @returns `{ ok: true, authority: false, relationships }`
+   */
+  delegatesOf(delegator: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.delegatesOf().");
+    this.ensure();
+    const party = AgentDelegations.party(delegator);
+    const relationships: Json[] = [];
+    if (party) {
+      const ids = this.byDelegator.get(party.identity) || [];
+      for (let i = 0; i < ids.length; i++) {
+        const row = this.readRow(ids[i]);
+        if (!row) {
+          continue;
+        }
+        const stored = AgentDelegations.party(row.delegator);
+        if (!stored || stored.identity !== party.identity) {
+          continue;
+        }
+        relationships.push(this.view(row));
+      }
+    }
+    const out = {
+      ok: true,
+      authority: false,
+      relationships: relationships
+    };
+    log.debug("Leaving AgentDelegations.delegatesOf().");
+    return out;
+  }
+
+  /**
+   * Every row whose sponsor is this principal, in index order.
+   *
+   * Not a refusal when the text is not a party. A row with no sponsor
+   * is not here. Revoked and expired rows stay in the list. The
+   * caller decides what is live. `authority` is false. This method
+   * grants nothing.
+   *
+   * @param sponsor - the sponsor, as a distinguished name
+   * @returns `{ ok: true, authority: false, relationships }`
+   */
+  sponsoredBy(sponsor: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.sponsoredBy().");
+    this.ensure();
+    const party = AgentDelegations.party(sponsor);
+    const relationships: Json[] = [];
+    if (party) {
+      const ids = this.bySponsor.get(party.identity) || [];
+      for (let i = 0; i < ids.length; i++) {
+        const row = this.readRow(ids[i]);
+        if (!row) {
+          continue;
+        }
+        const stored = AgentDelegations.party(row.sponsor);
+        if (!stored || stored.identity !== party.identity) {
+          continue;
+        }
+        relationships.push(this.view(row));
+      }
+    }
+    const out = {
+      ok: true,
+      authority: false,
+      relationships: relationships
+    };
+    log.debug("Leaving AgentDelegations.sponsoredBy().");
+    return out;
+  }
+
+  /**
    * Every relationship the store holds.
    *
    * @returns the relationships
@@ -2648,5 +2926,7 @@ export = {
   read: slot.forward('read'),
   list: slot.forward('list'),
   delegatorsOf: slot.forward('delegatorsOf'),
+  delegatesOf: slot.forward('delegatesOf'),
+  sponsoredBy: slot.forward('sponsoredBy'),
   SCHEMA: AgentDelegations.SCHEMA
 };

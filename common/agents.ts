@@ -253,6 +253,10 @@ const SIGNAL_OF: Record<string, string> = {
 };
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+// The lifecycle passes the entry's cn. party() does not read that
+// bare uuid, so the index is asked with the urn of the same agent.
+const AGENT_CN = new RegExp('^[0-9a-f]{8}-[0-9a-f]{4}-' +
+  '[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'i');
 const CONTROL = /[\u0000-\u001F\u007F]/;
 
 const MISSING_PERSON: Record<string, string> = {
@@ -3554,9 +3558,53 @@ class Agents {
   }
 
   /**
+   * Rows that name this agent as delegator or as delegate, once
+   * each. A missing relationships array is no rows. The lifecycle
+   * passes the entry's cn. party() does not read a bare uuid, so
+   * the indexes are asked with that urn. namesAgent still sees the
+   * cn. delegatorsOf's selection is not changed.
+   *
+   * @param delegations - the delegation module
+   * @param agentId - the agent's id
+   * @returns the rows
+   */
+  private static rowsForAgent(delegations: Json, agentId: string): Json[] {
+    helpers.log.debug("Entering Agents.rowsForAgent().");
+    let asked = String(agentId || '');
+    if (AGENT_CN.test(asked)) {
+      asked = 'urn:uuid:' + asked.toLowerCase();
+    }
+    const found = [
+      (delegations.delegatorsOf(asked) || {}),
+      (delegations.delegatesOf(asked) || {})
+    ];
+    const rows: Json[] = [];
+    const seen = new Set<string>();
+    for (let a = 0; a < found.length; a++) {
+      const listed = found[a].relationships;
+      const rels = Array.isArray(listed) ? listed : [];
+      for (let i = 0; i < rels.length; i++) {
+        const row = rels[i];
+        if (!row || !row.id) {
+          continue;
+        }
+        const id = String(row.id);
+        if (seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        rows.push(row);
+      }
+    }
+    helpers.log.debug("Leaving Agents.rowsForAgent().");
+    return rows;
+  }
+
+  /**
    * Stores suspended on each live delegation that names this agent,
-   * as delegator or delegate. A past row is left: suspend would
-   * refuse it. Resume of the agent does not call resume here.
+   * as delegator or delegate. The two indexes are read. The register
+   * is not. A past row is left: suspend would refuse it. Resume of
+   * the agent does not call resume here.
    *
    * @param agentId - the agent
    */
@@ -3565,8 +3613,7 @@ class Agents {
     log.debug("Entering Agents.suspendDelegations().");
     try {
       const delegations = require('./agent_delegations');
-      const listed = delegations.list() || {};
-      const rows = listed.relationships || [];
+      const rows = Agents.rowsForAgent(delegations, agentId);
       const now = Date.now();
       const self = this;
       rows.forEach(function (row: Json): void {
@@ -3598,7 +3645,8 @@ class Agents {
   /**
    * Stores revoked on each delegation that names this agent and is
    * not already revoked, including a suspended row and a past row.
-   * Revoke cascades to the children of that row.
+   * The two indexes are read. The register is not. Revoke cascades
+   * to the children of that row.
    *
    * @param agentId - the agent
    */
@@ -3607,8 +3655,7 @@ class Agents {
     log.debug("Entering Agents.revokeDelegations().");
     try {
       const delegations = require('./agent_delegations');
-      const listed = delegations.list() || {};
-      const rows = listed.relationships || [];
+      const rows = Agents.rowsForAgent(delegations, agentId);
       const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status === 'revoked') {
@@ -3806,8 +3853,8 @@ class Agents {
 
   /**
    * Suspends each live delegation whose sponsor is this principal.
-   * A delegation that only names them as delegator is not one.
-   * Nothing is resumed.
+   * The sponsor index is read. The register is not. A delegation
+   * that only names them as delegator is not one. Nothing is resumed.
    *
    * @param dn - the sponsor's distinguished name
    */
@@ -3816,8 +3863,9 @@ class Agents {
     log.debug("Entering Agents.sponsorWent().");
     try {
       const delegations = require('./agent_delegations');
-      const listed = delegations.list() || {};
-      const rows = listed.relationships || [];
+      const listed = delegations.sponsoredBy(dn) || {};
+      const held = listed.relationships;
+      const rows = Array.isArray(held) ? held : [];
       const now = Date.now();
       const self = this;
       rows.forEach(function (row: Json): void {
