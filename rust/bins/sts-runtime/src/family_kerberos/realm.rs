@@ -64,6 +64,8 @@ pub struct DelegationSeed {
 pub struct ServiceAccount {
     pub spn: String,
     pub available: bool,
+    /// Why it has no key of the settings' making, or ''.
+    pub reason: String,
     pub password_refused: bool,
 }
 
@@ -266,6 +268,10 @@ impl Contexts {
                 realm: name,
                 ..KerberosRealm::default()
             },
+            service: ServiceAccount {
+                reason: why.clone(),
+                ..ServiceAccount::default()
+            },
             inactive_reason: why,
             signature,
             ..Context::default()
@@ -422,41 +428,47 @@ impl Contexts {
         ctx.service.spn = spn.clone();
         let parts: Vec<String> = spn.split('/').map(String::from).collect();
         if parts.len() < 2 || parts.iter().any(String::is_empty) {
-            tracing::warn!(
-                "{}krb5: krb5.servicePrincipal is \"{spn}\", which is not a \
+            let why = format!(
+                "krb5.servicePrincipal is \"{spn}\", which is not a \
                  service/host name — an SPN has at least two components, so \
-                 no account was created for the acceptor.",
-                tag(codes::STS_KRB_0059)
+                 no account was created for the acceptor."
             );
+            tracing::warn!("{}krb5: {why}", tag(codes::STS_KRB_0059));
+            ctx.service.reason = why;
             return None;
         }
         let password = self.settings.value_of("krb5.servicePassword");
         let password = password.as_str().to_string();
         let whose = format!("{spn}@{}", ctx.kerberos.realm);
         if password.is_empty() {
-            ctx.service.password_refused = true;
-            tracing::warn!(
-                "{}krb5: krb5.servicePassword (KRB5_SERVICE_PASSWORD) is \
-                 empty, so the account {whose} was not created and the \
-                 acceptor holds no key to decrypt a ticket with.",
-                tag(codes::STS_KRB_0060)
+            let why = format!(
+                "krb5.servicePassword (KRB5_SERVICE_PASSWORD) is empty, so \
+                 the account {whose} was not created and the acceptor holds \
+                 no key to decrypt a ticket with."
             );
+            tracing::warn!("{}krb5: {why}", tag(codes::STS_KRB_0060));
+            ctx.service.password_refused = true;
+            ctx.service.reason = why;
             return None;
         }
         if !ctx.kerberos.seeds_demo
             && password == published_default("krb5.servicePassword")
         {
-            ctx.service.password_refused = true;
-            tracing::warn!(
-                "{}krb5: product mode refuses the published default \
-                 krb5.servicePassword, so the account {whose} was NOT \
-                 created and the acceptor at /authn/spnego accepts no \
+            let why = format!(
+                "product mode refuses the published default \
+                 krb5.servicePassword: that value is written in this \
+                 service's source, so a key derived from it would let anybody \
+                 mint a ticket this acceptor accepts. The account {whose} was \
+                 NOT created, so the acceptor at /authn/spnego accepts no \
                  ticket. Set KRB5_SERVICE_PASSWORD to the password of that \
                  SPN's account in the KDC that issues its tickets (and \
-                 KRB5_SERVICE_SALT to its salt), or leave it and let this \
-                 KDC key the SPN at random.",
-                tag(codes::STS_KRB_0061)
+                 KRB5_SERVICE_SALT to its salt), or leave it and let this KDC \
+                 key the SPN at random, which a product service does by \
+                 itself where it can store the key."
             );
+            tracing::warn!("{}krb5: {why}", tag(codes::STS_KRB_0061));
+            ctx.service.password_refused = true;
+            ctx.service.reason = why;
             return None;
         }
         ctx.service.available = true;

@@ -990,6 +990,7 @@ impl Stack {
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
             sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! KERBEROS IN THE RUNNING SERVICE (`kerberos/krb5_kdc.js`): the KDC of
-//! every trust realm on one TCP and one UDP port, and MS-KKDCP at
-//! `/KdcProxy`.
+//! every trust realm on one TCP and one UDP port, MS-KKDCP at
+//! `/KdcProxy`, and the sign-in with a ticket at `/authn/spnego`.
 //!
 //! `sts-kdc` is the KDC; this file is what it asks of the service. One
 //! message is one [`Kdc`] over ports bound to the trust realm whose
@@ -25,6 +25,7 @@ mod principals;
 mod realm;
 mod register;
 mod sockets;
+mod spnego;
 #[cfg(test)]
 mod tests;
 
@@ -107,6 +108,8 @@ pub struct KerberosFamily {
     grace: RealmMap<Json>,
     counted: S2kGrace,
     failures: Failures,
+    /// What the acceptor and SPNEGO keep.
+    spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
     ready: Mutex<HashMap<String, Arc<Context>>>,
     /// Holds one realm's preparation at a time.
@@ -183,6 +186,7 @@ impl KerberosFamily {
             windows,
             settings: parts.settings.clone(),
         };
+        let spnego = spnego::Stores::declare(parts);
         let lifecycle = parts.lifecycle.clone();
         let family = Arc::new(KerberosFamily {
             shared,
@@ -195,6 +199,7 @@ impl KerberosFamily {
             grace,
             counted: S2kGrace::new(),
             failures,
+            spnego,
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
@@ -483,6 +488,38 @@ impl KerberosFamily {
             .unwrap_or_default()
     }
 
+    // The principals of the ambient realm, for one request.
+    fn database(
+        self: &Arc<Self>,
+        ctx: &Arc<Context>,
+        mode: &KdcRules,
+    ) -> Asked {
+        let p = &self.shared.deps;
+        Asked {
+            family: self.clone(),
+            realm: RealmPrincipals {
+                all: self.principals.clone(),
+                keys: self.keys.clone(),
+                offered: ctx
+                    .kerberos
+                    .etypes
+                    .iter()
+                    .copied()
+                    .filter(|etype| mode.permits_etype(*etype))
+                    .collect(),
+                auto_creates: p.mode.auto_creates(),
+                unknown: p
+                    .settings
+                    .value_of("krb5.unknownUsers")
+                    .as_list()
+                    .iter()
+                    .map(|n| n.trim().to_lowercase())
+                    .collect(),
+                ctx: ctx.clone(),
+            },
+        }
+    }
+
     // One KDC over the ambient realm's ports, asked once.
     async fn ask(self: &Arc<Self>, message: &[u8], ask: Ask) -> Reply {
         let id = ambient::current_id();
@@ -513,29 +550,7 @@ impl KerberosFamily {
             policies: self.policies.clone(),
             local: ctx.kerberos.realm.clone(),
         };
-        let database = Asked {
-            family: self.clone(),
-            realm: RealmPrincipals {
-                all: self.principals.clone(),
-                keys: self.keys.clone(),
-                offered: ctx
-                    .kerberos
-                    .etypes
-                    .iter()
-                    .copied()
-                    .filter(|etype| mode.permits_etype(*etype))
-                    .collect(),
-                auto_creates: p.mode.auto_creates(),
-                unknown: p
-                    .settings
-                    .value_of("krb5.unknownUsers")
-                    .as_list()
-                    .iter()
-                    .map(|n| n.trim().to_lowercase())
-                    .collect(),
-                ctx: ctx.clone(),
-            },
-        };
+        let database = self.database(&ctx, &mode);
         let unavailable = if opens {
             database.krbtgt_problem()
         } else {
@@ -592,18 +607,25 @@ impl KerberosFamily {
         }
     }
 
-    /// `POST /KdcProxy` (MS-KKDCP). Under a realm's own path it answers for
-    /// that realm's names only.
+    /// `POST /KdcProxy` (MS-KKDCP), which under a realm's own path answers
+    /// for that realm's names only, and `GET /authn/spnego`.
     #[tracing::instrument(level = "debug", skip_all)]
     fn router(self: &Arc<Self>) -> axum::Router {
-        let family = self.clone();
-        axum::Router::new().route(
-            "/KdcProxy",
-            axum::routing::post(move |body: Bytes| {
-                let family = family.clone();
-                async move { family.proxy(&body).await }
-            }),
-        )
+        let (proxy, door) = (self.clone(), self.clone());
+        axum::Router::new()
+            .route(
+                "/KdcProxy",
+                axum::routing::post(move |body: Bytes| {
+                    let family = proxy.clone();
+                    async move { family.proxy(&body).await }
+                }),
+            )
+            .route(
+                spnego::PATH,
+                axum::routing::get(move |request| {
+                    door.clone().spnego_sign_in(request)
+                }),
+            )
     }
 
     async fn proxy(self: &Arc<Self>, body: &[u8]) -> Response {
@@ -1046,33 +1068,36 @@ impl People for Asked {
     }
 }
 
-impl Asked {
+impl KerberosFamily {
     // `recordRefusedAuthentication()`. The refusal's own row carries the
     // code; this one, about the person, has it in its detail only, so one
     // failure is counted once.
-    fn refused(&self, presented: &str, error: &str, code: ErrorCode) {
+    fn record_refused(&self, info: &Json) {
+        let presented = info["presented"].as_str().unwrap_or("");
         let who = sts_directory::funnel::identity_of(presented, &|_| None);
         if who.key.is_empty() {
             return;
         }
-        let person = self.realm.keys.person(&who.key);
-        let sub = person
+        let sub = self
+            .keys
+            .person(&who.key)
             .and_then(|p| p.entry_uuids.into_iter().next())
             .map(|uuid| format!("urn:uuid:{uuid}"))
             .unwrap_or_default();
-        let method = format!("KDC request refused with {error}");
-        self.family.shared.deps.audit.audit(&json!({
+        let method = info["method"].as_str().unwrap_or("");
+        self.shared.deps.audit.audit(&json!({
             "action": "authentication.refused", "outcome": "refused",
             "actor": who.key, "actorForm": who.form,
-            "protocol": "Kerberos v5", "channel": "kerberos", "target": "",
+            "protocol": "Kerberos v5", "channel": info["channel"],
+            "target": "",
             "summary": format!(
                 "{} was refused through Kerberos v5 ({method})", who.key
             ),
             "detail": {
                 "method": method, "presented": who.form, "realm": who.realm,
                 "sub": sub, "client_id": "", "application": "", "amr": "",
-                "acr": "", "sessionId": "", "isClient": false, "note": error,
-                "code": code.to_string(),
+                "acr": "", "sessionId": "", "isClient": false,
+                "note": info["note"], "code": info["code"],
             },
         }));
     }
@@ -1099,7 +1124,11 @@ impl KdcRecords for Asked {
                 presented,
                 error,
                 error_code,
-            } => self.refused(&presented, &error, error_code),
+            } => self.family.record_refused(&json!({
+                "presented": presented, "note": error, "channel": "kerberos",
+                "method": format!("KDC request refused with {error}"),
+                "code": error_code.to_string(),
+            })),
             KdcEvent::ServiceSeen {
                 application,
                 spn,

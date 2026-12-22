@@ -16,11 +16,15 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
 use sts_kdc::pac::{find_pacs, Pac};
 use sts_kerberos::crypto::{key_usage, random_bytes, Enctype};
+use sts_kerberos::gss;
 use sts_kerberos::kkdcp;
 use sts_kerberos::messages::{
     ApReq, Authenticator, Checksum, EncKdcRepPart, EncTicketPart,
     EncryptedData, EncryptionKey, KdcRep, KdcReq, KdcReqBody, KrbError, PaData,
     PaEncTsEnc, PrincipalName, Ticket,
+};
+use sts_kerberos::spnego::{
+    decode_negotiation_token, encode_neg_token_init, NegotiationToken,
 };
 use sts_kerberos::time::KrbTime;
 use sts_store::model::StoredEntry;
@@ -512,4 +516,260 @@ async fn encryption_types_nobody_performs_stop_the_start() {
     );
     let why = Stack::build(Arc::new(settings)).err().unwrap();
     assert!(why.contains("NOT STARTING"), "{why}");
+}
+
+/// `Authorization: Negotiate` for a service, from somebody signed in.
+async fn negotiate(
+    at: SocketAddr,
+    held: &Held,
+    realm: &str,
+    host: &str,
+) -> (String, EncryptionKey) {
+    use base64::Engine as _;
+    let request = tgs_req(held, realm, &["HTTP", host]);
+    let reply = send(at, Over::Tcp, &request).await;
+    let reply = KdcRep::read(&reply)
+        .unwrap_or_else(|_| panic!("{:?}", KrbError::read(&reply)));
+    let part = open(&held.key.key, 8, &reply.enc_part);
+    let session = EncKdcRepPart::read(&part).unwrap().key;
+    let flags = gss::build_gss_checksum(&gss::GssChecksumOptions {
+        flags: vec![2, 16, 32],
+        ..gss::GssChecksumOptions::default()
+    });
+    let proof = Authenticator {
+        vno: 5,
+        crealm: held.realm.clone(),
+        cname: PrincipalName::new(1, &[held.who.as_str()]),
+        cksum: Some(Checksum {
+            r#type: gss::CHECKSUM_TYPE_GSS,
+            checksum: flags.unwrap(),
+        }),
+        cusec: i64::from(random_bytes(1).unwrap()[0]),
+        ctime: now(),
+        subkey: None,
+        seq_number: None,
+        authorization_data: None,
+    };
+    let ap = ApReq {
+        pvno: 5,
+        msg_type: 14,
+        ap_options: vec![2],
+        ticket: reply.ticket,
+        authenticator: seal(
+            &session.key,
+            key_usage::AP_REQ_AUTH,
+            &proof.encode(),
+        ),
+    };
+    let token = gss::encode_initial_context_token(
+        gss::TOK_ID_AP_REQ,
+        &ap.encode().unwrap(),
+    );
+    let token = encode_neg_token_init(None, Some(&token), None).unwrap();
+    let token = base64::engine::general_purpose::STANDARD.encode(token.token);
+    (format!("Negotiate {token}"), session)
+}
+
+/// An answer of the door: its status, its headers and its page.
+struct Said {
+    status: u16,
+    headers: axum::http::HeaderMap,
+    body: String,
+}
+
+impl Said {
+    fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map_or("", |v| v.to_str().unwrap())
+    }
+
+    /// The facts the page's script is given.
+    fn view(&self) -> Json {
+        let at = "data-sts-state=\"";
+        let from = self.body.find(at);
+        let from = from.unwrap_or_else(|| panic!("{}", self.body)) + at.len();
+        let state = self.body[from..].split('"').next().unwrap();
+        let state = state.replace("&quot;", "\"").replace("&#39;", "'");
+        let state: Json = serde_json::from_str(&state).unwrap();
+        state["view"].clone()
+    }
+
+    /// Whether the service proved itself with the session's key.
+    fn proved(&self, session: &EncryptionKey) -> bool {
+        use base64::Engine as _;
+        let sent = self.header("www-authenticate");
+        let sent = sent.strip_prefix("Negotiate ").unwrap();
+        let sent = base64::engine::general_purpose::STANDARD.decode(sent);
+        let token = decode_negotiation_token(&sent.unwrap()).unwrap();
+        let NegotiationToken::Resp(resp) = token else {
+            panic!("not a NegTokenResp")
+        };
+        let Some(token) = resp.response_token else {
+            return false;
+        };
+        let token = gss::decode_initial_context_token(&token).unwrap();
+        let rep = sts_kerberos::messages::ApRep::read(&token.inner).unwrap();
+        !open(&session.key, key_usage::AP_REP_ENCPART, &rep.enc_part).is_empty()
+    }
+}
+
+async fn asked(
+    router: axum::Router,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> Said {
+    let mut request = Request::get(path).header("host", "sts.test");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(Body::empty()).unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let headers = response.headers().clone();
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20);
+    let body = String::from_utf8(body.await.unwrap().to_vec()).unwrap();
+    Said {
+        status,
+        headers,
+        body,
+    }
+}
+
+const DOOR: &str = "/authn/spnego";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ticket_signs_a_browser_in_once() {
+    let (stack, at) = start(json!({})).await;
+    let first = asked(stack.router(), DOOR, &[]).await;
+    assert_eq!(first.status, 401);
+    assert_eq!(first.header("www-authenticate"), "Negotiate");
+    assert_eq!(
+        first.header("x-krb5-service-principal"),
+        "HTTP/web.example.com@EXAMPLE.COM"
+    );
+    assert_eq!(first.view()["kind"], "challenge");
+
+    let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
+    let (token, session) =
+        negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
+    let sent = [("authorization", token.as_str())];
+    // Whoever is first with it, and nobody else, however many ask at once.
+    let mut all = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (router, token) = (stack.router(), token.clone());
+        all.spawn(async move {
+            asked(router, DOOR, &[("authorization", &token)]).await
+        });
+    }
+    let all = all.join_all().await;
+    let (inside, turned): (Vec<_>, Vec<_>) =
+        all.iter().partition(|said| said.status == 200);
+    assert_eq!((inside.len(), turned.len()), (1, 7));
+    let inside = inside[0];
+    assert!(inside.proved(&session));
+    assert_eq!(inside.header("cache-control"), "no-store");
+    let view = inside.view();
+    assert_eq!(view["kind"], "signed-in");
+    assert_eq!(view["username"], "alice");
+    assert_eq!(view["amr"], json!(["pwd"]));
+    let cookie = inside.header("set-cookie").split(';').next().unwrap();
+    assert!(cookie.contains("sts_session="), "{cookie}");
+    for said in turned {
+        assert_eq!(said.status, 401);
+        assert!(said.body.contains("not a replay"), "{}", said.body);
+        assert!(!said.header("set-cookie").contains("sts_session="));
+    }
+    assert_eq!(asked(stack.router(), DOOR, &sent).await.status, 401);
+
+    // What the test control withholds is the proof and the session.
+    let (token, _) =
+        negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
+    let sent = [("authorization", token.as_str())];
+    let quiet = asked(stack.router(), "/authn/spnego?mutual=off", &sent).await;
+    assert_eq!(
+        (quiet.status, quiet.view()["kind"].as_str()),
+        (200, Some("withheld"))
+    );
+    assert!(!quiet.header("set-cookie").contains("sts_session="));
+    stack.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ticket_signs_in_to_the_realm_it_is_presented_in() {
+    let (stack, at) = start(json!({})).await;
+    acme(&stack);
+    let there = signed_in(at, Over::Tcp, "ACME.EXAMPLE", "dana").await;
+    let host = "web.acme.example";
+    let own = "/realm/acme/authn/spnego";
+    let (token, _) = negotiate(at, &there, "ACME.EXAMPLE", host).await;
+    let sent = [("authorization", token.as_str())];
+    let said = asked(stack.router(), own, &sent).await;
+    assert_eq!(
+        (said.status, said.view()["username"].clone()),
+        (200, json!("dana"))
+    );
+    // The same acceptor keeps one cache, whichever address is used.
+    assert_eq!(asked(stack.router(), DOOR, &sent).await.status, 401);
+    // The plain address finds the realm a ticket is for.
+    let (token, session) = negotiate(at, &there, "ACME.EXAMPLE", host).await;
+    let sent = [("authorization", token.as_str())];
+    let said = asked(stack.router(), DOOR, &sent).await;
+    assert!(said.proved(&session), "{}", said.body);
+    // Another realm's ticket is nothing at a realm's own address.
+    let here = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
+    let (token, _) =
+        negotiate(at, &here, "EXAMPLE.COM", "web.example.com").await;
+    let sent = [("authorization", token.as_str())];
+    let said = asked(stack.router(), own, &sent).await;
+    assert_eq!(said.status, 401);
+    stack.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_was_waiting_goes_on() {
+    let (stack, at) = start(json!({})).await;
+    let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
+    let pending = &stack.signin.signin.stores.pending;
+    let expires = sts_core::time::now_ms_f64() + 60_000.0;
+    pending.set(
+        "waiting-here",
+        json!({
+            "id": "waiting-here", "protocol": "OAuth 2.0",
+            "application": "a <client>", "expires": expires,
+            "returnTo": "/oauth2/authorize?client_id=x",
+        }),
+    );
+    let path = "/authn/spnego?authn=waiting-here";
+    let wrong = [("authorization", "Negotiate YQ==")];
+    let refused = asked(stack.router(), path, &wrong).await;
+    assert_eq!(refused.status, 401);
+    assert!(refused.body.contains("authn=waiting-here"));
+    assert!(refused.body.contains("a &lt;client&gt;"));
+    let (token, _) =
+        negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
+    let sent = [("authorization", token.as_str())];
+    let said = asked(stack.router(), path, &sent).await;
+    // As the session this ticket started.
+    let back = "/oauth2/authorize?client_id=x&sts_account=";
+    assert_eq!(said.status, 303);
+    assert!(
+        said.header("location").starts_with(back),
+        "{:?}",
+        said.headers
+    );
+    assert!(said.header("set-cookie").contains("sts_session="));
+    assert!(!stack.signin.signin.stores.pending.has("waiting-here"));
+    stack.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_door_that_is_closed_says_so() {
+    let (stack, _) =
+        start(json!({ "krb5": { "spnegoAuthentication": false } })).await;
+    let said = asked(stack.router(), DOOR, &[]).await;
+    assert_eq!(
+        (said.status, said.view()["kind"].clone()),
+        (403, json!("off"))
+    );
+    assert_eq!(said.header("www-authenticate"), "");
+    stack.stop().await;
 }
