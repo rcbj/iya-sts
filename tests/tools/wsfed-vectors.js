@@ -676,7 +676,8 @@ async function responseVectors(b, known) {
   b.entries['urn:rp:one'].fields.samlEncryptionCertificate = 'bm90IGEgY2VydA==';
   out.push(await answered(b, known, {
     session: 'mfa', realm: 'urn:rp:one', tokenType: SAML2, product: true,
-    encrypts: true, wreply: 'https://rp.one.example/acs',
+    certificates: ['bm90IGEgY2VydA=='],
+    wreply: 'https://rp.one.example/acs',
     params: [['wtrealm', 'urn:rp:one']] }));
   delete b.entries['urn:rp:one'].fields.samlEncryptionCertificate;
   // A key that cannot sign: nothing is sent.
@@ -1245,4 +1246,7 @@ async function stopped(act) {
   }
 }
 
-module.exports = { build: build };
+// `bench`, `answered`, `sessions` and `stopped` are for
+// `wsfed-encryption-vectors.js`, which asks the same service.
+module.exports = { build: build, bench: bench, answered: answered,
+                   sessions: sessions, stopped: stopped, SAML2: SAML2 };
