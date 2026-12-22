@@ -389,7 +389,24 @@ const build = async function (ROOT) {
         : null }));
     return v;
   };
-  const out = { accepts: accepts, negotiations: negotiations };
+  // What a ticket says of how its client signed in, in every combination.
+  const tokens = at('kerberos/krb5_tokens.js');
+  const factors = [];
+  for (let bits = 0; bits < 64; bits += 1) {
+    const pick = function (from, names) {
+      return names.filter(function (one, i) {
+        return bits & (1 << (from + i));
+      });
+    };
+    const row = { flags: pick(0, ['pre-authent', 'hw-authent']),
+                  indicators: pick(2, ['pkinit', 'pkinit-smartcard', 'otp']),
+                  own: !!(bits & 32) };
+    row.got = tokens.factorsFor(row.flags, row.indicators, row.own, 'It');
+    factors.push(row);
+  }
+
+  const out = { accepts: accepts, negotiations: negotiations,
+                factors: factors };
   try {
     await acceptRows();
     await negotiationRows();

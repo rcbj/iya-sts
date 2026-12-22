@@ -589,3 +589,25 @@ async fn every_negotiation_goes_as_nodes_does() {
     }
     compared("negotiations", all);
 }
+
+#[test]
+fn a_ticket_says_what_node_reads_in_it() {
+    let Some(rows) = vectors("factors") else {
+        return;
+    };
+    let all = rows.into_iter().map(|row| {
+        let is = sts_kdc::factors::factors_for(
+            &strings(&row["flags"]),
+            &strings(&row["indicators"]),
+            row["own"] == true,
+            "It",
+        );
+        let rust = json!({
+            "amr": is.amr, "acr": is.acr, "method": is.method,
+            "password": is.password, "hardware": is.hardware,
+            "otp": is.otp, "pkinit": is.pkinit,
+        });
+        (row["flags"].to_string(), rust, row["got"].clone())
+    });
+    compared("factors", all.collect());
+}
