@@ -1053,6 +1053,8 @@ pub struct RuntimeParts {
     /// The audit log the session core's and the ceremonies' rows land in
     /// (`common/audit.js`); `None` writes them to the log.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// The threads passwords are hashed on.
+    pub crypto: Arc<sts_threads::crypto::CryptoPool>,
 }
 
 impl SignInStack {
@@ -1162,6 +1164,7 @@ impl SignInStack {
             stores: PendingStores::declare(&parts.lifecycle, &parts.handles),
             sessions: sessions.clone(),
             credentials,
+            crypto: parts.crypto,
             limits,
             facts: Arc::new(Facts {
                 env: env.clone(),

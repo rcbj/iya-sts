@@ -45,6 +45,7 @@ use sts_core::settings::Settings;
 use sts_credentials::limits::{Limit, RateLimiter};
 use sts_credentials::ports::Keystore;
 use sts_pki::authority::Authority;
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::ports::{
     Applications, Audit, Entries, EntryRead, IssuanceGate, Monitor, Passwords,
@@ -162,6 +163,14 @@ impl Refusal {
 }
 
 pub type Outcome<T> = Result<T, Refusal>;
+
+/// The crypto threads did not do the work. A 503 or a 500, neither of them
+/// a failed authentication, so nothing is counted against the client.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn not_checked(why: PoolError) -> Refusal {
+    let status = if why.is_refusal() { 503 } else { 500 };
+    Refusal::new(why.code(), status, why.to_string())
+}
 
 /// A person, an application or a device entry, by its identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -282,6 +291,7 @@ pub struct CoreDeps {
     pub keystore: Arc<dyn Keystore>,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub limits: Arc<RateLimiter>,
+    pub crypto: Arc<CryptoPool>,
 }
 
 /// The core (`CertEnrollment`).
@@ -427,6 +437,12 @@ pub fn stringify(v: &Json) -> String {
 }
 
 impl Core {
+    /// The threads keys are made and certificates signed on.
+    // A hot path (an accessor), so it carries no span.
+    pub fn crypto(&self) -> &CryptoPool {
+        &self.d.crypto
+    }
+
     /// Builds the core over its ports.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(d: CoreDeps) -> Arc<Core> {
@@ -626,25 +642,33 @@ impl Core {
         username: &str,
         password: &str,
         via: &str,
-    ) -> bool {
+    ) -> Outcome<bool> {
         if username.is_empty() {
-            return false;
+            return Ok(false);
         }
         let default = self.d.registry.default_realm();
-        let passwords = self.d.passwords.clone();
-        let verified = realm::run(default, async {
-            passwords.verify(username, password, via, "est").ok
-        })
-        .await;
+        let verified = realm::run(
+            default,
+            self.d.passwords.verify(username, password, via, "est"),
+        )
+        .await
+        .map_err(not_checked)?
+        .ok;
         if verified && self.roster_grants(username, DEFAULT_ID, false) {
-            return true;
+            return Ok(true);
         }
         let here = realm::current_id();
         if here == DEFAULT_ID {
-            return false;
+            return Ok(false);
         }
-        let local = self.d.passwords.verify(username, password, via, "est").ok;
-        local && self.roster_grants(username, &here, false)
+        let local = self
+            .d
+            .passwords
+            .verify(username, password, via, "est")
+            .await
+            .map_err(not_checked)?
+            .ok;
+        Ok(local && self.roster_grants(username, &here, false))
     }
 
     /// `sessionIsAdmin(username)`: the ambient realm's roster, for a
@@ -693,11 +717,13 @@ impl Core {
         }
         let local = self.resolve_entry("person", username);
         let verified = if local.is_ok() {
-            Some(self.d.passwords.verify(username, password, via, "est"))
+            let verdict =
+                self.d.passwords.verify(username, password, via, "est");
+            Some(verdict.await.map_err(not_checked)?)
         } else {
             None
         };
-        let admin = self.admin_for(username, password, via).await;
+        let admin = self.admin_for(username, password, via).await?;
         if let (Ok(_), Some(v)) = (&local, &verified) {
             if v.ok {
                 return Ok(Principal {

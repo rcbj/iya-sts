@@ -41,6 +41,7 @@ use sts_core::version::VersionInfo;
 use sts_oauth::dpop::ProofContext;
 use sts_oauth::jwt_access_token::JwtAccessTokens;
 use sts_store::key_sets::KeySet;
+use sts_threads::crypto::CryptoPool;
 
 use crate::answer;
 use crate::config_view::ProcessFacts;
@@ -83,6 +84,8 @@ pub struct Services {
     pub eddsa_curve: String,
     /// Seconds since the epoch; a test fixes it.
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// The threads the operations that compute are answered on.
+    pub crypto: Arc<CryptoPool>,
 }
 
 /// The router: every path under `/admin-api`.
@@ -333,17 +336,60 @@ async fn serve(
     } else {
         format!("{}?{}", original, query_text)
     };
-    let response = handle(
-        &services,
-        &parts.method,
-        parts.uri.path(),
-        &query_text,
-        &original_url,
-        &parts.headers,
-        &text,
-        over_tls,
-    );
-    response
+    let (method, path) = (parts.method.clone(), parts.uri.path().to_string());
+    let on_crypto = computes(&method, &path);
+    let crypto = services.crypto.clone();
+    let answer = move || {
+        handle(
+            &services,
+            &parts.method,
+            parts.uri.path(),
+            &query_text,
+            &original_url,
+            &parts.headers,
+            &text,
+            over_tls,
+        )
+    };
+    if !on_crypto {
+        return answer();
+    }
+    match crypto.run(answer).await {
+        Ok(response) => response,
+        Err(e) => {
+            let status = if e.is_refusal() { 503 } else { 500 };
+            send(
+                &method,
+                &path,
+                None,
+                refusal(status, e.code(), vec![e.to_string()]),
+            )
+        }
+    }
+}
+
+/// WHETHER AN OPERATION HASHES A PASSWORD, MAKES A KEY OR SIGNS: every act
+/// on people (a password set as one is created), on realms (a key set and a
+/// certificate authority) and of the certificate families. The whole
+/// operation runs on the crypto thread, because the work is in the middle of
+/// it and what is around it is short.
+fn computes(method: &Method, path: &str) -> bool {
+    if *method == Method::GET || *method == Method::HEAD {
+        return false;
+    }
+    let path = if path.len() > 1 {
+        path.trim_end_matches('/')
+    } else {
+        path
+    };
+    operations::find(method.as_str(), path)
+        .and_then(|row| handler_of(row.operation))
+        .is_some_and(|handler| {
+            matches!(
+                handler,
+                Handler::UsersAction | Handler::RealmsAction | Handler::Family
+            )
+        })
 }
 
 /// One request, start to finish.

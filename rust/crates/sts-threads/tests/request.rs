@@ -96,3 +96,19 @@ async fn blocking_work_is_counted_however_it_ends() {
     let s = threads.stats();
     assert_eq!((s.busy, s.waiting, s.finished), (0, 0, 1));
 }
+
+/// A stop waits for the last request, whenever it ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_is_when_the_last_one_ends() {
+    let t = RequestThreads::new();
+    t.idle().await;
+    for _ in 0..200 {
+        let running: Vec<_> =
+            (0..8).map(|n| t.begin(format!("GET /{n}"))).collect();
+        for one in running {
+            tokio::spawn(async move { drop(one) });
+        }
+        t.idle().await;
+        assert_eq!(t.running(), 0);
+    }
+}

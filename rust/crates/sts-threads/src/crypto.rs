@@ -28,9 +28,11 @@
 //! **WHAT THE WORK SEES OF ITS CALLER.** The ambient realm and the tokio
 //! runtime go with it, so a verification that reads the realm's directory
 //! or marks a write (whose flush is a spawned task) does here what it does
-//! on a request thread. NOTHING ELSE THAT IS TASK-LOCAL DOES: work that
-//! writes inside a unit of work (`rust/UNITS_OF_WORK.md`) must be given the
-//! unit here when units exist, or it writes as nobody's.
+//! on a request thread. ANYTHING ELSE THAT IS TASK-LOCAL is taken by a
+//! [`Carrier`], which the composition root gives [`CryptoPool::carry`]: the
+//! request's call-log state and audit address today, and a unit of work
+//! (`rust/UNITS_OF_WORK.md`) when units exist. Without one, work that writes
+//! inside a unit writes as nobody's.
 //!
 //! **Never wait on this pool from one of its own threads**: with every
 //! thread waiting there is none left to do the work waited for. The work is
@@ -41,7 +43,7 @@ use std::fmt;
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock};
 use std::task::{Context, Poll};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -98,6 +100,24 @@ impl std::error::Error for PoolError {}
 impl From<PoolError> for CryptoError {
     fn from(e: PoolError) -> CryptoError {
         CryptoError::coded(e.to_string(), e.code())
+    }
+}
+
+/// Runs something with a caller's context around it, once.
+pub type Around = Box<dyn FnOnce(&mut dyn FnMut()) + Send>;
+
+/// Takes one piece of the calling task's context, to be put around its work
+/// on the crypto thread; `None` where there is none to take. The [`Around`]
+/// must call what it is given.
+pub type Carrier = Box<dyn Fn() -> Option<Around> + Send + Sync>;
+
+/// `work`, inside every one of `arounds`.
+fn within(mut arounds: Vec<Around>, work: &mut dyn FnMut()) {
+    match arounds.pop() {
+        None => work(),
+        Some(around) => {
+            around(&mut || within(std::mem::take(&mut arounds), work));
+        }
     }
 }
 
@@ -282,6 +302,7 @@ pub struct CryptoStats {
 pub struct CryptoPool {
     shared: Arc<Shared>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    carriers: RwLock<Vec<Carrier>>,
     /// How many threads are still running.
     alive: watch::Receiver<usize>,
 }
@@ -324,6 +345,7 @@ impl CryptoPool {
         let pool = CryptoPool {
             shared: shared.clone(),
             threads: Mutex::new(Vec::with_capacity(threads)),
+            carriers: RwLock::default(),
             alive,
         };
         for n in 0..threads {
@@ -346,6 +368,16 @@ impl CryptoPool {
         self.threads.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Has `carrier` go with everything [`run`](CryptoPool::run) is given
+    /// from now on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn carry(&self, carrier: Carrier) {
+        self.carriers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(carrier);
+    }
+
     /// Gives `work` to a crypto thread. It is queued NOW, not when the
     /// future is first polled, and dropping the future takes it back.
     // A hot path (every signature): no span.
@@ -357,12 +389,31 @@ impl CryptoPool {
         let (sender, answer) = oneshot::channel();
         let realm = realm::current();
         let runtime = tokio::runtime::Handle::try_current().ok();
+        let arounds: Vec<Around> = self
+            .carriers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter_map(|take| take())
+            .collect();
         let job = move || {
             let out = {
                 let _entered = runtime.as_ref().map(|r| r.enter());
-                catch_unwind(AssertUnwindSafe(|| realm::run_sync(realm, work)))
+                catch_unwind(AssertUnwindSafe(|| {
+                    let mut work = Some(work);
+                    let mut out = None;
+                    realm::run_sync(realm, || {
+                        within(arounds, &mut || {
+                            out = work.take().map(|work| work());
+                        });
+                    });
+                    out
+                }))
+                // An `Around` that never called its work is at fault as a
+                // panic is.
+                .unwrap_or(None)
             };
-            let panicked = out.is_err();
+            let panicked = out.is_none();
             if panicked {
                 // The panic's own message is on stderr with its place. It is
                 // not repeated here: it may quote what was being hashed.
@@ -375,7 +426,7 @@ impl CryptoPool {
             Done {
                 panicked,
                 deliver: Box::new(move || {
-                    let out = out.map_err(|_| PoolError::Panicked);
+                    let out = out.ok_or(PoolError::Panicked);
                     if sender.send(out).is_err() {
                         tracing::trace!("threads: nobody waits for this.");
                     }

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as Json};
+use sts_cluster::schedule::BoxFuture;
 use sts_cluster::scheduler::{Claim, ClaimRefused, Claims};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
@@ -25,6 +26,7 @@ use sts_enroll::http::Req;
 use sts_enroll::ports::*;
 use sts_enroll::scep::{Scep, ScepStore};
 use sts_pki::authority::{Authority, MemoryRows, PkiConfig};
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 // ---------------------------------------------------------------------
 // The fakes.
@@ -152,18 +154,19 @@ impl Applications for NoApplications {
 /// Development's password door: anything but `invalid`.
 pub struct AnyPassword;
 impl Passwords for AnyPassword {
-    fn verify(
-        &self,
-        _n: &str,
-        password: &str,
-        _via: &str,
-        _door: &str,
-    ) -> PasswordVerdict {
-        PasswordVerdict {
+    fn verify<'a>(
+        &'a self,
+        _n: &'a str,
+        password: &'a str,
+        _via: &'a str,
+        _door: &'a str,
+    ) -> BoxFuture<'a, Result<PasswordVerdict, PoolError>> {
+        let verdict = PasswordVerdict {
             ok: password != "invalid",
             app_password: None,
             reason: String::new(),
-        }
+        };
+        Box::pin(async move { Ok(verdict) })
     }
 }
 
@@ -292,6 +295,7 @@ pub fn world() -> World {
         entries: directory.clone(),
         applications: Arc::new(NoApplications),
         passwords: Arc::new(AnyPassword),
+        crypto: CryptoPool::start(2, 64).unwrap(),
         roster: Arc::new(NoRoster),
         gate: quiet.clone(),
         audit: quiet.clone(),

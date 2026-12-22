@@ -16,8 +16,11 @@
 //! names and with the meanings they have (rust/DESIGN.md 4.6.1).
 
 use std::collections::{BTreeMap, VecDeque};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+use tokio::sync::Notify;
 
 /// Node's window (`LAG_REPORT_MS`).
 pub const WINDOW: Duration = Duration::from_secs(10);
@@ -54,6 +57,8 @@ struct Kept {
 #[derive(Default)]
 pub struct RequestThreads {
     kept: Mutex<Kept>,
+    /// Told whenever the last activity ends.
+    idle: Notify,
 }
 
 /// One activity; dropping it ends it.
@@ -70,6 +75,9 @@ impl Drop for Activity {
             if kept.ended.as_ref().is_none_or(|(d, _)| took > *d) {
                 kept.ended = Some((took, what));
             }
+        }
+        if kept.running.is_empty() {
+            self.of.idle.notify_waiters();
         }
     }
 }
@@ -155,6 +163,20 @@ impl RequestThreads {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn running(&self) -> usize {
         self.lock().running.len()
+    }
+
+    /// Returns when nothing is running: what a stop waits for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn idle(&self) {
+        loop {
+            // Listening before looking, so the last one cannot end between.
+            let mut told = pin!(self.idle.notified());
+            told.as_mut().enable();
+            if self.running() == 0 {
+                return;
+            }
+            told.await;
+        }
     }
 
     /// WHAT THE THREADS HAD IN FLIGHT, for the report of a late window

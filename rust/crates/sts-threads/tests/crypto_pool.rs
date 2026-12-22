@@ -372,3 +372,30 @@ async fn the_order_is_the_order_of_arrival() {
     assert!(s.longest_wait > std::time::Duration::ZERO);
     assert!(s.waited >= s.longest_wait);
 }
+
+tokio::task_local! {
+    static WHO: String;
+}
+
+/// What a carrier takes from the calling task is around its work, and
+/// around no other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_carrier_takes_the_callers_context() {
+    let pool = CryptoPool::start(1, 16).unwrap();
+    for _ in 0..2 {
+        pool.carry(Box::new(|| {
+            let who = WHO.try_with(Clone::clone).ok()?;
+            Some(Box::new(move |work| WHO.sync_scope(who, work)))
+        }));
+    }
+    let read = || WHO.try_with(Clone::clone).ok();
+    let seen = WHO
+        .scope("bob".into(), async { pool.run(read).await })
+        .await;
+    assert_eq!(seen, Ok(Some("bob".to_string())));
+    assert_eq!(pool.run(read).await, Ok(None));
+    // One that forgets its work fails that work and no thread.
+    pool.carry(Box::new(|| Some(Box::new(|_work| ()))));
+    assert_eq!(pool.run(|| 1).await, Err(PoolError::Panicked));
+    assert_eq!(pool.stats().busy, 0);
+}

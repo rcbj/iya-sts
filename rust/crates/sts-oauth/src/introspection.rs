@@ -504,7 +504,10 @@ impl TokenEndpoint {
         if let Json::Object(m) = &mut registered {
             m.insert("client_id".into(), json!(client_id));
         }
-        match self.introspection_jwt(&answer, &ask.base, &registered) {
+        match self
+            .introspection_jwt(&answer, &ask.base, &registered)
+            .await
+        {
             Ok(text) => {
                 let mut a = Answer::new(200, Body::Raw(text));
                 a.set("Content-Type", MEDIA_TYPE);
@@ -527,7 +530,7 @@ impl TokenEndpoint {
     /// signed with the client's registered algorithm (RS256 by default,
     /// PS256 under FAPI 1.0 Advanced), `typ: token-introspection+jwt`, and
     /// encrypted to the client's key where it registered an algorithm.
-    fn introspection_jwt(
+    async fn introspection_jwt(
         &self,
         answer: &Json,
         base: &str,
@@ -620,6 +623,7 @@ impl TokenEndpoint {
         } else {
             self.signer
                 .sign(&payload, TYP, &sign_alg)
+                .await
                 .map_err(|e| (codes::STS_OAUTH_0293, 500, "server_error", e))?
         };
         if enc_alg.is_empty() {
