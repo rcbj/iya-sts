@@ -19,7 +19,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_crypto::secrets::dek_id_of;
-use sts_store::keystore::{dek_class, union_dek_rows, DataKeys};
+use sts_crypto::secrets::{binding_digest, envelope_binding_of};
+use sts_store::keystore::{dek_class, union_dek_rows, DataKeys, OpenAs};
 use sts_store::ldif_driver::LdifDriver;
 use sts_store::Driver;
 
@@ -58,6 +59,56 @@ async fn store_of(v: &Json, name: &str) -> Arc<dyn Driver> {
             .unwrap();
     }
     driver
+}
+
+/// Every value Node sealed bound to a record, or not, read as Node read it:
+/// a reader naming another record, class or realm gets nothing, and a
+/// version-2 value is opened whatever the reader named.
+fn check_opens(keys: &DataKeys, half: &Json) {
+    for one in half["opens"].as_array().unwrap() {
+        let ask = &one["options"];
+        let bindings: Vec<String> = match &ask["binding"] {
+            Json::String(s) => vec![s.clone()],
+            Json::Array(a) => {
+                a.iter().map(|s| s.as_str().unwrap().to_string()).collect()
+            }
+            _ => Vec::new(),
+        };
+        assert_eq!(
+            keys.open_as(
+                one["cipher"].as_str().unwrap(),
+                one["label"].as_str().unwrap(),
+                OpenAs {
+                    realm: ask["realm"].as_str(),
+                    bindings: &bindings,
+                    any_class: ask["anyClass"] == true,
+                },
+            )
+            .as_deref(),
+            one["text"].as_str(),
+            "{}",
+            one["name"]
+        );
+    }
+    for one in half["bound"].as_array().unwrap() {
+        let mine = one["binding"].as_str().unwrap();
+        let realm = one["realm"].as_str().unwrap();
+        let digest = binding_digest(mine).unwrap();
+        let cipher = one["cipher"].as_str().unwrap();
+        assert_eq!(envelope_binding_of(cipher), Some(digest.as_str()));
+        let ours = keys
+            .seal_bound("ours", "totp-secret", realm, Some(mine))
+            .unwrap();
+        assert_eq!(envelope_binding_of(&ours), Some(digest.as_str()));
+        assert_eq!(dek_id_of(&ours), dek_id_of(cipher));
+    }
+    // In a cluster whose members' versions are not known, nothing is bound.
+    keys.write_bound(false);
+    let unbound = keys
+        .seal_bound("ours", "totp-secret", "", Some("a record"))
+        .unwrap();
+    assert_eq!(envelope_binding_of(&unbound), Some(""));
+    keys.write_bound(true);
 }
 
 fn check_digests(keys: &DataKeys, list: &Json) {
@@ -106,6 +157,7 @@ async fn durable_keys_open_what_node_sealed() {
         assert_eq!(keys.open(&again, label).as_deref(), Some("again"));
     }
     check_digests(&keys, &v["durable"]["digests"]);
+    check_opens(&keys, &v["durable"]);
 
     // A new class makes a key, stored before anything sealed under it is.
     let fresh = keys.seal("fresh", "brand-new", "acme").unwrap();
@@ -133,7 +185,7 @@ async fn the_wrong_key_encryption_key_stops_the_start() {
     };
     let driver = store_of(&v, "wrong").await;
     let keys = DataKeys::durable(
-        b"an entirely different key of 32+ bytes!!".to_vec(),
+        b"YW4gZW50aXJlbHkgZGlmZmVyZW50IGtleSAzMiBieXQ=".to_vec(),
         true,
         driver,
         None,
@@ -166,6 +218,7 @@ fn ephemeral_keys_derive_what_node_derived() {
     let first = v["ephemeral"]["sealed"][0]["cipher"].as_str().unwrap();
     assert!(sibling.open(first, "").is_some());
     check_digests(&keys, &v["ephemeral"]["digests"]);
+    check_opens(&keys, &v["ephemeral"]);
 }
 
 #[test]
@@ -333,7 +386,7 @@ async fn key_sets_are_nodes() {
 
     // The wrong key-encryption key stops the start, with its code.
     let wrong = DataKeys::durable(
-        b"an entirely different key of 32+ bytes!!".to_vec(),
+        b"YW4gZW50aXJlbHkgZGlmZmVyZW50IGtleSAzMiBieXQ=".to_vec(),
         true,
         driver.clone(),
         None,
@@ -529,6 +582,13 @@ async fn rust_seals_for_node() {
         let cipher = keys.seal(&text, label, realm).unwrap();
         sealed.push(json!({ "label": label, "realm": realm, "text": text,
                             "cipher": cipher }));
+        if label == "totp-secret" {
+            let binding = "person|acme|0b1c|totp-secret";
+            let cipher =
+                keys.seal_bound(&text, label, realm, Some(binding)).unwrap();
+            sealed.push(json!({ "label": label, "realm": realm, "text": text,
+                                "binding": binding, "cipher": cipher }));
+        }
     }
     keys.settle().await;
     let digests: Vec<Json> = ["cluster-fingerprint", "directory-index", ""]

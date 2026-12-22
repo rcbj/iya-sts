@@ -37,6 +37,7 @@ use sts_core::settings::Settings;
 use sts_crypto::xmldsig::{self, XmlPolicy};
 use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{self, MetadataInputs, Published};
+use sts_saml::signing_failure::SigningFailure;
 use sts_store::persistence::Persistence;
 
 /// What the back channel presents: each listener certificate (PEM) with
@@ -119,6 +120,14 @@ pub fn xml_policy(settings: &Settings, mode: &Mode) -> XmlPolicy {
             "keys.acceptedSigningAlgorithms",
         ),
         omits_unapproved_curves: mode.omits_unapproved_signing_curves(),
+        min_rsa_bits: u32::try_from(
+            settings.value_of("saml.xmlSignatureMinRsaBits").as_int(),
+        )
+        .unwrap_or(0),
+        rsa_exempt_keys: list_of(settings, "saml.xmlSignatureRsaExemptKeys"),
+        // `common/xml_rsa_grandfathered.js`'s record has no reader here yet,
+        // so a key registered before the floor is refused until it is listed.
+        rsa_grandfathered: None,
     }
 }
 
@@ -276,9 +285,14 @@ impl SamlStack {
         out
     }
 
-    /// `metadataFor(base, '')`: the unscoped document.
+    /// `metadataFor(base, '')`: the unscoped document, or the signing
+    /// failure (#1865), a realm with no XML signing key included.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn metadata_document(&self, base: &str, issuer: &str) -> String {
+    pub fn metadata_document(
+        &self,
+        base: &str,
+        issuer: &str,
+    ) -> Result<String, SigningFailure> {
         let s = &self.settings;
         let policy = xml_policy(s, &self.mode);
         let (digests, signing) = xmldsig::xml_algorithm_support(&policy);
@@ -297,13 +311,11 @@ impl SamlStack {
             accepts_unsigned: self.mode.accepts_unsigned_saml_requests(),
         };
         let Some((signer, published)) = self.signer() else {
-            tracing::error!(
-                "{}the SAML 2.0 metadata has no XML signing key in this realm",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0014.as_str()
-                )
-            );
-            return String::new();
+            return Err(SigningFailure::refuse(
+                sts_core::errors::codes::STS_SAML_0014,
+                "SAML identity provider metadata",
+                "this realm has no XML signing key",
+            ));
         };
         let inputs = MetadataInputs {
             id: sts_saml::assertion::gen_id(),
@@ -375,7 +387,10 @@ impl SamlStack {
             &prefix,
         );
         let issuer = issuer_of(&self.settings, &base);
-        let body = self.metadata_document(&base, &issuer);
+        let body = match self.metadata_document(&base, &issuer) {
+            Ok(body) => body,
+            Err(failure) => return metadata_signing_failed(&failure),
+        };
         let (artifacts, pending) = self.counts();
         tracing::debug!(
             "saml2: metadata served; {} artifact(s) and {} request(s) held",
@@ -395,6 +410,27 @@ impl SamlStack {
         )
             .into_response()
     }
+}
+
+/// `metadataSigningFailed()` (#1865): a 500 and no document, never the
+/// unsigned one in its place.
+fn metadata_signing_failed(failure: &SigningFailure) -> Response {
+    sts_http::mark(
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "text/plain; charset=utf-8",
+                ),
+                (axum::http::header::CACHE_CONTROL, "no-store"),
+            ],
+            "The identity provider metadata could not be signed, so it is \
+             not served.\n",
+        )
+            .into_response(),
+        failure.code,
+    )
 }
 
 /// `GET /saml2/autopost.js`: the one script the POST binding's page names,

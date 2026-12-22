@@ -27,6 +27,10 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value as Json};
+use std::sync::Arc;
+use sts_core::mode::Mode;
+use sts_core::settings::Settings;
+use sts_crypto::signature_policy::RealmSignaturePolicy;
 use sts_pki::fields::{self, EkuRule, ExpectedNames, FieldOptions};
 use sts_pki::path::accept::{self, X509_ROWS};
 use sts_pki::path::anchors::{
@@ -64,11 +68,16 @@ pub fn field_options(o: &Json, now: i64) -> FieldOptions {
         allow_sha1: o["allowSha1"].as_bool().unwrap_or(false),
         allow_critical: strings(&o["allowCritical"]),
         validity_at_ms: o["validityAt"].as_i64(),
+        rfc_rsa_floor: o["rfcRsaFloor"] == true,
     }
 }
 
 fn problems_json(der: &[u8], options: &FieldOptions) -> Json {
-    match fields::certificate_field_problems(der, options) {
+    listed(fields::certificate_field_problems(der, options))
+}
+
+fn listed(answer: Result<Vec<fields::FieldProblem>, String>) -> Json {
+    match answer {
         Ok(list) => json!(list
             .iter()
             .map(|p| json!({ "check": p.check, "code": p.code.as_str(),
@@ -180,6 +189,31 @@ fn the_door_matches_node() {
                 ),
             );
         }
+    }
+
+    // The RSA floor, under each vector's own settings.
+    for row in v["floors"].as_array().unwrap() {
+        let settings = Arc::new(Settings::new(Json::Null, Default::default()));
+        for one in row["settings"].as_array().unwrap() {
+            settings
+                .set_override(one[0].as_str().unwrap(), one[1].clone())
+                .unwrap();
+        }
+        let mode = Mode::shared(settings.clone());
+        let policy = RealmSignaturePolicy::new(settings, mode);
+        let mine = fields::certificate_field_problems_under(
+            &certificates[row["name"].as_str().unwrap()],
+            &field_options(&row["options"], now),
+            &policy,
+        );
+        let mine = listed(mine);
+        check(
+            mine == row["problems"],
+            format!(
+                "{} under {}: rust {}, node {}",
+                row["name"], row["settings"], mine, row["problems"]
+            ),
+        );
     }
 
     // The two rules the path rules gained.

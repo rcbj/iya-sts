@@ -45,6 +45,11 @@ pub type Hook<T> = Result<T, String>;
 /// The credential attributes of a person's entry: the hooks
 /// `ldap/ldap_server.js` hands `setDirectory()` (and `addDirectoryHooks()`).
 pub trait CredentialDirectory: Send + Sync {
+    /// `entryUuidsOf(name)`: the entry's `entryUUID` first, then the ids it
+    /// answered to before; empty where there is no entry to name.
+    fn entry_uuids(&self, _name: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// `readPassword(name)`: the stored `userPassword`, or none.
     fn read_password(&self, name: &str) -> Hook<Option<String>>;
     /// `writePassword(name, hash, { history })`: the new `pwdHistory`
@@ -133,6 +138,28 @@ pub trait Keystore: Send + Sync {
     fn seal(&self, plain: &str, label: &str, scope: &str) -> Option<String>;
     /// `keystore.open(sealed, label)`; none when it will not open.
     fn open(&self, sealed: &str, label: &str) -> Option<String>;
+    /// `keystore.seal()` with `{ binding }`: a person's secret bound to the
+    /// person's entry and the kind of secret. A keystore that binds nothing
+    /// seals it unbound, which every reader still opens.
+    fn seal_bound(
+        &self,
+        plain: &str,
+        label: &str,
+        scope: &str,
+        _binding: Option<&str>,
+    ) -> Option<String> {
+        self.seal(plain, label, scope)
+    }
+    /// `keystore.open()` with `{ binding, realm }`: only a value bound to
+    /// one of these records, or bound to none, sealed in this realm.
+    fn open_bound(
+        &self,
+        sealed: &str,
+        label: &str,
+        _bindings: &[String],
+    ) -> Option<String> {
+        self.open(sealed, label)
+    }
 }
 
 /// The policies a door asks: the authentication policy (`authn_policy.ts`),

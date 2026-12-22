@@ -47,6 +47,37 @@ fn b64(v: &Json) -> Vec<u8> {
     STANDARD.decode(v.as_str().unwrap()).unwrap()
 }
 
+/// A signed document with its signature left out. The hierarchy's CAs hold
+/// EC P-384 keys and an ECDSA signature is never the same twice, so what is
+/// compared is everything it covers, its algorithm and the certificates
+/// beside it; that Rust's signatures verify is Node's to say
+/// (`checkRust()`, over `pki-authority-rust.json`).
+fn unsigned(signed: &[u8]) -> Vec<String> {
+    let outer = der::read(signed).unwrap();
+    der::children(outer.content)
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, part)| der::hex(part.content))
+        .collect()
+}
+
+/// An OCSPResponse the same way, down to the BasicOCSPResponse; one with no
+/// responseBytes is itself.
+fn unsigned_ocsp(response: &[u8]) -> Vec<String> {
+    let outer = der::read(response).unwrap();
+    let parts = der::children(outer.content).unwrap();
+    let mut out = vec![der::hex(parts[0].content)];
+    if let Some(bytes) = parts.get(1) {
+        let bytes = der::read(bytes.content).unwrap();
+        let bytes = der::children(bytes.content).unwrap();
+        out.push(der::hex(bytes[0].content));
+        out.extend(unsigned(bytes[1].content));
+    }
+    out
+}
+
 /// The CRL's thisUpdate, read back.
 fn crl_number(der_bytes: &[u8]) -> i64 {
     // CertificateList -> TBSCertList -> [0] extensions -> CRLNumber.
@@ -169,7 +200,7 @@ fn node_hierarchy_is_read_reissued_under_and_answered_byte_for_byte() {
             },
         )
         .unwrap();
-        if ours != node {
+        if unsigned(&ours) != unsigned(&node) {
             failures.push(format!(
                 "CRL {}/{} differs:\n node {}\n rust {}",
                 scope,
@@ -207,7 +238,7 @@ fn node_hierarchy_is_read_reissued_under_and_answered_byte_for_byte() {
                 one["name"], ours.status, one["status"]
             ));
         }
-        if ours.der != b64(&one["der"]) {
+        if unsigned_ocsp(&ours.der) != unsigned_ocsp(&b64(&one["der"])) {
             failures.push(format!(
                 "OCSP {} differs:\n node {}\n rust {}",
                 one["name"],

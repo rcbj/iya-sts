@@ -63,6 +63,8 @@ fn hpke_pq_vectors_from_the_receiving_side() {
             &ss,
             &SetupOptions {
                 info: &info,
+                // The draft's vectors include the TurboSHAKE suites.
+                unvalidated: true,
                 ..SetupOptions::default()
             },
         )

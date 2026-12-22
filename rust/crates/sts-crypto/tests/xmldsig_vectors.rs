@@ -32,6 +32,7 @@ use sts_crypto::xmldsig::{
     XmlSignError, XmlVerdict,
 };
 use sts_crypto::{jws, pq};
+use sts_xml::dom::Document;
 
 fn vectors() -> Option<std::path::PathBuf> {
     std::env::var("STS_CRYPTO_VECTORS")
@@ -108,6 +109,9 @@ fn policy_of(v: &Json) -> XmlPolicy {
         jose_signing_algorithms: strings(&v["joseSigningAlgorithms"]),
         jose_accepted_algorithms: strings(&v["joseAcceptedAlgorithms"]),
         omits_unapproved_curves: b("omitsUnapprovedCurves"),
+        min_rsa_bits: v["minRsaBits"].as_u64().unwrap() as u32,
+        rsa_exempt_keys: strings(&v["rsaExemptKeys"]),
+        rsa_grandfathered: None,
     }
 }
 
@@ -296,6 +300,9 @@ fn xml_signatures_match_node() {
             .as_array()
             .unwrap()
             .iter()
+            // THE TWO COMPOSITES (#2696) ARE NOT HERE YET: a feature Rust
+            // never had, refused as a method this service does not verify.
+            .filter(|m| strings(&m["keyTypes"]) != ["ml-dsa-composite"])
             .map(|m| {
                 (
                     s(&m["uri"]).unwrap().to_string(),
@@ -428,6 +435,8 @@ fn xml_signatures_match_node() {
                 element: s(&case["element"]).unwrap(),
                 cert_pem: s(&case["certPem"]),
                 public_key_pem: s(&case["publicKeyPem"]),
+                nested: case["nested"].as_bool().unwrap(),
+                rfc_rsa_floor: false,
                 policy: policy.clone(),
             },
         );
@@ -436,6 +445,29 @@ fn xml_signatures_match_node() {
         if failures.len() == before {
             verified += 1;
         }
+    }
+
+    // One nested element, verified as a root.
+    for case in v["elements"].as_array().unwrap() {
+        let name = format!("element: {}", s(&case["name"]).unwrap());
+        let doc = Document::parse(s(&case["xml"]).unwrap()).unwrap();
+        let wanted = s(&case["element"]).unwrap();
+        let element = doc
+            .descendants(Document::ROOT)
+            .into_iter()
+            .filter(|&n| doc.element(n).is_some_and(|e| e.local == wanted))
+            .nth(case["at"].as_u64().unwrap() as usize)
+            .unwrap();
+        let ours = xmldsig::verify_xml_element_signature(
+            &doc,
+            element,
+            &VerifyOptions {
+                public_key_pem: s(&case["publicKeyPem"]),
+                policy: policy.clone(),
+                ..VerifyOptions::default()
+            },
+        );
+        compare_xml(&name, &case["verdict"], &ours, &mut failures);
     }
 
     // The Redirect binding.
@@ -521,6 +553,7 @@ fn xml_signatures_match_node() {
                     cert_pem: None,
                     public_key_pem: s(&case["publicKeyPem"]),
                     policy: under.clone(),
+                    ..VerifyOptions::default()
                 },
             );
             compare_xml(&name, &case["verdict"], &ours, &mut failures);

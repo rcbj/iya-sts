@@ -18,26 +18,21 @@
 //! Token Profile's two. Who the certificate is, its revocation and the
 //! message's freshness are the caller's questions (`ws-trust/wstrust.ts`).
 //!
-//! **THE VERIFICATION IS NODE'S, ON A SERIALIZED COPY, AND ON PURPOSE.**
-//! `xmldsig.rs`'s [`verify_xml_signature`] canonicalizes in place, a
-//! deliberate fix its module comment states. This surface does NOT: Node
-//! hands the vendored engine the `ds:Signature` serialized on its own (with
-//! the certificate text emptied, `withoutCertificateText()`) and the whole
-//! envelope to resolve the References in, and xmldom's serializer declares
-//! only the prefixes the copy's elements and attributes USE. So a prefix an
-//! exclusive `InclusiveNamespaces PrefixList` on the CanonicalizationMethod
-//! names and an ancestor declares is not in the SignedInfo's octets, and
-//! such a signature is refused here as it is in Node (STS-KEYS-0012). The
-//! verdicts, refusals included, must be the same in both runtimes, because
-//! a WS-Trust requester that one accepts and the other refuses is a
-//! requester whose authentication changed at the upgrade.
-//! [`serialize_detached`] is xmldom's `XMLSerializer` over one subtree; the
-//! copy is then parsed again and verified as the engine verifies it.
+//! **THE VERIFICATION IS NODE'S, ON A SERIALIZED COPY.** Node hands the
+//! engine the `ds:Signature` serialized on its own (with the certificate
+//! text emptied, `withoutCertificateText()`) and the whole envelope to
+//! resolve the References in. Since #2020 the copy carries every namespace
+//! declaration in scope where the signature stood
+//! ([`serialize_in_scope`]), so a prefix an `InclusiveNamespaces PrefixList`
+//! names and an ancestor declares is in the SignedInfo's octets, as WSS4J
+//! signs it. [`serialize_detached`] is xmldom's `XMLSerializer` over one
+//! subtree; the copy is then parsed again and verified as the engine
+//! verifies it.
 
 use openssl::memcmp;
 use openssl::pkey::PKey;
 use openssl::sign::Signer;
-use sts_xml::dom::{Document, NodeId, NodeKind, XMLNS_NS, XML_NS};
+use sts_xml::dom::{Attribute, Document, NodeId, NodeKind, XMLNS_NS, XML_NS};
 
 use super::*;
 
@@ -739,19 +734,60 @@ pub fn serialize_detached(doc: &Document, node: NodeId) -> String {
     out
 }
 
+/// `withInScopeNamespaces()` and the serializer: an element on its own
+/// carrying every namespace declaration in scope where it stood. A
+/// canonicalization with a PrefixList renders a listed prefix that is in
+/// scope, so without its ancestors' declarations the copy's octets would not
+/// be the signer's (#2020; WSS4J lists the Envelope's by default).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn serialize_in_scope(doc: &Document, node: NodeId) -> String {
+    let Some(e) = doc.element(node) else {
+        return serialize_detached(doc, node);
+    };
+    let own: Vec<&str> =
+        e.attrs.iter().filter_map(|a| a.declared_prefix()).collect();
+    let inherited: Vec<Attribute> = doc
+        .in_scope(node)
+        .into_iter()
+        .filter(|(p, _)| p != "xml" && !own.contains(&p.as_str()))
+        .map(|(p, ns)| Attribute {
+            prefix: (!p.is_empty()).then(|| "xmlns".to_string()),
+            local: if p.is_empty() { "xmlns".to_string() } else { p },
+            ns: Some(XMLNS_NS.to_string()),
+            value: ns,
+        })
+        .collect();
+    let mut out = String::new();
+    write_element(doc, node, &inherited, &[], &mut out);
+    out
+}
+
 fn write_detached(
     doc: &Document,
     node: NodeId,
     visible: &[Visible],
     out: &mut String,
 ) {
+    write_element(doc, node, &[], visible, out);
+}
+
+/// [`write_detached`], with `inherited` written after an element's own
+/// attributes.
+fn write_element(
+    doc: &Document,
+    node: NodeId,
+    inherited: &[Attribute],
+    visible: &[Visible],
+    out: &mut String,
+) {
     match doc.kind(node) {
         NodeKind::Element(e) => {
+            let attrs: Vec<&Attribute> =
+                e.attrs.iter().chain(inherited).collect();
             let node_name = e.name();
             let mut prefixed = node_name.clone();
             if e.prefix.is_none() && e.ns.is_some() {
-                let own_default = e
-                    .attrs
+                let own_default = attrs
                     .iter()
                     .find(|a| a.prefix.is_none() && a.local == "xmlns")
                     .map(|a| a.value.clone());
@@ -780,7 +816,7 @@ fn write_detached(
             out.push('<');
             out.push_str(&prefixed);
             let mut scope: Vec<Visible> = visible.to_vec();
-            for a in &e.attrs {
+            for a in &attrs {
                 if a.prefix.as_deref() == Some("xmlns") {
                     scope.push(Visible {
                         prefix: a.local.clone(),
@@ -793,7 +829,7 @@ fn write_detached(
                     });
                 }
             }
-            for a in &e.attrs {
+            for a in &attrs {
                 let p = a.prefix.clone().unwrap_or_default();
                 if need_define(&p, a.ns.as_deref(), &scope) {
                     let ns = a.ns.clone().unwrap_or_default();
@@ -950,17 +986,17 @@ fn engine_verify(
     let Some(root) = copy.document_element() else {
         return fail();
     };
-    let sig = if copy.element(root).is_some_and(|e| e.local == "Signature") {
+    let sig = if copy.element(root).is_some_and(|e| {
+        e.local == "Signature" && e.ns.as_deref() == Some(DS_NS)
+    }) {
         Some(root)
     } else {
-        first_by_local(&copy, Document::ROOT, "Signature")
+        first_descendant(&copy, Document::ROOT, Some(DS_NS), "Signature")
     };
     let Some(sig) = sig else {
         return fail();
     };
-    let si = direct_child(&copy, sig, "SignedInfo", None);
-    let sv = direct_child(&copy, sig, "SignatureValue", None);
-    let (Some(si), Some(sv)) = (si, sv) else {
+    let Ok((si, sv)) = signature_parts(&copy, sig) else {
         return fail();
     };
     let sig_alg = first_by_local(&copy, si, "SignatureMethod")
@@ -977,10 +1013,8 @@ fn engine_verify(
     let cm_prefixes = cm
         .and_then(|c| first_by_local(&copy, c, "InclusiveNamespaces"))
         .and_then(|i| prefix_set(attr(&copy, i, "PrefixList")));
-    for t in all_descendants(&copy, si, Some(DS_NS), "Transform") {
-        if !XML_ACCEPTED_TRANSFORMS.contains(&attr(&copy, t, "Algorithm")) {
-            return fail();
-        }
+    if transform_refusal(&copy, si).is_some() {
+        return fail();
     }
     let si_octets = canonicalize_by(&copy, si, &c14n_alg, cm_prefixes, None)
         .unwrap_or_default();
@@ -1025,15 +1059,15 @@ fn engine_verify(
             ));
             continue;
         };
-        let transforms = read_transforms(&copy, r);
-        let octets =
-            match transform_octets(doc, target, &transforms, sig_node, None) {
-                Ok(o) => o,
-                Err(e) => {
-                    outcomes.push((uri, false, e.to_string()));
-                    continue;
-                }
-            };
+        let octets = match read_transforms(&copy, r)
+            .and_then(|t| transform_octets(doc, target, &t, sig_node, None))
+        {
+            Ok(o) => o,
+            Err(e) => {
+                outcomes.push((uri, false, e.to_string()));
+                continue;
+            }
+        };
         let Some(hash) = digest_method(&digest_uri) else {
             outcomes.push((
                 uri,
@@ -1104,6 +1138,12 @@ pub fn verify_ws_security_signature(
             )
         }
     };
+    if let Some(problem) = rsa_floor_problem(&found, policy, false) {
+        return reading.now_refused(
+            codes::STS_KEYS_0255,
+            format!("the signature cannot be accepted: {}", problem),
+        );
+    }
     let Ok(doc) = Document::parse(xml) else {
         return reading;
     };
@@ -1127,7 +1167,7 @@ pub fn verify_ws_security_signature(
         return reading;
     };
     let signature_xml =
-        without_certificate_text(&serialize_detached(&doc, sig));
+        without_certificate_text(&serialize_in_scope(&doc, sig));
     let method = signature_method(&method_uri);
     let verifier = |octets: &[u8], signature: &[u8]| {
         method.is_some_and(|m| {
@@ -1235,7 +1275,7 @@ pub fn verify_ws_security_hmac(
     let Some(sig) = signature_element(&doc) else {
         return reading;
     };
-    let signature_xml = serialize_detached(&doc, sig);
+    let signature_xml = serialize_in_scope(&doc, sig);
     let verifier = |octets: &[u8], given: &[u8]| {
         hmac(hash, key, octets).is_some_and(|expected| {
             given.len() == expected.len() && memcmp::eq(given, &expected)

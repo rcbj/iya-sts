@@ -951,10 +951,7 @@ impl ClientAuth {
                 // `verifyJwsAsync()` says `invalid signature` where the
                 // bytes do not verify; its other messages are the same.
                 Err(e) => {
-                    last_code = match &e {
-                        sts_crypto::jws::JwtError::Signature(c) => c.code(),
-                        sts_crypto::jws::JwtError::Claims(_) => None,
-                    };
+                    last_code = e.code();
                     last_error = jwt_error_text(&e);
                 }
             }

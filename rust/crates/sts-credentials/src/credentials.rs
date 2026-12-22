@@ -1967,8 +1967,11 @@ impl Credentials {
         };
         if js::truthy_opt(parsed.get("sealed")) {
             let sealed = js::string_or_empty(parsed.get("secret"));
-            let Some(opened) = self.d.keystore.open(&sealed, "totp-secret")
-            else {
+            let Some(opened) = self.d.keystore.open_bound(
+                &sealed,
+                "totp-secret",
+                &self.secret_bindings(&name, "totp-secret"),
+            ) else {
                 tracing::warn!(
                     "credentials: the authenticator secret for {} is sealed \
                      and will not open under this process's key-encryption \
@@ -1987,14 +1990,36 @@ impl Credentials {
         Some(parsed)
     }
 
+    /// `secretBindings()`: what a person's sealed secret is bound to — the
+    /// realm, the person's `entryUUID` and the kind of secret, once for each
+    /// id the entry has answered to. A secret copied onto another person's
+    /// entry does not open there. Empty where the directory cannot name the
+    /// record, and the value is then sealed unbound, as it always was.
+    fn secret_bindings(&self, name: &str, purpose: &str) -> Vec<String> {
+        let id = self.d.env.realm_id();
+        let realm = if id.is_empty() { "default" } else { &id };
+        self.directory()
+            .map(|d| d.entry_uuids(&trimmed(name)))
+            .unwrap_or_default()
+            .iter()
+            .map(|uuid| {
+                format!("person|{}|{}|{}", realm, uuid.to_lowercase(), purpose)
+            })
+            .collect()
+    }
+
     fn write_totp_record(&self, username: &str, record: &Json) -> Verdict {
         let name = trimmed(username);
         let mut out = record.clone();
         if self.d.keystore.persists() {
             let secret = js::string_or_empty(out.get("secret"));
-            let Some(sealed) =
-                self.d.keystore.seal(&secret, "totp-secret", "cell")
-            else {
+            let bindings = self.secret_bindings(&name, "totp-secret");
+            let Some(sealed) = self.d.keystore.seal_bound(
+                &secret,
+                "totp-secret",
+                "cell",
+                bindings.first().map(String::as_str),
+            ) else {
                 tracing::error!(
                     "{}credentials: the authenticator secret for {} could \
                      not be sealed, so it was NOT written.",
@@ -2391,8 +2416,11 @@ impl Credentials {
         let mut vault = parsed.get("vault").cloned().unwrap_or(Json::Null);
         if js::truthy_opt(parsed.get("sealed")) {
             let sealed = js::string_or_empty(parsed.get("vault"));
-            let Some(opened) = self.d.keystore.open(&sealed, "recovery-codes")
-            else {
+            let Some(opened) = self.d.keystore.open_bound(
+                &sealed,
+                "recovery-codes",
+                &self.secret_bindings(name, "recovery-codes"),
+            ) else {
                 tracing::warn!(
                     "credentials: the recovery codes for {} are sealed and \
                      will not open under this process's key-encryption key.",
@@ -2468,9 +2496,13 @@ impl Credentials {
         let mut vault = plain.clone();
         let mut sealed = false;
         if legacy && self.d.keystore.persists() {
-            let Some(text) =
-                self.d.keystore.seal(&plain, "recovery-codes", "cell")
-            else {
+            let bindings = self.secret_bindings(&name, "recovery-codes");
+            let Some(text) = self.d.keystore.seal_bound(
+                &plain,
+                "recovery-codes",
+                "cell",
+                bindings.first().map(String::as_str),
+            ) else {
                 tracing::error!(
                     "{}credentials: the legacy recovery codes for {} could \
                      not be sealed, so they were NOT written.",

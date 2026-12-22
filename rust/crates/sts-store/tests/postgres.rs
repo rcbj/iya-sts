@@ -366,7 +366,7 @@ async fn data_keys_on_postgres() {
         return;
     };
     raw_exec(&url, "DELETE FROM sts_keys").await.unwrap();
-    let kek = b"a test key-encryption key, never a real one".to_vec();
+    let kek = "ab".repeat(32).into_bytes();
     let keys = |url: &str| {
         let driver: Arc<dyn Driver> =
             Arc::new(PostgresDriver::new(url, false, 2).unwrap());

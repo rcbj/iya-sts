@@ -55,6 +55,13 @@ fn post_quantum_x509_matches_node() {
                 failures.push(format!("{}: {}", id, what));
             }
         };
+        // The three hybrid KEMs are a feature Rust has never had (#444's
+        // list); every other id Node knows must be here.
+        if ["ML-KEM-768-X25519", "ML-KEM-768-P256", "ML-KEM-1024-P384"]
+            .contains(&id)
+        {
+            continue;
+        }
         let a = pq_x509::alg(id).unwrap();
         check(a.oid == row["oid"].as_str().unwrap(), "the OID");
         check(

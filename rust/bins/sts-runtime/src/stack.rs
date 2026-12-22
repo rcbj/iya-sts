@@ -314,6 +314,14 @@ impl Stack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn build(settings: Arc<Settings>) -> Result<Stack, String> {
         let mode = Mode::shared(settings.clone());
+        // Every JWS verification in the process asks this from here on
+        // (#1368): `crypto.js` requires the policy itself.
+        sts_crypto::signature_policy::install(Arc::new(
+            sts_crypto::signature_policy::RealmSignaturePolicy::new(
+                settings.clone(),
+                mode.clone(),
+            ),
+        ));
         let environment =
             Arc::new(SettingsEnvironment::new(settings.clone(), Vec::new()));
         let registry = Arc::new(RealmRegistry::new(environment));
@@ -978,6 +986,13 @@ impl Stack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn start(&self) -> Result<(), String> {
         self.persistence.start().await?;
+        // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
+        // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
+        // read the members' versions yet, which Node answers with no: such
+        // values are written unbound in a cluster, and opened either way.
+        self.persistence
+            .data_keys()
+            .write_bound(self.cluster_mode.0 == ClusterMode::Off);
         // The ring the store kept, per realm (`realms.arr()` restored).
         let realms: Vec<String> =
             self.registry.list().iter().map(|r| r.id.clone()).collect();
@@ -1249,9 +1264,9 @@ mod tests {
         // RSA, ES256, ES384, ES512 and ES256K, and the two request-object
         // encryption keys: the EdDSA and Ed448 keys the set holds are left
         // out while keys.eddsaSigning is off, as Node leaves them out. And
-        // the eleven post-quantum keys, which the first JWKS fetch makes
+        // the twelve post-quantum keys, which the first JWKS fetch makes
         // (`pqKeysForAsync()`), keys.postQuantumSigning being on.
-        assert_eq!(default["keys"].as_array().unwrap().len(), 18);
+        assert_eq!(default["keys"].as_array().unwrap().len(), 19);
         assert_eq!(
             default["keys"]
                 .as_array()
@@ -1259,7 +1274,7 @@ mod tests {
                 .iter()
                 .filter(|k| k["kty"] == "AKP")
                 .count(),
-            11
+            12
         );
         let (status, acme) = jwks_of(&stack, "/realm/acme/oauth2/jwks").await;
         assert_eq!(status, 200);

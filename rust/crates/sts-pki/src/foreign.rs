@@ -934,6 +934,11 @@ pub fn verify_fido_mds_blob(
                 Entry::from_der(&x5c[0]).map(|e| e.pem).unwrap_or_default();
             let checked =
                 jose_keys::JwsKey::from_pem(&leaf_pem).and_then(|key| {
+                    // FIDO'S KEY, NOT A PARTNER'S (#3005): MDS3 signs with
+                    // RSA-2048, and nobody deploying this chooses otherwise.
+                    // `risk.mdsAcceptRsa2048` off, which holds it to the
+                    // peer floor, is read by no caller here yet.
+                    let key = key.held_to_rfc_floor();
                     jws::verify_compact(
                         text,
                         &key,

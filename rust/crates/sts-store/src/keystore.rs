@@ -270,6 +270,8 @@ struct State {
     /// `(scope, realm)` rows with a DEK not yet in the store.
     dirty: BTreeSet<(String, String)>,
     missed: HashSet<String>,
+    /// What has been said of version-2 values read as another class.
+    advised: HashSet<String>,
     reloaded_at: Option<Instant>,
 }
 
@@ -343,7 +345,33 @@ pub struct DataKeys {
     me: std::sync::Weak<DataKeys>,
     /// The DEKs a KMS unwrap is running for, one at a time each.
     unwrapping: Mutex<HashSet<String>>,
+    /// `clusterReadsBoundEnvelopes()`'s answer: whether a value may be
+    /// written bound to its record ([`DataKeys::write_bound`]).
+    bound: std::sync::atomic::AtomicBool,
 }
+
+/// What a sealed value is opened as (`open()`'s options): the realm it must
+/// have been sealed for, the record it must be bound to (any of the strings
+/// it may have been sealed under), and `any_class` for the one reader of
+/// every class, re-homing a person.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OpenAs<'a> {
+    pub realm: Option<&'a str>,
+    pub bindings: &'a [String],
+    pub any_class: bool,
+}
+
+/// Why a sealed value is not opened for this reader; `advisory` for a
+/// version-2 value, whose class and realm were never bound to it, so the
+/// mismatch is said and the value opened.
+struct OpenRefusal {
+    code: sts_core::errors::ErrorCode,
+    advisory: bool,
+    why: String,
+}
+
+/// What a re-homing before the class check sealed whatever it moved under.
+const REHOMED_CLASS: &str = "rehomed";
 
 impl DataKeys {
     /// A keystore holding no key-encryption key: nothing seals.
@@ -407,6 +435,7 @@ impl DataKeys {
             remote: None,
             me: std::sync::Weak::new(),
             unwrapping: Mutex::new(HashSet::new()),
+            bound: std::sync::atomic::AtomicBool::new(true),
         }
     }
 
@@ -820,6 +849,31 @@ impl DataKeys {
         label: &str,
         realm: &str,
     ) -> Option<String> {
+        self.seal_bound(plaintext, label, realm, None)
+    }
+
+    /// Whether a value may be sealed BOUND to its record: true with no
+    /// cluster, and otherwise only while every live member reads a version-3
+    /// envelope (1.2.0 and later), since an older node could not open a
+    /// person's second factor sealed that way during a rolling upgrade.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn write_bound(&self, allowed: bool) {
+        self.bound
+            .store(allowed, std::sync::atomic::Ordering::Release);
+    }
+
+    /// `seal()` with a `binding`: the realm, the record and the attribute
+    /// the value belongs to, as one string. The envelope is version 3, its
+    /// DEK's class and the binding's digest in the AAD, so the value opens
+    /// only for a reader naming the same record.
+    #[tracing::instrument(level = "debug", skip(self, plaintext, binding))]
+    pub fn seal_bound(
+        &self,
+        plaintext: &str,
+        label: &str,
+        realm: &str,
+        binding: Option<&str>,
+    ) -> Option<String> {
         if !self.sealed() {
             return None;
         }
@@ -827,7 +881,19 @@ impl DataKeys {
             self.active("service", &dek_realm(realm), &dek_class(label))?;
         let key = rec.key.as_deref()?;
         let tally = if label.is_empty() { None } else { Some(label) };
-        match secrets::encrypt_with_dek(&rec.id, key, plaintext, tally) {
+        let digest = binding
+            .filter(|b| !b.is_empty())
+            .filter(|_| self.bound.load(std::sync::atomic::Ordering::Acquire))
+            .map(secrets::binding_digest)
+            .transpose();
+        let sealed = digest.and_then(|digest| {
+            let bound = digest.as_deref().map(|digest| secrets::Bound {
+                cls: &rec.cls,
+                digest,
+            });
+            secrets::encrypt_with_dek(&rec.id, key, plaintext, tally, bound)
+        });
+        match sealed {
             Ok(out) => Some(out),
             Err(e) => {
                 tracing::error!(
@@ -855,13 +921,132 @@ impl DataKeys {
     /// DEK this process does not hold is said once, and the stored rows are
     /// worth reading again ([`DataKeys::needs_reload`]).
     pub fn open(&self, ciphertext: &str, label: &str) -> Option<String> {
+        self.open_as(ciphertext, label, OpenAs::default())
+    }
+
+    /// `openRefusal()`: what the reader expects against what the DEK and the
+    /// envelope say.
+    fn open_refusal(
+        rec: &Dek,
+        ciphertext: &str,
+        label: &str,
+        ask: &OpenAs,
+    ) -> Option<OpenRefusal> {
+        let stored =
+            secrets::envelope_binding_of(ciphertext).unwrap_or_default();
+        let advisory = stored.is_empty();
+        let cls = dek_class(label);
+        if !label.is_empty()
+            && !ask.any_class
+            && rec.cls != cls
+            && !(rec.cls == REHOMED_CLASS && advisory)
+        {
+            return Some(OpenRefusal {
+                code: codes::STS_KEYS_0259,
+                advisory,
+                why: format!(
+                    "its data encryption key is of the class \"{}\" and it \
+                     was read as \"{}\"",
+                    rec.cls, cls
+                ),
+            });
+        }
+        if let Some(realm) = ask.realm.map(dek_realm) {
+            if realm != rec.realm {
+                return Some(OpenRefusal {
+                    code: codes::STS_KEYS_0260,
+                    advisory,
+                    why: format!(
+                        "its data encryption key is the \"{}\" realm's and \
+                         it was read for the \"{}\" realm",
+                        rec.realm, realm
+                    ),
+                });
+            }
+        }
+        let mut expected =
+            ask.bindings.iter().filter(|b| !b.is_empty()).peekable();
+        if !advisory
+            && expected.peek().is_some()
+            && !expected.any(|one| {
+                secrets::binding_digest(one).is_ok_and(|d| d == stored)
+            })
+        {
+            return Some(OpenRefusal {
+                code: codes::STS_KEYS_0261,
+                advisory: false,
+                why: "it is bound to another record than the one it was \
+                      read from"
+                    .to_string(),
+            });
+        }
+        None
+    }
+
+    /// `noteAdvisory()`: once per data key, label and code.
+    fn note_advisory(&self, refused: &OpenRefusal, id: &str, label: &str) {
+        let cls = dek_class(label);
+        let key = format!("{}|{}|{}", refused.code, id, cls);
+        let mut st = self.state();
+        if st.advised.contains(&key) {
+            return;
+        }
+        if st.advised.len() < MAX_DERIVED_DEKS {
+            st.advised.insert(key);
+        }
+        tracing::warn!(
+            "{}keystore: a sealed \"{}\" value under the data encryption \
+             key \"{}\" was opened, though {}. It is a version-2 value, \
+             whose class and realm are not bound to it; a reader and a \
+             writer that name its class differently, or a copy in the \
+             store. Said once per key and label.",
+            tag(refused.code),
+            cls,
+            id,
+            refused.why
+        );
+    }
+
+    /// `open()` with its options: a value whose DEK or binding is not what
+    /// its reader expects was put where it is by something other than its
+    /// writer, and is not opened.
+    #[tracing::instrument(level = "debug", skip(self, ciphertext, ask))]
+    pub fn open_as(
+        &self,
+        ciphertext: &str,
+        label: &str,
+        ask: OpenAs,
+    ) -> Option<String> {
         let id = secrets::dek_id_of(ciphertext)?;
         let Some(rec) = self.dek_for(id) else {
             self.note_miss(id, label);
             return None;
         };
+        match DataKeys::open_refusal(&rec, ciphertext, label, &ask) {
+            Some(refused) if refused.advisory => {
+                self.note_advisory(&refused, id, label);
+            }
+            Some(refused) => {
+                tracing::warn!(
+                    "{}keystore: a sealed \"{}\" value under the data \
+                     encryption key \"{}\" was not opened: {}.",
+                    tag(refused.code),
+                    dek_class(label),
+                    id,
+                    refused.why
+                );
+                return None;
+            }
+            None => {}
+        }
         let tally = if label.is_empty() { None } else { Some(label) };
-        secrets::decrypt_with_dek(rec.key.as_deref()?, ciphertext, tally).ok()
+        secrets::decrypt_with_dek(
+            rec.key.as_deref()?,
+            ciphertext,
+            tally,
+            Some(&rec.cls),
+        )
+        .ok()
     }
 
     /// Whether a sealed value names a DEK this process does not hold yet.

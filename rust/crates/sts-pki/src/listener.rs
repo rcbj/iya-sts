@@ -32,7 +32,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 use openssl::pkey::{PKey, Private};
-use openssl::x509::X509;
+use openssl::x509::{X509Ref, X509StoreContextRef, X509VerifyResult, X509};
 use serde_json::{json, Value as Json};
 
 use crate::error::{PkiError, PkiResult};
@@ -906,6 +906,112 @@ pub fn chain_has_refused_curve(chain: &[Vec<u8>]) -> bool {
             _ => false,
         }
     })
+}
+
+/// The signature algorithms over a 224-bit hash (`CERT_224_SIGNATURES`):
+/// RSA, ECDSA and DSA over SHA-224, then the three over SHA3-224.
+const SIGNED_OVER_224: &[(&str, &str)] = &[
+    ("1.2.840.113549.1.1.14", "SHA-224"),
+    ("1.2.840.10045.4.3.1", "SHA-224"),
+    ("2.16.840.1.101.3.4.3.1", "SHA-224"),
+    ("2.16.840.1.101.3.4.3.5", "SHA3-224"),
+    ("2.16.840.1.101.3.4.3.9", "SHA3-224"),
+    ("2.16.840.1.101.3.4.3.13", "SHA3-224"),
+];
+
+/// RSASSA-PSS's `hashAlgorithm` (`CERT_224_HASHES`).
+const HASHES_224: &[(&str, &str)] = &[
+    ("2.16.840.1.101.3.4.2.4", "SHA-224"),
+    ("2.16.840.1.101.3.4.2.7", "SHA3-224"),
+];
+
+const RSASSA_PSS: &str = "1.2.840.113549.1.1.10";
+
+/// `certificate224BitSignature()` (#3070): the 224-bit hash a certificate's
+/// own signature is over, read from the DER alone. `None` for any other
+/// algorithm, and for bytes that are not a certificate (whose signature
+/// nothing verified).
+// A hot path: every link of every client chain, so no span of its own.
+pub fn certificate_224_bit_signature(cert_der: &[u8]) -> Option<&'static str> {
+    let named = |table: &[(&str, &'static str)], oid: &str| {
+        table.iter().find(|(o, _)| *o == oid).map(|(_, h)| *h)
+    };
+    let sequence = |e: crate::der::Element<'_>| e.tag == crate::der::SEQUENCE;
+    let outer = crate::der::read(cert_der).filter(|e| sequence(*e))?;
+    let tbs = crate::der::read(outer.content)?;
+    let algorithm = crate::der::read(tbs.rest).filter(|e| sequence(*e))?;
+    let oid = crate::der::read(algorithm.content)
+        .filter(|e| e.tag == crate::der::OID)?;
+    let dotted = crate::der::oid_string(oid.content)?;
+    if dotted != RSASSA_PSS {
+        return named(SIGNED_OVER_224, &dotted);
+    }
+    // RSASSA-PSS-params: hashAlgorithm [0] EXPLICIT AlgorithmIdentifier.
+    // Absent it is SHA-1, which is not this function's question.
+    let params = crate::der::read(oid.rest).filter(|e| sequence(*e))?;
+    let first = crate::der::read(params.content).filter(|e| e.tag == 0xa0)?;
+    let hash = crate::der::read(first.content).filter(|e| sequence(*e))?;
+    let hash_oid =
+        crate::der::read(hash.content).filter(|e| e.tag == crate::der::OID)?;
+    named(HASHES_224, &crate::der::oid_string(hash_oid.content)?)
+}
+
+/// The links of a chain (DER, leaf first) signed over a 224-bit hash: the
+/// depth, the certificate and the hash. A self-issued top is an anchor and
+/// is not asked.
+// A hot path: asked of every verified client chain.
+pub fn weak_hash_links(chain: &[Vec<u8>]) -> Vec<(usize, &[u8], &'static str)> {
+    chain
+        .iter()
+        .enumerate()
+        .filter_map(|(depth, der)| {
+            let hash = certificate_224_bit_signature(der)?;
+            let anchor = depth + 1 == chain.len()
+                && X509::from_der(der).is_ok_and(|c| self_issued(&c));
+            (!anchor).then_some((depth, der.as_slice(), hash))
+        })
+        .collect()
+}
+
+/// `demoteWeakHashChain()` (#3070, ASVS 5.0.0 11.4.3), at the one place the
+/// whole chain is certain to be there. OpenSSL's default security level
+/// allows SHA-224's 112 bits, so a link signed over it verifies; here the
+/// link makes the chain unverified and leaves the handshake standing.
+///
+/// Every certificate but a self-issued top is asked: the top is an anchor,
+/// whose own signature nothing relies on. An error OpenSSL already recorded
+/// is kept.
+///
+/// THE VERDICT TRAVELS WITH THE SESSION. OpenSSL keeps it in the session and
+/// so in the ticket, and a resumption, on this node or another with the same
+/// ticket key, answers it. Node cannot set it there, which is why it
+/// replicates a record of the leaf instead (#3082).
+// A hot path: every link of every client chain, so no span of its own.
+pub fn demote_weak_hash_chain(ctx: &mut X509StoreContextRef) {
+    if ctx.error() != X509VerifyResult::OK {
+        return;
+    }
+    let depth = usize::try_from(ctx.error_depth()).unwrap_or(0);
+    let weak = match (ctx.current_cert(), ctx.chain()) {
+        (Some(cert), Some(chain)) => {
+            let anchor = depth + 1 == chain.len() && self_issued(cert);
+            !anchor
+                && cert.to_der().is_ok_and(|der| {
+                    certificate_224_bit_signature(&der).is_some()
+                })
+        }
+        _ => false,
+    };
+    if weak {
+        ctx.set_error(sts_crypto::pq::application_verdict());
+    }
+}
+
+fn self_issued(cert: &X509Ref) -> bool {
+    match (cert.subject_name().to_der(), cert.issuer_name().to_der()) {
+        (Ok(subject), Ok(issuer)) => subject == issuer,
+        _ => false,
+    }
 }
 
 /// A PEM's DER, for a caller that holds a chain as text.

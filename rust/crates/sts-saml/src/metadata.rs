@@ -7,7 +7,7 @@
 //! IdP and attribute authority roles with SAML 1.1's fragments joined in,
 //! WS-Federation's role in its own view only (#524), every descriptor in the
 //! model's order (#1579), signed with the realm's XML key, the signature
-//! first. A signing failure serves it unsigned (STS-SAML-0014), as Node does.
+//! first. One that cannot be signed is not served (#1865).
 //!
 //! WHAT A CALLER HANDS IN ([`MetadataInputs`]): the parts other modules own
 //! — the XML signing and encryption certificates with their chains
@@ -17,10 +17,12 @@
 //! (`listener_map.alternatives('saml2')`) and the algorithms the realm's
 //! policy publishes — and the document's ID.
 
+use sts_core::errors::codes;
 use sts_crypto::xmldsig::Placement;
 
 use crate::assertion::{x509_data_xml, XmlSigner};
 use crate::model::{self, escape};
+use crate::signing_failure::SigningFailure;
 
 /// `BASE_PATH` and the endpoints under it.
 pub const BASE_PATH: &str = "/saml2";
@@ -380,26 +382,23 @@ pub fn metadata_xml(i: &MetadataInputs) -> String {
     )
 }
 
-/// `metadataFor(base, sp, withWsFederation)`: signed first, or served
-/// unsigned when it cannot be (STS-SAML-0014).
+/// `metadataFor(base, sp, withWsFederation)`: signed, the signature first.
+/// A document that cannot be signed is not served (#1865, STS-SAML-0014).
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn metadata_for(i: &MetadataInputs, signer: &XmlSigner) -> String {
+pub fn metadata_for(
+    i: &MetadataInputs,
+    signer: &XmlSigner,
+) -> Result<String, SigningFailure> {
     let xml = metadata_xml(i);
-    match signer.sign_referenced(&xml, Placement::First, &format!("#{}", i.id))
-    {
-        Ok(signed) => signed,
-        Err(e) => {
-            tracing::error!(
-                "{}the SAML 2.0 metadata could not be signed, serving it \
-                 unsigned: {}",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0014.as_str()
-                ),
-                e
-            );
-            xml
-        }
-    }
+    signer
+        .sign_referenced(&xml, Placement::First, &format!("#{}", i.id))
+        .map_err(|e| {
+            SigningFailure::refuse(
+                codes::STS_SAML_0014,
+                "SAML identity provider metadata",
+                &e,
+            )
+        })
 }
 
 /// SAML 1.1's `metadataParts(base, rp)` (`saml11_sso.ts`): its roles'

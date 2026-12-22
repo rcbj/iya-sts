@@ -19,9 +19,8 @@
 //             (readWsSecuritySignature), `verify` (with a certificate) or
 //             `hmac` (with a shared key) — and Node's whole answer, its
 //             code included: every refusal the reading makes, the engine's
-//             verdicts, the Kerberos HMAC, and the refusal that follows
-//             from Node verifying a SERIALIZED copy of the signature (a
-//             PrefixList prefix an ancestor declares);
+//             verdicts, the Kerberos HMAC, and a PrefixList prefix an
+//             ancestor declares, which verifies since #2020;
 //   policy    the XML signature policy the answers were given under.
 //
 // And `checkRust()`: the envelopes Rust signed (`wssec-rust.json`),
@@ -80,7 +79,9 @@ function policyNow(ROOT) {
     joseAcceptedAlgorithms:
       settingList(ROOT, 'keys.acceptedSigningAlgorithms'),
     omitsUnapprovedCurves: mode.omitsUnapprovedSigningCurves(),
-    allowsLegacyHashes: mode.allowsLegacyHashes()
+    allowsLegacyHashes: mode.allowsLegacyHashes(),
+    minRsaBits: Number(config.value('saml.xmlSignatureMinRsaBits')),
+    rsaExemptKeys: settingList(ROOT, 'saml.xmlSignatureRsaExemptKeys')
   };
 }
 
@@ -322,8 +323,8 @@ function build(ROOT) {
       { keyB64: Buffer.from('k').toString('base64') });
 
   // THE SERIALIZED COPY: a PrefixList prefix declared on the Envelope.
-  // Signed correctly in place — and refused, because Node verifies the
-  // signature serialized on its own, where `s` is not declared.
+  // Signed in place, and verified since #2020: Node verifies the signature
+  // serialized on its own with every declaration in scope copied onto it.
   [['s', 'a PrefixList prefix an ancestor declares'],
    ['ds', 'a PrefixList prefix the copy declares'],
    ['#default', 'a PrefixList naming the default namespace']]
@@ -338,7 +339,9 @@ function build(ROOT) {
       const doc = engine.parseXmlStrict(listed, 'the envelope');
       const si = doc.getElementsByTagNameNS(DS, 'SignedInfo')[0];
       const octets = engine.canonicalize(si, {
-        prefixes: row[0].split(' ') });
+        prefixes: Object.fromEntries(row[0].split(' ').map(function (p) {
+          return [p, true];
+        })) });
       const value = nodeCrypto.createSign('RSA-SHA256')
         .update(Buffer.from(octets, 'utf8')).sign(rsa.privateKeyPem,
                                                   'base64');

@@ -18,7 +18,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_crypto::secrets::{
-    self, KekInput, PasswordHashAsk, PasswordHashSpec, ScryptCost,
+    self, Bound, KekInput, PasswordHashAsk, PasswordHashSpec, ScryptCost,
     StoredParameters,
 };
 
@@ -142,8 +142,19 @@ fn secrets_match_node() {
     let mut envelopes = Vec::new();
     for e in v["envelopes"].as_array().unwrap() {
         let key = b64(&e["key"]);
-        let opened =
-            secrets::decrypt_with_dek(&key, s(&e["sealed"]), Some("vectors"));
+        let bound = e["binding"].as_str();
+        let digest = bound.map(|b| secrets::binding_digest(b).unwrap());
+        check(
+            secrets::envelope_binding_of(s(&e["sealed"]))
+                == Some(digest.as_deref().unwrap_or_default()),
+            format!("the {} envelope's binding", s(&e["alg"])),
+        );
+        let opened = secrets::decrypt_with_dek(
+            &key,
+            s(&e["sealed"]),
+            Some("vectors"),
+            e["cls"].as_str(),
+        );
         check(
             opened.as_deref().ok() == Some(s(&e["plain"])),
             format!("Node's {} envelope", s(&e["alg"])),
@@ -157,9 +168,41 @@ fn secrets_match_node() {
             &key,
             s(&e["plain"]),
             Some("vectors"),
+            digest.as_deref().map(|digest| Bound {
+                cls: s(&e["cls"]),
+                digest,
+            }),
         )
         .unwrap();
-        envelopes.push(json!({ "alg": e["alg"], "key": e["key"], "plain": e["plain"], "sealed": ours }));
+        envelopes.push(json!({
+            "alg": e["alg"], "key": e["key"], "plain": e["plain"],
+            "cls": e["cls"], "binding": e["binding"], "sealed": ours }));
+    }
+    // What Node refuses to open, in its words.
+    for r in v["openRefusals"].as_array().unwrap() {
+        let ours = secrets::decrypt_with_dek(
+            &b64(&r["key"]),
+            s(&r["sealed"]),
+            None,
+            r["cls"].as_str(),
+        );
+        let said = ours.map_err(|e| e.to_string()).err();
+        check(
+            said.as_deref() == Some(s(&r["error"])),
+            format!("{}: rust {:?}, node {}", r["name"], said, r["error"]),
+        );
+    }
+    for r in v["unwrapRefusals"].as_array().unwrap() {
+        let ours = secrets::unwrap_dek(
+            KekInput::Text(s(&r["kek"])),
+            s(&r["wrapped"]),
+            s(&r["aad"]),
+        );
+        let said = ours.map_err(|e| e.to_string()).err();
+        check(
+            said.as_deref() == Some(s(&r["error"])),
+            format!("unwrapDek {}: {:?}", r["name"], said),
+        );
     }
     let mut wraps = Vec::new();
     for w in v["wraps"].as_array().unwrap() {
@@ -193,11 +236,14 @@ fn secrets_match_node() {
         );
     }
     for r in v["kekRefusals"].as_array().unwrap() {
-        let refused = secrets::kek_bytes(KekInput::Text(s(&r["kek"]))).is_err();
-        check(
-            refused == r["refused"].as_bool().unwrap(),
-            format!("kekBytes refusal {}", r),
-        );
+        let ours = secrets::kek_bytes(KekInput::Text(s(&r["kek"])));
+        let same = match &ours {
+            Ok(bytes) => {
+                r["bytes"].as_str() == Some(STANDARD.encode(bytes).as_str())
+            }
+            Err(e) => r["error"].as_str() == Some(e.to_string().as_str()),
+        };
+        check(same, format!("kekBytes {}: rust {:?}", r, ours));
     }
     for c in v["credentials"].as_array().unwrap() {
         let parts: Vec<&str> =

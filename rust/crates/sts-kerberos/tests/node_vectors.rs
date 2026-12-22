@@ -1333,6 +1333,10 @@ fn rust_messages() -> Vec<Json> {
             nonce: 77,
             pa_checksum: Some(vec![0; 32]),
             freshness_token: None,
+            pa_checksum2: Some(pkinit::PaChecksum2 {
+                checksum: vec![9; 48],
+                algorithm: "2.16.840.1.101.3.4.2.2".into(),
+            }),
             client_public_value: Some(vec![0x30, 0]),
             supported_cms_types: 0,
             client_dh_nonce: None,
