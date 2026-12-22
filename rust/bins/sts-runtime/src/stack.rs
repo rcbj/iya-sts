@@ -109,6 +109,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// Kerberos (`family_kerberos.rs`): the KDC and MS-KKDCP.
+    pub kerberos: Arc<crate::family_kerberos::KerberosFamily>,
     /// The audit log (`common/audit.js`).
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
@@ -999,7 +1001,31 @@ impl Stack {
         let gate = Arc::new(CommitGate::new(Arc::new(PersistenceCommits(
             Arc::downgrade(&persistence),
         ))));
+        // The KDC (`kerberos/krb5_kdc.js`): its stores declared here, its
+        // sockets bound from `listen()`.
+        let kerberos = crate::family_kerberos::KerberosFamily::declare(
+            crate::family_kerberos::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                lifecycle: lifecycle.clone(),
+                handles: handles.clone(),
+                directory: directory.clone(),
+                persistence: persistence.clone(),
+                audit: audit.clone(),
+                records: records.clone(),
+                credentials: signin.signin.credentials.clone(),
+                claims: enroll_claims.clone(),
+                crypto: threads.crypto.clone(),
+                barrier: barrier.clone(),
+                gate: gate.clone(),
+                caches: caches.clone(),
+                clustered: resolved.0 != ClusterMode::Off,
+            },
+            &scheduler,
+        )?;
         Ok(Stack {
+            kerberos,
             settings,
             mode,
             registry,
@@ -1138,6 +1164,8 @@ impl Stack {
             );
         // SAML 2.0 (`10a`): the routes ported so far.
         routes = routes.merge(self.saml.router(self.http.clone()));
+        // MS-KKDCP: `POST /KdcProxy`.
+        routes = routes.merge(self.kerberos.router());
         // `pki/pki_service.ts` (17b): the public revocation surface.
         if let Some(authority) = self.pki.get() {
             routes = routes.merge(crate::pki::routes(
