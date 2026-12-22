@@ -133,6 +133,16 @@ function runKerberos(t) {
         t.check(ok, what, detail);
       });
   }
+  // A store's secret settings (#444, phase 2c), sealed by sts-store and
+  // opened by Node (tests/tools/sealed-settings-vectors.js).
+  if (fs.existsSync(path.join(VECTORS, 'sealed-settings-rust.json'))) {
+    require('./tools/sealed-settings-vectors.js').checkRust(
+      path.join(__dirname, '..'), VECTORS,
+      function (/** @type {boolean} */ ok, /** @type {string} */ what,
+                /** @type {any} */ detail) {
+        t.check(ok, what, detail);
+      });
+  }
   // The sign-out's sealed result (#444, phase 5): what sts-logout sealed,
   // opened by Node's own Logout (tests/tools/logout-vectors.js).
   if (fs.existsSync(path.join(VECTORS, 'logout-rust.json'))) {

@@ -6171,6 +6171,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: realmLifecycleVectors },
                  { file: 'http-node.json', build: httpVectors },
                  { file: 'keystore-node.json', build: keystoreVectors },
+                 // The secret settings of a store (#444, phase 2c).
+                 { file: 'sealed-settings-node.json',
+                   build: function () {
+                     return require('./sealed-settings-vectors.js')
+                       .build(ROOT, OUT);
+                   } },
                  // The XACML engine's: tests/tools/xacml-vectors.js.
                  { file: 'xacml-node.json',
                    build: function () {
