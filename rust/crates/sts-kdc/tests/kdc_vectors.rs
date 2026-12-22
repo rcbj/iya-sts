@@ -25,6 +25,9 @@ use sts_kerberos::messages::{AuthorizationEntry, EncryptionKey};
 use sts_kerberos::primitives::{from_hex, to_hex};
 use sts_kerberos::Krb5Result;
 
+#[path = "kdc_vectors/rules.rs"]
+mod rules;
+
 fn vectors(section: &str) -> Option<Json> {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
         eprintln!("STS_CRYPTO_VECTORS is not set: {section} not compared");
@@ -61,6 +64,11 @@ fn got<T: Serialize>(r: Krb5Result<T>) -> Json {
         Ok(v) => json!({ "ok": js(&v) }),
         Err(e) => json!({ "error": e.message() }),
     }
+}
+
+/// The same, of a value that is JSON already.
+fn attempt_of(r: Krb5Result<Json>) -> Json {
+    got(r)
 }
 
 fn got_bytes(r: Krb5Result<Vec<u8>>) -> Json {

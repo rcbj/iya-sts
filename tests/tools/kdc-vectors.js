@@ -479,9 +479,619 @@ const buildPacVectors = async function (K) {
   return out;
 };
 
+// ---- The rules about principals -------------------------------------------
+
+// A repeatable stream of choices: the same rows at every run.
+const chooser = function (seed) {
+  let n = 0;
+  return function (list) {
+    n += 1;
+    const d = nodeCrypto.createHash('sha256').update(seed + ' ' + n).digest();
+    return list[d.readUInt32BE(0) % list.length];
+  };
+};
+
+// `krb5_principals.js` with its settings and its mode answered from a table,
+// and the table each row was answered under.
+const withPrincipals = async function (ROOT, body) {
+  const config = require(path.join(ROOT, 'common/config.js'));
+  const mode = require(path.join(ROOT, 'common/mode.js'));
+  const p = require(path.join(ROOT, 'kerberos/krb5_principals.js'));
+  const held = { value: config.value, allows: mode.allowsValue,
+                 now: Date.now };
+  const cfg = {};
+  const answers = { product: false };
+  config.value = function (key) {
+    return Object.prototype.hasOwnProperty.call(cfg, key) ? cfg[key]
+      : held.value.apply(config, arguments);
+  };
+  mode.allowsValue = function (key, value) {
+    return key === 'krb5.enctypes'
+      ? !(answers.product && [].concat(value).map(String).includes('23'))
+      : held.allows.apply(mode, arguments);
+  };
+  try {
+    return await body(p, cfg, answers);
+  } finally {
+    config.value = held.value;
+    mode.allowsValue = held.allows;
+    Date.now = held.now;
+    p.setKeySource({ personKeys: function () { return { state: 'unknown' }; },
+                     serviceKeys: function () { return null; } });
+  }
+};
+
+const principalOf = function (p) {
+  return { name: p.name, type: p.type, realm: p.realm, salt: p.salt,
+           password: p.password || null, etypes: p.etypes, kvno: p.kvno,
+           iterations: p.iterations || {},
+           directoryKeys: !!p.directoryKeys, rid: p.pac.rid,
+           retiredRids: p.retiredRids || [] };
+};
+
+const buildPrincipalVectors = function (ROOT) {
+  return withPrincipals(ROOT, async function (p, cfg, answers) {
+    const out = { parsed: [], etypes: [], keys: [], rids: [], names: [],
+                  enterprise: [], signOut: [], retained: [], salts: [] };
+    for (const list of [['18', '17'], ['18', '18', ' 17 '], [], ['', ' '],
+      ['3'], ['aes'], ['018'], ['18.0'], ['+18'], ['23', '16', 'x'],
+      ['99999999999999999999'], ['1e1'], ['\ufeff18']]) {
+      out.parsed.push({ list: list, got: p.parseEtypes(list) });
+    }
+    const all = p.all();
+    out.configured = p.KDC_ETYPES;
+    out.principals = all.map(principalOf);
+    const shapes = all.concat([
+      Object.assign({}, all[1], { iterations: { 17: 4096, 18: 600000,
+                                                20: 5000000000, 19: 0 } }),
+      Object.assign({}, all[1], { iterations: { 17: -5, 18: 4096,
+                                                20: 32768, 19: 1 },
+                                  etypes: [17, 18, 19, 20, 23] })]);
+    for (const shape of shapes) {
+      for (const product of [false, true]) {
+        for (const send of ['omit', 'SEND', '']) {
+          answers.product = product;
+          cfg['krb5.s2kparams'] = send;
+          for (const asked of [null, [], [18, 17], [17, 18, 17], [23],
+            [23, 18], [1, 3], [23, 23], [20, 19, 18, 17, 23, 16]]) {
+            out.etypes.push({ principal: principalOf(shape),
+              product: product, send: send, asked: asked,
+              supported: p.supportedEtypes(shape),
+              info: norm(p.etypeInfo2For(shape, asked || undefined)),
+              chosen: p.chooseEtype(shape, asked),
+              withheld: p.onlyWithheldEtypes(asked) });
+          }
+        }
+      }
+    }
+    for (const one of all) {
+      for (const product of [false, true]) {
+        for (const etype of [17, 18, 19, 20, 23]) {
+          answers.product = product;
+          out.keys.push({ principal: principalOf(one), product: product,
+            etype: etype, got: await attempt(function () {
+              return p.longTermKey(one, etype);
+            }) });
+        }
+      }
+    }
+    answers.product = false;
+
+    // RIDs: beside the fixtures, and past one another.
+    const holders = all.map(function (one) {
+      return { key: one.name.join('/') + '@' + one.realm, rid: one.pac.rid,
+               retired: one.retiredRids || [] };
+    });
+    for (const name of [['dave'], ['dave', 'x'], ['Ünï'], [''], ['alice']]) {
+      for (const retired of [[], [5000], [5000, 5000, 7], [1, 2, 3, 4]]) {
+        out.rids.push({ name: name, realm: 'EXAMPLE.COM', holders: holders,
+          retired: retired, got: p.autoRidFor(name, 'EXAMPLE.COM',
+                                              retired) });
+      }
+      const first = p.autoRidFor(name, 'EXAMPLE.COM', []);
+      const label = p.autoRidFor(name, 'EXAMPLE.COM', [first]);
+      out.rids.push({ name: name, realm: 'EXAMPLE.COM', holders: holders,
+        retired: [first, label, label + 1], got: p.autoRidFor(name,
+          'EXAMPLE.COM', [first, label, label + 1]) });
+      // The next one along is held by somebody.
+      const third = p.autoRidFor(name, 'EXAMPLE.COM', [9]);
+      const blocker = all[1];
+      const was = blocker.pac.rid;
+      blocker.pac.rid = third;
+      blocker.retiredRids = [third + 1];
+      out.rids.push({ name: name, realm: 'EXAMPLE.COM',
+        holders: holders.map(function (h, i) {
+          return i === 1 ? { key: h.key, rid: third, retired: [third + 1] }
+            : h;
+        }), retired: [9], got: p.autoRidFor(name, 'EXAMPLE.COM', [9]) });
+      blocker.pac.rid = was;
+      blocker.retiredRids = [];
+    }
+
+    // Names of services, by the seeded trust and this realm's own domain.
+    const register = p.trustRegister();
+    out.trusts = register.seedEntries().map(function (e) {
+      return { dn: 'cn=' + e.cn, data: e.attributes.stsKrb5TrustData,
+               keys: e.attributes.stsKrb5TrustKeys };
+    });
+    out.realm = { id: 'default', realm: p.REALM, domain: p.DOMAIN,
+                  domainSid: p.DOMAIN_SID, serviceDomains: p.SERVICE_DOMAINS,
+                  served: p.realmsServed() };
+    for (const host of ['web.' + p.DOMAIN, p.DOMAIN, 'WEB.' +
+      p.DOMAIN.toUpperCase(), 'x' + p.DOMAIN, 'app.partner.com',
+      'partner.com', 'apartner.com', 'localhost', '', '.', 'a.b.PARTNER.com',
+      'partner.com.', p.DOMAIN + '.partner.com']) {
+      for (const name of [['HTTP', host], ['HTTP', host, 'x'], [host],
+        ['x', 'y', host]]) {
+        out.names.push({ name: name, realm: p.realmForService(name) });
+      }
+    }
+    out.sids = [p.REALM, 'PARTNER.COM', 'OTHER', ''].map(function (r) {
+      return { realm: r, sid: p.domainSidFor(r) };
+    });
+    for (const [realm, name, domain] of [['R', 'n', 'd'],
+      ['EXAMPLE.COM', 'WS01', 'Example.Com'], ['', '', '']]) {
+      out.salts.push({ realm: realm, name: name, domain: domain,
+        user: p.userSalt(realm, name), host: p.hostSalt(realm, name,
+                                                        domain) });
+    }
+
+    // NT-ENTERPRISE names, under every kind of directory.
+    const people = {
+      'upn:one@example.com': ['one'], 'upn:two@example.com': ['a', 'b'],
+      'upn:x@partner.com': ['xavier'], 'username:implied': ['implied'],
+      'username:many': ['m1', 'm2'], 'mail:post@elsewhere.org': ['poster'],
+      'mail:both@elsewhere.org': ['p', 'q'],
+      'mail:implied@example.com': ['wrong']
+    };
+    const sources = {
+      none: null,
+      answers: function (kind, value) {
+        return people[kind + ':' + value] || [];
+      },
+      silent: function () { return null; },
+      broken: function () { throw new Error('the store is away'); }
+    };
+    const D = p.DOMAIN;
+    for (const how of Object.keys(sources)) {
+      const source = { personKeys: function () { return null; },
+                       serviceKeys: function () { return null; } };
+      if (sources[how]) {
+        source.peopleNamed = function (kind, value) {
+          return sources[how](kind, value.replace('@' + D, '@example.com'));
+        };
+      }
+      p.setKeySource(source);
+      for (const type of [10, 1]) {
+        for (const name of [['one@' + D], ['two@' + D], ['x@partner.com'],
+          ['y@PARTNER.COM'], ['y@app.partner.com'], ['implied@' + D],
+          ['many@' + D], ['nobody@' + D.toUpperCase()],
+          ['post@elsewhere.org'], ['both@elsewhere.org'],
+          ['who@nowhere.org'], ['bare'], ['@x'], ['x@'], ['@'], [''], [],
+          ['a', 'b'], ['a@b@' + D], ['a@partner.com@' + D]]) {
+          for (const realm of ['', p.REALM, 'OTHER']) {
+            if (type === 1 && realm) {
+              continue;
+            }
+            out.enterprise.push({ how: how, type: type, name: name,
+              realm: realm, got: norm(p.resolveEnterpriseName(
+                { type: type, name: name }, realm || undefined)) });
+          }
+        }
+      }
+    }
+    out.people = people;
+
+    // The sign-out instants, and what is in force of them.
+    const at = Date.parse('2026-03-04T05:06:07.250Z');
+    out.lifetimes = {};
+    ['krb5.ticketLifetimeSeconds', 'krb5.renewLifetimeSeconds',
+     'krb5.clockSkew'].forEach(function (key) {
+      out.lifetimes[key] = Number(require(path.join(ROOT,
+        'common/config.js')).value(key));
+    });
+    for (const ms of [at, at - 250, at + 749, 1, 999, 1000, -1, -1000,
+      -1001]) {
+      out.signOut.push({ boundaryOf: ms,
+        boundary: p.signOutBoundary(new Date(ms)).getTime() });
+    }
+    const subject = p.find(['bob'], p.REALM);
+    const instants = [null, at - 1000, at, at + 1000];
+    for (const signedOut of instants) {
+      for (const cleared of instants) {
+        for (const horizon of instants) {
+          for (const other of [null, at - 1000, at + 5000]) {
+            const one = { signedOutAt: signedOut && new Date(signedOut),
+              signOutClearedAt: cleared && new Date(cleared),
+              signOutHorizon: horizon && new Date(horizon) };
+            const merged = p.mergeSignOut(Object.assign({}, one),
+              { signedOutAt: other && new Date(other),
+                signOutHorizon: other && new Date(other) });
+            Object.assign(subject, one);
+            Date.now = function () { return at; };
+            const inForce = p.signedOutAt(['bob'], p.REALM);
+            out.signOut.push({ given: specOf(one), other: other, now: at,
+              merged: specOf(merged), inForce: specOf(inForce) });
+          }
+        }
+      }
+    }
+    Object.assign(subject, { signedOutAt: null, signOutHorizon: null,
+                             signOutClearedAt: null });
+    Date.now = function () { return at; };
+    const gone = p.signOut(['bob'], p.REALM, new Date(at));
+    out.horizon = { at: at, got: gone.signOutHorizon.getTime() };
+    Object.assign(subject, { signedOutAt: null, signOutHorizon: null,
+                             signOutClearedAt: null });
+
+    // A stored service key and the versions a rotation kept.
+    const retained = [
+      { kvno: 3, expiresAt: at + 1, keys: [[18, keyFor(18, 'r3')]] },
+      { kvno: 4, expiresAt: at, keys: [[18, keyFor(18, 'r4')]] },
+      { kvno: 5, expiresAt: at + 9, keys: [[23, keyFor(23, 'r5')],
+                                           [18, keyFor(18, 'r5')]] },
+      { kvno: 3, expiresAt: at + 1, keys: [[17, keyFor(17, 'r3b')]] }];
+    p.setKeySource({ personKeys: function () { return null; },
+      serviceKeys: function () {
+        return { kvno: 6, keys: [[18, keyFor(18, 'r6')]],
+                 retained: retained };
+      } });
+    out.versions = norm(retained);
+    const stored = p.find(['HTTP', 'web.' + D], p.REALM);
+    for (const product of [false, true]) {
+      for (const etype of [17, 18, 23, 20]) {
+        for (const kvno of [null, 2, 3, 4, 5, 6]) {
+          answers.product = product;
+          out.retained.push({ product: product, etype: etype, kvno: kvno,
+            now: at, got: norm(p.retainedKeyFor(stored, etype, kvno)) });
+        }
+      }
+    }
+    return out;
+  });
+};
+
+// ---- Trusts, transited paths and SID filtering ----------------------------
+
+const PARTNER_SID = 'S-1-5-21-10-20-30';
+const FOREST_SID = 'S-1-5-21-40-50-60';
+const CHILD_SID = 'S-1-5-21-70-80-90';
+
+// `Krb5Trusts` over a directory, settings and a mode of the row's own.
+const trustsOver = function (ROOT, row, audited) {
+  const { Krb5Trusts } = require(path.join(ROOT, 'kerberos/krb5_trusts.js'));
+  const deps = Krb5Trusts.defaultDeps();
+  const trusts = new Krb5Trusts(Object.assign({}, deps, {
+    config: { value: function (key) { return row.settings[key]; } },
+    mode: { requiresSidFilteringOnTrusts: function () {
+      return row.product;
+    }, seedsDemoData: function () { return false; } },
+    keystore: function () {
+      return { persists: function () { return false; },
+               open: function () { return null; } };
+    },
+    audit: function () {
+      return { audit: function (event) { audited.push(event); } };
+    }
+  }));
+  trusts.setDirectory({
+    listKerberosTrustEntries: function () {
+      return row.records.map(function (r) {
+        return { dn: r.dn, attributes: { stsKrb5TrustData: r.data,
+                                         stsKrb5TrustKeys: r.keys } };
+      });
+    },
+    writeKerberosTrustEntry: function () { return false; },
+    deleteKerberosTrustEntry: function () { return false; }
+  });
+  return trusts;
+};
+
+const NOW = Date.parse('2026-03-04T05:06:07Z');
+
+const trustRow = function (pick, partner, sid) {
+  const flags = [];
+  ['non-transitive', 'quarantined', 'quarantined', 'forest-transitive',
+   'cross-organization', 'within-forest', 'treat-as-external',
+   'no-tgt-delegation', 'pim-trust', 'enable-tgt-delegation'].forEach(
+    function (flag) {
+      if (pick([true, false, false]) && !flags.includes(flag)) {
+        flags.push(flag);
+      }
+    });
+  const side = function () {
+    return pick([null, { kvno: pick([0, 1, 7]), source: 'password',
+                         setAt: '2026-01-01T00:00:00.000Z' },
+                 { kvno: 2, source: 'generated' }]);
+  };
+  const secret = function (label) {
+    return pick([null, { password: 'a shared password ' + label },
+      { keys: { 18: Buffer.from(keyFor(18, label)).toString('base64'),
+                23: Buffer.from(keyFor(23, label)).toString('base64')
+                  .replace(/=+$/, '') } }]);
+  };
+  const lower = partner.toLowerCase();
+  const data = {
+    v: 1, partnerRealm: partner, netbiosName: 'P', partnerSid: sid,
+    type: pick(['external', 'trust-realm']), attributes: flags,
+    suffixes: pick([[lower], [], [lower, 'corp.example'], ['example'],
+                    ['b.' + lower, 'sub.example.com']]),
+    enctypes: pick([[18, 17], [23], [18, 23]]),
+    incoming: side(), outgoing: side(),
+    forestTrustInfo: pick([null, { domains: [{ sid: FOREST_SID },
+      { sid: PARTNER_SID, sidEnabled: pick([true, false]) }],
+      topLevelNames: [] }]),
+    claimsTransformation: pick(['drop-all', 'allow-all', undefined]),
+    previousIncoming: pick([null, { kvno: 1, source: 'password',
+      retiredAt: new Date(NOW - pick([10, 3700, 1e7]) * 1000)
+        .toISOString() }, { kvno: 1, retiredAt: '' }]),
+    enabled: pick([true, true, true, false, undefined])
+  };
+  return { dn: 'cn=' + partner, data: JSON.stringify(data),
+    keys: JSON.stringify({ incoming: secret('in'), outgoing: secret('out'),
+                           previousIncoming: secret('before') }) };
+};
+
+const buildTrustVectors = async function (ROOT) {
+  const { Krb5Trusts } = require(path.join(ROOT, 'kerberos/krb5_trusts.js'));
+  const kpac = require(path.join(ROOT, 'kerberos/krb5_pac.js'));
+  const out = { sets: [], filtered: [], encoded: [], decoded: [] };
+  const pick = chooser('trusts');
+  const OUR = 'EXAMPLE.COM';
+  const realNow = Date.now;
+  const broken = [
+    { dn: 'cn=junk', data: '{', keys: '{}' },
+    { dn: 'cn=nobody', data: '{"v":1}', keys: '{}' },
+    { dn: 'cn=null', data: 'null', keys: '{}' },
+    { dn: 'cn=five', data: '5', keys: '{}' },
+    { dn: 'cn=nokeys', data: '{"partnerRealm":"NOKEYS","incoming":' +
+      '{"kvno":1},"outgoing":{"kvno":1}}', keys: '' },
+    { dn: 'cn=badkeys', data: '{"partnerRealm":"BADKEYS"}', keys: 'x' },
+    { dn: 'cn=nullkeys', data: '{"partnerRealm":"NULLKEYS","outgoing":' +
+      '{"kvno":1},"suffixes":["null.example"]}', keys: 'null' }];
+  const paths = [];
+  for (const crealm of ['PARTNER.COM', 'A.PARTNER.COM', 'ELSEWHERE', OUR]) {
+    for (const issuer of ['', OUR, 'PARTNER.COM', 'CORP.EXAMPLE',
+      'NOKEYS']) {
+      for (const transited of [[], ['B.PARTNER.COM'], ['X', 'Y'], [OUR]]) {
+        for (const onward of [false, true]) {
+          paths.push({ crealm: crealm, issuer: issuer, ourRealm: OUR,
+            transited: { realms: transited,
+              elided: transited.length === 2 && crealm === 'ELSEWHERE' },
+            onward: onward });
+        }
+      }
+    }
+  }
+  try {
+    Date.now = function () { return NOW; };
+    for (let i = 0; i < 60; i++) {
+      const row = {
+        product: pick([false, true]),
+        settings: {
+          'krb5.requireSidFilteringInProduct': pick([true, false]),
+          'krb5.maxReferralHops': pick([1, 2, 5]),
+          'krb5.trustKeyGraceSeconds': pick([0, 3600]),
+          'krb5.ticketLifetimeSeconds': 36000, 'krb5.clockSkew': 300
+        },
+        records: [trustRow(pick, 'PARTNER.COM', PARTNER_SID),
+          trustRow(pick, 'CORP.EXAMPLE', pick(['', FOREST_SID])),
+          trustRow(pick, 'EU.CORP.EXAMPLE', CHILD_SID)].concat(
+          i % 3 ? [] : broken)
+      };
+      const trusts = trustsOver(ROOT, row, []);
+      row.realms = ['PARTNER.COM', 'partner.com', 'A.PARTNER.COM',
+        'APARTNER.COM', 'EU.CORP.EXAMPLE', 'X.EU.CORP.EXAMPLE', 'EXAMPLE',
+        'X.EXAMPLE', OUR, '', 'NOKEYS', 'NULLKEYS', 'BADKEYS'].map(
+        function (name) {
+          return { name: name, accepts: trusts.acceptsRealm(name),
+            next: trusts.nextHopForRealm(name),
+            facts: trusts.policyFacts(name),
+            tgt: trusts.tgtDelegationAllowed(name) };
+        });
+      row.hosts = ['partner.com', 'web.PARTNER.com', 'x.b.partner.com',
+        'xpartner.com', 'web.example.com', 'a.sub.example.com',
+        'eu.corp.example', 'q.eu.corp.example', 'w.example', '', '.',
+        'example.com'].map(function (host) {
+        return { host: host, got: ['example.com', 'example', '',
+          'EU.corp.example'].map(function (own) {
+          return trusts.routeHost(host, own);
+        }) };
+      });
+      row.principals = [];
+      for (const [name, realm] of [[['krbtgt', 'PARTNER.COM'], OUR],
+        [['krbtgt', OUR], 'PARTNER.COM'], [['krbtgt', 'CORP.EXAMPLE'], OUR],
+        [['krbtgt', OUR], 'CORP.EXAMPLE'], [['krbtgt', OUR], OUR],
+        [['krbtgt', 'A'], 'B'], [['krbtgt'], OUR], [['KRBTGT', 'A'], OUR],
+        [['krbtgt', OUR], 'NOKEYS'], [['krbtgt', 'NULLKEYS'], OUR],
+        [['krbtgt', ''], OUR], [['krbtgt', OUR], '']]) {
+        const made = trusts.trustPrincipal(name, realm, OUR);
+        const previous = [];
+        if (made) {
+          for (const etype of [17, 18, 23]) {
+            for (const kvno of [1, 2]) {
+              const key = await trusts.previousKey(made, etype, kvno);
+              previous.push({ etype: etype, kvno: kvno,
+                              got: key ? hex(key.key) : null });
+            }
+          }
+        }
+        row.principals.push({ name: name, realm: realm,
+          why: trusts.unavailableReason(name, realm, OUR),
+          got: made ? Object.assign(principalOf(made), {
+            description: made.description, trustKey: made.trustKey,
+            keys: norm(Array.from(made.keys)) }) : null,
+          previous: previous });
+      }
+      row.paths = paths.map(function (one) {
+        return Object.assign({}, one, { got: trusts.pathProblem(one) });
+      });
+      out.sets.push(row);
+    }
+  } finally {
+    Date.now = realNow;
+  }
+
+  // The transited field, both ways.
+  const names = ['A', 'EXAMPLE.COM', 'B.EXAMPLE.COM', 'C.B.EXAMPLE.COM',
+    'XEXAMPLE.COM', '/COM/DEC', '/COM/DEC/X', 'a,b', 'c\\d', '', '.', ',',
+    'É.EXAMPLE.COM', '.EXAMPLE.COM'];
+  for (let i = 0; i < 300; i++) {
+    const list = [];
+    for (let n = pick([0, 1, 2, 3, 4]); n > 0; n--) {
+      list.push(pick(names));
+    }
+    const wire = Krb5Trusts.encodeTransited(list);
+    out.encoded.push({ list: list, wire: hex(wire) });
+    out.decoded.push({ wire: hex(wire),
+      got: Krb5Trusts.decodeTransited(wire, 'CREALM', 'SREALM') });
+  }
+  for (const raw of [',', ',,', ',,,', 'A,,B', ',A.', 'A,B.,C.', 'A,/x',
+    '/x', 'x.', '\\', 'a\\', 'a\\,b', '\\\\,x', 'a,', ',a', '\\,', ' ',
+    'é,x.', '𝄞\\𝄞,']) {
+    const wire = Buffer.from(raw, 'utf8');
+    out.decoded.push({ wire: hex(wire),
+      got: Krb5Trusts.decodeTransited(wire, 'CREALM', 'SREALM') });
+  }
+  out.decoded.push({ wire: 'ff2c80',
+    got: Krb5Trusts.decodeTransited(Buffer.from('ff2c80', 'hex'), 'C',
+                                    'S') });
+
+  // SID filtering: every boundary, over PACs from every kind of domain.
+  const extra = ['S-1-0-0', 'S-1-1-0', 'S-1-2-1', 'S-1-3-1', 'S-1-4-7',
+    'S-1-5', 'S-1-5-9', 'S-1-5-9-1', 'S-1-5-15', 'S-1-5-15-3',
+    'S-1-5-11', 'S-1-5-32-544', 'S-1-5-21', 'S-1-5-21-1-2-3',
+    'S-1-5-21-0-0-0-496', 'S-1-5-21-0-0-0-497', 'S-1-5-21-0-0-0-498',
+    'S-1-5-21-1-2-3-4-5', 'S-1-5-1000', 'S-1-5-1001-5', 'S-1-5-999',
+    'S-1-6-1', 'S-1-9-1', 'S-1-10-1', 'S-1-11-1', 'S-1-15-2', 'S-1-16-1',
+    'S-1-18-1', 'S-1-18-2', 'S-1-281474976710655-1'];
+  [DOMAIN, PARTNER_SID, FOREST_SID, CHILD_SID, 'S-1-5-21-7-7-7'].forEach(
+    function (domain) {
+      extra.push(domain + '-512', domain + '-999', domain + '-1000',
+                 domain + '-4294967295');
+    });
+  const pacs = [];
+  for (const domain of [DOMAIN, PARTNER_SID, FOREST_SID, CHILD_SID,
+    'S-1-5-21-7-7-7', null]) {
+    for (const resources of [null, FOREST_SID, PARTNER_SID]) {
+      const logon = { userId: 1105, primaryGroupId: 513,
+        effectiveName: 'eve', logonDomainName: domain ? 'CORP' : null,
+        logonTime: AT, passwordLastSet: AT, logonCount: 3,
+        badPasswordCount: 2, userAccountControl: 0x210,
+        logonDomainId: domain, groups: [{ relativeId: 513 },
+          { relativeId: 1200, attributes: 0xe0000067 }],
+        extraSids: resources === PARTNER_SID ? [] : extra.map(
+          function (sid, i) {
+            return { sid: sid, attributes: i % 2 ? 7 : 0x20000007 };
+          }) };
+      if (resources) {
+        logon.resourceGroupDomainSid = resources;
+        logon.resourceGroups = [{ relativeId: 512 }, { relativeId: 2000,
+                                                       attributes: 7 }];
+      }
+      pacs.push(await kpac.buildPac({ logonInfo: logon,
+        clientInfo: { clientId: AT, name: 'eve' },
+        clientClaims: resources ? CLAIMS.mixed : undefined,
+        requestorSid: (domain || PARTNER_SID) + '-1105',
+        serverKey: { etype: 18, key: keyFor(18, 'server') },
+        kdcKey: { etype: 18, key: keyFor(18, 'krbtgt') } }));
+    }
+  }
+  // One with no logon information, one with a device's, one that is no PAC.
+  const parsed = kpac.parsePac(pacs[0]);
+  const entries = parsed.buffers.map(function (b) {
+    return { type: b.type, bytes: b.bytes };
+  });
+  pacs.push(kpac.assemblePac(entries.filter(function (e) {
+    return e.type !== 1;
+  })).bytes);
+  pacs.push(kpac.assemblePac(kpac.parsePac(pacs[3]).buffers.map(
+    function (b) {
+      return { type: b.type, bytes: b.bytes };
+    }).concat([{ type: 14, bytes: new Uint8Array(8) },
+               { type: 15, bytes: new Uint8Array(8) }])).bytes);
+  pacs.push(new Uint8Array([1, 2, 3]), new Uint8Array(0));
+  out.pacs = pacs.map(hex);
+  const flags = ['quarantined', 'within-forest', 'forest-transitive',
+                 'treat-as-external', 'pim-trust', 'cross-organization'];
+  for (let mask = 0; mask < 64; mask++) {
+    const record = { partnerRealm: 'PARTNER.COM', attributes: flags.filter(
+      function (_, i) { return mask & (1 << i); }),
+      partnerSid: mask % 5 ? PARTNER_SID : '',
+      claimsTransformation: pick(['drop-all', 'allow-all', undefined]),
+      forestTrustInfo: pick([null, { domains: [{ sid: FOREST_SID },
+        { sid: 'S-1-5-21-7-7-7', sidEnabled: false }] }]) };
+    const child = { partnerRealm: 'CHILD', attributes: ['within-forest'],
+                    partnerSid: CHILD_SID };
+    const row = { product: false, settings: {}, records: [record, child]
+      .map(function (r) {
+        return { dn: 'cn=x', data: JSON.stringify(r), keys: '' };
+      }), got: [] };
+    const audited = [];
+    const trusts = trustsOver(ROOT, row, audited);
+    for (let i = 0; i < pacs.length; i++) {
+      for (const partner of mask ? ['PARTNER.COM'] : ['PARTNER.COM',
+        'STRANGER']) {
+        for (const principal of i % 4 ? [undefined] : [undefined, 'eve@X']) {
+          audited.length = 0;
+          const answer = await attempt(function () {
+            const f = trusts.sidFilter(pacs[i], partner, DOMAIN, principal);
+            return { boundary: f.boundary, refused: f.refused,
+              removed: f.removed, added: f.added || [],
+              dropped: f.droppedBuffers || [], sids: f.sids || null,
+              bytes: f.bytes };
+          });
+          row.got.push({ pac: i, partner: partner,
+            principal: principal || null, answer: answer,
+            summary: audited.length ? audited[0].summary : null });
+        }
+      }
+    }
+    out.filtered.push(row);
+  }
+  return out;
+};
+
+// ---- The grace for old-count keys -----------------------------------------
+
+const buildGraceVectors = async function (ROOT) {
+  const config = require(path.join(ROOT, 'common/config.js'));
+  const grace = require(path.join(ROOT, 'kerberos/krb5_s2k_grace.js'));
+  const held = { value: config.value, now: Date.now };
+  const out = [];
+  let days = 30;
+  config.value = function (key) {
+    return key === 'krb5.s2kIterationsGraceDays' ? days
+      : held.value.apply(config, arguments);
+  };
+  const row = function (now) {
+    const record = grace.record();
+    for (days of [30, 0, -3, 1.9, '7', 'x', 365]) {
+      out.push({ days: Number(days), record: record, now: now,
+                 got: grace.state(now) });
+    }
+  };
+  try {
+    row(NOW);
+    await grace.startOnce({ anywhere: true });
+    const at = Date.parse(grace.record().at);
+    [0, -1, 1, 1.9 * 86400000, 86400000, 86399999, 7 * 86400000,
+     30 * 86400000 - 1, 30 * 86400000, 1e12].forEach(function (after) {
+      row(at + after);
+    });
+  } finally {
+    config.value = held.value;
+    Date.now = held.now;
+  }
+  return out;
+};
+
 const build = async function (ROOT) {
   const K = path.join(ROOT, 'kerberos');
-  return { pac: await buildPacVectors(K) };
+  return { pac: await buildPacVectors(K),
+           principals: await buildPrincipalVectors(ROOT),
+           trusts: await buildTrustVectors(ROOT),
+           grace: await buildGraceVectors(ROOT) };
 };
 
 module.exports = { build: build };
