@@ -1169,7 +1169,12 @@ The header is one of `common/request_headers.ts`'s internal names.
   review of #3139): read by the act before it was queued, a second act
   behind a first named a Root two steps back, as did a worker's copy
   behind the store, and the front ended its wait as superseded before the
-  port moved.
+  port moved. **And superseded is judged only against the store's CURRENT
+  Root** (the re-review of #3139): a look must have read both rows whole,
+  and the Root held must be the one the service row gave in that look.
+  Excluding the two named Roots let a copy two Roots behind pass as later
+  when a read failed (`R2;R1` named, R0 held), and the answer went out
+  with the port on R0. `tests/front_listener_hold.js` C16b.
 
 **And the fourth review found the window of the hold itself unguarded.**
 While an answer is held (for the settings catch-up or the listener), its
