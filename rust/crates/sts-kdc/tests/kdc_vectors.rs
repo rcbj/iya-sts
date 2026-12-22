@@ -25,6 +25,8 @@ use sts_kerberos::messages::{AuthorizationEntry, EncryptionKey};
 use sts_kerberos::primitives::{from_hex, to_hex};
 use sts_kerberos::Krb5Result;
 
+#[path = "kdc_vectors/delegation.rs"]
+mod delegation;
 #[path = "kdc_vectors/rules.rs"]
 mod rules;
 

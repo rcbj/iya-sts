@@ -12,9 +12,10 @@
 //! | [`principals`], [`enctypes`] | `kerberos/krb5_principals.js` |
 //! | [`trusts`], [`transited`], [`sid_filter`] | `kerberos/krb5_trusts.ts` |
 //! | [`s2k_grace`] | `kerberos/krb5_s2k_grace.js` |
+//! | [`delegation`] | `kerberos/krb5_delegation.ts` |
 //!
-//! Of the last three it has the RULES: storing principals and editing
-//! trust records is not here. What it cannot decide by itself arrives
+//! Of the principals and the trusts it has the RULES: storing principals
+//! and editing trust records is not here. What it cannot decide by itself arrives
 //! through [`ports`].
 //!
 //! It opens no socket, registers no route and starts no timer, and it
@@ -24,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod claims;
+pub mod delegation;
 pub mod enctypes;
 mod hex;
 pub mod ndr;

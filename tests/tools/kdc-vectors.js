@@ -1086,12 +1086,266 @@ const buildGraceVectors = async function (ROOT) {
   return out;
 };
 
+// ---- Who may act for whom -------------------------------------------------
+
+const buildDelegationVectors = async function (ROOT) {
+  const K = path.join(ROOT, 'kerberos');
+  const applications = require(path.join(ROOT, 'common/applications.js'));
+  const policy = require(path.join(ROOT, 'common/delegation_policy.js'));
+  const certificates = require(path.join(ROOT,
+    'common/tls_client_certificates.js'));
+  const principals = require(path.join(K, 'krb5_principals.js'));
+  const delegation = require(path.join(K, 'krb5_delegation.js'));
+  const kpac = require(path.join(K, 'krb5_pac.js'));
+  const msgs = require(path.join(K, 'krb5_messages.js'));
+  const asn1 = require(path.join(K, 'krb5_asn1.js'));
+  const R = principals.REALM;
+  const out = { realm: R, parties: [], relations: [], questions: [],
+                evidence: [], x509: [], certificates: [] };
+
+  // A register of entries, one of which is another protocol's application
+  // that lists a service principal name, and a policy that says what it was
+  // asked.
+  const entries = {
+    ['HTTP/own@' + R]: { fields: { krb5TrustedForDelegation: 'TRUE',
+      appAllowedToDelegateTo: ['HTTP/back@' + R, 'web-app'] } },
+    ['HTTP/back@' + R]: { fields: { krb5TrustedForDelegation: ['true'],
+      appAllowedToActOnBehalfOf: 'HTTP/front@PARTNER.COM' } },
+    'web-app': { fields: { krb5TrustedForDelegation: 'FALSE',
+      appAllowedToDelegateTo: ['HTTP/own@' + R],
+      appAllowedToActOnBehalfOf: ['web-app', 'HTTP/own@' + R] } },
+    ['person-like@' + R]: { fields: {} }
+  };
+  Object.keys(entries).forEach(function (id) {
+    entries[id].identifier = id;
+  });
+  const listed = { ['HTTP/listed@' + R]: 'web-app' };
+  const facts = {
+    ['HTTP/own@' + R]: { delegatesTo: ['HTTP/back@' + R, 'web-app'],
+                         accepts: [] },
+    ['HTTP/back@' + R]: { delegatesTo: [],
+                          accepts: ['HTTP/front@PARTNER.COM', 'web-app'] },
+    'web-app': { delegatesTo: ['HTTP/own@' + R], accepts: ['web-app',
+      'HTTP/own@' + R] },
+    'nobody': {}
+  };
+  const held = { service: applications.kerberosServiceOf,
+    get: applications.get, available: applications.registryAvailable,
+    facts: policy.partyFacts, guarded: policy.subjectProtected,
+    decide: policy.decide, identity: certificates.identityOf };
+  let asked = null;
+  applications.registryAvailable = function () { return false; };
+  applications.get = function (id) { return entries[id] || null; };
+  applications.kerberosServiceOf = function (principal) {
+    if (principal.startsWith('HTTP/broken')) {
+      throw new Error('the register is away');
+    }
+    const id = entries[principal] && principal.includes('/') ? principal
+      : listed[principal];
+    return { identifier: id || principal, via: id ? 'entry' : 'none',
+             application: id ? entries[id] : null };
+  };
+  policy.partyFacts = function (name) { return facts[name] || null; };
+  policy.subjectProtected = function (name) {
+    return ['alice', 'web-app', 'carol@PARTNER.COM'].includes(name);
+  };
+  policy.decide = function (question) {
+    asked = question;
+    return { allowed: true };
+  };
+  out.entries = entries;
+  out.listed = listed;
+  out.facts = facts;
+  try {
+    const names = [['HTTP', 'own'], ['HTTP', 'back'], ['HTTP', 'listed'],
+      ['HTTP', 'nowhere'], ['HTTP', 'broken'], ['alice'], ['bob'],
+      ['person-like'], ['carol'], ['HTTP', 'front']];
+    for (const name of names) {
+      for (const realm of [R, 'PARTNER.COM']) {
+        out.parties.push({ name: name, realm: realm,
+          id: delegation.serviceIdOf(name, realm),
+          guarded: delegation.isProtected(name, realm),
+          trusted: delegation.trustedForDelegation(name, realm) });
+      }
+      for (const other of names) {
+        for (const frontRealm of [undefined, 'PARTNER.COM']) {
+          out.relations.push({ front: name, back: other,
+            frontRealm: frontRealm || null, got: delegation.relationship(
+              name, other, R, frontRealm) });
+        }
+      }
+    }
+    for (const mechanism of ['self', 'proxy', 'forwarded']) {
+      for (const requester of [['HTTP', 'listed'], ['HTTP', 'front']]) {
+        for (const subject of [['alice'], ['person-like'], ['HTTP', 'own']]) {
+          for (const across of [{}, { requesterRealm: 'PARTNER.COM' },
+            { trustPartner: 'PARTNER.COM', subjectRealm: 'PARTNER.COM',
+              subjectSids: ['S-1-5-21-1-2-3-4'] },
+            { trustPartner: 'STRANGER', requesterRealm: 'STRANGER',
+              targetRealm: 'STRANGER' }]) {
+            const question = Object.assign({ mechanism: mechanism,
+              requester: requester, subject: subject,
+              target: ['HTTP', 'back'], realm: R,
+              rbcd: mechanism === 'proxy' }, across);
+            delegation.decide(question);
+            out.questions.push({ asked: question, got: norm(asked) });
+          }
+        }
+      }
+    }
+    out.trusts = principals.trustRegister().seedEntries().map(function (e) {
+      return { dn: 'cn=' + e.cn, data: e.attributes.stsKrb5TrustData,
+               keys: e.attributes.stsKrb5TrustKeys };
+    });
+
+    // Evidence: a ticket whose PAC was signed over it, then changed.
+    const kdcKey = { etype: 18, key: keyFor(18, 'krbtgt') };
+    const ticketOf = async function (flags, etype, serverKey) {
+      const part = { flags: flags, key: { etype: 18, key: keyFor(18, 's') },
+        crealm: R, cname: { type: 1, name: ['alice'] },
+        transited: { type: 1, contents: new Uint8Array(0) }, authtime: AT,
+        starttime: null, endtime: new Date(AT.getTime() + 36e6),
+        renewTill: null, caddr: null, authorizationData:
+          kpac.wrapPacAsAuthorizationData(new Uint8Array([0])) };
+      const kdc = { etype: etype, key: keyFor(etype, 'krbtgt') };
+      const pac = await kpac.buildPac({ logonInfo: logonSpecs().alice,
+        clientInfo: { clientId: AT, name: 'alice' }, attributes: 1,
+        includeTicketSignature: true, includeExtendedKdcSignature: true,
+        ticketBytes: msgs.encEncTicketPart(part),
+        serverKey: serverKey || { etype: 18, key: keyFor(18, 'front') },
+        kdcKey: kdc });
+      return Object.assign({}, part, {
+        authorizationData: kpac.wrapPacAsAuthorizationData(pac) });
+    };
+    const evidenceRow = async function (part, key, across) {
+      let wire = null;
+      let got = null;
+      try {
+        wire = msgs.encEncTicketPart(part);
+        got = await delegation.verifyEvidence(msgs.readEncTicketPart(wire),
+          key, across ? { realm: across } : undefined);
+      } catch (e) {
+        throw new Error('an evidence row: ' + e.message);
+      }
+      out.evidence.push({ part: hex(wire), key: norm(key),
+        across: across || null, got: got });
+    };
+    for (const flags of [[1, 10], [], [1, 2, 9]]) {
+      for (const etype of [18, 17, 23]) {
+        const key = { etype: etype, key: keyFor(etype, 'krbtgt') };
+        for (const both of [false, true]) {
+          const good = await ticketOf(flags, etype, both ? key : null);
+          for (const across of [null, 'PARTNER.COM']) {
+            await evidenceRow(good, key, across);
+            await evidenceRow(good, kdcKey, across);
+            await evidenceRow(Object.assign({}, good, { flags: [1, 10, 3] }),
+                              key, across);
+            await evidenceRow(Object.assign({}, good, {
+              cname: { type: 1, name: ['mallory'] } }), key, across);
+            await evidenceRow(Object.assign({}, good, {
+              authorizationData: null }), key, across);
+            const twice = good.authorizationData.concat(
+              good.authorizationData);
+            await evidenceRow(Object.assign({}, good, {
+              authorizationData: twice }), key, across);
+            await evidenceRow(Object.assign({}, good, { authorizationData:
+              good.authorizationData.concat([{ type: 5,
+                data: new Uint8Array([1]) }]) }), key, across);
+          }
+        }
+      }
+    }
+    const good = await ticketOf([1, 10], 18, kdcKey);
+    const pac = kpac.findPacs(good.authorizationData)[0].bytes;
+    for (const bytes of spoil(pac, 120)) {
+      for (const across of [null, 'PARTNER.COM']) {
+        await evidenceRow(Object.assign({}, good, { authorizationData:
+          kpac.wrapPacAsAuthorizationData(bytes) }), kdcKey, across);
+      }
+    }
+
+    // PA-S4U-X509-USER.
+    const userId = function (o) {
+      return asn1.encTaggedSequence([
+        { tag: 0, value: asn1.encInteger(o.nonce) },
+        { tag: 1, value: o.cname ? msgs.encPrincipalName(o.cname) : null },
+        { tag: 2, value: asn1.encGeneralString(o.crealm) },
+        { tag: 3, value: o.cert ? asn1.encOctetString(o.cert) : null },
+        { tag: 4, value: o.options ? asn1.encFlags(o.options) : null }]);
+    };
+    const crypto = require(path.join(ROOT, 'common/crypto.js'));
+    const wires = [];
+    for (const o of [{ nonce: 7, crealm: R },
+      { nonce: 2147483647, crealm: '', cname: { type: 1, name: ['bob'] },
+        options: [2] },
+      { nonce: -1, crealm: 'É', cert: new Uint8Array([48, 0]),
+        options: [0, 2, 31] },
+      { nonce: 0, crealm: R, cname: { type: 10, name: ['a@b', 'c'] },
+        cert: new Uint8Array(0), options: [] }]) {
+      for (const etype of [17, 18, 19, 20, 23]) {
+        const key = { etype: etype, key: keyFor(etype, 'session') };
+        const raw = userId(o);
+        const checksum = await crypto.krb5Checksum(etype, key.key, 26, raw);
+        const wire = asn1.encTaggedSequence([{ tag: 0, value: raw },
+          { tag: 1, value: msgs.encChecksum({ type: 7,
+                                              checksum: checksum }) }]);
+        wires.push([wire, key]);
+        wires.push([wire, { etype: etype, key: keyFor(etype, 'other') }]);
+      }
+    }
+    for (const bytes of spoil(wires[20][0], 200).concat(
+      spoil(wires[39][0], 200))) {
+      wires.push([bytes, wires[20][1]]);
+    }
+    for (const [wire, key] of wires) {
+      out.x509.push({ wire: hex(wire), key: norm(key),
+        got: await attempt(async function () {
+          const p = delegation.readS4uX509User(wire);
+          const other = await attempt(function () {
+            return delegation.withUser(p, { type: 1, name: ['x', 'y'] },
+                                       'OTHER');
+          });
+          return { read: p, valid: await delegation.verifyS4uX509User(p, key),
+            reply: (await delegation.replyS4uX509User(p, key)).value,
+            other: other };
+        }) });
+    }
+
+    for (const identity of [null, { accepted: true, username: 'alice' },
+      { accepted: true, username: 'alice', realm: 'default' },
+      { accepted: true, username: 'alice', realm: 'acme' },
+      { accepted: true, username: '', realm: 'default' },
+      { accepted: true, kind: 'application', username: 'app' },
+      { accepted: false, username: 'alice', why: 'it was revoked' },
+      { accepted: false, username: 'alice' }]) {
+      certificates.identityOf = function () {
+        if (!identity) {
+          throw new Error('no certificate');
+        }
+        return identity;
+      };
+      out.certificates.push({ identity: identity,
+        got: delegation.userFromCertificate(new Uint8Array([48, 0])) });
+    }
+  } finally {
+    applications.kerberosServiceOf = held.service;
+    applications.get = held.get;
+    applications.registryAvailable = held.available;
+    policy.partyFacts = held.facts;
+    policy.subjectProtected = held.guarded;
+    policy.decide = held.decide;
+    certificates.identityOf = held.identity;
+  }
+  return out;
+};
+
 const build = async function (ROOT) {
   const K = path.join(ROOT, 'kerberos');
   return { pac: await buildPacVectors(K),
            principals: await buildPrincipalVectors(ROOT),
            trusts: await buildTrustVectors(ROOT),
-           grace: await buildGraceVectors(ROOT) };
+           grace: await buildGraceVectors(ROOT),
+           delegation: await buildDelegationVectors(ROOT) };
 };
 
 module.exports = { build: build };

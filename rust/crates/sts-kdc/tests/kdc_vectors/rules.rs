@@ -65,7 +65,7 @@ impl KdcMode for Product {
     }
 }
 
-struct Records(Vec<StoredTrust>);
+pub struct Records(Vec<StoredTrust>);
 
 impl TrustRecords for Records {
     fn stored(&self) -> Vec<StoredTrust> {
@@ -76,7 +76,7 @@ impl TrustRecords for Records {
     }
 }
 
-fn records(v: &Json) -> Records {
+pub fn records(v: &Json) -> Records {
     Records(
         list(v)
             .iter()
@@ -89,11 +89,11 @@ fn records(v: &Json) -> Records {
     )
 }
 
-fn string(v: &Json) -> String {
+pub fn string(v: &Json) -> String {
     v.as_str().unwrap().to_string()
 }
 
-fn strings(v: &Json) -> Vec<String> {
+pub fn strings(v: &Json) -> Vec<String> {
     v.as_array().into_iter().flatten().map(string).collect()
 }
 
