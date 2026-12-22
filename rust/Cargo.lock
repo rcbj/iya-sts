@@ -5448,6 +5448,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-threads"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sts-tls"
 version = "0.1.0"
 dependencies = [

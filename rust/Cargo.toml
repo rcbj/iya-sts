@@ -43,6 +43,7 @@ members = [
   "crates/sts-model-report",
   "crates/sts-guards",
   "crates/sts-tls",
+  "crates/sts-threads",
   "crates/sts-kerberos",
   "crates/sts-ldap",
   "crates/sts-policy",
@@ -78,6 +79,7 @@ sts-core = { path = "crates/sts-core" }
 sts-crypto = { path = "crates/sts-crypto" }
 sts-pki = { path = "crates/sts-pki" }
 sts-store = { path = "crates/sts-store" }
+sts-threads = { path = "crates/sts-threads" }
 sts-cluster = { path = "crates/sts-cluster" }
 sts-http = { path = "crates/sts-http" }
 sts-xacml = { path = "crates/sts-xacml" }
