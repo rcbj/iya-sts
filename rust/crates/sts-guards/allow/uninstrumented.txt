@@ -1037,7 +1037,6 @@ crates/sts-pki/src/path/accept.rs parse_list
 crates/sts-pki/src/path/accept.rs rows_by_oid
 crates/sts-pki/src/path/build.rs certificate_of
 crates/sts-pki/src/path/build.rs chain_rule_problem
-crates/sts-pki/src/path/build.rs path_signed
 crates/sts-pki/src/path/build.rs verify_issued_directly
 crates/sts-pki/src/path/build.rs verify_path_to_anchors
 crates/sts-pki/src/path/entry.rs facts
