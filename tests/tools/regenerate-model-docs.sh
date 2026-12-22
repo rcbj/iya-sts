@@ -135,3 +135,11 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/openapi.authn.json /out/authn/ && \
    chown $(id -u):$(id -g) /out/authn/openapi.authn.json"
+# sts-gnap's copy of the GNAP model (#444, phase 8): the very file
+# gnap/gnap_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-gnap/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-gnap/src/generated:/out/gnap" \
+  "${TAG}" bash -c \
+  "cp models/generated/gnap.json /out/gnap/ && \
+   chown $(id -u):$(id -g) /out/gnap/gnap.json"

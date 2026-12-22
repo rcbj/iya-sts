@@ -6730,6 +6730,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./wsfed-vectors.js').build(ROOT);
                    } },
+                 // GNAP's documents, rights, limits and grants (#444 phase
+                 // 8, the `gnap` slice): tests/tools/gnap-vectors.js.
+                 { file: 'gnap-node.json',
+                   build: function () {
+                     return require('./gnap-vectors.js').build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.

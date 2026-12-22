@@ -4997,6 +4997,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-gnap"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-guards"
 version = "0.1.0"
 dependencies = [
