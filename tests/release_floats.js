@@ -1207,6 +1207,78 @@ function run(t) {
               JSON.stringify(got));
     });
 
+  // Rule 6's main-side half (#3119, the reviews of #3122 and #3123): main
+  // releases nothing of a line that has its maintenance branch, so a main
+  // hotfix to 1.2.1 cannot race 1.2.x for the same patch.
+  t.log.info('=== main beside the maintenance branches (#3119) ===');
+  const SHA1 = 'a'.repeat(40);
+  [['1.2.1', SHA1 + '\trefs/heads/1.2.x\n', false,
+    'a 1.2 patch while 1.2.x exists'],
+   ['1.2.0', SHA1 + '\trefs/heads/1.2.x\n', false,
+     'the line\'s own .0 once 1.2.x exists'],
+   ['1.3.0', '', true, 'a new line beside 1.2.x (ls-remote asked 1.3.x)'],
+   ['1.2.0', '', true, 'no 1.2.x yet'],
+   ['1.2.1', SHA1 + '\trefs/heads/1.2.xy\n' + SHA1 +
+     '\trefs/heads/feature/1.2.x\n', true,
+   'only branches that merely look like it'],
+   ['1.10.1', SHA1 + '\trefs/heads/1.1.x\n', true,
+     'another line\'s branch (1.1.x is not 1.10.x)']
+  ].forEach(function (c) {
+    const got = rf.mainLineFree(String(c[0]), String(c[1]));
+    t.check(got.ok === true && got.allowed === c[2],
+            'main ' + c[0] + ', ' + c[3] + ' -> ' +
+            (c[2] ? 'may' : 'may NOT') + ' release', JSON.stringify(got));
+  });
+  [['1.2.1', 'fatal: could not read from remote\n'],
+   ['1.2.1', 'refs/heads/1.2.x\n'], ['v1.2.1', ''], ['1.2', '']]
+    .forEach(function (c) {
+      const got = rf.mainLineFree(c[0], c[1]);
+      t.check(got.ok === false, 'main ' + JSON.stringify(c[0]) +
+              ' with ls-remote answering ' + JSON.stringify(c[1]) +
+              ' is refused (fails closed)', JSON.stringify(got));
+    });
+  // The command asks origin itself: a stub `git` first on PATH answers
+  // the branches GIT_HEADS names, when it is asked for them, and exits
+  // GIT_STATUS (a failed ls-remote).
+  const gitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-git-'));
+  fs.writeFileSync(path.join(gitDir, 'git'), [
+    '#!/bin/bash',
+    'echo "git $*" >> "' + path.join(gitDir, 'calls') + '"',
+    'if [ -n "${GIT_STATUS:-}" ]; then',
+    '  echo "fatal: unable to access origin" >&2; exit "${GIT_STATUS}"; fi',
+    'for b in ${GIT_HEADS:-}; do',
+    '  if [ "refs/heads/${b}" = "${!#}" ]; then',
+    '    printf \'%s\\trefs/heads/%s\\n\' "' + SHA1 + '" "${b}"; fi',
+    'done'
+  ].join('\n') + '\n', { mode: 0o755 });
+  [['1.2.1', { GIT_HEADS: '1.1.x 1.2.x' }, 1,
+    'main 1.2.1 with 1.2.x on origin'],
+   ['1.3.0', { GIT_HEADS: '1.1.x 1.2.x' }, 0,
+     'main 1.3.0 with 1.2.x on origin'],
+   ['1.2.0', { GIT_HEADS: '1.1.x' }, 0, 'main 1.2.0 with no 1.2.x'],
+   ['1.2.1', { GIT_HEADS: '', GIT_STATUS: '128' }, 1,
+     'main 1.2.1 when ls-remote fails']
+  ].forEach(function (c) {
+    const env = Object.assign({}, process.env, c[1],
+      { PATH: gitDir + path.delimiter + process.env.PATH });
+    const got = cp.spawnSync(process.execPath,
+      [path.join(__dirname, 'tools', 'release-floats.js'), '--main-release',
+        String(c[0])], { input: '', encoding: 'utf8', env: env });
+    t.check(got.status === c[2] &&
+            got.stdout === 'allowed=' + (c[2] === 0) + '\n',
+            '--main-release: ' + c[3] + ' exits ' + c[2] +
+            ', printing allowed=' + (c[2] === 0) + ' alone',
+            'status ' + got.status + ': ' + JSON.stringify(got.stdout) +
+            ' ' + got.stderr.trim());
+  });
+  const asked = fs.readFileSync(path.join(gitDir, 'calls'), 'utf8');
+  t.check(asked.split('\n').filter(Boolean).every(function (l) {
+    return /^git ls-remote --heads origin refs\/heads\/1\.[23]\.x$/
+      .test(l);
+  }), '--main-release asks `git ls-remote --heads origin ' +
+  'refs/heads/M.N.x` and nothing else', asked);
+  fs.rmSync(gitDir, { recursive: true, force: true });
+
   t.log.info('=== the command line ===');
   const cli = path.join(__dirname, 'tools', 'release-floats.js');
   const tags = 'v1.0.0\nv1.1.0\nv1.1.1\nv1.2.0\nv1.1.2\n';

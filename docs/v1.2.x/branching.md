@@ -329,11 +329,19 @@ an older line is released from its maintenance branch.
 A maintenance branch releases a line below `main`'s, or `main`'s own line
 once `develop` has moved on to a higher one. So `1.2.x` may release `1.2.1`
 while `main` is still at `1.2.0`, as long as `develop`'s `VERSION` reads
-`1.3.0` (or `2.0.0`): the next release from `main` is then `1.3.0`, so `main`
-cannot release a `1.2` patch of its own. While `develop` still reads `1.2.x`
-the maintenance release is refused, and so is a line above `main`'s (`1.3.x`
-beside a `main` at `1.2.0`). The workflow reads `VERSION` from `main` and
-`develop` and refuses the release when either cannot be read.
+`1.3.0` (or `2.0.0`): the next release from `main` is then `1.3.0`. While
+`develop` still reads `1.2.x` the maintenance release is refused, and so is a
+line above `main`'s (`1.3.x` beside a `main` at `1.2.0`). The workflow reads
+`VERSION` from `main` and `develop` and refuses the release when either
+cannot be read.
+
+The other half is enforced on `main`: **once a line has its maintenance
+branch, `main` releases nothing of that line.** A release from `main` whose
+`VERSION` is `1.2.1` is refused while `1.2.x` exists on GitHub, so a hotfix
+merged into `main` cannot race the branch for the same patch. Make the fix
+on `1.2.x` instead. A new line from `main` (`1.3.0` beside `1.2.x`) is not
+affected. The workflow asks GitHub for the branch before anything is built,
+and refuses the release when it cannot ask.
 
 ### Image tags with several release lines
 
