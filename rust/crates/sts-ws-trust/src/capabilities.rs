@@ -24,7 +24,7 @@ const X509V3: &str = "http://docs.oasis-open.org/wss/2004/01/\
     oasis-200401-wss-x509-token-profile-1.0#X509v3";
 /// `Krb5Tokens.VALUE_TYPES`' values, in its order. `kerberos/`'s other
 /// halves are not ported; its crate takes this over when they are.
-const KERBEROS_TYPES: [&str; 6] = [
+pub(crate) const KERBEROS_TYPES: [&str; 6] = [
     "http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1\
      #Kerberosv5_AP_REQ",
     "http://docs.oasis-open.org/wss/oasis-wss-kerberos-token-profile-1.1\
@@ -489,7 +489,8 @@ impl Capabilities {
 }
 
 /// `Html.esc()`, whose apostrophe is `&#39;` and not `xmlEscape()`'s.
-fn esc(value: &str) -> String {
+// A hot path of every builder: no span.
+pub(crate) fn esc(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
