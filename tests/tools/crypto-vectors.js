@@ -6740,6 +6740,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./scim-vectors.js').build(ROOT);
                    } },
+                 // SPIFFE's ids, model and attestation (#444 phase 9, the
+                 // `spiffe` slice): tests/tools/spiffe-vectors.js.
+                 { file: 'spiffe-node.json',
+                   build: function () {
+                     return require('./spiffe-vectors.js').build(ROOT);
+                   } },
                  // WS-Trust's message model and capabilities (#444 phase
                  // 7, the `ws-trust` slice): tests/tools/wstrust-vectors.js.
                  { file: 'wstrust-node.json',
