@@ -119,6 +119,14 @@ pub fn xml_policy(settings: &Settings, mode: &Mode) -> XmlPolicy {
             "keys.acceptedSigningAlgorithms",
         ),
         omits_unapproved_curves: mode.omits_unapproved_signing_curves(),
+        min_rsa_bits: u32::try_from(
+            settings.value_of("saml.xmlSignatureMinRsaBits").as_int(),
+        )
+        .unwrap_or(0),
+        rsa_exempt_keys: list_of(settings, "saml.xmlSignatureRsaExemptKeys"),
+        // `common/xml_rsa_grandfathered.js`'s record has no reader here yet,
+        // so a key registered before the floor is refused until it is listed.
+        rsa_grandfathered: None,
     }
 }
 

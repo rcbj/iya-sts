@@ -517,7 +517,9 @@ function xmlPolicyNow() {
     joseSigningAlgorithms: settingList('keys.signingAlgorithms'),
     joseAcceptedAlgorithms: settingList('keys.acceptedSigningAlgorithms'),
     omitsUnapprovedCurves: mode.omitsUnapprovedSigningCurves(),
-    allowsLegacyHashes: mode.allowsLegacyHashes()
+    allowsLegacyHashes: mode.allowsLegacyHashes(),
+    minRsaBits: Number(config.value('saml.xmlSignatureMinRsaBits')),
+    rsaExemptKeys: settingList('saml.xmlSignatureRsaExemptKeys')
   };
 }
 
@@ -540,6 +542,7 @@ function xmldsig() {
     verify.push({ name: name, xml: xml, element: element,
                   certPem: opts.certPem || null,
                   publicKeyPem: opts.publicKeyPem || null,
+                  nested: opts.nested === true,
                   verdict: verdictOf(crypto.verifyXmlSignature(xml,
                     Object.assign({ element: element }, opts))) });
   };
@@ -661,6 +664,38 @@ function xmldsig() {
     check('a nested assertion, ' + which, outer, 'Assertion', rsaPub);
   });
   check('not XML', '<a><b></a>', 'Assertion', rsaPub);
+  // WRAPPING (216eaace7): an unsigned root of the same name around a
+  // genuinely signed one, and the signed one placed first inside another
+  // root. Only the root is a candidate, unless `nested` is asked.
+  const bare = base.replace(/^<\?xml[^>]*\?>\s*/, '');
+  const wrapped = '<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:' +
+    'assertion" ID="_evil"><saml:Subject>mallory</saml:Subject>' + bare +
+    '</saml:Assertion>';
+  check('an unsigned root around a signed one', wrapped, 'Assertion', rsaPub);
+  check('an unsigned root around a signed one, nested', wrapped, 'Assertion',
+        Object.assign({ nested: true }, rsaPub));
+  check('no such element, nested', base, 'Response',
+        Object.assign({ nested: true }, rsaPub));
+  check('an unsigned element, nested', base, 'Subject',
+        Object.assign({ nested: true }, rsaPub));
+  // ONE SignedInfo AND ONE SignatureValue, in the namespace (93a864402).
+  const signedInfo = /<ds:SignedInfo[\s\S]*<\/ds:SignedInfo>/.exec(base)[0];
+  const signatureValue =
+    /<ds:SignatureValue>[^<]*<\/ds:SignatureValue>/.exec(base)[0];
+  check('two SignedInfo', base.replace(signedInfo, signedInfo + signedInfo),
+        'Assertion', rsaPub);
+  check('two SignatureValue', base.replace(signatureValue,
+    signatureValue + signatureValue), 'Assertion', rsaPub);
+  check('a foreign SignedInfo', base.replace(signedInfo,
+    '<x:SignedInfo xmlns:x="urn:x"/>' + signedInfo), 'Assertion', rsaPub);
+  check('no SignatureValue', base.replace(signatureValue, ''), 'Assertion',
+        rsaPub);
+  // Transforms: a foreign container, a second one, a foreign child.
+  const transforms = /<ds:Transforms>[\s\S]*<\/ds:Transforms>/.exec(base)[0];
+  check('a foreign Transforms', base.replace(transforms, transforms +
+    '<x:Transforms xmlns:x="urn:x"/>'), 'Assertion', rsaPub);
+  check('a Transforms in no namespace', base.replace(transforms, transforms +
+    '<Transforms/>'), 'Assertion', rsaPub);
   // An HMAC needs a shared key (#658): a certificate cannot check one.
   check('an HMAC method', base.replace(MORE + 'rsa-sha256',
                                        MORE + 'hmac-sha256'),
@@ -682,6 +717,23 @@ function xmldsig() {
   check('a DOCTYPE', '<!DOCTYPE Assertion>' + base, 'Assertion', rsaPub);
   check('an ENTITY in a comment', base.replace('<!-- a comment -->',
     '<!-- <!ENTITY x "y"> -->'), 'Assertion', rsaPub);
+
+  // ONE ELEMENT VERIFIED AS A ROOT: verifyXmlElementSignature() over a
+  // nested element, by its place among the document's elements of the name.
+  const elements = [];
+  [['a signed assertion in a response', '<samlp:Response xmlns:samlp="urn:' +
+    'oasis:names:tc:SAML:2.0:protocol" ID="_o1">' + bare +
+    '</samlp:Response>', 0],
+   ['the unsigned outer one', wrapped, 0],
+   ['the signed inner one', wrapped, 1]].forEach(function (row) {
+    const xmldom = require(path.join(ROOT, 'common', 'xml_parser.js'));
+    const element = new xmldom.DOMParser().parseFromString(row[1], 'text/xml')
+      .getElementsByTagNameNS('*', 'Assertion')[row[2]];
+    elements.push({ name: row[0], xml: row[1], element: 'Assertion',
+                    at: row[2], publicKeyPem: rsaPub.publicKeyPem,
+                    verdict: verdictOf(crypto.verifyXmlElementSignature(
+                      element, rsaPub)) });
+  });
 
   // The general engine, in every other method crypto.js verifies.
   const general = [];
@@ -798,7 +850,14 @@ function xmldsig() {
   };
   const k1 = generalNamed('general ecdsa-sha3-256 ec');
   const p192 = generalNamed('general ecdsa-sha256 ec');
+  const rsaDigest = nodeCrypto.createHash('sha256').update(
+    nodeCrypto.createPublicKey(keys.rsa.publicKeyPem)
+      .export({ type: 'spki', format: 'der' })).digest('hex');
+  const sha224 = generalNamed('general rsa-sha224 rsa');
+  const ripemd = generalNamed('general rsa-ripemd160 rsa');
   const toVerify = {
+    'rsa-sha224': [sha224.signed, sha224.publicKeyPem],
+    'rsa-ripemd160': [ripemd.signed, ripemd.publicKeyPem],
     'rsa-sha256': [base, keys.rsa.publicKeyPem],
     'rsa-sha384': [base384, keys.rsa.publicKeyPem],
     'ecdsa-sha256': [es256, keys.p256.publicKeyPem],
@@ -827,7 +886,20 @@ function xmldsig() {
     ['product, ES256K listed', [['global.mode', 'product'],
                                 ['keys.acceptedSigningAlgorithms',
                                  'ES256K,RS256']],
-     ['ecdsa secp256k1'], [], []]
+     ['ecdsa secp256k1'], [], []],
+    // The RSA floor (ASVS 5.0.0 11.2.3) and the weak hashes (#2584, #3037).
+    ['product, the RSA key exempt', [['global.mode', 'product'],
+      ['saml.xmlSignatureRsaExemptKeys', rsaDigest]],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], ['rsa-sha256']],
+    ['product, no RSA floor', [['global.mode', 'product'],
+      ['saml.xmlSignatureMinRsaBits', 0]],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], []],
+    ['product, no RSA floor, SHA-224 listed', [['global.mode', 'product'],
+      ['saml.xmlSignatureMinRsaBits', 0],
+      ['saml.acceptedSignatureAlgorithms', 'RS256,RSA-SHA224']],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], []],
+    ['a floor in development', [['saml.xmlSignatureMinRsaBits', 3072]],
+     ['rsa-sha256', 'ecdsa-sha256'], [], ['rsa-sha256']]
   ];
   const policies = SCENARIOS.map(function (scenario) {
     return underSettings(scenario[1], function () {
@@ -884,7 +956,7 @@ function xmldsig() {
   Object.keys(keys).forEach(function (k) {
     delete keys[k].privRaw;
   });
-  return { policy: xmlPolicyNow(),
+  return { policy: xmlPolicyNow(), elements: elements,
            registry: xmlRegistry(),
            keys: keys, signed: signed, verify: verify, general: general,
            queries: queries, queryChecks: queryChecks, policies: policies };

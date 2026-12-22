@@ -51,6 +51,9 @@ fn policy_of(v: &Json) -> XmlPolicy {
         jose_signing_algorithms: strings(&v["joseSigningAlgorithms"]),
         jose_accepted_algorithms: strings(&v["joseAcceptedAlgorithms"]),
         omits_unapproved_curves: b("omitsUnapprovedCurves"),
+        min_rsa_bits: v["minRsaBits"].as_u64().unwrap() as u32,
+        rsa_exempt_keys: strings(&v["rsaExemptKeys"]),
+        rsa_grandfathered: None,
     }
 }
 
