@@ -43,6 +43,7 @@ pub mod model;
 pub mod ports;
 pub mod protected;
 pub mod read_policy;
+pub mod roster;
 pub mod uuid;
 
 pub use account_lock::AccountLock;
@@ -56,4 +57,5 @@ pub use entry::{Attributes, Entry, EntryExt};
 pub use error::LdapError;
 pub use live_index::LiveIndex;
 pub use model::DirectoryModel;
-pub use protected::{Grant, ProtectedFields, WritePrincipal, Writing};
+pub use protected::{Filling, Grant, ProtectedFields, WritePrincipal, Writing};
+pub use roster::{RosterClaim, RosterRefusal};

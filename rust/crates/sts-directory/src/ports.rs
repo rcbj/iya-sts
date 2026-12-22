@@ -557,19 +557,22 @@ fn holds(attributes: &Attributes, name: &str) -> bool {
 /// The registers that name people and groups by name or DN outside the
 /// directory's own entries: the role register (`roles.forgetMember()`,
 /// `roles.renameMember()`, `roles.forgetOwner()`, `roles.renameOwner()`)
-/// and the application registry's owners. Each rewrites its OWN entries.
+/// and the application registry's owners. Each rewrites its OWN entries, in
+/// the realm named. **Asked while the directory is being written**, so an
+/// implementation that reads it back keeps what it is told and acts once
+/// the directory's lock is let go.
 pub trait RegisterCascade: Send + Sync {
     /// A person (`users`) or group (`groups`) gone.
-    fn forget_member(&self, kind: &str, name: &str) {
-        let _ = (kind, name);
+    fn forget_member(&self, realm: &str, kind: &str, name: &str) {
+        let _ = (realm, kind, name);
     }
     /// A person or group renamed.
-    fn rename_member(&self, kind: &str, old: &str, new: &str) {
-        let _ = (kind, old, new);
+    fn rename_member(&self, realm: &str, kind: &str, old: &str, new: &str) {
+        let _ = (realm, kind, old, new);
     }
     /// An owner's DN gone (`to` empty) or moved.
-    fn rewrite_owner(&self, old_dn: &str, to: &str) {
-        let _ = (old_dn, to);
+    fn rewrite_owner(&self, realm: &str, old: &str, to: &str, origin: &str) {
+        let _ = (realm, old, to, origin);
     }
 }
 

@@ -331,11 +331,12 @@ impl Directory {
             let named = Some(norm(&dn))
                 .filter(|key| entries.contains_key(key))
                 .or_else(|| {
-                    let held = entries.iter().find(|(_, e)| {
+                    let named = entries.holding(Field::Application, id);
+                    let held = named.into_iter().find(|(_, e)| {
                         e.first("appidentifier") == Some(id)
                             && is_under(Some(&e.dn), Some(&applications))
                     });
-                    held.map(|(key, _)| key.clone())
+                    held.map(|(key, _)| key.to_string())
                 });
             if let Some(key) = named {
                 add(key);
@@ -344,21 +345,25 @@ impl Directory {
         let groups: HashSet<String> = trimmed(attributes, "rolemembergroup")
             .map(str::to_lowercase)
             .collect();
-        if !groups.is_empty() {
-            for (key, e) in self.realms[r].entries.iter() {
-                if !self.group_rule(r, &e.dn, &e.attributes).is_empty()
-                    && groups.contains(&Self::group_name(e))
-                {
-                    add(key.clone());
-                }
-            }
+        let entries = &self.realms[r].entries;
+        let mut found: Vec<(&str, &Entry)> = groups
+            .iter()
+            .flat_map(|cn| entries.holding(Field::CommonName, cn))
+            .filter(|(_, e)| {
+                !self.group_rule(r, &e.dn, &e.attributes).is_empty()
+            })
+            .collect();
+        found.sort_by_key(|(key, _)| entries.get_index_of(*key));
+        for (key, _) in found {
+            add(key.to_string());
         }
         out
     }
 
     // The `cn` the group index files a group under, else its DN's,
-    // lower-cased.
-    fn group_name(e: &Entry) -> String {
+    // lower-cased. A hot path (the index asks it of every group written),
+    // so it carries no span.
+    pub(crate) fn group_name(e: &Entry) -> String {
         let cn = match e.first("cn").filter(|v| !v.is_empty()) {
             Some(cn) => cn.to_string(),
             None => split_rdns(Some(&e.dn))

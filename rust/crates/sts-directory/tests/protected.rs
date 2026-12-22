@@ -178,3 +178,39 @@ fn a_name_may_hold_an_escaped_comma() {
     assert!(of("uid=a,ou=users,dc=x").contains(&"sn".to_string()));
     assert!(!of("uid=a,ou=users,dc=x").contains(&"member".to_string()));
 }
+
+/// The name the door's own code made is not the caller's change; a value
+/// replaced, and any other field, still is.
+#[test]
+fn a_field_the_door_fills_first_is_nobodys_change() {
+    let mut d = directory();
+    let write = |d: &mut Directory, cn: &str, sn: &str| {
+        d.put_entry(
+            0,
+            &dn("dora"),
+            &pairs(&[("uid", &["dora"]), ("cn", &[cn]), ("sn", &[sn])]),
+            None,
+            None,
+        )
+    };
+    d.put_entry(
+        0,
+        &dn("dora"),
+        &pairs(&[("uid", &["dora"]), ("sn", &["Doe"])]),
+        None,
+        None,
+    )
+    .unwrap();
+    let _joe = ProtectedFields::enter(joe(Vec::new()));
+    let refused = write(&mut d, "Dora Doe", "Doe").unwrap_err();
+    assert_eq!(refused.code, Some(codes::STS_LDAP_0308));
+    {
+        let _filled = ProtectedFields::filling(&["CN"]);
+        // Another field changed in the same write is still asked.
+        assert!(write(&mut d, "Dora Doe", "Roe").is_err());
+        write(&mut d, "Dora Doe", "Doe").unwrap();
+        // It holds a value now, so a second one is a change.
+        assert!(write(&mut d, "Dora Roe", "Doe").is_err());
+    }
+    assert!(write(&mut d, "Dora Roe", "Doe").is_err());
+}
