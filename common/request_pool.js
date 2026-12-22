@@ -3394,6 +3394,18 @@ function withinMs(step, ms) {
  * first answer the whole budget and warned STS-WORKER-0060 for nothing. The
  * starting Root stands in only when the worker named none.
  *
+ * **AND ONLY AGAINST THE STORE'S CURRENT ROOT (the re-review of #3139).**
+ * Excluding the two named Roots is not enough: a copy here OLDER than the
+ * replaced one passed as "later". A replaced R0 with R1 and B R1 with R2;
+ * B's answer came with `R2;R1` while this process still held R0, the look's
+ * read of the service row failed or ran out with budget left, and R0 —
+ * neither R2 nor R1, and chained to — ended the wait as superseded with the
+ * port on R0. So a look judges superseded only when BOTH its store reads
+ * succeeded (no error, no write of ours pending, within the time left), and
+ * then only when the Root held is the one the service row gave in that
+ * look, other than the Root this answer named. A look whose read failed
+ * goes on looking.
+ *
  * @param fingerprint - the Root's fingerprint, as node spells it
  * @param budgetMs - how long to wait at most
  * @param replacedRoot - optional: the fingerprint of the Root the act
@@ -3422,12 +3434,32 @@ async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
   // before its write committed, and this answer goes out after it. Reading
   // the current row is what makes a late or repeated read safe (keystore.js,
   // applyStoredChange()).
+  // What one look learned: whether each store read answered whole, and the
+  // Root this process held straight after the service row's.
+  let look = null;
+  // A store read answered whole: no error, no write of ours still pending.
+  const readWhole = function (answer) {
+    return !!answer && !answer.error && !answer.pending;
+  };
   const steps = [
+    // Each step writes into the look it began in: one left running past
+    // its time must not vouch for the next look.
     function () {
-      return keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE);
+      const mine = look;
+      return Promise.resolve(
+        keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE))
+        .then(function (answer) {
+          mine.serviceRead = readWhole(answer);
+          mine.storeRoot = mine.serviceRead ? tls.heldRootFingerprint() : '';
+        });
     },
     function () {
-      return keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE);
+      const mine = look;
+      return Promise.resolve(
+        keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE))
+        .then(function (answer) {
+          mine.processRead = readWhole(answer);
+        });
     },
     function () {
       return reconcileTheListener();
@@ -3435,10 +3467,16 @@ async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
   ];
   try {
     for (;;) {
+      look = { serviceRead: false, processRead: false, storeRoot: '',
+               inTime: true };
       for (const step of steps) {
-        if (!(await withinMs(step, left())) && left() <= 0) {
-          log.debug("Leaving awaitListenerUnder(). Ran out inside a look.");
-          return tls.listenerChainsTo(fingerprint) ? 'chains' : 'ran-out';
+        if (!(await withinMs(step, left()))) {
+          // Failed or ran out: this look learned nothing it can judge by.
+          look.inTime = false;
+          if (left() <= 0) {
+            log.debug("Leaving awaitListenerUnder(). Ran out inside a look.");
+            return tls.listenerChainsTo(fingerprint) ? 'chains' : 'ran-out';
+          }
         }
       }
       if (tls.listenerChainsTo(fingerprint)) {
@@ -3446,7 +3484,9 @@ async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
         return 'chains';
       }
       const heldNow = tls.heldRootFingerprint();
-      if (heldNow && heldNow !== wanted && heldNow !== startRoot &&
+      const current = look.inTime && look.serviceRead && look.processRead &&
+        !!look.storeRoot && heldNow === look.storeRoot;
+      if (current && heldNow && heldNow !== wanted && heldNow !== startRoot &&
           tls.listenerChainsTo(heldNow)) {
         log.debug("Leaving awaitListenerUnder(). Superseded: the listener " +
                   "chains to a later Root.");
