@@ -21,6 +21,7 @@
 const path = require('path');
 const nodeCrypto = require('crypto');
 const kdcVectors = require('./kdc-vectors.js');
+const pkinit = require('./kdc-pkinit-vectors.js');
 
 const { hex, keyFor, spoil, NOW } = kdcVectors.helpers;
 const R = 'EXAMPLE.COM';
@@ -826,7 +827,7 @@ const buildExchanges = function (ROOT) {
     const codec = at('kerberos/krb5_fast_codec.js');
     const Fast = at('kerberos/krb5_fast.js');
     const quiet = function () {};
-    const provider = new Fast({
+    const base = {
       log: { debug: quiet, info: quiet, warn: quiet, error: quiet },
       config: at('common/config.js'), cryptoLib: crypto,
       mode: at('common/mode.js'), errorCodes: at('common/error_codes.js'),
@@ -850,7 +851,8 @@ const buildExchanges = function (ROOT) {
       kbytes: at('kerberos/krb5_bytes.js'),
       asn1: at('kerberos/krb5_asn1.js'), msgs: msgs,
       principals: at('kerberos/krb5_principals.js'), codec: codec
-    });
+    };
+    const provider = new Fast(base);
     const sealed = async function (key_, usage, plain) {
       return { etype: key_.etype,
                cipher: await encrypting(key_.etype, key_.key, usage, plain) };
@@ -1032,11 +1034,23 @@ const buildExchanges = function (ROOT) {
       subkey: key(23, 's') }, { product: true });
     await tgs('another AP-REQ', armorTgt, { covered: utf8('?') });
     await tgs('a critical option', armorTgt, { fastOptions: [0] });
+    const undo = [];
+    try {
+      await pkinit.pkinitExchanges(k, Object.assign({}, base, {
+        pki: at('common/pki.js') }), function (object, name, make) {
+        const before = object[name];
+        undo.push(function () { object[name] = before; });
+        object[name] = make(before);
+      });
+    } finally {
+      undo.reverse().forEach(function (one) { one(); });
+    }
   });
 };
 
 const build = async function (ROOT) {
   return { fast: await buildFast(ROOT),
+           pkinit: await pkinit.buildPkinit(ROOT, makeWorld),
            exchanges: await buildExchanges(ROOT) };
 };
 

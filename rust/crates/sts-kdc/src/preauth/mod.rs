@@ -3,7 +3,7 @@
 
 //! The pre-authentication the exchanges ask for through their ports:
 //! [`fast::Fast`] is `kerberos/krb5_fast.ts`, with the one-time password it
-//! carries in [`otp`].
+//! carries in [`otp`]; [`pkinit::Certificates`] is `kerberos/krb5_pkinit.ts`.
 //!
 //! One provider is one trust realm's, over [`PreauthRealm`]: everything it
 //! asks of the service, bound to that realm.
@@ -14,6 +14,7 @@
 
 pub mod fast;
 pub mod otp;
+pub mod pkinit;
 
 use sts_cluster::scheduler::{ClaimRefused, Claims};
 use sts_core::errors::ErrorCode;

@@ -1877,9 +1877,10 @@ const buildKdcVectors = async function (ROOT, more) {
     random = [];
   };
   const leave = function (row, into) {
-    into.push(Object.assign(row, { now: W.now, product: !!W.product,
-      offset: W.offset || 0, legacy: W.legacy !== false, fast: !!W.fast,
-      pkinit: !!W.pkinit, anonymous: W.anonymous !== false,
+    into.push(Object.assign(row, W.extra ? W.extra() : {}, {
+      now: W.now, product: !!W.product, offset: W.offset || 0,
+      legacy: W.legacy !== false, fast: !!W.fast, pkinit: !!W.pkinit,
+      anonymous: W.anonymous !== false,
       realFast: !!W.realFast, realPkinit: !!W.realPkinit,
       second: W.second || {},
       wrapFails: !!W.wrapFails, indicators: W.indicators || [],

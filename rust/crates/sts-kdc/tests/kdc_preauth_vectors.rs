@@ -3,7 +3,7 @@
 
 //! Kerberos pre-authentication against Node: `kdc-preauth-node.json`,
 //! which `tests/tools/kdc-preauth-vectors.js` writes from
-//! `kerberos/krb5_fast.ts` through `tests/tools/crypto-vectors.js`.
+//! `kerberos/krb5_fast.ts` and `kerberos/krb5_pkinit.ts` through `tests/tools/crypto-vectors.js`.
 //!
 //! What is sealed has a random confounder, so a sealed answer is compared
 //! opened, under the key and the usage Node sealed it with.
@@ -16,10 +16,14 @@
 use serde_json::{json, Value as Json};
 use sts_kerberos::primitives::from_hex;
 
+#[path = "kdc_preauth_vectors/cards.rs"]
+mod cards;
 #[path = "kdc_preauth_vectors/fast.rs"]
 mod fast;
 #[path = "kdc_preauth_vectors/once.rs"]
 mod once;
+#[path = "kdc_preauth_vectors/pkinit.rs"]
+mod pkinit;
 #[path = "kdc_preauth_vectors/world.rs"]
 mod world;
 

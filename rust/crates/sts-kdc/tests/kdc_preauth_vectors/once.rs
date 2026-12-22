@@ -24,7 +24,7 @@ const NOW: i64 = 1_772_600_767;
 
 /// What every process shares: values taken, each by one insertion.
 #[derive(Default)]
-struct Taken(Mutex<HashSet<String>>);
+pub struct Taken(Mutex<HashSet<String>>);
 
 impl Taken {
     fn take(&self, value: String) -> bool {

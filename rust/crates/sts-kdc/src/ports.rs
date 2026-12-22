@@ -33,6 +33,8 @@ pub trait KdcMode: Send + Sync {
     fn requires_sid_filtering_on_trusts(&self) -> bool;
     /// `allowsValue('krb5.enctypes', [etype])`: product withholds RC4.
     fn permits_etype(&self, etype: i64) -> bool;
+    /// `allowsLegacyHashes()`: SHA-1 where a client offers nothing better.
+    fn allows_legacy_hashes(&self) -> bool;
     /// `valueInForce('krb5.clockOffset')`, in seconds.
     fn clock_offset_seconds(&self) -> f64;
 }

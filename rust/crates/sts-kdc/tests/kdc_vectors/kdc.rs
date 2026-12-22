@@ -31,6 +31,8 @@ use sts_kdc::kdc::{
 use sts_kdc::pac::DelegationSpec;
 use sts_kdc::ports::{KdcClock, KdcMode, Secret};
 use sts_kdc::preauth::fast::Fast;
+use sts_kdc::preauth::pkinit::credential::KdcCertificates;
+use sts_kdc::preauth::pkinit::Certificates;
 use sts_kdc::preauth::PreauthRealm;
 use sts_kdc::principals::{
     long_term_key, KerberosRealm, NameKind, People, Principal, RetainedKeys,
@@ -43,6 +45,7 @@ use sts_kerberos::messages::{
 };
 use sts_kerberos::{Krb5Error, Krb5Result};
 
+use super::cards::Cards;
 use super::delegation::{shown, Entries};
 use super::rules::{principal, records, string, strings, Table};
 use super::{bytes, js, list, to_hex, vectors, Tally};
@@ -492,6 +495,9 @@ impl KdcMode for World<'_> {
     fn permits_etype(&self, etype: i64) -> bool {
         !(self.is("product") && etype == 23)
     }
+    fn allows_legacy_hashes(&self) -> bool {
+        self.is("legacy")
+    }
     fn clock_offset_seconds(&self) -> f64 {
         self.row["offset"].as_f64().unwrap()
     }
@@ -835,6 +841,23 @@ pub fn over<T>(
     } else {
         None
     };
+    let cards = Cards::of(&row["pkinitSaid"], &v["primes"]);
+    let held = KdcCertificates::default();
+    let certificates = Certificates {
+        realm: fast.realm,
+        trust: &cards,
+        keys: &cards,
+        authority: &cards,
+        held: &held,
+        slot: "test",
+    };
+    let pkinit: Option<&dyn Pkinit> = if world.is("realPkinit") {
+        Some(&certificates)
+    } else if world.is("pkinit") {
+        Some(&world)
+    } else {
+        None
+    };
     let kdc = Kdc {
         realm: &realm,
         default_realm: &realm.realm,
@@ -860,9 +883,12 @@ pub fn over<T>(
         claims: &world,
         records: &world,
         preauth,
-        pkinit: world.is("pkinit").then_some(&world as &dyn Pkinit),
+        pkinit,
     };
     let got = run(&kdc, &world);
+    if world.is("realPkinit") {
+        assert_eq!(cards.seen(), row["pkinitSaid"]["asked"]);
+    }
     let seen = Seen {
         asked: Json::Array(world.asked.into_inner().unwrap()),
         events: Json::Array(world.events.into_inner().unwrap()),

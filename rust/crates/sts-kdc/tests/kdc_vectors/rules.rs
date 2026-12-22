@@ -60,6 +60,9 @@ impl KdcMode for Product {
     fn permits_etype(&self, etype: i64) -> bool {
         !(self.0 && etype == 23)
     }
+    fn allows_legacy_hashes(&self) -> bool {
+        !self.0
+    }
     fn clock_offset_seconds(&self) -> f64 {
         0.0
     }

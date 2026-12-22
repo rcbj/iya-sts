@@ -186,6 +186,9 @@ impl KdcMode for World {
     fn permits_etype(&self, etype: i64) -> bool {
         !(self.w["product"] == true && etype == 23)
     }
+    fn allows_legacy_hashes(&self) -> bool {
+        self.w["legacy"] == true
+    }
     fn clock_offset_seconds(&self) -> f64 {
         self.w["offset"].as_f64().unwrap()
     }

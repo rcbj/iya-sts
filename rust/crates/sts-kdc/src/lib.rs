@@ -14,7 +14,7 @@
 //! | [`s2k_grace`] | `kerberos/krb5_s2k_grace.js` |
 //! | [`delegation`] | `kerberos/krb5_delegation.ts` |
 //! | [`kdc`] | `kerberos/krb5_kdc.js` |
-//! | [`preauth`] | `kerberos/krb5_fast.ts` |
+//! | [`preauth`] | `kerberos/krb5_fast.ts`, `kerberos/krb5_pkinit.ts` |
 //!
 //! Of the principals and the trusts it has the RULES: storing principals
 //! and editing trust records is not here. What it cannot decide by itself

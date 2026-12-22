@@ -15,6 +15,7 @@ use sts_kerberos::asn1::read_tlv;
 use sts_kerberos::crypto::Enctype;
 use sts_kerberos::fast::{key_usage, pa, read_fast_reply, FastResponse};
 use sts_kerberos::messages::{EncryptedData, KdcRep, KrbError, PaData};
+use sts_kerberos::pkinit::pa::{AS_FRESHNESS, PKINIT_KX};
 
 use super::kdc::{compare, is_reply, movable, over, World};
 use super::{bytes, list, to_hex, vectors_of, Tally};
@@ -108,6 +109,21 @@ impl Sealed<'_> {
                         &read(p.value.strip_prefix(b"STS1").unwrap()),
                         key_usage::FX_COOKIE,
                     ),
+                    // JSON, whose members are in no order.
+                    AS_FRESHNESS if !p.value.is_empty() => {
+                        let token =
+                            read(p.value.strip_prefix(b"STSP").unwrap());
+                        let plain = self.open(&token, 514).0;
+                        json!([
+                            token.etype,
+                            token.kvno,
+                            serde_json::from_slice::<Json>(&plain)
+                                .unwrap_or_else(|_| json!(to_hex(&plain)))
+                        ])
+                    }
+                    PKINIT_KX if !p.value.is_empty() => {
+                        self.shown(&read(&p.value), 44)
+                    }
                     pa::ENCRYPTED_CHALLENGE if !p.value.is_empty() => self
                         .shown(&read(&p.value), key_usage::ENC_CHALLENGE_KDC),
                     _ => json!(to_hex(&p.value)),
@@ -161,7 +177,13 @@ impl Sealed<'_> {
             let mut rep = KdcRep::read(reply).unwrap();
             assert_eq!(to_hex(&rep.encode()), to_hex(reply));
             let ticket = rep.ticket.encode();
-            let usage = if reply[0] == 0x6b { 3 } else { 9 };
+            // A TGS reply is under the subkey, or the session key without.
+            let subkey = self.0.iter().any(|one| one["usage"] == 9);
+            let usage = match (reply[0], subkey) {
+                (0x6b, _) => 3,
+                (_, true) => 9,
+                (_, false) => 8,
+            };
             let out = json!([
                 self.padata(&rep.padata, &ticket),
                 self.shown(&rep.ticket.enc_part, 2),
@@ -176,7 +198,11 @@ impl Sealed<'_> {
         let mut error = KrbError::read(reply).unwrap();
         assert_eq!(to_hex(&error.encode()), to_hex(reply));
         let beside = error.e_data_pa_data.take().flatten();
-        let Some(list) = beside.filter(|l| l[0].r#type == pa::FX_FAST) else {
+        let Some(list) = beside.filter(|l| {
+            [pa::FX_FAST, AS_FRESHNESS]
+                .iter()
+                .any(|kind| l.iter().any(|p| p.r#type == *kind))
+        }) else {
             return json!([error.e_text, to_hex(reply)]);
         };
         error.e_data = None;
@@ -186,9 +212,11 @@ impl Sealed<'_> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_with_preauthentication_is_answered_as_node_answers_it() {
-    let Some(v) = vectors_of("kdc-preauth-node.json", "exchanges") else {
+    let file = "kdc-preauth-node.json";
+    let Some(mut v) = vectors_of(file, "exchanges") else {
         return;
     };
+    v["primes"] = vectors_of(file, "pkinit").unwrap()["primes"].take();
     let mut t = Tally::default();
     let handle = tokio::runtime::Handle::current();
     for row in list(&v["rows"]) {
@@ -201,7 +229,10 @@ async fn a_request_with_preauthentication_is_answered_as_node_answers_it() {
         });
         let sealed = Sealed(list(&row["sealed"]));
         let node = super::plain(sealed.answer(&bytes(&row["reply"])));
-        assert!(!node.to_string().contains(&to_hex(b"does not open")));
+        assert!(
+            !node.to_string().contains(&to_hex(b"does not open")),
+            "{name}: {node}"
+        );
         t.check(name, super::plain(sealed.answer(&reply.bytes)), &node);
         t.check(
             &format!("{name}: refusal"),
