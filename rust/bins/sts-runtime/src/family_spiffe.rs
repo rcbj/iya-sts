@@ -51,8 +51,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 
 use axum::extract::Path;
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::Response;
 use axum::routing::get;
 use serde_json::{json, Value as Json};
 use sts_audit::AuditLog;
@@ -97,6 +97,8 @@ pub struct Spiffe {
     pub(crate) claims: Arc<ClaimPorts>,
     pub(crate) services: OnceLock<Services>,
     process_trust_domain: String,
+    /// When this process started, which `Debug.GetInfo` counts from.
+    pub(crate) started_ms: i64,
     authority: OnceLock<Arc<SpiffeAuthority>>,
     /// One maker of authorities at a time.
     making: tokio::sync::Mutex<()>,
@@ -145,11 +147,12 @@ impl Wake for Woken {
 /// `JSON.stringify(document, null, 2)`, and never cached: it is, or names,
 /// a key.
 fn document(status: StatusCode, body: String) -> Response {
-    let headers = [
+    let own = [
         (header::CONTENT_TYPE, "application/json; charset=utf-8"),
         (header::CACHE_CONTROL, "no-store"),
     ];
-    (status, headers, body).into_response()
+    let headers = own.map(|(k, v)| (k, HeaderValue::from_static(v)));
+    sts_http::express::send(status, headers.into_iter().collect(), body, true)
 }
 
 fn pretty(document: &Json) -> String {
@@ -177,6 +180,7 @@ impl Spiffe {
         });
         let configured = parts.settings.value_of("spiffe.trustDomain");
         Arc::new(Spiffe {
+            started_ms: chrono::Utc::now().timestamp_millis(),
             // `PROCESS_TRUST_DOMAIN`, read as the process starts.
             process_trust_domain: match configured.as_str() {
                 "" => "example.org".into(),

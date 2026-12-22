@@ -780,13 +780,25 @@ async fn the_operator_mints_and_federates_on_the_private_socket() {
         let one = &gone.unwrap().into_inner().results[0];
         assert_eq!(one.status.as_ref().unwrap().code, wanted, "{mode}");
     }
-    let info = client!(DebugClient, channel)
+    let mut debug = client!(DebugClient, channel);
+    let info = debug
         .get_info(spire::debug::v1::GetInfoRequest {})
         .await
         .unwrap()
         .into_inner();
     assert_eq!(info.svid_chain.len(), 1);
     assert!(info.entries_count >= 1);
+    let grown = async {
+        loop {
+            let asked = spire::debug::v1::GetInfoRequest {};
+            let info = debug.get_info(asked).await.unwrap().into_inner();
+            if info.uptime > 0 {
+                break;
+            }
+        }
+    };
+    let limit = Duration::from_secs(20);
+    tokio::time::timeout(limit, grown).await.expect("no uptime");
     service.stop().await;
 }
 

@@ -399,12 +399,11 @@ fn info(me: &Spiffe) -> Result<debug::GetInfoResponse, Fault> {
             subject: active["subject"].as_str().unwrap_or("").into(),
         }
     };
-    let started = state["startedAt"].as_i64().unwrap_or(now);
     let registry = me.registry();
     let federated = authority.federated_bundles(&ambient())?;
     Ok(debug::GetInfoResponse {
         svid_chain: chain.map(cert).into_iter().collect(),
-        uptime: small((now - started).div_euclid(1000)),
+        uptime: small((now - me.started_ms).div_euclid(1000)),
         agents_count: count(registry.all_agents()?.len()),
         federated_bundles_count: count(federated.len()),
         entries_count: count(registry.all_entries()?.len()),
