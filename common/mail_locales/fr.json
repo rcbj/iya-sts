@@ -164,6 +164,21 @@
       "subject": "Une connexion à votre compte {{service}} a été arrêtée à la deuxième étape",
       "text": "À {{when}}, la première étape de connexion du compte {{username}} a réussi, puis la deuxième étape ({{method}}) a été refusée.\n\nSi c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et vérifiez vos méthodes de connexion et vos connexions récentes :\n\n{{link}}\n",
       "html": "<p>À {{when}}, la première étape de connexion du compte <strong>{{username}}</strong> a réussi, puis la deuxième étape ({{method}}) a été refusée.</p><p>Si c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et <a href=\"{{link}}\">vérifiez vos méthodes de connexion et vos connexions récentes</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Soumettez votre preuve de charge de travail pour {{service}}",
+      "text": "{{username}}, en tant que {{role}} de l’agent {{agent}}, soumettez votre propre texte de preuve. Ouvrez ce lien dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nIl ne fonctionne qu’une fois. Il ne vous connecte pas. Si vous n’attendiez pas ce message, ignorez-le.\n",
+      "html": "<p><strong>{{username}}</strong>, en tant que {{role}} de l’agent <strong>{{agent}}</strong>, soumettez votre propre texte de preuve. <a href=\"{{link}}\">Ouvrez ce lien</a> dans les {{expiresMinutes}} minutes. Il ne fonctionne qu’une fois. Il ne vous connecte pas.</p><p>Si vous n’attendiez pas ce message, ignorez-le.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "Une retenue de restriction a été posée sur {{service}}",
+      "text": "{{actor}} a posé une retenue de restriction pour {{user}} sur l’hôte d’agent {{host}}.\n\nLes approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.\n",
+      "html": "<p><strong>{{actor}}</strong> a posé une retenue de restriction pour <strong>{{user}}</strong> sur l’hôte d’agent <strong>{{host}}</strong>.</p><p>Les approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "Une retenue de restriction a été levée sur {{service}}",
+      "text": "{{actor}} a levé la retenue de restriction pour {{user}} sur l’hôte d’agent {{host}}.\n\nLes approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.\n",
+      "html": "<p><strong>{{actor}}</strong> a levé la retenue de restriction pour <strong>{{user}}</strong> sur l’hôte d’agent <strong>{{host}}</strong>.</p><p>Les approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.</p>"
     }
   },
   "layout": {

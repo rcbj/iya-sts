@@ -26211,6 +26211,9 @@ const CODES = [
   { code: 'STS-AGENT-0299',
     summary: 'The lab does not start a container (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0300',
+    summary: 'The workload-evidence link could not be mailed (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

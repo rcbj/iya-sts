@@ -164,6 +164,21 @@
       "subject": "您的 {{service}} 账户的一次登录在第二步被阻止",
       "text": "{{when}}，账户 {{username}} 的第一步登录成功，随后第二步（{{method}}）被拒绝。\n\n如果是您本人，则无需任何操作。否则，{{advice}}，并查看您的登录方式和最近的登录：\n\n{{link}}\n",
       "html": "<p>{{when}}，账户 <strong>{{username}}</strong> 的第一步登录成功，随后第二步（{{method}}）被拒绝。</p><p>如果是您本人，则无需任何操作。否则，{{advice}}，并<a href=\"{{link}}\">查看您的登录方式和最近的登录</a>。</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "请为 {{service}} 提交您的工作负载证据",
+      "text": "{{username}}，作为代理 {{agent}} 的 {{role}}，请提交您自己的证据文本。请在 {{expiresMinutes}} 分钟内打开此链接：\n\n{{link}}\n\n它只能使用一次。它不会让您登录。如果您未预期此消息，请忽略它。\n",
+      "html": "<p><strong>{{username}}</strong>，作为代理 <strong>{{agent}}</strong> 的 {{role}}，请提交您自己的证据文本。<a href=\"{{link}}\">打开此链接</a>，请在 {{expiresMinutes}} 分钟内完成。它只能使用一次。它不会让您登录。</p><p>如果您未预期此消息，请忽略它。</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "已在 {{service}} 上设置限制保留",
+      "text": "{{actor}} 为 {{user}} 在代理主机 {{host}} 上设置了一项限制保留。\n\n长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。\n",
+      "html": "<p><strong>{{actor}}</strong> 为 <strong>{{user}}</strong> 在代理主机 <strong>{{host}}</strong> 上设置了一项限制保留。</p><p>长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "已在 {{service}} 上解除限制保留",
+      "text": "{{actor}} 为 {{user}} 解除了代理主机 {{host}} 上的限制保留。\n\n长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。\n",
+      "html": "<p><strong>{{actor}}</strong> 为 <strong>{{user}}</strong> 解除了代理主机 <strong>{{host}}</strong> 上的限制保留。</p><p>长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。</p>"
     }
   },
   "layout": {

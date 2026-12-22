@@ -164,6 +164,21 @@
       "subject": "Eine Anmeldung bei Ihrem {{service}}-Konto wurde beim zweiten Schritt gestoppt",
       "text": "Um {{when}} gelang der erste Anmeldeschritt des Kontos {{username}}, dann wurde der zweite Schritt ({{method}}) abgelehnt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen:\n\n{{link}}\n",
       "html": "<p>Um {{when}} gelang der erste Anmeldeschritt des Kontos <strong>{{username}}</strong>, dann wurde der zweite Schritt ({{method}}) abgelehnt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und <a href=\"{{link}}\">prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Reichen Sie Ihren Workload-Nachweis für {{service}} ein",
+      "text": "{{username}}, als {{role}} des Agenten {{agent}}, reichen Sie Ihren eigenen Nachweistext ein. Öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nEr gilt einmal. Er meldet Sie nicht an. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie.\n",
+      "html": "<p><strong>{{username}}</strong>, als {{role}} des Agenten <strong>{{agent}}</strong>, reichen Sie Ihren eigenen Nachweistext ein. <a href=\"{{link}}\">Öffnen Sie diesen Link</a> innerhalb von {{expiresMinutes}} Minuten. Er gilt einmal. Er meldet Sie nicht an.</p><p>Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "Eine Einschränkungssperre wurde auf {{service}} gesetzt",
+      "text": "{{actor}} hat eine Einschränkungssperre für {{user}} auf dem Agenten-Host {{host}} gesetzt.\n\nBestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+      "html": "<p><strong>{{actor}}</strong> hat eine Einschränkungssperre für <strong>{{user}}</strong> auf dem Agenten-Host <strong>{{host}}</strong> gesetzt.</p><p>Bestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "Eine Einschränkungssperre wurde auf {{service}} aufgehoben",
+      "text": "{{actor}} hat die Einschränkungssperre für {{user}} auf dem Agenten-Host {{host}} aufgehoben.\n\nBestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+      "html": "<p><strong>{{actor}}</strong> hat die Einschränkungssperre für <strong>{{user}}</strong> auf dem Agenten-Host <strong>{{host}}</strong> aufgehoben.</p><p>Bestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
     }
   },
   "layout": {

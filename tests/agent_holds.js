@@ -15,6 +15,9 @@
 // not delete standing-approval ids. check refuses a held agent and
 // refuses an unknown hold id. Place and restore emit a signal and
 // notify the caller. A throw from either hook does not undo the hold.
+// The default notice is mailed to the user's directory username and
+// one administrator. A body address is not a recipient, and a throw
+// from send does not undo the hold.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -93,9 +96,9 @@ function fresh(realm) {
     now: function () {
       return NOW;
     },
-    // The default hook logs at info. These cases place thousands of
-    // rows, so the hook here records nothing. The notify case covers
-    // the real hook.
+    // The default hook mails. These cases place thousands of rows,
+    // so the hook here records nothing. The notify case covers the
+    // real hook.
     notify: function () {
       log.debug('This store records the act without the info hook.');
     }
@@ -140,6 +143,8 @@ function run(t) {
   separated(t);
   t.log.info('=== 7. a signal and a notification follow the act ===');
   signalled(t);
+  t.log.info('=== 8. the notice is mailed to usernames ===');
+  notices(t);
   log.debug('Leaving run().');
 }
 
@@ -689,11 +694,147 @@ function signalled(t) {
   log.debug('Leaving signalled().');
 }
 
+function notices(t) {
+  log.debug('Entering notices().');
+  const Store = holds.constructor;
+  const sent = [];
+  const channel = {
+    send: function (req) {
+      sent.push({
+        username: req && req.username,
+        template: req && req.template,
+        values: req && req.values ? {
+          user: req.values.user,
+          actor: req.values.actor,
+          host: req.values.host
+        } : null,
+        address: req && req.address,
+        email: req && req.email,
+        to: req && req.to
+      });
+      throw new Error('relay down');
+    }
+  };
+  const store = new Store(baseDeps({
+    mail: channel,
+    administrators: function () {
+      return ['ada@example.com', 'realm-admin'];
+    }
+  }));
+  const placed = store.place({
+    userId: 'uid=alice,ou=users,dc=example,dc=com',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    address: 'attacker@example.com',
+    email: 'other@example.com',
+    to: 'third@example.com',
+    actor: 'forged',
+    standingApprovalIds: ['keep-me']
+  }, 'ada');
+  const restored = placed.ok ? store.restore({
+    holdId: placed.hold.id,
+    hosts: hostList(),
+    address: 'attacker@example.com',
+    email: 'other@example.com',
+    actor: 'forged'
+  }, 'bea') : null;
+  const kept = restored && restored.ok ?
+    restored.hold.standingApprovalIds : null;
+  const names = sent.map(function (one) {
+    return one.username;
+  });
+  const actors = sent.map(function (one) {
+    return one.values && one.values.actor;
+  });
+  const shown = sent.map(function (one) {
+    return one.values && one.values.user;
+  });
+  const dumped = JSON.stringify(sent);
+  t.check(placed.ok === true && !codeOf(placed) &&
+    restored && restored.ok === true && !codeOf(restored) &&
+    JSON.stringify(kept) === '["keep-me"]' &&
+    names.indexOf('alice') >= 0 &&
+    names.indexOf('realm-admin') >= 0 &&
+    names.every(function (name) {
+      return name === 'alice' || name === 'realm-admin';
+    }) &&
+    actors.indexOf('ada') >= 0 && actors.indexOf('bea') >= 0 &&
+    actors.indexOf('forged') < 0 &&
+    shown.indexOf('alice') >= 0 &&
+    shown.indexOf('attacker@example.com') < 0 &&
+    dumped.indexOf('attacker@example.com') < 0 &&
+    dumped.indexOf('other@example.com') < 0 &&
+    dumped.indexOf('third@example.com') < 0 &&
+    dumped.indexOf('ada@example.com') < 0 &&
+    dumped.indexOf('administrator-alert') < 0 &&
+    dumped.indexOf('agent-hold-notice') < 0 &&
+    sent.every(function (one, index) {
+      const want = index < 2 ? 'agent-hold-placed' :
+        'agent-hold-restored';
+      return one.template === want &&
+        !one.address && !one.email && !one.to;
+    }),
+    '8. place and restore mail the user and one administrator, ' +
+      'and a throw does not undo the hold',
+    dumped);
+  const sentAddress = [];
+  const addressStore = new Store(baseDeps({
+    mail: {
+      send: function (req) {
+        sentAddress.push(req);
+        return { ok: true, queued: [{}], refused: [] };
+      }
+    },
+    administrators: function () {
+      return ['realm-admin'];
+    }
+  }));
+  const mailed = addressStore.place({
+    userId: 'carol@example.com',
+    hostId: 'Host-1',
+    hosts: hostList(),
+    address: 'carol@example.com',
+    email: 'carol@example.com'
+  }, 'ada');
+  const addressOnly = sentAddress.every(function (req) {
+    const user = req && req.values && req.values.user;
+    return req.username === 'realm-admin' &&
+      typeof user === 'string' && user.indexOf('@') < 0 &&
+      user.indexOf('=') < 0;
+  });
+  t.check(mailed.ok === true && sentAddress.length >= 1 && addressOnly,
+    '8. an address is not a recipient, and the notice names no address',
+    JSON.stringify(sentAddress));
+  const sentDn = [];
+  const dnStore = new Store(baseDeps({
+    mail: {
+      send: function (req) {
+        sentDn.push(req && req.username);
+        return { ok: true, queued: [{}], refused: [] };
+      }
+    },
+    administrators: function () {
+      return ['realm-admin'];
+    }
+  }));
+  const dnUser = 'cn=carol,ou=users,dc=example,dc=com';
+  const dnPlaced = dnStore.place({
+    userId: dnUser,
+    hostId: 'Host-1',
+    hosts: hostList()
+  }, 'ada');
+  t.check(dnPlaced.ok === true && sentDn.indexOf('realm-admin') >= 0 &&
+    sentDn.indexOf('carol') < 0 && sentDn.indexOf(dnUser) < 0,
+    '8. a distinguished name with no uid is not mailed',
+    JSON.stringify(sentDn));
+  log.debug('Leaving notices().');
+}
+
 module.exports = {
   name: 'agent_holds',
   describe: 'Restriction holds (#3028): a host id, the caller as ' +
     'actor, restore keeps standing approvals, check refuses a held ' +
-    'agent, and place emits and notifies without failing when a ' +
-    'hook throws',
+    'agent, place emits and notifies without failing when a hook ' +
+    'throws, and the notice is mailed to directory usernames',
   run: run
 };

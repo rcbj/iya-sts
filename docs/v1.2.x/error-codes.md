@@ -5499,6 +5499,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0297` | The lab is not an LLM gateway (#3028). | — |
 | `STS-AGENT-0298` | The lab does not use the network (#3028). | — |
 | `STS-AGENT-0299` | The lab does not start a container (#3028). | — |
+| `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 
 ## STS-HWTOKEN
 

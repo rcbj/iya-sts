@@ -722,6 +722,59 @@ const BUILT_IN: TemplateSpec[] = [
           '<p>Where it says to ask your administrator, contact whoever ' +
           'manages your account. If you no longer use one of them, you can ' +
           'ignore its line.</p>' },
+  // #3028, section 18. The person the link was addressed to submits
+  // their own evidence text. The token rides in the path mail builds
+  // and is not in the subject. A security message, so it cannot be
+  // declined, and it is not a sign-in link.
+  { id: 'agent-evidence-link', category: 'security',
+    title: 'A link to submit workload evidence',
+    values: ['username', 'agent', 'role', 'expiresMinutes'],
+    links: ['link'],
+    subject: 'Submit your workload evidence for {{service}}',
+    text: '{{username}}, as {{role}} of the agent {{agent}}, submit ' +
+          'your own evidence text. Open this link within ' +
+          '{{expiresMinutes}} minutes:\n\n{{link}}\n\nIt works once. ' +
+          'It does not sign you in. If you did not expect this ' +
+          'message, ignore it.\n',
+    html: '<p><strong>{{username}}</strong>, as {{role}} of the agent ' +
+          '<strong>{{agent}}</strong>, submit your own evidence text. ' +
+          '<a href="{{link}}">Open this link</a> within ' +
+          '{{expiresMinutes}} minutes. It works once. It does not ' +
+          'sign you in.</p><p>If you did not expect this message, ' +
+          'ignore it.</p>' },
+  // #3028, section 14. Two messages, because the verb is part of
+  // the sentence and each catalog translates it. Placed is the hold
+  // going on. Restored is the hold being lifted: the row is cleared.
+  // Not administrator-alert: that one is an act of the service, and
+  // these name the caller who acted. Standing approvals stay.
+  { id: 'agent-hold-placed', category: 'security',
+    title: 'A restriction hold was placed',
+    values: ['user', 'actor', 'host'],
+    links: [],
+    subject: 'A restriction hold was placed on {{service}}',
+    text: '{{actor}} placed a restriction hold for {{user}} on ' +
+          'the agent host {{host}}.\n\nStanding approvals were kept. ' +
+          'If you did not expect this, contact whoever manages your ' +
+          'account.\n',
+    html: '<p><strong>{{actor}}</strong> placed a restriction hold ' +
+          'for <strong>{{user}}</strong> on the agent host ' +
+          '<strong>{{host}}</strong>.</p><p>Standing approvals were ' +
+          'kept. If you did not expect this, contact whoever manages ' +
+          'your account.</p>' },
+  { id: 'agent-hold-restored', category: 'security',
+    title: 'A restriction hold was lifted',
+    values: ['user', 'actor', 'host'],
+    links: [],
+    subject: 'A restriction hold was lifted on {{service}}',
+    text: '{{actor}} lifted the restriction hold for {{user}} on ' +
+          'the agent host {{host}}.\n\nStanding approvals were kept. ' +
+          'If you did not expect this, contact whoever manages your ' +
+          'account.\n',
+    html: '<p><strong>{{actor}}</strong> lifted the restriction ' +
+          'hold for <strong>{{user}}</strong> on the agent host ' +
+          '<strong>{{host}}</strong>.</p><p>Standing approvals were ' +
+          'kept. If you did not expect this, contact whoever manages ' +
+          'your account.</p>' },
   // -------------------------------------------------------------------------
   // #64: THE STANDARD LAYOUT, wrapped round EVERY message's body. Not a
   // message itself — `send()` refuses it by name — and reworded per realm

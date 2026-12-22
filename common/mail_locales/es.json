@@ -164,6 +164,21 @@
       "subject": "Un inicio de sesión en su cuenta de {{service}} se detuvo en el segundo paso",
       "text": "A las {{when}} el primer paso de inicio de sesión de la cuenta {{username}} se completó y luego el segundo paso ({{method}}) fue rechazado.\n\nSi fue usted, no tiene que hacer nada. Si no, {{advice}}, y revise sus métodos de inicio de sesión y sus inicios de sesión recientes:\n\n{{link}}\n",
       "html": "<p>A las {{when}} el primer paso de inicio de sesión de la cuenta <strong>{{username}}</strong> se completó y luego el segundo paso ({{method}}) fue rechazado.</p><p>Si fue usted, no tiene que hacer nada. Si no, {{advice}}, y <a href=\"{{link}}\">revise sus métodos de inicio de sesión y sus inicios de sesión recientes</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Envíe su evidencia de carga de trabajo para {{service}}",
+      "text": "{{username}}, como {{role}} del agente {{agent}}, envíe su propio texto de evidencia. Abra este enlace en {{expiresMinutes}} minutos:\n\n{{link}}\n\nFunciona una sola vez. No inicia su sesión. Si no esperaba este mensaje, ignórelo.\n",
+      "html": "<p><strong>{{username}}</strong>, como {{role}} del agente <strong>{{agent}}</strong>, envíe su propio texto de evidencia. <a href=\"{{link}}\">Abra este enlace</a> en {{expiresMinutes}} minutos. Funciona una sola vez. No inicia su sesión.</p><p>Si no esperaba este mensaje, ignórelo.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "Se impuso una retención de restricción en {{service}}",
+      "text": "{{actor}} impuso una retención de restricción para {{user}} en el host de agente {{host}}.\n\nLas aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.\n",
+      "html": "<p><strong>{{actor}}</strong> impuso una retención de restricción para <strong>{{user}}</strong> en el host de agente <strong>{{host}}</strong>.</p><p>Las aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "Se levantó una retención de restricción en {{service}}",
+      "text": "{{actor}} levantó la retención de restricción para {{user}} en el host de agente {{host}}.\n\nLas aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.\n",
+      "html": "<p><strong>{{actor}}</strong> levantó la retención de restricción para <strong>{{user}}</strong> en el host de agente <strong>{{host}}</strong>.</p><p>Las aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.</p>"
     }
   },
   "layout": {

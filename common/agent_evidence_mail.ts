@@ -9,14 +9,14 @@
 // THE WORKLOAD-EVIDENCE LINK (#3028, section 18).
 //
 // offer() mints a random token and stores only its SHA-256. The raw
-// token sits in `secrets` until reveal() hands it to the caller that
-// sends the mail, and that handoff works once. The row keeps the
-// hash, the agent, the digest, the addressee's DN and role, the
-// realm, and an expiry this module sets: fifteen minutes from its
+// token sits in `secrets` until reveal() hands it over, once. The row
+// keeps the hash, the agent, the digest, the addressee's DN and role,
+// the realm, and an expiry this module sets: fifteen minutes from its
 // own clock. A caller cannot name the expiry, and the body is not an
-// address. `address`, `email`, `mail`, `recipient` and `mailto` are
-// refused. The directory is where the address is read, and this
-// module does not read it.
+// address. `address`, `email`, `to`, `mail`, `recipient` and `mailto`
+// are refused. The directory is where the address is read, and this
+// module does not read it: `Mail.send` takes the addressee's
+// directory username, and the address is that entry's `mail`.
 //
 // submit() takes the token, the text, and the actor's DN. The text
 // is that argument. It is not copied off the offer, and it is not
@@ -30,10 +30,14 @@
 // refused. Codes STS-AGENT-0260 through STS-AGENT-0274 are marked
 // on the refusal and are not registered in the table by this file.
 //
-// A library. It does not send mail and it registers no route. The
-// list holds at most CAP rows. An offer that finds it full drops
-// expired rows first, so a full list of expired links does not
-// refuse the next offer forever.
+// After the row is stored, the link is mailed. The path is this
+// service's own (`/agent-evidence/submit`); mail puts the pinned
+// origin in front of it. The token is in that path and is not logged.
+// If `send` refuses or throws, the offer is refused and the token is
+// dropped, so reveal has nothing. A second submit still spends once.
+// A library. It registers no route. The list holds at most CAP rows.
+// An offer that finds it full drops expired rows first, so a full
+// list of expired links does not refuse the next offer forever.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -64,8 +68,10 @@ const UNCONFIRMED = 'The workload-evidence link could not be ' +
   'confirmed unused.';
 const NAME_REALM = 'Name the realm.';
 
-const ADDRESS_KEYS = ['address', 'email', 'mail', 'recipient',
+const ADDRESS_KEYS = ['address', 'email', 'to', 'mail', 'recipient',
   'mailto'];
+
+const NOT_MAILED = 'The workload-evidence link could not be mailed.';
 
 const DIGEST_HEX = /^[0-9a-fA-F]{64}$/;
 
@@ -155,6 +161,16 @@ interface EvidenceDeps {
   };
   now(): number;
   cap: number;
+  mail: {
+    send(req: {
+      username: string;
+      template: string;
+      values?: { [key: string]: string };
+      links?: { [key: string]: string };
+      via?: string;
+      actor?: string;
+    }): { ok?: boolean };
+  };
 }
 
 /**
@@ -162,7 +178,7 @@ interface EvidenceDeps {
  *
  * The instance the module exports is the one the process uses. A
  * second instance has a list of its own and the same claim store.
- * Neither instance sends mail.
+ * `offer` mails the link. It does not issue a second token.
  */
 class AgentEvidenceMail {
   /** How long a link stays usable, set here and not by the caller. */
@@ -173,6 +189,15 @@ class AgentEvidenceMail {
 
   /** The claim scope. The value is the hash of the token. */
   static readonly CLAIM_SCOPE = 'agent-evidence';
+
+  /** The message. The subject does not carry the token. */
+  static readonly LINK_TEMPLATE = 'agent-evidence-link';
+
+  /**
+   * The path mail turns into a link on this service's pinned origin.
+   * Not a request Host and not a caller URL.
+   */
+  static readonly SUBMIT_PATH = '/agent-evidence/submit';
 
   /** The longest evidence text submit() will accept. It is not stored. */
   static readonly TEXT_MAX = 4096;
@@ -201,6 +226,9 @@ class AgentEvidenceMail {
   static readonly CODE_SPENT = 'STS-AGENT-0272';
   static readonly CODE_UNCONFIRMED = 'STS-AGENT-0273';
   static readonly CODE_REALM = 'STS-AGENT-0274';
+
+  /** The relay refused the message, or send() threw. */
+  static readonly CODE_MAIL = 'STS-AGENT-0300';
 
   private readonly byOffer = new Map<string, EvidenceLink>();
 
@@ -237,7 +265,8 @@ class AgentEvidenceMail {
       now: function () {
         return Date.now();
       },
-      cap: AgentEvidenceMail.CAP
+      cap: AgentEvidenceMail.CAP,
+      mail: { send: AgentEvidenceMail.sendLink }
     };
     log.debug("Leaving AgentEvidenceMail.defaultDeps().");
     return deps;
@@ -327,6 +356,15 @@ class AgentEvidenceMail {
     this.byOffer.set(offerId, row);
     this.byHash.set(tokenHash, row);
     this.secrets.set(offerId, token);
+    // The row is stored. Mail reads the directory address from the
+    // username. A refusal or a throw drops the token, so reveal cannot
+    // hand it out and the offer does not succeed.
+    const mailed = this.deliver(row, token);
+    if (mailed) {
+      this.forget(offerId);
+      logger.debug("Leaving AgentEvidenceMail.offer(). Not mailed.");
+      return mailed;
+    }
     const out: Offered = {
       ok: true,
       offerId: offerId,
@@ -479,6 +517,126 @@ class AgentEvidenceMail {
     const out: StoredLink = { ok: true, link: this.copy(row) };
     logger.debug("Leaving AgentEvidenceMail.stored().");
     return out;
+  }
+
+  /**
+   * Hands `Mail.send` the addressee's directory username and a path.
+   * The token is only in that path. It is not logged, and this does
+   * not mint another one. A refusal is the offer's refusal.
+   *
+   * @param row - the link just stored
+   * @param token - the raw token, not written on the row
+   * @returns a refusal, or null when the message was queued
+   */
+  private deliver(row: EvidenceLink, token: string): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.deliver().");
+    const username = this.usernameOf(row.addresseeDn);
+    if (!username) {
+      const refusal = this.refuse(AgentEvidenceMail.CODE_ADDRESSEE,
+        NOT_MAILED);
+      logger.debug("Leaving AgentEvidenceMail.deliver(). No username.");
+      return refusal;
+    }
+    const minutes = String(Math.round(
+      AgentEvidenceMail.LIFETIME_MS / 60000));
+    let sent: { ok?: boolean } | null = null;
+    try {
+      sent = this.deps.mail.send({
+        username: username,
+        template: AgentEvidenceMail.LINK_TEMPLATE,
+        values: {
+          username: username,
+          agent: row.agentId,
+          role: row.addresseeRole,
+          expiresMinutes: minutes
+        },
+        links: {
+          link: AgentEvidenceMail.SUBMIT_PATH + '#token=' +
+            encodeURIComponent(token)
+        },
+        via: 'workload evidence',
+        actor: username
+      });
+    } catch (e) {
+      // send() does not throw. A stand-in that does is the same
+      // refusal, and the caller of offer drops the token.
+      logger.debug("Caught in AgentEvidenceMail.deliver(): " +
+        ((e && (e as Error).message) || e));
+      const refusal = this.refuse(AgentEvidenceMail.CODE_MAIL,
+        NOT_MAILED);
+      logger.debug("Leaving AgentEvidenceMail.deliver(). Throw.");
+      return refusal;
+    }
+    if (!sent || sent.ok !== true) {
+      const refusal = this.refuse(AgentEvidenceMail.CODE_MAIL,
+        NOT_MAILED);
+      logger.debug("Leaving AgentEvidenceMail.deliver(). Not queued.");
+      return refusal;
+    }
+    logger.debug("Leaving AgentEvidenceMail.deliver().");
+    return null;
+  }
+
+  /**
+   * The uid on the addressee's distinguished name. Anything else,
+   * including an address, is not a username `Mail.send` may take.
+   *
+   * @param dn - the addressee's distinguished name
+   * @returns the uid, or ''
+   */
+  private usernameOf(dn: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.usernameOf().");
+    const matched = /^uid=([^,]+)/i.exec(String(dn || '').trim());
+    let out = '';
+    if (matched && matched[1] && matched[1].indexOf('@') < 0) {
+      out = matched[1];
+    }
+    logger.debug("Leaving AgentEvidenceMail.usernameOf(). " +
+      (out ? 'Resolved.' : 'No uid on the distinguished name.'));
+    return out;
+  }
+
+  /**
+   * Drops a link that was stored and then not mailed, token included,
+   * so reveal has nothing to return.
+   *
+   * @param offerId - the offer that was not mailed
+   */
+  private forget(offerId: string): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.forget().");
+    const row = this.byOffer.get(offerId);
+    this.byOffer.delete(offerId);
+    this.secrets.delete(offerId);
+    if (row) {
+      this.byHash.delete(row.tokenHash);
+    }
+    logger.debug("Leaving AgentEvidenceMail.forget().");
+  }
+
+  /**
+   * The real mail channel. Loaded here so a test that replaces `mail`
+   * does not have to construct it, and so this file's load does not
+   * pull the channel in before a caller has asked to send.
+   *
+   * @param req - a username, the template, and a path
+   * @returns what `Mail.send` answered
+   */
+  private static sendLink(req: {
+    username: string;
+    template: string;
+    values?: { [key: string]: string };
+    links?: { [key: string]: string };
+    via?: string;
+    actor?: string;
+  }): { ok?: boolean } {
+    log.debug("Entering AgentEvidenceMail.sendLink().");
+    const channel = require('./mail');
+    const sent = channel.send(req);
+    log.debug("Leaving AgentEvidenceMail.sendLink().");
+    return sent;
   }
 
   /**

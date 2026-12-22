@@ -49,14 +49,17 @@
 // succeeds. This module does not require `ssf.ts` and it does not
 // transmit.
 //
-// NOTIFY THE USER AND AN ADMINISTRATOR. `deps.notify` runs after a
-// successful place or restore, with the hold and the caller who
-// acted. The default logs that at info. It sends no mail and it
-// does not throw. A hook that throws is logged and does not undo
-// the hold.
+// NOTIFY THE USER AND ONE ADMINISTRATOR. After the row is stored,
+// `deps.notify` mails the affected user and one realm administrator
+// through `Mail.send`. Each recipient is a directory username: the
+// uid of a distinguished name, or a plain username. An address on
+// the body is not read, and a raw address is not mailed. A
+// distinguished name with no uid is skipped, and the reason is
+// logged. The actor is the caller argument. A mail failure is logged
+// and does not undo the hold. It does not throw.
 //
-// A library. It registers no route and it sends no mail. The codes
-// are marked on the refusal and are not sent.
+// A library. It registers no route. Standing approvals are kept.
+// The codes are marked on the refusal and are not sent.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -110,6 +113,18 @@ interface HoldSignal {
   emit(body: HoldSignalBody): unknown;
 }
 
+interface HoldMailRequest {
+  username: string;
+  template: string;
+  values?: { [key: string]: string };
+  via?: string;
+  actor?: string;
+}
+
+interface HoldMail {
+  send(req: HoldMailRequest): { ok?: boolean };
+}
+
 interface HoldDeps {
   log: HoldLog;
   errorCodes: HoldCodes;
@@ -119,6 +134,8 @@ interface HoldDeps {
   now(): number;
   id(): string;
   signals: HoldSignal;
+  mail: HoldMail;
+  administrators(): string[];
   notify(notice: HoldNotice): void;
 }
 
@@ -225,10 +242,10 @@ interface PlaceReady {
 /**
  * Restriction holds for one user on one agent host (#3028).
  *
- * The rows are fields of this instance. Placing a hold does not send
- * mail and does not write the service audit log: the actor is on the
- * row, and the route records it. A successful place or restore emits
- * a signal and calls `notify`.
+ * The rows are fields of this instance. A successful place or restore
+ * emits a signal and mails the affected user and one administrator.
+ * The actor on that message is the caller. A mail failure does not
+ * undo the hold, and this module writes no audit row of its own.
  */
 class AgentHolds {
   /** Active rows. The next place still fits. */
@@ -269,6 +286,11 @@ class AgentHolds {
 
   static readonly CODE_HELD = 'STS-AGENT-0223';
 
+  /** The notice. Not `administrator-alert`. */
+  static readonly HOLD_PLACED = 'agent-hold-placed';
+
+  static readonly HOLD_RESTORED = 'agent-hold-restored';
+
   private readonly rows = new Map<string, HoldRow>();
 
   private readonly slots = new Map<string, HoldRow>();
@@ -295,12 +317,17 @@ class AgentHolds {
   }
 
   /**
-   * Logs that the user and an administrator are being told. It sends
-   * no mail. A logger problem is recorded and is not a throw.
+   * Logs the notice, then mails the user and one administrator. The
+   * hold is already stored. A logger problem and a mail problem are
+   * recorded and are not a throw.
    *
    * @param notice - the hold, the kind, and the caller who acted
+   * @param logger - where a skipped recipient is recorded
+   * @param mailer - `Mail.send`, by directory username
+   * @param administrators - the realm's Admin Write usernames
    */
-  private static defaultNotify(notice: HoldNotice): void {
+  private static defaultNotify(notice: HoldNotice, logger: HoldLog,
+      mailer: HoldMail, administrators: () => string[]): void {
     log.debug("Entering AgentHolds.defaultNotify().");
     try {
       const hold = notice && notice.hold;
@@ -313,12 +340,206 @@ class AgentHolds {
       log.info('Notifying the user ' + user +
         ' and an administrator of ' + kind + ' by ' + actor + '.');
     } catch (e) {
-      // The hold is already stored. This hook sends no mail, and a
-      // logger problem must not become a failed place or restore.
+      // The hold is already stored. A logger problem must not skip
+      // the notice, and must not become a failed place or restore.
+      log.debug("Caught in AgentHolds.defaultNotify(): " +
+        ((e && (e as Error).message) || e));
+    }
+    try {
+      AgentHolds.mailHold(notice, logger, mailer, administrators);
+    } catch (e) {
+      // The hold is already stored. mailHold records a send that
+      // throws. A throw past that still must not undo the act.
       log.debug("Caught in AgentHolds.defaultNotify(): " +
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentHolds.defaultNotify().");
+  }
+
+  /**
+   * The uid on a distinguished name, or a plain directory username.
+   * An address is not a username `Mail.send` may take, and a
+   * distinguished name with no uid is not mailed.
+   *
+   * @param userId - the hold's user, or one roster entry
+   * @param logger - where the skip is recorded, without the address
+   * @returns the username, or ''
+   */
+  private static directoryUsername(userId: string,
+      logger: HoldLog): string {
+    logger.debug("Entering AgentHolds.directoryUsername().");
+    const raw = typeof userId === 'string' ? userId.trim() : '';
+    if (!raw) {
+      logger.debug("Leaving AgentHolds.directoryUsername(). " +
+        "Not a directory username.");
+      return '';
+    }
+    if (raw.indexOf('=') >= 0) {
+      const matched = /^uid=([^,]+)/i.exec(raw);
+      const uid = matched && matched[1] ? matched[1] : '';
+      let out = '';
+      if (uid && uid.indexOf('@') < 0 && !/\s/.test(uid)) {
+        out = uid;
+      }
+      logger.debug("Leaving AgentHolds.directoryUsername(). " +
+        (out ? 'Resolved.' : 'No uid on the distinguished name.'));
+      return out;
+    }
+    if (raw.indexOf('@') >= 0 || /\s/.test(raw)) {
+      logger.debug("Leaving AgentHolds.directoryUsername(). " +
+        "Not a directory username.");
+      return '';
+    }
+    logger.debug("Leaving AgentHolds.directoryUsername(). Plain.");
+    return raw;
+  }
+
+  /**
+   * The first roster entry that is a directory username. Later
+   * entries are not mailed. An address on the roster is skipped.
+   *
+   * @param administrators - the realm's Admin Write usernames
+   * @param logger - where a skip is recorded
+   * @returns one username, or ''
+   */
+  private static oneAdministrator(administrators: () => string[],
+      logger: HoldLog): string {
+    logger.debug("Entering AgentHolds.oneAdministrator().");
+    const roster = administrators() || [];
+    let out = '';
+    for (let i = 0; i < roster.length; i += 1) {
+      const name = AgentHolds.directoryUsername(
+        String(roster[i] || ''), logger);
+      if (name) {
+        out = name;
+        break;
+      }
+    }
+    logger.debug("Leaving AgentHolds.oneAdministrator(). " +
+      (out ? 'One.' : 'None.'));
+    return out;
+  }
+
+  /**
+   * Mails the affected user, when that id is a directory username,
+   * and one administrator. The actor is the caller on the notice.
+   * The body is not read. A failure is logged per recipient and is
+   * not a throw, so the hold stays.
+   *
+   * @param notice - the hold, the kind, and the caller who acted
+   * @param logger - where a skip or a refusal is recorded
+   * @param mailer - `Mail.send`, by directory username
+   * @param administrators - the realm's Admin Write usernames
+   */
+  private static mailHold(notice: HoldNotice, logger: HoldLog,
+      mailer: HoldMail, administrators: () => string[]): void {
+    logger.debug("Entering AgentHolds.mailHold().");
+    const hold = notice && notice.hold;
+    const userId = hold && typeof hold.userId === 'string' ?
+      hold.userId : '';
+    const actor = notice && typeof notice.actor === 'string' ?
+      notice.actor : '';
+    const host = hold && typeof hold.hostId === 'string' ?
+      hold.hostId : '';
+    const restored = notice && notice.kind === 'hold-restored';
+    const template = restored ? AgentHolds.HOLD_RESTORED :
+      AgentHolds.HOLD_PLACED;
+    const userName = AgentHolds.directoryUsername(userId, logger);
+    let admin = '';
+    try {
+      admin = AgentHolds.oneAdministrator(administrators, logger);
+    } catch (e) {
+      // The roster is a dependency. A throw there skips the
+      // administrator and still tries the user.
+      logger.debug("Caught in AgentHolds.mailHold(): " +
+        ((e && (e as Error).message) || e));
+      admin = '';
+    }
+    const names: string[] = [];
+    if (userName) {
+      names.push(userName);
+    } else {
+      logger.debug("AgentHolds.mailHold(): the user was skipped. " +
+        "No directory username.");
+    }
+    if (admin && names.indexOf(admin) < 0) {
+      names.push(admin);
+    }
+    const values: { [key: string]: string } = {
+      user: userName || 'the user',
+      actor: actor,
+      host: host
+    };
+    for (let i = 0; i < names.length; i += 1) {
+      const username = names[i];
+      try {
+        const sent = mailer.send({
+          username: username,
+          template: template,
+          values: values,
+          via: 'a restriction hold',
+          actor: actor
+        });
+        if (!sent || sent.ok !== true) {
+          logger.debug("AgentHolds.mailHold(): the notice did " +
+            "not queue.");
+        }
+      } catch (e) {
+        // One recipient's failure must not skip the other, and
+        // must not undo the hold.
+        logger.debug("Caught in AgentHolds.mailHold(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    logger.debug("Leaving AgentHolds.mailHold().");
+  }
+
+  /**
+   * The real mail channel. Loaded here so a test that replaces
+   * `mail` does not construct it, and so loading this file does not
+   * pull the channel in.
+   *
+   * @param req - a directory username and the notice
+   * @returns what `Mail.send` answered
+   */
+  private static sendHold(req: HoldMailRequest): { ok?: boolean } {
+    log.debug("Entering AgentHolds.sendHold().");
+    const channel = require('./mail');
+    const sent = channel.send(req);
+    log.debug("Leaving AgentHolds.sendHold().");
+    return sent;
+  }
+
+  /**
+   * Usernames on the realm's Admin Write roster. One notice uses the
+   * first that resolves. A roster problem is an empty list.
+   *
+   * @returns the present usernames, or []
+   */
+  private static realmAdministrators(): string[] {
+    log.debug("Entering AgentHolds.realmAdministrators().");
+    let names: string[] = [];
+    try {
+      const rbac = require('../admin-ui/admin_rbac');
+      const roster = rbac.rosterFor('write');
+      const members = (roster && roster.members) || [];
+      names = members.filter(function (member: {
+        present?: boolean;
+        username?: string;
+      }): boolean {
+        return !!(member && member.present && member.username);
+      }).map(function (member: { username?: string }): string {
+        return String(member.username);
+      });
+    } catch (e) {
+      // No directory, or the roster could not be read. The user
+      // can still be told. The hold is already stored.
+      log.debug("Caught in AgentHolds.realmAdministrators(): " +
+        ((e && (e as Error).message) || e));
+      names = [];
+    }
+    log.debug("Leaving AgentHolds.realmAdministrators().");
+    return names;
   }
 
   /**
@@ -352,6 +573,8 @@ class AgentHolds {
    */
   static defaultDeps(): HoldDeps {
     log.debug("Entering AgentHolds.defaultDeps().");
+    const mailer: HoldMail = { send: AgentHolds.sendHold };
+    const administrators = AgentHolds.realmAdministrators;
     const deps: HoldDeps = {
       log: log,
       errorCodes: errorCodes,
@@ -363,7 +586,12 @@ class AgentHolds {
         return nodeCrypto.randomUUID();
       },
       signals: AgentHolds.defaultSignals(),
-      notify: AgentHolds.defaultNotify
+      mail: mailer,
+      administrators: administrators,
+      notify: function (notice: HoldNotice): void {
+        AgentHolds.defaultNotify(notice, log, mailer,
+          administrators);
+      }
     };
     log.debug("Leaving AgentHolds.defaultDeps().");
     return deps;
@@ -379,14 +607,23 @@ class AgentHolds {
     log.debug("Entering AgentHolds.resolveDeps().");
     const base = AgentHolds.defaultDeps();
     const given = deps || {};
+    const logger = given.log || base.log;
+    const mailer = given.mail || base.mail;
+    const administrators = given.administrators ||
+      base.administrators;
     const out: HoldDeps = {
-      log: given.log || base.log,
+      log: logger,
       errorCodes: given.errorCodes || base.errorCodes,
       realms: given.realms || base.realms,
       now: given.now || base.now,
       id: given.id || base.id,
       signals: given.signals || base.signals,
-      notify: given.notify || base.notify
+      mail: mailer,
+      administrators: administrators,
+      notify: given.notify || function (notice: HoldNotice): void {
+        AgentHolds.defaultNotify(notice, logger, mailer,
+          administrators);
+      }
     };
     log.debug("Leaving AgentHolds.resolveDeps().");
     return out;
@@ -642,8 +879,8 @@ class AgentHolds {
       this.deps.notify({ kind: kind, hold: hold, actor: actor });
     } catch (e) {
       // Notification is not the act. A hook that throws is recorded
-      // and does not undo the hold. The default hook does not throw
-      // and it does not send mail.
+      // and does not undo the hold. The default hook does not throw.
+      // A mail failure is logged inside it and the hold stays.
       logger.debug("Caught in AgentHolds.announce(): " +
         ((e && (e as Error).message) || e));
     }

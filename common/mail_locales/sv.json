@@ -164,6 +164,21 @@
       "subject": "En inloggning på ditt {{service}}-konto stoppades vid det andra steget",
       "text": "Kl. {{when}} lyckades det första inloggningssteget för kontot {{username}}, och sedan nekades det andra steget ({{method}}).\n\nOm det var du behöver du inte göra något. Om inte {{advice}}, och granska dina inloggningsmetoder och senaste inloggningar:\n\n{{link}}\n",
       "html": "<p>Kl. {{when}} lyckades det första inloggningssteget för kontot <strong>{{username}}</strong>, och sedan nekades det andra steget ({{method}}).</p><p>Om det var du behöver du inte göra något. Om inte {{advice}}, och <a href=\"{{link}}\">granska dina inloggningsmetoder och senaste inloggningar</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Skicka in ditt arbetsbelastningsbevis för {{service}}",
+      "text": "{{username}}, som {{role}} för agenten {{agent}}, skicka in din egen bevistext. Öppna den här länken inom {{expiresMinutes}} minuter:\n\n{{link}}\n\nDen fungerar en gång. Den loggar inte in dig. Om du inte väntade dig det här meddelandet, ignorera det.\n",
+      "html": "<p><strong>{{username}}</strong>, som {{role}} för agenten <strong>{{agent}}</strong>, skicka in din egen bevistext. <a href=\"{{link}}\">Öppna den här länken</a> inom {{expiresMinutes}} minuter. Den fungerar en gång. Den loggar inte in dig.</p><p>Om du inte väntade dig det här meddelandet, ignorera det.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "En begränsningsspärr sattes på {{service}}",
+      "text": "{{actor}} satte en begränsningsspärr för {{user}} på agentvärden {{host}}.\n\nBestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
+      "html": "<p><strong>{{actor}}</strong> satte en begränsningsspärr för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Bestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "En begränsningsspärr hävdes på {{service}}",
+      "text": "{{actor}} hävde begränsningsspärren för {{user}} på agentvärden {{host}}.\n\nBestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
+      "html": "<p><strong>{{actor}}</strong> hävde begränsningsspärren för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Bestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
     }
   },
   "layout": {

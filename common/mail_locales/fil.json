@@ -164,6 +164,21 @@
       "subject": "Isang pag-sign in sa iyong {{service}} account ang pinahinto sa ikalawang hakbang",
       "text": "Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na {{username}}, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).\n\nKung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in:\n\n{{link}}\n",
       "html": "<p>Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na <strong>{{username}}</strong>, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).</p><p>Kung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at <a href=\"{{link}}\">suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in</a>.</p>"
+    },
+    "agent-evidence-link": {
+      "subject": "Isumite ang iyong ebidensya ng workload para sa {{service}}",
+      "text": "{{username}}, bilang {{role}} ng ahente {{agent}}, isumite ang sarili mong teksto ng ebidensya. Buksan ang link na ito sa loob ng {{expiresMinutes}} minuto:\n\n{{link}}\n\nIsang beses lamang itong gumagana. Hindi ka nito pinapasok. Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin.\n",
+      "html": "<p><strong>{{username}}</strong>, bilang {{role}} ng ahente <strong>{{agent}}</strong>, isumite ang sarili mong teksto ng ebidensya. <a href=\"{{link}}\">Buksan ang link na ito</a> sa loob ng {{expiresMinutes}} minuto. Isang beses lamang itong gumagana. Hindi ka nito pinapasok.</p><p>Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin.</p>"
+    },
+    "agent-hold-placed": {
+      "subject": "Naglagay ng restriction hold sa {{service}}",
+      "text": "Naglagay si {{actor}} ng restriction hold para kay {{user}} sa agent host na {{host}}.\n\nPinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.\n",
+      "html": "<p>Naglagay si <strong>{{actor}}</strong> ng restriction hold para kay <strong>{{user}}</strong> sa agent host na <strong>{{host}}</strong>.</p><p>Pinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.</p>"
+    },
+    "agent-hold-restored": {
+      "subject": "Inalis ang restriction hold sa {{service}}",
+      "text": "Inalis ni {{actor}} ang restriction hold para kay {{user}} sa agent host na {{host}}.\n\nPinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.\n",
+      "html": "<p>Inalis ni <strong>{{actor}}</strong> ang restriction hold para kay <strong>{{user}}</strong> sa agent host na <strong>{{host}}</strong>.</p><p>Pinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.</p>"
     }
   },
   "layout": {

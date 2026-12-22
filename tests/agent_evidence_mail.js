@@ -14,7 +14,9 @@
 // the submit carried, not a sentence stored with the offer. A second
 // submit, a different actor, an expired link, a missing digest, and
 // an address on the body are refused. The claim store is the real
-// one.
+// one. The link is mailed to the addressee's directory username.
+// A caller-supplied address is not the recipient. A send that
+// refuses or throws refuses the offer and leaves nothing to reveal.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -32,6 +34,7 @@ const log = require('bunyan').createLogger({
 const AGENT = 'STS-AGENT-0260';
 const DIGEST_CODE = 'STS-AGENT-0261';
 const ADDRESSEE = 'STS-AGENT-0262';
+const MAILED = 'STS-AGENT-0300';
 const ROLE = 'STS-AGENT-0263';
 const ADDRESS_CODE = 'STS-AGENT-0264';
 const FULL = 'STS-AGENT-0265';
@@ -59,12 +62,13 @@ const NAME_TEXT = 'Submit the evidence text.';
 const LONG_TEXT = 'The evidence text was rejected.';
 const SPENT_TEXT = 'That workload-evidence link was already used.';
 const NAME_REALM = 'Name the realm.';
+const NOT_MAILED = 'The workload-evidence link could not be mailed.';
 
 const START = 1700000000000;
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 const AGENT_ID = 'agent-evidence-1';
 const REALM = 'evidence-mail';
-const DN = 'cn=ada,ou=people,dc=example';
+const DN = 'uid=ada,ou=people,dc=example';
 const OFFER_TEXT = 'OFFER-TEXT-MUST-NOT-BE-STORED';
 const SUBMIT_TEXT = 'SUBMIT-TEXT-THE-PERSON-WROTE';
 const DIGEST = nodeCrypto.createHash('sha256')
@@ -101,7 +105,7 @@ function sha256(text) {
   return out;
 }
 
-function open(box, cap) {
+function open(box, cap, patch) {
   log.debug('Entering open().');
   const Type = links.constructor;
   const deps = Type.defaultDeps();
@@ -110,6 +114,18 @@ function open(box, cap) {
   };
   if (cap) {
     deps.cap = cap;
+  }
+  // The directory is not loaded here. A successful send is the
+  // default, so a case about the hash is not a case about the relay.
+  deps.mail = {
+    send: function (_req) {
+      return { ok: true, queued: [{}], refused: [] };
+    }
+  };
+  const extra = patch || {};
+  const names = Object.keys(extra);
+  for (let i = 0; i < names.length; i += 1) {
+    deps[names[i]] = extra[names[i]];
   }
   const mail = new Type(deps);
   log.debug('Leaving open().');
@@ -272,7 +288,7 @@ function actor(t) {
     log.debug('Leaving actor().');
     return Promise.resolve();
   }
-  const work = submit(made.mail, made.token, 'ada wrote this', 'cn=ada')
+  const work = submit(made.mail, made.token, 'ada wrote this', 'uid=ada')
     .then(function (prefix) {
       expect(t, prefix, ACTOR_CODE, ACTOR_TEXT,
         '2. a prefix of the DN is not the addressee');
@@ -421,6 +437,8 @@ function inputs(t) {
     '8. an empty email field is still an address');
   refusedOffer(t, body({ address: 'ada@example.com' }), ADDRESS_CODE,
     ADDRESS, '8. an address on the body is refused');
+  refusedOffer(t, body({ to: 'ada@example.com' }), ADDRESS_CODE,
+    ADDRESS, '8. a to field on the body is refused');
   refusedOffer(t, body({ addresseeRole: 'sponsor' }), ROLE, BAD_ROLE,
     '9. a sponsor is not a link addressee');
   refusedOffer(t, body({ addresseeRole: 'delegator' }), ROLE, BAD_ROLE,
@@ -511,6 +529,166 @@ function textAndToken(t) {
   return work;
 }
 
+function mailed(t) {
+  log.debug('Entering mailed().');
+  const Type = links.constructor;
+  const box = { at: START };
+  const sent = [];
+  const lines = [];
+  const planned = ['raw-token-once', 'offer-id-once'];
+  let accept = false;
+  const deps = Type.defaultDeps();
+  const real = deps.crypto;
+  deps.now = function () {
+    return box.at;
+  };
+  deps.cap = 1;
+  deps.log = {
+    debug: function (message) {
+      lines.push(String(message));
+    },
+    warn: function (message) {
+      lines.push(String(message));
+    }
+  };
+  deps.crypto = {
+    digest: function (algorithm, data, encoding) {
+      return real.digest(algorithm, data, encoding);
+    },
+    randomToken: function (bits) {
+      if (planned.length) {
+        return planned.shift();
+      }
+      return real.randomToken(bits);
+    }
+  };
+  deps.mail = {
+    send: function (req) {
+      sent.push(req);
+      if (!accept) {
+        return { ok: false, queued: [], refused: [{}] };
+      }
+      return { ok: true, queued: [{}], refused: [] };
+    }
+  };
+  const mail = new Type(deps);
+  const refused = mail.offer(body());
+  expect(t, refused, MAILED, NOT_MAILED,
+    '12. a refused send refuses the offer');
+  const revealed = mail.reveal({ offerId: 'offer-id-once' });
+  expect(t, revealed, REVEAL, NO_TOKEN,
+    '12. a refused send leaves no token to reveal');
+  const gone = mail.stored({ offerId: 'offer-id-once' });
+  expect(t, gone, UNKNOWN, UNKNOWN_TEXT,
+    '12. a refused send leaves no link');
+  const first = sent[0] || {};
+  const link = first.links && first.links.link;
+  t.check(sent.length === 1 && first.username === 'ada' &&
+    first.username !== DN && first.template === 'agent-evidence-link' &&
+    !first.address && !first.email && !first.to &&
+    typeof link === 'string' && link.charAt(0) === '/' &&
+    link.indexOf('://') < 0 &&
+    link.indexOf(encodeURIComponent('raw-token-once')) >= 0 &&
+    first.values && first.values.username === 'ada' &&
+    first.values.expiresMinutes === '15' &&
+    JSON.stringify(first.values).indexOf('raw-token-once') < 0 &&
+    lines.join('\n').indexOf('raw-token-once') < 0,
+    '12. send is given the directory username and a path',
+    JSON.stringify({ username: first.username, template: first.template,
+      link: link }));
+  accept = true;
+  const again = mail.offer(body());
+  t.check(again && again.ok === true,
+    '12. the refused offer did not fill the list',
+    JSON.stringify(again));
+  const throwLines = [];
+  const throwPlan = ['raw-token-throw', 'offer-throw'];
+  const throwing = Type.defaultDeps();
+  const throwCrypto = throwing.crypto;
+  throwing.now = function () {
+    return START;
+  };
+  throwing.log = {
+    debug: function (message) {
+      throwLines.push(String(message));
+    },
+    warn: function (message) {
+      throwLines.push(String(message));
+    }
+  };
+  throwing.crypto = {
+    digest: function (algorithm, data, encoding) {
+      return throwCrypto.digest(algorithm, data, encoding);
+    },
+    randomToken: function (bits) {
+      if (throwPlan.length) {
+        return throwPlan.shift();
+      }
+      return throwCrypto.randomToken(bits);
+    }
+  };
+  throwing.mail = {
+    send: function (_req) {
+      throw new Error('relay down');
+    }
+  };
+  const boom = new Type(throwing);
+  const threw = boom.offer(body());
+  expect(t, threw, MAILED, NOT_MAILED,
+    '12. a throw from send refuses the offer');
+  const hidden = boom.reveal({ offerId: 'offer-throw' });
+  expect(t, hidden, REVEAL, NO_TOKEN,
+    '12. a throw from send leaves no token to reveal');
+  const joined = throwLines.join('\n');
+  t.check(joined.indexOf('Caught in AgentEvidenceMail.deliver():') >= 0 &&
+    joined.indexOf('raw-token-throw') < 0,
+    '12. the throw is logged and the token is not',
+    'logged=' + (joined.indexOf('Caught in') >= 0));
+  const addressed = [];
+  const attack = 'attacker@example.com';
+  const named = open({ at: START }, null, {
+    mail: {
+      send: function (req) {
+        addressed.push(req && req.username);
+        return { ok: true, queued: [{}], refused: [] };
+      }
+    }
+  });
+  const blocked = named.offer(body({
+    to: attack,
+    email: attack,
+    address: 'other@example.com'
+  }));
+  expect(t, blocked, ADDRESS_CODE, ADDRESS,
+    '12. a caller-supplied address is refused');
+  const posted = named.offer(body());
+  t.check(blocked && blocked.ok === false && posted &&
+    posted.ok === true && addressed.length === 1 &&
+    addressed[0] === 'ada' && addressed.indexOf(attack) < 0 &&
+    addressed.indexOf('other@example.com') < 0 &&
+    addressed.indexOf(DN) < 0,
+    '12. a caller-supplied address is not the recipient',
+    JSON.stringify(addressed));
+  const quiet = [];
+  const skipped = open({ at: START }, null, {
+    mail: {
+      send: function (req) {
+        quiet.push(req && req.username);
+        return { ok: true, queued: [{}], refused: [] };
+      }
+    }
+  });
+  const noUid = skipped.offer(body({
+    addresseeDn: 'cn=ada,ou=people,dc=example'
+  }));
+  expect(t, noUid, ADDRESSEE, NOT_MAILED,
+    '12. a distinguished name with no uid is refused');
+  t.check(noUid && noUid.ok === false && quiet.length === 0,
+    '12. a distinguished name with no uid is not mailed',
+    JSON.stringify(quiet));
+  log.debug('Leaving mailed().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const done = happy(t).then(function () {
@@ -522,6 +700,7 @@ function run(t) {
   }).then(function () {
     capacity(t);
     inputs(t);
+    mailed(t);
     return roles(t);
   }).then(function () {
     return textAndToken(t);
