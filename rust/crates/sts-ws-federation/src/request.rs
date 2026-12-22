@@ -162,6 +162,7 @@ pub struct TokenChoice {
 
 /// `firstByLocal(root, name)`: the first element BELOW `root` with a local
 /// name, whatever its namespace.
+#[tracing::instrument(level = "trace", skip_all)]
 pub(crate) fn first_by_local(
     doc: &Document,
     root: NodeId,

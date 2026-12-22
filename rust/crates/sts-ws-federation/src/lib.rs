@@ -6,7 +6,7 @@
 //!
 //! | Module | Node (`ws-federation/wsfed.ts` unless named) |
 //! |---|---|
-//! | [`request`] | the parameters, the `wa`, the token type, `wauth`, `wfresh` |
+//! | [`request`] | the parameters, `wa`, the token type, `wauth`, `wfresh` |
 //! | [`return_address`] | `saml/return_address.ts`, `registeredReplyOf()` |
 //! | [`refusal`] | `wsfedError()`: what a refusal says, and its page |
 //! | [`signin`] | `signIn()`, `initiate()` and the issuance policy's answer |

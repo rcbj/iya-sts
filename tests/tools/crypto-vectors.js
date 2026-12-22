@@ -6268,6 +6268,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./wstrust-vectors.js').build(ROOT);
                    } },
+                 // WS-Federation's passive requestor profile (#444 phase 7,
+                 // the `ws-federation` slice): tests/tools/wsfed-vectors.js.
+                 { file: 'wsfed-node.json',
+                   build: function () {
+                     return require('./wsfed-vectors.js').build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.
