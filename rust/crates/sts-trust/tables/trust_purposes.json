@@ -1,0 +1,1005 @@
+{
+ "checkOrder": [
+  "validity",
+  "basic-constraints",
+  "key-usage",
+  "extended-key-usage",
+  "signature-strength",
+  "key-strength",
+  "critical-extensions",
+  "self-signed-allowed",
+  "name-constraints",
+  "path",
+  "revocation",
+  "name-match"
+ ],
+ "purposes": [
+  {
+   "id": "tls-client",
+   "setting": "pki.paranoidTlsClient",
+   "title": "A client certificate at a TLS handshake",
+   "covers": "A client certificate presented to the main port, a custom listener, LDAPS or the debugger listener, and everything that reads the verdict of that handshake. On SPIFFE's gRPC sockets it holds no connection and only refuses to bind the SPIRE Server API in the clear; the channel between cells is `cell-peer`.",
+   "adds": "The path rules on every listener, not only the main port; clientAuth and keyUsage on every leaf; revocation on every listener; a demoted connection stays demoted across TLS resumption; a failure inside the check refuses.",
+   "sites": [
+    "tls/tls_server.js holdToPathRules",
+    "ldap/ldap_server.js",
+    "debugger/debugger_server.ts",
+    "spiffe/spiffe_server.ts plain bind"
+   ],
+   "anchors": [
+    "client-truststore",
+    "realm"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature",
+     "keyAgreement"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.2"
+     ],
+     "required": false
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "peer-chain",
+   "code": "STS-PKI-0240",
+   "phase": 1
+  },
+  {
+   "id": "tls-client-self-signed",
+   "setting": "pki.paranoidTlsClientSelfSigned",
+   "title": "A self-signed TLS client certificate a client registered",
+   "covers": "RFC 8705 self_signed_tls_client_auth, and a GNAP key proved by a pinned certificate.",
+   "adds": "The validity window; keyUsage; the register's revocation. A self-signed leaf is accepted only here at a handshake.",
+   "sites": [
+    "oauth-oidc/client_auth.js",
+    "gnap/gnap_proof.ts verifyMtls"
+   ],
+   "anchors": [
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature",
+     "keyAgreement"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.2"
+     ],
+     "required": false
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "path",
+     "spec": "RFC 8705 section 2.2 and RFC 9635 section 7.3.2 define the method as certificate equality"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0241",
+   "phase": 1
+  },
+  {
+   "id": "tls-server-outbound",
+   "setting": "pki.paranoidOutboundTls",
+   "title": "The server certificate of an outbound request",
+   "covers": "Every address this service dials: federation back channels, SSF and GNAP push, the XACML PEP nudge, SCIM provisioning, mail, the database, the secret store, the cloud SDKs, CRL and OCSP over https, LDAPS.",
+   "adds": "Revocation of the peer's certificate, stapled first, before any request body is written; serverAuth; the path rules and the host check in every process; the signer truststore beside each family's CA file.",
+   "sites": [
+    "common/outbound_tls.ts gatedAgent"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature",
+     "keyAgreement",
+     "keyEncipherment"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.1"
+     ],
+     "required": false
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "revocation",
+     "spec": "RFC 5280 section 4.2.1.13: a CRL or OCSP fetch over plain http has no certificate to check"
+    },
+    {
+     "check": "self-signed-allowed",
+     "spec": "Not a specification, rcbj's decision: one self-signed certificate accepted by name in the signer truststore, or configured byte for byte as this dialer's own CA, still held to its window and fields"
+    }
+   ],
+   "variants": {
+    "store": {
+     "softRevocation": true
+    }
+   },
+   "baseline": "peer-chain",
+   "code": "STS-PKI-0242",
+   "phase": 2
+  },
+  {
+   "id": "jose-signer",
+   "setting": "pki.paranoidJoseSigner",
+   "title": "A JOSE signer's certificate chain",
+   "covers": "The x5c behind an RFC 7523 assertion, private_key_jwt, a JAR request object, a software statement or a registered JWK.",
+   "adds": "An incomplete registered chain completed from the signer truststore before it is refused; keyUsage on the leaf; a self-signed x5c[0] in a JWK held to the upload door's rule.",
+   "sites": [
+    "oauth-oidc/assertion_grant.js",
+    "oauth-oidc/client_auth.js",
+    "oauth-oidc/request_object.ts",
+    "common/oidc_rp.ts"
+   ],
+   "anchors": [
+    "realm",
+    "registered-root",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "signer-chain",
+   "code": "STS-PKI-0243",
+   "phase": 3
+  },
+  {
+   "id": "saml-signer",
+   "setting": "pki.paranoidSamlSigner",
+   "title": "A SAML signer's certificate",
+   "covers": "The certificate behind an RFC 7522 assertion, a service provider's signed request, the SOAP artifact caller and an SP metadata signature.",
+   "adds": "Validity at every use; a chain to the signer truststore when the certificate is not self-signed; revocation; keyUsage; SP metadata that reaches no anchor is refused.",
+   "sites": [
+    "saml/request_signature.ts",
+    "saml/sp_metadata.ts",
+    "oauth-oidc/saml_assertion_grant.js"
+   ],
+   "anchors": [
+    "registered-root",
+    "signer-truststore",
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "self-signed-allowed",
+     "spec": "SAML Metadata section 2.4.1.1 lets a provider publish a self-signed certificate, when it is registered on the application"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0244",
+   "phase": 3
+  },
+  {
+   "id": "federation-partner",
+   "setting": "pki.paranoidFederationPartner",
+   "title": "A federation partner's signing certificate",
+   "covers": "A partner's SAML or WS-Federation signature, a partner JWK's x5c and a federated logout signer.",
+   "adds": "Validity at every use; revocation on logout and sign-in alike; field checks when the certificate is registered. Registering it names it, so it needs no chain.",
+   "sites": [
+    "federation/federation_sp.ts",
+    "federation/federation_slo.ts",
+    "federation/federation.js",
+    "federation/federation_sp.ts",
+    "federation/federation_slo.ts"
+   ],
+   "anchors": [
+    "registered-root",
+    "signer-truststore",
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "self-signed-allowed",
+     "spec": "SAML Metadata section 2.4.1.1, when it is registered on the relationship"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0245",
+   "phase": 3
+  },
+  {
+   "id": "wss-x509-token",
+   "setting": "pki.paranoidWsSecurityToken",
+   "title": "A WS-Security X.509 token",
+   "covers": "The WS-Security X.509 Token Profile signer of a WS-Trust request.",
+   "adds": "A stored outside leaf must chain to the signer truststore; the OCSP or CRL issuer comes from that path, never from the leaf's own Authority Information Access alone.",
+   "sites": [
+    "ws-trust/wstrust.ts"
+   ],
+   "anchors": [
+    "realm",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "realm-leaf",
+   "code": "STS-PKI-0246",
+   "phase": 3
+  },
+  {
+   "id": "jose-bare-key",
+   "setting": "pki.paranoidJoseBareKey",
+   "title": "A bare JWK that carries an x5c",
+   "covers": "OpenID Federation entity keys, SSF transmitter keys, claims-provider keys and GNAP cert keys.",
+   "adds": "A JWK that carries an x5c is held to what its certificate says: validity, usage, revocation. It needs no path, as a bare JWK needs none.",
+   "sites": [
+    "ssf/ssf_transmitters.ts",
+    "oauth-oidc/claims_providers.ts",
+    "gnap/gnap_keys.ts"
+   ],
+   "anchors": [
+    "registered-root",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "path",
+     "spec": "OpenID Federation 1.1 section 3: entity keys are bare JWKs by design, when no x5c is present"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0247",
+   "phase": 3
+  },
+  {
+   "id": "encryption-recipient",
+   "setting": "pki.paranoidEncryptionRecipient",
+   "title": "An encryption recipient's certificate",
+   "covers": "The certificate a SAML assertion is encrypted to, and a JWE recipient's x5c.",
+   "adds": "Validity; keyUsage keyEncipherment or keyAgreement; revocation; nothing is ever encrypted to a certificate merely observed on a request.",
+   "sites": [
+    "saml/saml2_sso.ts encryptionCertificateFor",
+    "oauth-oidc/introspection_jwt.ts recipientKey"
+   ],
+   "anchors": [
+    "registered-root",
+    "signer-truststore",
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "keyEncipherment",
+     "keyAgreement"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "self-signed-allowed",
+     "spec": "SAML Metadata section 2.4.1.1, when it is registered on the application"
+    },
+    {
+     "check": "path",
+     "spec": "RFC 7517 section 4.7 makes x5c optional, so a bare JWK has no certificate to check"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0248",
+   "phase": 4
+  },
+  {
+   "id": "client-attestation",
+   "setting": "pki.paranoidClientAttestation",
+   "title": "An attestation-based client authentication chain",
+   "covers": "The attester's certificate behind OAuth attestation-based client authentication.",
+   "adds": "Revocation where the chain names a list; keyUsage on the leaf.",
+   "sites": [
+    "oauth-oidc/client_attestation.ts attesterKeys"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-PKI-0249",
+   "phase": 5
+  },
+  {
+   "id": "webauthn-attestation",
+   "setting": "pki.paranoidWebauthnAttestation",
+   "title": "A WebAuthn attestation chain",
+   "covers": "A passkey's attestation statement.",
+   "adds": "Each format's extendedKeyUsage and keyUsage made explicit (the TPM AIK EKU required for tpm). Validity is evaluated at now, as before: an expired attestation certificate makes the statement untrusted.",
+   "sites": [
+    "authn/webauthn_attestation.ts"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false,
+    "rfcRsaFloor": true
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "variants": {
+    "tpm": {
+     "leaf": {
+      "eku": {
+       "oids": [
+        "2.23.133.8.3"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "baseline": "caller-path",
+   "code": "STS-PKI-0250",
+   "phase": 5
+  },
+  {
+   "id": "device-attestation",
+   "setting": "pki.paranoidDeviceAttestation",
+   "title": "A device attestation chain",
+   "covers": "Android key attestation, Apple App Attest and TPM attestation of a registered device.",
+   "adds": "OCSP or CRL for the Apple and TPM chains where the chain names any; the extendedKeyUsage each format asks.",
+   "sites": [
+    "common/device_attestation.ts chainOf"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "variants": {
+    "tpm": {
+     "leaf": {
+      "eku": {
+       "oids": [
+        "2.23.133.8.3"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "baseline": "caller-path",
+   "code": "STS-PKI-0251",
+   "phase": 5
+  },
+  {
+   "id": "spiffe-svid",
+   "setting": "pki.paranoidSpiffeSvid",
+   "title": "An X509-SVID presented to the SPIRE Server or Broker API",
+   "covers": "The X509-SVID a caller of the SPIRE Server API or the Broker API presents, and a federated SVID.",
+   "adds": "The extendedKeyUsage X509-SVID section 4.3 recommends becomes required; a federated bundle's authority certificate is field-checked.",
+   "sites": [
+    "spiffe/spiffe_auth.ts verifyPresentedCertificate",
+    "spiffe/spiffe_ca.ts checkBundleDocument"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.2",
+      "1.3.6.1.5.5.7.3.1"
+     ],
+     "required": true
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "revocation",
+     "spec": "A federated SVID: the federated authority publishes nothing this service may dial"
+    }
+   ],
+   "variants": {
+    "federated": {
+     "revocation": "exempt-by-spec"
+    },
+    "federated-authority": {
+     "leaf": {
+      "keyUsage": [
+       "keyCertSign"
+      ],
+      "eku": null,
+      "mayBeCa": true
+     }
+    }
+   },
+   "baseline": "direct",
+   "code": "STS-PKI-0252",
+   "phase": 5
+  },
+  {
+   "id": "spiffe-attestation",
+   "setting": "pki.paranoidSpiffeAttestation",
+   "title": "A SPIFFE node attestor's certificate",
+   "covers": "The x509pop, TPM DevID, Azure IMDS, AWS instance identity and sigstore attestors.",
+   "adds": "Revocation where the chain names any; the keyUsage and extendedKeyUsage each attestor asks; the AWS pinned certificate's validity; the Azure AIA intermediate must chain before it is used.",
+   "sites": [
+    "spiffe/spiffe_attestor_x509pop.ts",
+    "spiffe/spiffe_attestor_tpm_devid.ts",
+    "spiffe/spiffe_attestor_azure_imds.ts",
+    "spiffe/spiffe_attestor_aws_iid.ts",
+    "spiffe/spiffe_sigstore.ts"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore",
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "validity",
+     "spec": "The Sigstore client specification evaluates a certificate at its notBefore"
+    }
+   ],
+   "variants": {
+    "sigstore": {
+     "validity": "not-before-by-spec",
+     "leaf": {
+      "eku": {
+       "oids": [
+        "1.3.6.1.5.5.7.3.3"
+       ],
+       "required": true
+      }
+     }
+    },
+    "aws": {
+     "selfSigned": "allow-by-spec"
+    },
+    "tpm-ek": {
+     "leaf": {
+      "keyUsage": [
+       "keyEncipherment",
+       "keyAgreement"
+      ],
+      "eku": null,
+      "mayBeCa": false
+     }
+    }
+   },
+   "baseline": "caller-path",
+   "code": "STS-PKI-0253",
+   "phase": 5
+  },
+  {
+   "id": "pkinit",
+   "setting": "pki.paranoidPkinit",
+   "title": "A PKINIT client certificate",
+   "covers": "The client certificate in an RFC 4556 AS-REQ.",
+   "adds": "Already full; the door makes it one call.",
+   "sites": [
+    "kerberos/krb5_pkinit.ts checkCertificate"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.2.3.4",
+      "1.3.6.1.4.1.311.20.2.2"
+     ],
+     "required": true
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-PKI-0254",
+   "phase": 5
+  },
+  {
+   "id": "piv-attestation",
+   "setting": "pki.paranoidPivAttestation",
+   "title": "A YubiKey PIV key attestation chain",
+   "covers": "The slot attestation certificate and the f9 attestation certificate a PIV enrolment carries, in a request's id-aa-attestation attribute or on the enrolment form.",
+   "adds": "The validity window at now; the path to the realm's PIV attestation anchors (Yubico's roots by default) through the shipped intermediates; revocation where the chain names a list.",
+   "sites": [
+    "common/piv_attestation.ts verify"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-PIV-0002",
+   "phase": 5
+  },
+  {
+   "id": "piv-card",
+   "setting": "pki.paranoidPivCard",
+   "title": "An outside PIV or CAC card's certificate mapped by its card UUID",
+   "covers": "A client certificate from an issuing CA in piv.externalIssuers, mapped to the person whose stsPivCardUuid is its urn:uuid subjectAltName.",
+   "adds": "keyUsage digitalSignature on the leaf and the validity window, beside the handshake's own checks.",
+   "sites": [
+    "common/piv_attestation.ts cardIdentityOf"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "direct",
+   "code": "STS-PIV-0003",
+   "phase": 5
+  },
+  {
+   "id": "enrollment-credential",
+   "setting": "pki.paranoidEnrollmentCredential",
+   "title": "A certificate presented to enroll or renew",
+   "covers": "The client certificate an EST request presents, and the signer of a SCEP renewal.",
+   "adds": "Already full for EST; SCEP's self-signed PKCSReq signer gets the validity window.",
+   "sites": [
+    "common/cert_enrollment.ts authenticatePresentedCertificate",
+    "scep/scep_cms.ts verifySigner"
+   ],
+   "anchors": [
+    "realm"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.2"
+     ],
+     "required": true
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "path",
+     "spec": "RFC 8894 section 2.3: the PKCSReq signer is self-signed by definition"
+    }
+   ],
+   "variants": {
+    "scep": {
+     "selfSigned": "allow-by-spec",
+     "leaf": {
+      "eku": null
+     }
+    }
+   },
+   "baseline": "realm-leaf",
+   "code": "STS-PKI-0255",
+   "phase": 5
+  },
+  {
+   "id": "vc-key-attestation",
+   "setting": "pki.paranoidVcKeyAttestation",
+   "title": "An OpenID4VCI key attestation chain",
+   "covers": "The x5c of a wallet's key attestation at the credential endpoint.",
+   "adds": "A real path with intermediates, not one hop; revocation where the chain names a list; keyUsage on the leaf.",
+   "sites": [
+    "oid4vc/vc_issuer.ts verifyKeyAttestation"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "direct",
+   "code": "STS-PKI-0256",
+   "phase": 5
+  },
+  {
+   "id": "vc-issuer",
+   "setting": "pki.paranoidVcIssuer",
+   "title": "A credential issuer's or status-list signer's certificate",
+   "covers": "An mdoc's IACA-to-DS chain, a CWT status-list signer, an OpenID4VP trusted issuer certificate and a foreign status list's signer.",
+   "adds": "The ISO 18013-5 document-signer EKU and profile; revocation for the status-list signer; validity and a chain for a trusted-issuer certificate that is not self-signed.",
+   "sites": [
+    "oid4vc/vc_mdoc.ts chainToAnchors and statusListKey",
+    "oid4vc/vc_verifier.ts trustedIssuerKeys"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore",
+    "pinned"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "self-signed-allowed",
+     "spec": "A configured trusted-issuer certificate: OpenID4VP trust is configured, not chained"
+    }
+   ],
+   "variants": {
+    "mdoc": {
+     "selfSigned": "refuse",
+     "leaf": {
+      "eku": {
+       "oids": [
+        "1.0.18013.5.1.2"
+       ],
+       "required": true
+      }
+     }
+    }
+   },
+   "baseline": "none",
+   "code": "STS-PKI-0257",
+   "phase": 5
+  },
+  {
+   "id": "cell-peer",
+   "setting": "pki.paranoidCellPeer",
+   "title": "The other cell at the inter-cell channel",
+   "covers": "The certificate the other cell presents on the inter-cell channel, in both directions.",
+   "adds": "Revocation from the register; clientAuth and serverAuth; the path rules.",
+   "sites": [
+    "common/cell_channel.ts peerCellOf",
+    "common/cell_channel.ts dial"
+   ],
+   "anchors": [
+    "realm"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature",
+     "keyAgreement",
+     "keyEncipherment"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.2",
+      "1.3.6.1.5.5.7.3.1"
+     ],
+     "required": true
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "peer-chain",
+   "code": "STS-PKI-0258",
+   "phase": 1
+  },
+  {
+   "id": "ca-import",
+   "setting": "pki.paranoidCaImport",
+   "title": "A CA or key pair an operator imports",
+   "covers": "The import of an operator's Root or Issuing CA at /admin/pki, and a pinned key pair.",
+   "adds": "An imported Issuing CA must chain to the service Root; cA, keyCertSign, validity and pathLen; a pinned leaf is field-checked.",
+   "sites": [
+    "common/pki.js importCa",
+    "common/pki.js pinKeyPair"
+   ],
+   "anchors": [
+    "realm"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "keyCertSign"
+    ],
+    "eku": null,
+    "mayBeCa": true
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [
+    {
+     "check": "path",
+     "spec": "An imported Root is its own anchor"
+    }
+   ],
+   "variants": {
+    "root": {
+     "selfSigned": "allow-by-spec",
+     "revocation": "exempt-by-spec"
+    },
+    "pin": {
+     "leaf": {
+      "keyUsage": [
+       "digitalSignature"
+      ],
+      "mayBeCa": false
+     }
+    }
+   },
+   "baseline": "none",
+   "code": "STS-PKI-0259",
+   "phase": 1
+  },
+  {
+   "id": "anchor-admission",
+   "setting": "pki.paranoidAnchorAdmission",
+   "title": "Admission to a truststore",
+   "covers": "What /admin/tls/trust, the signer truststore, tls.trustAnchorsFile and pki.signerTrustAnchorsFile accept.",
+   "adds": "An anchor is a self-signed CA within validity whose self-signature verifies; an intermediate is a CA that chains to an anchor held; a leaf is refused from both. The signer truststore holds to this whatever the row says: it has no earlier behaviour to restore.",
+   "sites": [
+    "tls/tls_server.js addAnchors",
+    "common/signer_truststore.ts add"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "keyCertSign"
+    ],
+    "eku": null,
+    "mayBeCa": true
+   },
+   "selfSigned": "allow-by-spec",
+   "validity": "now",
+   "revocation": "exempt-by-spec",
+   "exemptions": [
+    {
+     "check": "revocation",
+     "spec": "An anchor is what revocation answers are believed on, so no authority above it could revoke it"
+    }
+   ],
+   "baseline": "none",
+   "code": "STS-PKI-0260",
+   "phase": 0
+  },
+  {
+   "id": "revocation-signer",
+   "setting": "pki.paranoidRevocationSigner",
+   "title": "An OCSP responder or CRL signer",
+   "covers": "The delegated OCSP responder certificate and the CRL signer revocation answers are believed on.",
+   "adds": "Already full; the door is asked so the checks are the same code.",
+   "sites": [
+    "common/revocation_status.js"
+   ],
+   "anchors": [
+    "caller"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": {
+     "oids": [
+      "1.3.6.1.5.5.7.3.9"
+     ],
+     "required": true
+    },
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "exempt-by-spec",
+   "exemptions": [
+    {
+     "check": "revocation",
+     "spec": "RFC 6960 section 4.2.2.2.1: id-pkix-ocsp-nocheck"
+    }
+   ],
+   "variants": {
+    "crl": {
+     "leaf": {
+      "keyUsage": [
+       "cRLSign"
+      ],
+      "eku": null,
+      "mayBeCa": true
+     }
+    }
+   },
+   "baseline": "none",
+   "code": "STS-PKI-0261",
+   "phase": 5
+  },
+  {
+   "id": "fido-mds",
+   "setting": "pki.paranoidFidoMds",
+   "title": "The FIDO Metadata Service BLOB signer",
+   "covers": "The signer of an imported FIDO MDS3 BLOB.",
+   "adds": "Already full; the door is asked so the checks are the same code. The administrator's audited overrideSignature is unchanged.",
+   "sites": [
+    "common/pki.js verifyFidoMdsBlob"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-PKI-0262",
+   "phase": 5
+  },
+  {
+   "id": "policy-signer",
+   "setting": "pki.paranoidPolicySigner",
+   "title": "The signer of a policy export",
+   "covers": "The certificate a policy export from Directory → Policies is signed with, and the chain in its x5c, when it is inspected or imported.",
+   "adds": "While this row is on the full checks apply in every mode, the master included: validity, keyUsage, the path, revocation of every link. Off, the master decides as for any other row.",
+   "sites": [
+    "admin-core/policy_transfer.ts verifySigner"
+   ],
+   "anchors": [
+    "caller",
+    "signer-truststore"
+   ],
+   "leaf": {
+    "keyUsage": [
+     "digitalSignature"
+    ],
+    "eku": null,
+    "mayBeCa": false
+   },
+   "selfSigned": "refuse",
+   "validity": "now",
+   "revocation": "required",
+   "exemptions": [],
+   "baseline": "caller-path",
+   "code": "STS-PKI-0276",
+   "phase": 5
+  }
+ ]
+}

@@ -58,6 +58,7 @@ members = [
   "crates/sts-ws-trust",
   "crates/sts-ws-federation",
   "crates/sts-enroll",
+  "crates/sts-trust",
   "crates/sts-model-pep",
   "bins/xacml-pep",
   "bins/sts-runtime",
@@ -101,6 +102,7 @@ sts-saml = { path = "crates/sts-saml" }
 sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-enroll = { path = "crates/sts-enroll" }
+sts-trust = { path = "crates/sts-trust" }
 sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"
 # /admin-api's request and answer checks against the served documents
