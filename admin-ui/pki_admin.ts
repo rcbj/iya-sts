@@ -897,7 +897,8 @@ class PkiAdmin {
   // with its own Intermediate's key algorithm and alternative choice rather
   // than the settings', so the re-key changes where the keys live and
   // nothing else.
-  private async rebuildEveryScope(keepAlgorithms?: boolean) {
+  private async rebuildEveryScope(keepAlgorithms?: boolean,
+                                  replacedRoot?: string) {
     const { log, config, pki, errorCodes } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.rebuildEveryScope().');
@@ -922,8 +923,10 @@ class PkiAdmin {
         // answer is held by the front process until its listener presents
         // a chain under it. Only here, where the branch was rebuilt in the
         // same act — a Root moved without its branch has no chain coming.
+        // With the Root it replaced, so the front can tell a later act's
+        // Root from that one (the fourth review of #3103).
         if (scopes[i] === pki.PROCESS_SCOPE) {
-          pki.listenerRootReplaced();
+          pki.listenerRootReplaced(replacedRoot || '');
         }
       } else {
         log.error(errorCodes.tag('STS-PKI-0104') + 'pki_admin: the "' +
@@ -2292,6 +2295,8 @@ class PkiAdmin {
     // =====================================================================
     if (action === 'build-root') {
       const signalled = self.signalsBefore(self.everyRealmId());
+      // The Root this act replaces, before it does (#3102).
+      const replacedRoot = pki.serviceRootFingerprint();
       const built = await pki.buildRoot({
         keyAlg: String(body.keyAlg || '').trim() || undefined,
         altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
@@ -2309,7 +2314,7 @@ class PkiAdmin {
       // refused and the page would show a Root and three branches that look
       // right. Rebuilding them here is what makes "replace the Root" mean what
       // the button says.
-      const rebuilt = await self.rebuildEveryScope();
+      const rebuilt = await self.rebuildEveryScope(false, replacedRoot);
       const toldRoot = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.pkiAction(). A new Root.');
       return { ok: true,
@@ -2417,11 +2422,13 @@ class PkiAdmin {
       } else {
         const root = pki.serviceRoot();
         const signalled = self.signalsBefore(self.everyRealmId());
+        // The Root this re-key replaces, before it does (#3102).
+        const replacedRoot = pki.serviceRootFingerprint();
         const built = await pki.buildRoot({
           keyAlg: root.keyAlg, altKeyAlg: root.altKeyAlg || 'none',
           organisation: config.value('pki.organisation') });
         if (built.ok) {
-          const rebuilt = await self.rebuildEveryScope(true);
+          const rebuilt = await self.rebuildEveryScope(true, replacedRoot);
           done = { ok: true,
                    why: rebuilt + ' branch(es) were re-issued under the new ' +
                         'Root, each with its own algorithms. ANYTHING ' +
