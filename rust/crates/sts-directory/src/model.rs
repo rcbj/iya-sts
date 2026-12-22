@@ -12,7 +12,7 @@
 //! derived (the spelling table, the policies' defaults) is derived the way
 //! the Node module derives it, and says which function it ports.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use serde::Deserialize;
@@ -153,6 +153,22 @@ pub struct Concept {
     pub fields: Vec<ConceptField>,
 }
 
+/// One field a write may change only with Admin Write (#2971).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ProtectedField {
+    pub name: String,
+}
+
+/// An object's protected fields, and the container its entries are in
+/// (`directory.protected.json`). Empty for one that is on every entry.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ProtectedObject {
+    #[serde(default)]
+    pub container: String,
+    #[serde(default)]
+    pub fields: Vec<ProtectedField>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct Bundle {
     #[serde(default)]
@@ -167,6 +183,8 @@ struct Bundle {
     fields: HashMap<String, Fields>,
     #[serde(default)]
     concepts: Vec<Concept>,
+    #[serde(default)]
+    protected: BTreeMap<String, ProtectedObject>,
 }
 
 /// The directory's tables, and what `ldap_server.js` derives from them.
@@ -178,6 +196,9 @@ pub struct DirectoryModel {
     pub schemas: HashMap<String, Schema>,
     pub fields: HashMap<String, Fields>,
     pub concepts: Vec<Concept>,
+    /// By object id, in the order Node reads them (the ids sorted), which
+    /// is the order a refusal names the fields in.
+    pub protected: BTreeMap<String, ProtectedObject>,
     concept_index: HashMap<String, usize>,
     canonical: HashMap<String, String>,
     secret: Vec<String>,
@@ -230,6 +251,7 @@ impl DirectoryModel {
             concept_index: HashMap::new(),
             canonical: HashMap::new(),
             concepts: bundle.concepts,
+            protected: bundle.protected,
         };
         model.concept_index = model
             .concepts

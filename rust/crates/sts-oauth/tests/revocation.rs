@@ -79,22 +79,23 @@ fn a_revocation_carries_its_tokens_expiry() {
     assert_eq!(revoked_exp_of(&json!({ "exp": "x" })), 0);
 }
 
+/// #2321: at the cap only the revocations of expired tokens go. One whose
+/// token is still good is never forgotten, or the token would be accepted
+/// again; the register grows past the cap instead.
 #[test]
-fn the_cap_forgets_the_soonest_to_expire() {
+fn an_unexpired_revocation_is_never_forgotten() {
     let (r, _) =
         register(json!({ "oauth2": { "maxRevokedJtis": 3, "clockSkewS": 0 } }));
     r.revoke("late", "", NOW_S + 300, NOW_MS);
     r.revoke("soon", "", NOW_S + 100, NOW_MS);
     r.revoke("never", "", 0, NOW_MS);
     r.revoke("next", "", NOW_S + 200, NOW_MS);
-    assert!(!r.is_revoked("soon"), "the soonest to expire went");
-    assert!(
-        r.is_revoked("late") && r.is_revoked("never") && r.is_revoked("next")
-    );
-    // An undated revocation sorts last.
     r.revoke("another", "", NOW_S + 400, NOW_MS);
-    assert!(!r.is_revoked("next") && r.is_revoked("never"));
-    // With an expired one held, it goes first and nothing live is forgotten.
+    for one in ["late", "soon", "never", "next", "another"] {
+        assert!(r.is_revoked(one), "{one} was forgotten");
+    }
+    assert_eq!(r.len(), 5);
+    // An expired one goes, to make room.
     let (r, _) =
         register(json!({ "oauth2": { "maxRevokedJtis": 2, "clockSkewS": 0 } }));
     r.revoke("dead", "", NOW_S - 10, NOW_MS);
@@ -103,7 +104,13 @@ fn the_cap_forgets_the_soonest_to_expire() {
     assert!(
         !r.is_revoked("dead") && r.is_revoked("live") && r.is_revoked("new")
     );
-    assert_eq!(r.len(), 2);
+    // The walk for expired ones is made at most once a minute.
+    r.revoke("later", "", NOW_S + 5, NOW_MS + 1);
+    r.revoke("more", "", NOW_S + 90, NOW_MS + 59_999);
+    assert_eq!(r.len(), 4, "no walk within the minute");
+    r.revoke("last", "", NOW_S + 90, NOW_MS + 60_000);
+    assert!(!r.is_revoked("later") && !r.is_revoked("live"));
+    assert!(!r.is_revoked("new") && r.is_revoked("more"));
 }
 
 #[test]

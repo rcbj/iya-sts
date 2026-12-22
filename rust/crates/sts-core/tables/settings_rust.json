@@ -1,0 +1,133 @@
+{
+  "about": "Settings only the Rust runtime reads (rust/DESIGN.md 4.6.1, D22), and the settings of common/config.js it accepts and ignores. Edited by hand until the cutover, when the rows join the one table. tables/settings.json is generated and is not.",
+  "settings": [
+    {
+      "key": "threads.request",
+      "group": "Global",
+      "label": "Request threads",
+      "env": "STS_THREADS_REQUEST",
+      "type": "int",
+      "dflt": 0,
+      "min": 0,
+      "max": 1024,
+      "runtime": false,
+      "derived": true,
+      "perProcess": true,
+      "restartReason": "the threads are started once, before anything else, and are not resized while the service runs",
+      "description": "How many threads answer requests, timers and sockets. A request waits for the store without holding one, and computation that takes long is done on the crypto threads, so this is about how many requests can be worked on at the same instant and not how many can be open. 0, the default, is one per CPU of the container: its cgroup limit (version 2 or 1) rounded up, or the CPUs this process may run on where that is fewer or there is no limit. It is not workers.requestCount, which counted something else and is ignored."
+    },
+    {
+      "key": "threads.crypto",
+      "group": "Global",
+      "label": "Crypto threads",
+      "env": "STS_THREADS_CRYPTO",
+      "type": "int",
+      "dflt": 0,
+      "min": 0,
+      "max": 1024,
+      "runtime": false,
+      "derived": true,
+      "perProcess": true,
+      "restartReason": "the threads are started once, before anything else, and are not resized while the service runs",
+      "description": "How many threads hash passwords, sign and generate keys. Each does one piece of work at a time, so this is also how many password hashes hold their memory at once (32 MiB each at the default scrypt cost). 0, the default, is one per CPU of the container, counted as threads.request counts them."
+    },
+    {
+      "key": "threads.blocking",
+      "group": "Global",
+      "label": "Blocking threads",
+      "env": "STS_THREADS_BLOCKING",
+      "type": "int",
+      "dflt": 64,
+      "min": 1,
+      "max": 1024,
+      "runtime": false,
+      "derived": true,
+      "perProcess": true,
+      "restartReason": "the threads are started once, before anything else, and are not resized while the service runs",
+      "description": "The most threads used for work that blocks while it waits: files, name lookups, and libraries with no asynchronous interface. They are started as they are needed and end when idle. Nothing that computes for long runs on them."
+    },
+    {
+      "key": "threads.cryptoQueueLimit",
+      "group": "Global",
+      "label": "Work waiting for a crypto thread",
+      "env": "STS_THREADS_CRYPTO_QUEUE_LIMIT",
+      "type": "int",
+      "dflt": 256,
+      "min": 1,
+      "max": 1000000,
+      "runtime": false,
+      "derived": true,
+      "perProcess": true,
+      "restartReason": "the threads are started once, before anything else, and are not resized while the service runs",
+      "description": "How many pieces of work may wait for a crypto thread. Past it a request that needs one is answered 503 with Retry-After at once (STS-WORKER-0061), which bounds the memory and the wait a burst of sign-ins can cost. Work already waiting is not affected, and work whose client has gone leaves the queue."
+    }
+  ],
+  "retired": [
+    {
+      "key": "workers.requestCount",
+      "now": [
+        "threads.request"
+      ],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. Its value is not read as a thread count: 1 meant one worker beside the front process, and would mean one thread for everything here."
+    },
+    {
+      "key": "workers.surfaceCount",
+      "now": [
+        "threads.request"
+      ],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. The console and the portal are answered by the request threads."
+    },
+    {
+      "key": "workers.surfaces",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. The console and the portal are answered by the request threads."
+    },
+    {
+      "key": "workers.dispatch",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. Every request is answered where it arrives."
+    },
+    {
+      "key": "workers.fanout",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. No request is bound to a worker."
+    },
+    {
+      "key": "workers.maxSockets",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. There is no connection to one."
+    },
+    {
+      "key": "workers.socketDir",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. There is no socket to one."
+    },
+    {
+      "key": "workers.startTimeoutMs",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. There is no worker start to wait for."
+    },
+    {
+      "key": "workers.startConcurrency",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. There is no worker start to hold back."
+    },
+    {
+      "key": "workers.giveUpRetryMs",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. There is no worker start to give up on."
+    },
+    {
+      "key": "workers.heapLimitMb",
+      "now": [
+        "threads.cryptoQueueLimit"
+      ],
+      "why": "This runtime has no JavaScript heap to limit. The container's memory limit is the limit, and threads.cryptoQueueLimit bounds what a burst of password hashes can hold."
+    },
+    {
+      "key": "workers.readYourWrite",
+      "now": [],
+      "why": "This runtime is one process whose requests share one copy of the state, so it has no request workers. A request reads every write answered before it, always, and it cannot be turned off."
+    }
+  ]
+}

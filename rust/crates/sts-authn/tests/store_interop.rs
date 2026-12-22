@@ -140,8 +140,8 @@ impl People for Plain {
 }
 
 impl Accounts for Plain {
-    fn is_disabled(&self, _who: &str) -> bool {
-        false
+    fn disabled_state(&self, _who: &str) -> sts_directory::AccountLock {
+        sts_directory::AccountLock::Enabled
     }
     fn service_account_refuses_door(&self, _u: &str, _d: &str) -> bool {
         false

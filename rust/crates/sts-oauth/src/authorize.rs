@@ -633,7 +633,7 @@ impl AuthorizationEndpoint {
     #[allow(clippy::too_many_arguments)]
     /// `redirectBack()`: the response by its mode. `fields` are in Node's
     /// order; `state` and `iss` follow them.
-    fn redirect_back(
+    async fn redirect_back(
         &self,
         ask: &AuthorizeAsk,
         redirect_uri: &str,
@@ -665,14 +665,17 @@ impl AuthorizationEndpoint {
             // rather than a response sent unsecured.
             let types: Vec<String> =
                 vec![if fragment { "token" } else { "code" }.to_string()];
-            return match self.jarm_target(
-                ask,
-                client_id,
-                redirect_uri,
-                &fields,
-                mode,
-                &types,
-            ) {
+            return match self
+                .jarm_target(
+                    ask,
+                    client_id,
+                    redirect_uri,
+                    &fields,
+                    mode,
+                    &types,
+                )
+                .await
+            {
                 Ok((true, jwt, _)) => self.form_post(
                     ask,
                     redirect_uri,
@@ -1332,7 +1335,7 @@ impl AuthorizationEndpoint {
 
     /// The endpoint.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn answer(&self, ask: &AuthorizeAsk) -> Answer {
+    pub async fn answer(&self, ask: &AuthorizeAsk) -> Answer {
         let input = if ask.method.eq_ignore_ascii_case("POST") {
             let kind = ask
                 .content_type
@@ -1460,18 +1463,20 @@ impl AuthorizationEndpoint {
                 let session = self.sign_on.session_of(&ask.request);
                 // `redirectPolicyFor()`'s `verifiedRedirect` (#26) redirects
                 // as a session does; every other refusal keeps the rule.
-                return self.fail_keyed(
-                    ask,
-                    &q,
-                    session.is_some() || v.verified_redirect,
-                    v.code,
-                    v.error,
-                    &v.description,
-                    v.page_key.as_deref(),
-                );
+                return self
+                    .fail_keyed(
+                        ask,
+                        &q,
+                        session.is_some() || v.verified_redirect,
+                        v.code,
+                        v.error,
+                        &v.description,
+                        v.page_key.as_deref(),
+                    )
+                    .await;
             }
         };
-        self.authorize(ask, q, types, client)
+        self.authorize(ask, q, types, client).await
     }
 
     /// `verifyIdTokenHint(req, hint, clientId)` for the realm's base: the
@@ -1639,7 +1644,7 @@ impl AuthorizationEndpoint {
     /// `fail(error, description)`: redirected to the client, or — in RFC
     /// 9700 mode, with nobody signed in and no `prompt=none` — answered
     /// here (section 4.11.2).
-    fn fail(
+    async fn fail(
         &self,
         ask: &AuthorizeAsk,
         q: &Map<String, Json>,
@@ -1649,11 +1654,12 @@ impl AuthorizationEndpoint {
         description: &str,
     ) -> Answer {
         self.fail_keyed(ask, q, has_session, code, error, description, None)
+            .await
     }
 
     /// `fail(error, description, pageText)`.
     #[allow(clippy::too_many_arguments)]
-    fn fail_keyed(
+    async fn fail_keyed(
         &self,
         ask: &AuthorizeAsk,
         q: &Map<String, Json>,
@@ -1684,6 +1690,7 @@ impl AuthorizationEndpoint {
                     &types,
                     &mode,
                 )
+                .await
                 .marked(code);
         }
         self.redirect_back(
@@ -1699,6 +1706,7 @@ impl AuthorizationEndpoint {
             &s(q.get("client_id")),
             &s(q.get("ui_locales")),
         )
+        .await
         .marked(code)
     }
 
@@ -1876,7 +1884,7 @@ impl AuthorizationEndpoint {
     /// `jarmUrl(res, issuer, redirectUri, fields, mode)`: the JWT, and the
     /// URL carrying it (a form_post.jwt response has one too, in the query,
     /// for the interstitial's link).
-    fn jarm_target(
+    async fn jarm_target(
         &self,
         ask: &AuthorizeAsk,
         client_id: &str,
@@ -1904,7 +1912,8 @@ impl AuthorizationEndpoint {
                 .value_of("oauth2.jarmResponseLifetimeS")
                 .as_int(),
             self.mode.allows_cbc_jwe(),
-        )?;
+        )
+        .await?;
         let transport = crate::jarm::transport_of(mode, types);
         let sep = if transport == "fragment" {
             "#"
@@ -1927,7 +1936,7 @@ impl AuthorizationEndpoint {
     /// the error, and a plain link (or, for form_post, a button POSTing the
     /// same fields, #126) to the client. No script: the page is a decision.
     #[allow(clippy::too_many_arguments)]
-    fn interstitial(
+    async fn interstitial(
         &self,
         ask: &AuthorizeAsk,
         q: &Map<String, Json>,
@@ -1976,14 +1985,10 @@ impl AuthorizationEndpoint {
             if let Some(st) = state.as_ref() {
                 jf.push(("state".into(), st.clone()));
             }
-            match self.jarm_target(
-                ask,
-                &client_id,
-                &redirect_uri,
-                &jf,
-                mode,
-                types,
-            ) {
+            match self
+                .jarm_target(ask, &client_id, &redirect_uri, &jf, mode, types)
+                .await
+            {
                 Ok((form_post, jwt, url)) => {
                     target = url;
                     if form_post {
@@ -2071,7 +2076,7 @@ impl AuthorizationEndpoint {
     }
 
     /// `authorizeRequest()` after the vetting.
-    fn authorize(
+    async fn authorize(
         &self,
         ask: &AuthorizeAsk,
         q: Map<String, Json>,
@@ -2081,48 +2086,54 @@ impl AuthorizationEndpoint {
         let client_id = s(q.get("client_id"));
         if let Some(h) = ask.hint.as_ref().filter(|h| h["ok"] != json!(true)) {
             let session = self.sign_on.session_of(&ask.request);
-            return self.fail(
-                ask,
-                &q,
-                session.is_some(),
-                codes::STS_OAUTH_0566,
-                "invalid_request",
-                &format!("id_token_hint: {}", s(h.get("why"))),
-            );
+            return self
+                .fail(
+                    ask,
+                    &q,
+                    session.is_some(),
+                    codes::STS_OAUTH_0566,
+                    "invalid_request",
+                    &format!("id_token_hint: {}", s(h.get("why"))),
+                )
+                .await;
         }
         let authn_error = s(q.get("authn_error"));
         if !authn_error.is_empty() {
             let session = self.sign_on.session_of(&ask.request);
             let d = s(q.get("authn_error_description"));
-            return self.fail(
-                ask,
-                &q,
-                session.is_some(),
-                codes::STS_OAUTH_0166,
-                &authn_error,
-                if d.is_empty() {
-                    "Authentication did not complete."
-                } else {
-                    &d
-                },
-            );
+            return self
+                .fail(
+                    ask,
+                    &q,
+                    session.is_some(),
+                    codes::STS_OAUTH_0166,
+                    &authn_error,
+                    if d.is_empty() {
+                        "Authentication did not complete."
+                    } else {
+                        &d
+                    },
+                )
+                .await;
         }
         let consent_error = s(q.get("consent_error"));
         if !consent_error.is_empty() {
             let session = self.sign_on.session_of(&ask.request);
             let d = s(q.get("consent_error_description"));
-            return self.fail(
-                ask,
-                &q,
-                session.is_some(),
-                codes::STS_OAUTH_0167,
-                &consent_error,
-                if d.is_empty() {
-                    "Consent was not given."
-                } else {
-                    &d
-                },
-            );
+            return self
+                .fail(
+                    ask,
+                    &q,
+                    session.is_some(),
+                    codes::STS_OAUTH_0167,
+                    &consent_error,
+                    if d.is_empty() {
+                        "Consent was not given."
+                    } else {
+                        &d
+                    },
+                )
+                .await;
         }
         let login_hint = s(q.get("login_hint"));
         let hinted = ask.hint.as_ref().filter(|h| h["ok"] == json!(true));
@@ -2156,7 +2167,7 @@ impl AuthorizationEndpoint {
         if !starts {
             return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0959, "unauthorized_client", &format!(
                 "Client \"{}\" is signed in to only from this identity provider (OpenID Connect Core section 4), and this request did not follow a launch of it.",
-                client_id));
+                client_id)).await;
         }
         let prompt = words(&s(q.get("prompt")));
         let hint_mismatch = hinted.is_some()
@@ -2176,7 +2187,7 @@ impl AuthorizationEndpoint {
             && (prompt.iter().any(|p| p == "none") || hint_prompted)
         {
             return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0567, "login_required",
-                "The id_token_hint names a different person from the one signed in here, and prompt=none forbids asking them to sign in (OIDC Core section 3.1.2.1).");
+                "The id_token_hint names a different person from the one signed in here, and prompt=none forbids asking them to sign in (OIDC Core section 3.1.2.1).").await;
         }
         let force =
             prompt.iter().any(|p| p == "login" || p == "select_account")
@@ -2214,14 +2225,9 @@ impl AuthorizationEndpoint {
                             error,
                             description
                         );
-                        return self.fail(
-                            ask,
-                            &q,
-                            true,
-                            code,
-                            error,
-                            &description,
-                        );
+                        return self
+                            .fail(ask, &q, true, code, error, &description)
+                            .await;
                     }
                     tracing::info!(
                         "oauth2: RFC 9470: the session does not meet the \
@@ -2238,7 +2244,7 @@ impl AuthorizationEndpoint {
         if let (Some(session), false) = (&session, force) {
             let sid = s(session.get("id"));
             self.sign_on.note_presented(&sid, &ask.request, &client_id);
-            return self.with_consent(ask, &q, &types, &client, session);
+            return self.with_consent(ask, &q, &types, &client, session).await;
         }
         if prompt_none {
             if let Some(need) = self.sign_on.account_choice_needed(&ask.request)
@@ -2249,7 +2255,7 @@ impl AuthorizationEndpoint {
                         "account_selection_required was answered",
                     );
                     return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0960, "account_selection_required",
-                        "The request names none of the accounts signed in here, and prompt=none forbids showing the account picker (OIDC Core section 3.1.2.6). Send login_hint or id_token_hint, or retry without prompt=none.");
+                        "The request names none of the accounts signed in here, and prompt=none forbids showing the account picker (OIDC Core section 3.1.2.6). Send login_hint or id_token_hint, or retry without prompt=none.").await;
                 }
             }
             return self.fail(
@@ -2259,7 +2265,7 @@ impl AuthorizationEndpoint {
                 codes::STS_OAUTH_0170,
                 "login_required",
                 "No session, and prompt=none forbids showing the login screen.",
-            );
+            ).await;
         }
         let return_to = format!(
             "{}/oauth2/authorize?{}{}",
@@ -2333,6 +2339,7 @@ impl AuthorizationEndpoint {
                     "server_error",
                     &e,
                 )
+                .await
             }
         }
     }
@@ -2342,7 +2349,7 @@ impl AuthorizationEndpoint {
     /// says needs an answer is asked on the screen, a public client's
     /// one-time Allow spent on the pass after it, and the scopes a global
     /// consent answered noted on the person's entry (#537).
-    fn with_consent(
+    async fn with_consent(
         &self,
         ask: &AuthorizeAsk,
         q: &Map<String, Json>,
@@ -2357,7 +2364,7 @@ impl AuthorizationEndpoint {
         let wants_consent =
             words(&s(q.get("prompt"))).iter().any(|p| p == "consent");
         let Some(screen) = self.consent.as_ref() else {
-            return self.issue(ask, q, types, session);
+            return self.issue(ask, q, types, session).await;
         };
         let register = &screen.register;
         let required = register.required();
@@ -2388,7 +2395,7 @@ impl AuthorizationEndpoint {
                     "\"{}\" has not consented {} for the client \"{}\", and prompt=none forbids showing the consent screen. Retry without prompt=none, or consent the scope for every user of this application at /admin/consent — which is what an application that must never interrupt anybody is configured with. oauth2.consentRequired turns the screen off entirely.",
                     username,
                     decision.names().iter().map(|o| format!("\"{}\"", o)).collect::<Vec<_>>().join(", "),
-                    client_id));
+                    client_id)).await;
             }
             // THE SAME `returnTo` THE SIGN-IN HOP USES, `prompt` dropped.
             let return_to = format!(
@@ -2454,6 +2461,7 @@ impl AuthorizationEndpoint {
                         "server_error",
                         &e,
                     )
+                    .await
                 }
             };
         }
@@ -2466,7 +2474,7 @@ impl AuthorizationEndpoint {
             .map(|r| s(r.get("scope")))
             .collect();
         register.note_applied(&username, &client_id, &applied);
-        self.issue(ask, q, types, session)
+        self.issue(ask, q, types, session).await
     }
 
     /// `authorizationReturnQuery(req, q)`: the request with `prompt`
@@ -2520,7 +2528,7 @@ impl AuthorizationEndpoint {
     }
 
     /// `issueAuthorizationResponse()` for a signed-in person.
-    fn issue(
+    async fn issue(
         &self,
         ask: &AuthorizeAsk,
         q: &Map<String, Json>,
@@ -2532,7 +2540,7 @@ impl AuthorizationEndpoint {
         let mode = s(q.get("response_mode"));
         let state = q.get("state").map(|v| s(Some(v)));
         let fragment = Self::uses_fragment(types, &mode);
-        let back = |code: ErrorCode, error: &str, description: &str| {
+        let back = async |code: ErrorCode, error: &str, description: &str| {
             self.redirect_back(
                 ask,
                 &redirect_uri,
@@ -2546,6 +2554,7 @@ impl AuthorizationEndpoint {
                 &client_id,
                 &s(q.get("ui_locales")),
             )
+            .await
             .marked(code)
         };
         let front_channel =
@@ -2558,7 +2567,8 @@ impl AuthorizationEndpoint {
                     "response_type \"{}\" is not supported.",
                     s(q.get("response_type"))
                 ),
-            );
+            )
+            .await;
         }
         let user = session.get("user").cloned().unwrap_or(Json::Null);
         let username = s(user.get("username"));
@@ -2598,6 +2608,7 @@ impl AuthorizationEndpoint {
                 Ok(r) => r,
                 Err(e) => {
                     return back(codes::STS_OAUTH_0154, "invalid_target", &e)
+                        .await
                 }
             };
         let reserved =
@@ -2616,10 +2627,11 @@ impl AuthorizationEndpoint {
             "",
         );
         if !refused.is_empty() {
-            return back(codes::STS_OAUTH_0155, "invalid_scope", &refused);
+            return back(codes::STS_OAUTH_0155, "invalid_scope", &refused)
+                .await;
         }
         if let Some(r) = self.scopes.refusal(&scope, &client_id) {
-            return back(r.code, "invalid_scope", &r.description);
+            return back(r.code, "invalid_scope", &r.description).await;
         }
         // Node asks it inside `asksForGated(scope)`, which the console's
         // admin scopes always are; the port says whether it is the console.
@@ -2649,7 +2661,8 @@ impl AuthorizationEndpoint {
                     codes::STS_ADMIN_0822,
                     "invalid_scope",
                     &s(narrowed.get("why")),
-                );
+                )
+                .await;
             }
             scope = s(narrowed.get("scope"));
         }
@@ -2682,7 +2695,7 @@ impl AuthorizationEndpoint {
             plan
         };
         if let Some(r) = plan.refusal {
-            return back(r.code, r.error, &r.description);
+            return back(r.code, r.error, &r.description).await;
         }
         // OIDC Core 5.5's claims request, parsed while the client is still
         // being talked to (`parseClaimsRequest(query.claims)`), and carried
@@ -2695,6 +2708,7 @@ impl AuthorizationEndpoint {
         {
             Some(Err(why)) => {
                 return back(codes::STS_OAUTH_0157, "invalid_request", &why)
+                    .await
             }
             Some(Ok(Some(parsed))) => parsed,
             _ => Json::Null,
@@ -2706,7 +2720,7 @@ impl AuthorizationEndpoint {
             &client_id,
             now,
         ) {
-            return back(code, "invalid_request", &description);
+            return back(code, "invalid_request", &description).await;
         }
         let sub = s(user.get("sub"));
         self.sign_on.note_client(
@@ -2769,31 +2783,33 @@ impl AuthorizationEndpoint {
                 .find(|(k, _)| k == "code")
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default();
-            let made = tokens.front_channel(
-                &ask.base,
-                &crate::token_endpoint::FrontChannel {
-                    user: user.clone(),
-                    client_id: client_id.clone(),
-                    scope: scope.clone(),
-                    resources: resources.clone(),
-                    session_id: session_id.clone(),
-                    session_authenticated: signed_in,
-                    auth_time: crate::js::to_number(&json!(view.auth_time)),
-                    amr: json!(view.methods),
-                    acr: json!(view.assurance_level),
-                    nonce: s(q.get("nonce")),
-                    grant: if code.is_empty() {
-                        "implicit".into()
-                    } else {
-                        "hybrid (authorization endpoint)".into()
+            let made = tokens
+                .front_channel(
+                    &ask.base,
+                    &crate::token_endpoint::FrontChannel {
+                        user: user.clone(),
+                        client_id: client_id.clone(),
+                        scope: scope.clone(),
+                        resources: resources.clone(),
+                        session_id: session_id.clone(),
+                        session_authenticated: signed_in,
+                        auth_time: crate::js::to_number(&json!(view.auth_time)),
+                        amr: json!(view.methods),
+                        acr: json!(view.assurance_level),
+                        nonce: s(q.get("nonce")),
+                        grant: if code.is_empty() {
+                            "implicit".into()
+                        } else {
+                            "hybrid (authorization endpoint)".into()
+                        },
+                        code,
+                        state: state.clone(),
+                        with_access: types.iter().any(|t| t == "token"),
+                        with_id: types.iter().any(|t| t == "id_token"),
+                        scope_claims: types.len() == 1,
                     },
-                    code,
-                    state: state.clone(),
-                    with_access: types.iter().any(|t| t == "token"),
-                    with_id: types.iter().any(|t| t == "id_token"),
-                    scope_claims: types.len() == 1,
-                },
-            );
+                )
+                .await;
             match made {
                 Err(a) => {
                     let body = a.json_body().cloned().unwrap_or(Json::Null);
@@ -2801,7 +2817,8 @@ impl AuthorizationEndpoint {
                         a.code.unwrap_or(codes::STS_OAUTH_0169),
                         &s(body.get("error")),
                         &s(body.get("error_description")),
-                    );
+                    )
+                    .await;
                 }
                 Ok(made) => {
                     if !made.access_token.is_empty() {
@@ -2856,6 +2873,7 @@ impl AuthorizationEndpoint {
             &client_id,
             &s(q.get("ui_locales")),
         )
+        .await
     }
 }
 

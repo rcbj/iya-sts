@@ -51,6 +51,7 @@ use crate::store::{
     open_database, pull_interval_ms, store_mode, MintedRunHistory,
     OriginKeeper, RunsReconcile, RUNS_HANDLE,
 };
+use crate::threads::Threads;
 
 /// Everything the runtime built, held for its lifetime. Later phases read
 /// the fields this one only holds.
@@ -70,6 +71,8 @@ pub struct Stack {
     pub http: Arc<sts_http::HttpLayer>,
     /// How busy this runtime is (#408): a request in flight is one.
     pub load: Arc<RuntimeLoad>,
+    /// This process's threads (rust/DESIGN.md 4.6.1).
+    pub threads: Threads,
     /// Rule 1: a request is served after what was committed before it.
     pub barrier: Arc<ReadBarrier>,
     /// Rule 2: a request that wrote is answered once its writes commit.
@@ -272,8 +275,12 @@ async fn jwks(
 
 /// 503 with `Retry-After`, marked with the refusal's code: rule 1's read
 /// barrier (`codes::STS_WORKER_0053`) or rule 2's commit gate
-/// (`codes::STS_STORE_0066`), each named where it is called.
-fn unavailable(code: sts_core::errors::ErrorCode) -> axum::response::Response {
+/// (`codes::STS_STORE_0066`), or the crypto threads' refusal
+/// (`threads.rs`), each named where it is called.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn unavailable(
+    code: sts_core::errors::ErrorCode,
+) -> axum::response::Response {
     use axum::response::IntoResponse;
     sts_http::mark(
         (
@@ -286,23 +293,48 @@ fn unavailable(code: sts_core::errors::ErrorCode) -> axum::response::Response {
     )
 }
 
-// A hot path (every request): no span of its own.
-async fn guarded(
+/// What stands in front of every request.
+#[derive(Clone)]
+struct Guard {
+    settings: Arc<Settings>,
+    registry: Arc<RealmRegistry>,
+    threads: Threads,
     load: Arc<RuntimeLoad>,
     barrier: Arc<ReadBarrier>,
     gate: Arc<CommitGate>,
+}
+
+// A hot path (every request): no span of its own.
+async fn guarded(
+    guard: Guard,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let _in_flight = load.enter();
+    // THE BATCH LANE FIRST (`admitBatch()`): what waits there is not yet in
+    // flight and holds nothing.
+    let _place = match guard
+        .threads
+        .admit(&guard.settings, &guard.registry, request.uri().path())
+        .await
+    {
+        Ok(place) => place,
+        Err(refused) => return *refused,
+    };
+    // The path without its query, which may hold a credential.
+    let _running = guard.threads.request.begin(format!(
+        "{} {}",
+        request.method(),
+        request.uri().path()
+    ));
+    let _in_flight = guard.load.enter();
     // The barrier's one refusal: never a stale answer.
-    if barrier.wait().await.is_err() {
+    if guard.barrier.wait().await.is_err() {
         return unavailable(codes::STS_WORKER_0053);
     }
-    let before = gate.mark();
+    let before = guard.gate.mark();
     let response = next.run(request).await;
     // The gate's one refusal: never the success of an uncommitted write.
-    match gate.hold(before).await {
+    match guard.gate.hold(before).await {
         Ok(()) => response,
         Err(_) => unavailable(codes::STS_STORE_0066),
     }
@@ -314,6 +346,7 @@ impl Stack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn build(settings: Arc<Settings>) -> Result<Stack, String> {
         let mode = Mode::shared(settings.clone());
+        let threads = Threads::start(&settings)?;
         // Every JWS verification in the process asks this from here on
         // (#1368): `crypto.js` requires the policy itself.
         sts_crypto::signature_policy::install(Arc::new(
@@ -332,6 +365,7 @@ impl Stack {
         );
         let handles = StoreHandles::new();
         let directory = Arc::new(MemoryDirectory::default());
+        let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
         // A database store: postgres, or the same store on MariaDB (#677).
@@ -501,11 +535,10 @@ impl Stack {
         let load = RuntimeLoad::new();
         // The threads a cluster run's body is handed to (#408): the tokio
         // runtime's workers, which here serve every request too.
-        let threads = std::thread::available_parallelism()
-            .map_or(1.0, |n| n.get() as f64);
+        let request_threads = threads.sizes.request as f64;
         let scheduler = Scheduler::with_extras(
             Schedules::new(settings.clone())
-                .with_request_workers(Arc::new(move || threads)),
+                .with_request_workers(Arc::new(move || request_threads)),
             Deps {
                 cluster,
                 claims,
@@ -523,7 +556,7 @@ impl Stack {
             // back — is read from minted persistence by id. Cells (#98) are
             // not ported.
             Extras {
-                loads: Some(load.clone()),
+                loads: Some(threads.loads(load.clone())),
                 history: Some(Arc::new(MintedRunHistory {
                     persistence: Arc::downgrade(&persistence),
                     handles: handles.clone(),
@@ -535,6 +568,8 @@ impl Stack {
             return Err("the scheduler was built twice".to_string());
         }
         scheduler.register_history_job()?;
+        scheduler
+            .register(threads.lateness_job(settings.clone(), &node_name))?;
         // Applies, in this process, what every other process committed to
         // the change log since this one last looked: per process, recorded
         // quietly, on persistence.pollInterval — every second on a store
@@ -771,6 +806,7 @@ impl Stack {
                 &handles,
                 Arc::new(sts_authn_api::wiring::DirectoryPorts {
                     directory: directory.clone(),
+                    index: index.clone(),
                     persistence: persistence.clone(),
                     registry: registry.clone(),
                     settings: settings.clone(),
@@ -785,6 +821,7 @@ impl Stack {
         let funnel: Arc<dyn sts_authn::ports::Records> =
             Arc::new(crate::identity_funnel::IdentityFunnel {
                 live: directory.clone(),
+                index: index.clone(),
                 persistence: persistence.clone(),
                 registry: registry.clone(),
                 settings: settings.clone(),
@@ -807,6 +844,7 @@ impl Stack {
             });
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
+                index: index.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),
@@ -817,6 +855,7 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                crypto: threads.crypto.clone(),
             },
         );
         // THE REALM CHOOSER in front of /admin, /portal and /report
@@ -839,6 +878,7 @@ impl Stack {
         // pending sign-ins, and the live directory.
         let directory_ports = Arc::new(sts_authn_api::wiring::DirectoryPorts {
             directory: directory.clone(),
+            index: index.clone(),
             persistence: persistence.clone(),
             registry: registry.clone(),
             settings: settings.clone(),
@@ -871,6 +911,7 @@ impl Stack {
                 tokens: tokens.clone(),
                 credentials: signin.signin.credentials.clone(),
                 records: records.clone(),
+                crypto: threads.crypto.clone(),
             });
         let authn_routes = signin
             .mount(&http, surfaces.clone(), settings.clone())
@@ -922,6 +963,9 @@ impl Stack {
                 logout: logout.logout.clone(),
                 identities,
                 audit: audit.clone(),
+                threads: threads.clone(),
+                node_name: node_name.clone(),
+                clustered,
             },
         );
         let authn_routes = authn_routes.merge(admin.router());
@@ -934,6 +978,7 @@ impl Stack {
             persistence.clone(),
             &lifecycle,
             &handles,
+            threads.crypto.clone(),
         );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
@@ -966,6 +1011,7 @@ impl Stack {
             node,
             http,
             load,
+            threads,
             barrier,
             gate,
             caches,
@@ -1023,7 +1069,7 @@ impl Stack {
         }
         // THE CERTIFICATE AUTHORITY (`pki.start()`, after the keystore and
         // before anything binds): the stored hierarchy read, or built where
-        // there is none — off the async threads, a key being a tenth of a
+        // there is none — on a crypto thread, a key being a tenth of a
         // second.
         let realms = self.registry.list();
         let authority = crate::pki::authority(
@@ -1039,7 +1085,9 @@ impl Stack {
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();
         let starting = authority.clone();
-        tokio::task::spawn_blocking(move || starting.start(&realm_ids))
+        self.threads
+            .crypto
+            .run(move || starting.start(&realm_ids))
             .await
             .map_err(|e| e.to_string())?;
         if self.pki.set(authority).is_err() {
@@ -1097,6 +1145,7 @@ impl Stack {
                 self.settings
                     .value_of("pki.publishCrlToDirectory")
                     .as_bool(),
+                self.threads.crypto.clone(),
             ));
             // ACME, EST and SCEP (23e-g): one registration, issuing through
             // the authority's `issue_enrolled()`.
@@ -1111,6 +1160,7 @@ impl Stack {
                     credentials: self.signin.signin.credentials.clone(),
                     claims: self.claims.clone(),
                     http: self.http.clone(),
+                    crypto: self.threads.crypto.clone(),
                 },
                 authority.clone(),
             );
@@ -1127,23 +1177,33 @@ impl Stack {
         // (#408), waits for what was committed before it (rule 1), and its
         // answer waits for its own writes (rule 2) — each refusal a 503 the
         // client may retry, never a stale or uncommitted answer.
-        let load = self.load.clone();
-        let barrier = self.barrier.clone();
-        let gate = self.gate.clone();
+        let guard = Guard {
+            settings: self.settings.clone(),
+            registry: self.registry.clone(),
+            threads: self.threads.clone(),
+            load: self.load.clone(),
+            barrier: self.barrier.clone(),
+            gate: self.gate.clone(),
+        };
+        let routes = routes.layer(axum::middleware::from_fn(
+            crate::threads::answer_the_refused,
+        ));
         self.http.wrap(routes).layer(axum::middleware::from_fn(
             move |request: axum::extract::Request,
                   next: axum::middleware::Next| {
-                let (load, barrier, gate) =
-                    (load.clone(), barrier.clone(), gate.clone());
-                async move { guarded(load, barrier, gate, request, next).await }
+                guarded(guard.clone(), request, next)
             },
         ))
     }
 
-    /// Writes what is pending and closes the store.
+    /// Finishes what is in flight, writes what is pending and closes the
+    /// store.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
         self.scheduler.stop();
+        // Before the last flush: a request in flight, and the work it has on
+        // a crypto thread, may still write.
+        self.threads.stop().await;
         // The last flush, then the cluster left and the origin released
         // (the store's `before_close` step), then the pool closed.
         if let Err(e) = self.persistence.stop().await {
@@ -1287,6 +1347,191 @@ mod tests {
         // The same set on the next fetch.
         let (_, again) = jwks_of(&stack, "/realm/acme/oauth2/jwks").await;
         assert_eq!(again, acme);
+        stack.stop().await;
+    }
+
+    /// Waits, a turn at a time, for what other tasks and threads do.
+    async fn until(what: &str, mut reached: impl FnMut() -> bool) {
+        for _ in 0..20_000 {
+            if reached() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        panic!("never reached: {what}");
+    }
+
+    /// Every crypto thread, held until the sender is dropped.
+    fn hold(stack: &Stack) -> std::sync::mpsc::Sender<()> {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Arc::new(std::sync::Mutex::new(held));
+        for _ in 0..stack.threads.sizes.crypto {
+            let held = held.clone();
+            let work = stack.threads.crypto.run(move || {
+                let held = held.lock().unwrap_or_else(|e| e.into_inner());
+                // An error is the sender gone, which is the release.
+                assert!(held.recv().is_err());
+            });
+            tokio::spawn(work);
+        }
+        release
+    }
+
+    fn password_grant(password: &str) -> Request<Body> {
+        let form = format!(
+            "grant_type=password&client_id=thr-flood&username=thr-ann\
+             &password={password}"
+        );
+        Request::post("/oauth2/token")
+            .header("host", "as.example")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("content-length", form.len())
+            .body(Body::from(form))
+            .unwrap()
+    }
+
+    /// A FLOOD OF SIGN-INS, on one request thread more than none to spare:
+    /// what waits for a crypto thread holds no request thread, the queue
+    /// takes what its limit says and no more, and every one it took is
+    /// answered.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_flood_of_sign_ins_leaves_the_request_threads_answering() {
+        const QUEUE: usize = 6;
+        const SENT: usize = 40;
+        let stack = Arc::new(
+            Stack::build(settings(json!({
+                "persistence": { "mode": "memory" },
+                "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
+            })))
+            .unwrap(),
+        );
+        stack.start().await.unwrap();
+        let router = stack.router();
+        let release = hold(&stack);
+        until("both threads held", || {
+            stack.threads.crypto.stats().busy == 2
+        })
+        .await;
+        let before = stack.threads.crypto.stats().refused;
+        let sent: Vec<_> = (0..SENT)
+            .map(|_| {
+                tokio::spawn(router.clone().oneshot(password_grant("invalid")))
+            })
+            .collect();
+        until("the queue full and the rest refused", || {
+            let s = stack.threads.crypto.stats();
+            s.waiting == QUEUE && s.refused - before == (SENT - QUEUE) as u64
+        })
+        .await;
+        // Not one sign-in has been answered from a crypto thread, and the
+        // request threads answer all the same.
+        for _ in 0..20 {
+            let answer = router
+                .clone()
+                .oneshot(
+                    Request::get("/nothing-here").body(Body::empty()).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), 404);
+        }
+        assert_eq!(stack.threads.crypto.stats().waiting, QUEUE);
+        drop(release);
+        let (mut checked, mut refused) = (0, 0);
+        for one in sent {
+            let answer = one.await.unwrap().unwrap();
+            match answer.status().as_u16() {
+                // `invalid` is the password development refuses.
+                400 => checked += 1,
+                503 => {
+                    assert_eq!(answer.headers()["retry-after"], "1");
+                    refused += 1;
+                }
+                other => panic!("answered {other}"),
+            }
+        }
+        assert_eq!((checked, refused), (QUEUE, SENT - QUEUE));
+        stack.stop().await;
+    }
+
+    /// A STOP LOSES NOTHING IT TOOK: the sign-ins in flight are answered,
+    /// and what comes after is refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_answers_what_is_in_flight() {
+        const SENT: usize = 12;
+        let stack = Arc::new(
+            Stack::build(settings(json!({
+                "persistence": { "mode": "memory" },
+                "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
+            })))
+            .unwrap(),
+        );
+        stack.start().await.unwrap();
+        let router = stack.router();
+        let release = hold(&stack);
+        let sent: Vec<_> = (0..SENT)
+            .map(|_| {
+                tokio::spawn(router.clone().oneshot(password_grant("invalid")))
+            })
+            .collect();
+        until("all of them waiting", || {
+            stack.threads.crypto.stats().waiting == SENT
+        })
+        .await;
+        let stopping = tokio::spawn({
+            let stack = stack.clone();
+            async move { stack.stop().await }
+        });
+        drop(release);
+        for one in sent {
+            assert_eq!(one.await.unwrap().unwrap().status(), 400);
+        }
+        stopping.await.unwrap();
+        let late = router.oneshot(password_grant("invalid")).await.unwrap();
+        assert_eq!(late.status(), 503);
+    }
+
+    /// The batch lane is held before anything else, and only for its paths.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn batch_traffic_past_its_share_is_refused() {
+        let stack = Stack::build(settings(json!({
+            "persistence": { "mode": "memory" },
+            "threads": { "request": 2 },
+            "workers": { "batchWorkerShare": 50, "batchConcurrency": 1,
+                         "batchQueueLimit": 1 },
+        })))
+        .unwrap();
+        stack.start().await.unwrap();
+        let router = stack.router();
+        let ask = |path: &str| {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            router.clone().oneshot(request)
+        };
+        let place = stack
+            .threads
+            .admit(&stack.settings, &stack.registry, "/scim/v2/Users")
+            .await
+            .unwrap();
+        assert!(place.is_some());
+        let waiting = tokio::spawn(ask("/scim/v2/Users"));
+        until("one waiting for the lane", || {
+            stack.threads.batch.stats().waiting == 1
+        })
+        .await;
+        for path in ["/scim/v2/Users", "/realm/acme/scim/v2/Users"] {
+            if path.starts_with("/realm/") {
+                stack
+                    .lifecycle
+                    .create("acme", "", "", "", &serde_json::Map::new(), false)
+                    .unwrap();
+            }
+            let answer = ask(path).await.unwrap();
+            assert_eq!(answer.status(), 503, "{path}");
+            assert_eq!(answer.headers()["retry-after"], "5");
+        }
+        assert_eq!(ask("/nothing-here").await.unwrap().status(), 404);
+        drop(place);
+        assert_ne!(waiting.await.unwrap().unwrap().status(), 503);
         stack.stop().await;
     }
 

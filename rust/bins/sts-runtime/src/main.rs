@@ -35,7 +35,8 @@
 //!    listener, the cell channel and the debugger — whose binding failures
 //!    are recorded rather than thrown, each when its phase ports it
 //!    ([`SocketOwners`]);
-//! 8. on SIGTERM or Ctrl-C, what is pending is written and the store closed.
+//! 8. on SIGTERM or Ctrl-C, what is in flight is finished, what is pending
+//!    is written and the store closed.
 //!
 //! WHAT IS WIRED, AND WHAT IS A SEAM. The store (memory, ldif, postgres
 //! and mariadb, with the origin adopted at the store's opening, the run
@@ -55,17 +56,20 @@
 
 mod admin_api;
 mod admin_families;
+mod admin_node;
 mod certificates;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;
 mod listeners;
+mod live_copy;
 mod oauth;
 mod pki;
 mod saml;
 mod solo;
 mod stack;
 mod store;
+mod threads;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -114,7 +118,7 @@ impl SocketOwners {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn listen(
         &mut self,
-        settings: &Settings,
+        settings: &Arc<Settings>,
         listeners: &Arc<Listeners>,
         host: &str,
     ) {
@@ -133,6 +137,7 @@ impl SocketOwners {
                 host,
                 port("ldap.port"),
                 handlers.clone(),
+                ldap_listener::limits_of(settings),
             )
             .await
             {
@@ -170,6 +175,7 @@ impl SocketOwners {
                     port("ldap.tlsPort"),
                     applied.context,
                     handlers,
+                    ldap_listener::limits_of(settings),
                 )
                 .await
                 {
@@ -612,7 +618,12 @@ fn main() {
     ) {
         fatal_line(&e);
     }
-    let runtime = match tokio::runtime::Runtime::new() {
+    // The request threads and the blocking threads (`threads.*`).
+    let sizes = sts_threads::sizes::ThreadSizes::from_settings(
+        &settings,
+        &sts_threads::container::Container::here(),
+    );
+    let runtime = match sizes.runtime() {
         Ok(r) => r,
         Err(e) => fatal(
             codes::STS_CORE_0093,

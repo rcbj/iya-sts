@@ -57,7 +57,7 @@ pub enum TokenReference<'a> {
 
 const KERBEROS_KEY_IDENTIFIER: &str = "http://docs.oasis-open.org/wss/\
      oasis-wss-kerberos-token-profile-1.1#Kerberosv5APREQSHA1";
-const BASE64: &str = "http://docs.oasis-open.org/wss/2004/01/\
+pub(crate) const BASE64: &str = "http://docs.oasis-open.org/wss/2004/01/\
      oasis-200401-wss-soap-message-security-1.0#Base64Binary";
 
 impl TokenReference<'_> {

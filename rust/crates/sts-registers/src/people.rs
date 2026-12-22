@@ -254,17 +254,29 @@ impl AccountState {
         }
     }
 
-    /// `isDisabled(who)`.
+    /// `isDisabled(who)`: the question every door asks. A directory that
+    /// cannot be read answers TRUE (#2865).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn is_disabled(&self, who: &str) -> bool {
+        self.disabled_state(who).refuses()
+    }
+
+    /// `disabledState(who)`: the same with "could not tell" kept apart,
+    /// for a caller that acts on the answer.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn disabled_state(&self, who: &str) -> AccountLock {
         let raw = js::trim(who);
         if raw.is_empty() || raw == "anonymous" {
-            return false;
+            return AccountLock::Enabled;
         }
-        self.credentials.account_disabled(raw) || {
+        self.credentials.account_disabled_state(raw).or_keyed(|| {
             let key = self.key_of(raw);
-            key != raw && self.credentials.account_disabled(&key)
-        }
+            if key == raw {
+                AccountLock::Enabled
+            } else {
+                self.credentials.account_disabled_state(&key)
+            }
+        })
     }
 
     /// `endEverything(who, opts)`: the global sign-out, for a disable.
@@ -330,7 +342,13 @@ impl AccountState {
                     .to_string()],
             );
         }
-        let was = self.is_disabled(&name);
+        // "Could not tell" is not "already so" (#2865): a change while the
+        // directory cannot be read is attempted, and its write says whether
+        // it took.
+        let was = match self.disabled_state(&name) {
+            AccountLock::Unknown => !disabled,
+            state => state == AccountLock::Disabled,
+        };
         let door = if !o.door.is_empty() {
             o.door.clone()
         } else if o.via == "api" {

@@ -190,7 +190,7 @@ impl TokenEndpoint {
             with_refresh: true,
             ..Mint::default()
         };
-        self.respond(self.issue(issuing, opts))
+        self.respond(self.issue(issuing, opts).await)
     }
 
     /// `POST /oauth2/device_authorization` (section 3.1): `dpop` is the

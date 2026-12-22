@@ -29,6 +29,7 @@ use sts_pki::authority::merge;
 use sts_pki::authority::surface::{self, Answer};
 use sts_pki::authority::{Authority, MemoryRows, PkiConfig, RowStore};
 use sts_store::key_sets::KeySets;
+use sts_threads::crypto::CryptoPool;
 
 /// The rows held here, written to the keystore behind.
 pub struct StoreRows {
@@ -240,18 +241,22 @@ fn respond(answer: Answer) -> Response {
 pub fn routes(
     authority: Arc<Authority>,
     publish_to_directory: bool,
+    crypto: Arc<CryptoPool>,
 ) -> axum::Router {
     let a = authority;
     let (crl, cer, bare, post, tail, index) =
         (a.clone(), a.clone(), a.clone(), a.clone(), a.clone(), a);
+    // A CRL and an OCSP answer are signed, so a crypto thread makes them.
+    let (crl_threads, post_threads, tail_threads) =
+        (crypto.clone(), crypto.clone(), crypto);
     axum::Router::new()
         .route(
             "/pki/crl/{scope}/{ca}",
             get(move |Path((scope, ca)): Path<(String, String)>| {
-                let a = crl.clone();
+                let (a, crypto) = (crl.clone(), crl_threads.clone());
                 async move {
                     respond(
-                        tokio::task::spawn_blocking(move || {
+                        crypto.run(move || {
                             surface::crl_for(&a, &scope, &ca)
                         })
                         .await
@@ -276,10 +281,10 @@ pub fn routes(
             .post(
                 move |Path((scope, ca)): Path<(String, String)>,
                       body: axum::body::Bytes| {
-                    let a = post.clone();
+                    let (a, crypto) = (post.clone(), post_threads.clone());
                     async move {
                         respond(
-                            tokio::task::spawn_blocking(move || {
+                            crypto.run(move || {
                                 surface::ocsp_post(&a, &scope, &ca, &body)
                             })
                             .await
@@ -297,10 +302,10 @@ pub fn routes(
                     String,
                     String,
                 )>| {
-                    let a = tail.clone();
+                    let (a, crypto) = (tail.clone(), tail_threads.clone());
                     async move {
                         respond(
-                            tokio::task::spawn_blocking(move || {
+                            crypto.run(move || {
                                 surface::ocsp_get(&a, &scope, &ca, &request)
                             })
                             .await
@@ -367,7 +372,11 @@ mod tests {
         let a = authority(&settings, &mode, None, Vec::new());
         let started = a.start(&[]);
         assert!(started.built, "{:?}", started);
-        let router = revocation_listener(routes(a, false));
+        let router = revocation_listener(routes(
+            a,
+            false,
+            sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
+        ));
         let call = |path: &str| Request::get(path).body(Body::empty()).unwrap();
         let r = router
             .clone()

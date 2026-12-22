@@ -28,7 +28,9 @@
 //   messages      wstrust.ts's own: where a credential is read in every
 //                 layout of the seats a token can be in, what handleRst()
 //                 reads of a request and answers by reading alone, and
-//                 every fault, action, reference and issued answer.
+//                 every fault, action, reference and issued answer;
+//   protection    wstrust-protection-vectors.js: encryption, signatures and
+//                 an application's own decryption key.
 //
 // The cases are read off the model rather than listed, so a message or a
 // flag it gains is a case with no change here. A builder is a tool, not
@@ -707,13 +709,10 @@ function credentialRequests(n, p) {
     });
   };
   seat('a reference', p.keyId(' _ref '));
-  seat('an assertion with no ID and a reference',
-       p.saml2('bob', null) + p.keyId('_ref'));
-  seat('an assertion with a blank ID and a reference',
-       p.saml2('bob', '  ') + p.keyId('_ref'));
-  seat('two assertions', p.saml2('one', '_1', p.audiences(['urn:1'])) +
-       p.saml2('two', '_2', p.audiences(['urn:2'])));
-  seat('a bare name', '<NameID>typed</NameID>');
+  seat('an assertion with no ID', p.saml2('bob', null));
+  seat('an assertion with a blank ID', p.saml2('bob', '  '));
+  seat('two audiences', p.saml2('one', '_1', p.audiences(['urn:1', ' urn:2 ',
+                                                          'urn:1', ''])));
   seat('a UsernameToken', p.ut('typed', 'x'));
   seat('text', 'typed');
   seat('delegates', p.saml2('bob', '_b', p.delegates(
@@ -1161,7 +1160,7 @@ function messageVectors(at, WsModel) {
            receivers: receivers, tokens: tokens, actions: actions };
 }
 
-function build(ROOT) {
+async function build(ROOT) {
   const at = function (name) {
     return require(path.join(ROOT, name));
   };
@@ -1185,7 +1184,13 @@ function build(ROOT) {
                        suiteSchema: Metadata.suiteSchema(),
                        live: liveVectors(at, Metadata) },
            mex: mexVectors(at('ws-trust/wstrust_mex'), WsModel),
-           messages: messageVectors(at, WsModel) };
+           messages: messageVectors(at, WsModel),
+           protection: await require('./wstrust-protection-vectors.js')
+             .build(at),
+           credentials: await require('./wstrust-credential-vectors.js')
+             .build(at),
+           operations: await require('./wstrust-operation-vectors.js')
+             .build(at) };
 }
 
-module.exports = { build: build };
+module.exports = { build: build, names: names, pieces: pieces };

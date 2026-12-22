@@ -17,6 +17,7 @@ members = [
   "crates/sts-core",
   "crates/sts-xacml",
   "crates/sts-oauth",
+  "crates/sts-oid4vc",
   "crates/sts-mgmt-api",
   "crates/sts-model",
   # The API types sts-model gathers (models/lib/rust_lib.mjs, `SPLIT`).
@@ -43,9 +44,12 @@ members = [
   "crates/sts-model-report",
   "crates/sts-guards",
   "crates/sts-tls",
+  "crates/sts-threads",
   "crates/sts-kerberos",
+  "crates/sts-kdc",
   "crates/sts-ldap",
   "crates/sts-policy",
+  "crates/sts-pdp",
   "crates/sts-directory",
   "crates/sts-registers",
   "crates/sts-audit",
@@ -55,8 +59,12 @@ members = [
   "crates/sts-authn-api",
   "crates/sts-logout",
   "crates/sts-saml",
+  "crates/sts-spiffe",
+  "crates/sts-scim",
   "crates/sts-ws-trust",
   "crates/sts-ws-federation",
+  "crates/sts-gnap",
+  "crates/sts-ssf",
   "crates/sts-enroll",
   "crates/sts-trust",
   "crates/sts-model-pep",
@@ -79,17 +87,21 @@ sts-core = { path = "crates/sts-core" }
 sts-crypto = { path = "crates/sts-crypto" }
 sts-pki = { path = "crates/sts-pki" }
 sts-store = { path = "crates/sts-store" }
+sts-threads = { path = "crates/sts-threads" }
 sts-cluster = { path = "crates/sts-cluster" }
 sts-http = { path = "crates/sts-http" }
 sts-xacml = { path = "crates/sts-xacml" }
 sts-oauth = { path = "crates/sts-oauth" }
+sts-oid4vc = { path = "crates/sts-oid4vc" }
 sts-mgmt-api = { path = "crates/sts-mgmt-api" }
 sts-model = { path = "crates/sts-model" }
 sts-xml = { path = "crates/sts-xml" }
 sts-tls = { path = "crates/sts-tls" }
 sts-kerberos = { path = "crates/sts-kerberos" }
+sts-kdc = { path = "crates/sts-kdc" }
 sts-ldap = { path = "crates/sts-ldap" }
 sts-policy = { path = "crates/sts-policy" }
+sts-pdp = { path = "crates/sts-pdp" }
 sts-directory = { path = "crates/sts-directory" }
 sts-registers = { path = "crates/sts-registers" }
 sts-audit = { path = "crates/sts-audit" }
@@ -99,8 +111,12 @@ sts-authn = { path = "crates/sts-authn" }
 sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
+sts-spiffe = { path = "crates/sts-spiffe" }
+sts-scim = { path = "crates/sts-scim" }
 sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
+sts-gnap = { path = "crates/sts-gnap" }
+sts-ssf = { path = "crates/sts-ssf" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-trust = { path = "crates/sts-trust" }
 sts-model-pep = { path = "crates/sts-model-pep" }
@@ -111,6 +127,8 @@ jsonschema = { version = "0.61", default-features = false }
 base64 = "0.23"
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The IANA zones a conditional access time window names (sts-pdp).
+chrono-tz = { version = "0.10", default-features = false, features = ["std", "case-insensitive"] }
 croner = "4"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "tokio", "service"] }

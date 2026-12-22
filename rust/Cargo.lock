@@ -910,6 +910,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "chrono-tz"
+version = "0.10.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
+dependencies = [
+ "chrono",
+ "chrono-tz-build",
+ "phf 0.12.1",
+ "uncased",
+]
+
+[[package]]
+name = "chrono-tz-build"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7d8d1efd5109b9c1cd3b7966bd071cdfb53bb6eb0b22a473a68c2f70a11a1eb"
+dependencies = [
+ "parse-zoneinfo",
+ "phf_codegen",
+ "phf_shared 0.12.1",
+ "uncased",
+]
+
+[[package]]
 name = "chunked_transfer"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3377,6 +3401,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "parse-zoneinfo"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3c406c9e2aa74554e662d2c2ee11cd3e73756988800be7e6f5eddb16fed4699"
+
+[[package]]
 name = "peg"
 version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3439,12 +3469,66 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phf"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
+dependencies = [
+ "phf_macros",
+ "phf_shared 0.12.1",
+]
+
+[[package]]
+name = "phf"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
- "phf_shared",
+ "phf_shared 0.13.1",
  "serde",
+]
+
+[[package]]
+name = "phf_codegen"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efbdcb6f01d193b17f0b9c3360fa7e0e620991b193ff08702f78b3ce365d7e61"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.12.1",
+]
+
+[[package]]
+name = "phf_generator"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cbb1126afed61dd6368748dae63b1ee7dc480191c6262a3b4ff1e29d86a6c5b"
+dependencies = [
+ "fastrand",
+ "phf_shared 0.12.1",
+]
+
+[[package]]
+name = "phf_macros"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d713258393a82f091ead52047ca779d37e5766226d009de21696c4e667044368"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.12.1",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "uncased",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
+dependencies = [
+ "siphasher",
+ "uncased",
 ]
 
 [[package]]
@@ -4734,6 +4818,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-model",
  "sts-store",
  "tokio",
@@ -4757,14 +4842,17 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-directory",
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
  "sts-policy",
  "sts-store",
+ "sts-threads",
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
  "url",
 ]
 
@@ -4840,7 +4928,9 @@ dependencies = [
  "sts-authn",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-pki",
+ "tokio",
  "tracing",
 ]
 
@@ -4898,9 +4988,26 @@ dependencies = [
  "sts-http",
  "sts-pki",
  "sts-store",
+ "sts-threads",
  "sts-tls",
  "tokio",
  "tower",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-gnap"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-pki",
+ "tokio",
  "tracing",
  "url",
 ]
@@ -4939,6 +5046,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-kdc"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "sts-kerberos",
+ "sts-pki",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sts-kerberos"
 version = "0.1.0"
 dependencies = [
@@ -4959,6 +5083,7 @@ dependencies = [
  "ldap3_proto",
  "serde",
  "serde_json",
+ "sts-core",
  "tokio-util",
  "tracing",
 ]
@@ -5022,6 +5147,7 @@ dependencies = [
  "sts-oauth",
  "sts-registers",
  "sts-store",
+ "sts-threads",
  "sts-xacml",
  "tokio",
  "tower",
@@ -5316,9 +5442,43 @@ dependencies = [
  "sts-http",
  "sts-registers",
  "sts-store",
+ "sts-threads",
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "sts-oid4vc"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "flate2",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-oauth",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-pdp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "chrono-tz",
+ "serde_json",
+ "sts-cache",
+ "sts-core",
+ "sts-crypto",
+ "sts-xacml",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5402,6 +5562,7 @@ dependencies = [
  "sts-registers",
  "sts-saml",
  "sts-store",
+ "sts-threads",
  "sts-tls",
  "sts-xacml",
  "tokio",
@@ -5425,6 +5586,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-scim"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "indexmap 2.14.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-directory",
+ "sts-ldap",
+ "thiserror",
+ "tracing",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-spiffe"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "num-bigint 0.5.1",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-ssf"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-pki",
+ "sts-registers",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-store"
 version = "0.1.0"
 dependencies = [
@@ -5444,6 +5661,17 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
+name = "sts-threads"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "tokio",
  "tracing",
 ]
 
@@ -5485,11 +5713,13 @@ name = "sts-ws-federation"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "openssl",
  "serde_json",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
  "sts-http",
+ "sts-pki",
  "sts-saml",
  "sts-ws-trust",
  "sts-xml",
@@ -5501,8 +5731,13 @@ dependencies = [
 name = "sts-ws-trust"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "openssl",
+ "regex",
  "serde_json",
  "sts-core",
+ "sts-crypto",
  "sts-saml",
  "sts-xml",
  "tracing",
@@ -5746,7 +5981,7 @@ dependencies = [
  "log",
  "parking_lot",
  "percent-encoding",
- "phf",
+ "phf 0.13.1",
  "pin-project-lite",
  "postgres-protocol",
  "postgres-types",
@@ -6040,6 +6275,15 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "uncased"
+version = "0.9.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1b88fcfe09e89d3866a5c11019378088af2d24c3fbd4f0543f96b479ec90697"
+dependencies = [
+ "version_check",
 ]
 
 [[package]]

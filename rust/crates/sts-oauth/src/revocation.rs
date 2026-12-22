@@ -13,19 +13,20 @@
 //!   stated: once that has passed (plus `oauth2.clockSkewS`) no verifier
 //!   accepts the token, and the purge drops it. An undated one is kept.
 //! * **The size cap, `oauth2.maxRevokedJtis`, is asked AT INSERT**, because
-//!   a bound cannot wait for a timer. At the cap it first drops every
-//!   revocation whose token has expired, which costs nothing; only if that
-//!   leaves no room does it FORGET ONE THAT STILL MATTERS — the one whose
-//!   token expires SOONEST, the smallest window in which a revoked token is
-//!   accepted again. An undated one sorts last (forgetting it re-opens a
-//!   token for good), the oldest first among equals. A cap lowered below the
-//!   register's size is met at the next revocation. Logged under
-//!   STS-OAUTH-0787 at most once a minute, with the count.
+//!   a bound cannot wait for a timer, and it FORGETS NO UNEXPIRED
+//!   REVOCATION (#2321, ASVS 5.0.0 8.3.2): a forgotten one makes a revoked
+//!   token good again, and a mass revocation would do it silently. At the
+//!   cap the revocations of expired tokens are dropped, which costs
+//!   nothing; if that leaves no room the register grows past the cap and
+//!   says so under STS-OAUTH-1024, at most once a minute. Each goes at its
+//!   token's expiry through the purge. The walk reads the whole register,
+//!   so it is made at most once a minute per realm.
 //!
 //! The token REGISTER (what `/admin/tokens` draws, and the `exp` a door
 //! that knows only the jti is dated from) is a separate store and comes with
 //! the token endpoint; a door here states the `exp` itself.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as Json};
@@ -38,6 +39,9 @@ use sts_core::settings::{keys, Settings};
 
 /// The store's name, Node's.
 pub const HANDLE: &str = "admin_stats.revokedJtis";
+
+/// `RECLAIM_EVERY_MS`: how often the cap may walk one realm's register.
+const RECLAIM_EVERY_MS: i64 = 60_000;
 
 /// Told of every NEWLY revoked jti, with the door that revoked it. It is
 /// called for its side effect and cannot fail a revocation.
@@ -58,8 +62,11 @@ pub struct RevokedTokens {
     lifecycle: Arc<RealmLifecycle>,
     settings: Arc<Settings>,
     set: RealmMap<Json>,
-    /// Forgotten since the last line, and when that line was written.
-    forgotten: Mutex<(u64, i64)>,
+    /// `reclaimedAt`: when each realm's register was last walked for
+    /// expired revocations.
+    reclaimed: Mutex<HashMap<String, i64>>,
+    /// `revocationsOverCapLoggedAt`.
+    over_cap_logged: Mutex<i64>,
     observer: Mutex<Option<Observer>>,
 }
 
@@ -77,7 +84,8 @@ impl RevokedTokens {
                 handles,
                 StoreSpec::persisted(HANDLE),
             ),
-            forgotten: Mutex::new((0, 0)),
+            reclaimed: Mutex::new(HashMap::new()),
+            over_cap_logged: Mutex::new(0),
             observer: Mutex::new(None),
         })
     }
@@ -149,55 +157,58 @@ impl RevokedTokens {
         self.set.delete(jti)
     }
 
-    /// `makeRoomForRevocation()`: room for one more under the cap.
-    /// Answers how many LIVE revocations were forgotten.
+    /// `makeRoomForRevocation()`: the expired revocations dropped at the
+    /// cap, and nothing else. Answers how many.
     fn make_room(&self, now_ms: i64) -> usize {
         let cap = self.settings.value(keys::OAUTH2_MAX_REVOKED_JTIS).as_int();
         if cap <= 0 || (self.set.len() as i64) < cap {
             return 0;
         }
-        let skew = self.skew_ms();
-        let mut live: Vec<(String, i64)> = Vec::new();
-        for (jti, value) in self.set.entries() {
-            let exp = revoked_exp_of(&value);
-            if exp > 0 && exp * 1000 + skew <= now_ms {
-                self.set.delete(&jti);
-            } else {
-                live.push((jti, if exp > 0 { exp } else { i64::MAX }));
+        let realm_id = realm::current_id();
+        let walk = {
+            let mut at = self
+                .reclaimed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let due = at
+                .get(&realm_id)
+                .is_none_or(|last| now_ms - last >= RECLAIM_EVERY_MS);
+            if due {
+                at.insert(realm_id.clone(), now_ms);
+            }
+            due
+        };
+        let mut dropped = 0;
+        if walk {
+            let skew = self.skew_ms();
+            for (jti, value) in self.set.entries() {
+                let exp = revoked_exp_of(&value);
+                if exp > 0 && exp * 1000 + skew <= now_ms {
+                    self.set.delete(&jti);
+                    dropped += 1;
+                }
             }
         }
-        let over = self.set.len() as i64 - cap + 1;
-        if over <= 0 {
-            return 0;
+        if self.set.len() as i64 >= cap {
+            let mut logged = self
+                .over_cap_logged
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if now_ms - *logged >= 60_000 {
+                *logged = now_ms;
+                tracing::warn!(
+                    "{}admin: the revoked-token register of realm \"{}\" \
+                     holds {} revocations, over oauth2.maxRevokedJtis ({}), \
+                     with no expired one to drop. Nothing is forgotten: each \
+                     goes when its token expires. Raise the setting.",
+                    tag(codes::STS_OAUTH_1024),
+                    realm_id,
+                    self.set.len(),
+                    cap
+                );
+            }
         }
-        // Stable, so a tie keeps the order the map holds them in.
-        live.sort_by_key(|(_, exp)| *exp);
-        let forgotten: Vec<String> = live
-            .into_iter()
-            .take(over as usize)
-            .map(|(j, _)| j)
-            .collect();
-        for jti in &forgotten {
-            self.set.delete(jti);
-        }
-        let mut count = self
-            .forgotten
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        count.0 += forgotten.len() as u64;
-        if now_ms - count.1 >= 60_000 {
-            tracing::warn!(
-                "{}admin: the revoked-token register reached oauth2.maxRevokedJtis ({}) with nothing expired \
-                 in it, so {} revocation(s) of unexpired tokens were forgotten, the soonest to expire first \
-                 (the latest was {}). Raise the setting.",
-                tag(codes::STS_OAUTH_0787),
-                cap,
-                count.0,
-                forgotten.last().map(String::as_str).unwrap_or("")
-            );
-            *count = (0, now_ms);
-        }
-        forgotten.len()
+        dropped
     }
 
     /// The revocation half of `purgeExpiredTokens()`: in every realm, the

@@ -13,6 +13,8 @@
 //! * [`answer`] — every answer held to its closed model (#1353).
 //! * [`gate`] — the access-token gate, whole; [`admin_scope`] — what a
 //!   realm administrator may not do.
+//! * [`security`] — which writes only a Security Administrator may make;
+//!   [`acts`] — the recent sign-in and the write budget a write is asked.
 //! * [`config_view`], [`setup`] — the configuration, mode, realm and status
 //!   operations over `sts-core`.
 //! * [`applications`] — the application registry's list and its own
@@ -30,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod acts;
 pub mod admin_scope;
 pub mod answer;
 pub mod applications;
@@ -45,5 +48,6 @@ pub mod request;
 pub mod router;
 pub mod routing;
 pub mod schema;
+pub mod security;
 pub mod setup;
 pub mod tables;

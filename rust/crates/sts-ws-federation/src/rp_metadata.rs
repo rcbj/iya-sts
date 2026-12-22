@@ -23,14 +23,15 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_credentials::js;
 use sts_crypto::xmldsig::{
-    key_type, verification_key_from, verify_xml_element_signature,
-    verify_xml_signature, xml_signature_key_problem, VerifyOptions, XmlPolicy,
+    verify_xml_element_signature, verify_xml_signature,
+    xml_signature_key_problem, VerifyOptions, XmlPolicy,
 };
 use sts_saml::assertion::strip_pem;
 use sts_saml::sp_signature::pem_of;
 use sts_ws_trust::model;
 use sts_xml::dom::{Document, NodeId};
 
+use crate::encryption::{recipient_of, Recipient};
 use crate::request::first_by_local;
 
 /// The one role that is a relying party's (section 3.1.2.5).
@@ -505,28 +506,22 @@ pub fn parse(xml: &str, names: &[String]) -> Result<Parsed, String> {
 /// `certificateProblem(value)`: what is wrong with a certificate a token
 /// would be encrypted to, or `None`.
 ///
-/// RSA is wrapped to and EC agreed with. ML-KEM (#2601) is a recipient in
-/// Node and not in `sts-crypto` yet, so here it is refused at the door
-/// rather than written and found unusable at a sign-in.
+/// The rule is the sign-in's own (`crate::encryption`), so a certificate
+/// written from a document is one a token can be encrypted to.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn certificate_problem(value: &str) -> Option<String> {
-    let found = match verification_key_from(Some(value), None) {
-        Ok(found) => found,
-        Err(e) => {
-            return Some(format!(
-                "it is not a certificate this service can read ({e})"
-            ))
-        }
-    };
-    match key_type(&found.key).as_str() {
-        "rsa" | "ec" => None,
-        other => Some(format!(
+    match recipient_of(value) {
+        Recipient::Usable(_) => None,
+        Recipient::Unreadable(why) => Some(format!(
+            "it is not a certificate this service can read ({why})"
+        )),
+        Recipient::Key(key_type) => Some(format!(
             "its key is {}, and XML Encryption here wraps to RSA, agrees \
              with EC or encapsulates to ML-KEM",
-            if other.is_empty() {
+            if key_type.is_empty() {
                 "of an unknown type"
             } else {
-                other
+                &key_type
             }
         )),
     }

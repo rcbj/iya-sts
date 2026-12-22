@@ -65,7 +65,7 @@ pub type Refusal = (ErrorCode, String);
 /// `fields` are in the order the response would have carried them.
 #[tracing::instrument(level = "debug", skip_all)]
 #[allow(clippy::too_many_arguments)]
-pub fn respond(
+pub async fn respond(
     signer: &dyn Signer,
     fields: &[(String, String)],
     registered: &Json,
@@ -146,6 +146,7 @@ pub fn respond(
     } else {
         signer
             .sign(&payload, "JWT", &sign_alg)
+            .await
             .map_err(|e| (codes::STS_OAUTH_0588, e))?
     };
     let alg = text("authorization_encrypted_response_alg");

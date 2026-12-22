@@ -213,11 +213,6 @@ impl AuthnPort for Replay {
         }
         text(self.call("authn", "beginAuthentication", json!([o])))
     }
-    fn last_authenticated_at(&self, s: &Value) -> f64 {
-        self.call("authn", "lastAuthenticatedAt", json!([s]))
-            .as_f64()
-            .unwrap_or(0.0)
-    }
     fn session_names_factor(&self, s: &Value, f: &Value) -> bool {
         truthy(&self.call("authn", "sessionNamesFactor", json!([s, f])))
     }
@@ -804,7 +799,6 @@ via_inner!(AuthnPort {
     fn clear_site_data_after_sign_out(&self, a: &Asked, r: &mut Reply) { self.inner.clear_site_data_after_sign_out(a, r) }
     fn arrival(&self, a: &Asked, r: &mut Reply) { self.inner.arrival(a, r) }
     fn begin_authentication(&self, o: &Value, a: Option<&Asked>) -> String { self.inner.begin_authentication(o, a) }
-    fn last_authenticated_at(&self, s: &Value) -> f64 { self.inner.last_authenticated_at(s) }
     fn session_names_factor(&self, s: &Value, f: &Value) -> bool { self.inner.session_names_factor(s, f) }
 });
 

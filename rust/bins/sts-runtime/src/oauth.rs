@@ -51,11 +51,13 @@ use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
 use sts_oauth::client_auth::{ClientAuth, MemoryAssertionHistory, SystemClock};
 use sts_oauth::clients::RegisterClients;
+use sts_oauth::token_endpoint::Awaited;
 use sts_oauth::token_endpoint::{Signer, TokenAsk, TokenEndpoint};
 use sts_registers::applications::AppEnv;
 use sts_registers::applications::ApplicationRegistry;
 use sts_store::key_sets::KeySets;
 use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 /// `AUTOPOST_SCRIPT`: submits the `form_post` page's form.
 const AUTOPOST_SCRIPT: &str = "(function () {\n  var f = document.getElementById(\"oauth2-form\");\n  if (f) { f.submit(); }\n})();\n";
@@ -88,6 +90,8 @@ pub struct OAuthParts {
     pub records: Arc<dyn sts_authn::ports::Records>,
     /// The audit log the application register's rows land in.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// The threads tokens are signed and passwords hashed on.
+    pub crypto: Arc<CryptoPool>,
 }
 
 /// The authorization server, built.
@@ -96,8 +100,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    pub live: Arc<MemoryDirectory>,
-    pub directory: Arc<Mutex<Directory>>,
+    copy: crate::live_copy::LiveCopy,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -215,12 +218,22 @@ impl sts_oauth::consent::ConsentDirectory for ConsentEntries {
 }
 
 /// The ambient realm's key set, as the JWKS reads it.
-struct RealmSigner(Arc<Persistence>);
+struct RealmSigner {
+    persistence: Arc<Persistence>,
+    threads: Arc<CryptoPool>,
+}
 
 impl RealmSigner {
+    fn over(&self) -> Result<sts_oauth::token_endpoint::KeySetSigner, String> {
+        Ok(sts_oauth::token_endpoint::KeySetSigner {
+            set: Arc::new(self.set()?),
+            threads: self.threads.clone(),
+        })
+    }
+
     fn set(&self) -> Result<sts_store::key_sets::KeySet, String> {
         let sets: Arc<KeySets> = self
-            .0
+            .persistence
             .key_sets()
             .ok_or_else(|| "no key set is held for this realm".to_string())?;
         sets.open(&sts_core::realm::current_id())
@@ -229,16 +242,13 @@ impl RealmSigner {
 }
 
 impl Signer for RealmSigner {
-    fn sign(
-        &self,
-        payload: &Map<String, Json>,
-        typ: &str,
-        alg: &str,
-    ) -> Result<String, String> {
-        sts_oauth::token_endpoint::KeySetSigner {
-            set: Arc::new(self.set()?),
-        }
-        .sign(payload, typ, alg)
+    fn sign<'a>(
+        &'a self,
+        payload: &'a Map<String, Json>,
+        typ: &'a str,
+        alg: &'a str,
+    ) -> Awaited<'a, Result<String, String>> {
+        Box::pin(async move { self.over()?.sign(payload, typ, alg).await })
     }
 
     fn refresh_keys(&self) -> Json {
@@ -248,10 +258,7 @@ impl Signer for RealmSigner {
     }
 
     fn verify_own(&self, token: &str, now_s: i64) -> Result<Json, String> {
-        sts_oauth::token_endpoint::KeySetSigner {
-            set: Arc::new(self.set()?),
-        }
-        .verify_own(token, now_s)
+        self.over()?.verify_own(token, now_s)
     }
 
     fn verify_own_signature(
@@ -259,10 +266,7 @@ impl Signer for RealmSigner {
         token: &str,
         now_s: i64,
     ) -> Result<Json, String> {
-        sts_oauth::token_endpoint::KeySetSigner {
-            set: Arc::new(self.set()?),
-        }
-        .verify_own_signature(token, now_s)
+        self.over()?.verify_own_signature(token, now_s)
     }
 }
 
@@ -346,41 +350,14 @@ fn tree_realm(tree: &Directory) -> Option<usize> {
     tree.realms().iter().position(|t| t.id == id)
 }
 
-/// The cn and DN of every group a person is in, by `member`,
-/// `uniqueMember` or the person's own `memberOf` (`groupsOfUser()`).
-fn groups_of(tree: &Directory, r: usize, dn: &str) -> Vec<(String, String)> {
-    use sts_directory::EntryExt as _;
-    let person = sts_ldap::service_dn::normalize_dn(Some(dn));
-    let claimed: Vec<String> = tree
-        .get(r, dn)
-        .map(|e| {
-            e.values("memberof")
-                .iter()
-                .map(|v| sts_ldap::service_dn::normalize_dn(Some(v)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let Some(t) = tree.realms().get(r) else {
-        return Vec::new();
-    };
-    let mut out: Vec<(String, String)> = t
-        .entries
-        .iter()
-        .filter(|(key, group)| {
-            !tree.group_rule(r, &group.dn, &group.attributes).is_empty()
-                && (["member", "uniquemember"].iter().any(|a| {
-                    group.values(a).iter().any(|v| {
-                        sts_ldap::service_dn::normalize_dn(Some(v)) == person
-                    })
-                }) || claimed.contains(key))
-        })
-        .map(|(_, g)| (g.dn.clone(), g.first("cn").unwrap_or("").to_string()))
-        .collect();
-    out.sort_by(|a, b| {
-        sts_ldap::service_dn::normalize_dn(Some(&a.0))
-            .cmp(&sts_ldap::service_dn::normalize_dn(Some(&b.0)))
-    });
-    out
+/// The DN and cn of every group a person is in, by their name, subject or
+/// DN: the groups that list them (`groupsOfUser()`, #1622).
+fn groups_of(tree: &Directory, r: usize, who: &str) -> Vec<(String, String)> {
+    tree.groups_of_person(r, who)
+        .groups
+        .into_iter()
+        .map(|g| (g.dn, g.cn))
+        .collect()
 }
 
 impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
@@ -531,11 +508,7 @@ impl sts_registers::port::RoleDirectory for RoleEntries {
         let Some(r) = tree_realm(&tree) else {
             return Vec::new();
         };
-        let dn = tree
-            .locate(r, name)
-            .map(|e| e.dn.clone())
-            .unwrap_or_else(|| format!("uid={},{}", name, tree.users_dn(r)));
-        groups_of(&tree, r, &dn)
+        groups_of(&tree, r, name)
             .into_iter()
             .map(|(_, cn)| cn)
             .collect()
@@ -744,30 +717,39 @@ impl sts_oauth::used_assertions::Sealer for UsedSealer {
 }
 
 /// The password grant's checks over the credential store (`door: 'ropc'`).
-struct RopcChecks(Arc<sts_credentials::credentials::Credentials>);
+struct RopcChecks {
+    credentials: Arc<sts_credentials::credentials::Credentials>,
+    crypto: Arc<CryptoPool>,
+}
 
 impl sts_oauth::token_endpoint::PasswordChecks for RopcChecks {
-    fn verify(
-        &self,
-        username: &str,
-        password: &str,
-    ) -> Result<String, (String, String)> {
+    fn verify<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+    ) -> Awaited<'a, Result<Result<String, (String, String)>, PoolError>> {
         let opts = sts_credentials::credentials::VerifyOptions::from_json(
             &json!({ "via": "the OAuth 2.0 password grant", "door": "ropc" }),
         );
-        let verdict = self.0.verify(username, password, &opts);
-        let reason = verdict.reason().to_string();
-        if verdict.ok() {
-            Ok(reason)
-        } else {
+        let credentials = self.credentials.clone();
+        let (name, password) = (username.to_string(), password.to_string());
+        Box::pin(async move {
+            let verdict = self
+                .crypto
+                .run(move || credentials.verify(&name, &password, &opts))
+                .await?;
+            let reason = verdict.reason().to_string();
+            if verdict.ok() {
+                return Ok(Ok(reason));
+            }
             let detail = verdict
                 .value
                 .get("detail")
                 .and_then(Json::as_str)
                 .unwrap_or("")
                 .to_string();
-            Err((reason, detail))
-        }
+            Ok(Err((reason, detail)))
+        })
     }
 
     // `mechanismsFor(username)`: `webauthn` for a key that counts as a
@@ -775,7 +757,7 @@ impl sts_oauth::token_endpoint::PasswordChecks for RopcChecks {
     // reads the same two). The emailed factor (#64, off by default) is
     // not in this runtime yet.
     fn second_factor(&self, username: &str) -> String {
-        let held = self.0.second_factor_demand(username);
+        let held = self.credentials.second_factor_demand(username);
         if held.get("key") == Some(&Json::Bool(true)) {
             "webauthn".into()
         } else if held.get("totp") == Some(&Json::Bool(true)) {
@@ -913,8 +895,10 @@ impl OAuthStack {
             .map(|s| s.to_string())
             .collect(),
         });
-        let signer: Arc<dyn Signer> =
-            Arc::new(RealmSigner(parts.persistence.clone()));
+        let signer: Arc<dyn Signer> = Arc::new(RealmSigner {
+            persistence: parts.persistence.clone(),
+            threads: parts.crypto.clone(),
+        });
         // The client-facing subject (OIDC Core section 8, #149).
         let pairwise = Arc::new(sts_oauth::pairwise::PairwiseSubjects {
             settings: settings.clone(),
@@ -1014,6 +998,7 @@ impl OAuthStack {
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
             signer: signer.clone(),
+            crypto: parts.crypto.clone(),
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 settings: settings.clone(),
@@ -1036,7 +1021,10 @@ impl OAuthStack {
                 ))),
                 Arc::new(|| chrono::Utc::now().timestamp_millis()),
             ))),
-            passwords: Some(Arc::new(RopcChecks(parts.credentials.clone()))),
+            passwords: Some(Arc::new(RopcChecks {
+                credentials: parts.credentials.clone(),
+                crypto: parts.crypto.clone(),
+            })),
             used: Some(used.clone()),
             records: Some(parts.records.clone()),
             requested: Some(Arc::new(
@@ -1209,6 +1197,12 @@ impl OAuthStack {
             channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
         });
         Arc::new(OAuthStack {
+            copy: crate::live_copy::LiveCopy::new(
+                settings.clone(),
+                parts.registry.clone(),
+                parts.live.clone(),
+                directory.clone(),
+            ),
             console_claim,
             logout,
             used,
@@ -1216,8 +1210,6 @@ impl OAuthStack {
             mode,
             registry: parts.registry,
             persistence: parts.persistence,
-            live: parts.live,
-            directory,
             catalogs: parts.catalogs,
             authorize,
             tokens,
@@ -1229,26 +1221,11 @@ impl OAuthStack {
     }
 
     /// The application register's directory, refilled from the live one:
-    /// every realm's tree, as the store restored it. Called once the store
+    /// what was written since the last request. Called once the store
     /// has opened, and before each request reads a client.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload_directory(&self) {
-        let domain = self.settings.value_of("global.domain");
-        let mut fresh = Directory::new(&sts_core::realm::base_dn_of_domain(
-            domain.as_str(),
-        ));
-        for realm in self.registry.list() {
-            if realm.id != sts_core::realm::DEFAULT_ID {
-                fresh.add_realm(&realm.id, &self.registry.base_dn_of(&realm));
-            }
-            let entries: Vec<_> =
-                self.live.realm_entries(&realm.id).into_values().collect();
-            fresh.restore(&realm.id, entries);
-        }
-        *self
-            .directory
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
+        self.copy.reload();
     }
 
     /// The ambient realm's key set, made where it has none yet, before an
@@ -1768,7 +1745,8 @@ impl OAuthStack {
         )
         .await;
         let answer = sts_oauth::used_assertions::ARRIVAL
-            .sync_scope(claimed.clone(), || self.authorize.answer(&ask));
+            .scope(claimed.clone(), self.authorize.answer(&ask))
+            .await;
         claimed.settle(&self.used, answer.status, 400).await;
         let mut response = answer.into_response();
         for line in arrival.cookies {
@@ -2125,9 +2103,8 @@ impl OAuthStack {
             &doc,
             chrono::Utc::now().timestamp(),
         );
-        match RealmSigner(self.persistence.clone())
-            .sign(&claims, "JWT", "RS256")
-        {
+        let signer = &self.tokens.signer;
+        match signer.sign(&claims, "JWT", "RS256").await {
             Ok(signed) => {
                 doc["signed_metadata"] = json!(signed);
             }

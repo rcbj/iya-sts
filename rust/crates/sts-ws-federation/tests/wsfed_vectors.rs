@@ -19,28 +19,27 @@
 
 #![allow(clippy::unwrap_used)] // a test file
 
+mod support;
+
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{known, ErrorCode};
-use sts_crypto::xmldsig::XmlPolicy;
-use sts_saml::assertion::{AttributeRow, XmlSigner};
-use sts_saml::authn_context::SessionFacts;
+use sts_crypto::xml_composites::XmlComposites;
+use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{
     endpoints_for, MetadataInputs, Published, Saml11Parts,
 };
-use sts_saml::saml11::Attribute11;
+use sts_saml::sp_signature::NoDoor;
+use sts_ws_federation::encryption::Encryption;
 use sts_ws_federation::metadata::{self, RoleFacts};
-use sts_ws_federation::page::{self, Post, Words};
+use sts_ws_federation::page;
 use sts_ws_federation::refusal::{Asker, Refusal};
 use sts_ws_federation::request::{
     action_of, fresh_enough, token_type_for, Action, Freshness, Params,
     STEP_UP_MARKER,
 };
-use sts_ws_federation::response::{
-    self, CustomAttributes, Facts, Person, RefusesRegistered,
-};
+use sts_ws_federation::response::{self, Facts};
 use sts_ws_federation::return_address::{resolve, Asked, ReplyAddresses};
 use sts_ws_federation::rp_metadata::{
     self, Application, NotWritten, Registry, ReplyState, Rules,
@@ -52,32 +51,10 @@ use sts_ws_federation::signin::{
 };
 use sts_ws_federation::signout::{self, Account, Reached, Whose};
 
-fn s(v: &Json) -> &str {
-    v.as_str().unwrap_or("")
-}
-
-fn b(v: &Json) -> bool {
-    v.as_bool().unwrap_or(false)
-}
-
-fn list(v: &Json) -> &[Json] {
-    v.as_array().map_or(&[], Vec::as_slice)
-}
-
-fn strings(v: &Json) -> Vec<String> {
-    list(v).iter().map(|x| s(x).to_string()).collect()
-}
-
-fn pairs(v: &Json) -> Vec<(String, String)> {
-    list(v)
-        .iter()
-        .map(|p| (s(&p[0]).to_string(), s(&p[1]).to_string()))
-        .collect()
-}
-
-fn params_of(v: &Json) -> Params {
-    Params::merged(&pairs(v), &[])
-}
+use support::{
+    b, custom_of, issue_of, list, page_of, pairs, params_of, person_of,
+    policy_of, refused, s, session_from, signer_of, strings, Keyed, Tally,
+};
 
 fn vectors() -> Option<Json> {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
@@ -86,91 +63,6 @@ fn vectors() -> Option<Json> {
     };
     let path = std::path::Path::new(&dir).join("wsfed-node.json");
     Some(serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap())
-}
-
-/// The failures of a set, printed a few at a time.
-#[derive(Default)]
-struct Tally {
-    cases: usize,
-    wrong: Vec<String>,
-}
-
-impl Tally {
-    fn same(&mut self, what: &str, ours: &str, node: &str) {
-        self.cases += 1;
-        if ours == node {
-            return;
-        }
-        let at = ours
-            .bytes()
-            .zip(node.bytes())
-            .position(|(x, y)| x != y)
-            .unwrap_or(ours.len().min(node.len()));
-        let cut = |t: &str| {
-            let from = at.saturating_sub(60);
-            String::from_utf8_lossy(
-                &t.as_bytes()[from.min(t.len())..(at + 160).min(t.len())],
-            )
-            .into_owned()
-        };
-        self.wrong.push(format!(
-            "{what} at {at}:\n  node {}\n  rust {}",
-            cut(node),
-            cut(ours)
-        ));
-    }
-
-    fn json(&mut self, what: &str, ours: &Json, node: &Json) {
-        self.same(what, &ours.to_string(), &node.to_string());
-    }
-
-    fn end(self, set: &str) {
-        eprintln!("{set}: {} compared", self.cases);
-        assert!(self.cases > 0, "{set}: nothing was compared");
-        assert!(
-            self.wrong.is_empty(),
-            "{set}: {} of {} differ\n{}",
-            self.wrong.len(),
-            self.cases,
-            self.wrong[..self.wrong.len().min(8)].join("\n")
-        );
-    }
-}
-
-/// The vector tool's translator: the key and its values, and a key no
-/// catalog has is a failure.
-struct Keyed(BTreeSet<String>);
-
-impl Keyed {
-    fn of(v: &Json) -> Keyed {
-        Keyed(strings(&v["keys"]).into_iter().collect())
-    }
-}
-
-impl Words for Keyed {
-    fn has(&self, key: &str) -> bool {
-        self.0.contains(key)
-    }
-
-    fn html(&self, key: &str, params: &[(&str, &str)]) -> String {
-        assert!(self.has(key), "no such message: {key}");
-        if params.is_empty() {
-            return format!("[{key}]");
-        }
-        let said: Vec<String> = params
-            .iter()
-            .map(|(k, v)| format!("{}:{}", json!(k), json!(v)))
-            .collect();
-        format!("[{key} {{{}}}]", said.join(","))
-    }
-
-    fn text(&self, key: &str, params: &[(&str, &str)]) -> String {
-        self.html(key, params)
-    }
-
-    fn html_attributes(&self) -> String {
-        " lang=\"en\" dir=\"ltr\"".to_string()
-    }
 }
 
 struct Parties<'a>(&'a Json);
@@ -237,22 +129,10 @@ impl SignOn for Case<'_> {
 }
 
 fn session_of(v: &Json, name: &str) -> Option<Session> {
-    let one = list(&v["sessions"])
+    list(&v["sessions"])
         .iter()
-        .find(|x| s(&x["name"]) == name)?;
-    let r = &one["record"];
-    Some(Session {
-        id: s(&r["id"]).to_string(),
-        username: s(&r["user"]["username"]).to_string(),
-        auth_time: one["authTime"].as_f64().unwrap(),
-        facts: SessionFacts {
-            authenticated: r["authenticated"] != json!(false),
-            amr: strings(&r["amr"]),
-            acr: s(&r["acr"]).to_string(),
-            via: s(&r["via"]).to_string(),
-        },
-        record: r.clone(),
-    })
+        .find(|x| s(&x["name"]) == name)
+        .map(session_from)
 }
 
 fn details_json(list: &[Detail]) -> Json {
@@ -302,58 +182,11 @@ fn node_issue(v: &Json) -> Json {
     out
 }
 
-fn refused(
-    t: &mut Tally,
-    what: &str,
-    r: &Refusal,
-    who: &Asker<'_>,
-    words: &Keyed,
-    node: &Json,
-) {
-    t.json(
-        what,
-        &json!({ "code": r.code.as_str(), "status": r.status,
-                 "title": r.title, "detail": r.detail }),
-        &json!({ "code": node["refused"]["code"],
-                 "status": node["refused"]["status"],
-                 "title": node["refused"]["title"],
-                 "detail": node["refused"]["detail"] }),
-    );
-    let p = r.page(words, who);
-    let rows: Vec<Json> = p
-        .diagnostics
-        .iter()
-        .map(|d| json!({ "label": d.label, "value": d.value }))
-        .collect();
-    let n = &node["page"];
-    t.json(
-        &format!("{what}, the page"),
-        &json!([
-            p.chooser,
-            p.status,
-            p.title,
-            p.message,
-            p.after,
-            p.background,
-            rows
-        ]),
-        &json!([
-            n["chooser"],
-            n["status"],
-            n["title"],
-            n["message"],
-            n["after"],
-            n["background"],
-            n["diagnostics"]
-        ]),
-    );
-}
-
 #[test]
 fn requests_come_to_nodes_answers() {
     let Some(v) = vectors() else { return };
     assert_eq!(s(&v["marker"]), STEP_UP_MARKER);
-    let words = Keyed::of(&v);
+    let words = Keyed::of(&v["keys"]);
     let now = v["now"].as_i64().unwrap();
     let mut t = Tally::default();
     for (i, one) in list(&v["requests"]).iter().enumerate() {
@@ -454,23 +287,6 @@ fn requests_come_to_nodes_answers() {
     t.end("requests");
 }
 
-fn issue_of(one: &Json) -> Issue {
-    let step_ups = b(&one["stepUps"]);
-    Issue {
-        realm: s(&one["realm"]).to_string(),
-        wreply: s(&one["wreply"]).to_string(),
-        token_type: s(&one["tokenType"]).to_string(),
-        path: if step_ups {
-            "/wsfed/initiate/x"
-        } else {
-            page::PASSIVE_PATH
-        }
-        .to_string(),
-        step_ups,
-        params: params_of(&one["params"]),
-    }
-}
-
 fn answer_of(g: &Json) -> GateAnswer {
     let text = |v: &Json| s(v).to_string();
     GateAnswer {
@@ -501,7 +317,7 @@ fn answer_of(g: &Json) -> GateAnswer {
 #[test]
 fn the_policys_answers_come_to_nodes_steps() {
     let Some(v) = vectors() else { return };
-    let words = Keyed::of(&v);
+    let words = Keyed::of(&v["keys"]);
     let mut t = Tally::default();
     for (i, one) in list(&v["gate"]).iter().enumerate() {
         let issue = issue_of(one);
@@ -542,48 +358,6 @@ fn the_policys_answers_come_to_nodes_steps() {
     t.end("the policy's answers");
 }
 
-fn policy_of(v: &Json) -> XmlPolicy {
-    XmlPolicy {
-        sha1_allowed: b(&v["sha1Allowed"]),
-        broken_algorithms: b(&v["brokenAlgorithms"]),
-        signature_algorithms: strings(&v["signatureAlgorithms"]),
-        accepted_signature_algorithms: strings(
-            &v["acceptedSignatureAlgorithms"],
-        ),
-        accepted_digest_algorithms: strings(&v["acceptedDigestAlgorithms"]),
-        pqc_only: b(&v["pqcOnly"]),
-        jose_signing_algorithms: strings(&v["joseSigningAlgorithms"]),
-        jose_accepted_algorithms: strings(&v["joseAcceptedAlgorithms"]),
-        omits_unapproved_curves: b(&v["omitsUnapprovedCurves"]),
-        min_rsa_bits: v["minRsaBits"].as_u64().unwrap() as u32,
-        rsa_exempt_keys: strings(&v["rsaExemptKeys"]),
-        rsa_grandfathered: None,
-    }
-}
-
-fn signer_of(v: &Json) -> XmlSigner {
-    let one = &v["signer"];
-    XmlSigner {
-        private_key_pem: s(&one["privateKeyPem"]).to_string(),
-        cert_pem: s(&one["certPem"]).to_string(),
-        chain_pem: strings(&one["chainPem"]),
-        sig_alg: s(&one["sigAlg"]).to_string(),
-        c14n_alg: s(&one["c14nAlg"]).to_string(),
-        policy: policy_of(&one["policy"]),
-    }
-}
-
-fn person_of(u: &Json) -> Person {
-    let text = |key: &str| s(&u[key]).to_string();
-    Person {
-        sub: text("sub"),
-        username: text("username"),
-        given_name: text("given_name"),
-        family_name: text("family_name"),
-        email: text("email"),
-    }
-}
-
 /// `prepare`, `sign`, `finish`, as the endpoint calls them.
 fn respond(
     one: &Json,
@@ -593,26 +367,14 @@ fn respond(
 ) -> Result<String, Refusal> {
     let issue = issue_of(one);
     let party = Parties(&v["parties"][0]);
-    let custom = CustomAttributes {
-        saml2: list(&one["custom"])
-            .iter()
-            .map(|a| AttributeRow {
-                name: s(&a["name"]).to_string(),
-                name_format: s(&a["nameFormat"]).to_string(),
-                values: strings(&a["values"]),
-                ..AttributeRow::default()
-            })
-            .collect(),
-        saml11: list(&one["custom"])
-            .iter()
-            .map(|a| Attribute11 {
-                name: s(&a["name"]).to_string(),
-                namespace: s(&a["namespace"]).to_string(),
-                values: strings(&a["values"]),
-            })
-            .collect(),
+    let custom = custom_of(&one["custom"], &one["custom"]);
+    let certificates = strings(&one["certificates"]);
+    let encryption = Encryption {
+        certificates: &certificates,
+        door: &NoDoor,
+        sends_weaker_than_asked: !b(&one["product"]),
+        composites: XmlComposites::default(),
     };
-    let sealer = RefusesRegistered(|_: &str| b(&one["encrypts"]));
     let prepared = response::prepare(
         &issue,
         session,
@@ -626,18 +388,18 @@ fn respond(
             assertion_id: s(&one["answer"]["id"]).to_string(),
             custom: &custom,
         },
-        &sealer,
+        &encryption,
     )?;
     let signed = prepared
         .sign(signer)
         .map_err(|e| Refusal::not_signed(&issue.realm, &e))?;
-    response::finish(&issue, signed, &sealer)
+    response::finish(&issue, signed)
 }
 
 #[test]
 fn responses_are_nodes_bytes() {
     let Some(v) = vectors() else { return };
-    let words = Keyed::of(&v);
+    let words = Keyed::of(&v["keys"]);
     let signer = signer_of(&v);
     let broken = XmlSigner {
         private_key_pem: s(&v["brokenKey"]).to_string(),
@@ -656,33 +418,13 @@ fn responses_are_nodes_bytes() {
         let issue = issue_of(one);
         match respond(one, &v, &session, key) {
             Ok(wresult) => {
-                let hold = b(&one["held"]);
-                let mut scripts = sts_http::scripts::ScriptSet::new();
                 let node_page = s(&node["sent"]);
-                // The nonce is the response's own.
-                let tag = if hold {
-                    String::new()
-                } else {
-                    let tag = scripts.tag(
-                        page::AUTOPOST_PATH,
-                        &sts_http::scripts::integrity_of(
-                            page::AUTOPOST_SCRIPT.as_bytes(),
-                        ),
-                        false,
-                    );
-                    with_nonce(&tag, &nonce_in(node_page))
-                };
-                let ours = page::sign_in_response_document(
-                    &Post {
-                        wreply: &issue.wreply,
-                        wresult: &wresult,
-                        wctx: issue.params.get("wctx"),
-                        realm: &issue.realm,
-                        token_type: &issue.token_type,
-                        hold: hold.then_some("REMEMBERCANCEL"),
-                    },
+                let ours = page_of(
+                    &issue,
+                    &wresult,
+                    b(&one["held"]),
                     &words,
-                    &tag,
+                    node_page,
                 );
                 t.same(&what, &ours, node_page);
                 t.json(
@@ -713,20 +455,10 @@ fn responses_are_nodes_bytes() {
     t.end("responses");
 }
 
-fn nonce_in(page: &str) -> String {
-    page.split_once(" nonce=\"")
-        .and_then(|(_, rest)| rest.split_once('"'))
-        .map_or(String::new(), |(nonce, _)| nonce.to_string())
-}
-
-fn with_nonce(tag: &str, nonce: &str) -> String {
-    tag.replace(&nonce_in(tag), nonce)
-}
-
 #[test]
 fn the_parts_are_nodes() {
     let Some(v) = vectors() else { return };
-    let words = Keyed::of(&v);
+    let words = Keyed::of(&v["keys"]);
     let parts = &v["parts"];
     let mut t = Tally::default();
     for one in list(&parts["tokenTypes"]) {
@@ -852,7 +584,7 @@ fn the_parts_are_nodes() {
 #[test]
 fn sign_outs_are_nodes_pages() {
     let Some(v) = vectors() else { return };
-    let words = Keyed::of(&v);
+    let words = Keyed::of(&v["keys"]);
     let parties = &v["parties"][0];
     let declared = |realm: &str| {
         Parties(parties)
@@ -1172,17 +904,6 @@ fn a_relying_partys_metadata_is_read_and_consumed_as_nodes() {
         );
         let node = &one["answer"];
         let what = format!("consume {}", one["name"]);
-        if s(&one["name"]).starts_with("an ML-KEM key") {
-            // DELIBERATE, until `sts-crypto` encapsulates to ML-KEM: the
-            // key is refused at the door, where Node registers it.
-            if s(&one["code"]).is_empty() {
-                let no = answer.unwrap_err();
-                assert_eq!(no.code.as_str(), "STS-WSFED-0041".to_string());
-                assert_eq!(*entry.wrote.borrow(), Json::Null);
-                t.cases += 1;
-                continue;
-            }
-        }
         t.json(
             &format!("{what}, written"),
             &entry.wrote.borrow(),

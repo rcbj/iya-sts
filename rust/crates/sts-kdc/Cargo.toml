@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-kdc"
+version = "0.1.0"
+description = "The Kerberos KDC's decisions as a library: NDR, the PAC, principals, trusts, delegation and the AS and TGS exchanges. Bytes in, bytes out; no sockets, no routes, no timers."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-cluster.workspace = true
+sts-core.workspace = true
+sts-crypto.workspace = true
+sts-kerberos.workspace = true
+sts-pki.workspace = true
+base64.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

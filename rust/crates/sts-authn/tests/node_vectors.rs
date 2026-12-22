@@ -170,7 +170,12 @@ fn run(step: &Value, s: &Sessions) -> Got {
             json!({"session": session, "detail": detail})
         }
         "sessionOf" => {
-            json!({"session": s.session_of(&request(&text("cookie")), false)})
+            let r = request(&text("cookie"));
+            json!({"session": if input["toEnd"] == json!(true) {
+                s.session_to_end(&r)
+            } else {
+                s.session_of(&r, false)
+            }})
         }
         "notePresented" => json!({"reported": s.note_presented(
             &text("sid"), &text("via"), None, &text("application"))}),

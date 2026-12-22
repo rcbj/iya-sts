@@ -44,7 +44,7 @@ use crate::jwt_access_token::{JwtAccessTokens, OIDC_SCOPES};
 
 /// `applications.API_PERMISSIONS`: each API's object, the base its
 /// permissions are named under, and the permission words it defines.
-pub const API_PERMISSIONS: [(&str, &str, &[&str]); 5] = [
+pub const API_PERMISSIONS: [(&str, &str, &[&str]); 6] = [
     (
         "sts-management-api",
         "urn:sts:admin-api:",
@@ -55,22 +55,28 @@ pub const API_PERMISSIONS: [(&str, &str, &[&str]); 5] = [
             "admin:console",
             "owner:read",
             "owner:write",
+            "xacml:pep-audit",
         ],
     ),
     (
         "sts-account-api",
         "urn:sts:account-api:",
-        &["account:manage"],
+        &["account:manage", "account:read", "ssh:certificate"],
     ),
     (
         "sts-report-api",
         "urn:sts:report-api:",
-        &["report:use", "report:admin"],
+        &["report:use", "report:admin", "report:read"],
     ),
     (
         "sts-authzen-api",
         "urn:sts:authzen-api:",
         &["authzen:evaluate"],
+    ),
+    (
+        "sts-xacml-pep-api",
+        "urn:sts:xacml-pep-api:",
+        &["xacml:pep"],
     ),
     (
         "sts-uma-protection-api",
@@ -108,7 +114,12 @@ pub fn protected_scopes(settings: &Settings) -> Vec<String> {
         text("scim.scopeRead", "scim:read"),
         text("scim.scopeWrite", "scim:write"),
         "device:compliance".to_string(),
+        "xacml:pep-audit".to_string(),
+        "xacml:pep".to_string(),
         "account:manage".to_string(),
+        "account:read".to_string(),
+        "report:read".to_string(),
+        "ssh:certificate".to_string(),
         "authzen:evaluate".to_string(),
         "uma_protection".to_string(),
     ];
@@ -176,7 +187,7 @@ pub struct ScopePolicy {
     pub mode: Arc<Mode>,
     pub clients: Arc<dyn Clients>,
     /// `credentialScopes()`: the realm's OpenID4VCI scopes, which join the
-    /// default set.
+    /// default set while `oauth2.undeclaredClientScopes` is `legacy`.
     pub credential_scopes: Vec<String>,
 }
 
@@ -226,9 +237,19 @@ impl ScopePolicy {
         })
     }
 
-    /// `defaultScopes()`.
+    /// `defaultScopes()`: what a client that declares nothing may be
+    /// issued, by `oauth2.undeclaredClientScopes` (#1589): `openid` alone,
+    /// the default and what any value but the other two is read as;
+    /// `identity`, OpenID Connect's scopes without `offline_access`; or
+    /// `legacy`, all of them and this realm's credential scopes. Only
+    /// product reads the answer.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn default_scopes(&self) -> Vec<String> {
+        let which = self.settings.value_of("oauth2.undeclaredClientScopes");
+        let legacy = which.as_str() == "legacy";
+        if !legacy && which.as_str() != "identity" {
+            return vec!["openid".to_string()];
+        }
         let key_binding = !matches!(
             self.settings.value_of("oauth2.keyBinding"),
             SettingValue::Bool(false)
@@ -236,8 +257,12 @@ impl ScopePolicy {
         let mut out: Vec<String> = OIDC_SCOPES
             .iter()
             .filter(|one| key_binding || **one != "bound_key")
+            .filter(|one| legacy || **one != "offline_access")
             .map(|s| s.to_string())
             .collect();
+        if !legacy {
+            return out;
+        }
         for one in &self.credential_scopes {
             if !one.is_empty() && !out.contains(one) {
                 out.push(one.clone());
@@ -340,7 +365,8 @@ impl ScopePolicy {
                     match &judged.declared {
                         Some(list) => format!("its list is {}.", quoted(list)),
                         None => format!(
-                            "it declares none, so it may have the default set: {}.",
+                            "it declares none, so it may have the default set \
+                             oauth2.undeclaredClientScopes gives (#1589): {}.",
                             quoted(&self.default_scopes())
                         ),
                     },

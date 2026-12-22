@@ -1627,9 +1627,11 @@ export function renderRustManagementOperations(served) {
 
 // THE DIRECTORY'S OWN TABLES, FOR `sts-directory` (#444, phase 4).
 //
-// `ldap/ldap_server.js` and `common/domain_map.ts` read seven generated
+// `ldap/ldap_server.js`, `common/domain_map.ts` and
+// `common/protected_fields.ts` read eight generated
 // tables: the name lists (`directory.names.json`), the facts and links
-// (`directory.facts.json`, `directory.links.json`), every authored object's
+// (`directory.facts.json`, `directory.links.json`), the protected fields
+// (`directory.protected.json`, #2971), every authored object's
 // `<id>.schema.json` and `<id>.fields.json`, and the concepts
 // (`domain.json`). The Rust directory reads the SAME tables, bundled into one
 // file so the crate carries one include and one drift check: each member is
@@ -1642,7 +1644,8 @@ export function renderRustManagementOperations(served) {
 /**
  * The directory's generated tables, bundled for the Rust directory.
  *
- * @param tables - `{ names, facts, links, concepts, schemas, fields }`, each
+ * @param tables - `{ names, facts, links, concepts, schemas, fields,
+ *   protectedFields }`, each
  *   what generate.mjs writes: `schemas` and `fields` by object id
  * @returns the text of `rust/crates/sts-directory/src/generated/
  *   directory.json`
@@ -1664,7 +1667,8 @@ export function renderRustDirectory(tables) {
     links: tables.links,
     schemas: sorted(tables.schemas),
     fields: sorted(tables.fields),
-    concepts: tables.concepts
+    concepts: tables.concepts,
+    protected: sorted(tables.protectedFields)
   };
   log.debug("Leaving renderRustDirectory().");
   return JSON.stringify(bundle, null, 1) + '\n';

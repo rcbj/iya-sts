@@ -101,6 +101,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetUserPseudonyms => Some(Handler::UsersAction),
         Operation::GetGroups
         | Operation::GetUsers
+        | Operation::GetWorkerPools
+        | Operation::GetNodeHealth
+        | Operation::CollectGarbage
         | Operation::GrantGlobalConsent
         | Operation::GrantAdminRole
         | Operation::GetAdminRoles

@@ -6627,6 +6627,16 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./xacml-vectors.js').build(ROOT);
                    } },
                  { file: 'krb5-codec-node.json', build: krb5Codec },
+                 // The Kerberos KDC's: tests/tools/kdc-vectors.js.
+                 { file: 'kdc-node.json',
+                   build: function () {
+                     return require('./kdc-vectors.js').build(ROOT);
+                   } },
+                 // Its pre-authentication: kdc-preauth-vectors.js.
+                 { file: 'kdc-preauth-node.json',
+                   build: function () {
+                     return require('./kdc-preauth-vectors.js').build(ROOT);
+                   } },
                  // /admin-api, in process (#444, phase 4): mgmt-api-vectors.js.
                  { file: 'mgmt-api-node.json',
                    build: function () {
@@ -6700,6 +6710,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./oauth7-vectors.js').build(ROOT);
                    } },
+                 // The service's own policy decisions (#444 phase 4,
+                 // sts-pdp): tests/tools/pdp-vectors.js.
+                 { file: 'pdp-node.json',
+                   build: function () {
+                     return require('./pdp-vectors.js').build(ROOT);
+                   } },
                  // The WS-Security message signature (#444 phase 7, the
                  // `saml` slice): tests/tools/wssec-vectors.js.
                  { file: 'wssec-node.json',
@@ -6712,6 +6728,24 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./saml-vectors.js').build(ROOT);
                    } },
+                 // OpenID4VCI, OpenID4VP, DID Core and the credential
+                 // formats (#444, `sts-oid4vc`).
+                 { file: 'oid4vc-node.json',
+                   build: function () {
+                     return require('./oid4vc-vectors.js').build(ROOT);
+                   } },
+                 // SCIM 2.0's resources, filters and operations (#444 phase
+                 // 7, the `scim` slice): tests/tools/scim-vectors.js.
+                 { file: 'scim-node.json',
+                   build: function () {
+                     return require('./scim-vectors.js').build(ROOT);
+                   } },
+                 // SPIFFE's ids, model and attestation (#444 phase 9, the
+                 // `spiffe` slice): tests/tools/spiffe-vectors.js.
+                 { file: 'spiffe-node.json',
+                   build: function () {
+                     return require('./spiffe-vectors.js').build(ROOT);
+                   } },
                  // WS-Trust's message model and capabilities (#444 phase
                  // 7, the `ws-trust` slice): tests/tools/wstrust-vectors.js.
                  { file: 'wstrust-node.json',
@@ -6723,6 +6757,25 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'wsfed-node.json',
                    build: function () {
                      return require('./wsfed-vectors.js').build(ROOT);
+                   } },
+                 // GNAP's documents, rights, limits and grants (#444 phase
+                 // 8, the `gnap` slice): tests/tools/gnap-vectors.js.
+                 { file: 'gnap-node.json',
+                   build: function () {
+                     return require('./gnap-vectors.js').build(ROOT);
+                   } },
+                 // Shared Signals, CAEP and RISC (#444 phase 9, the `ssf`
+                 // slice): tests/tools/ssf-vectors.js.
+                 { file: 'ssf-node.json',
+                   build: function () {
+                     return require('./ssf-vectors.js').build(ROOT);
+                   } },
+                 // Its token encryption (#2981):
+                 // tests/tools/wsfed-encryption-vectors.js.
+                 { file: 'wsfed-encryption-node.json',
+                   build: function () {
+                     return require('./wsfed-encryption-vectors.js')
+                       .build(ROOT);
                    } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
