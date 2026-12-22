@@ -689,7 +689,10 @@ class AuthzenSurface {
    * state. The resource id is an owner when the delegation register
    * accepts it as a party. A stored relationship whose delegate is
    * this subject and whose resources name that id contributes its
-   * delegator. The request's context is not an owner.
+   * delegator. The rows are that delegate's, including a revoked or
+   * expired one: `live()` later decides the relationship is live.
+   * The request's context is not an owner, and `authority` on the
+   * index is not an owner.
    *
    * @param subjectId - the agent
    * @param resourceId - the question's resource id
@@ -711,7 +714,7 @@ class AuthzenSurface {
         seen[resourceId] = true;
         owners.push(resourceId);
       }
-      const listed = delegations.list() || {};
+      const listed = delegations.delegatorsOf(subjectId) || {};
       const rows = listed.relationships || [];
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];
@@ -788,8 +791,10 @@ class AuthzenSurface {
   }
 
   /**
-   * One live execution session for this agent, from the session
-   * store. An ended session is not live. The request does not name it.
+   * One live execution session for this agent, from that agent's
+   * index. The first live row is the one a walk of the store would
+   * have reached first. An ended session is not live, and a second
+   * live session is left in place. The request does not name it.
    *
    * @param subjectId - the agent
    * @returns the session, or null
@@ -800,7 +805,7 @@ class AuthzenSurface {
     let found: any = null;
     try {
       const sessions = require('../common/agent_sessions');
-      const listed = sessions.list() || {};
+      const listed = sessions.forAgent(subjectId) || {};
       const rows = listed.sessions || [];
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];
