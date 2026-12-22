@@ -4484,7 +4484,14 @@ class WsTrust {
    * today's call with no host. A request with no agent party does not
    * ask. A SOAP element is not a host. Read `ok` before `applies`: a
    * refusal has `applies` true and is not issued. `applies === false`
-   * keeps today's token. The confirmation is the intersection.
+   * keeps today's token. The confirmation is the intersection. When
+   * that projection applies and has passed, and this request already
+   * has the agent, the relationship id and the session id, the risk
+   * facts are read. They are not read before that answer is known.
+   * A missing id is not invented and does not refuse a projection
+   * that already passed. A facts refusal issues nothing. A pass
+   * leaves the scopes and audiences as they stand. No score is
+   * sent, and a low level grants nothing.
    *
    * @param auth - `authenticate()`'s answer
    * @param audience - the AppliesTo
@@ -4639,6 +4646,53 @@ class WsTrust {
       };
       log.debug("Leaving WsTrust.projectDelegation(). Unchanged.");
       return answer;
+    }
+    // A missing relationship id or session id is not filled in, and
+    // this slice does not add a refusal on top of a projection that
+    // already passed without those ids.
+    const placedSession = typeof input.sessionId === 'string' ?
+      input.sessionId : '';
+    if (projected.ok === true && projected.applies === true &&
+        agentId.trim() !== '' && relationshipId.trim() !== '' &&
+        placedSession.trim() !== '') {
+      let assessed: any = null;
+      let failed = false;
+      try {
+        const facts = require('../risk/agent_facts');
+        const realms = require('../common/realms');
+        assessed = facts.evaluate({
+          subject: agentId,
+          relationshipId: relationshipId,
+          sessionId: placedSession,
+          realm: realms.currentId()
+        });
+      } catch (e) {
+        // The risk read threw. That is not a grant: nothing is
+        // issued. A request with no agent never reaches here.
+        log.debug("Caught in WsTrust.projectDelegation(): " +
+          ((e && e.message) || e));
+        failed = true;
+      }
+      if (failed || !assessed || assessed.ok !== true) {
+        let factsCode = '';
+        if (assessed) {
+          factsCode = String(errorCodes.codeOf(assessed) || '');
+        }
+        if (!factsCode) {
+          factsCode = 'STS-AGENT-0105';
+        }
+        let factsWhy = 'The agent projection refused this request.';
+        const errors = assessed && assessed.errors;
+        if (errors && errors.length) {
+          factsWhy = String(errors[0]);
+        }
+        answer = {
+          ok: false, applies: true, errorCode: factsCode,
+          why: factsWhy, confirmation: null
+        };
+        log.debug("Leaving WsTrust.projectDelegation(). Refused.");
+        return answer;
+      }
     }
     answer = {
       ok: true, applies: true, errorCode: '', why: '',

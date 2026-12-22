@@ -2971,7 +2971,14 @@ class GnapGrants {
    * index. One host is `evaluate`'s second argument. None, or two,
    * is today's call with no host. A request with no agent party
    * does not ask. A host id on the request is not read. The caller
-   * branches on `applies` and `ok`.
+   * branches on `applies` and `ok`. When that call applies and has
+   * passed, and this derivation already has the agent, the
+   * relationship id and the session id, the risk facts are read.
+   * They are not read before that answer is known. A missing id is
+   * not invented and does not refuse a projection that already
+   * passed. A facts refusal issues nothing. A pass leaves the
+   * scopes as they stand. No score is sent, and a low level grants
+   * nothing.
    *
    * @param grant - the derived grant
    * @param app - the deriving resource server
@@ -3002,9 +3009,10 @@ class GnapGrants {
     if (existing && existing.act) {
       input.act = existing.act;
     }
+    let relationship: any = null;
     if (agentId) {
       const personUrn = agentFromSub ? '' : String(sub || '');
-      const relationship = this.relationshipFor(agentId, username,
+      relationship = this.relationshipFor(agentId, username,
         personUrn);
       input.agentId = agentId;
       input.subject = this.derivedSubject(agentId, username,
@@ -3037,7 +3045,7 @@ class GnapGrants {
       projected = agentExchange.evaluate(input);
     }
     const applies = !!(projected && projected.applies);
-    const ok = !!(projected && projected.ok);
+    let ok = !!(projected && projected.ok);
     let code = '';
     let why = '';
     if (!ok) {
@@ -3051,6 +3059,53 @@ class GnapGrants {
     }
     const scopes = projected && Array.isArray(projected.scopes) ?
       projected.scopes.slice() : [];
+    // A missing relationship id or session id is not filled in, and
+    // this slice does not add a refusal on top of a projection that
+    // already passed without those ids.
+    let relationshipId = '';
+    if (relationship && typeof relationship.id === 'string') {
+      relationshipId = relationship.id;
+    }
+    const placedSession = typeof input.sessionId === 'string' ?
+      input.sessionId : '';
+    if (applies && ok && agentId.trim() !== '' &&
+        relationshipId.trim() !== '' &&
+        placedSession.trim() !== '') {
+      let assessed: any = null;
+      let failed = false;
+      try {
+        const facts = require('../risk/agent_facts');
+        const realms = require('../common/realms');
+        assessed = facts.evaluate({
+          subject: agentId,
+          relationshipId: relationshipId,
+          sessionId: placedSession,
+          realm: realms.currentId()
+        });
+      } catch (e) {
+        // The risk read threw. That is not a grant: nothing is
+        // issued. A derivation with no agent never reaches here.
+        log.debug("Caught in GnapGrants.projectDerived(): " +
+          ((e && e.message) || e));
+        failed = true;
+      }
+      if (failed || !assessed || assessed.ok !== true) {
+        ok = false;
+        code = '';
+        if (assessed) {
+          code = String(errorCodes.codeOf(assessed) || '');
+        }
+        if (!code) {
+          code = 'STS-AGENT-0105';
+        }
+        const errors = assessed && assessed.errors;
+        if (errors && errors.length) {
+          why = String(errors[0]);
+        } else {
+          why = 'the agent projection refused the derived token';
+        }
+      }
+    }
     log.debug("Leaving GnapGrants.projectDerived(). applies=" +
       applies + " ok=" + ok);
     return {
