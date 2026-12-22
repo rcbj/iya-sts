@@ -263,6 +263,8 @@ pub fn canonical(row: &Json, opts: &CanonicalOptions) -> Json {
         "protocol": member_text(row, "protocol"),
         "channel": member_text(row, "channel"),
         "message": member_text(row, "summary"),
+        // The stable sid (#1332), empty when the row names none.
+        "session": js::text_if_truthy(detail.get("sessionId")),
         "attributes": redact(&detail, &opts.names),
     });
     if let Json::Object(m) = rest {
@@ -312,6 +314,7 @@ pub fn fill_template(template: &str, event: &Json) -> String {
             "origin" => field("origin"),
             "protocol" => field("protocol"),
             "channel" => field("channel"),
+            "session" => field("session"),
             _ => return None,
         })
     };
@@ -362,17 +365,14 @@ pub fn sd_escape(value: &str) -> String {
 /// SD-ID).
 #[tracing::instrument(level = "debug", skip(event))]
 pub fn structured_data(event: &Json) -> String {
-    let parts: Vec<String> =
-        ["id", "realm", "origin", "seq", "category", "outcome"]
-            .iter()
-            .map(|k| {
-                format!(
-                    "{}=\"{}\"",
-                    k,
-                    sd_escape(&js::text_or_empty(event.get(*k)))
-                )
-            })
-            .collect();
+    let parts: Vec<String> = [
+        "id", "realm", "origin", "seq", "category", "outcome", "session",
+    ]
+    .iter()
+    .map(|k| {
+        format!("{}=\"{}\"", k, sd_escape(&js::text_or_empty(event.get(*k))))
+    })
+    .collect();
     format!("[iyaAudit {}]", parts.join(" "))
 }
 
