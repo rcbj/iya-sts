@@ -20,7 +20,10 @@
 //                way a verifier must notice;
 //   references   status references and BitstringStatusListEntry members;
 //   model        the credential data model over documents that keep and
-//                break each rule.
+//                break each rule;
+//   dids         Multikeys, did:key, did:jwk, the did:web identifiers and
+//                documents of a realm and of an application, the Domain
+//                Linkage Credentials and the resolver.
 //
 // THE SAME INPUTS EVERY RUN, the keys and signatures apart: the mutations
 // come from a fixed sequence. A builder is a tool, not service code, and
@@ -856,7 +859,457 @@ function modelVectors(ROOT) {
   };
 }
 
-function build(ROOT) {
+// `fn` with some of a module's functions answering what a case says.
+async function standingIn(module, answers, fn) {
+  const kept = {};
+  Object.keys(answers).forEach(function (name) {
+    kept[name] = module[name];
+    module[name] = answers[name];
+  });
+  try {
+    return await fn();
+  } finally {
+    Object.assign(module, kept);
+  }
+}
+
+function keyPair(type, options) {
+  const pair = nodeCrypto.generateKeyPairSync(type, options);
+  return { private: pair.privateKey.export({ format: 'jwk' }),
+           public: pair.publicKey.export({ format: 'jwk' }) };
+}
+
+function identifierVectors(di, keys) {
+  const next = sequence(0x44494421);
+  const jwks = keys.map(function (one) {
+    return one.public;
+  }).concat([1312, 32].map(function (size, i) {
+    return { kty: 'AKP', alg: i ? 'SLH-DSA-SHA2-128s' : 'ML-DSA-44',
+             pub: nodeCrypto.randomBytes(size).toString('base64url') };
+  }), [
+    keys[0].private, keyPair('ec', { namedCurve: 'P-521' }).public,
+    keyPair('rsa', { modulusLength: 2048 }).public,
+    { kty: 'AKP', alg: 'ML-DSA-65', pub: 'AA' }, { kty: 'EC' },
+    { kty: 'EC', crv: 'P-256', x: 'AA' }, { kty: 'OKP', crv: 'X25519',
+      x: 'AAAA' }, { kty: 'EC', crv: 'Ed25519', x: 'AA', y: 'AA' },
+    { kty: 'oct', k: 'AA' }, {}, { kty: 7 },
+    { kty: 'EC', crv: '', x: 'AA', y: 'AA' },
+    { kty: 'EC', crv: 'P-256', x: 7, y: 'AA' }
+  ]);
+  const made = jwks.map(function (jwk) {
+    return { jwk: jwk,
+             public: attempt(function () { return di.publicJwkOf(jwk); }),
+             multikey: attempt(function () { return di.multikeyOf(jwk); }),
+             didKey: attempt(function () { return di.didKeyOf(jwk); }),
+             didJwk: attempt(function () { return di.didJwkOf(jwk); }) };
+  });
+  const methods = ['', 'did:key:', 'did:jwk:', 'did:web:example.com#1', '#0',
+    'did:key:z', 'did:key:zz', 'did:key:u', 'did:key:uAA', 'did:key:m123',
+    'did:key:z0OIl', 'did:jwk:!!', 'did:jwk:e30', 'did:jwk:W10',
+    'did:jwk:bnVsbA', 'did:jwk:e3', 'did:jwk:eyJrdHkiOiJvY3QifQ#0',
+    'DID:JWK:e30', 'did:key:z6Mk#z6Mk', 'did:key:u\u00e9', 'did:jwk:e30#'];
+  [Object.assign({}, keys[0].private), { kty: 'AKP', alg: 'ML-DSA-44',
+    pub: 'AA', priv: 'AA' }, Object.assign({ d: null }, keys[0].public),
+    Object.assign({ use: 'enc', kid: 'a' }, keys[2].public)]
+    .forEach(function (jwk) {
+      methods.push('did:jwk:' + Buffer.from(JSON.stringify(jwk))
+        .toString('base64url') + '#0');
+    });
+  made.forEach(function (one) {
+    const key = one.didKey.ok;
+    if (key) {
+      const mb = key.slice(8);
+      methods.push(key, key + '#' + mb, key + '#0', key + '#',
+                   key + '#' + mb + '#x');
+      for (let i = 0; i < 12; i++) {
+        const at = 1 + next(mb.length - 1);
+        methods.push('did:key:' + mb.slice(0, at) +
+          '123456789ABCDEFabcdef_-'.charAt(next(23)) + mb.slice(at + 1));
+        methods.push('did:key:' + mb.slice(0, at));
+      }
+    }
+    if (one.didJwk.ok) {
+      methods.push(one.didJwk.ok, one.didJwk.ok + '#0', one.didJwk.ok + '#1',
+                   one.didJwk.ok + '#');
+    }
+  });
+  // An uncompressed point, one past its curve, and a wrong length.
+  const x = Buffer.from(keys[0].public.x, 'base64url');
+  const y = Buffer.from(keys[0].public.y, 'base64url');
+  const prefix = Buffer.from([0x80, 0x24]);
+  [Buffer.concat([prefix, Buffer.from([4]), x, y]),
+   Buffer.concat([prefix, Buffer.from([4]), x, x]),
+   Buffer.concat([prefix, Buffer.from([2]), Buffer.alloc(32, 255)]),
+   Buffer.concat([prefix, Buffer.from([5]), x]),
+   Buffer.concat([prefix, x]),
+   Buffer.concat([Buffer.from([0xed, 1]), x, Buffer.from([1])])
+  ].forEach(function (bytes) {
+    methods.push('did:key:z' + di.base58Encode(bytes));
+    methods.push('did:key:u' + bytes.toString('base64url'));
+  });
+  const raw = [];
+  for (let i = 0; i < 60; i++) {
+    const bytes = Buffer.from(Array.from({ length: next(70) }, function () {
+      return next(4) ? next(256) : 0;
+    }));
+    raw.push({ hex: hex(bytes), base58: di.base58Encode(bytes) });
+  }
+  return { made: made, base58: raw,
+           methods: methods.map(function (vm) {
+             return { method: vm, answer: attempt(function () {
+               return di.resolveVerificationMethod(vm);
+             }) };
+           }) };
+}
+
+const DID_KEYS = ['oid4vc.walletCompatibility', 'keys.postQuantumSigning',
+  'oid4vci.credentialSigningAlgorithm', 'oid4vci.domainLinkageLifetimeS',
+  'oid4vp.requestObjectSigningAlgorithm', 'oid4vci.sdJwtIssuerDid',
+  'oid4vci.ldpVcIssuerDid'];
+
+// `fn` under some settings, with what the settings and the policy answered.
+async function under(ROOT, settings, fn) {
+  const config = require(path.join(ROOT, 'common/config'));
+  const stsCrypto = require(path.join(ROOT, 'common/crypto'));
+  const policy = stsCrypto.signaturePolicy;
+  Object.keys(settings).forEach(function (key) {
+    const answer = config.setOverride(key, settings[key]);
+    if (answer && answer.ok === false) {
+      throw new Error('a setting was refused: ' + JSON.stringify(answer));
+    }
+  });
+  const read = {};
+  DID_KEYS.forEach(function (key) {
+    read[key] = config.value(key);
+  });
+  const causes = {};
+  stsCrypto.JWS_SIGNING_ALGS.forEach(function (alg) {
+    const cause = policy.signCause('jose', alg);
+    causes[alg] = cause ? { code: cause.code, message: cause.message } : null;
+  });
+  const out = { settings: read,
+                policy: { postQuantumOn: stsCrypto.postQuantumSigningOn(),
+                          eddsaOn: policy.eddsaOn(), causes: causes,
+                          defaultAlg: policy.defaultJoseAlg() } };
+  try {
+    return Object.assign(out, await fn());
+  } finally {
+    Object.keys(settings).forEach(function (key) {
+      config.clearOverride(key);
+    });
+  }
+}
+
+const BASES = ['https://localhost:8081', 'https://sts.example.com',
+  'https://sts.example.com/', 'https://sts.example.com:8443/realm/acme',
+  'http://a//b///c:d/', 'HTTPS://Upper.example/realm/x', 'sts.example.com/x',
+  '', '://x', '1a://x/y', 'a+b.c-d://h/p', 'https://h/realm/%C3%A9'];
+
+// A request that reached this service at `base`.
+function requestAt(base) {
+  return { base: base, get: function () { return ''; } };
+}
+
+async function applicationVectors(ROOT, vcDid, keys) {
+  const applications = require(path.join(ROOT, 'common/applications'));
+  const errorCodes = require(path.join(ROOT, 'common/error_codes'));
+  const pub = function (i, more) {
+    return JSON.stringify(Object.assign({}, keys[i].public, more));
+  };
+  const priv = function () {
+    return JSON.stringify(Array.from(arguments).map(function (one) {
+      return Object.assign({}, keys[one[0]].private, one[1]);
+    }));
+  };
+  const L = 'LinkedDomains|https://app.example.com';
+  const quantum = { kty: 'AKP', alg: 'ML-DSA-65', kid: 'q',
+                    pub: Buffer.alloc(1952, 7).toString('base64url') };
+  const VIEWS = [
+    null,
+    { declared: false, fields: { didPublicKeyJwk: [pub(0)] } },
+    { fields: {} },
+    { fields: { didPublicKeyJwk: ['{', 'null', '7', '[]', '{}', ' '] } },
+    { fields: { didPublicKeyJwk: [pub(0)] } },
+    { fields: { didPublicKeyJwk: [pub(0), pub(0), ' ' + pub(1) + ' ',
+                                  pub(2, { kid: 'k3' }), pub(1, { kid: 'k3' })],
+                didAlsoKnownAs: ['https://app.example.com', 'nonsense',
+                                 'urn:a:b', ' did:web:a.example '],
+                didService: [L, 'nonsense', 'Made|https://x.example',
+                             'LinkedDomains|https://b.example:8443',
+                             'DIDCommMessaging | https://m.example/in '],
+                didPrivateKeys: priv([2, { kid: 'k3' }]) } },
+    { fields: { didPublicKeyJwk: [pub(0)], didService: [L],
+                didPrivateKeys: priv([1], [0]) } },
+    { fields: { didPublicKeyJwk: [pub(1)], didService: [L],
+                didPrivateKeys: priv([0], [1]) } },
+    { fields: { didPublicKeyJwk: [pub(2)], didService: [L],
+                didPrivateKeys: priv([2]) } },
+    { fields: { didPublicKeyJwk: [pub(0)], didService: [L],
+                didPrivateKeys: priv([1]) } },
+    { fields: { didPublicKeyJwk: [pub(0)], didService: [L],
+                didPrivateKeys: '{' } },
+    { fields: { didPublicKeyJwk: [pub(0)], didService: [L],
+                didPrivateKeys: '[null, 7, {}, {"kty":"EC"}]' } },
+    { fields: { didPublicKeyJwk: [pub(0)], didService: [L],
+                didPrivateKeys: JSON.stringify([keys[0].public]) } },
+    { fields: { didPublicKeyJwk: [JSON.stringify(quantum)], didService: [L],
+                didPrivateKeys: JSON.stringify([Object.assign(
+                  { priv: 'AAAA' }, quantum)]) } },
+    { fields: { didPublicKeyJwk: [pub(0)] } }
+  ];
+  const ORIGINS = ['https://app.example.com', ' https://app.example.com// ',
+    'https://b.example:8443', 'https://other.example', '',
+    'https://APP.example.com'];
+  const IDS = ['app', 'https://app.example.com/a b', "it's(1)*~!", 'caf\u00e9',
+               ''];
+  const cases = [];
+  for (const settings of [{}, { 'keys.postQuantumSigning': 'false',
+      'oid4vci.domainLinkageLifetimeS': '3600' }]) {
+    cases.push(await under(ROOT, settings, async function () {
+      const views = [];
+      for (const view of VIEWS) {
+        const fields = (view && view.fields) || {};
+        const refused = {};
+        Object.keys(fields).forEach(function (name) {
+          refused[name] = [].concat(fields[name]).map(function (one) {
+            return one.trim();
+          }).filter(function (one) {
+            return !!applications.didValueProblem(name, one);
+          });
+        });
+        await standingIn(applications, {
+          get: function () { return view; },
+          declaredFamiliesOf: function () {
+            return view.declared === false ? [] : ['did'];
+          }
+        }, function () {
+          views.push({ view: view, refused: refused,
+            documents: IDS.map(function (id, i) {
+              const base = BASES[i % BASES.length];
+              return { id: id, base: base,
+                       answer: vcDid.applicationDidDocument(base, id) };
+            }),
+            linkages: ORIGINS.map(function (origin) {
+              const answer = attempt(function () {
+                return vcDid.applicationDomainLinkage(
+                  'https://sts.example.com', 'app', origin);
+              });
+              return { origin: origin, answer: answer,
+                       code: errorCodes.codeOf(answer.ok) || '' };
+            }) });
+        });
+      }
+      return { views: views };
+    }));
+  }
+  return cases;
+}
+
+async function documentVectors(ROOT, VcDid, keys) {
+  const helpers = require(path.join(ROOT, 'common/helpers'));
+  const stsCrypto = require(path.join(ROOT, 'common/crypto'));
+  const jwk = function (i, kid, alg) {
+    return Object.assign({ kid: kid, use: 'sig', alg: alg }, keys[i].public);
+  };
+  const HELD = [{ alg: 'ES256', publicJwk: jwk(0, 'es256', 'ES256') },
+                { alg: 'ES384', publicJwk: jwk(1, 'es384', 'ES384') },
+                { alg: 'ML-DSA-65', publicJwk: { kty: 'AKP', kid: 'pq',
+                  alg: 'ML-DSA-65', pub: 'AAAA' } }];
+  const standby = function (kid, role, until, more) {
+    return Object.assign({ kind: 'ec', alg: 'ES256', crv: 'P-256', kid: kid,
+      role: role, retiredUntil: until,
+      publicJwk: jwk(0, kid, 'ES256') }, more);
+  };
+  const STANDBY = [standby('next', 'next', 0), standby('old', 'retired',
+    (NOW + 9) * 1000), standby('gone', 'retired', (NOW - 9) * 1000),
+    standby('never', 'retired', 0), standby('rsa', 'next', 0,
+    { kind: 'rsa' }), standby('other', 'next', 0, { alg: 'ES384',
+    crv: 'P-384' }), standby('nocrv', 'next', 0, { crv: '' })];
+  const VERIFY = [{ publicJwk: jwk(1, 'v1', 'ES384') },
+    { publicJwk: jwk(0, 'es256', 'ES256') },
+    { publicJwk: { kty: 'AKP', kid: 'vq', alg: 'ML-DSA-65', pub: 'AAAA' } }];
+  const bbs = [{ kid: 'bbs-1', publicKey: Buffer.alloc(96, 3) },
+               { kid: 'bbs-2', publicKey: Buffer.alloc(96, 200) }];
+  const CASES = [
+    { settings: {} },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'RS256' } },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ES256' },
+      standby: STANDBY, verify: VERIFY, bbs: bbs },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ES384' },
+      standby: STANDBY, verify: VERIFY },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ES256' }, held: [] },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ML-DSA-65' },
+      standby: STANDBY, verify: VERIFY, bbs: bbs },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ML-DSA-65',
+                  'keys.postQuantumSigning': 'false' }, verify: VERIFY },
+    { settings: { 'oid4vp.requestObjectSigningAlgorithm': 'ES256',
+                  'oid4vci.credentialSigningAlgorithm': 'ES256' } },
+    { settings: { 'oid4vp.requestObjectSigningAlgorithm': 'ES384',
+                  'oid4vci.credentialSigningAlgorithm': 'ES256' },
+      requestFails: true },
+    { settings: { 'oid4vci.credentialSigningAlgorithm': 'ES256' },
+      bbs: bbs.slice(0, 1).concat([{ kid: 'x',
+                                     publicKey: Buffer.alloc(95) }]) }
+  ];
+  const rsa = helpers.STS;
+  const own = stsCrypto.rsaPublicJwkOf(rsa.certPem);
+  const cases = [];
+  for (const one of CASES) {
+    cases.push(await under(ROOT, one.settings, async function () {
+      const held = one.held || HELD;
+      const kidOf = { ES256: 'es256', ES384: 'es384', 'ML-DSA-65': 'pq' };
+      const made = new VcDid(Object.assign(VcDid.defaultDeps(), {
+        baseUrlOf: function (req) { return req.base; },
+        signingKeyForAsync: async function (alg) {
+          return { key: null, kid: kidOf[alg] };
+        },
+        stsKeysFor: function () {
+          return { extraKeys: held.slice(0, 2), pqKeys: held.slice(2) };
+        },
+        bbsGenerations: async function () { return one.bbs || []; }
+      }));
+      const documents = [];
+      await standingIn(helpers, {
+        ownRsaCertificates: function () {
+          return [{ role: 'current', kid: rsa.kid, certPem: rsa.certPem },
+                  { role: 'next', kid: 'rsa-2', certPem: rsa.certPem }];
+        },
+        standbyOf: function () { return one.standby || []; },
+        credentialVerificationKeys: function () { return one.verify || []; },
+        ownPublicJwkForAsync: async function (alg) {
+          if (one.requestFails) {
+            throw new Error('no such key');
+          }
+          return { kid: 'vp-' + alg, publicJwk: jwk(0, 'vp-' + alg, alg) };
+        }
+      }, async function () {
+        for (const base of ['https://sts.example.com',
+                            'https://localhost:8081/realm/acme']) {
+          const answer = await made.stsDidDocument(requestAt(base));
+          documents.push({ base: base, answer: answer });
+        }
+      });
+      return { held: held, standby: one.standby || [],
+               verify: (one.verify || []).map(function (v) {
+                 return v.publicJwk;
+               }),
+               requestFails: !!one.requestFails,
+               requestKey: jwk(0, '', ''),
+               bbs: (one.bbs || []).map(function (b) {
+                 return { kid: b.kid, hex: hex(b.publicKey) };
+               }),
+               rsa: { kid: rsa.kid, n: own.n, e: own.e },
+               documents: documents };
+    }));
+  }
+  return cases;
+}
+
+async function resolverVectors(ROOT, di, keys) {
+  const { VcDidResolver } = require(path.join(ROOT, 'oid4vc/vc_did_resolver'));
+  const OWN = 'did:web:sts.example.com';
+  const person = 'did:web:sts.example.com:people:1';
+  const personal = { '@context': ['c'], id: person,
+    verificationMethod: [{ id: person + '#k', a: 1 }, null, 7,
+                         { id: '#rel', '@context': 'own' }],
+    service: { id: '#s', type: 'LinkedDomains' } };
+  const HOSTED = {};
+  HOSTED[person] = { didDocument: personal,
+                     didDocumentMetadata: { versionId: '3' } };
+  HOSTED[person + 'gone'] = { didDocument: null,
+    didDocumentMetadata: { deactivated: true } };
+  HOSTED[person + 'bad'] = { error: 'internalError', message: 'no.' };
+  const ownDocument = { id: OWN, verificationMethod: [{ id: OWN + '#a' }] };
+  const asks = [];
+  const resolver = new VcDidResolver(Object.assign(
+    VcDidResolver.defaultDeps(), {
+      ownDid: function () { return OWN; },
+      ownDocument: async function () { return ownDocument; },
+      personDid: function (did, asked) {
+        asks.push(asked);
+        return HOSTED[did] || null;
+      }
+    }));
+  const jwkDid = function (more) {
+    return 'did:jwk:' + Buffer.from(JSON.stringify(Object.assign({},
+      keys[0].public, more))).toString('base64url');
+  };
+  const DIDS = keys.map(function (one) {
+    return di.didKeyOf(one.public);
+  }).concat([jwkDid({}), jwkDid({ use: 'enc' }), jwkDid({ use: 'sig' }),
+    jwkDid({ use: 7 }), jwkDid({ d: 'AA' }), OWN, OWN + ':x', person,
+    person + 'gone', person + 'bad', 'did:example:123', 'did:key:zz',
+    'did:jwk:e30', '', 'did', 'did:', 'did:key', 'did:key:', 'did:a:b:',
+    'did:a::b', 'did:a:%4', 'did:a:%zz', 'did:a:%41', 'did:A:b', 'DID:a:b',
+    'did:web:a b', 'did:web:a\n', 'did:a:b:c.d_-', 'did:web:x%3A1:y',
+    'did:"q":1']);
+  const TAILS = ['', '#', '#0', '#k', '#rel', '#s', '#a', '#x\ny', '/p',
+    '?q=1', '?versionId=2', '?versionTime=2026-01-01T00%3A00%3A00Z#k',
+    '?versionId=%zz', '?versionId=', '?versionId=1&x=2', '/p?q#f',
+    '?versionId=1=2', '?', '/', '?versionid=1', '?versionId=a+b'];
+  const resolved = [];
+  const TYPES = [undefined, VcDidResolver.JSON_TYPE,
+                 VcDidResolver.JSONLD_TYPE, 'text/plain'];
+  for (const did of DIDS) {
+    for (const accept of TYPES) {
+      const options = accept === undefined ? {} : { accept: accept };
+      resolved.push({ did: did, accept: accept || null,
+        resolve: await resolver.resolve(did, options, {}),
+        representation: await resolver.resolveRepresentation(did, options,
+                                                             {}) });
+    }
+  }
+  const dereferenced = [];
+  for (const did of DIDS) {
+    const own = did.indexOf('did:key:') === 0
+      ? TAILS.concat(['#' + did.slice(8)]) : TAILS;
+    for (const tail of own) {
+      for (const accept of TYPES) {
+        asks.length = 0;
+        const answer = await resolver.dereference(did + tail,
+                                                  { accept: accept }, {});
+        dereferenced.push({ url: did + tail, accept: accept || null,
+                            answer: answer, asked: asks[0] || null });
+      }
+    }
+  }
+  return { own: OWN, ownDocument: ownDocument, hosted: HOSTED,
+           resolved: resolved, dereferenced: dereferenced };
+}
+
+async function didVectors(ROOT) {
+  const di = require(path.join(ROOT, 'oid4vc/vc_data_integrity'));
+  const vcDid = require(path.join(ROOT, 'oid4vc/vc_did'));
+  const configs = require(path.join(ROOT, 'oid4vc/vc_configs'));
+  const keys = [keyPair('ec', { namedCurve: 'P-256' }),
+                keyPair('ec', { namedCurve: 'P-384' }), keyPair('ed25519')];
+  const named = new vcDid.VcDid(Object.assign(vcDid.VcDid.defaultDeps(), {
+    baseUrlOf: function (req) { return req.base; } }));
+  const clock = Date.now;
+  Date.now = function () { return NOW * 1000; };
+  try {
+    return {
+      identifiers: identifierVectors(di, keys),
+      names: BASES.map(function (base) {
+        return { base: base, did: named.stsDid(requestAt(base)),
+                 parts: named.didWebPartsOf(base),
+                 path: named.didHasPath(requestAt(base)),
+                 application: named.applicationDid(base, "a'b/c") };
+      }),
+      issuers: configs.vciConfigIds().concat(['', 'x']).map(function (id) {
+        return { id: id, did: named.issuerDidFor(id,
+                                       requestAt('https://sts.example.com')) };
+      }),
+      applications: await applicationVectors(ROOT, named, keys),
+      documents: await documentVectors(ROOT, vcDid.VcDid, keys),
+      resolver: await resolverVectors(ROOT, di, keys)
+    };
+  } finally {
+    Date.now = clock;
+  }
+}
+
+async function build(ROOT) {
   const codec = require(path.join(ROOT, 'oid4vc/vc_status_codec'));
   return {
     algorithms: algorithmVectors(ROOT),
@@ -864,7 +1317,8 @@ function build(ROOT) {
     lists: listVectors(codec),
     cose: coseVectors(ROOT, codec),
     references: referenceVectors(codec),
-    model: modelVectors(ROOT)
+    model: modelVectors(ROOT),
+    dids: await didVectors(ROOT)
   };
 }
 

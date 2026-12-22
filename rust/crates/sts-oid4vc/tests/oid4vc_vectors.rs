@@ -19,15 +19,23 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::known;
 use sts_crypto::algorithms::{AcceptAll, Cause};
 use sts_crypto::cose::{cose_sign1_sign, CoseSigningKey, Sign1};
+use sts_crypto::jws::{verify_compact, VerifyOptions};
 use sts_crypto::jws_alg::Hash;
-use sts_crypto::keys::private_key_from_pem;
+use sts_crypto::keys::{private_key_from_pem, JwsKey, KeyPolicy};
 use sts_crypto::webauthn::{CoseKey, CoseOptions};
 use sts_oid4vc::algorithms::{alg_of, Algorithms};
 use sts_oid4vc::cbor::{self, Cbor};
 use sts_oid4vc::configs;
 use sts_oid4vc::cose_sign1::{self, Check};
 use sts_oid4vc::data_model::{version_of, DataModel, Report, Version};
-use sts_oid4vc::ports::{CoseSigner, HeldResources, JosePolicy, Settings};
+use sts_oid4vc::did;
+use sts_oid4vc::did_resolver;
+use sts_oid4vc::multikey;
+use sts_oid4vc::ports::{
+    CoseSigner, DidApplication, DidApplications, DidKeys, HeldResources,
+    HostedDid, JosePolicy, RealmDids, RsaPublished, Settings, StandbyKey,
+    VersionAsked,
+};
 use sts_oid4vc::status_codec as codec;
 use sts_oid4vc::{VcError, VcResult};
 
@@ -118,7 +126,8 @@ impl Tally {
 
     fn done(self, what: &str) {
         eprintln!("{}: {} compared", what, self.asked);
-        let shown: Vec<&String> = self.wrong.iter().take(12).collect();
+        let short = |one: &String| one.chars().take(700).collect::<String>();
+        let shown: Vec<_> = self.wrong.iter().take(8).map(short).collect();
         assert!(
             self.wrong.is_empty(),
             "{} of {} disagree:\n{:#?}",
@@ -602,4 +611,403 @@ fn the_credential_data_model() {
         t.same("version", rust, text(&one["version"]));
     }
     t.done("model");
+}
+
+/// A result against an `attempt()`: the value, or the refusal in Node's
+/// words.
+fn attempted(t: &mut Tally, what: &str, rust: VcResult<Json>, node: &Json) {
+    t.answer(what, rust, node, "");
+}
+
+struct Applications<'a> {
+    view: &'a Json,
+    refused: &'a Json,
+}
+
+fn texts(v: &Json) -> Vec<String> {
+    v.as_array()
+        .map(|a| a.iter().map(|x| text(x).to_string()).collect())
+        .unwrap_or_default()
+}
+
+impl DidApplications for Applications<'_> {
+    fn get(&self, _: &str) -> Option<DidApplication> {
+        let fields = self.view.as_object()?.get("fields")?;
+        Some(DidApplication {
+            declared: self.view.get("declared") != Some(&json!(false)),
+            public_keys: texts(&fields["didPublicKeyJwk"]),
+            also_known_as: texts(&fields["didAlsoKnownAs"]),
+            services: texts(&fields["didService"]),
+            private_keys: fields["didPrivateKeys"]
+                .as_str()
+                .unwrap_or("[]")
+                .to_string(),
+        })
+    }
+    fn value_ok(&self, attribute: &str, value: &str) -> bool {
+        !texts(&self.refused[attribute])
+            .iter()
+            .any(|one| one == value)
+    }
+}
+
+struct Keys(&'static Json);
+
+#[async_trait]
+impl DidKeys for Keys {
+    fn rsa(&self) -> RsaPublished {
+        let rsa = &self.0["rsa"];
+        RsaPublished {
+            kid: text(&rsa["kid"]).to_string(),
+            n: text(&rsa["n"]).to_string(),
+            e: text(&rsa["e"]).to_string(),
+        }
+    }
+    fn other_rsa(&self) -> Vec<RsaPublished> {
+        vec![RsaPublished {
+            kid: "rsa-2".to_string(),
+            ..self.rsa()
+        }]
+    }
+    async fn credential_kid(&self, alg: &str) -> VcResult<String> {
+        let kid = match alg {
+            "ML-DSA-65" => "pq".to_string(),
+            other => other.to_lowercase(),
+        };
+        Ok(kid)
+    }
+    fn held(&self) -> Vec<(String, Json)> {
+        list(&self.0["held"])
+            .iter()
+            .map(|one| (text(&one["alg"]).into(), one["publicJwk"].clone()))
+            .collect()
+    }
+    fn standby(&self) -> Vec<StandbyKey> {
+        list(&self.0["standby"])
+            .iter()
+            .map(|one| StandbyKey {
+                rsa: one["kind"] == "rsa",
+                alg: text(&one["alg"]).to_string(),
+                crv: text(&one["crv"]).to_string(),
+                kid: text(&one["kid"]).to_string(),
+                next: one["role"] == "next",
+                retired_until_ms: one["retiredUntil"].as_i64().unwrap(),
+                public_jwk: one["publicJwk"].clone(),
+            })
+            .collect()
+    }
+    fn verification_keys(&self) -> Vec<Json> {
+        list(&self.0["verify"]).clone()
+    }
+    async fn request_object_key(&self, alg: &str) -> VcResult<(String, Json)> {
+        if self.0["requestFails"] == true {
+            return Err(VcError::new("no such key"));
+        }
+        let kid = format!("vp-{}", alg);
+        let mut jwk = self.0["requestKey"].clone();
+        jwk["kid"] = json!(kid);
+        jwk["alg"] = json!(alg);
+        Ok((kid, jwk))
+    }
+    async fn bbs(&self) -> VcResult<Vec<(String, Vec<u8>)>> {
+        Ok(list(&self.0["bbs"])
+            .iter()
+            .map(|one| (text(&one["kid"]).into(), unhex(&one["hex"])))
+            .collect())
+    }
+}
+
+fn realm_did_of(case: &'static Json) -> did::RealmDid {
+    did::RealmDid::new(
+        Algorithms::new(
+            Arc::new(NodeSettings(case["settings"].clone())),
+            Arc::new(NodePolicy(case["policy"].clone())),
+        ),
+        Arc::new(Keys(case)),
+    )
+}
+
+#[test]
+fn identifiers_that_are_keys_are_read_as_node_reads_them() {
+    let Some(v) = section("dids") else { return };
+    let v = &v["identifiers"];
+    let mut t = Tally::default();
+    for one in list(&v["base58"]) {
+        let bytes = unhex(&one["hex"]);
+        let written = multikey::base58_encode(&bytes);
+        t.same("base58", written.as_str(), text(&one["base58"]));
+        t.same(
+            "base58 back",
+            multikey::base58_decode(&written).unwrap(),
+            bytes,
+        );
+    }
+    let string = |made: VcResult<String>| made.map(Json::from);
+    for one in list(&v["made"]) {
+        let jwk = &one["jwk"];
+        let at = |what: &str| format!("{} of {}", what, jwk);
+        let public = multikey::public_jwk_of(jwk);
+        attempted(&mut t, &at("public"), public, &one["public"]);
+        let made = string(multikey::multikey_of(jwk));
+        attempted(&mut t, &at("multikey"), made, &one["multikey"]);
+        let made = string(multikey::did_key_of(jwk));
+        attempted(&mut t, &at("did:key"), made, &one["didKey"]);
+        let made = string(multikey::did_jwk_of(jwk));
+        attempted(&mut t, &at("did:jwk"), made, &one["didJwk"]);
+    }
+    for one in list(&v["methods"]) {
+        let method = text(&one["method"]);
+        let read = multikey::resolve_verification_method(method)
+            .map(|m| json!({ "jwk": m.jwk, "controller": m.controller }));
+        if one["answer"]["error"] == "Failed to read asymmetric key" {
+            // OpenSSL's words for a point that is not on its curve.
+            let said = read.unwrap_err().message;
+            t.same(method, said.contains("is not a point on"), true);
+            continue;
+        }
+        // A JSON parser writes the end of that one sentence.
+        t.answer(method, read, &one["answer"], "to a JSON JWK:");
+    }
+    t.done("identifiers");
+}
+
+#[test]
+fn did_web_names_are_nodes() {
+    let Some(v) = section("dids") else { return };
+    let mut t = Tally::default();
+    for one in list(&v["names"]) {
+        let base = text(&one["base"]);
+        if let Some(node) = one["did"].as_str() {
+            t.same(base, did::realm_did(base).as_str(), node);
+        }
+        let parts = did::did_web_parts(base);
+        let parts = json!({ "host": parts.host, "segments": parts.segments });
+        t.same(base, parts, one["parts"].clone());
+        t.same(base, json!(did::has_path(base)), one["path"].clone());
+        let application = did::application_did(base, "a'b/c");
+        t.same(base, application.as_str(), text(&one["application"]));
+    }
+    let case = &v["documents"][0];
+    for one in list(&v["issuers"]) {
+        let id = text(&one["id"]);
+        let made = realm_did_of(case).issuer_did(id, "https://sts.example.com");
+        t.same(id, made.as_deref().unwrap_or(""), text(&one["did"]));
+    }
+    t.done("did:web names");
+}
+
+#[test]
+fn an_applications_did_document_and_linkage_are_nodes() {
+    let Some(v) = section("dids") else { return };
+    let mut t = Tally::default();
+    let documents = &v["documents"][0];
+    for case in list(&v["applications"]) {
+        let mut whole = documents.clone();
+        whole["settings"] = case["settings"].clone();
+        whole["policy"] = case["policy"].clone();
+        let realm = realm_did_of(Box::leak(Box::new(whole)));
+        for one in list(&case["views"]) {
+            let held = Applications {
+                view: &one["view"],
+                refused: &one["refused"],
+            };
+            for asked in list(&one["documents"]) {
+                let (base, id) = (text(&asked["base"]), text(&asked["id"]));
+                let made = did::application_document(&held, base, id);
+                let rust = match made {
+                    Ok(made) => json!({ "ok": true, "did": made.did,
+                        "document": made.document }),
+                    Err(e) => json!({ "ok": false, "why": e.message,
+                        "code": e.code.map_or("", |c| c.as_str()) }),
+                };
+                t.same(&one["view"].to_string(), rust, asked["answer"].clone());
+            }
+            for asked in list(&one["linkages"]) {
+                let origin = text(&asked["origin"]);
+                let made = realm.application_linkage(
+                    &held,
+                    "https://sts.example.com",
+                    "app",
+                    origin,
+                    NOW,
+                );
+                linkage_is_nodes(&mut t, one, made, asked);
+            }
+        }
+    }
+    t.done("applications");
+}
+
+const NOW: i64 = 1_750_000_000;
+
+fn linkage_is_nodes(
+    t: &mut Tally,
+    view: &Json,
+    made: VcResult<did::DomainLinkage>,
+    asked: &Json,
+) {
+    let what = format!("{} for {}", asked["origin"], view["view"]);
+    let node = &asked["answer"]["ok"];
+    let made = match made {
+        Ok(made) => made,
+        Err(e) if asked["answer"].get("error").is_some() => {
+            // Node threw as it signed; the sentence is the signer's.
+            t.same(&what, e.code.is_none(), true);
+            return;
+        }
+        Err(e) => {
+            let code = e.code.map_or("", |c| c.as_str());
+            t.same(&what, &json!([e.message]), &node["errors"]);
+            t.same(&what, code, text(&asked["code"]));
+            return;
+        }
+    };
+    let (rust, kept) = linkage_parts(
+        &made.did_configuration,
+        json!([made.did, made.origin, made.kid, made.filename, made.host_at]),
+    );
+    let (told, _) = linkage_parts(
+        &node["didConfiguration"],
+        json!([
+            node["did"],
+            node["origin"],
+            node["kid"],
+            node["filename"],
+            node["hostAt"]
+        ]),
+    );
+    t.same(&what, rust, told);
+    let methods = view["documents"].clone();
+    let public = list(&methods[4]["answer"]["document"]["verificationMethod"])
+        .iter()
+        .map(|m| m["publicKeyJwk"].clone())
+        .any(|jwk| {
+            let key = JwsKey::from_jwk(&jwk).unwrap();
+            let algorithms = &["ES256", "ES384", "EdDSA"];
+            verify_compact(
+                &kept,
+                &key,
+                &VerifyOptions {
+                    algorithms,
+                    empty_payload: false,
+                    policy: KeyPolicy::STRICT,
+                },
+            )
+            .is_ok()
+        });
+    t.same(&what, public, true);
+}
+
+/// A DID Configuration with its token's signed half, and the token.
+fn linkage_parts(configuration: &Json, rest: Json) -> (Json, String) {
+    let token = text(&configuration["linked_dids"][0]).to_string();
+    let signed = token.rsplit_once('.').unwrap().0;
+    let parts = json!([configuration["@context"], signed, rest]);
+    (parts, token)
+}
+
+#[tokio::test]
+async fn the_realms_did_document_is_nodes() {
+    let Some(v) = section("dids") else { return };
+    let mut t = Tally::default();
+    for case in list(&v["documents"]) {
+        for one in list(&case["documents"]) {
+            let base = text(&one["base"]);
+            let made = realm_did_of(case).document(base, NOW * 1000).await;
+            let rust = made.unwrap().to_string();
+            t.same(base, rust, one["answer"].to_string());
+        }
+    }
+    t.done("documents");
+}
+
+struct Hosted(&'static Json, std::sync::Mutex<Option<VersionAsked>>);
+
+#[async_trait]
+impl RealmDids for Hosted {
+    fn own(&self) -> String {
+        text(&self.0["own"]).to_string()
+    }
+    async fn own_document(&self) -> VcResult<Json> {
+        Ok(self.0["ownDocument"].clone())
+    }
+    async fn hosted(
+        &self,
+        did: &str,
+        asked: &VersionAsked,
+    ) -> Option<HostedDid> {
+        *self.1.lock().unwrap() = Some(asked.clone());
+        let held = self.0["hosted"].get(did)?;
+        if let Some(error) = held["error"].as_str() {
+            return Some(HostedDid::Error {
+                error: error.to_string(),
+                message: text(&held["message"]).to_string(),
+            });
+        }
+        let document = &held["didDocument"];
+        Some(HostedDid::Document {
+            document: (!document.is_null()).then(|| document.clone()),
+            metadata: held["didDocumentMetadata"].clone(),
+        })
+    }
+}
+
+fn did_error(e: &did_resolver::DidError) -> Json {
+    json!({ "error": e.error, "errorMessage": e.message })
+}
+
+#[tokio::test]
+async fn dids_resolve_and_dereference_as_node_does() {
+    let Some(v) = section("dids") else { return };
+    let v = &v["resolver"];
+    let realm = Hosted(v, Default::default());
+    let resolver = did_resolver::Resolver::new(&realm);
+    let mut t = Tally::default();
+    let none = VersionAsked::default();
+    let about = |s: &did_resolver::Stream| match &s.error {
+        Some(e) => did_error(e),
+        None => json!({ "contentType": s.content_type }),
+    };
+    for one in list(&v["resolved"]) {
+        let (did, accept) = (text(&one["did"]), one["accept"].as_str());
+        let got = resolver.resolve(did, accept, &none).await.unwrap();
+        let rust = json!({
+            "didDocument": got.document,
+            "didResolutionMetadata":
+                got.error.as_ref().map_or_else(|| json!({}), did_error),
+            "didDocumentMetadata": got.metadata,
+        });
+        t.same(did, rust, one["resolve"].clone());
+        let got = resolver.resolve_representation(did, accept, &none).await;
+        let got = got.unwrap();
+        let rust = json!({
+            "didDocumentStream": got.content,
+            "didResolutionMetadata": about(&got),
+            "didDocumentMetadata": got.metadata,
+        });
+        t.same(did, rust, one["representation"].clone());
+    }
+    for one in list(&v["dereferenced"]) {
+        let (url, accept) = (text(&one["url"]), one["accept"].as_str());
+        *realm.1.lock().unwrap() = None;
+        let got = resolver.dereference(url, accept).await.unwrap();
+        let rust = json!({
+            "dereferencingMetadata": about(&got),
+            "contentStream": got.content,
+            "contentMetadata": got.metadata,
+        });
+        t.same(url, rust, one["answer"].clone());
+        let asked = realm.1.lock().unwrap().clone().map(|asked| {
+            let mut out = json!({});
+            if let Some(id) = asked.version_id {
+                out["versionId"] = json!(id);
+            }
+            if let Some(time) = asked.version_time {
+                out["versionTime"] = json!(time);
+            }
+            out
+        });
+        t.same(url, asked.unwrap_or_default(), one["asked"].clone());
+    }
+    t.done("resolver");
 }

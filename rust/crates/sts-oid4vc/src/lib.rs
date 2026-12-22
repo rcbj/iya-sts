@@ -14,6 +14,10 @@
 //! | [`cose_sign1`] | `vc_status_codec.ts`'s COSE_Sign1 |
 //! | [`status_codec`] | `vc_status_codec.ts`'s status lists |
 //! | [`data_model`] | `vc_data_model.ts` |
+//! | [`did`] | `vc_did.ts` |
+//! | [`did_resolver`] | `vc_did_resolver.ts` |
+//! | [`multikey`] | `vc_data_integrity.ts`'s key identifiers |
+//! | [`jws`] | signing a compact JWS with a key held elsewhere |
 //! | [`properties`] | `properties.ts` |
 //! | [`js`] | the JavaScript the sentences and values depend on |
 //!
@@ -33,8 +37,12 @@ pub mod cbor;
 pub mod configs;
 pub mod cose_sign1;
 pub mod data_model;
+pub mod did;
+pub mod did_resolver;
 pub mod error;
 pub mod js;
+pub mod jws;
+pub mod multikey;
 pub mod ports;
 pub mod properties;
 pub mod status_codec;
