@@ -805,6 +805,18 @@ const VERDICT_KINDS = ['guards', 'hash', 'paths'];
 // is held at about 170 bytes (its kinds and listener interned, below), so
 // the bound is about 45 MB of a process's heap.
 //
+// **AND ONLY THE FRONT PROCESS HOLDS THEM (the re-review of #3106).** A
+// ticket is recorded, marked pending and judged only on a TLS socket, and
+// every TLS listener is the front process's (`server.js`'s `listen()`: the
+// main port, the custom listeners, LDAPS, the debugger's). A request worker
+// is handed requests over its own unix socket (`request_worker.ts`'s
+// `http.createServer()`), whose socket has no `isSessionReused()`, so
+// `resumedChainMiddleware()` passes every request there straight on and
+// `verifiedTicket()` is never asked. A worker therefore restores none of
+// the store (`restoreInWorkers: false`) and admits none of the change log's
+// rows (`admitTicketRow()`), which was up to the bound's 45 MB per worker
+// for nothing.
+//
 // **EVICTION IS BY EXPIRY.** Rows live as long as their listener's
 // sessions, so the order they were written in is not the order they die
 // in: a custom listener's day-long row written first was the first to go
@@ -842,6 +854,8 @@ const verifiedTickets = realms.map({
   persist: 'tls.verifiedTickets',
   retain: 'age',
   expiresAt: realms.expiryField('until', 1),
+  // Read by the front process only: see *Sizing*.
+  restoreInWorkers: false,
   // Another node's row (the change log) or the store's (a start): held under
   // the same bound as this process's own, never past it.
   reconcile: {
@@ -1058,6 +1072,10 @@ function noteTicketRoom(room) {
 // the bound: undefined (hold nothing new) for a row already dead, or one
 // there is no room for. A HOT PATH (every replicated row), so no pair.
 function admitTicketRow(realmId, target, key, incoming, held) {
+  if (process.env.STS_REQUEST_WORKER) {
+    // A request worker judges no ticket (*Sizing*): it holds none.
+    return undefined;
+  }
   if (!incoming || !(Number(incoming.until) > Date.now())) {
     return undefined;
   }

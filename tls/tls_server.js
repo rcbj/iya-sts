@@ -3711,6 +3711,16 @@ function passedKinds(socket) {
 // that is not written only makes a resumption of it unverified.
 function writeTicketRow(socket, label, ticket) {
   log.debug("Entering writeTicketRow().");
+  // AND THE SOCKET IS STILL VERIFIED NOW (the re-review of #3106): the kinds
+  // say what each check noted, and a demotion by anything else between the
+  // verdicts and the ticket must not record one either. Every demotion of
+  // a full handshake before its tickets are issued is made synchronously in
+  // a `secureConnection` listener, which node runs before the first
+  // NewSessionTicket is built.
+  if (!socket || socket.authorized !== true) {
+    log.debug("Leaving writeTicketRow(). The socket is not verified.");
+    return false;
+  }
   if (!passedKinds(socket).length) {
     // Refused, or asked nothing: no row, and nothing to digest.
     log.debug("Leaving writeTicketRow(). Nothing passed.");
@@ -7051,8 +7061,14 @@ function pathVerdictOfResumption(socket, label, peer, how) {
     return resumed && !how.inForce ? (problem || unsettled) : problem;
   }
   if (!resumed) {
-    if (how.asked) {
-      recordVerdict(socket, label, 'paths', !how.ruled);
+    // THE VERDICT AND THE OUTCOME CANNOT DISAGREE (the re-review of #3106):
+    // a handshake this hold demotes for any reason — the rules, paranoid
+    // PKI mode's own refusal, or a status check that threw under it
+    // (STS-PKI-0198) — notes `paths: false`. Noting what the rules alone
+    // said recorded a thrown check's tickets with every kind, and once
+    // paranoid mode was off their resumption verified.
+    if (how.asked || problem) {
+      recordVerdict(socket, label, 'paths', !how.ruled && !problem);
     }
     log.debug("Leaving pathVerdictOfResumption(). Noted.");
     return problem;
