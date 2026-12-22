@@ -44,6 +44,7 @@ members = [
   "crates/sts-guards",
   "crates/sts-tls",
   "crates/sts-kerberos",
+  "crates/sts-kdc",
   "crates/sts-ldap",
   "crates/sts-policy",
   "crates/sts-directory",
@@ -85,6 +86,7 @@ sts-model = { path = "crates/sts-model" }
 sts-xml = { path = "crates/sts-xml" }
 sts-tls = { path = "crates/sts-tls" }
 sts-kerberos = { path = "crates/sts-kerberos" }
+sts-kdc = { path = "crates/sts-kdc" }
 sts-ldap = { path = "crates/sts-ldap" }
 sts-policy = { path = "crates/sts-policy" }
 sts-directory = { path = "crates/sts-directory" }

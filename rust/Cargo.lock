@@ -4900,6 +4900,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-kdc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-kerberos",
+ "tracing",
+]
+
+[[package]]
 name = "sts-kerberos"
 version = "0.1.0"
 dependencies = [
