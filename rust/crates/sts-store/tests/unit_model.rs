@@ -91,6 +91,7 @@ impl Shared {
                 },
                 cells: self.stores[store].clone(),
                 settle,
+                published: Arc::new(|_| {}),
                 journal: Arc::new(|_| {}),
                 there: Arc::new(|| true),
             },

@@ -28,6 +28,7 @@ pub mod key_sets;
 pub mod keystore;
 pub mod ldif;
 pub mod ldif_driver;
+pub mod live_directory;
 pub mod mariadb;
 pub mod memory;
 pub mod merge;
@@ -40,6 +41,7 @@ pub mod replication;
 pub mod schema;
 pub mod shadow;
 pub mod side;
+pub mod unit_commit;
 pub mod windows;
 
 pub use driver::{Driver, StoreError, StoreFuture, StoreResult};

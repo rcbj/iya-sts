@@ -1,0 +1,409 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The embedded directory's entries as this process holds them: one set of
+//! rows per realm, each read and written by every door, and a short log of
+//! what was written for a reader that keeps a copy.
+//!
+//! * **Inside a unit of work a write is the unit's** (`sts-core`'s
+//!   `unit.rs`): it goes into the unit's write set, the unit reads it back,
+//!   and nobody else sees it until the unit is committed
+//!   (`unit_commit.rs`).
+//! * **A writer worked on a copy it read earlier**, and somebody may have
+//!   written the entry since. [`MemoryDirectory::write_over`] is told what
+//!   the copy was, and merges the two changes attribute by attribute, by the
+//!   function that settles two nodes (`merge.rs`). An entry put back whole
+//!   undid the other's change.
+//! * **Two units that wrote one entry are merged the same way**
+//!   ([`EntryRule`]), except where the two are two different entries: one
+//!   DN that both created, or one deleted and made again. Then the later one
+//!   is refused, because it was told its own entry was written.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use indexmap::IndexMap;
+use sts_core::cells::{
+    Cells, Kind, Opening, Place, Row, Settle, Settled, Staged,
+};
+use sts_core::unit;
+
+use crate::merge::{merge_entry, uuid_of, Outcome};
+use crate::model::StoredEntry;
+use crate::persistence::LiveDirectory;
+use crate::shadow::EntryLookup;
+
+/// The name the directory's part of a unit is known by.
+pub const STORE: &str = "directory";
+
+/// How many writes [`MemoryDirectory::changed_since`] remembers.
+const CHANGE_LOG: usize = 4096;
+
+/// What two writers of one entry come to.
+pub struct EntryRule;
+
+/// Whether these are two entries, not two versions of one.
+fn two_entries(mine: &StoredEntry, theirs: &StoredEntry) -> bool {
+    uuid_of(mine) != uuid_of(theirs)
+}
+
+impl Settle<StoredEntry> for EntryRule {
+    fn settle(
+        &self,
+        _key: &str,
+        base: Option<&StoredEntry>,
+        mine: Option<&StoredEntry>,
+        theirs: Option<&StoredEntry>,
+    ) -> Settled<StoredEntry> {
+        match (mine, theirs) {
+            (Some(m), Some(t)) if base.is_none() || two_entries(m, t) => {
+                return Settled::Refused;
+            }
+            // A deletion stands over a change of what it deletes.
+            (None, _) => return Settled::Mine,
+            _ => {}
+        }
+        let merged = merge_entry(base, mine, theirs);
+        match merged.outcome {
+            Outcome::Mine => Settled::Mine,
+            Outcome::Merged => Settled::Row(merged.entry.map(Arc::new)),
+            Outcome::Theirs | Outcome::Deleted => Settled::Theirs,
+        }
+    }
+}
+
+/// The writes, as a reader that keeps a copy asks for them.
+#[derive(Default)]
+struct Log {
+    /// How many writes there were, so such a reader can tell whether its
+    /// copy is still current without comparing every entry.
+    changes: AtomicU64,
+    /// The newest writes, `(change, realm, key)`, so it can bring its copy
+    /// up to date entry by entry; a realm replaced whole is logged with an
+    /// empty key. Bounded: a reader further behind copies again.
+    newest: Mutex<VecDeque<(u64, String, String)>>,
+}
+
+impl Log {
+    /// A WRITE IS LOGGED UNDER THE LOCK IT IS MADE UNDER: a reader that saw
+    /// it logged before it was made would copy the entry it replaced and
+    /// believe its copy current from then on.
+    fn wrote(&self, realm: &str, key: &str) {
+        let mut log =
+            self.newest.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = self.changes.fetch_add(1, Ordering::SeqCst) + 1;
+        log.push_back((n, realm.to_string(), key.to_string()));
+        while log.len() > CHANGE_LOG {
+            log.pop_front();
+        }
+    }
+}
+
+type Entries = Arc<Cells<StoredEntry>>;
+
+/// What [`MemoryDirectory::write_over`] came to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WrittenOver {
+    /// What is held now.
+    pub held: Option<StoredEntry>,
+    /// Whether anything was written.
+    pub wrote: bool,
+}
+
+/// The entries of every realm, in memory.
+#[derive(Default)]
+pub struct MemoryDirectory {
+    realms: Mutex<IndexMap<String, Entries>>,
+    log: Arc<Log>,
+}
+
+impl MemoryDirectory {
+    /// The writes taken so far. A hot path (asked before every request a
+    /// copy is kept for), so it carries no span.
+    pub fn changes(&self) -> u64 {
+        self.log.changes.load(Ordering::SeqCst)
+    }
+
+    /// The entries written since change `seen`, `(realm, key)` in the
+    /// order written, or None where the log no longer reaches back that
+    /// far or a realm was replaced whole since. A hot path (asked before
+    /// every request a copy is kept for), so it carries no span.
+    pub fn changed_since(&self, seen: u64) -> Option<Vec<(String, String)>> {
+        let log = self
+            .log
+            .newest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let now = self.changes();
+        if now == seen {
+            return Some(Vec::new());
+        }
+        let first = log.front().map_or(u64::MAX, |(n, _, _)| *n);
+        if first > seen + 1 {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (n, realm, key) in log.iter() {
+            if *n <= seen {
+                continue;
+            }
+            if key.is_empty() {
+                return None;
+            }
+            out.push((realm.clone(), key.clone()));
+        }
+        Some(out)
+    }
+
+    fn rows(&self, realm: &str) -> Entries {
+        self.realms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(realm.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// The current unit's writes over one realm's entries.
+    fn staged(
+        &self,
+        realm: &str,
+        rows: &Entries,
+    ) -> Option<Arc<Staged<StoredEntry>>> {
+        unit::staged(Arc::as_ptr(rows) as usize, || {
+            let (log, at) = (self.log.clone(), realm.to_string());
+            Opening {
+                place: Place {
+                    kind: Kind::Directory,
+                    store: STORE.to_string(),
+                    realm: realm.to_string(),
+                },
+                cells: rows.clone(),
+                settle: Arc::new(EntryRule),
+                published: Arc::new(move |key: &str| log.wrote(&at, key)),
+                // The committer marks a key to be written again: this
+                // module does not know the store.
+                journal: Arc::new(|_| {}),
+                // A realm that is gone is the committer's question: its
+                // entries are kept here until its removal is written.
+                there: Arc::new(|| true),
+            }
+        })
+    }
+
+    /// One entry as it is held, shared with the store's own copy: what a
+    /// writer that works on a copy keeps to say what the copy was.
+    // Hot path (every entry a request reads): no span.
+    pub fn row(&self, realm: &str, key: &str) -> Row<StoredEntry> {
+        let rows = self.rows(realm);
+        match self.staged(realm, &rows) {
+            Some(mine) => mine.get(key),
+            None => rows.get(key),
+        }
+    }
+
+    /// Every entry of a realm as it is held, in its order.
+    // Hot path (a copy of the directory is made from it): no span.
+    pub fn rows_of(&self, realm: &str) -> Vec<(String, Arc<StoredEntry>)> {
+        let rows = self.rows(realm);
+        match self.staged(realm, &rows) {
+            Some(mine) => mine.entries(),
+            None => rows.entries(),
+        }
+    }
+
+    /// The first entry of a realm a test holds, in its order, without
+    /// copying the others (as `realm_entries()` would).
+    #[tracing::instrument(level = "debug", skip(self, test))]
+    pub fn find_in(
+        &self,
+        realm: &str,
+        test: &dyn Fn(&str, &StoredEntry) -> bool,
+    ) -> Option<(String, StoredEntry)> {
+        self.rows_of(realm)
+            .into_iter()
+            .find(|(k, e)| test(k, e))
+            .map(|(k, e)| (k, StoredEntry::clone(&e)))
+    }
+
+    /// Puts an entry under its DN, lower-cased as its key.
+    #[tracing::instrument(level = "debug", skip(self, entry))]
+    pub fn put(&self, realm: &str, entry: StoredEntry) {
+        let key = entry.dn.to_lowercase();
+        self.apply_entry(realm, &key, Some(entry));
+    }
+
+    /// Writes what a caller made of an entry it had read as `was`: merged
+    /// with what somebody else wrote since, under the lock every write
+    /// takes. Answers what is held now, which for an entry two callers
+    /// created at once is the first one's, with what the second adds to it.
+    #[tracing::instrument(level = "debug", skip(self, was, mine))]
+    pub fn write_over(
+        &self,
+        realm: &str,
+        key: &str,
+        was: Option<&StoredEntry>,
+        mine: Option<StoredEntry>,
+    ) -> WrittenOver {
+        let mut now = None;
+        let mut wrote = true;
+        self.update_entry(realm, key, &mut |held| {
+            if held == was || mine.is_none() {
+                now = mine.clone();
+                return Some(mine.clone());
+            }
+            let merged = merge_entry(was, mine.as_ref(), held);
+            now = match merged.outcome {
+                Outcome::Mine | Outcome::Merged => merged.entry,
+                Outcome::Theirs | Outcome::Deleted => {
+                    now = held.cloned();
+                    wrote = false;
+                    return None;
+                }
+            };
+            Some(now.clone())
+        });
+        WrittenOver { held: now, wrote }
+    }
+}
+
+impl EntryLookup for MemoryDirectory {
+    fn entry_at(&self, realm: &str, key: &str) -> Option<StoredEntry> {
+        self.row(realm, key).map(|e| StoredEntry::clone(&e))
+    }
+}
+
+impl LiveDirectory for MemoryDirectory {
+    fn realm_entries(&self, realm: &str) -> IndexMap<String, StoredEntry> {
+        self.rows_of(realm)
+            .into_iter()
+            .map(|(k, e)| (k, StoredEntry::clone(&e)))
+            .collect()
+    }
+
+    fn replace_realm(
+        &self,
+        realm: &str,
+        entries: Vec<StoredEntry>,
+    ) -> IndexMap<String, StoredEntry> {
+        let rows: IndexMap<String, StoredEntry> = entries
+            .into_iter()
+            .map(|e| (e.dn.to_lowercase(), e))
+            .collect();
+        let held = rows
+            .iter()
+            .map(|(k, e)| (k.clone(), Arc::new(e.clone())))
+            .collect();
+        self.rows(realm).replace(held, || self.log.wrote(realm, ""));
+        rows
+    }
+
+    fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>) {
+        let rows = self.rows(realm);
+        let entry = entry.map(Arc::new);
+        match self.staged(realm, &rows) {
+            Some(mine) => {
+                mine.put(key, entry);
+            }
+            None => {
+                rows.put(key, entry, || self.log.wrote(realm, key));
+            }
+        }
+    }
+
+    fn update_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) {
+        let rows = self.rows(realm);
+        let next = |held: Option<&StoredEntry>| Some(f(held)?.map(Arc::new));
+        match self.staged(realm, &rows) {
+            Some(mine) => mine.decide(key, next),
+            None => rows.decide(key, next, || self.log.wrote(realm, key)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use super::*;
+
+    fn entry(uuid: &str, attributes: &[(&str, &str)]) -> StoredEntry {
+        let mut e = StoredEntry {
+            dn: "uid=a".to_string(),
+            ..StoredEntry::default()
+        };
+        e.attributes
+            .insert("entryuuid".into(), vec![uuid.to_string()]);
+        for (k, v) in attributes {
+            e.attributes.insert(k.to_string(), vec![v.to_string()]);
+        }
+        e
+    }
+
+    fn value(e: &StoredEntry, name: &str) -> Option<String> {
+        e.attributes.get(name)?.first().cloned()
+    }
+
+    #[test]
+    fn a_write_over_a_copy_keeps_what_another_wrote_since() {
+        let dir = MemoryDirectory::default();
+        let was = entry("1", &[("mail", "old"), ("cn", "old")]);
+        dir.put("default", was.clone());
+        // Another request changes the address while this one works.
+        dir.put("default", entry("1", &[("mail", "new"), ("cn", "old")]));
+        let seen = dir.changes();
+        let mine = entry("1", &[("mail", "old"), ("cn", "mine")]);
+        let now = dir
+            .write_over("default", "uid=a", Some(&was), Some(mine))
+            .held
+            .unwrap();
+        assert_eq!(value(&now, "mail").as_deref(), Some("new"));
+        assert_eq!(value(&now, "cn").as_deref(), Some("mine"));
+        assert_eq!(dir.entry_at("default", "uid=a"), Some(now));
+        assert_eq!(dir.changes(), seen + 1);
+    }
+
+    #[test]
+    fn of_two_that_create_one_entry_the_first_stands() {
+        let dir = MemoryDirectory::default();
+        let first = entry("1", &[("cn", "first")]);
+        let made = |e: &StoredEntry| {
+            dir.write_over("default", "uid=a", None, Some(e.clone()))
+                .held
+        };
+        assert_eq!(made(&first), Some(first.clone()));
+        let second = entry("2", &[("cn", "second")]);
+        assert_eq!(made(&second), Some(first.clone()));
+        assert_eq!(dir.entry_at("default", "uid=a"), Some(first));
+    }
+
+    #[test]
+    fn units_merge_one_entry_and_never_two() {
+        let was = entry("1", &[("mail", "old"), ("cn", "old")]);
+        let mine = entry("1", &[("mail", "old"), ("cn", "mine")]);
+        let theirs = entry("1", &[("mail", "new"), ("cn", "old")]);
+        let settle = |b, m, t| EntryRule.settle("uid=a", b, m, t);
+        let Settled::Row(Some(both)) =
+            settle(Some(&was), Some(&mine), Some(&theirs))
+        else {
+            panic!("the two changes were not merged");
+        };
+        assert_eq!(value(&both, "mail").as_deref(), Some("new"));
+        assert_eq!(value(&both, "cn").as_deref(), Some("mine"));
+        let other = entry("2", &[("cn", "other")]);
+        assert!(matches!(
+            settle(Some(&was), Some(&mine), Some(&other)),
+            Settled::Refused
+        ));
+        assert!(matches!(
+            settle(None, Some(&mine), Some(&other)),
+            Settled::Refused
+        ));
+    }
+}

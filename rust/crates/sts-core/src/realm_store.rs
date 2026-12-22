@@ -47,6 +47,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value as Json;
 
+pub use crate::cells::Reason;
 use crate::cells::{Cells, Kind, Opening, Place, Row, Settle, Settled, Staged};
 use crate::errors::codes;
 use crate::log::tag;
@@ -72,24 +73,6 @@ pub enum Retain {
     /// Short-lived by nature: dropped at the next start past
     /// `persistence.mintedRetention`.
     Age,
-}
-
-/// Why a store departs from the default, written where it is declared. It
-/// cannot be empty: a constant that is does not compile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reason(&'static str);
-
-impl Reason {
-    // A const fn: no span.
-    pub const fn new(why: &'static str) -> Reason {
-        assert!(!why.is_empty(), "a reason says something");
-        Reason(why)
-    }
-
-    // A const fn: no span.
-    pub const fn why(self) -> &'static str {
-        self.0
-    }
 }
 
 /// What happens to the later of two units that wrote one key, where neither
@@ -267,6 +250,18 @@ pub trait StoreAccess: Send + Sync {
     fn restore(&self, realm: &str, key: &str, value: Json);
     /// Removes a row another process deleted, without reporting it.
     fn remove(&self, realm: &str, key: &str);
+    /// Writes or deletes a row AS A CALLER OF THE STORE DOES, into its unit
+    /// of work and reported: how a test that knows a store only by its
+    /// handle holds it to its declaration. `Err` for a store whose rows are
+    /// not written one key at a time, and for a value that is not a row.
+    fn write(
+        &self,
+        _realm: &str,
+        _key: &str,
+        _value: Option<Json>,
+    ) -> Result<(), String> {
+        Err("its rows are not written by key".to_string())
+    }
     /// Decides a row under the lock every write of it takes, without
     /// reporting it: `f` is handed the row held and answers what to hold
     /// (`Some(None)`: nothing), or `None` to leave it. The compare-and-set
@@ -627,17 +622,38 @@ where
         self.decide(realm, key, &mut |_| Some(None));
     }
 
+    fn write(
+        &self,
+        realm: &str,
+        key: &str,
+        value: Option<Json>,
+    ) -> Result<(), String> {
+        let inner = self.0.upgrade().ok_or("the store is gone")?;
+        let view = RealmMap { inner }.in_realm(realm);
+        match value {
+            Some(v) => view.set(
+                key,
+                serde_json::from_value(v).map_err(|e| e.to_string())?,
+            ),
+            None => {
+                view.delete(key);
+            }
+        }
+        Ok(())
+    }
+
     fn decide(&self, realm: &str, key: &str, f: Decide<'_>) {
         let Some(inner) = self.0.upgrade() else {
             return;
         };
-        inner.partition(realm).decide(key, |held| {
+        let decided = |held: Option<&V>| {
             let held_json = held.and_then(|v| serde_json::to_value(v).ok());
             match f(held_json.as_ref())? {
                 Some(value) => inner.incoming(realm, key, value, held),
                 None => inner.outgoing(realm, key, held),
             }
-        });
+        };
+        inner.partition(realm).decide(key, decided, || {});
     }
 }
 
@@ -816,6 +832,7 @@ where
             },
             cells: self.part.clone(),
             settle: self.inner.settle.clone(),
+            published: Arc::new(|_| {}),
             journal: Arc::new(move |key: &str| {
                 if let Some(inner) = noted.0.upgrade() {
                     inner.note(&noted.1, key);
@@ -1070,6 +1087,14 @@ where
     }
     fn remove(&self, _realm: &str, key: &str) {
         MapAccess(self.0.clone()).remove(DEFAULT_ID, key)
+    }
+    fn write(
+        &self,
+        _realm: &str,
+        key: &str,
+        value: Option<Json>,
+    ) -> Result<(), String> {
+        MapAccess(self.0.clone()).write(DEFAULT_ID, key, value)
     }
     fn decide(&self, _realm: &str, key: &str, f: Decide<'_>) {
         MapAccess(self.0.clone()).decide(DEFAULT_ID, key, f)

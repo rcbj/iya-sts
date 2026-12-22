@@ -140,19 +140,30 @@ impl<V> Cells<V> {
         &self,
         key: &str,
         f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
+        note: impl FnOnce(),
     ) {
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        let answer = f(rows.get(key).map(|v| v.as_ref()));
-        match answer {
-            Some(Some(v)) => {
+        let Some(next) = f(rows.get(key).map(|v| v.as_ref())) else {
+            return;
+        };
+        match next {
+            Some(v) => {
                 rows.insert(key.to_string(), v);
             }
-            Some(None) => {
+            None => {
                 rows.shift_remove(key);
             }
-            None => {}
         }
+        note();
+    }
+
+    /// Replaces every row at once.
+    pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        *rows = with;
+        note();
     }
 
     pub fn clear(&self) {
@@ -219,6 +230,39 @@ impl<V> Settle<V> for Checked {
     }
 }
 
+/// Why a store departs from the default, written where it is declared. It
+/// cannot be empty: a constant that is does not compile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reason(&'static str);
+
+impl Reason {
+    // A const fn: no span.
+    pub const fn new(why: &'static str) -> Reason {
+        assert!(!why.is_empty(), "a reason says something");
+        Reason(why)
+    }
+
+    // A const fn: no span.
+    pub const fn why(self) -> &'static str {
+        self.0
+    }
+}
+
+/// The later unit's row stands, for the reason given.
+pub struct LaterStands(pub Reason);
+
+impl<V> Settle<V> for LaterStands {
+    fn settle(
+        &self,
+        _key: &str,
+        _base: Option<&V>,
+        _mine: Option<&V>,
+        _theirs: Option<&V>,
+    ) -> Settled<V> {
+        Settled::Mine
+    }
+}
+
 /// Which partition a write set is over. The order is the order a commit
 /// writes its parts in (5.2, step 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -251,8 +295,13 @@ pub struct Conflict {
 /// A unit's write set over one partition, whatever its rows are.
 pub trait Part: Any + Send + Sync {
     fn place(&self) -> &Place;
+    /// The rows it is over, by their address: two units' parts over one
+    /// partition answer the same.
+    fn over(&self) -> usize;
     /// The keys written, in the order they first were.
     fn written(&self) -> Vec<String>;
+    /// The keys written or relied on: what [`Part::check`] asks about.
+    fn touched(&self) -> Vec<String>;
     /// Step 1 of a commit, for this partition: every written key and every
     /// key relied on is still at its base, or is settled.
     fn check(&self) -> Result<(), Conflict>;
@@ -325,6 +374,7 @@ struct Slots<V> {
 }
 
 type Journal = Arc<dyn Fn(&str) + Send + Sync>;
+type Published = Arc<dyn Fn(&str) + Send + Sync>;
 type StillThere = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// One unit's (or savepoint's) writes over one [`Cells`].
@@ -334,6 +384,7 @@ pub struct Staged<V> {
     settle: Arc<dyn Settle<V>>,
     under: Option<Arc<Staged<V>>>,
     slots: Mutex<Slots<V>>,
+    published: Published,
     journal: Journal,
     /// Whether the store still has this partition: a realm removed while
     /// the unit ran takes its rows with it, and the unit is refused rather
@@ -346,6 +397,8 @@ pub struct Opening<V> {
     pub place: Place,
     pub cells: Arc<Cells<V>>,
     pub settle: Arc<dyn Settle<V>>,
+    /// Told each key as it is published, under the lock of the rows.
+    pub published: Published,
     pub journal: Journal,
     pub there: StillThere,
 }
@@ -364,6 +417,7 @@ impl<V> Staged<V> {
                 rows: IndexMap::new(),
                 torn: None,
             }),
+            published: opening.published,
             journal: opening.journal,
             there: opening.there,
         }
@@ -381,8 +435,9 @@ impl<V> Staged<V> {
         }
     }
 
-    /// The row the unit sees, recording nothing.
-    fn peek(&self, key: &str) -> Row<V> {
+    /// The row the unit sees, recording nothing: for a value read hundreds
+    /// of times a request, whose store refuses nobody over it.
+    pub fn peek(&self, key: &str) -> Row<V> {
         let own = self.slots().rows.get(key).and_then(Slot::row);
         own.unwrap_or_else(|| self.below(key))
     }
@@ -489,6 +544,22 @@ impl<V> Staged<V> {
 
     /// The rows this unit sees, each recorded as read.
     pub fn entries(&self) -> Vec<(String, Arc<V>)> {
+        // The ordinary unit has written nothing here: one look at the
+        // shared rows, not one for each.
+        if self.under.is_none() {
+            let mut slots = self.slots();
+            if slots.rows.values().all(|s| matches!(s.held, Held::Read)) {
+                let rows = self.cells.entries();
+                for (key, row) in &rows {
+                    if !slots.rows.contains_key(key) {
+                        slots
+                            .rows
+                            .insert(key.clone(), Slot::seen(Some(row.clone())));
+                    }
+                }
+                return rows;
+            }
+        }
         self.keys()
             .into_iter()
             .filter_map(|k| self.get(&k).map(|v| (k, v)))
@@ -496,25 +567,63 @@ impl<V> Staged<V> {
     }
 }
 
+impl<V> Staged<V> {
+    /// [`Cells::decide`] over the row the unit sees, as a write of the unit.
+    /// `f` runs under no lock; when another part of this unit changed the
+    /// row meanwhile, one of the two changes would be lost, so the unit is
+    /// torn and refused.
+    pub fn decide(
+        &self,
+        key: &str,
+        f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
+    ) {
+        let seen = self.get(key);
+        let Some(next) = f(seen.as_deref()) else {
+            return;
+        };
+        let held = next.map_or(Held::Gone, Held::Put);
+        let (was, own) = self.write(key, held, false);
+        // Another UNIT's publication since is the check's to find: the base
+        // did not move with it.
+        if own && !same(&was, &seen) {
+            self.slots().torn = Some(key.to_string());
+        }
+    }
+
+    /// What [`Part::check`] settled for a written key, as it is held.
+    pub fn settled_row(&self, key: &str) -> Result<Row<V>, NotWritten> {
+        self.slots()
+            .rows
+            .get(key)
+            .and_then(|s| s.checked.as_ref())
+            .map(|(_, row)| row.clone())
+            .ok_or(NotWritten)
+    }
+
+    /// [`Part::decided`] with the row itself.
+    pub fn decided_row(&self, key: &str, row: Row<V>) {
+        let mut slots = self.slots();
+        let slot = slots.rows.get_mut(key);
+        if let Some(checked) = slot.and_then(|s| s.checked.as_mut()) {
+            checked.1 = row;
+        }
+    }
+}
+
 impl<V: Clone> Staged<V> {
-    /// Edits the row the unit sees, as a write of the unit. `f` runs under
-    /// no lock; when another part of this unit changed the row meanwhile,
-    /// one of the two edits would be lost, so the unit is torn and refused.
+    /// Edits the row the unit sees; [`Staged::decide`] of a row there is.
     pub fn update<R>(
         &self,
         key: &str,
         f: impl FnOnce(&mut V) -> R,
     ) -> Option<R> {
-        let seen = self.get(key)?;
-        let mut row = V::clone(&seen);
-        let answer = f(&mut row);
-        let (was, own) = self.write(key, Held::Put(Arc::new(row)), false);
-        // Another UNIT's publication since is the check's to find: the base
-        // did not move with it.
-        if own && !same(&was, &Some(seen)) {
-            self.slots().torn = Some(key.to_string());
-        }
-        Some(answer)
+        let mut answer = None;
+        self.decide(key, |held| {
+            let mut row = held?.clone();
+            answer = Some(f(&mut row));
+            Some(Some(Arc::new(row)))
+        });
+        answer
     }
 }
 
@@ -568,6 +677,19 @@ where
         &self.place
     }
 
+    fn over(&self) -> usize {
+        Arc::as_ptr(&self.cells) as usize
+    }
+
+    fn touched(&self) -> Vec<String> {
+        self.slots()
+            .rows
+            .iter()
+            .filter(|(_, s)| s.relied || !matches!(s.held, Held::Read))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
     fn written(&self) -> Vec<String> {
         self.slots()
             .rows
@@ -602,12 +724,7 @@ where
     }
 
     fn settled(&self, key: &str) -> Result<Option<Json>, NotWritten> {
-        let slots = self.slots();
-        let (_, row) = slots
-            .rows
-            .get(key)
-            .and_then(|s| s.checked.as_ref())
-            .ok_or(NotWritten)?;
+        let row = self.settled_row(key)?;
         // A row that does not serialise is not a row: `null`, which the
         // committer refuses as a value the store cannot hold.
         Ok(row
@@ -622,13 +739,7 @@ where
                 serde_json::from_value::<V>(j).map_err(|e| e.to_string())?,
             )),
         };
-        let mut slots = self.slots();
-        let checked = slots
-            .rows
-            .get_mut(key)
-            .and_then(|s| s.checked.as_mut())
-            .ok_or_else(|| "the commit does not write this key".to_string())?;
-        checked.1 = row;
+        self.decided_row(key, row);
         Ok(())
     }
 
@@ -640,29 +751,34 @@ where
                 continue;
             };
             let mut late = false;
-            self.cells.decide(key, |now| {
-                late = !std::ptr::eq(
-                    now.map_or(std::ptr::null(), std::ptr::from_ref),
-                    at.as_deref().map_or(std::ptr::null(), std::ptr::from_ref),
-                );
-                if !late {
-                    return Some(row);
-                }
-                // Written since the check by a writer that is no unit's (a
-                // job). The store already holds the unit's row and the unit
-                // cannot be refused any more, so the declaration settles
-                // the two, and where it would refuse, the unit's stands.
-                match self.settle.settle(
-                    key,
-                    at.as_deref(),
-                    row.as_deref(),
-                    now,
-                ) {
-                    Settled::Refused | Settled::Mine => Some(row),
-                    Settled::Theirs => None,
-                    Settled::Row(merged) => Some(merged),
-                }
-            });
+            self.cells.decide(
+                key,
+                |now| {
+                    late = !std::ptr::eq(
+                        now.map_or(std::ptr::null(), std::ptr::from_ref),
+                        at.as_deref()
+                            .map_or(std::ptr::null(), std::ptr::from_ref),
+                    );
+                    if !late {
+                        return Some(row);
+                    }
+                    // Written since the check by a writer that is no unit's (a
+                    // job). The store already holds the unit's row and the unit
+                    // cannot be refused any more, so the declaration settles
+                    // the two, and where it would refuse, the unit's stands.
+                    match self.settle.settle(
+                        key,
+                        at.as_deref(),
+                        row.as_deref(),
+                        now,
+                    ) {
+                        Settled::Refused | Settled::Mine => Some(row),
+                        Settled::Theirs => None,
+                        Settled::Row(merged) => Some(merged),
+                    }
+                },
+                || (self.published)(key),
+            );
             if late {
                 overtaken.push(key.clone());
             }

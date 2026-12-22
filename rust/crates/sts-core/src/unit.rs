@@ -246,6 +246,13 @@ impl Unit {
         part.as_any().downcast::<Staged<V>>().ok()
     }
 
+    /// The write set over the rows at `at`, if there is one at this level
+    /// or below it.
+    fn known(&self, at: usize) -> Option<Arc<dyn Part>> {
+        let mine = lock(&self.parts).get(&at).cloned();
+        mine.or_else(|| self.under.as_ref()?.known(at))
+    }
+
     fn parts(&self) -> Vec<Arc<dyn Part>> {
         lock(&self.parts).values().cloned().collect()
     }
@@ -311,6 +318,8 @@ struct Scope {
     name: String,
     now: Mutex<Arc<Unit>>,
     savepoint: bool,
+    /// What [`hold`] was handed, dropped once the operation has ended.
+    held: Arc<Mutex<Vec<Box<dyn Send>>>>,
     steps: AtomicU64,
 }
 
@@ -341,9 +350,14 @@ impl Drop for Abandoned {
         if !unit.has_undo() {
             return;
         }
+        // Moved in whole: what the operation holds is let go of after its
+        // compensations.
         match tokio::runtime::Handle::try_current() {
             Ok(rt) => {
-                rt.spawn(async move { unit.compensate().await });
+                rt.spawn(async move {
+                    unit.compensate().await;
+                    drop(scope);
+                });
             }
             Err(e) => tracing::error!(
                 "{}units: \"{}\" was dropped with no runtime to run its \
@@ -443,6 +457,7 @@ impl Units {
             name: name.to_string(),
             now: Mutex::new(Unit::new(None)),
             savepoint: false,
+            held: Arc::default(),
             steps: AtomicU64::new(0),
         });
         let mut abandoned = Abandoned(Some(scope.clone()));
@@ -450,11 +465,19 @@ impl Units {
         let unit = scope.unit();
         if !keep(&out) {
             abandoned.0 = None;
-            finish(async move { unit.roll_back().await }).await;
+            let whole = scope.clone();
+            finish(async move {
+                unit.roll_back().await;
+                drop(whole);
+            })
+            .await;
+            drop(take(&scope.held));
             return Ended::RolledBack(out);
         }
         abandoned.0 = None;
-        match self.end(&scope, unit).await {
+        let ended = self.end(&scope, unit).await;
+        drop(take(&scope.held));
+        match ended {
             Ok(()) => Ended::Committed(out),
             Err(refusal) => Ended::Refused(out, refusal),
         }
@@ -550,7 +573,7 @@ async fn finish<T: Send + 'static>(
 /// The current unit's write set over the rows at `at`; `None` outside every
 /// unit, where a store writes to the shared copy at once.
 // Hot path (every read of every store): no span.
-pub(crate) fn staged<V>(
+pub fn staged<V>(
     at: usize,
     opening: impl Fn() -> Opening<V>,
 ) -> Option<Arc<Staged<V>>>
@@ -573,6 +596,21 @@ where
     // A unit ROLLED BACK still takes the write, which nothing publishes:
     // writing it to the shared copy would leave half of an undone operation.
     unit.staged(at, &opening)
+}
+
+/// The current unit's write set over the rows at `at` where it has written
+/// any, and `None` where it has not: a read that makes no write set and
+/// records nothing ([`Staged::peek`]).
+// Hot path (every read of a setting): no span.
+pub fn written_over<V>(at: usize) -> Option<Arc<Staged<V>>>
+where
+    V: Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+{
+    let unit = scope()?.unit();
+    if *lock(&unit.phase) == Phase::Committed {
+        return None;
+    }
+    unit.known(at)?.as_any().downcast::<Staged<V>>().ok()
 }
 
 /// Whether the caller is inside a unit: a request that changes something at
@@ -598,6 +636,7 @@ pub async fn savepoint<T, E>(
         name: outer.name.clone(),
         now: Mutex::new(Unit::new(Some(below.clone()))),
         savepoint: true,
+        held: outer.held.clone(),
         steps: AtomicU64::new(0),
     });
     let mut abandoned = Abandoned(Some(inner.clone()));
@@ -692,6 +731,16 @@ where
     let undo: Undo =
         Box::new(move || Box::pin(realm::run(ambient, async { undo().await })));
     lock(&scope.unit().undo).push(undo);
+}
+
+/// Keeps a guard until the operation has ended, whichever way: a lock over
+/// something that shows the operation's writes before they are committed.
+/// Outside a unit it is dropped here.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn hold(guard: impl Send + 'static) {
+    if let Some(scope) = scope() {
+        lock(&scope.held).push(Box::new(guard));
+    }
 }
 
 /// Runs `effect` once the unit is stored and published, in the realm it was

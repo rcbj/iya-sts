@@ -31,6 +31,7 @@ use sts_core::unit::{
 };
 
 struct World {
+    settings: Arc<Settings>,
     life: Arc<RealmLifecycle>,
     handles: Arc<StoreHandles>,
     units: Arc<Units>,
@@ -62,6 +63,7 @@ fn world(on: bool) -> World {
             .push(format!("{}|{}|{}", h, r, k.unwrap_or("*")))
     }));
     World {
+        settings: settings.clone(),
         life,
         handles,
         units: Units::new(settings),
@@ -949,4 +951,132 @@ async fn a_view_inside_a_view_does_not_wait_for_a_publisher() {
         .await
         .expect("a reader and a publisher wait for each other")
         .unwrap();
+}
+
+const NAME: &str = "saml.organizationName";
+const OTHER: &str = "saml.organizationDisplayName";
+
+/// What others hold while an operation that sets a setting runs, and after
+/// it failed.
+async fn a_setting(on: bool) -> (bool, bool) {
+    let w = world(on);
+    let one = w.settings.clone();
+    let work = async {
+        one.set_override(NAME, json!("mine")).unwrap();
+        assert_eq!(one.value_of(NAME).as_str(), "mine", "its own");
+        let seen = one.clone();
+        let early =
+            tokio::spawn(
+                async move { seen.runtime_overrides().contains_key(NAME) },
+            );
+        early.await.unwrap()
+    };
+    let ended = w.units.run("t", work, |_| false).await;
+    let (Ended::RolledBack(early) | Ended::Committed(early)) = ended else {
+        panic!("{ended:?}");
+    };
+    (early, w.settings.runtime_overrides().contains_key(NAME))
+}
+
+#[tokio::test]
+async fn a_setting_is_the_units_own_until_it_commits() {
+    assert_eq!(a_setting(true).await, (false, false));
+    assert_eq!(a_setting(false).await, (true, true), "before units");
+    // Two at once on one key: each is a complete value, the later stands,
+    // and a key only one of them set is not undone by the other.
+    let w = world(true);
+    let s = w.settings.clone();
+    let outer = async {
+        s.set_override(NAME, json!("later")).unwrap();
+        let (units, s) = (w.units.clone(), s.clone());
+        let first = tokio::spawn(async move {
+            let work = async {
+                s.set_override(NAME, json!("first")).unwrap();
+                s.set_override(OTHER, json!("other")).unwrap();
+            };
+            committed(&units.run("first", work, always).await)
+        });
+        assert!(first.await.unwrap());
+    };
+    assert!(committed(&w.units.run("later", outer, always).await));
+    let held = w.settings.runtime_overrides();
+    assert_eq!(held.get(NAME), Some(&json!("later")));
+    assert_eq!(held.get(OTHER), Some(&json!("other")));
+}
+
+/// The realm's setting, its name, and whether a realm it made is there,
+/// after an operation that changed them failed.
+async fn a_realm(on: bool) -> (Option<Json>, String, bool) {
+    let w = world(on);
+    let life = w.life.clone();
+    let work = async {
+        life.set_override("acme", NAME, json!("mine")).unwrap();
+        let name = Some("Mine");
+        life.update("acme", name, None, None, None, false, None)
+            .unwrap();
+        life.create("new", "", "", "", &Map::new(), false).unwrap();
+        // Somebody else's, of the same realm: it stays.
+        let other = life.clone();
+        tokio::spawn(async move {
+            other.set_override("acme", OTHER, json!("theirs")).unwrap()
+        })
+        .await
+        .unwrap();
+    };
+    let ended = w.units.run("t", work, |_| false).await;
+    assert_eq!(matches!(ended, Ended::RolledBack(())), on);
+    let held = w.life.overrides("acme").unwrap();
+    assert_eq!(held.get(OTHER), Some(&json!("theirs")));
+    let there = w.life.registry().get("new").is_some();
+    let name = w.life.registry().get("acme").unwrap().name.clone();
+    (held.get(NAME).cloned(), name, there)
+}
+
+#[tokio::test]
+async fn a_realm_changed_by_a_failed_operation_is_put_back() {
+    assert_eq!(a_realm(true).await, (None, "acme".to_string(), false));
+    let kept = (Some(json!("mine")), "Mine".to_string(), true);
+    assert_eq!(a_realm(false).await, kept, "before units");
+}
+
+/// A guard is held to the unit's end, past its compensations, however it
+/// ends: committed, refused by its own answer, or dropped.
+#[tokio::test]
+async fn a_guard_is_held_until_the_operation_has_ended() {
+    struct Guard(Arc<Mutex<Vec<&'static str>>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().push("let go");
+        }
+    }
+    for how in ["kept", "failed", "dropped"] {
+        let w = world(true);
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let (one, two) = (said.clone(), said.clone());
+        let map = w.store("a.held");
+        let work = async {
+            unit::hold(Guard(one.clone()));
+            map.set("k", json!(1));
+            unit::compensate(move || async move {
+                tokio::task::yield_now().await;
+                two.lock().unwrap().push("undone");
+                Ok(())
+            });
+            unit::after_commit(move || one.lock().unwrap().push("done"));
+            if how == "dropped" {
+                std::future::pending::<()>().await;
+            }
+            said.lock().unwrap().push("answered");
+        };
+        let run = w.units.run("t", work, |_| how == "kept");
+        let ended = tokio::time::timeout(Duration::from_millis(50), run).await;
+        assert_eq!(ended.is_err(), how == "dropped");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let want: &[&str] = match how {
+            "kept" => &["answered", "done", "let go"],
+            "failed" => &["answered", "undone", "let go"],
+            _ => &["undone", "let go"],
+        };
+        assert_eq!(*said.lock().unwrap(), want, "{how}");
+    }
 }
