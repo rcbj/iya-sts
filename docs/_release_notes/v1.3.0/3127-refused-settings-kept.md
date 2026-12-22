@@ -2,6 +2,7 @@
 title: "A stored setting this version refuses is no longer deleted"
 kind: fixed
 issue: 3127
+pr: 3141
 backport: "1.2.x, 1.1.x"
 ---
 
