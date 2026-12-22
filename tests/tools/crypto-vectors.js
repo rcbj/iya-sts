@@ -777,7 +777,8 @@ function xmldsig() {
   let dsa = null;
   try {
     dsa = pair('dsa', { modulusLength: 2048, divisorLength: 256 });
-  } catch (e) {
+  } catch {
+    // An OpenSSL that makes no DSA key.
     dsa = null;
   }
   if (dsa) {
@@ -1263,6 +1264,61 @@ function ecCertificate(curve) {
   }
 }
 
+// A certificate for a key the openssl command line cannot certify: another
+// certificate with its SubjectPublicKeyInfo (or its validity, or its
+// keyUsage) replaced. ITS SIGNATURE NO LONGER VERIFIES, and nothing that
+// reads a recipient's certificate for its key asks.
+function splicedCertificate(pem, change) {
+  const asn1js = require('asn1js');
+  const der = Buffer.from(pem.replace(/-----[^-]+-----/g, ''), 'base64');
+  const cert = asn1js.fromBER(new Uint8Array(der).buffer).result;
+  const fields = cert.valueBlock.value[0].valueBlock.value;
+  const at = fields[0].idBlock.tagClass === 3 ? 1 : 0;
+  if (change.spki) {
+    fields[5 + at] = asn1js.fromBER(new Uint8Array(change.spki).buffer)
+      .result;
+  }
+  if (change.ended) {
+    fields[3 + at] = new asn1js.Sequence({ value: [
+      new asn1js.UTCTime({ valueDate: new Date('2020-01-01T00:00:00Z') }),
+      new asn1js.UTCTime({ valueDate: new Date('2021-01-01T00:00:00Z') })
+    ] });
+  }
+  if (change.noExtensions) {
+    fields.length = 6 + at;
+  }
+  const out = Buffer.from(cert.toBER(false)).toString('base64');
+  return '-----BEGIN CERTIFICATE-----\n' + out.match(/.{1,64}/g).join('\n') +
+    '\n-----END CERTIFICATE-----\n';
+}
+
+// A recipient holding an ML-KEM or composite ML-KEM key (#2601, #2696).
+async function kemRecipient(id, template) {
+  const pqcX509 = require(path.join(ROOT, 'common', 'crypto_impl',
+                                    'pqc_x509.js'));
+  const pair = await pqcX509.generateKeyPair(id);
+  return { privateKeyPem: pqcX509.privatePem(id, pair.priv),
+           raw: pair.priv,
+           certPem: splicedCertificate(template, {
+             spki: Buffer.from(pqcX509.encodeSpki(id, pair.pub)) }) };
+}
+
+// `fn` on WS-Trust's XML surface, which lists `composites`; on no surface
+// where `composites` is absent.
+function onWsTrust(composites, fn) {
+  if (!composites) {
+    return fn();
+  }
+  return underSettings([['wstrust.xmlComposites', composites]], function () {
+    let out;
+    require(path.join(ROOT, 'common', 'signature_policy.js'))
+      .xmlSurfaceMiddleware('wstrust')({}, {}, function () {
+        out = fn();
+      });
+    return out;
+  });
+}
+
 function decryptVerdict(v) {
   return { ok: !!v.ok, xml: v.xml || '', why: v.why || '',
            code: require(path.join(ROOT, 'common', 'error_codes.js'))
@@ -1272,7 +1328,7 @@ function decryptVerdict(v) {
            oaepDigest: v.oaepDigest || '' };
 }
 
-function xmlenc() {
+async function xmlenc() {
   const engine = require(path.join(ROOT, 'common', 'crypto_impl',
                                    'xmldsig.js'));
   const rsa = engine.generateKeyPair(2048, 'xmlenc rsa');
@@ -1294,8 +1350,11 @@ function xmlenc() {
   const decrypt = function (name, xml, recipient, opts) {
     return { name: name, xml: xml, recipient: recipient,
              options: opts || {},
-             verdict: decryptVerdict(crypto.decryptElement(xml,
-               recipients[recipient].privateKeyPem, opts || {})) };
+             verdict: decryptVerdict(onWsTrust((opts || {}).xmlComposites,
+               function () {
+                 return crypto.decryptElement(xml,
+                   recipients[recipient].privateKeyPem, opts || {});
+               })) };
   };
   ciphers.forEach(function (cipher) {
     ['rsa-oaep', 'rsa-oaep-mgf1p', 'rsa-1_5'].forEach(function (transport) {
@@ -1326,7 +1385,109 @@ function xmlenc() {
     cases.push(c);
   });
 
+  // ML-KEM (#2601) in every parameter set and cipher, and the composites
+  // (#2696) on a surface that lists them.
+  const pure = ['ML-KEM-512', 'ML-KEM-768', 'ML-KEM-1024'];
+  const composite = ['ML-KEM-768-X25519', 'ML-KEM-768-P256',
+                     'ML-KEM-1024-P384'];
+  for (const id of pure.concat(composite)) {
+    recipients[id] = await kemRecipient(id, rsa.certPem);
+    recipients[id + 'b'] = await kemRecipient(id, rsa.certPem);
+  }
+  const listed = composite.map(function (id) {
+    return id.toLowerCase();
+  });
+  const surfaced = { surface: 'wstrust', xmlComposites: listed };
+  const encryptTo = function (recipient, opts) {
+    return onWsTrust(opts.xmlComposites, function () {
+      return crypto.encryptElement(plain.assertion,
+                                   recipients[recipient].certPem, opts);
+    });
+  };
+  pure.concat(composite).forEach(function (id) {
+    ciphers.forEach(function (cipher) {
+      const opts = Object.assign({ algorithm: cipher },
+        composite.indexOf(id) >= 0 ? surfaced : {});
+      const enc = encryptTo(id, opts);
+      const c = decrypt(id + ' ' + cipher, enc, id, opts);
+      c.encrypt = { plain: plain.assertion, options: opts };
+      cases.push(c);
+    });
+  });
+  // The EncryptedData alone, and a fragment that relies on a prefix its
+  // Envelope declared (#1668).
+  const bare = { bare: true };
+  const inBare = decrypt('bare', crypto.encryptElement(plain.assertion,
+    rsa.certPem, bare), 'rsa', bare);
+  inBare.encrypt = { plain: plain.assertion, options: bare };
+  cases.push(inBare);
+  const inScope = { namespaces: { 'xmlns:soap': 'urn:a"<&',
+                                  'xmlns:b c': 'urn:x', 'soap': 'urn:y' } };
+  const soap = crypto.encryptElement('<soap:Body>é</soap:Body>', rsa.certPem,
+                                     bare);
+  cases.push(decrypt('a prefix in scope', soap, 'rsa', inScope));
+
   // The refusals.
+  const kem = encryptTo('ML-KEM-768', {});
+  const hybrid = encryptTo('ML-KEM-768-P256', surfaced);
+  const HKDF = 'http://www.w3.org/2021/04/xmldsig-more#hkdf';
+  const PRF = 'http://www.w3.org/2001/04/xmldsig-more#hmac-sha256';
+  const SHA1_PRF = 'http://www.w3.org/2000/09/xmldsig#hmac-sha1';
+  // The first CipherValue is the encapsulation: the last octets dropped.
+  const shortened = function (xml) {
+    return xml.replace(/<xenc:CipherValue>([^<]*)</, function (all, value) {
+      return '<xenc:CipherValue>' + Buffer.from(value, 'base64')
+        .subarray(3).toString('base64') + '<';
+    });
+  };
+  const lengthOf = function (text) {
+    return kem.replace('<dsig-more:KeyLength>32<',
+                       '<dsig-more:KeyLength>' + text + '<');
+  };
+  const kemRefusals = [
+    decrypt('KEM: the wrong key', kem, 'ML-KEM-768b'),
+    decrypt('KEM: another parameter set', kem, 'ML-KEM-1024'),
+    decrypt('KEM: an RSA key', kem, 'rsa'),
+    decrypt('KEM: a composite key', kem, 'ML-KEM-768-P256'),
+    decrypt('KEM: a short ciphertext', shortened(kem), 'ML-KEM-768'),
+    decrypt('KEM: no derivation', kem.replace(
+      /<xenc11:KeyDerivationMethod.*<\/xenc11:KeyDerivationMethod>/, ''),
+            'ML-KEM-768'),
+    decrypt('KEM: another derivation', kem.replace(HKDF, 'urn:kdf'),
+            'ML-KEM-768'),
+    decrypt('KEM: an unknown PRF', kem.replace(PRF, 'urn:prf'),
+            'ML-KEM-768'),
+    decrypt('KEM: a PRF with no name', kem.replace(PRF, ''), 'ML-KEM-768'),
+    decrypt('KEM: no PRF', kem.replace(/<dsig-more:PRF [^>]*>/, ''),
+            'ML-KEM-768'),
+    decrypt('KEM: a PRF that was not used', kem.replace(PRF, SHA1_PRF),
+            'ML-KEM-768'),
+    decrypt('KEM: another length', lengthOf('16'), 'ML-KEM-768'),
+    decrypt('KEM: no length', lengthOf(''), 'ML-KEM-768'),
+    decrypt('KEM: a length that is not one', lengthOf('x'), 'ML-KEM-768'),
+    decrypt('KEM: a length and more', lengthOf(' 32 octets'), 'ML-KEM-768'),
+    decrypt('KEM: a salt that was not used', kem.replace('<dsig-more:Info>',
+      '<dsig-more:Salt>AAAA</dsig-more:Salt><dsig-more:Info>'),
+            'ML-KEM-768'),
+    decrypt('KEM: not allowed', kem, 'ML-KEM-768',
+            { allowedKeyManagement: ['rsa-oaep', 'ml-kem-1024'] }),
+    decrypt('KEM: allowed', kem, 'ML-KEM-768',
+            { allowedKeyManagement: ['ml-kem-768'] }),
+    decrypt('KEM: tampered', kem.replace(/<xenc:CipherValue>(.)/,
+      function (all, c) {
+        return '<xenc:CipherValue>' + (c === 'A' ? 'B' : 'A');
+      }), 'ML-KEM-768'),
+    decrypt('composite: on no surface', hybrid, 'ML-KEM-768-P256'),
+    decrypt('composite: not listed', hybrid, 'ML-KEM-768-P256',
+            { surface: 'wstrust', xmlComposites: ['ml-kem-768-x25519'] }),
+    decrypt('composite: the wrong key', hybrid, 'ML-KEM-768-P256b', surfaced),
+    decrypt('composite: another composite', hybrid, 'ML-KEM-768-X25519',
+            surfaced),
+    decrypt('composite: an RSA key', hybrid, 'rsa', surfaced),
+    decrypt('composite: a pure ML-KEM key', hybrid, 'ML-KEM-768', surfaced),
+    decrypt('composite: a short ciphertext', shortened(hybrid),
+            'ML-KEM-768-P256', surfaced)
+  ];
   const gcm = crypto.encryptElement(plain.assertion, rsa.certPem,
                                     { keyTransport: 'rsa-oaep' });
   const cbc = crypto.encryptElement(plain.assertion, rsa.certPem,
@@ -1375,10 +1536,15 @@ function xmlenc() {
     decrypt('an agreement to an RSA key', ec, 'rsa'),
     decrypt('an agreement to another EC key', ec, 'P-384'),
     decrypt('an agreement to another P-256 key', ec, 'P-256b'),
+    decrypt('a prefix nobody declared', soap, 'rsa'),
     decrypt('no CipherValue', gcm.replace(/<xenc:CipherValue>[^<]*<\/xenc:Ci/,
                                           '<xenc:CipherValu></xenc:CipherValu' +
-                                          '><xenc:Ci'), 'rsa')
-  ];
+                                          '><xenc:Ci'), 'rsa'),
+    decrypt('RSA transport, a composite key', gcm, 'ML-KEM-768-P256'),
+    decrypt('RSA transport, an EC key', gcm, 'P-256'),
+    decrypt('RSA transport, an ML-KEM key', gcm, 'ML-KEM-768'),
+    decrypt('an agreement to a composite key', ec, 'ML-KEM-768-P256')
+  ].concat(kemRefusals);
   // THE MODE (#1455, #1469, ASVS 5.0.0 11.3.2 and 11.4.1): product reads
   // only AES-GCM, unwraps no OAEP over SHA-1 unless crypto.allowLegacyHashes
   // is on, and encrypts with rsa-oaep where rsa-oaep-mgf1p was named or
@@ -1401,10 +1567,14 @@ function xmlenc() {
                     cases: [] };
       ['aes256-gcm rsa-oaep', 'aes256-gcm rsa-oaep-mgf1p',
        'aes256-cbc rsa-oaep', 'aes128-cbc rsa-1_5', 'aes256-gcm rsa-1_5',
-       'P-256 kw-aes256', 'P-256 aes256-cbc'].forEach(function (name) {
+       'P-256 kw-aes256', 'P-256 aes256-cbc', 'ML-KEM-768 aes256-gcm',
+       'ML-KEM-768-P256 aes128-gcm'].forEach(function (name) {
         const c = caseNamed(name);
-        out.cases.push(decrypt(name, c.xml, c.recipient));
+        out.cases.push(decrypt(name, c.xml, c.recipient,
+          c.options.xmlComposites ? surfaced : {}));
       });
+      out.cases.push(decrypt('KEM: a SHA-1 PRF', kem.replace(PRF, SHA1_PRF),
+                             'ML-KEM-768'));
       [{}, { algorithm: 'aes128-cbc' }, { keyTransport: 'rsa-oaep-mgf1p' },
        { keyTransport: 'rsa-oaep' }].forEach(function (opts) {
         const enc = crypto.encryptElement(plain.assertion, rsa.certPem, opts);
@@ -1421,6 +1591,283 @@ function xmlenc() {
              .allowsLegacyHashes(),
            recipients: recipients, cases: cases, refusals: refusals,
            policies: policies };
+}
+
+// signWsSecurityMessage() (#1917) in every method, and what it refuses.
+// RSA PKCS#1 v1.5 and EdDSA make the same bytes each time (`same`); of the
+// others everything but the SignatureValue is.
+function wssMessages(pairs) {
+  const wssec = require('./wssec-vectors.js');
+  const DS = 'http://www.w3.org/2000/09/xmldsig#';
+  const MORE = 'http://www.w3.org/2001/04/xmldsig-more#';
+  const MORE7 = 'http://www.w3.org/2007/05/xmldsig-more#';
+  const MORE21 = 'http://www.w3.org/2021/04/xmldsig-more#';
+  const out = [];
+  const add = function (name, pair, sigAlg, extra, input) {
+    const e = Object.assign({ ids: ['ts', 'x509', 'body'], tokenId: 'x509',
+                              after: 'x509' }, extra || {});
+    const xml = input || wssec.envelope({
+      token: wssec.x509Token(pairs[pair].certPem),
+      security: '<wsse:UsernameToken wsu:Id="ut"/>' });
+    const row = { name: name, input: xml, sigAlg: sigAlg, options: e,
+                  certPem: pairs[pair].certPem,
+                  privateKeyPem: pairs[pair].privateKeyPem,
+                  same: /#(rsa-sha|eddsa)/.test(sigAlg) };
+    try {
+      row.signed = crypto.signWsSecurityMessage(xml, Object.assign({
+        sigAlg: sigAlg, privateKeyPem: pairs[pair].privateKeyPem,
+        privateKey: pairs[pair].raw }, e));
+      // What the receiver's rules say of it: SHA-1, and a message whose
+      // Body or Timestamp is not signed, are refused.
+      row.verifies = crypto.verifyWsSecuritySignature(row.signed,
+        { certPem: row.certPem }).ok;
+    } catch (error) {
+      row.why = error.message;
+      row.code = require(path.join(ROOT, 'common', 'error_codes.js'))
+        .codeOf(error) || null;
+    }
+    out.push(row);
+  };
+  ['rsa-sha256', 'rsa-sha384', 'rsa-sha512'].forEach(function (one) {
+    add(one, 'rsa', MORE + one);
+  });
+  add('rsa-sha1', 'rsa', DS + 'rsa-sha1');
+  ['sha256', 'sha384', 'sha512', 'sha3-256'].forEach(function (one) {
+    add('PSS ' + one, 'rsa', MORE7 + one + '-rsa-MGF1');
+  });
+  [['ecdsa-sha256', 'ec P-256'], ['ecdsa-sha384', 'ec P-384'],
+   ['ecdsa-sha512', 'ec P-521']].forEach(function (one) {
+    add(one[0], one[1], MORE + one[0]);
+  });
+  add('eddsa', 'ed25519', MORE21 + 'eddsa-ed25519');
+  const engine = require(path.join(ROOT, 'common', 'crypto_impl',
+                                   'xmldsig.js'));
+  Object.keys(engine.SIG_METHODS).forEach(function (uri) {
+    if (engine.SIG_METHODS[uri].alg === 'ML-DSA-65') {
+      add('ML-DSA-65', 'ML-DSA-65', uri);
+    }
+  });
+  const usual = MORE + 'rsa-sha256';
+  add('one part', 'rsa', usual, { ids: ['body'] });
+  add('no part', 'rsa', usual, { ids: [] });
+  add('after nothing named', 'rsa', usual, { after: undefined });
+  add('after what is not in the header', 'rsa', usual, { after: 'body' });
+  add('after the last child', 'rsa', usual, { after: 'ut' });
+  add('an Id of its own', 'rsa', usual, { signatureId: 'sig-1' });
+  add('refused: a part nobody carries', 'rsa', usual, { ids: ['nobody'] });
+  add('refused: no token', 'rsa', usual, { tokenId: 'nobody' });
+  add('refused: HMAC', 'rsa', MORE + 'hmac-sha256');
+  add('refused: DSA', 'rsa', 'http://www.w3.org/2009/xmldsig11#dsa-sha256');
+  add('refused: a method nobody has', 'rsa', 'urn:signature');
+  add('refused: no Security header', 'rsa', usual, {},
+      '<s:Envelope xmlns:s="urn:s"><s:Header/><s:Body/></s:Envelope>');
+  add('refused: a repeated id', 'rsa', usual, {},
+      wssec.envelope({ token: wssec.x509Token(pairs.rsa.certPem),
+                       inner: '<x Id="body"/>' }));
+  return out;
+}
+
+// WHAT MAY STAND BESIDE A DOCUMENT'S ROOT (#444): whether the service's one
+// door for a document, validation.js's parseXml(), reads each text, and what
+// it serializes to.
+function xmlDocuments() {
+  const validation = require(path.join(ROOT, 'common', 'validation.js'));
+  const xmldom = require('@xmldom/xmldom');
+  return ['<a/>', '<a/><b/>', '<a/>x', '<a/> \n\t', '<a/>\r\n', '<a/>\u00a0',
+          '<a/>\ufeff', '<a/>\u0085', '<a/><!--c-->', '<a/> <!--c--> <?p d?> ',
+          '<a/>\n<?p?>', '<a/><!--c-->x', '<a/>x<!--c-->', '<a/><!--c--><b/>',
+          '<a/><?p?><b/>', '<a/> <a> </a>', '<a/>&#32;', '<a/>&amp;',
+          '<a/>&#120;', '<a/><![CDATA[x]]>', '<a/><![CDATA[ ]]>', '<a/></a>',
+          '<a/>]]>', '<a/><!--c', '<a/><', '<a/><?xml version="1.0"?>',
+          '<a/><?XML v?>', 'x<a/>', '&amp;<a/>', '&#32;<a/>', ' <a/>',
+          '<![CDATA[x]]><a/>', ' <!--c--> <a/>', '\u00a0<a/>',
+          ' <?xml version="1.0"?><a/>', '<?xml version="1.0"?>\n<a/>\n',
+          '<!--c-->\n<?p d?>\n<a/>', '<!--c-->', ' ', ''
+  ].map(function (xml) {
+    const read = validation.parseXml(xml, 'document');
+    return { xml: xml, out: read.ok
+      ? new xmldom.XMLSerializer().serializeToString(read.value) : null };
+  });
+}
+
+// THE WS-SECURITY KEY REFERENCES (#1668, #2601): the handles a certificate
+// and a DEREncodedKeyValue give, the names compared, the two algorithm
+// lookups, the kind of key a certificate holds, and what
+// decryptionKeyPairProblem() says of a pair.
+async function wssKeys() {
+  const pqcX509 = require(path.join(ROOT, 'common', 'crypto_impl',
+                                    'pqc_x509.js'));
+  const os = require('os');
+  const childProcess = require('child_process');
+  const made = function (args) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsskeys-'));
+    try {
+      childProcess.execFileSync('openssl', ['req', '-x509', '-nodes',
+        '-keyout', path.join(dir, 'key.pem'), '-out',
+        path.join(dir, 'cert.pem'), '-days', '3650'].concat(args),
+                                { stdio: 'ignore' });
+      return { privateKeyPem: fs.readFileSync(path.join(dir, 'key.pem'),
+                                              'utf8'),
+               certPem: fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8') };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const RSA = ['-newkey', 'rsa:2048'];
+  const EC = function (curve) {
+    return ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:' + curve];
+  };
+  const usage = function (value) {
+    return ['-addext', 'keyUsage=' + value];
+  };
+  const pairs = {
+    rsa: made(RSA.concat(['-subj', '/C=US/O=Acme, Inc/CN=a + b=c',
+                          '-set_serial', '0x00a1b2'])),
+    'rsa utf8': made(RSA.concat(['-utf8', '-subj',
+      '/O=Sté "Été" <x>;/OU=#1/CN= straße \\\\ ', '-set_serial', '0'])),
+    'rsa multi': made(RSA.concat(['-multivalue-rdn', '-subj',
+      '/DC=example/DC=test/O=z+CN=y/emailAddress=a@b.example',
+      '-set_serial', '0xf123456789abcdef0123456789abcdef'])),
+    'rsa encipherment': made(RSA.concat(['-subj', '/CN=enc'],
+                                        usage('keyEncipherment'))),
+    'rsa signing': made(RSA.concat(['-subj', '/CN=sig'],
+                                   usage('digitalSignature,keyCertSign'))),
+    'rsa 1024': made(['-newkey', 'rsa:1024', '-subj', '/CN=small']),
+    'ec P-256': made(EC('P-256').concat(['-subj', '/CN=p256'],
+                                        usage('keyAgreement'))),
+    'ec P-384': made(EC('P-384').concat(['-subj', '/CN=p384'])),
+    'ec P-521': made(EC('P-521').concat(['-subj', '/CN=p521'])),
+    'ec signing': made(EC('P-256').concat(['-subj', '/CN=p256s'],
+                                          usage('digitalSignature'))),
+    'ec secp256k1': made(EC('secp256k1').concat(['-subj', '/CN=k1'])),
+    ed25519: made(['-newkey', 'ed25519', '-subj', '/CN=ed'])
+  };
+  const template = pairs['rsa encipherment'].certPem;
+  const signing = pairs['rsa signing'].certPem;
+  const values = [];
+  for (const id of ['ML-KEM-512', 'ML-KEM-768', 'ML-KEM-1024',
+                    'ML-KEM-768-X25519', 'ML-KEM-768-P256',
+                    'ML-KEM-1024-P384']) {
+    pairs[id] = await kemRecipient(id, template);
+    pairs[id + ' other'] = await kemRecipient(id, template);
+    pairs[id + ' signing'] = await kemRecipient(id, signing);
+    const raw = (await pqcX509.generateKeyPair(id)).pub;
+    values.push(Buffer.from(raw).toString('base64'),
+                Buffer.from(pqcX509.encodeSpki(id, raw)).toString('base64'));
+  }
+  // A composite ML-DSA certificate, and one XML has no identifier for.
+  for (const id of ['mldsa65-ecdsa-p384-sha512', 'mldsa87-ecdsa-p384-sha512',
+                    'mldsa44-ed25519-sha512', 'ML-DSA-65']) {
+    pairs[id] = await kemRecipient(id, template);
+  }
+  pairs['no extensions'] = { certPem: splicedCertificate(template,
+    { noExtensions: true }),
+    privateKeyPem: pairs['rsa encipherment'].privateKeyPem };
+  pairs.ended = { certPem: splicedCertificate(template, { ended: true }),
+                  privateKeyPem: pairs['rsa encipherment'].privateKeyPem };
+  values.push(nodeCrypto.createPublicKey(pairs.rsa.certPem)
+    .export({ format: 'der', type: 'spki' }).toString('base64'),
+              '', 'AAAA', nodeCrypto.randomBytes(1184).toString('base64')
+                .replace(/(.{76})/g, '$1\n '));
+  const text = function (pem) {
+    return pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  };
+  const inputs = [];
+  Object.keys(pairs).forEach(function (name) {
+    inputs.push([name + ', PEM', pairs[name].certPem],
+                [name + ', base64', text(pairs[name].certPem)]);
+  });
+  inputs.push(['nothing', ''], ['not one', 'AAAA'],
+              ['a chain', pairs.rsa.certPem + pairs['ec P-256'].certPem],
+              ['a key', pairs.rsa.privateKeyPem],
+              ['wrapped base64', text(pairs.rsa.certPem)
+                .replace(/(.{76})/g, '$1\r\n')]);
+  const keyTypeOf = function (pem) {
+    try {
+      return String(crypto.recipientPublicKey(pem).asymmetricKeyType || '');
+    } catch {
+      // Not a certificate with a key: Rust answers none there.
+      return null;
+    }
+  };
+  const pairCases = [];
+  const ask = function (name, certificate, key) {
+    pairCases.push({ name: name, certificate: certificate, key: key,
+                     answer: crypto.decryptionKeyPairProblem(certificate,
+                                                             key) });
+  };
+  Object.keys(pairs).forEach(function (name) {
+    ask(name, pairs[name].certPem, pairs[name].privateKeyPem);
+  });
+  ask('crossed RSA', pairs.rsa.certPem, pairs['rsa utf8'].privateKeyPem);
+  ask('crossed kinds', pairs.rsa.certPem, pairs['ec P-256'].privateKeyPem);
+  ask('crossed ML-KEM', pairs['ML-KEM-768'].certPem,
+      pairs['ML-KEM-768 other'].privateKeyPem);
+  ask('crossed composite', pairs['ML-KEM-768-P256'].certPem,
+      pairs['ML-KEM-768-P256 other'].privateKeyPem);
+  ask('a composite key, a pure certificate', pairs['ML-KEM-768'].certPem,
+      pairs['ML-KEM-768-P256'].privateKeyPem);
+  ask('a pure key, a composite certificate',
+      pairs['ML-KEM-768-P256'].certPem, pairs['ML-KEM-768'].privateKeyPem);
+  ask('no certificate', '', pairs.rsa.privateKeyPem);
+  ask('two certificates', pairs.rsa.certPem + pairs.rsa.certPem,
+      pairs.rsa.privateKeyPem);
+  ask('not a certificate', '-----BEGIN CERTIFICATE-----\nAAAA\n' +
+      '-----END CERTIFICATE-----', pairs.rsa.privateKeyPem);
+  ask('no key', pairs.rsa.certPem, '');
+  ask('an encrypted key', pairs.rsa.certPem, nodeCrypto.createPrivateKey(
+    pairs.rsa.privateKeyPem).export({ format: 'pem', type: 'pkcs8',
+      cipher: 'aes-256-cbc', passphrase: 'x' }));
+  ask('a legacy encrypted key', pairs.rsa.certPem,
+      '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n');
+  ask('text around it', 'x\n' + pairs.rsa.certPem + 'y',
+      pairs.rsa.privateKeyPem);
+  const names = ['', 'CN=a', 'CN=a, O=b', 'o = B ,cn=A', 'O=Acme, Inc,CN=x',
+                 'O=Acme\\, Inc,CN=x', 'CN=ß,O=é', 'a,b', ',CN=a',
+                 '2.5.4.3=x,CN=y', 'CN=a=b,O=\u{10000},O=\uffff'];
+  const serials = ['', '0', '00', '0A', '00:a1:B2', 'xyz', '-5', '000f'];
+  const uris = [];
+  ['http://www.w3.org/2001/04/xmlenc#', 'http://www.w3.org/2009/xmlenc11#']
+    .forEach(function (ns) {
+      ['aes128-cbc', 'aes192-cbc', 'aes256-cbc', 'aes128-gcm', 'aes192-gcm',
+       'aes256-gcm', 'rsa-1_5', 'rsa-oaep-mgf1p', 'rsa-oaep', 'kw-aes128']
+        .forEach(function (one) {
+          uris.push(ns + one);
+        });
+    });
+  uris.push('', 'aes256-gcm',
+            'http://www.w3.org/2026/08/xmldsig-more#ml-kem-768');
+  return {
+    certificates: inputs.map(function (one) {
+      return { name: one[0], certificate: one[1],
+               handles: crypto.wssCertificateHandles(one[1]),
+               thumbprint: crypto.wssThumbprintSha1(one[1]),
+               keyType: keyTypeOf(one[1]) };
+    }),
+    keyValues: values.map(function (value) {
+      return { value: value, handle: crypto.wssKeyValueHandle(value) };
+    }),
+    names: names.map(function (name) {
+      return { name: name, out: crypto.wssIssuerName(name) };
+    }),
+    serials: serials.map(function (serial) {
+      return { serial: serial,
+               out: crypto.wssIssuerSerialHandle('CN=a', serial) };
+    }),
+    uris: uris.map(function (uri) {
+      const cipher = crypto.cipherByUri(uri);
+      const transport = crypto.transportByUri(uri);
+      return { uri: uri, cipher: cipher && { name: cipher.name,
+                 keyBytes: cipher.keyBytes, ivBytes: cipher.ivBytes,
+                 tagBytes: cipher.tagBytes || 0 },
+               transport: transport && { name: transport.name,
+                 scheme: transport.scheme, hash: transport.hash || null } };
+    }),
+    now: Math.floor(Date.now() / 1000),
+    pairs: pairCases,
+    messages: wssMessages(pairs),
+    policy: require('./wssec-vectors.js').policyNow(ROOT)
+  };
 }
 
 // SECRETS: HOTP in every digest and length, scrypt hashes at the floor
@@ -2254,7 +2701,8 @@ async function sigstore() {
                                     'pqc_x509.js'));
   const values = [
     null, true, 0, -0, 1, -17, 1e21, 1e20, 0.1, 1.5e-7, 123.456,
-    5e-324, 9007199254740993, '', 'plain', 'a"b\\c', 'tab\there\nnl\r',
+    // 2^53, the first integer whose successor is no double.
+    5e-324, 9007199254740992, '', 'plain', 'a"b\\c', 'tab\there\nnl\r',
     '\u0000\u0001\u001f\u007f', '  ', 'café 😀',
     [1, [2, [3, {}]], []],
     { b: 1, a: 2, A: 3, '': 4, 'é': 5, '😀': 6,
@@ -3949,7 +4397,7 @@ function schedulerVectors() {
                const guard = function (fn) {
                  try {
                    return fn(expr, t);
-                 } catch (e) {
+                 } catch {
                    return 'throws';
                  }
                };
@@ -6148,6 +6596,8 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'signature-policy-node.json',
                    build: signaturePolicyVectors },
                  { file: 'xmlenc-node.json', build: xmlenc },
+                 { file: 'wss-keys-node.json', build: wssKeys },
+                 { file: 'xml-documents-node.json', build: xmlDocuments },
                  { file: 'secrets-node.json', build: secrets },
                  { file: 'krb5-dkim-node.json', build: kerberosAndDkim },
                  { file: 'pq-x509-node.json', build: pqX509 },

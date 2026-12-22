@@ -17,9 +17,11 @@
 
 #![allow(clippy::unwrap_used)] // a test file
 
-use openssl::pkey::PKey;
 use serde_json::{json, Value as Json};
-use sts_crypto::xmlenc::{self, DecryptOptions, Decrypted, EncryptOptions};
+use sts_crypto::xml_composites::{XmlComposites, XmlSurface};
+use sts_crypto::xmlenc::{
+    self, DecryptOptions, Decrypted, DecryptionKey, EncryptOptions,
+};
 
 fn list(v: &Json) -> Option<Vec<String>> {
     v.as_array()
@@ -30,6 +32,18 @@ fn list(v: &Json) -> Option<Vec<String>> {
 /// allowsLegacyHashes)`.
 type Mode = (bool, bool);
 
+/// The XML surface a case ran on, and what it listed.
+fn composites(v: &Json) -> XmlComposites {
+    match v["surface"].as_str() {
+        None => XmlComposites::default(),
+        Some("wstrust") => XmlComposites::new(
+            XmlSurface::WsTrust,
+            &list(&v["xmlComposites"]).unwrap_or_default(),
+        ),
+        Some(other) => panic!("{} is not a surface these vectors use", other),
+    }
+}
+
 fn options(v: &Json, mode: Mode) -> DecryptOptions {
     DecryptOptions {
         allowed_ciphers: list(&v["allowedCiphers"]),
@@ -37,6 +51,15 @@ fn options(v: &Json, mode: Mode) -> DecryptOptions {
         allowed_oaep_digests: list(&v["allowedOaepDigests"]),
         broken_algorithms: mode.0,
         allows_legacy_hashes: mode.1,
+        namespaces: v["namespaces"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        composites: composites(v),
     }
 }
 
@@ -122,13 +145,9 @@ fn xml_encryption_matches_node() {
         v["allowsLegacyHashes"].as_bool().unwrap(),
     );
     let key = |name: &str| {
-        PKey::private_key_from_pem(
-            v["recipients"][name]["privateKeyPem"]
-                .as_str()
-                .unwrap()
-                .as_bytes(),
+        DecryptionKey::from_pem(
+            v["recipients"][name]["privateKeyPem"].as_str().unwrap(),
         )
-        .unwrap()
     };
     let mut failures = Vec::new();
     let mut written = Vec::new();
@@ -196,6 +215,8 @@ fn xml_encryption_matches_node() {
                 key_transport: o["keyTransport"].as_str(),
                 key_wrap: o["keyWrap"].as_str(),
                 allows_legacy_hashes: mode.1,
+                bare: o["bare"].as_bool().unwrap_or(false),
+                composites: composites(&case["options"]),
             },
         )
         .unwrap();
@@ -224,6 +245,7 @@ fn xml_encryption_matches_node() {
         written.push(json!({
             "name": name, "recipient": recipient, "xml": made, "plain": plain,
             "settings": settings,
+            "xmlComposites": case["options"]["xmlComposites"],
         }));
     }
     if std::env::var("STS_WRITE_VECTORS").is_ok() {
