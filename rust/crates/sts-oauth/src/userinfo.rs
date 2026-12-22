@@ -737,12 +737,10 @@ impl UserInfo {
         };
         body.insert("sub".into(), json!(client_sub));
         let registered = self.tokens.clients.client_config_of(&client_id);
-        match self.protect(
-            Json::Object(body),
-            &registered,
-            &ask.base,
-            &client_id,
-        ) {
+        let protected = self
+            .protect(Json::Object(body), &registered, &ask.base, &client_id)
+            .await;
+        match protected {
             Ok((content_type, text)) => {
                 let mut a = Answer::new(200, Body::Raw(text));
                 a.set("Content-Type", &content_type);
@@ -777,7 +775,7 @@ impl UserInfo {
 
     /// `protectUserinfo(body, registered, base, claims)`: the content type
     /// and the body, or the sentence that refuses the registration.
-    fn protect(
+    async fn protect(
         &self,
         body: Json,
         registered: &Json,
@@ -849,7 +847,8 @@ impl UserInfo {
         let inner = if sign_alg == "none" {
             pretty()
         } else {
-            self.sign(body, &sign_alg, registered, base, client_id)?
+            self.sign(body, &sign_alg, registered, base, client_id)
+                .await?
         };
         if enc_alg.is_empty() {
             return Ok(("application/jwt; charset=utf-8".into(), inner));
@@ -889,7 +888,7 @@ impl UserInfo {
 
     /// `signUserinfo(body, alg, registered, base, claims)`: `iss`, `aud`
     /// and `typ: "UserInfo"` first, then the body.
-    fn sign(
+    async fn sign(
         &self,
         body: Json,
         alg: &str,
@@ -936,7 +935,7 @@ impl UserInfo {
             )
             .map_err(|e| e.to_string());
         }
-        self.tokens.signer.sign(&payload, "JWT", alg)
+        self.tokens.signer.sign(&payload, "JWT", alg).await
     }
 }
 

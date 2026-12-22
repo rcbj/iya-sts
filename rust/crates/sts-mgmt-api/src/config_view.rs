@@ -210,6 +210,19 @@ pub fn is_echo_of_mask(described: &Json, posted: &Json) -> bool {
         && text(posted) == text(shown.get("text").unwrap_or(&Json::Null))
 }
 
+fn retirement_text(one: &sts_core::settings::Retired) -> String {
+    let instead = if one.now.is_empty() {
+        "Nothing takes its place".to_string()
+    } else {
+        format!("See {}", one.now.join(", "))
+    };
+    format!(
+        "RETIRED: the Rust runtime accepts this setting and ignores it. {}. \
+         {}",
+        instead, one.why
+    )
+}
+
 impl ConfigView<'_> {
     fn in_default(&self) -> bool {
         self.realm == crate::gate::DEFAULT_REALM
@@ -273,12 +286,16 @@ impl ConfigView<'_> {
     pub fn describe(&self, row: &SettingRow) -> Json {
         let key = row.key;
         let locked = key == "realms.maxCount" && !self.in_default();
-        let runtime_here =
-            row.runtime || (row.realm_runtime && self.realm_for(key));
+        let runtime_here = sts_core::settings::retired_row(key).is_none()
+            && (row.runtime || (row.realm_runtime && self.realm_for(key)));
         let mut out = Map::new();
         out.insert("key".into(), Json::from(key));
         out.insert("group".into(), Json::from(row.group));
         out.insert("label".into(), Json::from(row.label));
+        // A setting this runtime ignores says so where a page says why it
+        // cannot be edited; its description stays Node's, which the
+        // catalogs translate.
+        let retired = sts_core::settings::retired_row(key).map(retirement_text);
         out.insert("description".into(), Json::from(row.description));
         out.insert("type".into(), Json::from(row.kind.as_str()));
         if !row.enum_values.is_empty() {
@@ -351,7 +368,10 @@ impl ConfigView<'_> {
         );
         out.insert("editable".into(), Json::Bool(!locked && runtime_here));
         if !locked && !runtime_here {
-            out.insert("restartReason".into(), Json::from(row.restart_reason));
+            out.insert(
+                "restartReason".into(),
+                Json::from(retired.unwrap_or(row.restart_reason.to_string())),
+            );
         }
         if locked {
             out.insert(

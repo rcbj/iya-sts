@@ -371,6 +371,11 @@ Raised from: common/request_pool.js, common/request_worker.ts, common/service_st
 | `STS-WORKER-0058` | The front process could not catch up on the realm and settings change logs before forwarding an answer that wrote a setting (the catch-up ran out or failed): the answer is forwarded, and a check the front makes before dispatch meets the new value at its next change-log pull (#2019). | Log line |
 | `STS-WORKER-0059` | The front process reaped a request worker and could not record its thread as gone for two-person approval (#2825). An approved held act that worker was running is no longer ended as "the service stopped" after the abandon delay; it stays approved, and nobody can ask for it again, until the one-day limit ends it. | Log line |
 | `STS-WORKER-0060` | The front process held the answer of a request that replaced the service Root until its own listener presented a chain under that Root, and it did not in time, or the hold failed: the answer is forwarded, and the listener is re-issued when the branch reaches this process (#3102). | Log line |
+| `STS-WORKER-0061` | Work for a crypto thread (a password hash, a signature, a key) was refused because threads.cryptoQueueLimit pieces of work were already waiting for one, so the request that needed it was refused. | HTTP 503 with Retry-After |
+| `STS-WORKER-0062` | Work on a crypto thread panicked. The request that asked for it failed; the thread and every other request go on. | The answer that endpoint gives when the operation fails |
+| `STS-WORKER-0063` | Work for a crypto thread was refused because the service is stopping and its crypto threads take no more. What they had already taken is finished. | HTTP 503 with Retry-After |
+| `STS-WORKER-0064` | The configuration sets workers.* settings that described the worker pools of the Node.js runtime. They are accepted and ignored: this runtime's threads are set by threads.request, threads.crypto and threads.blocking. | Log line |
+| `STS-WORKER-0065` | A garbage collection was asked for on Node Health, and this runtime has none: its memory is freed as it stops being used. | HTTP 400 |
 
 ## STS-STORE
 

@@ -33,7 +33,9 @@ use serde_json::Value as Json;
 use crate::errors::codes;
 use crate::log::tag;
 use crate::mode::Mode;
-use crate::settings::{dig, replaced, replaced_by, row, rows, Settings};
+use crate::settings::{
+    dig, replaced, replaced_by, retired, retired_row, row, rows, Settings,
+};
 
 /// The settings `common/delivered_secrets.ts` may read from a file: a
 /// list, not "every secret row" — see that module.
@@ -135,7 +137,8 @@ pub fn refuse_malformed_settings(
 ) -> Result<Warnings, String> {
     let mut named = Vec::new();
     let mut warnings = Vec::new();
-    for setting in rows() {
+    // A retired setting is ignored whatever it holds (`note_retired()`).
+    for setting in rows().iter().filter(|r| retired_row(r.key).is_none()) {
         let dotted = setting.dotted();
         let mut layers: Vec<(Json, String)> = Vec::new();
         for name in [setting.env, setting.legacy_env].into_iter().flatten() {
@@ -420,6 +423,53 @@ pub fn cleartext_refusal(mode: &Mode, use_https: bool) -> Option<String> {
     ))
 }
 
+/// The retired settings the operator's file or the environment sets to
+/// something other than their default, each once (rust/DESIGN.md 4.6.1).
+///
+/// The value it already had says nothing: this service's own appconfig files
+/// carry every setting, so a file nobody changed names them all.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn retired_and_set(settings: &Settings) -> Vec<&'static str> {
+    retired()
+        .iter()
+        .filter(|one| {
+            let Some(row) = row(one.key) else {
+                return false;
+            };
+            let default = row.parse(Some(&row.default.raw()));
+            let given = row.env.and_then(|name| settings.env_var(name));
+            let in_file = dig(settings.operator(), row.dotted());
+            given.is_some_and(|v| row.parse(Some(&Json::from(v))) != default)
+                || in_file.is_some_and(|v| row.parse(Some(v)) != default)
+        })
+        .map(|one| one.key)
+        .collect()
+}
+
+/// Says so ONCE, in one line, and never refuses: an installation that
+/// configured the worker pools must start here (D11).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn note_retired(settings: &Settings) -> Option<String> {
+    let set = retired_and_set(settings);
+    if set.is_empty() {
+        return None;
+    }
+    let line = format!(
+        "{}config: {} set here and ignored: {}. They described the worker \
+         pools of the Node.js runtime. This one's threads are \
+         threads.request, threads.crypto and threads.blocking.",
+        tag(codes::STS_WORKER_0064),
+        if set.len() == 1 {
+            "a setting is"
+        } else {
+            "some settings are"
+        },
+        set.join(", ")
+    );
+    tracing::warn!("{}", line);
+    Some(line)
+}
+
 /// Every check config.js makes as it loads, in its order: the refusals as
 /// one `Err` (the first that fires; config.js exits on it), the drift
 /// warnings logged. What `main` calls once the settings are built.
@@ -438,6 +488,7 @@ pub fn check_settings(
     );
     refuse_replaced_settings(settings, files)?;
     refuse_malformed_settings(settings, files)?;
+    note_retired(settings);
     audit_warnings(settings.operator(), files);
     Ok(())
 }

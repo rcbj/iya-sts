@@ -13,6 +13,9 @@
 //!   `sts_core::settings` reads and a constant per KEY, so a setting read by
 //!   a name the table does not have does not compile either — where Node
 //!   throws `no such setting` at the first read.
+//!
+//! and one written by hand, `tables/settings_rust.json`: the settings only
+//! this runtime reads and those of Node's it retired (rust/DESIGN.md 4.6.1).
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -112,14 +115,34 @@ fn settings(out: &mut String) -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=tables/settings.json");
     let source = fs::read_to_string("tables/settings.json")?;
     let table: serde_json::Value = serde_json::from_str(&source)?;
+    println!("cargo::rerun-if-changed=tables/settings_rust.json");
+    let own: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+        "tables/settings_rust.json",
+    )?)?;
     let empty = Vec::new();
-    let rows = table
-        .get("settings")
-        .and_then(|c| c.as_array())
-        .unwrap_or(&empty);
-    if rows.is_empty() {
+    let list = |of: &'static str, table: &serde_json::Value| {
+        table
+            .get(of)
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let node_rows = list("settings", &table);
+    if node_rows.is_empty() {
         return Err("tables/settings.json holds no settings".into());
     }
+    // The Rust runtime's own rows LAST, so that the first `NODE_ROWS` are
+    // Node's table in Node's order.
+    writeln!(
+        out,
+        "pub(crate) const NODE_ROWS: usize = {};",
+        node_rows.len()
+    )?;
+    let rows: Vec<serde_json::Value> = node_rows
+        .into_iter()
+        .chain(list("settings", &own))
+        .collect();
+    let rows = &rows;
     let mut names = std::collections::BTreeMap::new();
     writeln!(out, "pub mod keys {{")?;
     writeln!(out, "    use super::Key;")?;
@@ -276,6 +299,28 @@ fn settings(out: &mut String) -> Result<(), Box<dyn Error>> {
         .get("replaced")
         .and_then(|c| c.as_array())
         .unwrap_or(&empty);
+    writeln!(out, "pub(crate) static RETIRED: &[Retired] = &[")?;
+    for one in list("retired", &own) {
+        let key = text(&one, "key");
+        let known = |k: &str| rows.iter().any(|r| text(r, "key") == k);
+        let now = one.get("now").and_then(|n| n.as_array()).cloned();
+        if !known(key)
+            || now
+                .iter()
+                .flatten()
+                .any(|k| !known(k.as_str().unwrap_or_default()))
+        {
+            return Err(format!("{}: no such setting", key).into());
+        }
+        writeln!(
+            out,
+            "    Retired {{ key: {:?}, now: &[{}], why: {:?} }},",
+            key,
+            strings(one.get("now")).join(", "),
+            text(&one, "why")
+        )?;
+    }
+    writeln!(out, "];")?;
     writeln!(out, "pub(crate) static REPLACED: &[Replaced] = &[")?;
     for one in replaced {
         writeln!(
