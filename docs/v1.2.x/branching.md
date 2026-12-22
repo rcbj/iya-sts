@@ -273,8 +273,12 @@ repair: the tag is a candidate's until the release is published. The
 release job counts the image under `M.N.O` as a candidate when there is no
 git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), no
 GitHub release whose notes name that image's digest, and no other run of
-the workflow that reached its *Publish the images* step for `M.N.O` (an
-earlier attempt at the same release, which is refused). It then pushes the
+the workflow, on `main` or on the line's branch `M.N.x`, that reached its
+*Publish the images* step for `M.N.O` (an earlier attempt at the same
+release, or the same release under way from the other branch, which is
+refused, unless it is an
+earlier attempt of this same run with this same build, which
+**Re-run failed jobs** finishes). It then pushes the
 release over it, in both registries and for both images, and the run shows
 a notice naming the digest it replaced. Only `M.N.O` moves: the candidate's
 own `M.N.O.<build>` tags stay as they are. When any of the four says the
@@ -315,12 +319,35 @@ merged since. The check is in the workflow, so it covers runs started after
 it was added, not a run that was already waiting then.
 
 Releases of different lines (`1.1.x` and `main`) may run at the same time;
-releases of one line are built one after the other. A push that does not
+releases of one line are built one after the other, and **one release is
+published by one run at a time, whichever branch it comes from**: a second
+run publishing the same version, from the same branch or the other one,
+waits for the first and is then refused, because the version's images,
+tags or release are the first run's. For `main`, the approved job also asks
+again whether the line has a maintenance branch, so a branch cut while the
+run waited for its approval stops it. A push that does not
 start a release never waits for one, and never holds one up.
 
 `main` releases only the newest release line or a newer one. Lowering its
 `VERSION` to an older line (say `1.1.9` while `1.2.0` exists) is refused:
 an older line is released from its maintenance branch.
+
+A maintenance branch releases a line below `main`'s, or `main`'s own line
+once `develop` has moved on to a higher one. So `1.2.x` may release `1.2.1`
+while `main` is still at `1.2.0`, as long as `develop`'s `VERSION` reads
+`1.3.0` (or `2.0.0`): the next release from `main` is then `1.3.0`. While
+`develop` still reads `1.2.x` the maintenance release is refused, and so is a
+line above `main`'s (`1.3.x` beside a `main` at `1.2.0`). The workflow reads
+`VERSION` from `main` and `develop` and refuses the release when either
+cannot be read.
+
+The other half is enforced on `main`: **once a line has its maintenance
+branch, `main` releases nothing of that line.** A release from `main` whose
+`VERSION` is `1.2.1` is refused while `1.2.x` exists on GitHub, so a hotfix
+merged into `main` cannot race the branch for the same patch. Make the fix
+on `1.2.x` instead. A new line from `main` (`1.3.0` beside `1.2.x`) is not
+affected. The workflow asks GitHub for the branch before anything is built,
+and refuses the release when it cannot ask.
 
 ### Image tags with several release lines
 

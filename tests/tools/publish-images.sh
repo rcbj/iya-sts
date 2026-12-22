@@ -344,7 +344,8 @@ manifest_config() {
 # dispatch fallback, "Re-run all jobs", a fallback after the artifact
 # expired), would otherwise push its build over the first's. So it is
 # asked POSITIVELY, of the Actions API (release_push_runs): any run of
-# build-container.yml on this branch whose *Publish the release* job
+# build-container.yml on a branch that may release line M.N (main, M.N.x,
+# and this run's own) whose *Publish the release* job
 # reached *Publish the images* (the step started, and was not skipped) for
 # a commit whose VERSION is RELEASE_TAG makes the tag a release's. Another
 # run counts in any attempt. THIS run counts in every attempt before this
@@ -352,13 +353,15 @@ manifest_config() {
 # under a new build number, so its own :M.N.O.<build> is absent, and
 # without this the first attempt's :M.N.O would read as a candidate's and
 # be pushed over. A "Re-run failed jobs" is never refused by it, because
-# it reuses the approved build: an earlier attempt's push then left THIS
-# build's config under :M.N.O, which check-held takes as "already holds
-# this build" and never asks candidate_of about. So reaching here at all
-# means the tag holds an image other than this attempt's, and an earlier
-# attempt's push of it is a release's push. (A push step that started and
-# pushed nothing counts too; refusing is the side to err on, and the next
-# patch is the way on.) Run 50843268411, refused before its push, reached
+# it reuses the approved build: an earlier attempt's push left THIS build's
+# config under :M.N.O, which check-held takes as "already holds this
+# build", and where that push stopped half way (ghcr.io done, docker.io
+# still the candidate's; the third review of #3115) an earlier attempt of
+# this run counts only when its log names ANOTHER build than this
+# attempt's STS_ID (built_by), so the same build finishes the release. An
+# attempt that rebuilt and then reached its push counts even if it pushed
+# nothing: refusing is the side to err on, and the next patch is the way
+# on. Run 50843268411, refused before its push, reached
 # its push as `skipped`, so 1.2.0 is still a candidate.
 #
 # Then the release replaces the tag and the run logs which digest it
@@ -386,40 +389,99 @@ pushes_in() {
                and .conclusion != "skipped"))] | length'
 }
 
-# The runs of build-container.yml on this branch whose *Publish the
-# release* job reached *Publish the images* for a commit whose VERSION is
+# The ids of the *Publish the release* jobs at API path JOBS whose *Publish
+# the images* started and was not skipped, one a line. Fails on any error.
+push_jobs_in() {
+  gh api --paginate "repos/${GITHUB_REPOSITORY}/$1" </dev/null |
+    jq -rs '.[].jobs[]
+      | select(.name == "Publish the release")
+      | select([.steps[]? | select(.name == "Publish the images")
+                | select(.status == "in_progress" or (.status == "completed"
+                         and .conclusion != "skipped"))] | length > 0)
+      | .id'
+}
+
+# WHICH BUILD release job JOB published: the STS_ID its log records (the
+# runner prints every step's env, and STS_ID is the job's, the image config
+# `build` checked and `load` refused any other than). Not the build job's
+# attempt number: whether a job reused by "Re-run failed jobs" is listed
+# under the new attempt is not something the API documents, and the log
+# names the image itself. A log that cannot be read, or names no STS_ID,
+# FAILS (logs are kept 90 days by default; a release is re-run within
+# days).
+built_by() {
+  local job="$1" log sts
+  log="$(gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/${job}/logs" \
+    </dev/null)" || return 1
+  sts="$(sed -n \
+    's/^.*[[:space:]]STS_ID: \(sha256:[0-9a-f]*\)[[:space:]]*$/\1/p' \
+    <<<"${log}" | sed -n 1p)" || return 1
+  [[ "${sts}" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  echo "${sts}"
+}
+
+# The runs of build-container.yml on the branches that may release
+# RELEASE_TAG's line whose *Publish the release* job reached *Publish the
+# images* for a commit whose VERSION is
 # RELEASE_TAG — another run in any attempt, this run in an attempt before
-# GITHUB_RUN_ATTEMPT (argued above candidate_of) — their ids, one a line,
+# GITHUB_RUN_ATTEMPT that pushed another build than STS_ID (argued above
+# candidate_of and in the loop below) — their ids, one a line,
 # or `none`. Every run's jobs are read, so a release that pushed long ago
 # still counts; any failed read FAILS, never "none". Needs the job's
 # token to hold `actions: read`.
 release_push_runs() {
   local branch="${GITHUB_REF_NAME:-}" self="${GITHUB_RUN_ID:-}"
-  local attempt="${GITHUB_RUN_ATTEMPT:-}" n
+  local attempt="${GITHUB_RUN_ATTEMPT:-}" n ids job built
   local runs run sha jobs version found=""
   [ -n "${branch}" ] && [ -n "${self}" ] &&
     [[ "${attempt}" =~ ^[1-9][0-9]*$ ]] ||
     die "GITHUB_REF_NAME, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be" \
         "set to ask which runs pushed ${RELEASE_TAG}; nothing was published."
   # This run's own earlier attempts: this commit's VERSION is RELEASE_TAG.
+  # Only an attempt that pushed ANOTHER build counts (the third review of
+  # #3115): push_images pushes ghcr.io before docker.io, so a release whose
+  # docker.io push failed leaves this build under ghcr.io's :M.N.O and the
+  # candidate under docker.io's, and "Re-run failed jobs" — the same build
+  # — must finish it, not be refused by its own first attempt.
   n=1
   while [ "${n}" -lt "${attempt}" ]; do
-    jobs="$(pushes_in \
+    ids="$(push_jobs_in \
       "actions/runs/${self}/attempts/${n}/jobs?per_page=100")" ||
       die "the jobs of attempt ${n} of this run (${self}) could not be" \
           "read; nothing was published."
-    if [ "${jobs}" != 0 ]; then
-      found="${found}${self} (attempt ${n}, this run)"$'\n'
-    fi
+    for job in ${ids}; do
+      built="$(built_by "${job}")" ||
+        die "which build attempt ${n} of this run (${self}) pushed could" \
+            "not be read (job ${job}); nothing was published."
+      if [ "${built}" != "${STS_ID}" ]; then
+        found="${found}${self} (attempt ${n}, this run)"$'\n'
+        break
+      fi
+    done
     n=$((n + 1))
   done
-  runs="$(gh api --paginate \
-    "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${branch}&per_page=100" |
-    jq -rs --arg self "${self}" '[.[].workflow_runs[]]
-      | .[] | select((.id | tostring) != $self)
-      | "\(.id) \(.head_sha)"')" ||
-    die "the runs of build-container.yml on ${branch} could not be" \
-        "listed; nothing was published."
+  # NOT THIS BRANCH ONLY (#3119, the reviews of #3122 and #3123): main
+  # and M.N.x could both be releasing M.N.O at once (each has its own
+  # concurrency group), and the other's push read from this branch's runs
+  # alone would look like a candidate's and be pushed over. Every branch
+  # that may release line M.N is asked: main, M.N.x and this run's own
+  # (the release environment admits only main and M.N.x, and M.N.x
+  # releases its own line only). Not every branch: develop's runs are most
+  # of the workflow's, and each run listed costs a read of its jobs. A run
+  # listed under two of them is read once.
+  local mn="${RELEASE_TAG%.*}" b listed
+  runs=""
+  for b in $(printf '%s\n' "${branch}" main "${mn}.x" | sort -u); do
+    listed="$(gh api --paginate \
+      "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${b}&per_page=100" |
+      jq -rs --arg self "${self}" '[.[].workflow_runs[]]
+        | .[] | select((.id | tostring) != $self)
+        | "\(.id) \(.head_sha)"')" ||
+      die "the runs of build-container.yml on ${b} could not be" \
+          "listed; nothing was published."
+    runs="${runs}${listed}"$'\n'
+  done
+  runs="$(printf '%s' "${runs}" | sed '/^$/d' | sort -u)"
   while read -r run sha; do
     [ -n "${run}" ] || continue
     jobs="$(pushes_in "actions/runs/${run}/jobs?filter=all&per_page=100")" ||
