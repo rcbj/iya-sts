@@ -1595,22 +1595,6 @@
     "en": "7e34d7e487ace8d1",
     "text": "不过期：替换签发 CA 会改变键。满时一次性清空整个记忆表。"
   },
-  "caches.store.tls.verified-tickets.title": {
-    "en": "9815e7a456ccf56e",
-    "text": "已验证的客户端证书票据，用于恢复的会话"
-  },
-  "caches.store.tls.verified-tickets.description": {
-    "en": "3ededdc2d407e705",
-    "text": "由完整 TLS 握手签发的会话票据，其客户端证书链通过了链检查和路径规则，按监听器划分，每条附带其通过的检查类型（#3105）。恢复的会话只有在其票据位于此处时才保持证书已验证；被拒绝的握手不会写入任何内容，因此丢失的行只会导致降级。仅以摘要为键：不保存任何票据 ID 或会话密钥。"
-  },
-  "caches.store.tls.verified-tickets.bound": {
-    "en": "dfb080d0730c9932",
-    "text": "强制执行：每个 realm 65536 行；为腾出空间，此进程在此遗忘其持有的最旧一行，这只会使从中恢复的会话变为未验证。"
-  },
-  "caches.store.tls.verified-tickets.lifetime": {
-    "en": "e96dfb4404292717",
-    "text": "只写一次并复制：自完整握手起，监听器的会话有效期加一分钟，即其票据可被出示的时长。"
-  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "TLS 1.2 票据名称，用于恢复的会话"
@@ -1626,6 +1610,22 @@
   "caches.store.tls.ticket-names.lifetime": {
     "en": "f016ce1d11af0c30",
     "text": "由每个节点共享并复制：监听器的会话生存期（tls.sessionTimeoutS），即票据的生存期。"
+  },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "已验证的客户端证书票据，用于恢复的会话"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "由完整 TLS 握手签发的会话票据，其客户端证书链通过了链检查和路径规则，按监听器划分，每条附带其通过的检查类型（#3105）。恢复的会话只有在其票据位于此处时才保持证书已验证；被拒绝的握手不会写入任何内容，因此丢失的行只会导致降级。仅以摘要为键：不保存任何票据 ID 或会话密钥。"
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "强制执行：每个 realm 262144 行，包括其他节点的行；为腾出空间，此进程在此遗忘其持有的最早过期的一行，这只会使从中恢复的会话变为未验证。若没有可遗忘的行（每一行仍在等待存储），新票据将不经记录即发送。"
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "只写一次并复制：自完整握手起，监听器的会话有效期加一分钟，即其票据可被出示的时长。"
   },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",
