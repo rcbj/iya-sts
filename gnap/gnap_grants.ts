@@ -2906,7 +2906,10 @@ class GnapGrants {
     // is not an agent id. No agent party keeps the token this
     // derivation already decided. A party the projection refuses is
     // not issued. One it allows carries only the intersection as the
-    // access token's scope.
+    // access token's scope. situation, subject, actor and
+    // relationshipId stay on `projected`. They are not members of
+    // this response, of the continuation, or of the token
+    // `scopesOnly` rewrites.
     const projected = this.projectDerived(grant, app, existing,
       derivedJudged.tokens, originalRo);
     let issuedTokens = derivedJudged.tokens;
@@ -2978,14 +2981,20 @@ class GnapGrants {
    * not invented and does not refuse a projection that already
    * passed. A facts refusal issues nothing. A pass leaves the
    * scopes as they stand. No score is sent, and a low level grants
-   * nothing.
+   * nothing. A pass also returns `situation`, `subject`, `actor`
+   * and `relationshipId` when evaluate already gave each as a
+   * non-empty string. An object, a blank and a missing field are
+   * omitted, not written as ''. A skip and a refusal omit all four.
+   * Nothing here invents one. `deriveToken` does not copy them onto
+   * the grant response, the continuation, or the token requests.
    *
    * @param grant - the derived grant
    * @param app - the deriving resource server
    * @param existing - the token being derived from
    * @param tokens - the rights today's derivation would issue
    * @param originalRo - the original grant's resource owner
-   * @returns `{ applies, ok, code, why, scopes }`
+   * @returns `{ applies, ok, code, why, scopes }`, and each of the
+   *   four when it is a non-empty string on a pass
    */
   private projectDerived(grant, app, existing, tokens, originalRo) {
     const { log, errorCodes } = this.deps;
@@ -3106,11 +3115,26 @@ class GnapGrants {
         }
       }
     }
-    log.debug("Leaving GnapGrants.projectDerived(). applies=" +
-      applies + " ok=" + ok);
-    return {
+    const answer: Record<string, any> = {
       applies: applies, ok: ok, code: code, why: why, scopes: scopes
     };
+    // evaluate's own fields, and only after a pass. A facts refusal
+    // has already set `ok` false. An object, '' and a missing field
+    // are omitted, and a value is not invented from the row.
+    if (applies && ok && projected) {
+      const names = ['situation', 'subject', 'actor',
+        'relationshipId'];
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        const value = projected[name];
+        if (typeof value === 'string' && value) {
+          answer[name] = value;
+        }
+      }
+    }
+    log.debug("Leaving GnapGrants.projectDerived(). applies=" +
+      applies + " ok=" + ok);
+    return answer;
   }
 
   /**
