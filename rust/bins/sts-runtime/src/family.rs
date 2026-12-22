@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A PROTOCOL FAMILY IN THE RUNTIME (rust/DESIGN.md section 4, "A family
+//! is one file"): what a family gives the composition root ([`Family`]),
+//! what it is given ([`FamilyDeps`]), and the directory as every family
+//! reads and writes it ([`Door`]).
+//!
+//! A family is one file, `family_<name>.rs`, and one line of [`declare`].
+//! `stack.rs` asks this module for the routes, the listeners and the jobs of
+//! all of them and names none.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use sts_core::mode::Mode;
+use sts_core::realm::{self, RealmRegistry};
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_store::StoreHandles;
+use sts_core::settings::Settings;
+use sts_directory::Directory;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
+use sts_store::persistence::{MemoryDirectory, Persistence};
+
+use crate::admin_api::{LiveDir, RegisterParts, Registers};
+
+/// A socket of a family's own, bound by `SocketOwners` and never by a
+/// constructor: binding can fail, and a failure is the family's to report.
+pub trait FamilyListener: Send + Sync {
+    fn name(&self) -> &'static str;
+    /// Binds and serves; an `Err` is logged under its own code and stops
+    /// nothing else.
+    fn listen(&self, host: &str) -> Result<(), String>;
+}
+
+/// One protocol family. Everything but its name has a default, so a family
+/// says only what it has.
+pub trait Family: Send + Sync {
+    /// The first segment of its paths under `/admin-api`.
+    fn name(&self) -> &'static str;
+
+    /// Its routes, in the realm's own terms: the prefix is off the path and
+    /// the realm ambient before one is matched.
+    fn routes(self: Arc<Self>) -> axum::Router {
+        axum::Router::new()
+    }
+
+    /// Its periodic work. Registered with the scheduler before it starts;
+    /// no family arms a timer of its own.
+    fn jobs(self: Arc<Self>) -> Vec<sts_cluster::schedule::JobSpec> {
+        Vec::new()
+    }
+
+    fn listeners(self: Arc<Self>) -> Vec<Arc<dyn FamilyListener>> {
+        Vec::new()
+    }
+
+    /// The certificate authority has started, and with it what a family
+    /// that issues or that has a socket of its own is built over.
+    fn opened(&self, services: &Opened) {
+        let _ = services;
+    }
+
+    /// The process is stopping: nothing more is accepted on its sockets.
+    /// Called before the last flush.
+    fn stop(&self) {}
+
+    /// An operation of its console page. `None` for one it does not have,
+    /// which is answered as a route that is not there. It is asked while
+    /// the request holds the registers' lock, so it may read and may not
+    /// call [`Door::act`].
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        let _ = asked;
+        None
+    }
+}
+
+/// What exists once the certificate authority has started
+/// ([`Family::opened`]). A socket of a family's own has no HTTP layer in
+/// front of it, so it asks the read barrier and the commit gate itself.
+pub struct Opened {
+    pub pki: Arc<sts_pki::authority::Authority>,
+    pub barrier: Arc<sts_cluster::coordination::ReadBarrier>,
+    pub gate: Arc<sts_cluster::coordination::CommitGate>,
+    pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+}
+
+/// What every family is built over: the runtime's own instances.
+pub struct FamilyDeps {
+    pub settings: Arc<Settings>,
+    pub mode: Arc<Mode>,
+    pub registry: Arc<RealmRegistry>,
+    pub lifecycle: Arc<RealmLifecycle>,
+    /// What a family declares its own stores on. SCIM has none.
+    pub handles: Arc<StoreHandles>,
+    pub persistence: Arc<Persistence>,
+    pub live: Arc<MemoryDirectory>,
+    pub threads: crate::threads::Threads,
+    pub http: Arc<sts_http::HttpLayer>,
+    pub audit: Arc<sts_audit::AuditLog>,
+    /// The claims one node of the cluster at a time may hold.
+    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    pub oauth: Arc<crate::oauth::OAuthStack>,
+    pub sessions: Arc<sts_authn::Sessions>,
+    pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    /// The limit on guesses (`common/websecurity`'s doors).
+    pub limits: Arc<sts_credentials::limits::RateLimiter>,
+    /// The identity register an authentication is recorded in.
+    pub records: Arc<dyn sts_authn::ports::Records>,
+    pub logout: Arc<sts_logout::Logout>,
+    /// The management API's one-at-a-time lock ([`Door::act`]).
+    pub serial: Arc<tokio::sync::Mutex<()>>,
+    pub caches: Arc<sts_cache::CacheRegistry>,
+    /// Whether several nodes share the store.
+    pub clustered: bool,
+}
+
+/// The directory as the families have it.
+///
+/// **A WRITE IS ONE ACT** ([`Door::act`]): it is worked out over the entries
+/// as they are now and put back only if nobody wrote meanwhile, and is
+/// worked out again where somebody did. So what a family compares inside the
+/// act is what it writes over, which a compare-and-set needs.
+pub struct Door {
+    dir: Arc<LiveDir>,
+    // The copy is refilled and written by one request at a time.
+    one: Mutex<()>,
+    serial: Arc<tokio::sync::Mutex<()>>,
+}
+
+// How often an act is worked out again before it is given up as contended.
+const TRIES: usize = 8;
+
+impl Door {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(
+        dir: Arc<LiveDir>,
+        serial: Arc<tokio::sync::Mutex<()>>,
+    ) -> Door {
+        Door {
+            dir,
+            one: Mutex::new(()),
+            serial,
+        }
+    }
+
+    /// The copy, for the registers that are made over it.
+    /// A hot path, so it carries no span.
+    pub(crate) fn dir(&self) -> &Arc<LiveDir> {
+        &self.dir
+    }
+
+    /// Brings the copy up to date. Every request does this once, first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
+        self.dir.reload();
+    }
+
+    /// Reads the ambient realm's directory; `None` where the realm has
+    /// none. A hot path (every read), so it carries no span.
+    pub fn read<R>(&self, f: impl FnOnce(&Directory, usize) -> R) -> Option<R> {
+        self.dir.with(|tree| {
+            let r = LiveDir::realm_index(tree, &realm::current_id())?;
+            Some(f(tree, r))
+        })
+    }
+
+    /// One act on the directory: `f` reads and writes the copy, and what it
+    /// wrote goes to the live directory whole. `f` runs again where another
+    /// door wrote meanwhile, so it does nothing but read and write the copy.
+    /// An `Err` of `f` writes nothing. `contended` is answered where the
+    /// directory never held still.
+    ///
+    /// **NEVER ON A CRYPTO OR A REQUEST THREAD**: it waits for a management
+    /// request to finish, and that may be waiting for a crypto thread.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<T, E>(
+        &self,
+        mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        contended: impl FnOnce() -> E,
+    ) -> Result<T, E> {
+        let _serial = self.serial.blocking_lock();
+        let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
+        for _ in 0..TRIES {
+            let seen = self.dir.live().changes();
+            self.dir.reload();
+            match f(&self.dir) {
+                Ok(done) => {
+                    if self.dir.write_back_if(seen) {
+                        return Ok(done);
+                    }
+                }
+                Err(why) => {
+                    // What it wrote before it refused is let go of.
+                    self.dir.reload();
+                    return Err(why);
+                }
+            }
+        }
+        self.dir.reload();
+        Err(contended())
+    }
+}
+
+/// What the families share: their registers over their own copy of the
+/// directory, and the access policy.
+pub struct Shared {
+    pub deps: FamilyDeps,
+    pub door: Arc<Door>,
+    pub(crate) registers: Registers,
+    pub access: crate::family_gate::Access,
+}
+
+impl Shared {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(deps: FamilyDeps) -> Arc<Shared> {
+        let registers = Registers::over(&RegisterParts {
+            settings: deps.settings.clone(),
+            mode: deps.mode.clone(),
+            registry: deps.registry.clone(),
+            persistence: deps.persistence.clone(),
+            live: deps.live.clone(),
+            audit: deps.audit.clone(),
+        });
+        let door =
+            Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
+        let access = crate::family_gate::Access::new(&deps, &registers);
+        Arc::new(Shared {
+            deps,
+            door,
+            registers,
+            access,
+        })
+    }
+}
+
+/// EVERY FAMILY, ONE LINE EACH, in the order their routes are matched
+/// (`common/protocol_stack.ts`). Built before the store opens, so a family
+/// declares its stores in its constructor. An `Err` stops the start: a
+/// family that would answer wrongly under its settings says so there.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
+    let shared = Shared::new(deps);
+    Ok(Families(vec![
+        crate::family_scim::Scim::new(shared.clone()),
+        crate::family_kerberos::KerberosFamily::declare(shared)?,
+    ]))
+}
+
+/// The families the runtime has.
+#[derive(Clone)]
+pub struct Families(Vec<Arc<dyn Family>>);
+
+impl Families {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn routes(&self) -> axum::Router {
+        self.0
+            .iter()
+            .fold(axum::Router::new(), |all, f| all.merge(f.clone().routes()))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn jobs(&self) -> Vec<sts_cluster::schedule::JobSpec> {
+        self.0.iter().flat_map(|f| f.clone().jobs()).collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn listeners(&self) -> Vec<Arc<dyn FamilyListener>> {
+        self.0.iter().flat_map(|f| f.clone().listeners()).collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn opened(&self, services: &Opened) {
+        self.0.iter().for_each(|f| f.opened(services));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn stop(&self) {
+        self.0.iter().for_each(|f| f.stop());
+    }
+
+    /// The family an operation of `/admin-api` belongs to, asked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.0
+            .iter()
+            .find(|f| f.name() == asked.family)
+            .and_then(|f| f.admin(asked))
+    }
+}

@@ -58,7 +58,11 @@ mod admin_api;
 mod admin_families;
 mod admin_node;
 mod certificates;
+mod family;
+mod family_gate;
 mod family_kerberos;
+mod family_policy;
+mod family_scim;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;
@@ -108,7 +112,8 @@ fn fatal(code: sts_core::errors::ErrorCode, message: &str) -> ! {
 /// `spiffeServer.listen()`, `pki_service.listen()`, `cell_channel.listen()`,
 /// `debuggerServer.listen()`): each binds from here, AFTER the main port,
 /// and a failure is recorded on the family's own view and logged under its
-/// code — never thrown. A family registers here when its phase lands (DESIGN 4.2's `ProtocolFamily::listeners()`).
+/// code — never thrown. None is ported yet; a family registers here when
+/// its phase lands (DESIGN 4.2's `ProtocolFamily::listeners()`).
 #[derive(Default)]
 struct SocketOwners {
     tasks: Vec<tokio::task::JoinHandle<()>>,
@@ -121,18 +126,7 @@ impl SocketOwners {
         settings: &Arc<Settings>,
         listeners: &Arc<Listeners>,
         host: &str,
-        kerberos: &Arc<family_kerberos::KerberosFamily>,
     ) {
-        // THE KDC (`krb5.listen()`), on TCP and UDP.
-        let port = settings.value_of("krb5.kdcPort").as_int();
-        let kdc = kerberos.listen(u16::try_from(port).unwrap_or(0)).await;
-        self.tasks.extend(kdc.tasks);
-        if let Some(port) = kdc.port {
-            tracing::info!(
-                "krb5: the KDC is reachable on TCP and UDP {port}; MS-KKDCP \
-                 at /KdcProxy."
-            );
-        }
         // THE DIRECTORY'S TWO SOCKETS: the wire is sts-ldap's, the
         // handlers phase 4's (`ldap_listener::NotYet` until then).
         let handlers: Arc<dyn ldap_listener::Handlers> =
@@ -200,7 +194,7 @@ impl SocketOwners {
             ),
         }
         tracing::debug!(
-            "runtime: the other family sockets are not ported yet (SPIFFE, the revocation \
+            "runtime: the other family sockets are not ported yet (KDC 88, SPIFFE, the revocation \
              listener, the cell channel, the debugger)."
         );
     }
@@ -577,9 +571,13 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     }
     // 7.
     let mut owners = SocketOwners::default();
-    owners
-        .listen(&settings, &listeners, &host, &stack.kerberos)
-        .await;
+    owners.listen(&settings, &listeners, &host).await;
+    // The protocol families' own, each reporting its own failure.
+    for l in stack.families.listeners() {
+        if let Err(why) = l.listen(&host) {
+            tracing::error!("{}: not listening: {why}", l.name());
+        }
+    }
     tokio::select! {
         _ = async { while tasks.join_next().await.is_some() {} } => {}
         _ = shutdown_signal() => {

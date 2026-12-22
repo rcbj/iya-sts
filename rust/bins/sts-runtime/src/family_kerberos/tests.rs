@@ -7,12 +7,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
+use sts_kdc::pac::{find_pacs, Pac};
 use sts_kerberos::crypto::{key_usage, random_bytes, Enctype};
 use sts_kerberos::kkdcp;
 use sts_kerberos::messages::{
@@ -25,16 +27,36 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tower::ServiceExt;
 
-use super::sockets::Listening;
 use crate::stack::Stack;
 
 const AES256: i64 = 18;
 const PEOPLE_PASSWORD: &str = "password!";
 
-async fn start(more: Json) -> (Arc<Stack>, Listening, SocketAddr) {
+/// A port nobody has, below those the system gives to clients: each test's
+/// KDC is started on one of its own.
+fn free_port() -> u16 {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = (std::process::id() % 1000) as u16 * 16;
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = 12_000 + (first + n) % 16_000;
+        let at = ("127.0.0.1", port);
+        let tcp = std::net::TcpListener::bind(at);
+        if tcp.is_ok() && std::net::UdpSocket::bind(at).is_ok() {
+            return port;
+        }
+    }
+}
+
+/// A stack started as `main.rs` starts one, its families' sockets with it.
+async fn start(more: Json) -> (Arc<Stack>, SocketAddr) {
+    start_at(more, free_port()).await
+}
+
+async fn start_at(more: Json, port: u16) -> (Arc<Stack>, SocketAddr) {
     let mut operator = json!({
         "persistence": { "mode": "memory" },
-        "global": { "host": "127.0.0.1" },
+        "krb5": { "kdcPort": port },
     });
     for (group, values) in more.as_object().unwrap() {
         for (name, value) in values.as_object().unwrap() {
@@ -44,16 +66,10 @@ async fn start(more: Json) -> (Arc<Stack>, Listening, SocketAddr) {
     let settings = Arc::new(Settings::new(operator, HashMap::new()));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
-    let kdc = stack.kerberos.listen(0).await;
-    let at = SocketAddr::from(([127, 0, 0, 1], kdc.port.unwrap()));
-    (Arc::new(stack), kdc, at)
-}
-
-async fn stop(stack: Arc<Stack>, kdc: Listening) {
-    for task in &kdc.tasks {
-        task.abort();
+    for listener in stack.families.listeners() {
+        listener.listen("127.0.0.1").unwrap();
     }
-    stack.stop().await;
+    (Arc::new(stack), SocketAddr::from(([127, 0, 0, 1], port)))
 }
 
 fn acme(stack: &Stack) {
@@ -244,7 +260,7 @@ async fn signed_in(at: SocketAddr, over: Over, realm: &str, who: &str) -> Held {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_gets_a_service_ticket_over_both_transports() {
     // A reply with a PAC is larger than a datagram may be by default.
-    let (stack, kdc, at) =
+    let (stack, at) =
         start(json!({ "krb5": { "udpMaxReplyBytes": 65000 } })).await;
     let realm = "EXAMPLE.COM";
     for over in [Over::Tcp, Over::Udp] {
@@ -270,12 +286,12 @@ async fn a_person_gets_a_service_ticket_over_both_transports() {
         let reply = send(at, over, &tgs_req(&held, realm, &nowhere)).await;
         assert_eq!(refused(&reply), 7);
     }
-    stop(stack, kdc).await;
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_realm_has_a_kdc_of_its_own_on_the_one_port() {
-    let (stack, kdc, at) = start(json!({})).await;
+    let (stack, at) = start(json!({})).await;
     let unknown = as_req("ACME.EXAMPLE", "dana", Some(PEOPLE_PASSWORD));
     assert_eq!(refused(&send(at, Over::Tcp, &unknown).await), 68);
     acme(&stack);
@@ -291,12 +307,12 @@ async fn each_realm_has_a_kdc_of_its_own_on_the_one_port() {
     // And a realm that is gone is served no more.
     stack.lifecycle.remove("acme").unwrap();
     assert_eq!(refused(&send(at, Over::Tcp, &unknown).await), 68);
-    stop(stack, kdc).await;
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn whatever_is_sent_is_answered_or_the_connection_closed() {
-    let (stack, kdc, at) = start(json!({})).await;
+    let (stack, at) = start(json!({})).await;
     // The last begins as an AP-REQ does, which no KDC is asked.
     for (bytes, code) in [
         (&b"\x00"[..], 60),
@@ -343,22 +359,22 @@ async fn whatever_is_sent_is_answered_or_the_connection_closed() {
         .unwrap();
     assert_eq!(refused(&read_frame(&mut tcp).await), 25);
     assert_eq!(refused(&read_frame(&mut tcp).await), 25);
-    stop(stack, kdc).await;
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reply_too_big_for_a_datagram_sends_the_client_to_tcp() {
-    let (stack, kdc, at) =
+    let (stack, at) =
         start(json!({ "krb5": { "udpMaxReplyBytes": 512 } })).await;
     let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
     assert_eq!(refused(&send(at, Over::Udp, &request).await), 52);
     assert!(KdcRep::read(&send(at, Over::Tcp, &request).await).is_ok());
-    stop(stack, kdc).await;
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn many_clients_at_once_are_each_answered_as_themselves() {
-    let (stack, kdc, at) =
+    let (stack, at) =
         start(json!({ "krb5": { "udpMaxReplyBytes": 65000 } })).await;
     acme(&stack);
     let mut clients = tokio::task::JoinSet::new();
@@ -382,32 +398,23 @@ async fn many_clients_at_once_are_each_answered_as_themselves() {
                     None,
                 )
                 .unwrap();
-            assert_eq!(served(&reply, &key).cname.name, [who]);
+            let inside = served(&reply, &key);
+            assert_eq!(inside.cname.name, [who.as_str()]);
+            let pacs = find_pacs(&inside.authorization_data.unwrap());
+            let pac = Pac::parse(&pacs[0].bytes).unwrap();
+            (realm, pac.logon_info().unwrap().user_id, who)
         });
     }
-    while let Some(done) = clients.join_next().await {
-        done.unwrap();
-    }
     // Nobody was given anybody else's RID.
-    for id in ["", "acme"] {
-        let id = if id.is_empty() { "default" } else { id };
-        let rows = stack.kerberos.principals.rows.in_realm(id).entries();
-        let ours: Vec<&Json> = rows
-            .iter()
-            .filter(|(key, _)| key.contains("example") || key.contains('@'))
-            .filter(|(_, row)| row["autoCreated"] == true)
-            .map(|(_, row)| &row["pac"]["rid"])
-            .collect();
-        let apart: HashSet<String> =
-            ours.iter().map(|rid| rid.to_string()).collect();
-        assert_eq!((ours.len(), apart.len()), (13, 13), "{id}: {ours:?}");
-    }
-    stop(stack, kdc).await;
+    let seen: HashSet<_> = clients.join_all().await.into_iter().collect();
+    let rids: HashSet<_> = seen.iter().map(|(r, rid, _)| (r, rid)).collect();
+    assert_eq!((seen.len(), rids.len()), (24, 24), "{seen:?}");
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_proxy_carries_the_same_messages() {
-    let (stack, kdc, _) = start(json!({})).await;
+    let (stack, _) = start(json!({})).await;
     acme(&stack);
     let post = |path: &'static str, body: Vec<u8>| {
         let router = stack.router();
@@ -439,16 +446,25 @@ async fn the_proxy_carries_the_same_messages() {
     assert_eq!(status, 400);
     assert_eq!(body, b"a KDC-PROXY-MESSAGE is required");
     assert_eq!(post("/KdcProxy", b"nothing".to_vec()).await.0, 400);
-    stop(stack, kdc).await;
+    stack.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_already_taken_is_recorded_and_the_service_goes_on() {
-    let (stack, kdc, at) = start(json!({})).await;
-    let second = stack.kerberos.listen(at.port()).await;
-    assert!(second.port.is_none() && second.tasks.is_empty());
+    let (stack, at) = start(json!({})).await;
+    let (second, _) = start_at(json!({}), at.port()).await;
+    let get = Request::get("/oauth2/token").body(Body::empty()).unwrap();
+    assert_eq!(second.router().oneshot(get).await.unwrap().status(), 404);
+    second.stop().await;
     signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
-    stop(stack, kdc).await;
+    // Stopped, it lets the port go.
+    stack.stop().await;
+    let (third, at) = start_at(json!({}), at.port()).await;
+    for over in [Over::Tcp, Over::Udp] {
+        let bare = as_req("EXAMPLE.COM", "alice", None);
+        assert_eq!(refused(&send(at, over, &bare).await), 25);
+    }
+    third.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

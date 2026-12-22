@@ -21,43 +21,41 @@ use sts_core::realm::{self as ambient, DEFAULT_ID};
 use sts_kerberos::kkdcp::{tcp_frame, tcp_unframe, TcpFrame};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::task::JoinHandle;
 
 use super::basics::audit_failure;
 use super::{KerberosFamily, Via};
+use crate::family::FamilyListener;
 
 /// More than any datagram holds.
 const DATAGRAM: usize = 65_535;
 
-/// The KDC's sockets, for as long as it listens.
-#[derive(Default)]
-pub struct Listening {
-    /// The port both answer on, once bound.
-    pub port: Option<u16>,
-    pub tasks: Vec<JoinHandle<()>>,
-}
+/// The KDC's two sockets, as the runtime's listen step starts them.
+pub struct Sockets(pub Arc<KerberosFamily>);
 
-impl KerberosFamily {
-    /// `listen()`: makes every realm's KDC ready, then binds.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub async fn listen(self: &Arc<Self>, port: u16) -> Listening {
-        for realm in self.parts.registry.list() {
-            let id = realm.id.clone();
-            ambient::run(realm, self.prepare(&id)).await;
-        }
-        let host = self.parts.settings.value_of("global.host");
-        let host = match host.as_str().trim_matches(['[', ']']) {
-            "" => "0.0.0.0".to_string(),
-            host => host.to_string(),
-        };
-        let mut out = Listening::default();
+impl FamilyListener for Sockets {
+    fn name(&self) -> &'static str {
+        "krb5"
+    }
+
+    /// `listen()`. A failure is said here under its own code, as Node says
+    /// it, and is no failure of the listen step's.
+    fn listen(&self, host: &str) -> Result<(), String> {
+        let family = &self.0;
+        let settings = &family.shared.deps.settings;
+        let port = settings.value_of("krb5.kdcPort").as_int();
+        let port = u16::try_from(port).unwrap_or(0);
         let failed = |code: ErrorCode, socket: &str, port: u16, why: String| {
             tracing::error!(
                 "{}krb5: the {socket} listener on port {port} failed: {why}",
                 tag(code)
             );
         };
-        let tcp = match TcpListener::bind((host.as_str(), port)).await {
+        let host = host.trim_matches(['[', ']']);
+        let tcp = std::net::TcpListener::bind((host, port)).and_then(|tcp| {
+            tcp.set_nonblocking(true)?;
+            TcpListener::from_std(tcp)
+        });
+        let tcp = match tcp {
             Ok(tcp) => tcp,
             Err(e) => {
                 let mut why = e.to_string();
@@ -70,28 +68,42 @@ impl KerberosFamily {
                     );
                 }
                 failed(codes::STS_KRB_0052, "TCP", port, why);
-                return out;
+                return Ok(());
             }
         };
         let port = tcp.local_addr().map_or(port, |a| a.port());
-        out.port = Some(port);
-        let realm = self.principals.contexts.name_of(DEFAULT_ID);
+        let realm = family.principals.contexts.name_of(DEFAULT_ID);
         tracing::info!("krb5: KDC listening on TCP {port} for realm {realm}");
-        out.tasks
-            .push(tokio::spawn(accept(self.clone(), tcp, port)));
-        match UdpSocket::bind((host.as_str(), port)).await {
+        let udp = std::net::UdpSocket::bind((host, port)).and_then(|udp| {
+            udp.set_nonblocking(true)?;
+            UdpSocket::from_std(udp)
+        });
+        let udp = match udp {
             Ok(udp) => {
                 tracing::info!(
                     "krb5: KDC listening on UDP {port} for realm {realm}"
                 );
-                out.tasks
-                    .push(tokio::spawn(datagrams(self.clone(), Arc::new(udp))));
+                Some(Arc::new(udp))
             }
             Err(e) => {
                 failed(codes::STS_KRB_0053, "UDP", port, e.to_string());
+                None
             }
+        };
+        family.serve(tokio::spawn(accept(family.clone(), tcp, port)));
+        if let Some(udp) = udp {
+            family.serve(tokio::spawn(datagrams(family.clone(), udp)));
         }
-        out
+        // Every realm's KDC made ready now, rather than at its first
+        // request, which waits for its own realm only.
+        let ready = family.clone();
+        family.serve(tokio::spawn(async move {
+            for realm in ready.shared.deps.registry.list() {
+                let id = realm.id.clone();
+                ambient::run(realm, ready.prepare(&id)).await;
+            }
+        }));
+        Ok(())
     }
 }
 
@@ -128,7 +140,7 @@ async fn connection(
                 return;
             }
         }
-        let most = family.parts.settings.value_of("krb5.maxRequestBytes");
+        let most = family.shared.deps.settings.value_of("krb5.maxRequestBytes");
         let most = usize::try_from(most.as_int()).unwrap_or(0);
         if buffer.len() > most {
             tracing::warn!(
@@ -187,7 +199,7 @@ fn refused(
     code: ErrorCode,
     what: &str,
 ) {
-    let audit = &family.parts.audit;
+    let audit = &family.shared.deps.audit;
     AuditLog::with_source(&peer.ip().to_string(), || {
         audit_failure(
             audit,

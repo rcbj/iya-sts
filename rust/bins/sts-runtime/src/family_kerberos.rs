@@ -30,7 +30,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use axum::body::Bytes;
@@ -38,19 +38,13 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value as Json};
 use sts_audit::AuditLog;
-use sts_authn::ports::Records;
 use sts_cluster::coordination::{CommitGate, ReadBarrier};
 use sts_cluster::schedule::BoxFuture;
 use sts_cluster::schedule::{JobSpec, Schedule};
-use sts_cluster::scheduler::{Claims, Scheduler};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
-use sts_core::mode::Mode;
-use sts_core::realm::{self as ambient, Realm, RealmRegistry, DEFAULT_ID};
-use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
-use sts_core::settings::Settings;
-use sts_credentials::credentials::Credentials;
+use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
+use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_credentials::limits::RateLimiter;
 use sts_kdc::claims::ClaimSpec;
 use sts_kdc::kdc::events::KdcEvent;
@@ -68,9 +62,10 @@ use sts_kdc::trusts::{StoredTrust, TrustRecords, Trusts};
 use sts_kerberos::crypto::Enctype;
 use sts_kerberos::kkdcp;
 use sts_kerberos::Krb5Result;
-use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::windows::StoreWindows;
 use sts_threads::crypto::CryptoPool;
+
+use crate::family::{Family, FamilyListener, Opened, Shared};
 
 use self::basics::{
     audit_failure, Failures, KdcConfig, KdcRules, StoredTrusts, SystemRandom,
@@ -89,26 +84,6 @@ const GRACE_RECORD: &str = "start";
 /// The actor of the rows the fixtures' delegation rules write.
 const FIXTURES: &str = "the Kerberos fixtures (development)";
 
-/// What the family is made of: the service's own parts.
-pub struct Parts {
-    pub settings: Arc<Settings>,
-    pub mode: Arc<Mode>,
-    pub registry: Arc<RealmRegistry>,
-    pub lifecycle: Arc<RealmLifecycle>,
-    pub handles: Arc<StoreHandles>,
-    pub directory: Arc<MemoryDirectory>,
-    pub persistence: Arc<Persistence>,
-    pub audit: Arc<AuditLog>,
-    pub records: Arc<dyn Records>,
-    pub credentials: Arc<Credentials>,
-    pub claims: Arc<dyn Claims>,
-    pub crypto: Arc<CryptoPool>,
-    pub barrier: Arc<ReadBarrier>,
-    pub gate: Arc<CommitGate>,
-    pub caches: Arc<sts_cache::CacheRegistry>,
-    pub clustered: bool,
-}
-
 /// The way a message came, which decides how its refusals are recorded and
 /// how large its answer may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +95,11 @@ pub enum Via {
 
 /// The Kerberos family.
 pub struct KerberosFamily {
-    parts: Parts,
+    shared: Arc<Shared>,
+    /// The read barrier and the commit gate, once the store is open.
+    opened: OnceLock<(Arc<ReadBarrier>, Arc<CommitGate>)>,
+    /// What serves its two sockets.
+    serving: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     register: Arc<Register>,
     principals: Arc<Principals>,
     keys: Arc<Keys>,
@@ -138,10 +117,8 @@ impl KerberosFamily {
     /// Declares the family's stores and builds what answers. An `Err` stops
     /// the start.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn declare(
-        parts: Parts,
-        scheduler: &Arc<Scheduler>,
-    ) -> Result<Arc<KerberosFamily>, String> {
+    pub fn declare(shared: Arc<Shared>) -> Result<Arc<KerberosFamily>, String> {
+        let parts = &shared.deps;
         let contexts = Arc::new(Contexts::new(
             parts.settings.clone(),
             parts.mode.clone(),
@@ -155,7 +132,7 @@ impl KerberosFamily {
             parts.settings.clone(),
             parts.mode.clone(),
             parts.registry.clone(),
-            parts.directory.clone(),
+            parts.live.clone(),
             parts.persistence.clone(),
             parts.audit.clone(),
         ));
@@ -208,7 +185,9 @@ impl KerberosFamily {
         };
         let lifecycle = parts.lifecycle.clone();
         let family = Arc::new(KerberosFamily {
-            parts,
+            shared,
+            opened: OnceLock::new(),
+            serving: Mutex::default(),
             register,
             principals,
             keys,
@@ -226,7 +205,6 @@ impl KerberosFamily {
                 family.ready_realms().remove(id);
             }
         }));
-        family.register_grace(scheduler)?;
         Ok(family)
     }
 
@@ -238,10 +216,7 @@ impl KerberosFamily {
 
     // `krb5.s2k-grace`: when the grace for keys of an old iteration count
     // began, recorded once a realm.
-    fn register_grace(
-        self: &Arc<Self>,
-        scheduler: &Arc<Scheduler>,
-    ) -> Result<(), String> {
+    fn grace_job(self: &Arc<Self>) -> JobSpec {
         let mut job = JobSpec::new(
             s2k_grace::JOB,
             "Kerberos key grace",
@@ -259,7 +234,7 @@ impl KerberosFamily {
                     return Ok(Json::Null);
                 };
                 let mut said = Vec::new();
-                for realm in family.parts.registry.list() {
+                for realm in family.shared.deps.registry.list() {
                     let id = realm.id.clone();
                     let run = family.clone();
                     let one = run.grace_of(&id);
@@ -267,9 +242,9 @@ impl KerberosFamily {
                         run.counted
                             .run_once(
                                 &one,
-                                run.parts.claims.as_ref(),
+                                run.shared.deps.claims.as_ref(),
                                 &WallClock,
-                                &KdcConfig(run.parts.settings.clone()),
+                                &KdcConfig(run.shared.deps.settings.clone()),
                             )
                             .await
                     })
@@ -279,7 +254,7 @@ impl KerberosFamily {
                 Ok(json!({ "summary": said.join("; ") }))
             })
         }));
-        scheduler.register(job).map_err(|e| format!("{e:?}"))
+        job
     }
 
     fn grace_of(self: &Arc<Self>, id: &str) -> Grace {
@@ -352,6 +327,13 @@ impl KerberosFamily {
         }
     }
 
+    fn serve(&self, task: tokio::task::JoinHandle<()>) {
+        self.serving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(task);
+    }
+
     /// Answers one message, whatever it is. The peer's address is what the
     /// audit rows, the limits and the records see.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -370,8 +352,9 @@ impl KerberosFamily {
                 })
                 .unwrap_or_else(|| DEFAULT_ID.to_string()),
         };
-        let Some(realm) =
-            pinned.clone().or_else(|| self.parts.registry.get(&id))
+        let Some(realm) = pinned
+            .clone()
+            .or_else(|| self.shared.deps.registry.get(&id))
         else {
             return Err(format!("there is no trust realm \"{id}\""));
         };
@@ -393,9 +376,14 @@ impl KerberosFamily {
         via: Via,
         pinned: bool,
     ) -> Result<Reply, String> {
-        if let Err(e) = self.parts.barrier.wait().await {
+        let (barrier, gate) = self
+            .opened
+            .get()
+            .ok_or_else(|| "the store is not open yet".to_string())?;
+        if let Err(e) = barrier.wait().await {
             if self
-                .parts
+                .shared
+                .deps
                 .settings
                 .value_of("logout.kerberosSignOut")
                 .as_bool()
@@ -411,11 +399,11 @@ impl KerberosFamily {
                 );
             }
         }
-        let before = self.parts.gate.mark();
+        let before = gate.mark();
         let message = Arc::new(message);
         let answered = {
             let (family, message) = (self.clone(), message.clone());
-            on_pool(&self.parts.crypto, async move {
+            on_pool(&self.shared.deps.threads.crypto, async move {
                 family.ask(&message, Ask::Answer { pinned }).await
             })
             .await
@@ -432,7 +420,7 @@ impl KerberosFamily {
                     .await
             }
         };
-        if let Err(e) = self.parts.gate.hold(before).await {
+        if let Err(e) = gate.hold(before).await {
             tracing::error!(
                 "{}krb5: a KDC request changed the store and the commit of \
                  that change failed ({}); it is answered \
@@ -446,7 +434,7 @@ impl KerberosFamily {
                 .plain(&message, Ask::NotCompleted(codes::STS_KRB_0259))
                 .await;
         }
-        let most = self.parts.settings.value_of("krb5.udpMaxReplyBytes");
+        let most = self.shared.deps.settings.value_of("krb5.udpMaxReplyBytes");
         let most = usize::try_from(most.as_int()).unwrap_or(0);
         if via == Via::Udp && reply.bytes.len() > most {
             tracing::info!(
@@ -474,7 +462,7 @@ impl KerberosFamily {
         };
         let transport = if via == Via::Udp { "UDP" } else { "TCP" };
         audit_failure(
-            &self.parts.audit,
+            &self.shared.deps.audit,
             refusal.code,
             &json!({
                 "actor": refusal.actor, "target": refusal.target,
@@ -487,10 +475,11 @@ impl KerberosFamily {
     }
 
     fn domain_of(&self, id: &str) -> String {
-        self.parts
+        self.shared
+            .deps
             .registry
             .get(id)
-            .map(|r| self.parts.registry.domain_of(&r))
+            .map(|r| self.shared.deps.registry.domain_of(&r))
             .unwrap_or_default()
     }
 
@@ -501,7 +490,7 @@ impl KerberosFamily {
             Ask::Answer { .. } => self.prepare(&id).await,
             _ => self.principals.contexts.of(&id),
         };
-        let p = &self.parts;
+        let p = &self.shared.deps;
         let settings = KdcConfig(p.settings.clone());
         let mode = KdcRules(p.mode.clone());
         let base = p
@@ -512,7 +501,7 @@ impl KerberosFamily {
         // An answer that opens nothing needs no trust's keys and no krbtgt.
         let opens = matches!(ask, Ask::Answer { .. });
         let stored = StoredTrusts {
-            directory: p.directory.clone(),
+            directory: p.live.clone(),
             persistence: p.persistence.clone(),
             realm: id.clone(),
             base,
@@ -562,7 +551,7 @@ impl KerberosFamily {
                 random: &SystemRandom,
                 database: &database,
                 claims: p.claims.as_ref(),
-                threads: p.crypto.as_ref(),
+                threads: p.threads.crypto.as_ref(),
                 krbtgt_unavailable: &unavailable,
             },
             codes: &codes,
@@ -606,7 +595,7 @@ impl KerberosFamily {
     /// `POST /KdcProxy` (MS-KKDCP). Under a realm's own path it answers for
     /// that realm's names only.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn router(self: &Arc<Self>) -> axum::Router {
+    fn router(self: &Arc<Self>) -> axum::Router {
         let family = self.clone();
         axum::Router::new().route(
             "/KdcProxy",
@@ -647,7 +636,7 @@ impl KerberosFamily {
             }
             Err(why) => {
                 tracing::error!("krb5: KdcProxy failed: {why}");
-                let body = if self.parts.mode.hides_failure_detail() {
+                let body = if self.shared.deps.mode.hides_failure_detail() {
                     "the KDC could not answer.".to_string()
                 } else {
                     format!("the KDC could not answer: {why}")
@@ -658,6 +647,39 @@ impl KerberosFamily {
                     codes::STS_KRB_0051,
                 )
             }
+        }
+    }
+}
+
+impl Family for KerberosFamily {
+    fn name(&self) -> &'static str {
+        "kerberos"
+    }
+
+    fn routes(self: Arc<Self>) -> axum::Router {
+        self.router()
+    }
+
+    fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
+        vec![self.grace_job()]
+    }
+
+    fn listeners(self: Arc<Self>) -> Vec<Arc<dyn FamilyListener>> {
+        vec![Arc::new(sockets::Sockets(self))]
+    }
+
+    fn opened(&self, services: &Opened) {
+        let held = (services.barrier.clone(), services.gate.clone());
+        if self.opened.set(held).is_err() {
+            tracing::debug!("krb5: the store was already opened.");
+        }
+    }
+
+    fn stop(&self) {
+        let mut serving =
+            self.serving.lock().unwrap_or_else(PoisonError::into_inner);
+        for task in serving.drain(..) {
+            task.abort();
         }
     }
 }
@@ -888,7 +910,7 @@ impl Database for Asked {
                  authentication; refused as a revoked client.",
                 tag(code)
             );
-            self.family.parts.audit.audit(&json!({
+            self.family.shared.deps.audit.audit(&json!({
                 "action": "authentication.refused", "actor": name,
                 "errorCode": code.to_string(), "protocol": "Kerberos",
                 "channel": "internal", "target": name,
@@ -900,7 +922,7 @@ impl Database for Asked {
             }));
             return true;
         }
-        let credentials = &self.family.parts.credentials;
+        let credentials = &self.family.shared.deps.credentials;
         if credentials.service_account_refuses_door(name, "kerberos") {
             tracing::info!(
                 "{}krb5: the service account {name} may not use Kerberos; \
@@ -918,7 +940,12 @@ impl Database for Asked {
         else {
             return SecondFactor::default();
         };
-        let said = self.family.parts.credentials.second_factor_demand(name);
+        let said = self
+            .family
+            .shared
+            .deps
+            .credentials
+            .second_factor_demand(name);
         SecondFactor {
             needed: said["needed"] != false,
             holds: said["holds"] == true,
@@ -934,7 +961,7 @@ impl Database for Asked {
         let name = self.person(&client.name, &client.realm)?;
         let family = &self.family;
         let had = client.iterations.get(&etype).copied();
-        if !family.parts.mode.refuses_outdated_kerberos_keys()
+        if !family.shared.deps.mode.refuses_outdated_kerberos_keys()
             || self.realm.ctx.kerberos.seeds_demo
             || !family.below_count(had, etype)
         {
@@ -942,7 +969,7 @@ impl Database for Asked {
         }
         let grace = s2k_grace::state(
             &family.grace_of(&self.realm.ctx.kerberos.id),
-            &KdcConfig(family.parts.settings.clone()),
+            &KdcConfig(family.shared.deps.settings.clone()),
             sts_core::time::now_ms_f64() as i64,
         );
         if grace.started_at.is_empty() {
@@ -970,7 +997,8 @@ impl Database for Asked {
 
     fn password_reset_required(&self, username: &str) -> bool {
         self.family
-            .parts
+            .shared
+            .deps
             .credentials
             .password_reset_required(username)
     }
@@ -1033,7 +1061,7 @@ impl Asked {
             .map(|uuid| format!("urn:uuid:{uuid}"))
             .unwrap_or_default();
         let method = format!("KDC request refused with {error}");
-        self.family.parts.audit.audit(&json!({
+        self.family.shared.deps.audit.audit(&json!({
             "action": "authentication.refused", "outcome": "refused",
             "actor": who.key, "actorForm": who.form,
             "protocol": "Kerberos v5", "channel": "kerberos", "target": "",
@@ -1052,7 +1080,7 @@ impl Asked {
 
 impl KdcRecords for Asked {
     fn record(&self, event: KdcEvent) {
-        let p = &self.family.parts;
+        let p = &self.family.shared.deps;
         match event {
             KdcEvent::Authentication {
                 presented,
@@ -1143,7 +1171,7 @@ struct Codes(Arc<KerberosFamily>);
 
 impl OtpCodes for Codes {
     fn holds(&self, username: &str) -> bool {
-        self.0.parts.credentials.totp_of(username).is_some()
+        self.0.shared.deps.credentials.totp_of(username).is_some()
     }
 
     fn spend<'a>(
@@ -1152,7 +1180,7 @@ impl OtpCodes for Codes {
         code: &'a str,
     ) -> KdcFuture<'a, CodeVerdict> {
         Box::pin(async move {
-            let p = &self.0.parts;
+            let p = &self.0.shared.deps;
             // Several nodes spend a code through one counter, which this
             // runtime does not have yet, so none of them accepts one.
             if p.persistence.coordinates() {
@@ -1192,8 +1220,13 @@ impl KerberosFamily {
     // read their versions, so a cluster stays at the default.
     fn wanted(&self, etype: &Enctype) -> i64 {
         let usual = i64::from(etype.default_iterations);
-        let set = self.parts.settings.value_of("krb5.s2kIterations").as_int();
-        if set > 0 && !self.parts.clustered {
+        let set = self
+            .shared
+            .deps
+            .settings
+            .value_of("krb5.s2kIterations")
+            .as_int();
+        if set > 0 && !self.shared.deps.clustered {
             set
         } else {
             usual
@@ -1219,7 +1252,7 @@ impl GraceRealm for Grace {
         self.ctx.kerberos.active && !self.ctx.kerberos.seeds_demo
     }
     fn durable(&self) -> bool {
-        self.family.parts.persistence.minted().is_some()
+        self.family.shared.deps.persistence.minted().is_some()
     }
     fn record(&self) -> Option<Json> {
         self.family.grace.in_realm(&self.id()).get(GRACE_RECORD)
@@ -1233,7 +1266,7 @@ impl GraceRealm for Grace {
     }
     fn catch_up(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            let synced = self.family.parts.persistence.sync_now().await;
+            let synced = self.family.shared.deps.persistence.sync_now().await;
             tracing::debug!("krb5: the store was read again: {synced:?}");
             Ok(())
         })
