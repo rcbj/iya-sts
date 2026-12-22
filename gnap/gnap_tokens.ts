@@ -39,9 +39,9 @@
 // claim, the roles claim or the ticked catalogue — and assigns the protocol
 // claims over them. A read that throws is STS-GNAP-0908 and the token is
 // still minted. `modelOfClaims()` does not read the extras back.
-// situation, subject, actor and relationshipId (#3028) are the same:
-// a JWT claim only when each is a non-empty string, and a token that
-// lacks them still verifies.
+// situation, subject, actor, relationshipId and sessionId (#3028)
+// are the same: a JWT claim only when each is a non-empty string,
+// and a token that lacks them still verifies. sessionId is not sid.
 //
 // ---------------------------------------------------------------------------
 // WHERE EACH FORMAT'S KEY COMES FROM — AND WHY NONE OF THEM IS A NEW KEY
@@ -534,18 +534,18 @@ class GnapTokens {
   }
 
   // validateModel() rebuilds the section 2.1 model and drops a member
-  // it does not name. These four are not that model. Mint puts them
-  // back onto the validated model, and claimsOf copies them onto the
-  // JWT, each only when it is a non-empty string. A whitespace-only
-  // string counts. An object, '', null, a number and a missing field
-  // are left off, and '' is not written. Verification does not read
-  // them back.
+  // it does not name. The situation fields and sessionId are not that
+  // model. Mint puts them back onto the validated model, and claimsOf
+  // copies them onto the JWT, each only when it is a non-empty string.
+  // A whitespace-only string counts. An object, '', null, a number and
+  // a missing field are left off, and '' is not written. Verification
+  // does not read them back. sessionId is not sid.
   private keepAgentClaims(source: any, target: any): void {
     const { log } = this;
     log.debug("Entering GnapTokens.keepAgentClaims().");
     if (source && typeof source === 'object' && target) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId'];
+        'relationshipId', 'sessionId'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const value = source[name];
@@ -612,7 +612,8 @@ class GnapTokens {
     // A whitespace-only string is present. An object, '', null, a
     // number and a missing field are omitted, and '' is not written.
     // `subject` does not replace `sub`, and `client_id` stays the
-    // instance. A configured row cannot replace them.
+    // instance. `sessionId` is the execution session, not `sid`.
+    // A configured row cannot replace them.
     this.keepAgentClaims(model, protocol);
     // Protocol claims win by being assigned second (#1250). An undefined
     // protocol member is then deleted, which does not remove a configured
@@ -633,8 +634,8 @@ class GnapTokens {
     log.debug("Entering GnapTokens.modelOfClaims().");
     // Custom claims (#1250) are not read back. The model is the protocol's,
     // and a resource server that wants the extras reads the JWT.
-    // The situation fields (#3028) are not read back either, and
-    // their absence is not a refusal.
+    // The situation fields and sessionId (#3028) are not read back,
+    // and their absence is not a refusal.
     log.debug("Leaving GnapTokens.modelOfClaims().");
     return {
       jti: claims.jti || null,

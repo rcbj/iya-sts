@@ -1769,8 +1769,9 @@ class GnapGrants {
       };
       // A passed projection stashed these for the JWT (#3028). Only
       // a non-empty string is copied. No stash, and a value that is
-      // not one, adds nothing. They are not put on `response`, and
-      // `subject` does not replace `sub`.
+      // not one, adds nothing. They are not put on `response`.
+      // `subject` does not replace `sub`, and `sessionId` is not
+      // `sid`.
       this.copyAgentClaims(grant.agentClaims, model);
       const rs = rsIds.length === 1 ? applications.get(rsIds[0]) : null;
       let jweKey = null;
@@ -2911,11 +2912,12 @@ class GnapGrants {
     // is not an agent id. No agent party keeps the token this
     // derivation already decided. A party the projection refuses is
     // not issued. One it allows carries only the intersection as the
-    // access token's scope. A pass stashes situation, subject, actor
-    // and relationshipId on `grant.agentClaims` when each is a
-    // non-empty string, for the JWT only. They are not members of
-    // this response, of the continuation, or of the token
-    // `scopesOnly` rewrites. A skip and a refusal stash nothing.
+    // access token's scope. A pass stashes situation, subject, actor,
+    // relationshipId and the store's sessionId on
+    // `grant.agentClaims` when each is a non-empty string, for the
+    // JWT only. They are not members of this response, of the
+    // continuation, or of the token `scopesOnly` rewrites. A skip
+    // and a refusal stash nothing. sessionId is not sid.
     const projected = this.projectDerived(grant, app, existing,
       derivedJudged.tokens, originalRo);
     let issuedTokens = derivedJudged.tokens;
@@ -2990,26 +2992,38 @@ class GnapGrants {
    * does not ask. A host id on the request is not read. The caller
    * branches on `applies` and `ok`. When that call applies and has
    * passed, and this derivation already has the agent, the
-   * relationship id and the session id, the risk facts are read.
-   * They are not read before that answer is known. A missing id is
-   * not invented and does not refuse a projection that already
+   * relationship id and the sign-on session id, the risk facts are
+   * read. They are not read before that answer is known. A missing
+   * id is not invented and does not refuse a projection that already
    * passed. A facts refusal issues nothing. A pass leaves the
    * scopes as they stand. No score is sent, and a low level grants
    * nothing. A pass also returns `situation`, `subject`, `actor`
    * and `relationshipId` when evaluate already gave each as a
    * non-empty string. An object, a blank and a missing field are
    * omitted, not written as ''. A skip and a refusal omit all four.
-   * Nothing here invents one. `deriveToken` stashes each present
-   * string for the access token's JWT and does not copy them onto
-   * the grant response, the continuation, or the token requests.
+   * Nothing here invents one. The sign-on session id is not
+   * replaced by an execution session, and a live execution session
+   * does not skip that read. After a pass, the newest live
+   * execution session for this agent is `sessionId`. The rows are
+   * `forAgent`, walked from the end. An empty audience and an empty
+   * delegation id match any row, and both are passed empty, so the
+   * request is not a filter. Two live sessions do not refuse. The
+   * id is that row's string. It is not read from the request, from
+   * evaluate, from the relationship or from the sign-on session. A
+   * throw omits the claim and leaves the pass. No live row omits
+   * it, and nothing invents one. `sessionId` is not `sid`.
+   * `deriveToken` stashes each present string for the access
+   * token's JWT and does not copy them onto the grant response,
+   * the continuation, or the token requests.
    *
    * @param grant - the derived grant
    * @param app - the deriving resource server
    * @param existing - the token being derived from
    * @param tokens - the rights today's derivation would issue
    * @param originalRo - the original grant's resource owner
-   * @returns `{ applies, ok, code, why, scopes }`, and each of the
-   *   four when it is a non-empty string on a pass
+   * @returns `{ applies, ok, code, why, scopes }`, each of the four
+   *   when it is a non-empty string on a pass, and `sessionId` when
+   *   the store has a live one
    */
   private projectDerived(grant, app, existing, tokens, originalRo) {
     const { log, errorCodes } = this.deps;
@@ -3136,6 +3150,8 @@ class GnapGrants {
     // evaluate's own fields, and only after a pass. A facts refusal
     // has already set `ok` false. An object, '' and a missing field
     // are omitted, and a value is not invented from the row.
+    // `sessionId` is not one of these names. evaluate may return
+    // one, and it is not the claim.
     if (applies && ok && projected) {
       const names = ['situation', 'subject', 'actor',
         'relationshipId'];
@@ -3147,18 +3163,83 @@ class GnapGrants {
         }
       }
     }
+    // The execution session, only after a pass. The sign-on id
+    // above is what the facts read was given. An empty audience and
+    // an empty delegation match any row, and both are passed empty.
+    if (applies && ok && agentId) {
+      let executionId = '';
+      try {
+        executionId = this.executionSessionId(agentId, '', '');
+      } catch (e) {
+        // The session index threw. The claim is omitted. A pass
+        // stays a pass: ok is not cleared.
+        log.debug("Caught in GnapGrants.projectDerived(): " +
+          ((e && e.message) || e));
+        executionId = '';
+      }
+      if (typeof executionId === 'string' && executionId) {
+        answer.sessionId = executionId;
+      }
+    }
     log.debug("Leaving GnapGrants.projectDerived(). applies=" +
       applies + " ok=" + ok);
     return answer;
   }
 
   /**
-   * Copies `situation`, `subject`, `actor` and `relationshipId`.
+   * The newest live execution session for this agent.
+   *
+   * The rows are that agent's `forAgent` index, not `list`. The
+   * walk starts at the last row. An empty audience matches any
+   * audience, and an empty delegation id matches any delegation.
+   * The caller passes both empty, so the request is not a filter.
+   * Two live sessions do not refuse the derivation: the newest
+   * wins. A missing id is not invented. A throw leaves this method.
+   *
+   * @param agentId - the agent `projectDerived` already named
+   * @param audience - empty matches any audience
+   * @param delegationId - empty matches any delegation
+   * @returns the session id, or ''
+   */
+  private executionSessionId(agentId: string, audience: string,
+      delegationId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.executionSessionId().");
+    let id = '';
+    try {
+      const sessions = require('../common/agent_sessions');
+      const listed = sessions.forAgent(agentId);
+      const rows = listed && Array.isArray(listed.sessions) ?
+        listed.sessions : [];
+      let i = rows.length - 1;
+      while (i >= 0 && !id) {
+        const row = rows[i];
+        const sameAgent = !!(row && row.live &&
+          row.agentId === agentId);
+        const sameAudience = !audience || !row ||
+          row.audience === audience;
+        const sameDelegation = !delegationId || !row ||
+          row.delegationId === delegationId;
+        if (sameAgent && sameAudience && sameDelegation &&
+            row && typeof row.id === 'string' && row.id) {
+          id = row.id;
+        }
+        i -= 1;
+      }
+    } finally {
+      log.debug("Leaving GnapGrants.executionSessionId().");
+    }
+    return id;
+  }
+
+  /**
+   * Copies `situation`, `subject`, `actor`, `relationshipId` and
+   * `sessionId`.
    *
    * Only a non-empty string is copied. A whitespace-only string
    * counts. An object, '', null, a number and a missing field are
-   * left off, and '' is not written. Nothing is invented, and
-   * `subject` is not `sub`.
+   * left off, and '' is not written. Nothing is invented.
+   * `subject` is not `sub`, and `sessionId` is not `sid`.
    *
    * @param source - a projection, the grant's stash, or a stored
    *   model
@@ -3171,7 +3252,7 @@ class GnapGrants {
     let copied = false;
     if (source && typeof source === 'object' && target) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId'];
+        'relationshipId', 'sessionId'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const value = source[name];
@@ -4935,10 +5016,10 @@ class GnapGrants {
                     // budget for the asking.
                     grant: record.grant || record.grantId || null };
     // A rotation re-mints from the stored record (#3028). A situation
-    // field already there as a non-empty string stays on the new JWT.
-    // A token that never passed an agent projection has none, and
-    // none are invented. The rotation response below does not carry
-    // them.
+    // field, and sessionId, already there as a non-empty string stays
+    // on the new JWT. Nothing here looks up a session. A token that
+    // never passed an agent projection has none, and none are
+    // invented. The rotation response below does not carry them.
     this.copyAgentClaims(record, model);
     let minted;
     try {
