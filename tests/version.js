@@ -126,7 +126,7 @@ function run(t) {
   t.check(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\s*$/.test(raw),
           'the repo-root VERSION file is M.N.O and nothing else',
           'read ' + JSON.stringify(raw));
-  t.equal(raw.trim(), '1.2.0',
+  t.equal(raw.trim(), '1.2.1',
           'and it says the release this branch builds (the literal moves ' +
           'with VERSION; tests/tools/prepare-release.sh moves both)');
 
