@@ -1202,7 +1202,12 @@ class Krb5Fast {
     // password, so no timing tells a guesser anything about it. The CODE
     // itself is still checked last: checking it spends the step. Both
     // count as a failure at the `krb5-preauth` limit (code 24).
-    const otpName = client.name.length === 1 ? String(client.name[0]) : '';
+    // THIS REALM'S PERSON (2026-12-22): a principal of the development
+    // partner realm is nobody in this directory, and its bare name may be
+    // somebody's here, whose code it would then be asked for and spend.
+    const otpName = client.name.length === 1 &&
+      String(client.realm || principals.REALM) === String(principals.REALM)
+      ? String(client.name[0]) : '';
     let holdsCode = false;
     try {
       holdsCode = !!otpName &&

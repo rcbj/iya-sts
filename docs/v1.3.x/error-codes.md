@@ -3114,6 +3114,7 @@ Raised from: ws-federation/.
 | `STS-WSFED-0040` | A WS-Federation relying party's metadata was not consumed: a trust anchor is configured (samlSpMetadataSigningCertificate or saml2.metadataTrustAnchors) and the document's signature verifies against none of them, or it is unsigned (#2993). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-WSFED-0041` | A WS-Federation relying party's metadata was not consumed: its use="encryption" certificate cannot be read or holds a key the token cannot be encrypted to (RSA, EC and ML-KEM can) (#2993). | the caller's refusal (errors on a console or /admin-api reply) |
 | `STS-WSFED-0042` | A WS-Federation relying party's metadata was not consumed: the application entry would not take what it registers (#2993). | the caller's refusal (errors on a console or /admin-api reply) |
+| `STS-WSFED-0043` | A WS-Federation sign-out named a wreply that is not an http(s) address registered for its relying party, so the page offered no link back. | none (logged) |
 
 ## STS-FED
 
@@ -3722,6 +3723,8 @@ Raised from: kerberos/.
 | `STS-KRB-0274` | An NT-ENTERPRISE client name is the userPrincipalName, or the mail, of more than one person, so it was refused rather than resolved to one of them (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
 | `STS-KRB-0275` | The directory could not be asked who an NT-ENTERPRISE client name is, so the request was refused as naming nobody (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
+| `STS-KRB-0277` | An S4U2Proxy request was refused: its evidence ticket has expired, is not yet valid or is flagged INVALID. | KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33) |
+| `STS-KRB-0278` | A PKINIT client certificate was refused because whose it is could not be looked up. | KDC_ERR_CLIENT_NAME_MISMATCH (75) |
 
 ## STS-LDAP
 
@@ -4472,7 +4475,7 @@ Raised from: oid4vc/.
 | `STS-VC-0054` *(retired)* | A wallet sign-in was refused for a request that demanded two factors (retired: it is now followed by a second factor). | HTTP 403 refusal at /authn-api/wallet |
 | `STS-VC-0055` | A wallet sign-in was asked about by a browser that did not start it (no binding cookie, or the wrong one), so it was not finished there. | HTTP 403 refusal at /authn-api/wallet |
 | `STS-VC-0056` | A wallet sign-in's transaction is unknown, has expired, or belongs to a different pending authentication. | HTTP 400 refusal at /authn-api/wallet |
-| `STS-VC-0057` | A second OpenID4VP response arrived for a sign-in's transaction, which is answered once. | invalid_request (HTTP 400) |
+| `STS-VC-0057` | A second OpenID4VP response arrived for a transaction that is answered once: a sign-in's, or one already accepted. | invalid_request (HTTP 400) |
 | `STS-VC-0058` | A presentation verified and signed nobody in: the credential was signed by a certificate in oid4vp.trustedIssuerCertificates, not by this realm's issuer. | HTTP 403 refusal at /authn-api/wallet/{state}/status |
 | `STS-VC-0059` | A presentation verified and signed nobody in: this realm has no record of issuing the credential for a person on an access token it verified (another realm's, a foreign token's, or unknown). | HTTP 403 refusal at /authn-api/wallet/{state}/status |
 | `STS-VC-0060` | A presentation verified and signed nobody in: the directory entry the credential was issued for no longer exists. | HTTP 403 refusal at /authn-api/wallet/{state}/status |
@@ -4597,6 +4600,10 @@ Raised from: oid4vc/.
 | `STS-VC-0197` | A credential was not suspended or reinstated because somebody else changed its status at the same moment; only one of the two changes is made. | HTTP 409 { ok: false, errors } |
 | `STS-VC-0198` | A credential was not suspended or reinstated because the store that keeps such a change to one could not be asked. A revocation is made whether it can be asked or not. | HTTP 503 { ok: false, errors } |
 | `STS-VC-0199` | One status-list index had been given to two credentials that both live, and the earlier one was revoked: the index reads INVALID for both until the revoked one expires. It happens when cells or builds allocated indexes apart; revoke and issue the other again. | none (logged) |
+| `STS-VC-0200` | The cluster claim store could not be asked whether an OpenID4VP transaction was already answered, so the answer was refused. | server_error (HTTP 503) |
+| `STS-VC-0201` | A proof of possession carried private key material in its header's jwk. | invalid_proof (HTTP 400) |
+| `STS-VC-0202` | A Deferred Credential Request named a transaction that belongs to another access token's person or client. | invalid_transaction_id (HTTP 400) |
+| `STS-VC-0203` | The cluster claim store could not be asked whether a deferred credential was already collected, so it was not issued. | server_error (HTTP 503) |
 
 ## STS-SSF
 

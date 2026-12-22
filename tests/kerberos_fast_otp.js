@@ -257,6 +257,43 @@ function theCodecIsTheSpecifications(t) {
 // ---------------------------------------------------------------------------
 // 3. THE SPNEGO SIGN-IN COUNTS THE INDICATOR.
 // ---------------------------------------------------------------------------
+// A PRINCIPAL OF ANOTHER REALM IS NOBODY'S NAMESAKE HERE (2026-12-22): its
+// bare name may be a person's of this directory, whose code is not asked.
+async function theCodeIsThisRealmsPersons(t) {
+  log.debug("Entering theCodeIsThisRealmsPersons().");
+  require('../kerberos/krb5_person_keys');
+  const principals = require('../kerberos/krb5_principals.js');
+  const kcrypto = require('../kerberos/krb5_crypto.js');
+  const codec = require('../kerberos/krb5_fast_codec');
+  const provider = principals.preauthProvider();
+  const armorKey = { etype: 18, key: kcrypto.randomBytes(32) };
+  const stamp = new Date().toISOString().replace(/[-:T]|\.\d+/g, '');
+  const pa = { value: codec.encOtpRequest({ flags: [], value: '123456',
+    pin: 'x', encData: { etype: 18, cipher: await kcrypto.etypeById(18)
+      .encrypt(armorKey.key, codec.KEY_USAGE.OTP_REQUEST, Buffer.concat([
+        Buffer.from('3013a011180f', 'hex'), Buffer.from(stamp, 'latin1')
+      ])) } }) };
+  const asked = [];
+  const real = provider.deps.credentials;
+  try {
+    provider.deps.credentials = Object.assign({}, real, {
+      secondFactorDemand: function (name) {
+        asked.push(name);
+        return { totp: false };
+      } });
+    for (const realm of [principals.REALM, 'ELSEWHERE.TEST']) {
+      await provider.checkOtpRequest({ name: ['alice'], realm: realm }, 18,
+                                     pa, { armorKey: armorKey });
+    }
+  } finally {
+    provider.deps.credentials = real;
+  }
+  t.check(JSON.stringify(asked) === '["alice"]', 'a one-time code is asked ' +
+          'of this realm\'s person, and of nobody for a principal of ' +
+          'another realm with the same name', JSON.stringify(asked));
+  log.debug("Leaving theCodeIsThisRealmsPersons().");
+}
+
 function spnegoCountsTheOtpIndicator(t) {
   log.debug("Entering spnegoCountsTheOtpIndicator().");
   t.log.info('=== 3. a ticket carrying "otp" is two factors at ' +
@@ -1143,6 +1180,7 @@ module.exports = {
     log.debug("Entering run().");
     await primitivesMatchPublishedVectors(t);
     theCodecIsTheSpecifications(t);
+    await theCodeIsThisRealmsPersons(t);
     spnegoCountsTheOtpIndicator(t);
     const report = inAProductChild(t);
     if (!report || report.crashed) {
