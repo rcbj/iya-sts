@@ -4668,6 +4668,26 @@ class OAuth2Server {
     if (typeof opts.sts_agent === 'string' && opts.sts_agent) {
       payload.sts_agent = opts.sts_agent;
     }
+    // The projection's situation (#3028). Each claim is copied only
+    // when the exchange supplied a non-empty string. A token no agent
+    // was a party to, and a client-credentials token, do not gain
+    // them. An object is not turned into a claim.
+    const situationClaim = this.agentClaimText(opts.situation);
+    if (situationClaim) {
+      payload.situation = situationClaim;
+    }
+    const subjectClaim = this.agentClaimText(opts.subject);
+    if (subjectClaim) {
+      payload.subject = subjectClaim;
+    }
+    const actorClaim = this.agentClaimText(opts.actor);
+    if (actorClaim) {
+      payload.actor = actorClaim;
+    }
+    const relationshipClaim = this.agentClaimText(opts.relationshipId);
+    if (relationshipClaim) {
+      payload.relationshipId = relationshipClaim;
+    }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
     // whatever was granted; it now arrives as any other section 5.4 claim
@@ -8933,6 +8953,23 @@ class OAuth2Server {
   }
 
   /**
+   * A situation field the projection already returned, or ''.
+   *
+   * Only a non-empty string is carried. An object, a blank and a
+   * missing field are not turned into a claim.
+   *
+   * @param value - the field
+   * @returns the text, or ''
+   */
+  private agentClaimText(value: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.agentClaimText().");
+    const text = typeof value === 'string' && value ? value : '';
+    log.debug("Leaving OAuth2Server.agentClaimText().");
+    return text;
+  }
+
+  /**
    * The workload grant or the identity assertion (#3028).
    *
    * `applies` false means no party is an agent: the caller issues the
@@ -8940,14 +8977,17 @@ class OAuth2Server {
    * throw before a party was confirmed an agent is the same false.
    * An agent party that cannot be checked fails closed. A would-be
    * issuance is then the restriction hold. `hostId` is a host this
-   * process already accepted. It is not a member of `input`. Absent,
-   * the check is asked with no host and refuses, and nothing is
-   * issued. A string the host store does not return is that refusal.
+   * process already accepted. It is not a member of `input`. When
+   * the argument is omitted, the host is the one `hostForClient`
+   * already bound to this client. None, or two, is the check with
+   * no host, which refuses, and nothing is issued. A string the
+   * host store does not return is that refusal.
    *
    * @param input - `kind` (`wag` or `id-jag`), `clientId`, `parties`,
    *   `delegators`, `scope`, `audiences`, `holderJkt`,
    *   `holderRequired`, `nbf`, `iat`. A `hostId` member is ignored
-   * @param hostId - the accepted host id, or omitted
+   * @param hostId - the accepted host id, or omitted so the client's
+   *   one bound host is used
    * @returns `{ applies: false }`, a refusal, or the intersection
    */
   private applyAgentGrant(input: Json, hostId?: unknown): Json {
@@ -9005,12 +9045,24 @@ class OAuth2Server {
         return refused;
       }
       // The pure grant would issue. The restriction hold still has
-      // to pass. hostId is a host this process already accepted, not
-      // a field of the token body or the assertion. Absent, the check
-      // is asked with no host and this returns that refusal. A string
-      // the host store does not know is the store's refusal, not a
-      // host that matches itself.
-      const held = this.agentGrantHold(agentId, hostId);
+      // to pass. An explicit hostId is a host this process already
+      // accepted, not a field of the token body or the assertion.
+      // Omitted, the host is the one already bound to this client.
+      // None, or two, is the call with no host, so the missing-host
+      // refusal still happens. A string the host store does not know
+      // is the store's refusal, not a host that matches itself.
+      let held: Json = null;
+      if (hostId === undefined) {
+        const hosts = require('../common/agent_hosts');
+        const found = hosts.hostForClient(clientId);
+        if (typeof found === 'string' && found) {
+          held = this.agentGrantHold(agentId, found);
+        } else {
+          held = this.agentGrantHold(agentId);
+        }
+      } else {
+        held = this.agentGrantHold(agentId, hostId);
+      }
       if (held) {
         const refused = this.agentGrantRefused(held);
         log.debug("Leaving OAuth2Server.applyAgentGrant(). Held.");
@@ -9048,7 +9100,9 @@ class OAuth2Server {
    * it already decided. A registered OAuth client is not an agent,
    * and its client id is not passed as `agentId`. A refusal carries
    * the projection's sentence and the code it already marked.
-   * An acceptance carries only the projected lists.
+   * An acceptance carries the projected lists, and situation,
+   * subject, actor and relationshipId when each is already a
+   * non-empty string. A host id is not written onto the call.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
@@ -9149,7 +9203,23 @@ class OAuth2Server {
     let evaluated: Json = null;
     try {
       const agentExchange = require('./agent_exchange');
-      evaluated = agentExchange.evaluate(call);
+      // The host is the one already bound to the authenticated
+      // client, and only when this exchange named an agent. None,
+      // or two hosts for that client, is the call with no host, so
+      // an agent party stays the missing-host refusal. The host id
+      // is not written onto the call, and a host on the input is
+      // not read.
+      if (agentId) {
+        const hosts = require('../common/agent_hosts');
+        const found = hosts.hostForClient(clientId);
+        if (typeof found === 'string' && found) {
+          evaluated = agentExchange.evaluate(call, found);
+        } else {
+          evaluated = agentExchange.evaluate(call);
+        }
+      } else {
+        evaluated = agentExchange.evaluate(call);
+      }
     } catch (e) {
       // A person or a registered client is not an agent exchange.
       // A throw there must not change the token this branch already
@@ -9197,8 +9267,7 @@ class OAuth2Server {
       evaluated.operations : []).map(function (one: Json): string {
       return String(one || '').trim();
     }).filter(function (one: string): boolean { return !!one; });
-    log.debug("Leaving OAuth2Server.projectTokenExchange().");
-    return {
+    const out: Json = {
       skip: false,
       refused: false,
       scope: issuedScopes.join(' '),
@@ -9206,6 +9275,25 @@ class OAuth2Server {
       resources: issuedResources,
       operations: issuedOperations
     };
+    const situation = this.agentClaimText(evaluated.situation);
+    if (situation) {
+      out.situation = situation;
+    }
+    const issuedSubject = this.agentClaimText(evaluated.subject);
+    if (issuedSubject) {
+      out.subject = issuedSubject;
+    }
+    const issuedActor = this.agentClaimText(evaluated.actor);
+    if (issuedActor) {
+      out.actor = issuedActor;
+    }
+    const relationshipId = this.agentClaimText(
+      evaluated.relationshipId);
+    if (relationshipId) {
+      out.relationshipId = relationshipId;
+    }
+    log.debug("Leaving OAuth2Server.projectTokenExchange().");
+    return out;
   }
 
   // null, or `{ code, error, description, scopes }` to refuse with.
@@ -10243,6 +10331,26 @@ class OAuth2Server {
       return { error: 'invalid_request', code: 'STS-OAUTH-0997',
                description: 'The Kerberos ticket could not be issued: ' +
                             minted.reason + '.' };
+    }
+    // The ticket bytes stay the ticket. The situation, when the
+    // exchange supplied a non-empty string, is recorded on the token
+    // object beside them. `c.subject` remains the Kerberos principal.
+    // The token response is a closed set and does not gain them.
+    const situation = this.agentClaimText(c.agentSituation);
+    if (situation) {
+      minted.situation = situation;
+    }
+    const agentSubject = this.agentClaimText(c.agentSubject);
+    if (agentSubject) {
+      minted.subject = agentSubject;
+    }
+    const actor = this.agentClaimText(c.agentActor);
+    if (actor) {
+      minted.actor = actor;
+    }
+    const relationshipId = this.agentClaimText(c.agentRelationship);
+    if (relationshipId) {
+      minted.relationshipId = relationshipId;
     }
     log.debug("Leaving OAuth2Server.kerberosExchangeToken(). " +
               minted.servicePrincipal);
@@ -19679,9 +19787,10 @@ class OAuth2Server {
       // A workload grant or an identity assertion, and only when a party
       // is an agent (#3028). No agent leaves applies false, and the
       // person path below is the one this grant had. The client id is
-      // not a party. This handler accepted no host id, so none is
-      // passed. A host on the body or in the assertion is not
-      // authority, and an agent party is the missing-host refusal.
+      // not a party. This handler passes no host id. The grant looks
+      // up the one host bound to the authenticated client. A host on
+      // the body or in the assertion is not authority. None, or two,
+      // is still the missing-host refusal.
       const claimTyp = String((checked.claims && checked.claims.typ) ||
         '');
       const headerTyp = self.assertionHeaderTyp(
@@ -21317,10 +21426,23 @@ class OAuth2Server {
         if (projected.skip !== true) {
           issuedAudiences = projected.audiences;
         }
+        // The situation claims are not written over `subject`: that
+        // value is the Kerberos principal. They ride on the token
+        // record under their own names when the projection supplied
+        // a non-empty string. A skip leaves them off. The ticket
+        // bytes and the closed token response do not gain them.
         const minted = await self.kerberosExchangeToken({
           req: req, body: body, client: client, subject: subject,
           subjectKerberos: subjectKerberos, act: act,
-          audiences: issuedAudiences, decision: decision, base: base });
+          audiences: issuedAudiences, decision: decision, base: base,
+          agentSituation: self.agentClaimText(projected.situation) ||
+            undefined,
+          agentSubject: self.agentClaimText(projected.subject) ||
+            undefined,
+          agentActor: self.agentClaimText(projected.actor) ||
+            undefined,
+          agentRelationship: self.agentClaimText(
+            projected.relationshipId) || undefined });
         if (minted.error) {
           errorCodes.mark(res, minted.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). " + minted.code);
@@ -21341,6 +21463,10 @@ class OAuth2Server {
         let agentResources: string[] | null = null;
         let agentOperations: string[] | null = null;
         let agentSts = '';
+        let agentSituation = '';
+        let agentSubjectClaim = '';
+        let agentActorClaim = '';
+        let agentRelationship = '';
         if (config.value('authzen.externalPdp') === true) {
           const externalPdp = require('../authzen/authzen_external_pdp');
           const subjectIsClient = /^urn:sts:client:/.test(subjectSub) ||
@@ -21464,8 +21590,9 @@ class OAuth2Server {
         // A skip is not an agent exchange, whatever token type was
         // asked for, and today's issuance follows. An explicit WAG or
         // ID-JAG whose projection did not skip is the pure check.
-        // This handler accepted no host id, so none is passed. A host
-        // on the body is not authority.
+        // This handler passes no host id. The grant looks up the one
+        // host bound to the authenticated client. A host on the body
+        // is not authority. A workload grant has no situation.
         if (projected.skip === true || !agentKind) {
           if (projected.refused === true) {
             if (projected.code) {
@@ -21482,6 +21609,11 @@ class OAuth2Server {
             issuedAudiences = projected.audiences;
             agentResources = projected.resources;
             agentOperations = projected.operations;
+            agentSituation = self.agentClaimText(projected.situation);
+            agentSubjectClaim = self.agentClaimText(projected.subject);
+            agentActorClaim = self.agentClaimText(projected.actor);
+            agentRelationship = self.agentClaimText(
+              projected.relationshipId);
           }
         } else {
           const exchangeParties = [
@@ -21608,6 +21740,13 @@ class OAuth2Server {
           // some. No other exchange sets this, so a skip leaves it off.
           operations: agentOperations && agentOperations.length
             ? agentOperations.slice() : undefined,
+          // The projection's situation, and only when it supplied a
+          // non-empty string. A skip, a refusal and a workload or
+          // identity-assertion grant leave these off.
+          situation: agentSituation || undefined,
+          subject: agentSubjectClaim || undefined,
+          actor: agentActorClaim || undefined,
+          relationshipId: agentRelationship || undefined,
           // The PDP's token_lifetime, when it named one. null does not cap:
           // Number(null) is 0, and the cap only shortens a positive life.
           lifetimeCapS: lifetimeCapS,
@@ -22697,6 +22836,14 @@ class OAuth2Server {
       // absence, so a non-agent answer gains no member.
       sts_agent: typeof claims.sts_agent === 'string' && claims.sts_agent
         ? claims.sts_agent : undefined,
+      // The access token's situation (#3028). Only when the token
+      // already carries a non-empty string, so a token no agent was
+      // a party to gains no member. JSON drops the absence.
+      situation: this.agentClaimText(claims.situation) || undefined,
+      subject: this.agentClaimText(claims.subject) || undefined,
+      actor: this.agentClaimText(claims.actor) || undefined,
+      relationshipId: this.agentClaimText(claims.relationshipId) ||
+        undefined,
       // RFC 8693 section 7.2 registers `act` and `may_act` as introspection
       // response members (#469). Without them a resource server that
       // introspects — an opaque-token deployment, or one asking for RFC

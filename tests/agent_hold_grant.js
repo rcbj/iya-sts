@@ -15,9 +15,11 @@
 // store does not know is that store's refusal, not a host that
 // matches itself. A host the store returns, with no hold, leaves the
 // pure grant's intersection. The same host after a hold refuses, and
-// nothing is issued. A hostId planted on a body is ignored. An agent
-// approval with no server host is not spent. An AuthZEN agent subject
-// with no host is a denial. An empty intersection stays STS-AGENT-0106.
+// nothing is issued. A hostId planted on a body is ignored. When the
+// host argument is omitted, the client's one bound host is used. An
+// agent approval with no server host is not spent. An AuthZEN agent
+// subject with no host is a denial. An empty intersection stays
+// STS-AGENT-0106.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -452,12 +454,19 @@ async function run(t) {
     'evaluate with that host issues the same intersection',
     JSON.stringify(passed));
   const planted = grantInput({
-    hostId: hostId,
-    host: hostId,
-    hosts: [{ id: hostId }]
+    hostId: 'evil-body-host',
+    host: 'evil-body-host',
+    hosts: [{ id: 'evil-body-host' }]
   });
-  grantRefusal(t, server.applyAgentGrant(planted), NO_HOST, NAME_HOST,
-    'a hostId on the token body is ignored');
+  const ignored = server.applyAgentGrant(planted);
+  t.check(ignored && ignored.applies === true &&
+    ignored.refused === false &&
+    sameList(ignored.scopes, pure.scopes) &&
+    sameList(ignored.audiences, pure.audiences) &&
+    ignored.code !== CODE_NO_SUCH && ignored.code !== NO_HOST,
+    'a hostId on the token body is ignored, and the bound host ' +
+      'is used',
+    JSON.stringify(ignored));
   const plantedDoor = door({
     hostId: hostId,
     host: hostId,
@@ -486,6 +495,7 @@ module.exports = {
   name: 'agent_hold_grant',
   describe: 'The restriction hold on an agent grant, redeem, and ' +
     'AuthZEN decision (#3028): a missing host refuses, a body host ' +
-    'is ignored, and a non-agent request is unchanged',
+    'is ignored, the bound host is used, and a non-agent request ' +
+    'is unchanged',
   run: run
 };
