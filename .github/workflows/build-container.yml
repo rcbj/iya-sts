@@ -972,8 +972,9 @@ jobs:
       #     it: check-held counts it as one when there is no git tag
       #     v<M.N.O>, no GitHub release v<M.N.O> (published or draft), no
       #     release body naming its digest, and no OTHER run of this
-      #     workflow whose *Publish the images* ran for M.N.O (an earlier
-      #     release attempt, which pushes before it tags), and prints a
+      #     workflow on main or M.N.x whose *Publish the images* ran for
+      #     M.N.O (an earlier release attempt, which pushes before it tags,
+      #     or the other branch's release of it, #3119), and prints a
       #     ::notice:: naming the digest replaced. :<M.N.O.build> is never
       #     replaced.
       #     When every one of them holds this build already, `pushed=true`
