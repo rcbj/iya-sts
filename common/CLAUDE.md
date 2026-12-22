@@ -11540,8 +11540,14 @@ the failure table; develop's `docs/v1.2.0/branching.md` the contributor's. In sh
   checks only. *Work out the release* then requires the release to be
   `VERSION` as written (`release-number.js` must agree: no taken tag above
   it, and on main `--main`, its rule 5, the same floor), a maintenance
-  line's M.N to be its branch's and below main's, and the `## M.N.O`
-  section to be text with entries. **Nothing works a release
+  line's M.N to be its branch's and below main's, or main's own while
+  develop's `VERSION` is on a higher line (rule 6 of
+  `tests/tools/release-floats.js`, #3119), on main that origin has no
+  maintenance branch of VERSION's line (rule 6's main-side half, the
+  reviews of #3122/#3123: without it a main hotfix to 1.2.1 beside 1.2.x
+  preparing 1.2.1 would pass both runs and build two images for one
+  M.N.O; `--main-release`, which asks `git ls-remote` and refuses when it
+  cannot), and the `## M.N.O` section to be text with entries. **Nothing works a release
   number out any more**: "every build of main is the next patch" (below) is
   history, and `STS_VERSION_RELEASE` is passed by no workflow.
 * **One job in the environment publishes all of it**, in order: the images
