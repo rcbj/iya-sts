@@ -4761,6 +4761,9 @@ Raised from: ssf/.
 | `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
 | `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
 | `STS-SSF-0169` | access-request-finished could not be built or sent for an AuthZEN access request an application submitted (#2022). Logged and nothing else: the event is a hint, the task's status endpoint is the record the PEP enforces from. | none (a log line) |
+| `STS-SSF-0170` | A verified Security Event Token from a federation partner was not acted on yet: another copy of it is being acted on, or the cluster's claim store could not be asked whether it was acted on before. The partner is asked to send it again. Also logged when a SET was acted on and the store could not remember it. | HTTP 503 with Retry-After; a poll neither acknowledges nor refuses it |
+| `STS-SSF-0171` | A verified Security Event Token from a federation partner was issued longer ago than this service remembers the ones it acted on, so it cannot be told from a replay. It is acknowledged and recorded, and nothing acts on it. | none (logged); HTTP 202, or acknowledged on the next poll |
+| `STS-SSF-0172` | An event was not sent on a stream whose owning client is told pairwise or ephemeral subjects, because the subject for that client could not be worked out (usually a pairwise client with no sector, OpenID Connect Core 8.1). It is not sent with the public subject. | none (recorded); the event is not delivered to that stream |
 
 ## STS-RISK
 

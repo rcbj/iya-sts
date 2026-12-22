@@ -5281,6 +5281,7 @@ class VcVerifier {
       if (refused) {
         errorCodes.mark(res, refused.errorCode);
         log.debug("Leaving VcVerifier.answerSelfIssued(). Answered already.");
+        // error-code: none — marked above, with the refusal's own.
         oauthError(res, refused.status, refused.error, refused.why);
         return;
       }
@@ -5754,6 +5755,7 @@ class VcVerifier {
       if (already) {
         errorCodes.mark(res, already.errorCode);
         log.debug("Leaving the OID4VP response endpoint. Answered already.");
+        // error-code: none — marked above, with the refusal's own.
         return oauthError(res, already.status, already.error, already.why);
       }
       if (body.error) {
@@ -5832,6 +5834,7 @@ class VcVerifier {
           errorCodes.mark(res, lost.errorCode);
           log.debug("Leaving the OID4VP response endpoint. Answered while " +
                     "this one was verified.");
+          // error-code: none — marked above, with the refusal's own.
           return oauthError(res, lost.status, lost.error, lost.why);
         }
       }
