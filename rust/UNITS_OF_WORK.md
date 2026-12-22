@@ -5,14 +5,15 @@ SPDX-License-Identifier: BUSL-1.1
 
 # Units of work in the Rust runtime (decision D17)
 
-**STATUS: A PROPOSAL FOR THE OWNER, 2026-12-22. Nothing here is decided and no
-code implements it.** It answers D17 in `rust/DESIGN.md` (section 9): how a
-business operation commits whole or not at all (#1590) when many threads share
-one copy of the state. Section 9 lists what has to be decided.
+**STATUS: DECIDED by the owner, 2026-12-22. No code implements it yet.** It
+answers D17 in `rust/DESIGN.md` (section 9): how a business operation commits
+whole or not at all (#1590) when many threads share one copy of the state.
+Section 9 records the answers, and section 10 what they change from Node.
 
-**The recommendation is design B**: an operation's writes are kept in a
-private write set, checked when it ends, stored in one database transaction,
-and only then published to the shared state.
+**The design is B**: an operation's writes are kept in a private write set,
+checked when it ends, stored in one database transaction, and only then
+published to the shared state. **Every store is checked unless it declares
+otherwise**: two operations that changed one key are never settled silently.
 
 ## 1. What Node guarantees today
 
@@ -106,7 +107,7 @@ the same four refusals happen in the same cases.
 * A dropped request must be undone from a destructor.
 * It repairs point 2 of section 2 only where two units write the same key.
 
-## 5. Design B: a private write set, checked and published at the end (recommended)
+## 5. Design B: a private write set, checked and published at the end (chosen)
 
 ### 5.1 The shape
 
@@ -144,36 +145,65 @@ If the group's transaction fails for a reason that belongs to one row, each
 unit is sent again in a transaction of its own, so one unit's bad value fails
 that unit alone. If the store is out, every unit in the group is answered 503
 with `Retry-After` and **nothing changed in memory**. Today, and in Node, a
-write whose commit failed stays in memory and is stored later (#351).
-Section 9, question 3, asks about this difference.
+write whose commit failed stays in memory and is stored later (#351):
+section 10.
 
 ### 5.3 Conflicts
 
-**The rule is the one two NODES already follow.** Two units that wrote one key
-are settled by the function that settles two nodes that wrote one row:
+**`checked` is the default for every store.** A unit that read a key and then
+wrote it relied on the value it read. If the shared copy has moved from the
+unit's base when it ends, the unit is **refused**, unless the store declares
+that it settles the conflict another way:
 
-| The key is | Settled by |
+| The store declares | What happens when the base moved |
 |---|---|
-| a directory entry | the three-way merge, attribute by attribute |
-| a minted row whose store has a merge | that merge |
-| a row the other unit deleted, in a store with tombstones | the delete stands: a session that was ended stays ended |
-| a realm's setting, a process setting | key by key, the later one stands |
-| anything else | the later one stands, unless the unit *relied* on the value |
+| nothing: it is `Checked` | **the later unit is refused** |
+| `Merge(function)` | the function settles it: a directory entry's three-way merge, attribute by attribute; a minted store's own `merge_row`; the certificate authority's |
+| `Tombstone` | a delete stands over a later write: a session that was ended stays ended. Any other move is refused |
+| `LaterStands(reason)` | the later value stands, for the reason written there |
 
-**"Relied on" is what stops a double spend.** A unit that read a key and then
-wrote it relied on the value it read. In a store declared `checked`
-(authorization codes, device codes, grants, pending sign-ins, one-time links)
-a moved base refuses the later unit, and the caller decides what that means: a
-second redemption of a code is `invalid_grant`, not a 503. Where nobody
-handles it, it is 503 with `Retry-After`. A unit may also name a key it only
-read (`unit.rely_on(key)`): "the account was not locked" while it writes a
-session.
+A merge is the function that already settles two NODES that wrote one row, so
+a conflict inside a process and one between nodes have the same answer.
 
-This also closes point 2 of section 2: a check followed by a write is safe
-whichever thread runs it.
+**A realm's setting and a process setting declare `LaterStands`**, key by key.
+The reason: each write is one administrator's complete value for one key, it
+is computed from nothing that was read, and the audit log keeps both. Two
+different keys are two rows and never conflict.
+
+The caller decides what a refusal means: a second redemption of a code is
+`invalid_grant`, not a 503. Where nobody handles it, it is 503 with
+`Retry-After`. The rules in detail:
+
+* `get`, `update`, `set` and `delete` all record the base, so a plain `set` is
+  checked like the rest. A key both units CREATED conflicts too: its base is
+  "absent".
+* A write that means to replace whatever is there says so: `overwrite(key,
+  value, reason)`. It is never what `set` does.
+* A unit may name a key it only read: `unit.rely_on(key)`, for "the account was
+  not locked" while it writes a session.
+
+This closes point 2 of section 2: a check followed by a write is safe whichever
+thread runs it, in every store, without the store's author thinking of it.
+
+**What a guard checks, so that no store is silently last-write-wins:**
+
+1. **The type.** `StoreSpec` holds the declaration as an enum whose default is
+   `Checked`. There is no value that means "unspecified", and `LaterStands`
+   cannot be built without a reason.
+2. **`sts-guards`, over the sources.** Every `LaterStands` and every
+   `overwrite()` has a literal, non-empty reason and a line in an allow list
+   compared both ways: a new one fails until it is listed, a gone one fails
+   until its line is deleted. So each is seen in review.
+3. **`sts-guards`, the way round it.** Only the committer calls the function
+   that changes the shared copy, and only it and the independent stores reach
+   a driver's write. A change that skips the check does not pass.
+4. **A test over the register of stores.** Every store registers itself when it
+   is declared. For each one the test runs two units over one key and holds the
+   outcome to the declaration: refused, merged, deleted, or replaced. A store
+   the test cannot exercise fails it.
 
 There is **no wait between units, so no cycle and no deadlock** inside a
-process. The first to END wins, where Node's first to ARRIVE wins. In the
+process. The first to END wins (section 10). In the
 database the committer writes in one fixed order, as now.
 
 ### 5.4 What is not in the write set
@@ -189,6 +219,10 @@ database the committer writes in one fixed order, as now.
   compensation: the realm is defined at once, and removed if the unit fails.
 * **The certificate authority** keeps a merge that never loses a revocation or
   a serial. Its rows are settled by that merge at step 1.
+
+An independent store is outside the check because its writes are not a unit's.
+Its operations are atomic in themselves (count, insert if absent, revoke), and
+the declaration says which.
 
 ### 5.5 What a reader sees
 
@@ -212,6 +246,20 @@ refuses a bare `tokio::spawn` in a crate that writes:
 
 `outside()`, `checkpoint()` and remote intents keep Node's meaning: commit what
 is written, make the call with no unit open, continue in a new unit.
+
+### 5.7 A bulk operation
+
+An import, a mass delete or a realm's removal can outgrow the bound on one
+write set. **It is not refused for its size: it commits in steps it declares.**
+
+* The operation names its step (`unit.step()` after each person, or each
+  hundred). A step is a unit: whole or not at all, with the checks above.
+* A failure stops the operation or skips the item, as the operation says. The
+  steps already committed stand, and the answer says how far it got.
+* A step must be safe to repeat, because a client that was told 503 starts
+  again. An import keyed by name already is.
+* An operation that passes the bound without declaring steps is a defect. It
+  still commits whole, and is logged under a code so that it is found.
 
 ## 6. Design C: a lock per key, held to the end
 
@@ -248,7 +296,7 @@ cross-node merge is needed as well: two mechanisms where B has one.
 | Handlers to change | few | few | most |
 | Main cost | special cases, dirty reads | one check per read, a copy per write | waiting, `async` reads |
 
-**B is recommended** because it is the only one where a rollback is nothing at
+**B was chosen** because it is the only one where a rollback is nothing at
 all, and because its conflict rule is one the service must have anyway.
 
 What B costs, stated plainly:
@@ -256,9 +304,12 @@ What B costs, stated plainly:
 * **Work that is thrown away.** The later of two units that both redeem a code
   finds out at its end, after it may have signed a token. The claim in the
   database, taken first, already prevents most of this.
+* **Refusals.** Every store is checked, so two operations that change one key
+  at once end in one 503 where Node kept the later value. A store where that
+  happens in ordinary use needs a merge, not `LaterStands`. The refusals are
+  counted per store, so such a store is found by its number.
 * **Memory**: a copy of each changed value, for the life of the request. The
-  write set needs a bound, as Node's record has (`MAX_IDS`). A bulk operation
-  past it is refused with a code, or commits in steps it declares.
+  write set has a bound, as Node's record has (`MAX_IDS`): section 5.7.
 * **A single committer** is a queue. Checking and publishing are short, and the
   group shares one COMMIT, so the queue is as long as one transaction. If
   measurement shows it is too long, units with no key in common can commit in
@@ -275,13 +326,13 @@ files that hold these stores compile unchanged. What does change:
 
 | Where | What |
 |---|---|
-| `sts-core` | the unit, the write set, the stores reading through it; `independent` and `checked` in `StoreSpec`; settings and the realm registry write into the unit |
+| `sts-core` | the unit, the write set, the stores reading through it; the conflict declaration and `independent` in `StoreSpec`; settings and the realm registry write into the unit |
 | `sts-store` | `Persistence` gains the committer; the drivers gain one `save_together` for all five parts; `minted.rs` hands its batch over instead of flushing alone. `flush()` stays for writer 0 and shutdown |
 | `LiveDirectory` | `apply_entry` becomes part of publication; the LDAP server's searches read through the unit |
 | `sts-cluster` | `CommitGate` ends the unit: commit on 2xx to 4xx, roll back on 5xx, a panic or an error marked by the handler |
 | `sts-http`, `sts-ldap`, `sts-kerberos` | open a unit per request, operation and exchange |
-| handlers | those that spawn, call a partner, or hold a value across an `await` and write it back |
-| `sts-guards` | no bare `tokio::spawn`; an outbound write asks `inside_unit()` |
+| handlers | those that turn a refusal into their protocol's answer, spawn, call a partner, or hold a value across an `await` and write it back |
+| `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; an outbound write asks `inside_unit()` |
 
 **Order of work**: (1) one transaction per flush, realms first, which is right
 under every design; (2) the unit and the stores, with units off by default
@@ -297,6 +348,7 @@ a time; (5) partner calls and jobs. Each step leaves the runtime working.
 * **Random histories.** Many threads move amounts between keys on a
   multi-threaded runtime, with failures injected at every step. The total never
   changes, in memory, in the store, and after a restart from the store.
+* **Every store's declaration**, by the test over the register of stores (5.3).
 * **Dropping.** Each door's future is dropped at each `await` in turn. The store
   and the memory must agree afterwards.
 * **Two processes on one database**, PostgreSQL and MariaDB, the same histories
@@ -306,18 +358,34 @@ a time; (5) partner calls and jobs. Each step leaves the runtime working.
   `flush_one_transaction.js`. Each gets a Rust test, and the protocol jobs run
   unchanged against the Rust image.
 
-## 9. What the owner is asked to decide
+## 9. What the owner decided, 2026-12-22
 
-1. **The design**: B, as recommended, or A or C.
-2. **The first to END wins, not the first to arrive.** For a code presented
-   twice at once, exactly one is still redeemed; it may be the second. Is that
-   acceptable? If not, the claim is taken at the start for those stores, which
-   restores Node's order at the price of one database call.
-3. **A commit the store could not take undoes the operation**, and the client
-   repeats it. Node keeps the write and stores it later (#351), so an operation
-   answered 503 may still happen. B can only do the former. It is the cleaner
-   promise, and it is a change of behaviour.
-4. **An uncommitted value is never visible.** This is stricter than Q3, where
-   the dirty read was accepted.
-5. **The bound on one unit**: a bulk import larger than it is refused, or
-   commits in declared steps?
+1. **The design is B.**
+2. **`checked` is the default for every store.** This changes the proposal,
+   where only a few stores were checked and the later write stood in the rest.
+   A unit that read a key and then wrote it is refused when the base moved,
+   unless the store declares a merge, a tombstone, or that the later one stands
+   and why (5.3).
+3. **The first to END wins.** Accepted.
+4. **A commit the store could not take undoes the operation.** Accepted, as a
+   deliberate difference from Node (#351).
+5. **An uncommitted value is never visible.** Accepted, as a deliberate
+   difference from Node.
+6. **A bulk operation past the bound commits in steps it declares.** It is not
+   refused for its size (5.7).
+
+## 10. Deliberate differences from Node
+
+For the release notes of the cutover (D21), which is otherwise equivalent to
+the release before it.
+
+| What | Node | Rust |
+|---|---|---|
+| **Which of two operations on one key wins** | the first to ARRIVE; the second waits for it, and is undone if it fails | the first to END; the other is merged or refused. A code presented twice at once is still redeemed exactly once, but it may be the second request that gets the tokens |
+| **An operation whose commit the store could not take** | answered 503, but the write is kept in memory and stored later, so it may still take effect (#351) | answered 503 and undone. Nothing of it happens unless the client repeats it |
+| **A value another operation has not committed** | can be read; who writes after reading it may be undone with it | is never visible. An operation is not undone because another one failed |
+
+What an operator or a client sees: a 503 with `Retry-After` always means "not
+done, send it again". Before the cutover it could mean "done a little later".
+The one exception is Node's too: a connection lost at COMMIT whose outcome
+cannot be learned (STS-STORE-0206).
