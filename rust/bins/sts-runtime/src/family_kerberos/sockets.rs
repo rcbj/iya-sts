@@ -18,6 +18,7 @@ use sts_audit::AuditLog;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm::{self as ambient, DEFAULT_ID};
+use sts_core::unit::background;
 use sts_kerberos::kkdcp::{tcp_frame, tcp_unframe, TcpFrame};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -28,6 +29,11 @@ use crate::family::FamilyListener;
 
 /// More than any datagram holds.
 const DATAGRAM: usize = 65_535;
+
+/// Why a socket's tasks are nobody's part.
+const LISTENS: &str = "a listener, started before any operation";
+/// Why an exchange is nobody's part.
+const ANSWERS: &str = "a client's own exchange, begun by no operation";
 
 /// The KDC's two sockets, as the runtime's listen step starts them.
 pub struct Sockets(pub Arc<KerberosFamily>);
@@ -90,14 +96,14 @@ impl FamilyListener for Sockets {
                 None
             }
         };
-        family.serve(tokio::spawn(accept(family.clone(), tcp, port)));
+        family.serve(background(LISTENS, accept(family.clone(), tcp, port)));
         if let Some(udp) = udp {
-            family.serve(tokio::spawn(datagrams(family.clone(), udp)));
+            family.serve(background(LISTENS, datagrams(family.clone(), udp)));
         }
         // Every realm's KDC made ready now, rather than at its first
         // request, which waits for its own realm only.
         let ready = family.clone();
-        family.serve(tokio::spawn(async move {
+        family.serve(background(LISTENS, async move {
             for realm in ready.shared.deps.registry.list() {
                 let id = realm.id.clone();
                 ambient::run(realm, ready.prepare(&id)).await;
@@ -111,7 +117,10 @@ async fn accept(family: Arc<KerberosFamily>, tcp: TcpListener, port: u16) {
     loop {
         match tcp.accept().await {
             Ok((stream, peer)) => {
-                tokio::spawn(connection(family.clone(), stream, peer, port));
+                background(
+                    ANSWERS,
+                    connection(family.clone(), stream, peer, port),
+                );
             }
             Err(e) => {
                 tracing::debug!("krb5: an accept failed: {e}");
@@ -222,7 +231,7 @@ async fn datagrams(family: Arc<KerberosFamily>, udp: Arc<UdpSocket>) {
         };
         let (family, udp) = (family.clone(), udp.clone());
         let message = buffer[..n].to_vec();
-        tokio::spawn(async move {
+        background(ANSWERS, async move {
             let address = peer.ip().to_string();
             match family.exchange(message, Via::Udp, address, None).await {
                 Ok(reply) => {
