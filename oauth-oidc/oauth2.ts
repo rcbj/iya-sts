@@ -21503,6 +21503,21 @@ class OAuth2Server {
           agentResources = agentGrant.audiences;
           agentSts = String(agentGrant.stsAgent || '');
         }
+        // THE STORED AGENT CHAIN (#3028). This issue() alone. issuedAct
+        // walks only when the register says the subject is an agent,
+        // and a null walk leaves the exchange act in place. The
+        // Kerberos branch above already received that act. A person's
+        // urn, a client id, and a client urn keep it. This does not
+        // read sts_agent. The delegation row below describes the act
+        // this token carries.
+        let tokenAct = act;
+        const issuedSub = String(subject.sub || '');
+        if (issuedSub) {
+          const agentActChain = require('./agent_act_chain');
+          tokenAct = agentActChain.issuedAct(act, issuedSub,
+            actIssuer, String(client.client_id || ''));
+        }
+        act = tokenAct;
         exchanged = await issue({
           jkt: dpopJkt,
           sub: subject.sub || 'urn:sts:exchanged',
@@ -21527,7 +21542,7 @@ class OAuth2Server {
           // permission never brings the subject's own scope back in its place.
           scope: issuedScope,
           idTokenFollowsIssuedScope: true,
-          audience: self.audienceClaim(issuedAudiences), act: act,
+          audience: self.audienceClaim(issuedAudiences), act: tokenAct,
           // RFC 9396 on an exchange: the details asked for, as for a direct
           // grant. The audience rule is tokenSet()'s backstop, as the header
           // above says.

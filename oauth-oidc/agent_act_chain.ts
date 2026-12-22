@@ -29,7 +29,10 @@
 // answered by listing the store. Each hop asks `delegatorsOf` for
 // that party only. A throw on a hop stops the walk. Actors already
 // found stay. The first hop throwing is `act` null. Neither is a
-// refusal. This file is not required from token issuance.
+// refusal. Token issuance calls `issuedAct`. A `urn:uuid:` is an
+// agent only when the register holds that id, the same test the
+// exchange already uses. A person's urn is not walked. A null walk
+// leaves the exchange's own act in place.
 //
 // THE HOP IS ONE DIRECTION. A row matches only when its delegate is
 // the party being explained. The reverse row, the child named as the
@@ -60,23 +63,25 @@
 // Nothing here is named decide, accept, or grant. No route is
 // registered.
 //
-// Later, inside `OAuth2Server.tokenGrant(req, res)`, after the
-// non-agent chain is left on `actChainEntry`, an agent grandchild
-// asks this module. Require it at the call, not at the top of
-// oauth2.ts:
+// Token issuance calls `issuedAct` from the non-Kerberos RFC 8693
+// `issue()`. The require is at that call, not at the top of
+// oauth2.ts. The walk runs only when `delegationPolicy.agentParty`
+// says the subject is an agent. A client id, `urn:sts:client:`, a
+// bare username, a person's `urn:uuid:`, and a DN of any other kind
+// are not agents: the exchange's act is returned and `build` is not
+// called. A DN under `ou=agents` is an agent without a register
+// lookup. An agent calls `build` with `presentedAct` set to that
+// act. `build` does not read it. A null `act`, or a throw, leaves
+// the exchange's own act in place. A stored chain is that object
+// alone. `ok` and `authority` are not copied onto it. Kerberos is
+// not this call.
 //
 //   const agentActChain = require('./agent_act_chain');
-//   const built = agentActChain.build({
-//     subject: grandchild,
-//     iss: actIssuer,
-//     clientId: String(client.client_id || ''),
-//     presentedAct: priorAct
-//   });
+//   tokenAct = agentActChain.issuedAct(act, issuedSub,
+//     actIssuer, String(client.client_id || ''));
 //
-// `grandchild` is the issued subject. `actIssuer` is
-// `self.issuerOf(base)`, not an `iss` on the request. `priorAct` is
-// ignored. When `built.act` is null the non-agent chain is unchanged.
-// When it is an object it is the nested `act`, current actor outside.
+// `issuedSub` is the issued subject. `actIssuer` is
+// `self.issuerOf(base)`, not an `iss` on the request.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -165,6 +170,100 @@ class AgentActChain {
     const out: Built = { ok: true, act: act };
     log.debug("Leaving AgentActChain.build().");
     return out;
+  }
+
+  /**
+   * The act token issuance writes for this subject.
+   *
+   * `delegationPolicy.agentParty` classifies `subject`. A client id,
+   * a client urn, a bare username, a person's `urn:uuid:`, and a DN
+   * whose kind is not `agent` keep `existing`, and `build` is not
+   * called. An agent asks `build`, passing `presentedAct` as
+   * `existing`. That field is not read. A non-null `act` object is
+   * returned alone. A null `act`, and a throw, keep `existing`.
+   * Neither is a refusal.
+   *
+   * @param existing - the exchange's own act
+   * @param subject - the issued subject
+   * @param iss - the caller's issuer
+   * @param clientId - the exchanging client
+   * @returns the act to put on the token
+   */
+  issuedAct(existing: unknown, subject: unknown, iss: unknown,
+      clientId: unknown): unknown {
+    log.debug("Entering AgentActChain.issuedAct().");
+    let out = existing;
+    if (this.subjectIsAgent(subject)) {
+      try {
+        const built = this.build({
+          subject: subject,
+          iss: iss,
+          clientId: clientId,
+          presentedAct: existing
+        });
+        if (built && built.act && typeof built.act === 'object') {
+          out = built.act;
+        }
+      } catch (e) {
+        // A failed walk is not a refusal. The exchange keeps its act.
+        const err = e as { message?: string };
+        log.debug("Caught in AgentActChain.issuedAct(): " +
+          ((err && err.message) || e));
+      }
+    }
+    log.debug("Leaving AgentActChain.issuedAct().");
+    return out;
+  }
+
+  /**
+   * Whether token issuance may walk this subject.
+   *
+   * The same test the exchange uses. A `urn:uuid:` is an agent only
+   * when the register holds that id, so a person's urn is not walked.
+   * A DN whose immediate parent is `ou=agents` is an agent without
+   * that lookup. The policy being unreadable is not a reason to walk
+   * a urn. That DN still is.
+   *
+   * @param subject - the issued subject
+   * @returns true when the walk may run
+   */
+  private subjectIsAgent(subject: unknown): boolean {
+    log.debug("Entering AgentActChain.subjectIsAgent().");
+    const text = typeof subject === 'string' ? subject.trim() : '';
+    let yes = false;
+    if (text) {
+      try {
+        const policy = require('../common/delegation_policy');
+        yes = policy.agentParty(text) === true;
+      } catch (e) {
+        // The register could not be asked. A person's urn keeps the
+        // exchange act. A DN under ou=agents still walks.
+        const err = e as { message?: string };
+        log.debug("Caught in AgentActChain.subjectIsAgent(): " +
+          ((err && err.message) || e));
+        yes = this.agentDn(text);
+      }
+    }
+    log.debug("Leaving AgentActChain.subjectIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether the text is a DN directly under `ou=agents`.
+   *
+   * A `urn:uuid:` is not one. This is the fallback when the policy
+   * cannot be asked, and it does not look the id up.
+   *
+   * @param text - the issued subject
+   * @returns true for that DN
+   */
+  private agentDn(text: string): boolean {
+    log.debug("Entering AgentActChain.agentDn().");
+    const party = agentDelegations.AgentDelegations.party(text);
+    const yes = !!(party && party.kind === 'agent' &&
+      text.toLowerCase().indexOf('urn:uuid:') !== 0);
+    log.debug("Leaving AgentActChain.agentDn(). " + yes);
+    return yes;
   }
 
   /**

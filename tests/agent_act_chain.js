@@ -14,6 +14,10 @@
 // passed and must not become the chain. The chain is not authority.
 // delegatorsOf answers one delegate. A second call does not list the
 // store. A walk with no reader asks that index once per hop.
+// issuedAct is the entry token issuance calls. It walks only an agent
+// the register accepts, or a DN directly under ou=agents. A person,
+// a person's urn, a client id, a client urn, and a username keep the
+// object they were given. No live parent, and a throw, do too.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -765,6 +769,141 @@ function defaultWalk(t) {
   log.debug('Leaving defaultWalk().');
 }
 
+function issued(t) {
+  log.debug('Entering issued().');
+  t.log.info('=== 11. issuedAct ===');
+  // The process facade, not installInstance. build() with no reader
+  // asks delegatorsOf. A non-agent must not. Restore even on a throw.
+  const previousOf = delegations.delegatorsOf;
+  const previousList = delegations.list;
+  const previousBuild = chain.build;
+  const calls = [];
+  let lists = 0;
+  const presented = {
+    sub: EVIL,
+    iss: EVIL_ISS,
+    act: { sub: H, iss: ISS }
+  };
+  try {
+    delegations.list = function () {
+      lists += 1;
+      return { ok: true, authority: false, relationships: [] };
+    };
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      return { ok: true, authority: false, relationships: [] };
+    };
+    const person = chain.issuedAct(presented, H, ISS, CLIENT);
+    t.check(person === presented && calls.length === 0 && lists === 0,
+      '11. a person DN returns the same object and does not call ' +
+      'delegatorsOf',
+      JSON.stringify(person) + ' ' + calls.join(','));
+    const clientId = chain.issuedAct(presented, CLIENT, ISS, CLIENT);
+    t.check(clientId === presented && calls.length === 0 && lists === 0,
+      '11. a client id returns the same object and does not call ' +
+      'delegatorsOf',
+      JSON.stringify(clientId) + ' ' + calls.join(','));
+    const clientUrn = chain.issuedAct(presented, CLIENT_URN, ISS, CLIENT);
+    t.check(clientUrn === presented && calls.length === 0 && lists === 0,
+      '11. a client urn returns the same object and does not call ' +
+      'delegatorsOf',
+      JSON.stringify(clientUrn) + ' ' + calls.join(','));
+    const username = chain.issuedAct(presented, 'helen', ISS, CLIENT);
+    t.check(username === presented && calls.length === 0 && lists === 0,
+      '11. a bare username returns the same object and does not call ' +
+      'delegatorsOf',
+      JSON.stringify(username) + ' ' + calls.join(','));
+    const personUrn = chain.issuedAct(presented, EVIL, ISS, CLIENT);
+    t.check(personUrn === presented && calls.length === 0 && lists === 0,
+      '11. a person urn is not an agent and does not call delegatorsOf',
+      JSON.stringify(personUrn) + ' ' + calls.join(','));
+    calls.length = 0;
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      let relationships = [];
+      if (who === C || who === C_DN) {
+        relationships = [hop(CLIENT_URN, C), hop(P, C)];
+      } else if (who === P) {
+        relationships = [hop(H, P)];
+      }
+      return {
+        ok: true,
+        authority: false,
+        relationships: relationships
+      };
+    };
+    const nested = chain.issuedAct(presented, C_DN, ISS, CLIENT);
+    const want = {
+      sub: P,
+      iss: ISS,
+      act: { sub: H, iss: ISS }
+    };
+    const nestedText = JSON.stringify(nested);
+    t.check(nested !== presented &&
+      nestedText === JSON.stringify(want) &&
+      nested.ok === undefined && nested.authority === undefined &&
+      calls.join(',') === [C_DN, P, H].join(',') && lists === 0,
+      '11. an agent with a live parent returns the stored nested act',
+      nestedText + ' ' + calls.join(','));
+    t.check(nestedText.indexOf(EVIL) < 0 &&
+      nestedText.indexOf(EVIL_ISS) < 0 &&
+      nestedText.indexOf('urn:sts:client:') < 0 &&
+      nestedText.indexOf(CLIENT) < 0 &&
+      nested.act !== presented && nested.act !== presented.act,
+      '11. the presented act is not copied through',
+      nestedText);
+    calls.length = 0;
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      return { ok: true, authority: false, relationships: [] };
+    };
+    const noneParent = chain.issuedAct(presented, C_DN, ISS, CLIENT);
+    t.check(noneParent === presented && calls.join(',') === C_DN &&
+      lists === 0,
+      '11. an agent with no live parent returns the existing object',
+      JSON.stringify(noneParent) + ' ' + calls.join(','));
+    delegations.delegatorsOf = function () {
+      throw new Error('down');
+    };
+    let thrown = null;
+    try {
+      thrown = chain.issuedAct(presented, C_DN, ISS, CLIENT);
+    } catch (e) {
+      // A throw would refuse issuance. The existing act has to come
+      // back, so a throw is recorded as no result and fails it.
+      log.debug('Caught in issued(): ' + ((e && e.message) || e));
+      thrown = null;
+    }
+    t.check(thrown === presented,
+      '11. a throw from delegatorsOf returns the existing object',
+      JSON.stringify(thrown));
+    chain.build = function () {
+      throw new Error('down');
+    };
+    let blew = null;
+    try {
+      blew = chain.issuedAct(presented, C_DN, ISS, CLIENT);
+    } catch (e) {
+      // issuedAct has to catch this. A throw is not a refusal.
+      log.debug('Caught in issued(): ' + ((e && e.message) || e));
+      blew = null;
+    }
+    t.check(blew === presented,
+      '11. a throw from build returns the existing object',
+      JSON.stringify(blew));
+  } finally {
+    delegations.delegatorsOf = previousOf;
+    delegations.list = previousList;
+    chain.build = previousBuild;
+  }
+  t.check(delegations.delegatorsOf === previousOf &&
+    delegations.list === previousList &&
+    chain.build === previousBuild,
+    '11. the facade is restored',
+    typeof delegations.delegatorsOf);
+  log.debug('Leaving issued().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   forwardChain(t);
@@ -777,6 +916,7 @@ function run(t) {
   exported(t);
   delegateIndex(t);
   defaultWalk(t);
+  issued(t);
   log.debug('Leaving run().');
 }
 

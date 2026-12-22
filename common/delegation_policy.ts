@@ -1647,6 +1647,7 @@ export = {
   ATTRIBUTES: DelegationPolicy.ATTRIBUTES,
   mayActNames: DelegationPolicy.mayActNames,
   decide: slot.forward('decide'),
+  agentParty: slot.forward('agentParty'),
   rowText: slot.forward('rowText'),
   mayActClaimFor: slot.forward('mayActClaimFor'),
   list: slot.forward('list'),
