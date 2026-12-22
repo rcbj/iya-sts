@@ -16,6 +16,7 @@ sts-crypto.workspace = true
 sts-model.workspace = true
 sts-oauth.workspace = true
 sts-store.workspace = true
+sts-pdp.workspace = true
 sts-xacml.workspace = true
 sts-registers.workspace = true
 sts-http.workspace = true

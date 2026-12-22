@@ -1291,16 +1291,6 @@ crates/sts-store/src/shadow.rs realms_delta
 crates/sts-store/src/shadow.rs set_appconfig
 crates/sts-store/src/shadow.rs set_entry
 crates/sts-store/src/shadow.rs set_realm
-crates/sts-xacml/src/access.rs built_in
-crates/sts-xacml/src/access.rs code
-crates/sts-xacml/src/access.rs decide
-crates/sts-xacml/src/access.rs decide_with
-crates/sts-xacml/src/access.rs document
-crates/sts-xacml/src/access.rs from_answers
-crates/sts-xacml/src/access.rs list_of
-crates/sts-xacml/src/access.rs request
-crates/sts-xacml/src/access.rs slug
-crates/sts-xacml/src/access.rs yes
 crates/sts-xacml/src/builder.rs action
 crates/sts-xacml/src/builder.rs attribute
 crates/sts-xacml/src/builder.rs audience
