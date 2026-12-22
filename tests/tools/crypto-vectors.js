@@ -4829,6 +4829,8 @@ async function httpVectors() {
 async function krb5Codec() {
   const K = path.join(ROOT, 'kerberos');
   const prim = require(path.join(K, 'krb5_primitives.js'));
+  // The byte helpers left the primitives for a leaf of their own (#2647).
+  const kbytes = require(path.join(K, 'krb5_bytes.js'));
   const asn1 = require(path.join(K, 'krb5_asn1.js'));
   const kc = require(path.join(K, 'krb5_crypto.js'));
   const m = require(path.join(K, 'krb5_messages.js'));
@@ -4906,16 +4908,16 @@ async function krb5Codec() {
   const primitives = inputs.map(function (s) {
     const b = utf(s);
     return { text: s, input: hex(b), md4: hex(prim.md4(b)),
-             md5: hex(prim.md5(b)), utf16le: hex(prim.utf16le(s)),
+             md5: hex(prim.md5(b)), utf16le: hex(kbytes.utf16le(s)),
              hmacShort: hex(prim.hmacMd5(utf('key'), b)),
              hmacLong: hex(prim.hmacMd5(new Uint8Array(100).fill(7), b)),
              rc4: hex(prim.rc4(utf('Secret'), b)),
-             fromUtf8: prim.fromUtf8(b) };
+             fromUtf8: kbytes.fromUtf8(b) };
   });
   [[0xc3], [0xc0, 0x80], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80],
    [0x80], [0xe2, 0x82]].forEach(function (bad) {
     primitives.push({ text: null, input: hex(new Uint8Array(bad)),
-                      fromUtf8: prim.fromUtf8(new Uint8Array(bad)) });
+                      fromUtf8: kbytes.fromUtf8(new Uint8Array(bad)) });
   });
   const nfold = [];
   ['012345', 'password', 'Rough Consensus, and Running Code', 'kerberos',
@@ -5264,7 +5266,7 @@ async function krb5Codec() {
     return asn1.tlv(tag, bytes);
   };
   const cat = function () {
-    return prim.concat(Array.prototype.slice.call(arguments));
+    return kbytes.concat(Array.prototype.slice.call(arguments));
   };
   const ctx = function (n, inner) { return asn1.encContext(n, inner); };
   const seq = function () {
@@ -5601,6 +5603,33 @@ async function krb5Codec() {
       tlv(3, unhex('0004'))), clientDhNonce: unhex('aa55'),
     supportedKdfs: KDFS }));
   add('pkinit.AuthPack', pc.encAuthPack({ cusec: 0, ctime: t0, nonce: 0 }));
+  // MS-PKCA's paChecksum2 (#2125), and the ways it does not decode.
+  add('pkinit.AuthPack', pc.encAuthPack({ cusec: 1, ctime: t0, nonce: 99,
+    paChecksum: new Uint8Array(20), freshnessToken: unhex('0f'),
+    paChecksum2: { checksum: new Uint8Array(32).fill(7),
+                   algorithm: '2.16.840.1.101.3.4.2.1' } }),
+      'a paChecksum2');
+  add('pkinit.AuthPack', pc.encAuthPack({ cusec: 1, ctime: t0, nonce: 99,
+    supportedKdfs: KDFS, kdfEncoding: 'algorithm-identifier' }),
+      'supportedKDFs as AlgorithmIdentifiers');
+  add('pkinit.AuthPack', seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)),
+    ctx(2, int(1)))), ctx(4, seq(seq(int(1))))), 'a supportedKDF of neither');
+  const withField5 = function (value) {
+    return seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)), ctx(2, int(1)),
+                          ctx(5, value))));
+  };
+  const sha256Oid = tlv(6, unhex('608648016503040201'));
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq(sha256Oid, tlv(5, unhex('')))))), 'a paChecksum2 with NULL');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq()))), 'a paChecksum2 naming no algorithm');
+  add('pkinit.AuthPack', withField5(seq(ctx(1, seq(sha256Oid)))),
+      'a paChecksum2 with no checksum');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))))),
+      'a paChecksum2 with no algorithm');
+  add('pkinit.AuthPack', withField5(int(1)), 'a paChecksum2 of another type');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq(int(1))))), 'a paChecksum2 whose algorithm is no OID');
   add('pkinit.AuthPack', seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)),
     ctx(2, int(1)))), ctx(2, seq(seq(), seq(), seq()))),
       'three supportedCMSTypes');
@@ -5928,7 +5957,7 @@ async function krb5Codec() {
     }
     let framed;
     try {
-      const outer = asn1.readTlv(prim.toBytes(body), 0);
+      const outer = asn1.readTlv(kbytes.toBytes(body), 0);
       const fields = asn1.readTaggedSequence(outer.value);
       framed = asn1.decOctetString(fields[0]);
     } catch (e) {
