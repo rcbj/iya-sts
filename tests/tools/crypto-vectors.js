@@ -6700,6 +6700,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./oauth7-vectors.js').build(ROOT);
                    } },
+                 // The service's own policy decisions (#444 phase 4,
+                 // sts-pdp): tests/tools/pdp-vectors.js.
+                 { file: 'pdp-node.json',
+                   build: function () {
+                     return require('./pdp-vectors.js').build(ROOT);
+                   } },
                  // The WS-Security message signature (#444 phase 7, the
                  // `saml` slice): tests/tools/wssec-vectors.js.
                  { file: 'wssec-node.json',
