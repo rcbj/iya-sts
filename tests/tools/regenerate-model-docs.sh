@@ -118,6 +118,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/saml.json /out/saml/saml.json && \
    chown $(id -u):$(id -g) /out/saml/saml.json"
+# sts-scim's copy (#444, phase 7): the SCIM schemas and the mapping to the
+# directory, as scim/scim_map.ts reads them.
+mkdir -p rust/crates/sts-scim/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-scim/src/generated:/out/scim" \
+  "${TAG}" bash -c \
+  "cp models/generated/scim.json /out/scim/scim.json && \
+   chown $(id -u):$(id -g) /out/scim/scim.json"
 # sts-authn-api's copy (#444, phase 5): the document /authn-api serves and
 # holds every answer to, as the image's model build wrote it.
 mkdir -p rust/crates/sts-authn-api/src/generated
