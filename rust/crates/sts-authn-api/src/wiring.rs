@@ -239,25 +239,35 @@ impl DirectoryPorts {
         attribute: &str,
         values: Option<Vec<String>>,
     ) -> Hook<bool> {
-        let Some((realm, key, mut entry)) = self.person(name) else {
+        let Some((realm, key, _)) = self.person(name) else {
             return Ok(false);
         };
         let attr = attribute.to_ascii_lowercase();
-        match values {
-            Some(v) if !v.is_empty() => {
-                entry.attributes.insert(attr, v);
-            }
-            _ => {
-                entry.attributes.shift_remove(&attr);
-            }
-        }
+        let values = values.filter(|v| !v.is_empty());
         let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
-        entry
-            .attributes
-            .insert("modifytimestamp".into(), vec![stamp]);
-        self.directory.put(&realm, entry);
-        self.persistence.directory_changed(Some(&key));
-        Ok(true)
+        // Into the entry as it is held now, not as it was found: another
+        // attribute written in between is kept.
+        let mut written = false;
+        self.directory.update_entry(&realm, &key, &mut |held| {
+            let mut entry = held?.clone();
+            match &values {
+                Some(v) => {
+                    entry.attributes.insert(attr.clone(), v.clone());
+                }
+                None => {
+                    entry.attributes.shift_remove(&attr);
+                }
+            }
+            entry
+                .attributes
+                .insert("modifytimestamp".into(), vec![stamp.clone()]);
+            written = true;
+            Some(Some(entry))
+        });
+        if written {
+            self.persistence.directory_changed(Some(&key));
+        }
+        Ok(written)
     }
 
     /// `personAttributeValues(username, attribute)`.

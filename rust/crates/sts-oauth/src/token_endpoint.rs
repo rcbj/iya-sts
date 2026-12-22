@@ -31,6 +31,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::scheduler::release_unless_committed;
 use sts_core::errors::codes;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
@@ -1413,20 +1414,36 @@ impl TokenEndpoint {
         }
         let key =
             sts_crypto::secrets::credential_digest(&code).unwrap_or_default();
-        let Some(record) = self.grants.codes.get(&key) else {
-            return Some(Spent {
+        // A SAVEPOINT: a presentation another one won writes nothing. What it
+        // wrote stayed in its own write set otherwise, and hid from it the
+        // redemption it waits to be answered as a replay of.
+        let spent = sts_core::unit::savepoint(async {
+            let spent = self.spend_held_code(code, &key).await;
+            match &spent.claim {
+                Some(Err(_)) => Err(spent),
+                _ => Ok(spent),
+            }
+        });
+        Some(match spent.await {
+            Ok(spent) | Err(spent) => spent,
+        })
+    }
+
+    async fn spend_held_code(&self, code: String, key: &str) -> Spent {
+        let Some(record) = self.grants.codes.get(key) else {
+            return Spent {
                 code,
                 record: None,
                 claim: None,
-            });
+            };
         };
-        self.grants.codes.delete(&key);
-        if !self.grants.redeemed.has(&key) {
+        self.grants.codes.delete(key);
+        if !self.grants.redeemed.has(key) {
             self.make_room_for_redemption();
             let expires = js::to_number(&record["expires"]);
             let ttl = ttl_of(&record);
             self.grants.redeemed.set(
-                &key,
+                key,
                 json!({
                     "when": self.clock.now_ms(), "expires": record["expires"],
                     "forget": expires + ttl, "ttlMs": ttl,
@@ -1444,11 +1461,14 @@ impl TokenEndpoint {
                 self.code_claim_ttl_ms(&record),
             )
             .await;
-        Some(Spent {
+        if let Ok(claim) = &claim {
+            release_unless_committed(&self.claims, claim);
+        }
+        Spent {
             code,
             record: Some(record),
             claim: Some(claim),
-        })
+        }
     }
 
     fn code_redemption_relaxed(&self) -> bool {
@@ -1797,7 +1817,7 @@ impl TokenEndpoint {
                 )
                 .await
             {
-                Ok(_) => {}
+                Ok(claim) => release_unless_committed(&self.claims, &claim),
                 Err(refused) => {
                     return self.refuse_concurrent(&key, &refused).await
                 }
@@ -1900,7 +1920,11 @@ impl TokenEndpoint {
             row["response"] = issued.clone();
         }
         self.grants.redeemed.set(key, row);
-        self.grants.redeemed_recorded.notify_waiters();
+        // Once it can be read: until the unit is committed nobody else can.
+        let grants = self.grants.clone();
+        sts_core::unit::after_commit(move || {
+            grants.redeemed_recorded.notify_waiters()
+        });
         if again {
             for jti in &jtis {
                 self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
@@ -1935,11 +1959,14 @@ impl TokenEndpoint {
                 .get(key)
                 .is_some_and(|d| d.get("jtis").is_some_and(|j| !j.is_null()))
         };
+        // Woken by this process's redemption as it is recorded; a redemption
+        // on another node arrives through the change log within the same
+        // deadline, and is read once it has passed. Waiting BEFORE the
+        // record is looked for: one recorded between the two woke nobody.
+        let woken = self.grants.redeemed_recorded.notified();
+        tokio::pin!(woken);
+        woken.as_mut().enable();
         if !recorded(self) {
-            // Woken by this process's redemption as it is recorded; a
-            // redemption on another node arrives through the change log
-            // within the same deadline, and is read once it has passed.
-            let woken = self.grants.redeemed_recorded.notified();
             if tokio::time::timeout(
                 std::time::Duration::from_millis(5000),
                 woken,

@@ -133,10 +133,22 @@ impl IdentityFunnel {
             .filter(|n| !n.is_empty())
     }
 
-    fn write(&self, realm_id: &str, entry: StoredEntry) {
+    /// Writes what was made of an entry read as `was`, merged with what
+    /// somebody else wrote since: two first sign-ins of one person at once
+    /// each made an entry, and the second replaced the first with another
+    /// subject. Answers the entry held now.
+    fn write(
+        &self,
+        realm_id: &str,
+        was: Option<&StoredEntry>,
+        entry: StoredEntry,
+    ) -> Option<StoredEntry> {
         let key = entry.dn.to_lowercase();
-        self.live.apply_entry(realm_id, &key, Some(entry));
-        self.persistence.directory_changed(Some(&key));
+        let over = self.live.write_over(realm_id, &key, was, Some(entry));
+        if over.wrote {
+            self.persistence.directory_changed(Some(&key));
+        }
+        over.held
     }
 
     fn total_entries(&self) -> usize {
@@ -256,7 +268,8 @@ impl IdentityFunnel {
         };
         let acr = text(record, "acr");
         let stamp = now();
-        if let Some(mut entry) = existing {
+        if let Some(was) = existing {
+            let mut entry = was.clone();
             let mut changed =
                 funnel::add_values(&mut entry, "description", &[note]);
             for (attribute, value) in &plan.merge {
@@ -277,11 +290,11 @@ impl IdentityFunnel {
                 entry
                     .attributes
                     .insert("modifytimestamp".into(), vec![stamp]);
-                self.write(realm_id, entry.clone());
                 tracing::debug!(
                     "ldap: {} records something it did not before.",
                     entry.dn
                 );
+                return self.write(realm_id, Some(&was), entry);
             }
             return Some(entry);
         }
@@ -330,7 +343,7 @@ impl IdentityFunnel {
         };
         let mut created = tree.get(r, &key).cloned()?;
         funnel::apply_authentication_factors(&mut created, &amr, &acr, &stamp);
-        self.write(realm_id, created.clone());
+        let created = self.write(realm_id, None, created)?;
         tracing::info!(
             "audit: user.create {} because {} {} (created by this service, \
              not by an LDAP client; {})",

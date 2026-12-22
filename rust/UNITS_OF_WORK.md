@@ -338,8 +338,40 @@ files that hold these stores compile unchanged. What does change:
 
 **Order of work**: (1) one transaction per flush, realms first, which is right
 under every design (done, 2026-12-22); (2) the unit and the stores, with units off by default
-(`persistence.atomicUnits`); (3) the committer; (4) the doors, one protocol at
-a time; (5) partner calls and jobs. Each step leaves the runtime working.
+(`persistence.atomicUnits`; done, 2026-12-22); (3) the committer (done,
+2026-12-22); (4) the doors, one protocol at a time (HTTP done, 2026-12-22; LDAP
+and Kerberos when the runtime has them); (5) partner calls and jobs. Each step
+leaves the runtime working.
+
+**What is on when.** `persistence.atomicUnits` counts only where somebody SET
+it: the row's own default is Node's, `true`. Off, `Units::run()` runs the
+operation as it is and every store writes at once, as before.
+
+**Where steps 2 to 4 are, and what they leave:**
+
+| | |
+|---|---|
+| The rows, the write set, the check, the publication | `sts-core/src/cells.rs`; loom runs this source (`sts-store/tests/unit_model.rs`) |
+| The unit, savepoints, steps, compensations | `sts-core/src/unit.rs` |
+| The declarations | `StoreSpec` (`realm_store.rs`), settings (`settings.rs`), the directory (`sts-store/src/live_directory.rs`) |
+| The committer | `sts-store/src/unit_commit.rs` |
+| The HTTP door | `guarded()` in `sts-runtime/src/stack.rs` |
+| The guards of 5.3 and 5.6 | `sts-guards/tests/unit_rules.rs`; the test over the register of stores is in `sts-runtime/src/unit_tests.rs` |
+
+* **A realm's settings, name and description are changed at once**, like its
+  creation (5.4), with a compensation that puts back, key by key, what nobody
+  changed since. So they can be seen before the commit. Moving them into the
+  write set is open.
+* **The registers' directory** (`LiveDir`) is a copy that shows a request's
+  writes before they are committed. Requests that write it wait for each
+  other's end. A reader outside `/admin-api` (the scopes a role gates) can see
+  them early.
+* **The directory's rule is the merge of 5.3**, so two units that change ONE
+  attribute of an entry do not refuse each other: the later one stands, as
+  between two nodes. A value spent out of an entry needs its claim.
+* **The certificate authority** is not a part of a unit.
+* **Step 5**: no call to a partner is made through `unit::outside()` yet, and
+  no job runs in a unit. No bulk operation of the runtime declares its steps.
 
 **Tests under real concurrency:**
 

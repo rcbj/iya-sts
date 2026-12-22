@@ -34,6 +34,8 @@
 //! admin:write, not admin:security); a realm administrator's confinement
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "admin_bootstrap.rs"]
@@ -69,7 +71,8 @@ use sts_oauth::clients::Clients;
 use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
 use sts_store::key_sets::KeySet;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::model::StoredEntry;
+use sts_store::persistence::{MemoryDirectory, Persistence};
 
 /// The first path segment of every route Node's router serves
 /// (`realms.reserved()`, as `GET /admin-api/realms` answers it): a realm
@@ -165,6 +168,24 @@ impl DirectoryJournal for Touched {
     }
 }
 
+/// A request's turn with the registers' directory. In a unit of work it
+/// lasts to the unit's end, because the copy shows what the request wrote:
+/// the next request may read it once that is committed, and otherwise reads
+/// a new copy.
+struct CopyTurn {
+    dir: Arc<LiveDir>,
+    kept: Arc<AtomicBool>,
+    _one: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl Drop for CopyTurn {
+    fn drop(&mut self) {
+        if !self.kept.load(Ordering::SeqCst) {
+            self.dir.forget();
+        }
+    }
+}
+
 /// The registers' directory, over the live one.
 pub struct LiveDir {
     settings: Arc<Settings>,
@@ -173,6 +194,10 @@ pub struct LiveDir {
     persistence: Arc<Persistence>,
     tree: Arc<Mutex<Directory>>,
     touched: Arc<Touched>,
+    /// Every entry as it was read into the copy: what a write of it is
+    /// merged against, when somebody else wrote it since. The rows are the
+    /// live directory's own, shared.
+    read: Mutex<HashMap<(String, String), Arc<StoredEntry>>>,
     /// The live directory's change count and the realms the copy was made
     /// at: a copy still current is not made again.
     copied_at: Mutex<Option<(u64, Vec<String>)>>,
@@ -184,15 +209,42 @@ impl LiveDir {
         let mut fresh =
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
                 .with_journal(self.touched.clone());
+        let mut read = HashMap::new();
         for one in self.registry.list() {
             if one.id != realm::DEFAULT_ID {
                 fresh.add_realm(&one.id, &self.registry.base_dn_of(&one));
             }
-            let entries: Vec<_> =
-                self.live.realm_entries(&one.id).into_values().collect();
+            let rows = self.live.rows_of(&one.id);
+            let entries =
+                rows.iter().map(|(_, e)| StoredEntry::clone(e)).collect();
             fresh.restore(&one.id, entries);
+            read.extend(
+                rows.into_iter().map(|(k, e)| ((one.id.clone(), k), e)),
+            );
         }
+        *self.read() = read;
         fresh
+    }
+
+    /// The copy itself, for a test of what is written back from it.
+    #[cfg(test)]
+    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+        self.tree.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<(String, String), Arc<StoredEntry>>>
+    {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The copy is not to be kept: it holds writes that were rolled back.
+    fn forget(&self) {
+        *self
+            .copied_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -221,12 +273,15 @@ impl LiveDir {
                     self.tree.lock().unwrap_or_else(PoisonError::into_inner);
                 let mut whole = true;
                 for (realm_id, key) in &changed {
-                    match sts_store::shadow::EntryLookup::entry_at(
-                        &*self.live,
-                        realm_id,
-                        key,
-                    ) {
-                        Some(e) => tree.restore(realm_id, vec![e]),
+                    match self.live.row(realm_id, key) {
+                        Some(e) => {
+                            tree.restore(
+                                realm_id,
+                                vec![StoredEntry::clone(&e)],
+                            );
+                            self.read()
+                                .insert((realm_id.clone(), key.clone()), e);
+                        }
                         None => {
                             whole = false;
                             break;
@@ -259,6 +314,11 @@ impl LiveDir {
     /// Puts every entry the request wrote back into the live directory and
     /// marks it for the store's next flush; an entry the request removed is
     /// removed there.
+    ///
+    /// MERGED WITH WHAT ANOTHER WRITER PUT THERE SINCE IT WAS READ. Put back
+    /// whole, the entry undid every such change: a password set, or a second
+    /// factor enrolled, while an administrator's request ran. What the two
+    /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
         let touched: Vec<(String, String)> = std::mem::take(
@@ -271,18 +331,49 @@ impl LiveDir {
         if touched.is_empty() {
             return;
         }
-        let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.live.changes();
         let mut applied: u64 = 0;
+        let mut stale = false;
         for (realm_id, key) in touched {
             let Some(r) = tree.realms().iter().position(|t| t.id == realm_id)
             else {
                 continue;
             };
             let entry = tree.get(r, &key).cloned();
-            self.live.apply_entry(&realm_id, &key, entry);
-            applied += 1;
-            self.persistence.directory_changed(Some(&key));
+            let at = (realm_id.clone(), key.clone());
+            let was = self.read().get(&at).cloned();
+            let over = self.live.write_over(
+                &realm_id,
+                &key,
+                was.as_deref(),
+                entry.clone(),
+            );
+            if over.wrote {
+                applied += 1;
+                self.persistence.directory_changed(Some(&key));
+            }
+            // A copy that holds an entry somebody deleted is made again.
+            stale = stale || (over.held.is_none() && entry.is_some());
+            if let Some(held) = &over.held {
+                if over.held != entry {
+                    tree.restore(&realm_id, vec![held.clone()]);
+                }
+            }
+            match over.held {
+                Some(held) => self.read().insert(at, Arc::new(held)),
+                None => self.read().remove(&at),
+            };
+        }
+        drop(tree);
+        if stale {
+            self.forget();
+            return;
+        }
+        if sts_core::unit::inside() {
+            // Nothing is in the live directory yet. Its commit logs each
+            // entry there, and the next request takes them from the log.
+            return;
         }
         // This copy's own writes are in the live directory now: the copy
         // stays current through them — unless somebody else wrote while
@@ -2301,6 +2392,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             tree: tree.clone(),
             touched: Arc::new(Touched::default()),
+            read: Mutex::default(),
             copied_at: Mutex::new(None),
         });
         let apps = Arc::new(ApplicationRegistry::new(
@@ -2588,22 +2680,41 @@ impl AdminStack {
     /// refilled before the request and its writes put back after it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
+        self.one_at_a_time(
+            sts_mgmt_api::router::router(self.services.clone())
+                .merge(self.account.clone().router()),
+        )
+    }
+
+    /// The routes that work on the registers' directory.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn one_at_a_time(&self, routes: axum::Router) -> axum::Router {
         let dir = self.dir.clone();
         let serial = self.serial.clone();
-        sts_mgmt_api::router::router(self.services.clone())
-            .merge(self.account.clone().router())
-            .layer(axum::middleware::from_fn(
-                move |request: axum::extract::Request,
-                      next: axum::middleware::Next| {
-                    let (dir, serial) = (dir.clone(), serial.clone());
-                    async move {
-                        let _one = serial.lock().await;
-                        dir.reload();
-                        let response = next.run(request).await;
-                        dir.write_back();
-                        response
-                    }
-                },
-            ))
+        routes.layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request,
+                  next: axum::middleware::Next| {
+                let (dir, serial) = (dir.clone(), serial.clone());
+                async move {
+                    let one = serial.lock_owned().await;
+                    let turn = CopyTurn {
+                        dir: dir.clone(),
+                        kept: Arc::new(AtomicBool::new(
+                            !sts_core::unit::inside(),
+                        )),
+                        _one: one,
+                    };
+                    dir.reload();
+                    let response = next.run(request).await;
+                    dir.write_back();
+                    let kept = turn.kept.clone();
+                    sts_core::unit::after_commit(move || {
+                        kept.store(true, Ordering::SeqCst)
+                    });
+                    sts_core::unit::hold(turn);
+                    response
+                }
+            },
+        ))
     }
 }
