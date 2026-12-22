@@ -41,7 +41,7 @@ use sts_credentials::webauthn::ceremony::{
 use sts_credentials::webauthn::enrolment::{
     cloned_key_verdict, discoverable_of, failure_code_for, held_to_offer,
     is_user_handle, key_credential_type, key_name, lane_user,
-    reported_min_pin_length, transports_of,
+    reported_cred_protect, reported_min_pin_length, transports_of,
 };
 use sts_credentials::webauthn::policy::{lane_or_primary, PRIMARY_LANE};
 use sts_credentials::Verdict;
@@ -1842,6 +1842,8 @@ impl SignIn {
                 "minPinLength".into(),
                 reported_min_pin_length(&verdict),
             );
+            record
+                .insert("credProtect".into(), reported_cred_protect(&verdict));
             if truthy(step.get("userHandle")) {
                 record.insert("userHandle".into(), step["userHandle"].clone());
             }

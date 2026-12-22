@@ -1511,6 +1511,14 @@ async function build(ROOT) {
     }
   });
   const keyPasskeyPolicy = {
+    profileFor: function () {
+      return {};
+    },
+    credProtectRule: function () {
+      return rec(['passkey.credProtectRule'],
+                 { policy: '', level: 0,
+                   enforce: !!keyCase().enforceCredProtect });
+    },
     hasSelection: function () {
       return rec(['passkey.hasSelection'], false);
     },
@@ -1963,6 +1971,12 @@ async function build(ROOT) {
       Object.assign(kim(), { keys: { refuse: { code: 'STS-AUTHN-0312',
         reason: 'backup-eligible', why: 'Synced passkeys are not ' +
         'accepted here.' } } }), [begin(), confirm()]);
+    // #1955 P7: enforced, and nothing vouches for the level.
+    await keyScenario('an enforced credProtect level, unproven',
+      Object.assign(kim(), { keys: { enforceCredProtect: true,
+        refuse: { code: 'STS-AUTHN-0559', reason: 'cred-protect',
+          why: 'That passkey protects its credential at level 1.' } } }),
+      [begin(), confirm()]);
     await keyScenario('named by the metadata service',
       Object.assign(kim(), { keys: { mds: {} } }),
       [begin(), confirm(undefined, { ceremony: { aaguid:

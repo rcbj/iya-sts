@@ -39,6 +39,8 @@ use super::trust::conveyance_for;
 use crate::js;
 use crate::Verdict;
 
+use super::enrolment::cred_protect_level;
+
 /// `DEFAULT_PROFILE`.
 pub const DEFAULT_PROFILE: &str = "default";
 /// `FALLBACK_ALGS`.
@@ -751,6 +753,25 @@ impl WebauthnPolicy {
                 "onlyIfSupported": rules["pinLengthOnlyIfSupported"] == json!(true) })
     }
 
+    /// `credProtectRule(profile)` (#1955 P7): the policy a registration asks
+    /// for (`""` for none), its level (0 for none), and whether a key below
+    /// it is refused. Enforcing with no level enforces nothing.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn cred_protect_rule(
+        &self,
+        profile: Option<&Json>,
+    ) -> (String, u8, bool) {
+        let rules = self.rules(profile);
+        let named = js::string_or(rules.get("credProtect"), "none");
+        let level = match named.as_str() {
+            "userVerificationOptional" => 1,
+            "userVerificationOptionalWithCredentialIDList" => 2,
+            "userVerificationRequired" => 3,
+            _ => return (String::new(), 0, false),
+        };
+        (named, level, rules["enforceCredProtect"] == json!(true))
+    }
+
     /// `PasskeyPolicy.attestationAlgorithmAllowed(facts, allowed)` (#941).
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn attestation_algorithm_allowed(
@@ -848,6 +869,20 @@ impl WebauthnPolicy {
                     _ => Json::Null,
                 },
             );
+        }
+        // Always a whole number with its group, 1 where the key reported
+        // none, so the rule never reads silence as a level (#1955 P7).
+        if has("credProtect") {
+            groups.push("cred-protect");
+            let level = cred_protect_level(given.get("credProtect"));
+            out.insert("credProtectReported".into(), json!(!level.is_null()));
+            out.insert(
+                "credProtect".into(),
+                if level.is_null() { json!(1) } else { level },
+            );
+            if given.get("credProtectUnattested") == Some(&json!(true)) {
+                out.insert("credProtectUnattested".into(), json!(true));
+            }
         }
         let attribute = self.enterprise_serial_attribute(Some(&rules));
         if has("serial") {
@@ -987,6 +1022,8 @@ impl WebauthnPolicy {
         }
         out.insert("groups".into(), json!(groups));
         let pin = self.pin_length_rule(Some(&rules));
+        let (_, protect_level, protect_enforced) =
+            self.cred_protect_rule(Some(&rules));
         let pq_required = js::string(&rules["postQuantumRequired"]);
         out.insert(
             "policy".into(),
@@ -1010,6 +1047,8 @@ impl WebauthnPolicy {
                 "registrationAlgorithmsFrom": self.registration_algorithms_from(Some(&rules)),
                 "adminEnrolment": if js::string_or(rules.get("adminEnrolment"), "off") == "on" {
                     "on" } else { "off" },
+                "credProtectLevel": protect_level,
+                "enforceCredProtect": protect_enforced,
             }),
         );
         Json::Object(out)
@@ -1126,6 +1165,23 @@ impl WebauthnPolicy {
                     }
                 )
             }
+            "cred-protect" => format!(
+                "That passkey protects its credential at level {}{}, and \
+                 this realm requires level {} (the passkey policy's \
+                 credProtect, enforced). Use a security key that supports \
+                 CTAP 2.1 credential protection.",
+                js::string_or(asked.get("credProtect"), "1"),
+                if asked["credProtectUnattested"] == json!(true) {
+                    " (its attestation is not trusted, so the level it \
+                     reported is not proof, and counts as level 1)"
+                } else if asked["credProtectReported"] == json!(false) {
+                    " (it reported no credential protection, which is level \
+                     1)"
+                } else {
+                    ""
+                },
+                js::string_or(policy.get("credProtectLevel"), "")
+            ),
             "serial-missing" => "That security key's attestation names no \
                 device serial this service can read, and this realm binds \
                 security keys to the serials issued to each person (the \
@@ -1456,6 +1512,8 @@ impl WebauthnPolicy {
             }
         };
         let pin = self.pin_length_rule(Some(&passkeys));
+        let (protect, _, protect_enforced) =
+            self.cred_protect_rule(Some(&passkeys));
         json!({
             "enabled": self.not_false("webauthn.enabled"),
             "rpName": self.rp_name_for(
@@ -1478,6 +1536,8 @@ impl WebauthnPolicy {
             "primaryAllowed": self.not_false("webauthn.primaryAllowed"),
             "usernameless": self.allows_usernameless(Some(&passkeys)),
             "minPinLength": pin["enforce"],
+            "credProtect": protect,
+            "enforceCredProtect": protect_enforced,
             "mfaAllowed": self.not_false("webauthn.mfaAllowed"),
             "insecureAlgorithms": self.insecure_algorithms_allowed(),
             "pqcOnly": self.pqc_only(),
@@ -2180,6 +2240,16 @@ impl WebauthnPolicy {
         if live["minPinLength"] == json!(true) {
             out.insert("minPinLength".into(), json!(true));
         }
+        // CTAP 2.1 section 12.1's extension inputs, asked for only while the
+        // passkey policy names a level (#1955 P7).
+        if js::truthy(&live["credProtect"]) {
+            out.insert(
+                "credProtect".into(),
+                json!({ "credentialProtectionPolicy": live["credProtect"],
+                        "enforceCredentialProtectionPolicy":
+                            live["enforceCredProtect"] }),
+            );
+        }
         out.insert("hints".into(), json!(hints));
         Json::Object(out)
     }
@@ -2283,6 +2353,7 @@ fn code_for(reason: &str, action: &str) -> Option<ErrorCode> {
             (Some(codes::STS_AUTHN_0411), Some(codes::STS_AUTHN_0412))
         }
         "profile-algorithm" => (Some(codes::STS_AUTHN_0432), None),
+        "cred-protect" => (Some(codes::STS_AUTHN_0559), None),
         "recovery-self-service" => (None, Some(codes::STS_AUTHN_0380)),
         "recovery-enrol-first" => (None, Some(codes::STS_AUTHN_0381)),
         _ => (None, None),
@@ -2426,6 +2497,17 @@ pub fn strict_reading(q: &Json) -> Json {
     {
         reason = "profile-algorithm";
     }
+    if reason.is_empty()
+        && register
+        && carries("cred-protect")
+        && policy["enforceCredProtect"] == json!(true)
+        && whole(&q["credProtect"])
+        && whole(&policy["credProtectLevel"])
+        && js::number(&q["credProtect"])
+            < js::number(&policy["credProtectLevel"])
+    {
+        reason = "cred-protect";
+    }
     if reason.is_empty() {
         json!({ "verdict": "allow", "code": "", "reason": "" })
     } else {
@@ -2507,6 +2589,10 @@ impl super::enrolment::PasskeyProfile for WebauthnPolicy {
 
     fn client_rule_for(&self, client: &str) -> String {
         WebauthnPolicy::client_rule_for(self, client)
+    }
+
+    fn enforces_cred_protect(&self) -> bool {
+        self.cred_protect_rule(None).2
     }
 
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
