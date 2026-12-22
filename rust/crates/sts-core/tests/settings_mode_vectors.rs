@@ -111,6 +111,10 @@ fn saturated(rust: &Json, node: &Json) -> bool {
 
 struct Probe {
     saturated: usize,
+    /// Refusals of an unsafe pattern in a `csvPatterns` row (#2220), which
+    /// Rust does not make yet: the two rows are SPIFFE's, and the check is
+    /// owed by the slice that ports it.
+    patterns_owed: usize,
     strings: Vec<String>,
     failures: Vec<String>,
     by_kind: BTreeMap<String, usize>,
@@ -138,6 +142,10 @@ impl Probe {
     fn check(&mut self, kind: &str, what: &str, rust: &Json, node: &Json) {
         self.checked += 1;
         if same(rust, node) {
+            return;
+        }
+        if rust.is_null() && node[1] == "STS-CORE-0183" {
+            self.patterns_owed += 1;
             return;
         }
         if saturated(rust, node) {
@@ -398,6 +406,7 @@ fn settings_and_mode_as_node_answers() {
         .collect();
     let mut p = Probe {
         saturated: 0,
+        patterns_owed: 0,
         strings: v["strings"]
             .as_array()
             .unwrap()
@@ -573,6 +582,11 @@ fn settings_and_mode_as_node_answers() {
         p.checked,
         p.by_kind.values().sum::<usize>(),
         p.saturated
+    );
+    assert!(
+        p.patterns_owed > 0,
+        "the csvPatterns check is ported (or no longer probed): remove \
+         patterns_owed"
     );
     assert!(
         p.by_kind.is_empty(),

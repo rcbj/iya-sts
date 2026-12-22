@@ -830,6 +830,7 @@ pub struct Settings {
     overrides: RwLock<indexmap::IndexMap<String, Json>>,
     realm: OnceLock<Arc<dyn RealmLayer>>,
     rules: RwLock<Vec<Arc<dyn WriteRule>>>,
+    mtls_door: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
     /// The values delivered as files at start (#254), by key, raw: the
     /// environment layer, just above the variable.
     delivered: RwLock<HashMap<String, String>>,
@@ -854,6 +855,7 @@ impl Settings {
             overrides: RwLock::new(indexmap::IndexMap::new()),
             realm: OnceLock::new(),
             rules: RwLock::new(Vec::new()),
+            mtls_door: OnceLock::new(),
             delivered: RwLock::new(HashMap::new()),
             gate: OnceLock::new(),
             advertised: OnceLock::new(),
@@ -1251,11 +1253,8 @@ impl Settings {
         // After the runtime check and before the type check, so a
         // non-default realm hears STS-CORE-0162 rather than a type error
         // (#368).
-        if let Some(problem) = self.max_count_realm_problem(key) {
-            return Some(Refusal {
-                problem,
-                code: codes::STS_CORE_0162,
-            });
+        if let Some(refusal) = self.default_realm_only_problem(key) {
+            return Some(refusal);
         }
         if unstorable_text(raw) {
             return Some(Refusal {
@@ -1279,18 +1278,42 @@ impl Settings {
         self.write_rule_problem(key, &row.parse(Some(raw)), in_realm)
     }
 
-    /// `maxCountRealmProblem()`: `realms.maxCount` is a cap on the whole
-    /// service, so it is written only while the default realm is ambient.
-    fn max_count_realm_problem(&self, key: &str) -> Option<String> {
-        if key != "realms.maxCount" || !self.ambient_realm() {
-            return None;
-        }
-        Some(
-            "\"realms.maxCount\" can be set only in the default realm, by a \
-             service administrator. Open /admin/realms there, or POST \
-             /admin-api/config/set with no realm prefix."
-                .to_string(),
-        )
+    /// `maxCountRealmProblem()` and its table, `DEFAULT_REALM_ONLY`: the
+    /// settings that are the whole service's, written only while the
+    /// default realm is ambient.
+    fn default_realm_only_problem(&self, key: &str) -> Option<Refusal> {
+        let (problem, code) = match key {
+            "realms.maxCount" => (
+                "\"realms.maxCount\" can be set only in the default realm, \
+                 by a service administrator. Open /admin/realms there, or \
+                 POST /admin-api/config/set with no realm prefix.",
+                codes::STS_CORE_0162,
+            ),
+            "global.mtlsBaseUrl" => (
+                "\"global.mtlsBaseUrl\" is the service's, never one realm's, \
+                 and can be set only in the default realm, by a service \
+                 administrator. POST /admin-api/config/set with no realm \
+                 prefix.",
+                codes::STS_TLS_0102,
+            ),
+            _ => return None,
+        };
+        self.ambient_realm().then(|| Refusal {
+            problem: problem.to_string(),
+            code,
+        })
+    }
+
+    /// Fills the slot that says whether a custom `oauth-oidc` listener with
+    /// a base asks for a client certificate (`listener_map`'s to know).
+    /// Unfilled, none does, and `global.mtlsBaseUrl` is refused where the
+    /// main port does not ask either.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_mtls_door(
+        &self,
+        asks: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> bool {
+        self.mtls_door.set(Box::new(asks)).is_ok()
     }
 
     /// The first rule's refusal, or `None`. A rule that panics refuses
@@ -1301,6 +1324,13 @@ impl Settings {
         parsed: &SettingValue,
         in_realm: bool,
     ) -> Option<Refusal> {
+        if let Some((problem, code)) =
+            crate::mtls_base::problem(self, key, parsed, || {
+                self.mtls_door.get().is_some_and(|asks| asks())
+            })
+        {
+            return Some(Refusal { problem, code });
+        }
         let rules = match self.rules.read() {
             Ok(rules) => rules.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -1385,11 +1415,8 @@ impl Settings {
                 code: codes::STS_CORE_0004,
             });
         }
-        if let Some(problem) = self.max_count_realm_problem(key) {
-            return Err(Refusal {
-                problem,
-                code: codes::STS_CORE_0162,
-            });
+        if let Some(refusal) = self.default_realm_only_problem(key) {
+            return Err(refusal);
         }
         let realm = self.realm_overrides(key);
         let held = match &realm {

@@ -360,6 +360,7 @@ impl Mode {
     }
 
     /// Fills the found-waivers slot, once.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_found_waivers(&self, slot: Arc<dyn FoundWaivers>) -> bool {
         self.found_waivers.set(slot).is_ok()
     }
@@ -521,24 +522,28 @@ impl Mode {
     }
 
     /// `restrictsOutboundTlsSuites()`: the PROCESS's mode, never a realm's.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn restricts_outbound_tls_suites(&self) -> bool {
         self.settings.process_value(keys::GLOBAL_MODE).as_str() == PRODUCT
     }
 
     /// `countsLocalAuditDatabase()`: whether the audit table counts as the
     /// destination ASVS 5.0.0 16.4.3 asks for.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn counts_local_audit_database(&self) -> bool {
         self.settings.value(keys::AUDIT_EXPORT_LOCAL_DATABASE)
             != SettingValue::Bool(false)
     }
 
     /// `warnsWithoutAuditDestination()`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn warns_without_audit_destination(&self) -> bool {
         self.is_product() && !self.counts_local_audit_database()
     }
 
     /// `requiresAuditDestination()`: a product realm with no destination
     /// must not start.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn requires_audit_destination(&self) -> bool {
         self.warns_without_audit_destination()
             && self.settings.value(keys::AUDIT_EXPORT_ALLOW_NONE)
@@ -547,6 +552,7 @@ impl Mode {
 
     /// `publishesBuildDetail()`: `security.publishBuildInfo`, and for
     /// `auto` development only.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn publishes_build_detail(&self) -> bool {
         match self
             .settings
@@ -561,6 +567,7 @@ impl Mode {
 
     /// `undeclaredScopeWaivers()`: a client that declared no scopes given
     /// more than `openid`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn undeclared_scope_waivers(&self) -> Vec<Json> {
         let value = self.settings.value(keys::OAUTH2_UNDECLARED_CLIENT_SCOPES);
         if matches!(value.as_str(), "" | "openid") {
@@ -575,6 +582,7 @@ impl Mode {
     }
 
     /// `smimeCbcWaivers()`: S/MIME content encrypted without a tag.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn smime_cbc_waivers(&self) -> Vec<Json> {
         let value = self.settings.value(keys::MAIL_SMIME_CONTENT_ENCRYPTION);
         if value.as_str() != "aes256-cbc" {
@@ -590,6 +598,7 @@ impl Mode {
 
     /// `hstsPreloadWaivers()`: `preload` asked for and withheld, because
     /// the header does not cover the subdomains.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn hsts_preload_waivers(&self) -> Vec<Json> {
         if !self.settings.value(keys::SECURITY_HSTS_PRELOAD).as_bool()
             || self
@@ -782,7 +791,8 @@ impl Mode {
                           where a captured message would put its body — a \
                           password reset link, a verification link — on the \
                           console. Configure smtp, ses, acs or gmail, or \
-                          leave it \"default\" (off)."
+                          leave it \"default\" (the transport whose settings \
+                          are configured, or off)."
                     .to_string(),
                 code: codes::STS_MAIL_0003,
             });

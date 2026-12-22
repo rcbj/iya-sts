@@ -396,6 +396,25 @@ let advertised = '';
 stub('common/listener_map.js', { advertisedBase: function () {
   return advertised;
 } });
+// What `mode.report()` asks for the waivers it finds in another module's
+// state (`sts-core::mode::FoundWaivers`, an empty slot there). Stubbed as an
+// installation with nothing to report; the real ones load `realms.js`,
+// which takes the realm context below for itself.
+stub('persistence/audit_store.js', { active: function () {
+  return false;
+} });
+stub('common/audit_export.js', { withoutDestination: function () {
+  return false;
+} });
+stub('common/applications.js', { accessTypeWriteProblem: function () {
+  return null;
+} });
+stub('oauth-oidc/authorization_details.js', { declaredTypes: function () {
+  return {};
+} });
+stub('common/xml_rsa_grandfathered.js', { view: function () {
+  return null;
+} });
 // The certificate authority, for the pinned-signer refusals: config.js reads
 // it out of `require.cache`, and `pins` is what it answers.
 let pins = [];
@@ -416,6 +435,11 @@ let ambient = null;
 config.setRealmContext(function () {
   return ambient;
 });
+// And nothing may take it over part way through a run: every answer after
+// that would be the default realm's, and look like a difference in Rust.
+config.setRealmContext = function () {
+  throw new Error('probe: a module this tool does not stub loaded realms.js');
+};
 
 // The string table.
 const strings = [];
