@@ -426,6 +426,32 @@ function childSource() {
     '    earlySuperseded;',
     '  out.earlyRunOut = pool.listenerHoldCounts().runOut - earlyRunOut;',
     '',
+    '  // TWO ROOTS BEHIND, AND THE READ FAILS (the re-review of #3139):',
+    '  // A replaced R0 with R1 and B R1 with R2; B\'s answer names R2;R1',
+    '  // while this process still holds R0, chained to, and every store',
+    '  // read fails. R0 is neither named Root, and it is not the',
+    '  // store\'s current Root either: the wait must not end superseded.',
+    '  const behindHeld = rootFp();',
+    '  keystore.applyStoredChange = function () {',
+    "    return Promise.reject(new Error('the store is down (test)'));",
+    '  };',
+    '  const behind = {};',
+    "  behind[H] = '0B:0B;0A:0A';",
+    '  const behindRunOut = pool.listenerHoldCounts().runOut;',
+    '  const behindSuperseded = pool.listenerHoldCounts().superseded;',
+    '  const behindStarted = Date.now();',
+    '  out.behindMs = await new Promise(function (resolve) {',
+    "    pool.holdForListener({ name: 'behind', headers: behind },",
+    '      function () {',
+    '        resolve(Date.now() - behindStarted);',
+    "      }, '/admin-api/pki/build-root', { budgetMs: 700 });",
+    '  });',
+    '  keystore.applyStoredChange = realApply;',
+    '  out.behindHeldChains = tls.listenerChainsTo(behindHeld);',
+    '  out.behindSuperseded = pool.listenerHoldCounts().superseded -',
+    '    behindSuperseded;',
+    '  out.behindRunOut = pool.listenerHoldCounts().runOut - behindRunOut;',
+    '',
     '  // A HELD ANSWER THROUGH THE PROXY (the fourth review of #3103):',
     '  // a worker answers marked for the Root this process holds, the',
     '  // store reads are slowed so the answer is held, and then either',
@@ -636,6 +662,16 @@ function checkChild(t, out) {
           'Root the first made, read under the build\'s claim, not the ' +
           'Root held when it was asked (the review of #3139)',
           JSON.stringify(out.overlap));
+  t.check(out.behindHeldChains === true && out.behindSuperseded === 0 &&
+          out.behindRunOut === 1 && out.behindMs >= 600,
+          'C16b. **A COPY TWO ROOTS BEHIND IS NOT A LATER ROOT**: with the ' +
+          'answer naming R2;R1, this process holding R0 and every store ' +
+          'read failing, the wait is not ended as superseded; it runs out ' +
+          'at its budget (the re-review of #3139)',
+          JSON.stringify({ ms: out.behindMs,
+                           superseded: out.behindSuperseded,
+                           runOut: out.behindRunOut,
+                           heldChains: out.behindHeldChains }));
   t.check(out.earlySuperseded === 1 && out.earlyRunOut === 0 &&
           out.earlyChains === true && out.earlyMs < 3000,
           'C16. **A LATER ROOT THAT ARRIVED BEFORE THE WAIT BEGAN STILL ' +
