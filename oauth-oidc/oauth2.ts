@@ -9103,6 +9103,9 @@ class OAuth2Server {
    * An acceptance carries the projected lists, and situation,
    * subject, actor and relationshipId when each is already a
    * non-empty string. A host id is not written onto the call.
+   * After that pass, stored risk facts are read when the agent,
+   * the relationship id and the session id are already non-blank.
+   * A facts refusal has the same shape and does not copy the four.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
@@ -9250,6 +9253,61 @@ class OAuth2Server {
         code: String(errorCodes.codeOf(evaluated) || ''),
         sentence: String(sentence)
       };
+    }
+    // A missing relationship id or session id is not filled in, and
+    // a projection that already passed is not refused for that. The
+    // stored facts are read only when the agent, that id and the
+    // session id are already non-blank. A level of HIGH with ok true
+    // is not a refusal, and no score is written.
+    const heldRelationship = call.relationship;
+    const relationshipText = heldRelationship &&
+      typeof heldRelationship.id === 'string' ?
+      heldRelationship.id : '';
+    const sessionReady = typeof call.sessionId === 'string' &&
+      call.sessionId.trim() !== '';
+    if (evaluated.ok === true && agentId.trim() !== '' &&
+        relationshipText.trim() !== '' && sessionReady) {
+      let assessed: Json = null;
+      let failed = false;
+      try {
+        const facts = require('../risk/agent_facts');
+        const realms = require('../common/realms');
+        assessed = facts.evaluate({
+          subject: agentId,
+          relationshipId: relationshipText,
+          sessionId: call.sessionId,
+          realm: realms.currentId()
+        });
+      } catch (e) {
+        // The risk read threw. That is not a token: nothing is
+        // issued. An exchange with no agent never reaches here.
+        log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+                  ((e && e.message) || e));
+        failed = true;
+      }
+      if (failed || !assessed || assessed.ok !== true) {
+        let code = 'STS-AGENT-0105';
+        if (assessed) {
+          const marked = errorCodes.codeOf(assessed);
+          if (typeof marked === 'string' && marked !== '') {
+            code = marked;
+          }
+        }
+        let sentence = 'The exchange is outside the delegation.';
+        const errors = assessed && assessed.errors;
+        const first = errors && errors[0];
+        if (typeof first === 'string' && first !== '') {
+          sentence = first;
+        }
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                  "Refused.");
+        return {
+          skip: false,
+          refused: true,
+          code: code,
+          sentence: sentence
+        };
+      }
     }
     const issuedScopes = (Array.isArray(evaluated.scopes) ?
       evaluated.scopes : []).map(function (one: Json): string {
