@@ -18641,11 +18641,13 @@ const CODES = [
     summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
       'paranoid PKI mode its full handshake was refused, or no record of it ' +
       'reached this process within tls.resumedChainWaitMs (#1360); in any ' +
-      'mode, its full handshake was demoted by a chain guard, for a ' +
-      'signature over a 224-bit hash (STS-TLS-0104) or a key outside the ' +
-      'NIST curves (STS-TLS-0035); in product mode, no record of the chain ' +
-      'guards\' verdict on its full handshake reached this process within ' +
-      'tls.resumedChainWaitMs (#3082). The next full handshake settles it.',
+      'mode, the ticket it resumes is not in tls.verifiedTickets with every ' +
+      'check its listener asks now (#3082, #3105): its full handshake was ' +
+      'demoted by a chain guard, for a signature over a 224-bit hash ' +
+      '(STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035), or ' +
+      'broke a path rule (#201), or was not asked a check the listener ' +
+      'asks now, or the ticket\'s row was lost or had not reached this ' +
+      'process after a read barrier. The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +
@@ -18695,6 +18697,36 @@ const CODES = [
       'SHA-256 fingerprint: turn the ' +
       'setting off once the issuing CA signs with SHA-256 or better.',
     spec: 'none (logged): the certificate is accepted' },
+  { code: 'STS-TLS-0106',
+    summary: 'The record of client-certificate handshakes that resumed ' +
+      'sessions were held to (tls.handshakeVerdicts, #3105) was at its ' +
+      'bound and held nothing but refusals. Retired 2026-12-21 before any ' +
+      'release: that record was replaced by tls.verifiedTickets, which ' +
+      'holds no refusal to keep',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0107',
+    summary: 'What the chain guards or the path rules said of a client ' +
+      'certificate on a full TLS handshake could not be recorded, and ' +
+      'every resumption that found no record was refused. Retired ' +
+      '2026-12-21 before any release: under tls.verifiedTickets a lost ' +
+      'row only demotes the sessions of its own ticket (STS-TLS-0108)',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0108',
+    summary: 'A session ticket issued by a full TLS handshake whose client ' +
+      'certificate chain passed the chain guards and the path rules could ' +
+      'not be recorded in tls.verifiedTickets (#3105). The connection is ' +
+      'answered as judged; a session resumed from that ticket is treated ' +
+      'as unverified (STS-TLS-0058) until the client makes a full ' +
+      'handshake again.',
+    spec: 'none (logged): the ticket is sent unrecorded' },
+  { code: 'STS-TLS-0109',
+    summary: 'A verified TLS 1.3 session ticket on a listener sharing the ' +
+      'cluster\'s ticket key was sent before its row in ' +
+      'tls.verifiedTickets had been committed, because the store did not ' +
+      'answer in time (#3105). A session resumed from it on another node ' +
+      'before the row arrives there is treated as unverified ' +
+      '(STS-TLS-0058); look at the persistence store\'s health.',
+    spec: 'none (logged): the ticket is sent' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
