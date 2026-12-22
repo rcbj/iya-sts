@@ -254,11 +254,19 @@ interface RouteRegistrar {
 
 // The rights an agent projection issued (#3028). They replace the
 // configured scope on a JWT. They are not a proof-key confirmation.
+// situation, subject, actor and relationshipId are that projection's
+// situation. Each is set only when it is a non-empty string, so
+// introspection can tell the situations apart. A refusal and a
+// projection that does not apply carry none of them.
 interface AgentConfirmation {
   scopes: string[];
   audiences: string[];
   resources: string[];
   operations: string[];
+  situation?: string;
+  subject?: string;
+  actor?: string;
+  relationshipId?: string;
 }
 
 interface AgentProjectionAnswer {
@@ -667,7 +675,11 @@ class WsTrust {
     // none left: no `scope` at all.
     // AN AGENT PROJECTION (#3028) replaces that list, and the audience,
     // with the intersection. An empty intersection scope is no scope:
-    // the configured list is not put back.
+    // the configured list is not put back. The situation, the subject,
+    // the actor and the relationship id are copied only when each is a
+    // non-empty string. No confirmation, and an empty string, assign
+    // nothing: a token no agent was a party to does not gain them.
+    // The person's `sub` is not this `subject`.
     let scope = '';
     if (confirmation) {
       scope = (confirmation.scopes || []).join(' ');
@@ -684,6 +696,23 @@ class WsTrust {
       }
       if (confirmation.operations && confirmation.operations.length) {
         claims.operation = confirmation.operations.slice();
+      }
+      const situationText = this.agentClaimText(confirmation.situation);
+      if (situationText) {
+        claims.situation = situationText;
+      }
+      const subjectText = this.agentClaimText(confirmation.subject);
+      if (subjectText) {
+        claims.subject = subjectText;
+      }
+      const actorText = this.agentClaimText(confirmation.actor);
+      if (actorText) {
+        claims.actor = actorText;
+      }
+      const relationshipText = this.agentClaimText(
+        confirmation.relationshipId);
+      if (relationshipText) {
+        claims.relationshipId = relationshipText;
       }
     } else {
       scope = this.configuredScope(application);
@@ -4484,8 +4513,12 @@ class WsTrust {
    * today's call with no host. A request with no agent party does not
    * ask. A SOAP element is not a host. Read `ok` before `applies`: a
    * refusal has `applies` true and is not issued. `applies === false`
-   * keeps today's token. The confirmation is the intersection. When
-   * that projection applies and has passed, and this request already
+   * keeps today's token. The confirmation is the intersection. The
+   * situation, the subject, the actor and the relationship id are
+   * copied onto it only when each is a non-empty string. An object,
+   * a blank and a missing field are left off. A refusal and a
+   * projection that does not apply do not carry them. When that
+   * projection applies and has passed, and this request already
    * has the agent, the relationship id and the session id, the risk
    * facts are read. They are not read before that answer is known.
    * A missing id is not invented and does not refuse a projection
@@ -4694,14 +4727,36 @@ class WsTrust {
         return answer;
       }
     }
+    // The situation fields (#3028). Only a non-empty string is
+    // copied, and it is not trimmed. An object, a blank and a
+    // missing field are omitted. A refusal and a skip returned
+    // above, with no confirmation, so they do not gain the four.
+    const confirmation: AgentConfirmation = {
+      scopes: this.textList(projected.scopes),
+      audiences: this.textList(projected.audiences),
+      resources: this.textList(projected.resources),
+      operations: this.textList(projected.operations)
+    };
+    const situationText = this.agentClaimText(projected.situation);
+    if (situationText) {
+      confirmation.situation = situationText;
+    }
+    const subjectText = this.agentClaimText(projected.subject);
+    if (subjectText) {
+      confirmation.subject = subjectText;
+    }
+    const actorText = this.agentClaimText(projected.actor);
+    if (actorText) {
+      confirmation.actor = actorText;
+    }
+    const relationshipText = this.agentClaimText(
+      projected.relationshipId);
+    if (relationshipText) {
+      confirmation.relationshipId = relationshipText;
+    }
     answer = {
       ok: true, applies: true, errorCode: '', why: '',
-      confirmation: {
-        scopes: this.textList(projected.scopes),
-        audiences: this.textList(projected.audiences),
-        resources: this.textList(projected.resources),
-        operations: this.textList(projected.operations)
-      }
+      confirmation: confirmation
     };
     log.debug("Leaving WsTrust.projectDelegation(). Intersection.");
     return answer;
@@ -4913,6 +4968,26 @@ class WsTrust {
     }
     log.debug("Leaving WsTrust.agentSessionId().");
     return id;
+  }
+
+  /**
+   * A situation field the projection already returned, or ''.
+   *
+   * Only a non-empty string is carried. An object, a blank and a
+   * missing field are not turned into a claim. The text is not
+   * trimmed: a string of spaces stays that string, and a string
+   * that is empty under `typeof value === 'string' && value` is
+   * absent.
+   *
+   * @param value - the field
+   * @returns the text, or ''
+   */
+  private agentClaimText(value: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.agentClaimText().");
+    const text = typeof value === 'string' && value ? value : '';
+    log.debug("Leaving WsTrust.agentClaimText().");
+    return text;
   }
 
   /**
