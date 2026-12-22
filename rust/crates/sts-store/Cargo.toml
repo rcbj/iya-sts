@@ -29,6 +29,10 @@ sts-cluster.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Runs the units' model through every order of its threads
+# (`tests/publish_model.rs`, UNITS_OF_WORK.md section 8). A test's only: no
+# shipped crate is built with it.
+loom.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 postgres-openssl.workspace = true
 tokio-postgres.workspace = true

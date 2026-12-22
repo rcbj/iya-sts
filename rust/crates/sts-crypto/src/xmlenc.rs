@@ -19,6 +19,16 @@
 //!   mgf1p` (SHA-1), `rsa-1_5` (development only — section 6.1.2).
 //! * Key agreement: ECDH-ES over P-256/384/521 with ConcatKDF and an AES
 //!   key wrap, or the agreed key as the content key.
+//! * Key encapsulation (#2601): ML-KEM-512, -768 and -1024 under the
+//!   identifiers of draft-eastlake-rfc9231bis-xmlsec-uris, and the three
+//!   composite ML-KEMs (#2696) where the caller's XML surface lists them
+//!   ([`crate::xml_composites`]). The CipherValue is an encapsulation and the
+//!   content key is DERIVED from its secret with the HKDF the document
+//!   states. ML-KEM rejects implicitly, so a wrong key is the AES-GCM tag's
+//!   refusal.
+//!
+//! The recipient's key chooses between the three, whatever transport the
+//! caller named: nothing else reaches it.
 //!
 //! It ANSWERS RATHER THAN FAILS: [`decrypt_element`] returns a
 //! [`Decrypted`] whose `code` names the refusal.
@@ -30,6 +40,7 @@ use openssl::encrypt::{Decrypter, Encrypter};
 use openssl::hash::{hash, MessageDigest};
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, PKeyRef, Private, Public};
+use openssl::pkey_ctx::PkeyCtx;
 use openssl::rand::rand_bytes;
 use openssl::rsa::Padding;
 use openssl::symm::{
@@ -39,8 +50,15 @@ use openssl::x509::X509;
 use sts_core::errors::{codes, ErrorCode};
 use sts_xml::dom::{Document, NodeId};
 
+use crate::algorithms::{Registry, Surface};
+use crate::composite_kem::CompositeKem;
+use crate::der_lite as der;
 use crate::error::{CryptoError, CryptoResult};
 use crate::jwe::{aes_key_unwrap, aes_key_wrap};
+use crate::pq;
+use crate::pq_x509::{self, Family};
+use crate::xml_composites::{XmlComposites, PROVISIONAL_XML};
+use crate::xmldsig;
 
 const DS_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
 const XENC_NS: &str = "http://www.w3.org/2001/04/xmlenc#";
@@ -58,8 +76,9 @@ pub struct BlockCipher {
     pub gcm: bool,
 }
 
+// No spans: two constants.
 impl BlockCipher {
-    fn iv_bytes(self) -> usize {
+    pub const fn iv_bytes(self) -> usize {
         if self.gcm {
             12
         } else {
@@ -67,7 +86,7 @@ impl BlockCipher {
         }
     }
 
-    fn tag_bytes(self) -> usize {
+    pub const fn tag_bytes(self) -> usize {
         if self.gcm {
             16
         } else {
@@ -127,14 +146,144 @@ pub const BLOCK_CIPHERS: [BlockCipher; 6] = [
     },
 ];
 
-/// The three key transports, in `KEY_TRANSPORTS`' order: `(name, uri)`.
-pub const KEY_TRANSPORTS: [(&str, &str); 3] = [
-    ("rsa-oaep", "http://www.w3.org/2009/xmlenc11#rsa-oaep"),
+/// One key transport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyTransport {
+    pub name: &'static str,
+    pub uri: &'static str,
+    /// Node's name for the padding: `RSA-OAEP` or `RSAES-PKCS1-V1_5`.
+    pub scheme: &'static str,
+    /// The digest this service writes `rsa-oaep` with; `None` where the
+    /// method fixes it.
+    pub hash: Option<&'static str>,
+}
+
+/// The three key transports, in `KEY_TRANSPORTS`' order.
+pub const KEY_TRANSPORTS: [KeyTransport; 3] = [
+    KeyTransport {
+        name: "rsa-oaep",
+        uri: "http://www.w3.org/2009/xmlenc11#rsa-oaep",
+        scheme: "RSA-OAEP",
+        hash: Some("sha256"),
+    },
+    KeyTransport {
+        name: "rsa-oaep-mgf1p",
+        uri: "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p",
+        scheme: "RSA-OAEP",
+        hash: None,
+    },
+    KeyTransport {
+        name: "rsa-1_5",
+        uri: "http://www.w3.org/2001/04/xmlenc#rsa-1_5",
+        scheme: "RSAES-PKCS1-V1_5",
+        hash: None,
+    },
+];
+
+/// `cipherByUri()`: the block cipher an EncryptionMethod names.
+// No span: a table lookup, as are the two below.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn cipher_by_uri(uri: &str) -> Option<BlockCipher> {
+    BLOCK_CIPHERS.iter().find(|c| c.uri == uri).copied()
+}
+
+/// `transportByUri()`: the key transport an EncryptionMethod names.
+// No span: see above.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn transport_by_uri(uri: &str) -> Option<KeyTransport> {
+    KEY_TRANSPORTS.iter().find(|t| t.uri == uri).copied()
+}
+
+/// An ML-KEM EncryptedKey method, by the key type of its recipient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct XmlKem {
+    pub name: &'static str,
+    /// The label a page shows.
+    pub label: &'static str,
+    pub uri: &'static str,
+    pub ciphertext_len: usize,
+    /// Whether it is a composite (#2696), enabled per XML surface.
+    pub composite: bool,
+}
+
+/// `XML_KEMS`, in its order.
+pub const XML_KEMS: [XmlKem; 6] = [
+    XmlKem {
+        name: "ml-kem-512",
+        label: "ML-KEM-512 (FIPS 203, category 1 — draft)",
+        uri: "http://www.w3.org/2026/08/xmldsig-more#ml-kem-512",
+        ciphertext_len: 768,
+        composite: false,
+    },
+    XmlKem {
+        name: "ml-kem-768",
+        label: "ML-KEM-768 (FIPS 203, category 3 — draft)",
+        uri: "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768",
+        ciphertext_len: 1088,
+        composite: false,
+    },
+    XmlKem {
+        name: "ml-kem-1024",
+        label: "ML-KEM-1024 (FIPS 203, category 5 — draft)",
+        uri: "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024",
+        ciphertext_len: 1568,
+        composite: false,
+    },
+    XmlKem {
+        name: "ml-kem-768-x25519",
+        label: "MLKEM768-X25519 (draft-ietf-lamps-pq-composite-kem — provisional identifier)",
+        uri: PROVISIONAL_XML[2].1,
+        ciphertext_len: 1088 + 32,
+        composite: true,
+    },
+    XmlKem {
+        name: "ml-kem-768-p256",
+        label: "MLKEM768-ECDH-P256 (draft-ietf-lamps-pq-composite-kem — provisional identifier)",
+        uri: PROVISIONAL_XML[3].1,
+        ciphertext_len: 1088 + 65,
+        composite: true,
+    },
+    XmlKem {
+        name: "ml-kem-1024-p384",
+        label: "MLKEM1024-ECDH-P384 (draft-ietf-lamps-pq-composite-kem — provisional identifier)",
+        uri: PROVISIONAL_XML[4].1,
+        ciphertext_len: 1568 + 97,
+        composite: true,
+    },
+];
+
+/// `xmlKemByUri()`.
+// No span: see above.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn kem_by_uri(uri: &str) -> Option<XmlKem> {
+    XML_KEMS.iter().find(|k| k.uri == uri).copied()
+}
+
+/// The KEM a key of this type is encapsulated to with.
+// No span: see above.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn kem_by_key_type(key_type: &str) -> Option<XmlKem> {
+    XML_KEMS.iter().find(|k| k.name == key_type).copied()
+}
+
+const HKDF_URI: &str = "http://www.w3.org/2021/04/xmldsig-more#hkdf";
+const DSIG_MORE_2021: &str = "http://www.w3.org/2021/04/xmldsig-more#";
+
+/// `XML_HKDF_PRFS`: the PRFs an HKDFParams may name, and their digests.
+const HKDF_PRFS: [(&str, &str); 4] = [
+    ("sha1", "http://www.w3.org/2000/09/xmldsig#hmac-sha1"),
     (
-        "rsa-oaep-mgf1p",
-        "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p",
+        "sha256",
+        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256",
     ),
-    ("rsa-1_5", "http://www.w3.org/2001/04/xmlenc#rsa-1_5"),
+    (
+        "sha384",
+        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384",
+    ),
+    (
+        "sha512",
+        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha512",
+    ),
 ];
 
 /// The AES key wraps an agreed key wraps the content key with.
@@ -275,6 +424,300 @@ fn hex_bits(bytes: &[u8]) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// The keys at either end.
+// ---------------------------------------------------------------------------
+
+/// The public key a recipient's certificate holds. OpenSSL reads every kind
+/// but a composite, whose octets are carried instead.
+#[derive(Clone, Debug)]
+pub enum RecipientKey {
+    Key(PKey<Public>),
+    CompositeKem {
+        kem: &'static CompositeKem,
+        raw: Vec<u8>,
+    },
+    /// A composite ML-DSA certificate: a signer's, never a recipient's, and
+    /// answered so that a caller can say which.
+    CompositeSignature {
+        alg: &'static str,
+        raw: Vec<u8>,
+    },
+}
+
+impl RecipientKey {
+    /// Node's `asymmetricKeyType`: `rsa`, `ec`, `ml-kem-768`,
+    /// `ml-kem-768-x25519`, `ml-dsa-composite`, or `""`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn key_type(&self) -> String {
+        match self {
+            RecipientKey::Key(key) => key_type_of(key),
+            RecipientKey::CompositeKem { kem, .. } => kem.id.to_lowercase(),
+            RecipientKey::CompositeSignature { .. } => {
+                "ml-dsa-composite".to_string()
+            }
+        }
+    }
+}
+
+/// [`xmldsig::key_type`], and the key-establishment keys it has no use for.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn key_type_of<T>(key: &PKeyRef<T>) -> String {
+    match key.id() {
+        Id::X25519 => return "x25519".to_string(),
+        Id::X448 => return "x448".to_string(),
+        _ => {}
+    }
+    let named = xmldsig::key_type(key);
+    if !named.is_empty() {
+        return named;
+    }
+    ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
+        .iter()
+        .find(|name| pq::is_a(key, name))
+        .map(|name| name.to_lowercase())
+        .unwrap_or_default()
+}
+
+/// The SubjectPublicKeyInfo of a certificate, its own encoding.
+fn spki_of(certificate: &[u8]) -> Option<Vec<u8>> {
+    let outer = der::children(der::read(certificate)?.content)?;
+    let fields = der::children(outer.first()?.content)?;
+    // [0] version, serial, signature, issuer, validity, subject, then the
+    // key: the sixth element where the version is absent.
+    let offset = usize::from(fields.first()?.is_context(0));
+    fields.get(5 + offset).map(|e| e.raw.to_vec())
+}
+
+/// `compositeCertificateKey()`: a composite out of a certificate, `None`
+/// for a key OpenSSL reads or a composite XML has no identifier for.
+fn composite_certificate_key(certificate: &[u8]) -> Option<RecipientKey> {
+    let (alg, raw) = pq_x509::decode_spki(&spki_of(certificate)?)?;
+    if let Some(kem) = alg.composite_kem {
+        return Some(RecipientKey::CompositeKem { kem, raw });
+    }
+    if alg.family != Family::Composite {
+        return None;
+    }
+    let row =
+        Registry::get().by_spelling(Surface::X509, &alg.id.to_lowercase())?;
+    let (name, _) = PROVISIONAL_XML.iter().find(|(n, _)| *n == row.id)?;
+    Some(RecipientKey::CompositeSignature { alg: name, raw })
+}
+
+/// `recipientPublicKey()`: the key a certificate holds, a composite's
+/// included.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn recipient_public_key(cert_pem: &str) -> CryptoResult<RecipientKey> {
+    recipient_key_of(&X509::from_pem(cert_pem.as_bytes())?)
+}
+
+/// [`recipient_public_key`] of a DER certificate.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn recipient_public_key_der(
+    certificate: &[u8],
+) -> CryptoResult<RecipientKey> {
+    recipient_key_of(&X509::from_der(certificate)?)
+}
+
+fn recipient_key_of(certificate: &X509) -> CryptoResult<RecipientKey> {
+    match composite_certificate_key(&certificate.to_der()?) {
+        Some(composite) => Ok(composite),
+        None => Ok(RecipientKey::Key(certificate.public_key()?)),
+    }
+}
+
+/// The private key an element is opened with.
+///
+/// A key that cannot be read is carried rather than refused, because Node
+/// reads it only when a key operation needs it: a document refused for its
+/// algorithms is refused for those, whatever the key is.
+#[derive(Clone)]
+pub enum DecryptionKey {
+    Key(PKey<Private>),
+    /// A composite ML-KEM (#2696), in the serialization
+    /// [`CompositeKem::decapsulate`] takes.
+    CompositeKem {
+        kem: &'static CompositeKem,
+        private: Vec<u8>,
+    },
+    Unreadable(String),
+}
+
+impl std::fmt::Debug for DecryptionKey {
+    /// The kind only: this holds a private key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            DecryptionKey::Key(_) => "DecryptionKey::Key",
+            DecryptionKey::CompositeKem { .. } => "DecryptionKey::CompositeKem",
+            DecryptionKey::Unreadable(_) => "DecryptionKey::Unreadable",
+        })
+    }
+}
+
+impl From<PKey<Private>> for DecryptionKey {
+    fn from(key: PKey<Private>) -> DecryptionKey {
+        DecryptionKey::Key(key)
+    }
+}
+
+impl DecryptionKey {
+    /// A private key PEM, a composite ML-KEM's PKCS#8 included.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn from_pem(pem: &str) -> DecryptionKey {
+        if pem.contains("-----BEGIN PRIVATE KEY-----") {
+            let decoded =
+                pq_x509::decode_pkcs8(&b64_lenient(&strip_armor(pem)));
+            if let Ok(Some(read)) = decoded {
+                if let (Some(kem), Some(private)) =
+                    (read.alg.composite_kem, read.private)
+                {
+                    return DecryptionKey::CompositeKem { kem, private };
+                }
+            }
+        }
+        match PKey::private_key_from_pem(pem.as_bytes()) {
+            Ok(key) => DecryptionKey::Key(key),
+            Err(e) => DecryptionKey::Unreadable(reasons(&e)),
+        }
+    }
+
+    /// The key for an operation OpenSSL does, or node's words for a PEM its
+    /// decoder does not know.
+    fn openssl(&self) -> Result<&PKeyRef<Private>, String> {
+        match self {
+            DecryptionKey::Key(key) => Ok(key),
+            DecryptionKey::CompositeKem { .. } => Err("unsupported".into()),
+            DecryptionKey::Unreadable(why) => Err(why.clone()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The KEM's derivation.
+// ---------------------------------------------------------------------------
+
+/// The HKDF an HKDFParams states.
+struct HkdfParams {
+    prf: &'static str,
+    salt: Vec<u8>,
+    info: Vec<u8>,
+    length: usize,
+}
+
+/// `xmlKemContentKey()`. An absent salt is RFC 5869 section 2.2's zeros.
+fn kem_content_key(secret: &[u8], p: &HkdfParams) -> CryptoResult<Vec<u8>> {
+    let mut ctx = PkeyCtx::new_id(Id::HKDF)?;
+    ctx.derive_init()?;
+    ctx.set_hkdf_md(match p.prf {
+        "sha256" => openssl::md::Md::sha256(),
+        "sha384" => openssl::md::Md::sha384(),
+        "sha512" => openssl::md::Md::sha512(),
+        _ => openssl::md::Md::sha1(),
+    })?;
+    ctx.set_hkdf_key(secret)?;
+    if !p.salt.is_empty() {
+        ctx.set_hkdf_salt(&p.salt)?;
+    }
+    ctx.add_hkdf_info(&p.info)?;
+    let mut out = vec![0u8; p.length];
+    ctx.derive(Some(&mut out))?;
+    Ok(out)
+}
+
+/// `parseInt(text, 10)`: `None` is NaN.
+fn parse_int(text: &str) -> Option<f64> {
+    let t = text.trim_start();
+    let (sign, digits) = match t.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, t.strip_prefix('+').unwrap_or(t)),
+    };
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    digits[..end].parse::<f64>().ok().map(|n| sign * n)
+}
+
+/// `xmlKemParams()`: the HKDF an ML-KEM EncryptedKey's EncryptionMethod
+/// states, or the refusal, before any key operation.
+fn kem_params(
+    doc: &Document,
+    method: Option<NodeId>,
+    cipher: BlockCipher,
+    allows_legacy_hashes: bool,
+) -> Result<HkdfParams, Box<Decrypted>> {
+    let refuse = |why: String, code| {
+        Err(Box::new(Decrypted {
+            refused: true,
+            ..refusal(why, code)
+        }))
+    };
+    let kdf = method
+        .and_then(|m| first(doc, m, "KeyDerivationMethod"))
+        .filter(|&k| attr(doc, k, "Algorithm") == HKDF_URI);
+    let Some(kdf) = kdf else {
+        return refuse(
+            "the key is encapsulated with ML-KEM and its EncryptionMethod \
+             states no HKDF KeyDerivationMethod, so there is no way to know \
+             how its shared secret became the content key"
+                .to_string(),
+            codes::STS_KEYS_0278,
+        );
+    };
+    let uri = first(doc, kdf, "PRF")
+        .map_or(HKDF_PRFS[1].1, |p| attr(doc, p, "Algorithm"));
+    let prf = name_of(&HKDF_PRFS, uri);
+    if prf.is_empty() {
+        return refuse(
+            format!(
+                "the HKDF names {} as its PRF, and this service derives with \
+                 HMAC-SHA-256, HMAC-SHA-384 or HMAC-SHA-512",
+                if uri.is_empty() { "(no PRF)" } else { uri }
+            ),
+            codes::STS_KEYS_0278,
+        );
+    }
+    // An empty KeyLength is `parseInt('0')`, as an absent one is 0.
+    let text = first(doc, kdf, "KeyLength")
+        .map(|l| doc.text(l))
+        .unwrap_or_default();
+    let length = if text.is_empty() {
+        Some(0.0)
+    } else {
+        parse_int(&text)
+    };
+    if length != Some(cipher.key_bytes as f64) {
+        return refuse(
+            format!(
+                "the HKDF derives {} octets and {} takes a {}-octet key",
+                length.map_or("NaN".to_string(), |n| n.to_string()),
+                cipher.name,
+                cipher.key_bytes
+            ),
+            codes::STS_KEYS_0278,
+        );
+    }
+    if prf == "sha1" && !allows_legacy_hashes {
+        return refuse(
+            "the HKDF derives with HMAC-SHA-1, which this realm does not use \
+             unless crypto.allowLegacyHashes is on"
+                .to_string(),
+            codes::STS_KEYS_0280,
+        );
+    }
+    let bytes = |local: &str| {
+        first(doc, kdf, local)
+            .map(|e| b64_lenient(&doc.text(e)))
+            .unwrap_or_default()
+    };
+    Ok(HkdfParams {
+        prf,
+        salt: bytes("Salt"),
+        info: bytes("Info"),
+        length: cipher.key_bytes,
+    })
+}
+
+// ---------------------------------------------------------------------------
 // Encryption.
 // ---------------------------------------------------------------------------
 
@@ -294,6 +737,10 @@ pub struct EncryptOptions<'a> {
     /// or the default — is written as `rsa-oaep` (#1469, ASVS 5.0.0
     /// 11.4.1), whose digest and mask are not SHA-1.
     pub allows_legacy_hashes: bool,
+    /// The EncryptedData alone, with no wrapper: WS-Security's form.
+    pub bare: bool,
+    /// The XML surface the caller is on, for a composite ML-KEM recipient.
+    pub composites: XmlComposites,
 }
 
 fn random(n: usize) -> CryptoResult<Vec<u8>> {
@@ -336,7 +783,11 @@ fn seal_content(
 
 /// `encryptElement()`: one element encrypted to a recipient's certificate,
 /// wrapped in the element the caller names. RSA recipients get the content
-/// key transported, EC ones agreed with ECDH-ES.
+/// key transported, EC ones agreed with ECDH-ES, ML-KEM ones encapsulated.
+///
+/// The refusal of a composite the surface does not list carries its code
+/// ([`CryptoError::code`]).
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn encrypt_element(
     xml: &str,
     cert_pem: &str,
@@ -350,7 +801,7 @@ pub fn encrypt_element(
         .unwrap_or(BLOCK_CIPHERS[0]);
     let named = o
         .key_transport
-        .filter(|t| KEY_TRANSPORTS.iter().any(|(n, _)| n == t))
+        .filter(|t| KEY_TRANSPORTS.iter().any(|k| k.name == *t))
         .unwrap_or("rsa-oaep-mgf1p");
     let transport = if named == "rsa-oaep-mgf1p" && !o.allows_legacy_hashes {
         "rsa-oaep"
@@ -362,37 +813,114 @@ pub fn encrypt_element(
         .and_then(|w| KEY_WRAPS.iter().find(|k| k.0 == w))
         .copied()
         .unwrap_or(KEY_WRAPS[2]);
-    let recipient = X509::from_pem(cert_pem.as_bytes())?.public_key()?;
-    let content_key = random(cipher.key_bytes)?;
-    let body = seal_content(cipher, &content_key, xml.as_bytes())?;
-    let cert_b64: String = strip_armor(cert_pem);
+    let recipient = recipient_public_key(cert_pem)?;
     let recipient_info = format!(
         "<ds:X509Data><ds:X509Certificate>{}</ds:X509Certificate></ds:X509Data>",
-        cert_b64
+        strip_armor(cert_pem)
     );
-    let encrypted_key = if recipient.id() == Id::EC {
-        ecdh_es_key(&recipient, &content_key, wrap, &recipient_info)?
-    } else {
-        rsa_key(&recipient, &content_key, transport, &recipient_info)?
-    };
-    Ok(format!(
-        "<{w} xmlns:saml=\"{saml}\"><xenc:EncryptedData xmlns:xenc=\"{xenc}\" \
+    // An ML-KEM recipient's content key is derived rather than drawn, so the
+    // key is worked out before the content is sealed under it.
+    let (content_key, encrypted_key) =
+        match kem_by_key_type(&recipient.key_type()) {
+            Some(kem) => kem_key(
+                &recipient,
+                kem,
+                cipher,
+                &recipient_info,
+                &o.composites,
+            )?,
+            None => {
+                let RecipientKey::Key(key) = &recipient else {
+                    return Err(CryptoError::new(
+                    "a composite ML-DSA certificate holds a signing key, and \
+                     nothing is encrypted to one",
+                ));
+                };
+                let content_key = random(cipher.key_bytes)?;
+                let element = if key.id() == Id::EC {
+                    ecdh_es_key(key, &content_key, wrap, &recipient_info)?
+                } else {
+                    rsa_key(key, &content_key, transport, &recipient_info)?
+                };
+                (content_key, element)
+            }
+        };
+    let body = seal_content(cipher, &content_key, xml.as_bytes())?;
+    let data = format!(
+        "<xenc:EncryptedData xmlns:xenc=\"{xenc}\" \
          Type=\"{xenc}Element\"><xenc:EncryptionMethod Algorithm=\"{alg}\"/>\
          <ds:KeyInfo xmlns:ds=\"{ds}\">{key}</ds:KeyInfo><xenc:CipherData>\
          <xenc:CipherValue>{body}</xenc:CipherValue></xenc:CipherData>\
-         </xenc:EncryptedData></{w}>",
-        w = wrapper,
-        saml = NS_SAML,
+         </xenc:EncryptedData>",
         xenc = XENC_NS,
         alg = cipher.uri,
         ds = DS_NS,
         key = encrypted_key,
         body = b64(&body)
-    ))
+    );
+    Ok(if o.bare {
+        data
+    } else {
+        format!("<{w} xmlns:saml=\"{NS_SAML}\">{data}</{w}>", w = wrapper)
+    })
+}
+
+/// The content key an encapsulation yields, and its EncryptedKey: every
+/// parameter of the derivation is written into the document, so a recipient
+/// agrees with nothing by default.
+fn kem_key(
+    recipient: &RecipientKey,
+    kem: XmlKem,
+    cipher: BlockCipher,
+    recipient_info: &str,
+    composites: &XmlComposites,
+) -> CryptoResult<(Vec<u8>, String)> {
+    let (ciphertext, secret) = match recipient {
+        RecipientKey::CompositeKem { kem: engine, raw } => {
+            if let Some(cause) = composites.cause(kem.name) {
+                return Err(CryptoError::coded(cause.message, cause.code));
+            }
+            let made = engine.encapsulate(raw)?;
+            (made.ciphertext, made.shared_secret)
+        }
+        RecipientKey::Key(key) => pq::encapsulate(key)?,
+        RecipientKey::CompositeSignature { .. } => {
+            return Err(CryptoError::new("not a key to encapsulate to"))
+        }
+    };
+    let info = format!("{}|{}", kem.uri, cipher.uri);
+    let content_key = kem_content_key(
+        &secret,
+        &HkdfParams {
+            prf: "sha256",
+            salt: Vec::new(),
+            info: info.clone().into_bytes(),
+            length: cipher.key_bytes,
+        },
+    )?;
+    let element = format!(
+        "<xenc:EncryptedKey><xenc:EncryptionMethod Algorithm=\"{kem}\">\
+         <xenc11:KeyDerivationMethod xmlns:xenc11=\"{XENC11_NS}\" \
+         Algorithm=\"{HKDF_URI}\"><dsig-more:HKDFParams \
+         xmlns:dsig-more=\"{DSIG_MORE_2021}\"><dsig-more:PRF \
+         Algorithm=\"{prf}\"/><dsig-more:Info>{info}</dsig-more:Info>\
+         <dsig-more:KeyLength>{length}</dsig-more:KeyLength>\
+         </dsig-more:HKDFParams></xenc11:KeyDerivationMethod>\
+         </xenc:EncryptionMethod><ds:KeyInfo>{recipient_info}</ds:KeyInfo>\
+         <xenc:CipherData><xenc:CipherValue>{value}</xenc:CipherValue>\
+         </xenc:CipherData></xenc:EncryptedKey>",
+        kem = kem.uri,
+        prf = uri_of(&HKDF_PRFS, "sha256"),
+        info = b64(info.as_bytes()),
+        length = cipher.key_bytes,
+        value = b64(&ciphertext),
+    );
+    Ok((content_key, element))
 }
 
 /// The certificate's base64, its `-----…-----` lines and whitespace gone.
-fn strip_armor(pem: &str) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn strip_armor(pem: &str) -> String {
     let mut out = String::new();
     let mut rest = pem;
     while let Some(start) = rest.find("-----") {
@@ -455,7 +983,10 @@ fn rsa_key(
          </xenc:EncryptionMethod><ds:KeyInfo>{}</ds:KeyInfo><xenc:CipherData>\
          <xenc:CipherValue>{}</xenc:CipherValue></xenc:CipherData>\
          </xenc:EncryptedKey>",
-        uri_of(&KEY_TRANSPORTS, transport),
+        KEY_TRANSPORTS
+            .iter()
+            .find(|t| t.name == transport)
+            .map_or("", |t| t.uri),
         digest,
         mgf,
         recipient_info,
@@ -542,6 +1073,12 @@ pub struct DecryptOptions {
     /// `mode.allowsLegacyHashes()`: whether a key wrapped with OAEP over
     /// SHA-1 is unwrapped (#1469).
     pub allows_legacy_hashes: bool,
+    /// The `xmlns` declarations in scope where the element stood (#1668),
+    /// by attribute name (`xmlns:soap`): a decrypted SOAP header may rely on
+    /// a prefix its Envelope declared.
+    pub namespaces: Vec<(String, String)>,
+    /// The XML surface the caller is on, for a composite ML-KEM.
+    pub composites: XmlComposites,
 }
 
 /// `decryptElement()`'s answer.
@@ -622,18 +1159,56 @@ fn first(doc: &Document, el: NodeId, local: &str) -> Option<NodeId> {
         .find(|&n| doc.element(n).is_some_and(|e| e.local == local))
 }
 
+/// An attribute name that declares a namespace, as the fragment check
+/// writes one: `/^xmlns(:[A-Za-z_][\w.-]*)?$/`.
+fn declares_namespace(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("xmlns") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let Some(prefix) = rest.strip_prefix(':') else {
+        return false;
+    };
+    prefix.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+}
+
 /// `parsesAsFragment()`: as it stands, or inside a container declaring the
-/// prefixes a SAML fragment may inherit.
-pub fn parses_as_fragment(text: &str) -> bool {
+/// prefixes a SAML fragment may inherit and those the caller had in scope.
+/// Each value is escaped, so a declaration adds no markup of the sender's.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn parses_as_fragment(text: &str, namespaces: &[(String, String)]) -> bool {
     if Document::parse(text).is_ok_and(|d| d.document_element().is_some()) {
         return true;
     }
-    let wrapped = format!(
-        "<x xmlns:saml=\"{}\" xmlns:samlp=\"{}\" xmlns:ds=\"{}\" \
-         xmlns:xenc=\"{}\">{}</x>",
-        NS_SAML, NS_SAMLP, DS_NS, XENC_NS, text
-    );
-    Document::parse(&wrapped).is_ok()
+    let mut scope: Vec<(&str, &str)> = vec![
+        ("xmlns:saml", NS_SAML),
+        ("xmlns:samlp", NS_SAMLP),
+        ("xmlns:ds", DS_NS),
+        ("xmlns:xenc", XENC_NS),
+    ];
+    for (name, value) in namespaces.iter().filter(|n| declares_namespace(&n.0))
+    {
+        match scope.iter_mut().find(|(n, _)| n == name) {
+            Some(own) => own.1 = value,
+            None => scope.push((name, value)),
+        }
+    }
+    let declared: String = scope
+        .iter()
+        .map(|(name, value)| {
+            let value = value
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;");
+            format!(" {name}=\"{value}\"")
+        })
+        .collect();
+    Document::parse(&format!("<x{declared}>{text}</x>")).is_ok()
 }
 
 /// `concatKdfBits()`.
@@ -878,9 +1453,10 @@ fn thrown(message: String) -> Decrypted {
 
 /// `decryptElement()`: one encrypted element opened with this service's
 /// private key. It answers rather than fails.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn decrypt_element(
     xml: &str,
-    private: &PKeyRef<Private>,
+    private: &DecryptionKey,
     o: &DecryptOptions,
 ) -> Decrypted {
     let doc = match Document::parse(xml) {
@@ -901,9 +1477,7 @@ pub fn decrypt_element(
     };
     let data_method = child(&doc, Some(data), "EncryptionMethod");
     let data_uri = data_method.map_or("", |m| attr(&doc, m, "Algorithm"));
-    let Some(cipher) =
-        BLOCK_CIPHERS.iter().find(|c| c.uri == data_uri).copied()
-    else {
+    let Some(cipher) = cipher_by_uri(data_uri) else {
         return refusal(
             format!(
                 "the data is encrypted with {}, and this service reads only {}",
@@ -953,10 +1527,15 @@ pub fn decrypt_element(
     }
     let key_method = child(&doc, key_el, "EncryptionMethod");
     let key_uri = key_method.map_or("", |m| attr(&doc, m, "Algorithm"));
-    let transport =
-        key_el.and(KEY_TRANSPORTS.iter().find(|t| t.1 == key_uri).map(|t| t.0));
+    let transport = key_el.and(transport_by_uri(key_uri).map(|t| t.name));
     let wrap = if key_el.is_some() && transport.is_none() {
         KEY_WRAPS.iter().find(|w| w.1 == key_uri).copied()
+    } else {
+        None
+    };
+    // An ML-KEM encapsulation (#2601): neither a transport nor a wrap.
+    let kem = if key_el.is_some() && transport.is_none() && wrap.is_none() {
+        kem_by_uri(key_uri)
     } else {
         None
     };
@@ -968,19 +1547,21 @@ pub fn decrypt_element(
     });
     if key_el.is_some()
         && transport.is_none()
+        && kem.is_none()
         && !(wrap.is_some() && agreement.is_some())
     {
         return refusal(
             format!(
                 "the key is wrapped with {}, and this service unwraps only {}, \
-                 or {} under an ECDH-ES agreement",
+                 or {} under an ECDH-ES agreement, or decapsulates {}",
                 if key_uri.is_empty() {
                     "(no algorithm stated)"
                 } else {
                     key_uri
                 },
-                KEY_TRANSPORTS.map(|t| t.0).join(", "),
-                KEY_WRAPS.map(|w| w.0).join(", ")
+                KEY_TRANSPORTS.map(|t| t.name).join(", "),
+                KEY_WRAPS.map(|w| w.0).join(", "),
+                XML_KEMS.map(|k| k.name).join(", ")
             ),
             codes::STS_KEYS_0019,
         );
@@ -1006,7 +1587,7 @@ pub fn decrypt_element(
             return refused_by_name("ecdh-es", why, codes::STS_KEYS_0090);
         }
     }
-    let management = transport.unwrap_or("ecdh-es");
+    let management = transport.or(kem.map(|k| k.name)).unwrap_or("ecdh-es");
     if let Some(r) =
         not_allowed(&o.allowed_key_management, management, "key management")
     {
@@ -1078,6 +1659,13 @@ pub fn decrypt_element(
         }
         oaep_hash = digest;
     }
+    let derivation = match kem
+        .map(|_| kem_params(&doc, key_method, cipher, o.allows_legacy_hashes))
+    {
+        None => None,
+        Some(Ok(params)) => Some(params),
+        Some(Err(refused)) => return *refused,
+    };
     let data_cipher =
         child(&doc, child(&doc, Some(data), "CipherData"), "CipherValue");
     let key_cipher =
@@ -1098,6 +1686,10 @@ pub fn decrypt_element(
 
     // The key.
     let key: Result<Vec<u8>, String> = if let Some(a) = agreement {
+        let private = match private.openssl() {
+            Ok(key) => key,
+            Err(message) => return thrown(message),
+        };
         if private.id() != Id::EC {
             return refusal(
                 "the element is encrypted by ECDH-ES key agreement and this \
@@ -1118,9 +1710,19 @@ pub fn decrypt_element(
             }),
             None => Ok(agreed),
         })
+    } else if let (Some(kem), Some(params)) = (kem, derivation) {
+        match kem_secret(kem, private, &wrapped, &o.composites) {
+            Ok(secret) => {
+                kem_content_key(&secret, &params).map_err(|e| e.to_string())
+            }
+            Err(KemFailure::Refused(refused)) => return *refused,
+            Err(KemFailure::Threw(message)) => Err(message),
+        }
     } else {
         let t = transport.unwrap_or("");
-        rsa_unwrap(private, t, oaep_hash, oaep_label.as_deref(), &wrapped)
+        private.openssl().and_then(|key| {
+            rsa_unwrap(key, t, oaep_hash, oaep_label.as_deref(), &wrapped)
+        })
     };
     let key = match key {
         Ok(k) => k,
@@ -1151,7 +1753,7 @@ pub fn decrypt_element(
                     (String::from_utf8_lossy(e.as_bytes()).into_owned(), false)
                 }
             };
-            let xml_ok = parses_as_fragment(&text);
+            let xml_ok = parses_as_fragment(&text, &o.namespaces);
             if !(pad_ok && utf8_ok && xml_ok && opened.is_some()) {
                 return refusal(CBC_REFUSAL, codes::STS_KEYS_0078);
             }
@@ -1174,7 +1776,7 @@ pub fn decrypt_element(
                 ),
             }
         };
-    if !parses_as_fragment(&plain) {
+    if !parses_as_fragment(&plain, &o.namespaces) {
         return refusal(
             "the decryption produced something that is not well-formed XML",
             codes::STS_KEYS_0023,
@@ -1189,6 +1791,85 @@ pub fn decrypt_element(
         oaep_digest: oaep_hash.to_string(),
         ..Decrypted::default()
     }
+}
+
+/// Why a KEM yielded no secret: a refusal with its own words, or what Node
+/// throws and its catch classifies.
+enum KemFailure {
+    Refused(Box<Decrypted>),
+    Threw(String),
+}
+
+/// The secret an EncryptedKey encapsulates, by the recipient's own key. A
+/// wrong key of the right kind yields a wrong secret and no error.
+fn kem_secret(
+    kem: XmlKem,
+    private: &DecryptionKey,
+    ciphertext: &[u8],
+    composites: &XmlComposites,
+) -> Result<Vec<u8>, KemFailure> {
+    let refuse = |why, code| KemFailure::Refused(Box::new(refusal(why, code)));
+    let other_key = |ours: &str| {
+        refuse(
+            format!(
+                "the key is encapsulated with {} and this recipient's key is \
+                 {}",
+                kem.name, ours
+            ),
+            codes::STS_KEYS_0279,
+        )
+    };
+    let check_length = |article: &str| {
+        if ciphertext.len() == kem.ciphertext_len {
+            return Ok(());
+        }
+        Err(refuse(
+            format!(
+                "{} {} ciphertext is {} octets and this one is {}",
+                article,
+                kem.name,
+                kem.ciphertext_len,
+                ciphertext.len()
+            ),
+            codes::STS_KEYS_0277,
+        ))
+    };
+    if kem.composite {
+        if let Some(cause) = composites.cause(kem.name) {
+            return Err(KemFailure::Refused(Box::new(refused_by_name(
+                kem.name,
+                cause.message,
+                cause.code,
+            ))));
+        }
+        let DecryptionKey::CompositeKem {
+            kem: engine,
+            private,
+        } = private
+        else {
+            return Err(other_key("not that composite"));
+        };
+        let ours = engine.id.to_lowercase();
+        if ours != kem.name {
+            return Err(other_key(&ours));
+        }
+        check_length("a")?;
+        return engine
+            .decapsulate(ciphertext, private)
+            .map_err(|e| KemFailure::Threw(e.to_string()));
+    }
+    let key = private.openssl().map_err(KemFailure::Threw)?;
+    let ours = key_type_of(key);
+    if ours != kem.name {
+        return Err(other_key(if ours.is_empty() {
+            "of no known type"
+        } else {
+            &ours
+        }));
+    }
+    check_length("an")?;
+    pq::decapsulate(key, ciphertext)
+        .map_err(|e| KemFailure::Threw(e.to_string()))
 }
 
 fn rsa_unwrap(
@@ -1256,13 +1937,14 @@ mod tests {
     fn every_cipher_and_transport_round_trips() {
         let rsa = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
         let cert = certificate(&rsa);
+        let rsa = DecryptionKey::from(rsa);
         let open = DecryptOptions {
             broken_algorithms: true,
             allows_legacy_hashes: true,
             ..DecryptOptions::default()
         };
         for cipher in BLOCK_CIPHERS {
-            for (transport, _) in KEY_TRANSPORTS {
+            for transport in KEY_TRANSPORTS.map(|t| t.name) {
                 let enc = encrypt_element(
                     PLAIN,
                     &cert,
@@ -1338,6 +2020,7 @@ mod tests {
             let key =
                 PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
             let cert = certificate(&key);
+            let key = DecryptionKey::from(key);
             for (wrap, _, _) in KEY_WRAPS {
                 let enc = encrypt_element(
                     PLAIN,
@@ -1353,6 +2036,25 @@ mod tests {
                 assert_eq!(d.key_transport, "ecdh-es");
             }
         }
+    }
+
+    #[test]
+    fn a_fragment_may_rely_on_the_callers_namespaces() {
+        let text = "<soap:Body/>";
+        assert!(!parses_as_fragment(text, &[]));
+        let scope = |name: &str, value: &str| {
+            vec![(name.to_string(), value.to_string())]
+        };
+        assert!(parses_as_fragment(text, &scope("xmlns:soap", "urn:a\"<&")));
+        assert!(!parses_as_fragment(text, &scope("soap", "urn:a")));
+        assert!(!declares_namespace("xmlns:a b"));
+    }
+
+    #[test]
+    fn a_length_is_read_as_parse_int_reads_it() {
+        assert_eq!(parse_int(" 32 octets"), Some(32.0));
+        assert_eq!(parse_int("x"), None);
+        assert_eq!(parse_int("-1"), Some(-1.0));
     }
 
     #[test]

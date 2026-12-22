@@ -461,9 +461,9 @@ impl KeySets {
             let keys = self.keys.clone();
             let mine = offered.clone();
             let realm_owned = realm.to_string();
-            let merge: KeyMerge = Box::new(move |current: Option<&str>| {
+            let merge: KeyMerge = Arc::new(move |current: Option<&str>| {
                 let next = match current {
-                    None => Some(mine),
+                    None => Some(mine.clone()),
                     Some(current) => {
                         let held: Json = keys
                             .open(current, LABEL)
@@ -775,9 +775,9 @@ impl KeySets {
                 let mine = cipher.clone();
                 let keys = self.keys.clone();
                 let realm_id = id.clone();
-                let merge: KeyMerge = Box::new(move |current: Option<&str>| {
+                let merge: KeyMerge = Arc::new(move |current: Option<&str>| {
                     let Some(current) = current else {
-                        return Ok(Some(mine));
+                        return Ok(Some(mine.clone()));
                     };
                     let held = keys
                         .open(current, LABEL)
@@ -794,7 +794,7 @@ impl KeySets {
                         );
                         Ok(None)
                     } else {
-                        Ok(Some(mine))
+                        Ok(Some(mine.clone()))
                     }
                 });
                 outcome = driver
@@ -842,9 +842,10 @@ impl KeySets {
 const PKI_LABEL: &str = "pki-hierarchy";
 
 /// The three-way merge of a hierarchy: `(base, mine, theirs)` opened,
-/// answering the row to write.
+/// answering the row to write. Asked again when the transaction it is made
+/// in is run again.
 pub type PkiMerge =
-    Box<dyn FnOnce(Option<Json>, Json, Option<Json>) -> Json + Send>;
+    Arc<dyn Fn(Option<Json>, Json, Option<Json>) -> Json + Send + Sync>;
 
 impl KeySets {
     /// `pkiAll()`: the scopes holding a hierarchy.
@@ -906,9 +907,9 @@ impl KeySets {
                     .and_then(|p| serde_json::from_str(&p).ok())
             };
             let keys2 = self.keys.clone();
-            let decide: KeyMerge = Box::new(move |current: Option<&str>| {
+            let decide: KeyMerge = Arc::new(move |current: Option<&str>| {
                 if current.map(str::to_string) == base_cipher {
-                    return Ok(Some(sealed));
+                    return Ok(Some(sealed.clone()));
                 }
                 let base = base_cipher.as_deref().and_then(&open);
                 let theirs = match current {
@@ -917,7 +918,7 @@ impl KeySets {
                     ),
                     None => None,
                 };
-                let merged = merge(base, mine, theirs);
+                let merged = merge(base, mine.clone(), theirs);
                 keys2
                     .seal(&merged.to_string(), PKI_LABEL, &id)
                     .map(Some)

@@ -122,6 +122,8 @@ pub struct RealmChange {
     pub cleared: Vec<String>,
     /// The retiring mark (#262) newly set. One-way: nothing unmarks.
     pub retiring: bool,
+    /// The store is not known to hold this realm.
+    pub new: bool,
 }
 
 /// The realm registry's half of a flush.
@@ -140,7 +142,28 @@ pub struct AppconfigDelta {
     pub cleared: Vec<String>,
 }
 
+impl RealmsDelta {
+    /// The removals and the rows, each in id order: the one order every
+    /// node's transaction locks them in.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn in_order(&self) -> (Vec<&String>, Vec<&RealmChange>) {
+        let mut removed: Vec<&String> = self.removed.iter().collect();
+        removed.sort();
+        let mut upserts: Vec<&RealmChange> = self.upserts.iter().collect();
+        upserts.sort_by_key(|c| c.row.get("id").and_then(Json::as_str));
+        (removed, upserts)
+    }
+}
+
 impl AppconfigDelta {
+    /// What is set, in key order, for the same reason.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn in_order(&self) -> Vec<(&String, &Json)> {
+        let mut out: Vec<_> = self.set.iter().collect();
+        out.sort_by_key(|(k, _)| *k);
+        out
+    }
+
     pub fn is_empty(&self) -> bool {
         self.set.is_empty() && self.cleared.is_empty()
     }
@@ -209,6 +232,7 @@ pub fn realm_change_of(row: &Json, was: Option<&Json>) -> Option<RealmChange> {
             set: overrides,
             cleared: Vec::new(),
             retiring: false,
+            new: true,
         });
     };
     let (set, cleared) = map_delta(&overrides, &overrides_of(was));
@@ -231,6 +255,7 @@ pub fn realm_change_of(row: &Json, was: Option<&Json>) -> Option<RealmChange> {
         set,
         cleared,
         retiring,
+        new: false,
     })
 }
 
@@ -240,6 +265,10 @@ pub struct Shadow {
     directory: IndexMap<String, IndexMap<String, String>>,
     realms: IndexMap<String, Json>,
     appconfig: Option<Map<String, Json>>,
+    /// The stored overrides this process refused and does not hold, by realm
+    /// (`''` for the process's own): in no diff, and written again by the one
+    /// store whose files are rewritten whole.
+    refused: IndexMap<String, Map<String, Json>>,
 }
 
 impl Shadow {
@@ -413,6 +442,7 @@ impl Shadow {
     pub fn advance_realms(&mut self, delta: &RealmsDelta) {
         for id in &delta.removed {
             self.realms.shift_remove(id);
+            self.refused.shift_remove(id);
         }
         for change in &delta.upserts {
             let id = change.row.get("id").and_then(Json::as_str).unwrap_or("");
@@ -454,6 +484,7 @@ impl Shadow {
             for (k, v) in &change.set {
                 overrides.insert(k.clone(), v.clone());
             }
+            self.accept(id, change.set.keys().chain(&change.cleared));
             obj.insert("overrides".to_string(), Json::Object(overrides));
             self.realms.insert(id.to_string(), was);
         }
@@ -472,6 +503,7 @@ impl Shadow {
     /// Forgets a realm: its row and its directory.
     pub fn forget_realm(&mut self, id: &str) {
         self.realms.shift_remove(id);
+        self.refused.shift_remove(id);
         self.directory.shift_remove(id);
     }
 
@@ -497,10 +529,78 @@ impl Shadow {
         for (k, v) in &delta.set {
             next.insert(k.clone(), v.clone());
         }
+        self.accept("", delta.set.keys().chain(&delta.cleared));
     }
 
-    /// Records the overrides as the store holds them.
-    pub fn set_appconfig(&mut self, overrides: Map<String, Json>) {
-        self.appconfig = Some(overrides);
+    /// Records the overrides as the store holds them, less the `refused`
+    /// keys, which this process did not take. A REFUSED ROW IN THE SHADOW
+    /// READS AS ONE CLEARED HERE, and the next flush would delete it from the
+    /// store for every process: one of these keeps what the shadow had for
+    /// it, which is what is in force here, and so is in no diff.
+    pub fn set_appconfig(
+        &mut self,
+        mut stored: Map<String, Json>,
+        refused: &[String],
+    ) {
+        let was = self.appconfig.take().unwrap_or_default();
+        let mut left = Map::new();
+        for key in refused {
+            if let Some(raw) = stored.shift_remove(key) {
+                left.insert(key.clone(), raw);
+            }
+            if let Some(held) = was.get(key) {
+                stored.insert(key.clone(), held.clone());
+            }
+        }
+        self.leave("", left);
+        self.appconfig = Some(stored);
+    }
+
+    /// The process-wide overrides as the store holds them, as far as this
+    /// process took them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn appconfig(&self) -> Map<String, Json> {
+        self.appconfig.clone().unwrap_or_default()
+    }
+
+    /// Records the stored overrides of a realm (`''` for the process) that
+    /// were refused here, in place of what was refused before.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn leave(&mut self, realm: &str, refused: Map<String, Json>) {
+        if refused.is_empty() {
+            self.refused.shift_remove(realm);
+        } else {
+            self.refused.insert(realm.to_string(), refused);
+        }
+    }
+
+    /// What a file written whole holds for a realm: the overrides in force
+    /// here, and the stored ones refused here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_refused(
+        &self,
+        realm: &str,
+        live: &Map<String, Json>,
+    ) -> Map<String, Json> {
+        let mut out = live.clone();
+        for (k, v) in self.refused.get(realm).into_iter().flatten() {
+            if !out.contains_key(k) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        out
+    }
+
+    /// Keys written from here since: what was refused of them is gone.
+    fn accept<'a>(
+        &mut self,
+        realm: &str,
+        keys: impl Iterator<Item = &'a String>,
+    ) {
+        if let Some(left) = self.refused.get_mut(realm) {
+            for key in keys {
+                left.shift_remove(key);
+            }
+        }
     }
 }

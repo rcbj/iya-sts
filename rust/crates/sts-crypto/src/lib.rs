@@ -10,6 +10,7 @@
 
 pub mod algorithms;
 pub mod b64;
+pub mod composite_kem;
 pub mod content_hash;
 pub mod cose;
 pub mod der_lite;
@@ -29,8 +30,11 @@ pub mod random;
 pub mod raw_sig;
 pub mod secrets;
 pub mod signature_policy;
+pub mod signer;
 pub mod sigstore;
 pub mod webauthn;
+pub mod wss_keys;
+pub mod xml_composites;
 pub mod xmldsig;
 pub mod xmlenc;
 
