@@ -58,6 +58,7 @@ const AUTHORIZATION_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -104,6 +105,7 @@ const ASSERTION_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -171,6 +173,7 @@ const TOKEN_ENDPOINT_AUTH_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -198,6 +201,7 @@ const INTROSPECTION_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -244,6 +248,7 @@ const REQUEST_OBJECT_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -303,6 +308,15 @@ const DPOP_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "ML-DSA-44",
     "ML-DSA-65",
     "ML-DSA-87",
+    "SLH-DSA-SHA2-128s",
+    "SLH-DSA-SHAKE-128s",
+    "ML-DSA-44-ES256",
+    "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
+    "ML-DSA-87-ES384",
+    "ML-DSA-44-Ed25519",
+    "ML-DSA-65-Ed25519",
+    "ML-DSA-87-Ed448",
 ];
 
 const GRANT_MANAGEMENT_ACTIONS_SUPPORTED: &[&str] =
@@ -724,6 +738,7 @@ pub(crate) const USERINFO_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -1026,8 +1041,8 @@ pub fn signed_metadata_claims(meta: &Json, now_s: i64) -> Map<String, Json> {
     let mut claims = meta.as_object().cloned().unwrap_or_default();
     let issuer = meta.get("issuer").cloned().unwrap_or(Json::Null);
     claims.insert("sub".into(), issuer.clone());
+    claims.insert("iss".into(), issuer);
     claims.insert("iat".into(), json!(now_s));
     claims.insert("exp".into(), json!(now_s + 3600));
-    claims.insert("iss".into(), issuer);
     claims
 }

@@ -37,6 +37,15 @@ pub trait Clients: Send + Sync {
     /// `declaredFlowsOf(clientId)`: `{ grant_types, response_types }`, each
     /// a list or null, or `None` where neither is declared.
     fn declared_flows_of(&self, client_id: &str) -> Option<Json>;
+    /// `allowedResponseModesOf(clientId)`: the stored `oauthResponseMode`
+    /// (#2247), or `None` where the client lists none. What an empty list
+    /// stands for is the endpoint's question ([`derived_response_modes`]).
+    fn allowed_response_modes_of(
+        &self,
+        _client_id: &str,
+    ) -> Option<Vec<String>> {
+        None
+    }
     /// `allowedScopesOf(clientId)`: `oauthAllowedScope`, or `None` where
     /// the client declares none.
     fn allowed_scopes_of(&self, _client_id: &str) -> Option<Vec<String>> {
@@ -121,6 +130,42 @@ pub trait Clients: Send + Sync {
     fn name_of(&self, client_id: &str) -> String {
         client_id.to_string()
     }
+}
+
+/// `FLOW_RESPONSE_MODES`, in Node's order.
+const FLOW_RESPONSE_MODES: [&str; 7] = [
+    "query",
+    "fragment",
+    "form_post",
+    "jwt",
+    "query.jwt",
+    "fragment.jwt",
+    "form_post.jwt",
+];
+
+/// `derivedResponseModesOf()` (ASVS 5.0.0 10.4.12): the response modes the
+/// response types a client declares need, RFC 7591's `code` where it
+/// declares none. `form_post`, and JARM's twin of each mode, carry the same
+/// response no less safely than the default mode, so they are always in it;
+/// what it leaves out is the other family, a `code` client's fragment.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn derived_response_modes(flows: Option<&Json>) -> Vec<String> {
+    let mut types = values_of(flows.and_then(|f| f.get("response_types")));
+    if types.is_empty() {
+        types.push("code".to_string());
+    }
+    let in_query = |t: &String| t == "code" || t == "none";
+    let query = types.iter().any(in_query);
+    let fragment = types.iter().any(|t| !in_query(t));
+    FLOW_RESPONSE_MODES
+        .iter()
+        .filter(|mode| match **mode {
+            "query" | "query.jwt" => query,
+            "fragment" | "fragment.jwt" => fragment,
+            _ => true,
+        })
+        .map(|mode| mode.to_string())
+        .collect()
 }
 
 /// The attribute the provenance of a return address is kept in.
@@ -557,6 +602,25 @@ impl Clients for RegisterClients {
             return None;
         }
         Some(json!({ "grant_types": grants, "response_types": responses }))
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn allowed_response_modes_of(
+        &self,
+        client_id: &str,
+    ) -> Option<Vec<String>> {
+        let loaded = self.registry.load(client_id);
+        if !loaded.known {
+            return None;
+        }
+        let mut modes: Vec<String> = Vec::new();
+        for one in values_of(loaded.record.fields.get("oauthResponseMode")) {
+            let one = one.trim().to_string();
+            if !one.is_empty() && !modes.contains(&one) {
+                modes.push(one);
+            }
+        }
+        (!modes.is_empty()).then_some(modes)
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
