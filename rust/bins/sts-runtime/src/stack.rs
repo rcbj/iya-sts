@@ -944,6 +944,7 @@ impl Stack {
         });
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                trust: trust.clone(),
                 audit: audit.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1227,6 +1228,7 @@ impl Stack {
                 },
                 authority.clone(),
             );
+            self.trust.enrolled_by(families.core.clone());
             // The families' acts on `/admin-api`, once they exist.
             self.admin.families.install(
                 authority.clone(),

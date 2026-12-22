@@ -26,7 +26,8 @@ use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
-    expiry_field, Merge, RealmMap, Retain, SharedMap, StoreHandles, StoreSpec,
+    expiry_field, Merge, RealmMap, Reason, Retain, SharedMap, StoreHandles,
+    StoreSpec,
 };
 use sts_core::settings::Settings;
 use sts_directory::{Directory, LiveIndex};
@@ -57,6 +58,8 @@ use sts_trust::rules::{ParanoidWriteRule, Rules};
 use sts_trust::signers::SignerTruststore;
 use sts_trust::truststores::{Sources, Truststores};
 use sts_trust::Fault;
+
+mod clients;
 
 use crate::outbound::{
     LibraryBuilds, OutboundDoor, Parts as OutboundParts, RootStore,
@@ -661,12 +664,14 @@ impl ChainStore for TrustChains {
         let Some(row) = update(was.as_ref()) else {
             return;
         };
-        // The newest is the last.
-        if was.is_some() {
-            self.rows.delete(key);
-        } else if self.rows.len() >= max {
+        // A row held is replaced and never taken out first, so nobody reads
+        // it as missing in between. Every row lives as long as the next, so
+        // the one that ends first was written first.
+        if was.is_none() && self.rows.len() >= max {
             let surplus = self.rows.len() + 1 - max;
-            for (old, _) in self.rows.entries().into_iter().take(surplus) {
+            let mut rows = self.rows.entries();
+            rows.sort_by_key(|(_, row)| row.until);
+            for (old, _) in rows.into_iter().take(surplus) {
                 self.rows.delete(&old);
             }
         }
@@ -805,6 +810,9 @@ pub struct Trust {
     pub truststores: Arc<Truststores>,
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
+    enrolled: OnceLock<Arc<sts_enroll::core::Core>>,
+    registry: Arc<RealmRegistry>,
+    mode: Arc<Mode>,
 }
 
 impl Trust {
@@ -878,6 +886,10 @@ impl Trust {
                     StoreSpec {
                         retain: Retain::Age,
                         expires_at: Some(expiry_field(Some("until"), 1.0)),
+                        independent: Some(Reason::new(
+                            "what a handshake presented is a fact whatever \
+                             becomes of a request made over it",
+                        )),
                         ..StoreSpec::persisted("tls.presentedChains")
                     },
                 ),
@@ -924,6 +936,9 @@ impl Trust {
             truststores,
             authority: own,
             client,
+            enrolled: OnceLock::new(),
+            registry: from.registry.clone(),
+            mode: from.mode.clone(),
         }
     }
 
@@ -935,6 +950,10 @@ impl Trust {
                 StoreSpec {
                     merge: Merge::Own,
                     observation: true,
+                    independent: Some(Reason::new(
+                        "a certificate refused was refused, and the request \
+                         it was counted in is the one undone",
+                    )),
                     ..StoreSpec::persisted(COUNTS)
                 },
             ),
@@ -1072,4 +1091,4 @@ impl Trust {
 }
 
 #[cfg(test)]
-mod tests;
+mod trust_tests;
