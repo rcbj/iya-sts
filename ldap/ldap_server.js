@@ -7659,6 +7659,17 @@ const DID_SHAPED = /^did:[a-z0-9]+:/i;
 // was accepted for, and spiffe_auth.js parses before it accepts.
 const SPIFFE_SHAPED = /^spiffe:\/\//i;
 
+// THE NAME A GROUP GOES BY: its cn, else the cn its OWN RDN gives it, and
+// never one further up its DN (2026-12-22): a group kept under another is not
+// that one. `rolesOf()` grants a console role by this name.
+function groupNameOf(entry) {
+  log.debug("Entering groupNameOf().");
+  const name = (entry.attributes.cn || [])[0] ||
+    SecurityOperations.rdnNames(entry.dn, 'cn')[0] || '';
+  log.debug("Leaving groupNameOf().");
+  return name;
+}
+
 // The CN out of a DN, unescaped, or '' where there is none. Used when the
 // certificate's own commonName was not passed — the DN always carries it if the
 // subject has one, so there is no second source to disagree with.
@@ -11207,7 +11218,7 @@ function groupsFor(dn) {
     const presence = memberPresenceOf(entry);
     const row = {
       dn: entry.dn,
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       description: (entry.attributes.description || [])[0] || '',
       objectClass: (entry.attributes.objectclass || []).slice(0),
@@ -11280,7 +11291,7 @@ function groupsFor(dn) {
   out.found = true;
   out.group = {
     dn: stored.dn,
-    cn: (stored.attributes.cn || [])[0] || commonNameOf(stored.dn),
+    cn: groupNameOf(stored),
     rule: rule,
     origin: stored.origin || 'unstated',
     createdAt: stored.createdAt,
@@ -11619,7 +11630,7 @@ function buildGroupIndex(uncounted) {
       // in a token is the cn on the page. An entry under ou=groups with no cn
       // still has a name — its RDN — and a group with no name in a claim would
       // be an empty string in a list.
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       policies: policies
     });
@@ -13149,8 +13160,9 @@ function boundDnHoldsRole(boundDn, role) {
     if (!stored) {
       return false;
     }
-    return rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                        realms.DEFAULT_ID), role);
+    // BY ITS DN, never by the name it carries (2026-12-22): a name is an
+    // attribute an administrator can write, and a role is held by an entry.
+    return rolesGrant(adminRbac.rolesOf(stored.dn, realms.DEFAULT_ID), role);
   })();
   log.debug('Leaving boundDnHoldsRole(). ' + answer);
   return answer;
@@ -13175,8 +13187,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
     log.debug('Leaving boundDnHoldsRealmRole(). Not in this realm.');
     return false;
   }
-  const answer = rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                              here), role);
+  // By its DN, for boundDnHoldsRole()'s reason.
+  const answer = rolesGrant(adminRbac.rolesOf(stored.dn, here), role);
   log.debug('Leaving boundDnHoldsRealmRole(). ' + answer);
   return answer;
 }
@@ -13192,7 +13204,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //
 //   * an entry under a Directory → Policies container (`ou=passwordPolicies`
 //     and the rest, read off the kinds);
-//   * the Security Administrator's group itself, whatever the operation;
+//   * the Security Administrator's group itself, whatever the operation, and
+//     the role's entry in the register (`cn=SECURITY_ADMIN,ou=roles`);
 //   * a policy REFERENCE attribute (an application's, a group's or a
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
@@ -13202,13 +13215,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
 // only, as everything here: development binds any DN with any password.
-// `_changedValues` is the add's or modify's attribute values by lower-cased
-// type; a delete and a rename have none. Nothing reads them since #1622: the
-// one value they were read for, a `memberOf` naming the role's group, is a
-// back-link no client may write (ALWAYS_PROTECTED_OPERATIONAL), and a
-// self-written one grants nothing anywhere.
+// `changedValues` is the add's or modify's attribute values by lower-cased
+// type, and a rename's new cn; a delete has none. Only the cn is read.
 // ---------------------------------------------------------------------------
-function securityNeedOf(operation, dn, changedTypes, _changedValues,
+function securityNeedOf(operation, dn, changedTypes, changedValues,
                         boundDn) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
@@ -13224,7 +13234,27 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   const securityCn = String(config.value(
     SecurityOperations.SECURITY_GROUP_SETTING) || '').trim();
   const securityDn = securityCn ? normalizeDn(groupDnFor(securityCn)) : '';
-  if (securityDn && target === securityDn) {
+  // BY ITS NAME TOO, as `rolesOf()` reads it: a group of that cn confers the
+  // role wherever it sits, so the name is asked of the DN, of what the entry
+  // holds and of what the write would give it (a rename's new RDN included).
+  const held = getEntry(dn);
+  const names = [].concat((held && held.attributes.cn) || [],
+                          (changedValues && changedValues.cn) || []);
+  const isNamed = function (wanted) {
+    log.debug('Entering isNamed().');
+    log.debug('Leaving isNamed().');
+    return SecurityOperations.rdnNames(dn, 'cn').concat(names)
+      .some(function (one) {
+        return SecurityOperations.sameName(one, wanted);
+      });
+  };
+  if (isUnder(dn, rolesDn()) &&
+      isNamed(SecurityOperations.REGISTER_ROLE)) {
+    log.debug('Leaving securityNeedOf(). The role itself.');
+    return 'it is ' + SecurityOperations.REGISTER_ROLE + ', the Security ' +
+           'Administrator\'s role';
+  }
+  if (securityDn && (target === securityDn || isNamed(securityCn))) {
     log.debug('Leaving securityNeedOf(). The role\'s group.');
     return 'it is ' + securityCn + ', the Security Administrator\'s group';
   }
@@ -13243,8 +13273,7 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
     if (stored && isPersonEntry(stored) &&
-        adminRbac.holdsSecurity(consoleKeyFor(stored.dn, stored),
-                                realms.currentId())) {
+        adminRbac.holdsSecurity(stored.dn, realms.currentId())) {
       log.debug('Leaving securityNeedOf(). A holder\'s entry.');
       return 'it is the entry of a person who holds the Security ' +
              'Administrator\'s role';
@@ -13294,8 +13323,10 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
       ': protected fields, in every mode'), dn);
 }
 
+// `movedTo` is a rename's new DN: what the entry would be there is asked as
+// what it is here is.
 function directoryWriteRefusal(req, operation, dn, changedTypes,
-                               changedValues) {
+                               changedValues, movedTo) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
   if (!mode.authorizesDirectoryWrites()) {
     log.debug('Leaving directoryWriteRefusal(). This mode does not authorize ' +
@@ -13314,7 +13345,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
   }
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
   const securityNeed = securityNeedOf(operation, dn, changedTypes,
-                                      changedValues, boundDn);
+                                      changedValues, boundDn) ||
+    (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
+             : '');
   if (securityNeed) {
     if (boundDnHoldsRole(boundDn, 'security') ||
         boundDnHoldsRealmRole(boundDn, 'security')) {
@@ -20581,7 +20614,8 @@ function guardMessages(socket) {
     refused: function (one, refusal) {
       log.debug("Entering refused().");
       // Before the guard's destroy(), whose `close` writes the row (#2603).
-      noteConnectionEnding(one, 'message-too-large');
+      noteConnectionEnding(one, refusal.reason === 'not-ldap'
+        ? 'not-ldap' : 'message-too-large');
       const now = Date.now();
       if (now - messageRefusalLoggedAt < 60000) {
         messageRefusalsUnlogged += 1;
@@ -20595,6 +20629,8 @@ function guardMessages(socket) {
                (refusal.reason === 'indefinite'
                  ? 'a message used BER\'s indefinite length, which LDAP ' +
                    'does not allow'
+                 : refusal.reason === 'not-ldap'
+                 ? 'what it sent is not an LDAP message'
                  : 'a message declared ' + refusal.declared + ' bytes, ' +
                    'over the ' + refusal.limit + ' allowed ' +
                    (refusal.bound ? '(ldap.maxMessageBytes)'
@@ -20711,6 +20747,8 @@ const CONNECTION_END_SENTENCES = {
   'sign-out': 'was closed by this service on a sign-out',
   'message-too-large': 'was closed by this service: a message was over ' +
                        'the size limit',
+  'not-ldap': 'was closed by this service: what it sent was not an LDAP ' +
+              'message',
   'error': 'ended on a connection error'
 };
 
@@ -20783,7 +20821,7 @@ function recordConnectionEnd(socket, reason) {
   const unbind = reason === 'unbind';
   const why = unbind ? 'unbind'
     : (CONNECTION_END_SENTENCES[reason] ? reason : 'client-closed');
-  const refused = why === 'message-too-large';
+  const refused = why === 'message-too-large' || why === 'not-ldap';
   const secure = !!socket.encrypted;
   const protocol = secure ? 'LDAPS' : 'LDAP';
   const mechanism = String(socket.stsBindMechanism || '');
@@ -23356,6 +23394,46 @@ function stampLdapRegistration(req, dn, attributes) {
   log.debug('Leaving stampLdapRegistration(). ' + attributes.appRegisteredBy);
 }
 
+// A NAME IS ONE PERSON'S (2026-12-22). The add refuses a username another
+// entry under `ou=users` holds; a modify or a rename that would give an entry
+// one is refused the same way, for the names `personNameOf()` files a person
+// under. `before` and `after` are attributes by lower-cased type, and only a
+// name the write brings is asked about. Answers the entry that holds it, or
+// null.
+const PERSON_NAME_ATTRIBUTES = ['uid', 'x509subject', 'didsubject',
+                                'spiffesubject'];
+function nameHeldByAnother(dn, before, after) {
+  log.debug('Entering nameHeldByAnother(). ' + dn);
+  const self = normalizeDn(dn);
+  let holder = null;
+  PERSON_NAME_ATTRIBUTES.forEach(function (attribute) {
+    const had = (before[attribute] || []).map(function (one) {
+      return String(one).trim().toLowerCase();
+    });
+    (after[attribute] || []).forEach(function (one) {
+      const name = String(one).trim();
+      if (holder || !name || had.indexOf(name.toLowerCase()) >= 0) {
+        return;
+      }
+      const found = attribute === 'uid' ? existingUserEntry(name)
+                                        : locateEntry(name).stored;
+      if (found && normalizeDn(found.dn) !== self) {
+        holder = found;
+      }
+    });
+  });
+  log.debug('Leaving nameHeldByAnother(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
+function refuseHeldName(req, operation, dn, holder) {
+  log.debug('Entering refuseHeldName().');
+  log.debug('Leaving refuseHeldName().');
+  return ldapRefusal(req, 'STS-LDAP-0005', 'a ' + operation + ' of ' + dn +
+    ' named a username ' + holder.dn + ' already holds',
+    new ldap.EntryAlreadyExistsError(holder.dn), dn);
+}
+
 // The values an add or a modify writes, by lower-cased attribute type, for
 // `securityNeedOf()` (#645).
 function ldapValuesByType(rows) {
@@ -24358,6 +24436,13 @@ function ldapModifyNow(req, res, next) {
           dn));
     }
   }
+  // A name is one person's: see nameHeldByAnother().
+  const modifyHolder = isPersonEntry(stored)
+    ? nameHeldByAnother(stored.dn, stored.attributes, working) : null;
+  if (modifyHolder) {
+    log.debug('Leaving the LDAP modify handler. The name is taken.');
+    return next(refuseHeldName(req, 'modify', dn, modifyHolder));
+  }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
   // does not see a modify.
@@ -24660,7 +24745,8 @@ server.modifyDN('', function (req, res, next) {
                       parentDn(dn);
   const target = newRdn + (newSuperior ? ',' + newSuperior : '');
   log.info('ldap: MODIFYDN ' + dn + ' -> ' + target);
-  const renameRefusal = directoryWriteRefusal(req, 'rename', dn);
+  const renameRefusal = directoryWriteRefusal(req, 'rename', dn, [],
+    { cn: SecurityOperations.rdnNames(newRdn, 'cn') }, target);
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
@@ -24758,6 +24844,21 @@ server.modifyDN('', function (req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0018', 'a rename of ' + dn +
       ' would have moved it into another trust realm',
       new ldap.AffectsMultipleDsasError(target), dn));
+  }
+  // A name is one person's: see nameHeldByAnother(). An entry moved into
+  // `ou=users` brings every name it carries.
+  if (normalizeDn(parentDn(target)) === normalizeDn(usersDn())) {
+    const newNames = Object.assign({}, stored.attributes);
+    newNames.uid = (newNames.uid || []).concat(
+      rdnPairs(splitRdns(target)[0] || '').map(function (pair) {
+        return unescapeDnValue(pair.value);
+      }));
+    const renameHolder = nameHeldByAnother(dn, isPersonEntry(stored)
+      ? stored.attributes : {}, newNames);
+    if (renameHolder) {
+      log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
+      return next(refuseHeldName(req, 'rename', dn, renameHolder));
+    }
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';

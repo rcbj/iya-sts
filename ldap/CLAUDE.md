@@ -3848,7 +3848,8 @@ connection, from `recordConnectionEnd()`:
   `close` with `detail.reason`: `sign-out` (noted by `dropConnectionsFor()`
   before its `destroy()`, so a worker's header and another node's
   instruction say it too), `message-too-large` (noted by the size guard's
-  `refused`; the row is `refused` and coded `STS-LDAP-0227`), `error` (the
+  `refused`; the row is `refused` and coded `STS-LDAP-0227`) or `not-ldap`
+  (the same guard, for bytes that are no LDAP message), `error` (the
   socket's `error` event, because ldapjs destroys an erring socket with no
   error and `close`'s `hadError` is then false), or `client-closed`. The
   first reason noted wins (`noteConnectionEnding()`).
@@ -3915,8 +3916,8 @@ arrived, so one unauthenticated connection could make the process hold
 whatever it declared. `ldap/ldap_message_guard.ts` reads each message's tag
 and length from the stream and closes the connection (`STS-LDAP-0227`, one
 line a minute) when it is over `ldap.maxMessageBytesBeforeBind` (128 KiB)
-before a bind or `ldap.maxMessageBytes` (5 MiB) after, or uses the indefinite
-length. **It is done here, not in the fork, and patches nothing**: the
+before a bind or `ldap.maxMessageBytes` (5 MiB) after, uses the indefinite
+length, or is not an LDAP message at all (a first octet other than 0x30). **It is done here, not in the fork, and patches nothing**: the
 `connection`/`secureConnection` handler that holds the socket runs after
 ldapjs's own (registered when `createServer()` ran), finds the `data` listener
 ldapjs added, and moves it behind the guard (`guardMessages()`). The raw
