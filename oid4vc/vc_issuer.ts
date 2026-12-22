@@ -2540,8 +2540,9 @@ class VcIssuer {
       stored.agentDn, stored.agentId, stored.agent];
     let text = '';
     for (let i = 0; i < fields.length; i++) {
-      if (typeof fields[i] === 'string' && fields[i].trim()) {
-        text = fields[i].trim();
+      const field = fields[i];
+      if (typeof field === 'string' && field.trim()) {
+        text = field.trim();
         break;
       }
     }
