@@ -936,7 +936,7 @@ impl Stack {
                 tokens: Some(tokens),
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
-                surfaces,
+                surfaces: surfaces.clone(),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
@@ -984,6 +984,7 @@ impl Stack {
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),
+            surfaces: surfaces.clone(),
             audit: audit.clone(),
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),

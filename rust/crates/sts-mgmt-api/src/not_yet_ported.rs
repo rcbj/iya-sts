@@ -374,7 +374,6 @@ macro_rules! not_yet_ported {
         | Operation::EmitRiscEvent
         | Operation::ResetRiscAccount
         | Operation::ClearRiscAccounts
-        | Operation::GetScim
         | Operation::GetCertificates
         | Operation::GetPkiTrust
         | Operation::AddSignerTrustAnchors
@@ -396,7 +395,6 @@ macro_rules! not_yet_ported {
         | Operation::ImportPkiCa
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
-        | Operation::GetScimMonitor
         | Operation::GetSignals
         | Operation::ClearSignalsInbox
         | Operation::GetTruststore

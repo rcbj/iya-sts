@@ -54,7 +54,15 @@ pub fn read_body(raw: &str) -> Result<Option<Value>, ScimError> {
     let syntax =
         |detail| ScimError::new(400, Some(ScimType::InvalidSyntax), detail);
     let parsed: Value = serde_json::from_str(raw).map_err(|e| {
-        syntax(format!("The request body is not JSON: {e}"))
+        // The commonest one in V8's words; the rest in serde's.
+        let why = e.to_string();
+        let cut_short = e.is_eof() && !why.contains("parsing a string");
+        let why = if cut_short {
+            "Unexpected end of JSON input".to_string()
+        } else {
+            why
+        };
+        syntax(format!("The request body is not JSON: {why}"))
             .coded(codes::STS_SCIM_0002)
     })?;
     check_document(&parsed)
