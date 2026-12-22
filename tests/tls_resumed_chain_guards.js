@@ -48,7 +48,12 @@
 //      sharing the key it is demoted as in product;
 //   E. a listener with tickets of its own: a good session whose row is gone
 //      is demoted and makes no barrier (a lost row only demotes), and a
-//      refused one is demoted.
+//      refused one is demoted;
+//   F. the hash guard is a kind of its own (the review of #3137): a session
+//      made in development from a SHA-224 Intermediate's chain is demoted
+//      once resumed in product, a good chain's is not, and one made under
+//      `tls.acceptSha224ClientCertificates` verifies resumed while it is
+//      on and is demoted once it is off.
 //
 // Every anchor this file adds is removed before it returns, and every
 // setting it overrides is cleared.
@@ -535,7 +540,47 @@ async function run(t) {
             'product, the same listener: a session resumed from a demoted ' +
             'handshake is demoted — it has no row', JSON.stringify(
               ownWeakResumed));
+
+    // -----------------------------------------------------------------------
+    t.log.info('F. the hash guard is its own kind, asked when asked NOW');
+    // -----------------------------------------------------------------------
+    // A SHA-224 Intermediate's chain verifies in development and under
+    // `tls.acceptSha224ClientCertificates`, so its tickets must not say the
+    // hash guard passed: once the guard is asked again, a resumption of
+    // one is demoted as a full handshake is (the review of #3137).
+    config.setOverride('global.mode', 'development');
+    const devWeak = await ask(own.a, weakChain, null, true);
+    const devGood = await ask(own.a, good, null, true);
+    config.setOverride('global.mode', 'product');
+    const weakInProduct = await ask(own.a, weakChain, devWeak.session, true);
+    t.check(devWeak.line === 'verified' && weakInProduct.resumed &&
+            weakInProduct.line === 'unverified',
+            'F. a session made in development from a SHA-224 ' +
+            'Intermediate\'s chain is demoted once resumed in product',
+            JSON.stringify({ made: devWeak.line, resumed: weakInProduct }));
+    const goodInProduct = await ask(own.a, good, devGood.session, true);
+    t.check(goodInProduct.resumed && goodInProduct.line === 'verified',
+            'F. the control: a good chain\'s session made in development ' +
+            'still verifies resumed in product', JSON.stringify(
+              goodInProduct));
+    config.setOverride('tls.acceptSha224ClientCertificates', true);
+    const admittedMade = await ask(own.a, weakChain, null, true);
+    const admittedOn = await ask(own.a, weakChain, admittedMade.session,
+                                 true);
+    t.check(admittedMade.line === 'verified' && admittedOn.resumed &&
+            admittedOn.line === 'verified',
+            'F. with the setting on, a chain it admits verifies, and so ' +
+            'does a resumption of it', JSON.stringify({
+              made: admittedMade.line, resumed: admittedOn }));
+    const admittedAgain = await ask(own.a, weakChain, null, true);
+    config.clearOverride('tls.acceptSha224ClientCertificates');
+    const admittedOff = await ask(own.a, weakChain, admittedAgain.session,
+                                  true);
+    t.check(admittedOff.resumed && admittedOff.line === 'unverified',
+            'F. and once the setting is off, a session made while it was ' +
+            'on is demoted', JSON.stringify(admittedOff));
   } finally {
+    config.clearOverride('tls.acceptSha224ClientCertificates');
     capture.stop();
     tickets.sharesKey = realSharesKey;
     sharing.clear();
