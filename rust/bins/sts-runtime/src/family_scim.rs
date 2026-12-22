@@ -187,6 +187,39 @@ impl People {
             && (marked || realm::current_id() == realm::DEFAULT_ID)
     }
 
+    // Whether somebody else has been given, since the caller looked, the
+    // name or the federated subject this write gives: the look and the
+    // write are one act only here. The caller looks again and says whose
+    // it is.
+    fn belongs_to_another(
+        tree: &Tree,
+        r: usize,
+        stored: &Entry,
+        attributes: &Attributes,
+    ) -> bool {
+        let given = |name: &str| -> Vec<&String> {
+            attributes
+                .iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                .flat_map(|(_, v)| v)
+                .filter(|v| !stored.values(name).contains(v))
+                .collect()
+        };
+        let names = given("uid").into_iter().any(|name| {
+            tree.existing_user_entry(r, name)
+                .is_some_and(|e| dn_key(&e.dn) != dn_key(&stored.dn))
+        });
+        let links = given("federationlink");
+        names
+            || (!links.is_empty()
+                && tree.realms()[r].entries.values().any(|e| {
+                    e.values("federationlink")
+                        .iter()
+                        .any(|v| links.contains(&v))
+                        && dn_key(&e.dn) != dn_key(&stored.dn)
+                }))
+    }
+
     // `securityRosterDn()`.
     fn roster_dn(&self, tree: &Tree, r: usize) -> String {
         let name = self.setting("admin.securityGroup");
@@ -548,14 +581,16 @@ impl People {
         }));
     }
 
-    // `claimCreate()`: one scope and value, waited for while somebody else
-    // is making it.
+    // `claimCreate()`: one scope and value, waited for while another
+    // request of this process has it, and claimed from every other node.
+    // Node asks the store again for five seconds; here a name another node
+    // is making is refused at once.
     fn claim_name(
         &self,
         scope: &str,
         value: &str,
         what: &str,
-    ) -> Result<Json, NotHeld> {
+    ) -> Result<(String, Json), NotHeld> {
         use sts_cluster::scheduler::ClaimRefused;
         if value.len() > 1024 {
             let head: String = what.chars().take(48).collect();
@@ -564,41 +599,44 @@ impl People {
                  create of. Choose a shorter name."
             )));
         }
+        let taken = || {
+            NotHeld::Taken(format!(
+                "\"{what}\" is being created by another request at this \
+                 moment. One entry per name: it was not created twice."
+            ))
+        };
         let realm_id = realm::current_id();
-        let began = std::time::Instant::now();
-        loop {
-            let asked = self
-                .shared
-                .deps
-                .claims
-                .claim(scope, value, &realm_id, 120_000.0);
-            match self.runtime.block_on(asked) {
-                Ok(claim) => return Ok(claim.handle),
-                Err(ClaimRefused::Store(e)) => {
-                    tracing::error!(
-                        "{}ldap: a create's claim could not be asked for: {e}",
-                        tag(codes::STS_LDAP_0093)
-                    );
-                    return Err(NotHeld::Store(format!(
-                        "This service could not confirm that \"{what}\" is \
-                         not being created by another request at this \
-                         moment, so it was not created. Try again."
-                    )));
-                }
-                Err(ClaimRefused::Held)
-                    if began.elapsed().as_millis() < 5000 =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                Err(ClaimRefused::Held) => {
-                    return Err(NotHeld::Taken(format!(
-                        "\"{what}\" is being created by another request at \
-                         this moment. One entry per name: it was not created \
-                         twice."
-                    )));
-                }
-            }
+        let name = format!("{realm_id}\n{scope}\n{value}");
+        let names = &self.shared.names;
+        if !names.take(&name, std::time::Duration::from_secs(5)) {
+            return Err(taken());
         }
+        let asked = self
+            .shared
+            .deps
+            .claims
+            .claim(scope, value, &realm_id, 120_000.0);
+        self.runtime
+            .block_on(asked)
+            .map(|claim| (name.clone(), claim.handle))
+            .map_err(|why| {
+                names.give_back(&name);
+                match why {
+                    ClaimRefused::Held => taken(),
+                    ClaimRefused::Store(e) => {
+                        tracing::error!(
+                            "{}ldap: a create's claim could not be asked \
+                             for: {e}",
+                            tag(codes::STS_LDAP_0093)
+                        );
+                        NotHeld::Store(format!(
+                            "This service could not confirm that \"{what}\" \
+                             is not being created by another request at \
+                             this moment, so it was not created. Try again."
+                        ))
+                    }
+                }
+            })
     }
 }
 
@@ -693,14 +731,16 @@ fn without_instants(held: &Attributes) -> Attributes {
 struct HeldNames {
     shared: Arc<Shared>,
     runtime: Handle,
-    handles: Vec<Json>,
+    // Each by its name in this process and its claim's handle.
+    handles: Vec<(String, Json)>,
 }
 
 impl HeldNames {
     fn release(&mut self) {
-        for handle in std::mem::take(&mut self.handles) {
+        for (name, handle) in std::mem::take(&mut self.handles) {
             self.runtime
                 .block_on(self.shared.deps.claims.release(&handle));
+            self.shared.names.give_back(&name);
         }
     }
 }
@@ -717,12 +757,15 @@ impl Held for HeldNames {
         let handles = std::mem::take(&mut self.handles);
         let shared = self.shared.clone();
         self.runtime.spawn(async move {
-            if let Err(e) = shared.deps.persistence.settle_writes().await {
+            let written = shared.deps.persistence.settle_writes().await;
+            if let Err(e) = &written {
                 tracing::debug!("ldap: a create's claim runs out: {e}");
-                return;
             }
-            for handle in &handles {
-                shared.deps.claims.release(handle).await;
+            for (name, handle) in &handles {
+                if written.is_ok() {
+                    shared.deps.claims.release(handle).await;
+                }
+                shared.names.give_back(name);
             }
         });
     }
@@ -958,6 +1001,9 @@ impl Directory for People {
                         code: Some(codes::STS_LDAP_0048),
                         why: "notAPerson".to_string(),
                     }));
+                }
+                if Self::belongs_to_another(&tree, r, &stored, attributes) {
+                    return Err(WriteRefused::Changed);
                 }
                 let mut held = attributes.clone();
                 // `verifyWrittenMail()`: an address a trusted source wrote.
@@ -2030,7 +2076,7 @@ pub struct Scim {
 
 impl Scim {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(shared: Arc<Shared>) -> Arc<dyn Family> {
+    pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let attributes = Arc::new(PersonAttributes::new(
             shared.door.dir().clone(),
             shared.deps.settings.clone(),
@@ -2646,5 +2692,52 @@ impl Family for Scim {
             body,
             code: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_is_answered_only_where_it_is_preferred() {
+        assert!(prefers_json("application/json"));
+        assert!(prefers_json("application/json, text/html;q=0.5"));
+        assert!(!prefers_json("text/html, application/json;q=0.9"));
+        assert!(!prefers_json("*/*"));
+        assert!(!prefers_json(""));
+    }
+
+    // Two requests looked before either wrote: the second write finds it.
+    #[test]
+    fn a_name_or_a_subject_somebody_has_is_not_written_twice() {
+        let _own = ProtectedFields::enter_directory();
+        let mut tree = Tree::new("dc=example,dc=com");
+        let users = tree.users_dn(0);
+        let of = |uid: &str, link: &str| -> Attributes {
+            [
+                ("uid", uid),
+                ("cn", uid),
+                ("sn", uid),
+                ("federationlink", link),
+            ]
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k.to_string(), vec![v.to_string()]))
+            .collect()
+        };
+        for (name, link) in [("ann", "partner - s1"), ("bob", "")] {
+            let dn = format!("uid={name},{users}");
+            tree.put_entry(0, &dn, &pairs_of(&of(name, link)), None, None)
+                .unwrap();
+        }
+        let bob = tree.get(0, &format!("uid=bob,{users}")).unwrap().clone();
+        let taken = |held: &Attributes| {
+            People::belongs_to_another(&tree, 0, &bob, held)
+        };
+        assert!(taken(&of("ann", "")));
+        assert!(taken(&of("bob", "partner - s1")));
+        assert!(!taken(&of("bob", "partner - s2")));
+        assert!(!taken(&of("robert", "")));
     }
 }

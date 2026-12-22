@@ -1150,7 +1150,7 @@ impl Turnstile<'_> {
             };
             return Err(self.unauthenticated(
                 codes::STS_SCIM_0047,
-                &format!(
+                format!(
                     "The digest response does not match. This is the one \
                      scheme here where the password is really checked — it \
                      has to be, since the response IS a hash over it — so \

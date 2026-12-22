@@ -667,13 +667,20 @@ async function codeVectors(ROOT, port, mods) {
                         oauthTokenEndpointAuthMethod: 'client_secret_basic' });
       make('cf-ask', { oauthTokenEndpointAuthMethod: 'none',
                        oauthGlobalConsent: [] });
+      make('cf-modes', { oauthTokenEndpointAuthMethod: 'none',
+                         oauthResponseMode: ['form_post', 'fragment'] });
+      make('cf-bare', { oauthTokenEndpointAuthMethod: 'none',
+                        oauthAllowedScope: [],
+                        oauthGlobalConsent: ['openid', 'profile', 'read'] });
       make('cf-norefresh', { oauthTokenEndpointAuthMethod: 'none',
                              oauthGrantType: ['authorization_code'] });
-      ['cf-pub', 'cf-conf', 'cf-ask', 'cf-norefresh', 'cf-nobody']
+      ['cf-pub', 'cf-conf', 'cf-ask', 'cf-modes', 'cf-bare', 'cf-norefresh',
+       'cf-nobody']
         .forEach(function (cid) {
           facts[cid] = {
             config: clone(applications.clientConfigOf(cid)),
             flows: clone(applications.declaredFlowsOf(cid)),
+            responseModes: clone(applications.allowedResponseModesOf(cid)),
             allowedScopes: clone(applications.allowedScopesOf(cid)),
             globalConsents: clone(require(path.join(ROOT, 'common',
               'consent')).globalConsentsOf(cid)),
@@ -728,6 +735,17 @@ async function codeVectors(ROOT, port, mods) {
                                                       pkce) },
       { name: 'code, fragment', query: Object.assign({ client_id: 'cf-pub',
           response_mode: 'fragment' }, pkce) },
+      { name: 'code, a listed mode', query: Object.assign({
+          client_id: 'cf-modes', response_mode: 'fragment' }, pkce) },
+      { name: 'code, the default is not listed', query: Object.assign({
+          client_id: 'cf-modes' }, pkce) },
+      { name: 'code, claims_locales', query: Object.assign({
+          client_id: 'cf-pub', claims_locales: 'fr-ca x_y en' }, pkce) },
+      // What a client that declares no scopes may ask for (#1589).
+      { name: 'code, undeclared scopes', query: Object.assign({
+          client_id: 'cf-bare' }, pkce, { scope: 'openid profile read' }) },
+      { name: 'code, openid undeclared', query: Object.assign({
+          client_id: 'cf-bare' }, pkce, { scope: 'openid' }) },
       { name: 'code, form_post', query: Object.assign({ client_id: 'cf-pub',
           response_mode: 'form_post' }, pkce) },
       { name: 'code, a resource', query: Object.assign({ client_id: 'cf-pub',

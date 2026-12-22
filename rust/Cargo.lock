@@ -5536,7 +5536,9 @@ name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "chrono",
+ "futures-util",
  "hyper 1.11.1",
  "hyper-util",
  "indexmap 2.14.2",
@@ -5553,6 +5555,8 @@ dependencies = [
  "sts-directory",
  "sts-enroll",
  "sts-http",
+ "sts-kdc",
+ "sts-kerberos",
  "sts-ldap",
  "sts-logout",
  "sts-mail",
@@ -5568,11 +5572,13 @@ dependencies = [
  "sts-store",
  "sts-threads",
  "sts-tls",
+ "sts-trust",
  "sts-xacml",
  "tokio",
  "tokio-openssl",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]

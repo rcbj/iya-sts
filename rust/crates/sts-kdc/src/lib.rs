@@ -15,6 +15,9 @@
 //! | [`delegation`] | `kerberos/krb5_delegation.ts` |
 //! | [`kdc`] | `kerberos/krb5_kdc.js` |
 //! | [`preauth`] | `kerberos/krb5_fast.ts`, `kerberos/krb5_pkinit.ts` |
+//! | [`acceptor`] | `kerberos/krb5_service.js` |
+//! | [`negotiate`] | `kerberos/spnego_exchange.js` |
+//! | [`factors`] | `kerberos/krb5_tokens.ts`, `factorsFor()` |
 //!
 //! Of the principals and the trusts it has the RULES: storing principals
 //! and editing trust records is not here. What it cannot decide by itself
@@ -26,12 +29,15 @@
 
 #![forbid(unsafe_code)]
 
+pub mod acceptor;
 pub mod claims;
 pub mod delegation;
 pub mod enctypes;
+pub mod factors;
 mod hex;
 pub mod kdc;
 pub mod ndr;
+pub mod negotiate;
 pub mod pac;
 pub mod ports;
 pub mod preauth;

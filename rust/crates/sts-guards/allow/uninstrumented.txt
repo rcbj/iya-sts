@@ -892,7 +892,6 @@ crates/sts-crypto/src/secrets.rs is_encrypted_with_kek
 crates/sts-crypto/src/secrets.rs is_hashed_secret
 crates/sts-crypto/src/secrets.rs kek_accounting
 crates/sts-crypto/src/secrets.rs kek_bytes
-crates/sts-crypto/src/secrets.rs node_base64
 crates/sts-crypto/src/secrets.rs password_hash_spec
 crates/sts-crypto/src/secrets.rs scrypt_owasp_min_p
 crates/sts-crypto/src/secrets.rs stored_secret_is_weaker
@@ -962,7 +961,6 @@ crates/sts-http/src/csp.rs not_a_page_type
 crates/sts-http/src/lib.rs not_found
 crates/sts-oauth/src/dpop.rs ath_of
 crates/sts-oauth/src/dpop.rs normalize_htu
-crates/sts-oauth/src/dpop.rs signing_algs
 crates/sts-oauth/src/dpop.rs thumbprint
 crates/sts-oauth/src/dpop.rs verify_proof
 crates/sts-oauth/src/dpop_reservation.rs reserve
@@ -1260,7 +1258,6 @@ crates/sts-store/src/persistence.rs minted
 crates/sts-store/src/persistence.rs mode
 crates/sts-store/src/persistence.rs new
 crates/sts-store/src/persistence.rs pull_changes
-crates/sts-store/src/persistence.rs put
 crates/sts-store/src/persistence.rs realms_changed
 crates/sts-store/src/persistence.rs start
 crates/sts-store/src/persistence.rs status

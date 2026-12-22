@@ -478,6 +478,21 @@ pub fn row_attributes(
     values: &Object,
     given: Option<&Object>,
 ) -> Object {
+    row_attributes_over(classes, fields, values, given, None)
+}
+
+/// [`row_attributes`], an optional row LEFT OUT of the save keeping what the
+/// realm's own entry stored (#907, #2009): the write replaces the whole
+/// entry, so writing nothing for it would take back what a client written
+/// before the row existed never mentioned.
+#[tracing::instrument(level = "debug", skip(fields, values, given, own))]
+pub fn row_attributes_over(
+    classes: &[&str],
+    fields: &[Field],
+    values: &Object,
+    given: Option<&Object>,
+    own: Option<&PolicyEntry>,
+) -> Object {
     let mut out = Object::new();
     out.insert(
         "objectClass".into(),
@@ -490,6 +505,11 @@ pub fn row_attributes(
     for f in fields {
         if let Some(v) = values.get(&f.key) {
             out.insert(f.attribute.clone(), written(f, v));
+        } else if let Some(kept) = own
+            .filter(|_| f.optional)
+            .and_then(|e| js::member(&e.attributes, &f.attribute))
+        {
+            out.insert(f.attribute.clone(), kept.clone());
         }
     }
     if description.is_empty() {

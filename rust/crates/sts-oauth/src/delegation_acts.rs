@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{Merge, RealmVec, StoreHandles, StoreSpec};
+use sts_core::realm_store::{Merge, RealmVec, Reason, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 
 /// The handle the acts are written under.
@@ -84,6 +84,10 @@ impl DelegationActs {
     ) -> RealmVec<Json> {
         let spec = StoreSpec {
             merge: Merge::Own,
+            independent: Some(Reason::new(
+                "a delegation recorded was made, whatever became of the \
+                 request",
+            )),
             ..StoreSpec::persisted(HANDLE)
         };
         RealmVec::new(lifecycle, handles, spec, 0)

@@ -619,6 +619,17 @@ impl Revocation {
         Verdict::summarise(links).decide(&policy)
     }
 
+    /// `walk()`'s links: who signed each certificate, told apart as this
+    /// service's own register and everybody else, whatever the revocation
+    /// policy is. Empty for a leaf that cannot be read.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn issuers_of(&self, input: &Presented) -> Vec<Link> {
+        Question::new(self, None)
+            .walk(input)
+            .map(|(walked, _)| walked.into_iter().map(|w| w.link).collect())
+            .unwrap_or_default()
+    }
+
     /// `pathNamesSource()`: whether any certificate of the chain another
     /// authority issued says where to ask.
     #[tracing::instrument(level = "debug", skip_all)]

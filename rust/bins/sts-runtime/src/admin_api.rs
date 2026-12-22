@@ -35,6 +35,7 @@
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "admin_bootstrap.rs"]
@@ -74,7 +75,7 @@ use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
 use sts_registers::security_roster::{self, NotClaimed, RosterClaims};
 use sts_store::key_sets::KeySet;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::live_copy::LiveCopy;
 
@@ -173,12 +174,15 @@ pub struct LiveDir {
     copy: LiveCopy,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
+    // The number of the last reading of a container.
+    readings: AtomicU64,
 }
 
-/// What was under a container: as of which change it was looked at, the
-/// change it was last different after, and its entries.
+/// What was under a container: as of which change and epoch it was looked
+/// at, the number of the reading it was last different in, and its entries.
 struct Contained {
     looked: u64,
+    epoch: u64,
     changed: u64,
     rows: Arc<Vec<sts_directory::Entry>>,
 }
@@ -195,9 +199,16 @@ impl LiveDir {
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree),
+            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
             containers: Mutex::default(),
+            readings: AtomicU64::new(0),
         })
+    }
+
+    /// The copy itself, for a test of what is written back from it.
+    #[cfg(test)]
+    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+        self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -210,13 +221,24 @@ impl LiveDir {
     /// Puts every entry the request wrote back into the live directory and
     /// marks it for the store's next flush; an entry the request removed is
     /// removed there.
+    ///
+    /// MERGED WITH WHAT ANOTHER WRITER PUT THERE SINCE IT WAS READ. Put back
+    /// whole, the entry undid every such change: a password set, or a second
+    /// factor enrolled, while an administrator's request ran. What the two
+    /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
         let touched = self.copy.touched.take();
         if touched.is_empty() {
             return;
         }
-        let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let in_a_unit = sts_core::unit::inside();
+        if in_a_unit {
+            // The copy shows these before they are committed, and is to
+            // show them no longer where they never are.
+            self.copy.undone_unless_committed(touched.clone());
+        }
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, key) in touched {
@@ -225,11 +247,31 @@ impl LiveDir {
                 continue;
             };
             let entry = tree.get(r, &key).cloned();
-            self.copy.live.apply_entry(&realm_id, &key, entry);
-            applied += 1;
-            self.persistence.directory_changed(Some(&key));
+            let was = self.copy.base(&realm_id, &key);
+            let over = self.copy.live.write_over(
+                &realm_id,
+                &key,
+                was.as_deref(),
+                entry.clone(),
+            );
+            if over.wrote {
+                applied += 1;
+                self.persistence.directory_changed(Some(&key));
+            }
+            if over.held != entry {
+                match &over.held {
+                    Some(held) => tree.restore(&realm_id, vec![held.clone()]),
+                    // Somebody deleted it.
+                    None => tree.forget(&realm_id, &key),
+                }
+            }
+            self.copy.set_base(&realm_id, &key, over.held.map(Arc::new));
         }
-        self.copy.wrote(before, applied);
+        // In a unit nothing is in the live directory yet: the commit logs
+        // each entry there, and the next refill takes them from the log.
+        if !in_a_unit {
+            self.copy.wrote(before, applied);
+        }
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
@@ -237,15 +279,17 @@ impl LiveDir {
     /// changes since it was last asked and not the realm's size: these are
     /// read for every decision. A hot path, so it carries no span.
     ///
-    /// The number is the COPY's own count and never the live directory's:
-    /// what is filed under a change the copy does not hold yet would be
-    /// kept as current. A copy with writes of its own is read afresh.
+    /// The number is of a READING, and no two readings share one: a copy
+    /// may hold writes that are not committed yet, and what is filed under
+    /// their number is never found again once they are undone. A copy with
+    /// writes of its own is read afresh.
     pub(crate) fn container(
         &self,
         realm_id: &str,
         ou: &str,
     ) -> Option<(u64, Arc<Vec<sts_directory::Entry>>)> {
         use sts_ldap::service_dn::normalize_dn;
+        let epoch = self.copy.epoch();
         let seen = self.copy.seen();
         let clean = self.copy.touched.is_empty();
         let base = self.with(|t| {
@@ -267,8 +311,9 @@ impl LiveDir {
                     .unwrap_or_default()
             }))
         };
+        let next = || self.readings.fetch_add(1, Ordering::AcqRel) + 1;
         if !clean {
-            return Some((seen, read()));
+            return Some((next(), read()));
         }
         let mut held = self
             .containers
@@ -276,26 +321,32 @@ impl LiveDir {
             .unwrap_or_else(PoisonError::into_inner);
         let key = (realm_id.to_string(), under.clone());
         if let Some(at) = held.get_mut(&key) {
-            let same = at.looked == seen
-                || self.copy.live.changed_since(at.looked).is_some_and(|l| {
-                    !l.iter()
-                        .any(|(id, k)| id == realm_id && k.ends_with(&under))
-                });
+            let same = at.epoch == epoch
+                && (at.looked == seen
+                    || self.copy.live.changed_since(at.looked).is_some_and(
+                        |l| {
+                            !l.iter().any(|(id, k)| {
+                                id == realm_id && k.ends_with(&under)
+                            })
+                        },
+                    ));
             if same {
                 at.looked = seen;
                 return Some((at.changed, at.rows.clone()));
             }
         }
         let rows = read();
+        let changed = next();
         held.insert(
             key,
             Contained {
                 looked: seen,
-                changed: seen,
+                epoch,
+                changed,
                 rows: rows.clone(),
             },
         );
-        Some((seen, rows))
+        Some((changed, rows))
     }
 
     /// The live directory. A hot path, so it carries no span.
@@ -313,6 +364,7 @@ impl LiveDir {
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn write_back_if(&self, seen: u64) -> bool {
         use sts_ldap::service_dn::normalize_dn;
+        use sts_store::persistence::LiveDirectory;
         use sts_store::shadow::EntryLookup;
         let touched = self.copy.touched.take();
         if touched.is_empty() {
@@ -352,7 +404,12 @@ impl LiveDir {
             applied += 1;
             self.persistence.directory_changed(Some(key));
         }
-        self.copy.wrote(seen, applied);
+        if sts_core::unit::inside() {
+            // As `write_back()` does: shown before they are committed.
+            self.copy.undone_unless_committed(touched);
+        } else {
+            self.copy.wrote(seen, applied);
+        }
         true
     }
 
@@ -2831,22 +2888,33 @@ impl AdminStack {
     /// refilled before the request and its writes put back after it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
+        self.one_at_a_time(
+            sts_mgmt_api::router::router(self.services.clone())
+                .merge(self.account.clone().router()),
+        )
+    }
+
+    /// The routes that work on the registers' directory.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn one_at_a_time(&self, routes: axum::Router) -> axum::Router {
         let dir = self.dir.clone();
         let serial = self.serial.clone();
-        sts_mgmt_api::router::router(self.services.clone())
-            .merge(self.account.clone().router())
-            .layer(axum::middleware::from_fn(
-                move |request: axum::extract::Request,
-                      next: axum::middleware::Next| {
-                    let (dir, serial) = (dir.clone(), serial.clone());
-                    async move {
-                        let _one = serial.lock().await;
-                        dir.reload();
-                        let response = next.run(request).await;
-                        dir.write_back();
-                        response
-                    }
-                },
-            ))
+        routes.layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request,
+                  next: axum::middleware::Next| {
+                let (dir, serial) = (dir.clone(), serial.clone());
+                async move {
+                    let one = serial.lock_owned().await;
+                    dir.reload();
+                    let response = next.run(request).await;
+                    dir.write_back();
+                    // To the unit's end: the copy shows what the request
+                    // wrote, and the next one may read it once that is
+                    // committed or put back.
+                    sts_core::unit::hold(one);
+                    response
+                }
+            },
+        ))
     }
 }

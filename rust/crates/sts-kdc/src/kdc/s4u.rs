@@ -23,7 +23,7 @@ use super::cross_realm::{
 };
 use super::events::{DelegationRecord, Party, Token};
 use super::tgs_exchange::Presented;
-use super::ticket::{flag, option};
+use super::ticket::{flag, not_yet_valid, option};
 use super::{joined, named, pa, Kdc, Reply, Step};
 use crate::delegation::{
     user_from_certificate, verify_evidence, Asked, Mechanism, S4uX509User,
@@ -1016,7 +1016,19 @@ impl Kdc<'_> {
             Ok(Ok((EncTicketPart::read(&plain)?, key)))
         };
         match open() {
-            Ok(Ok(opened)) => Ok(opened),
+            Ok(Ok(opened)) => {
+                let skew = self.skew_ms();
+                match not_yet_valid(&opened.0, self.now(), skew) {
+                    None => Ok(opened),
+                    Some(why) => self.refuse_s4u(
+                        p,
+                        record,
+                        33,
+                        codes::STS_KRB_0033,
+                        format!("the evidence ticket {why}"),
+                    ),
+                }
+            }
             Ok(Err(text)) => self.refuse_s4u(
                 p,
                 record,

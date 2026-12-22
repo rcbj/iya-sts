@@ -41,6 +41,11 @@ fn stack() -> SignInStack {
 /// `one_factor`: `authn.allowOptionalSecondFactor`, off by default, where a
 /// passkey alone may sign somebody in.
 fn stack_where(one_factor: bool) -> SignInStack {
+    stack_with(one_factor, &[])
+}
+
+/// `policy`: the realm's stored authentication policy, by attribute.
+fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
     let settings = Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" },
                 "mode": "product",
@@ -92,6 +97,18 @@ fn stack_where(one_factor: bool) -> SignInStack {
         )
         .unwrap(),
     );
+    if !policy.is_empty() {
+        let mut e = StoredEntry {
+            dn: format!("cn=default,ou=authnPolicies,{base}"),
+            ..StoredEntry::default()
+        };
+        e.attributes.insert("cn".into(), vec!["default".into()]);
+        for (name, value) in policy {
+            e.attributes
+                .insert(name.to_lowercase(), vec![value.to_string()]);
+        }
+        directory.put("default", e);
+    }
     SignInStack::declare(RuntimeParts {
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
@@ -265,7 +282,7 @@ async fn a_realm_wide_second_factor_is_said_to_every_name() {
 async fn a_one_time_code_does_not_stand_in_for_a_passkey() {
     let s = stack();
     let (_, step) = begun(&s, HOLDER).await;
-    let a = answered(s.signin.mfa_totp_act(&call(), &step, "000000"));
+    let a = answered(s.signin.mfa_totp_act(&call(), &step, "000000", "").await);
     assert_eq!(a.code, Some(codes::STS_AUTHN_0638));
     assert!(s
         .signin
@@ -302,4 +319,41 @@ fn an_unknown_name_costs_what_a_known_one_does() {
         unknown * 4 > known,
         "a wrong password took {known:?} and an unknown name {unknown:?}"
     );
+}
+
+/// A realm's own authentication policy decides what its doors accept, and
+/// what a policy says nothing of is the built-in value: HOTP and the
+/// YubiKey OTP are off until a realm turns them on, and the smart card
+/// follows the certificate row that was turned off.
+#[test]
+fn a_realms_own_authentication_policy_is_in_force() {
+    let s = stack();
+    let allows = |s: &SignInStack, mechanism: &str, primary: bool| {
+        s.signin.facts.authn_allows(
+            mechanism,
+            if primary { "primary" } else { "second-factor" },
+        )
+    };
+    assert!(allows(&s, "password", true));
+    assert!(allows(&s, "certificate", true));
+    assert!(allows(&s, "totp", false));
+    assert!(!allows(&s, "hotp", false));
+    assert!(!allows(&s, "yubico-otp", false));
+    assert!(!allows(&s, "emailCode", false));
+
+    let s = stack_with(
+        true,
+        &[
+            ("stsAuthnPasswordPrimary", "FALSE"),
+            ("stsAuthnCertificatePrimary", "FALSE"),
+            ("stsAuthnHotpSecondFactor", "TRUE"),
+            ("stsAuthnRequireSecondFactor", "always"),
+        ],
+    );
+    assert!(!allows(&s, "password", true));
+    assert!(!allows(&s, "certificate", true));
+    assert!(!allows(&s, "smartCard", true), "it follows the certificate");
+    assert!(allows(&s, "hotp", false));
+    let demand = s.signin.credentials.second_factor_demand(PLAIN);
+    assert_eq!(demand["needed"], json!(true), "{demand}");
 }

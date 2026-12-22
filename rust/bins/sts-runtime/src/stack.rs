@@ -39,11 +39,13 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, SharedMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::{Ended, Refusal, Units};
 use sts_crypto::random::random_uuid;
 use sts_store::ldif_driver::LdifDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreHooks, StoreMode,
 };
+use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::Driver;
 
 use crate::solo::{LocalClaims, LocalClock, LogAudit, RunStore, SoloCluster};
@@ -77,6 +79,9 @@ pub struct Stack {
     pub barrier: Arc<ReadBarrier>,
     /// Rule 2: a request that wrote is answered once its writes commit.
     pub gate: Arc<CommitGate>,
+    /// Every request is one unit of work (D17), where
+    /// `persistence.atomicUnits` is set on.
+    pub units: Arc<Units>,
     /// Every cache describing itself (`common/cache_registry.js`).
     pub caches: Arc<sts_cache::CacheRegistry>,
     /// This process's origin in the change log; `None` without a database.
@@ -115,6 +120,8 @@ pub struct Stack {
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
+    /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
+    pub trust: Arc<crate::trust::Trust>,
 }
 
 /// The change-log pull the read barrier waits on: `syncNow()`, a pull that
@@ -295,6 +302,23 @@ pub(crate) fn unavailable(
     )
 }
 
+/// The answer to a request whose unit was not committed: 503 where the
+/// client may send it again, 500 where the store can never take it.
+fn undone(refusal: &Refusal) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !refusal.permanent {
+        return unavailable(refusal.code);
+    }
+    sts_http::mark(
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "Internal Server Error",
+        )
+            .into_response(),
+        refusal.code,
+    )
+}
+
 /// What stands in front of every request.
 #[derive(Clone)]
 struct Guard {
@@ -304,6 +328,7 @@ struct Guard {
     load: Arc<RuntimeLoad>,
     barrier: Arc<ReadBarrier>,
     gate: Arc<CommitGate>,
+    units: Arc<Units>,
 }
 
 // A hot path (every request): no span of its own.
@@ -334,7 +359,21 @@ async fn guarded(
         return unavailable(codes::STS_WORKER_0053);
     }
     let before = guard.gate.mark();
-    let response = next.run(request).await;
+    // The request is one unit of work: kept for every answer but a 5xx, so
+    // a refusal keeps what it recorded (a failed attempt counted, a code
+    // spent), and a failure keeps nothing.
+    let name = format!("{} {}", request.method(), request.uri().path());
+    let ended = guard
+        .units
+        .run(&name, next.run(request), |r| !r.status().is_server_error())
+        .await;
+    let response = match ended {
+        Ended::Committed(response) | Ended::RolledBack(response) => response,
+        // Never the success of an operation that was undone.
+        Ended::Refused(_, refusal) => return undone(&refusal),
+    };
+    // What is nobody's unit (an independent store's) is waited for as
+    // before.
     // The gate's one refusal: never the success of an uncommitted write.
     match guard.gate.hold(before).await {
         Ok(()) => response,
@@ -399,6 +438,8 @@ impl Stack {
         // Every declared store's writes are minted state, journalled for
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
+        let units = Units::new(settings.clone());
+        units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into
         // `audit.events` and `audit.nums` (persisted where minted state
@@ -769,6 +810,23 @@ impl Stack {
         let root = sts_http::files::WebRoot::from_env();
         let version_info = sts_core::version::load(&root.0);
         let version = version_info.version.clone();
+        let trust =
+            Arc::new(crate::trust::Trust::declare(&crate::trust::TrustParts {
+                settings: &settings,
+                mode: &mode,
+                registry: &registry,
+                lifecycle: &lifecycle,
+                handles: &handles,
+                live: &directory,
+                index: &index,
+                persistence: &persistence,
+                audit: &audit,
+                caches: &caches,
+                version: &version,
+            }));
+        for job in trust.jobs() {
+            scheduler.register(job)?;
+        }
         let surfaces = sts_http::surfaces::SurfaceHost::build(
             settings.clone(),
             mode.clone(),
@@ -888,6 +946,7 @@ impl Stack {
         });
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                trust: trust.clone(),
                 audit: audit.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -976,6 +1035,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
             registry: registry.clone(),
@@ -990,13 +1050,16 @@ impl Stack {
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
             sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
-        });
+            caches: caches.clone(),
+            clustered,
+        })?;
         for job in families.jobs() {
             scheduler.register(job)?;
         }
@@ -1046,6 +1109,7 @@ impl Stack {
             threads,
             barrier,
             gate,
+            units,
             caches,
             origin,
             cluster_mode: resolved,
@@ -1062,6 +1126,7 @@ impl Stack {
             families,
             audit,
             audit_ring,
+            trust,
         })
     }
 
@@ -1123,6 +1188,13 @@ impl Stack {
             .run(move || starting.start(&realm_ids))
             .await
             .map_err(|e| e.to_string())?;
+        self.trust.certificates_of(authority.clone());
+        self.families.opened(&crate::family::Opened {
+            pki: authority.clone(),
+            barrier: self.barrier.clone(),
+            gate: self.gate.clone(),
+            load: self.load.clone(),
+        });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
         }
@@ -1194,9 +1266,11 @@ impl Stack {
                     claims: self.claims.clone(),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
+                    fields: self.trust.clone(),
                 },
                 authority.clone(),
             );
+            self.trust.enrolled_by(families.core.clone());
             // The families' acts on `/admin-api`, once they exist.
             self.admin.families.install(
                 authority.clone(),
@@ -1205,6 +1279,12 @@ impl Stack {
             );
             routes = routes.merge(families.router());
         }
+        self.guard(routes)
+    }
+
+    /// The routes behind what every request passes first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn guard(&self, routes: axum::Router) -> axum::Router {
         // OUTSIDE everything else, as Node's request pool and cluster
         // barrier sit in front of the app: the request counts as in flight
         // (#408), waits for what was committed before it (rule 1), and its
@@ -1217,6 +1297,7 @@ impl Stack {
             load: self.load.clone(),
             barrier: self.barrier.clone(),
             gate: self.gate.clone(),
+            units: self.units.clone(),
         };
         let routes = routes.layer(axum::middleware::from_fn(
             crate::threads::answer_the_refused,
@@ -1233,6 +1314,7 @@ impl Stack {
     /// store.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
+        self.families.stop();
         self.scheduler.stop();
         // Before the last flush: a request in flight, and the work it has on
         // a crypto thread, may still write.
