@@ -1170,11 +1170,27 @@ The header is one of `common/request_headers.ts`'s internal names.
   behind a first named a Root two steps back, as did a worker's copy
   behind the store, and the front ended its wait as superseded before the
   port moved. **And superseded is judged only against the store's CURRENT
-  Root** (the re-review of #3139): a look must have read both rows whole,
-  and the Root held must be the one the service row gave in that look.
-  Excluding the two named Roots let a copy two Roots behind pass as later
-  when a read failed (`R2;R1` named, R0 held), and the answer went out
-  with the port on R0. `tests/front_listener_hold.js` C16b.
+  Root, as READ** (the re-reviews of #3139): a look must have read both
+  rows — `keystore.applyStoredChange()` answers `read: true` only when it
+  loaded the row, `read: false` where the keystore does not merge PKI rows
+  (`mergesPkiRows()`: development, unless `keys.source` is `persisted`) —
+  with no error and no write of ours pending, and the Root held must be
+  the one the service row gave in that look. Excluding the two named
+  Roots let a copy two Roots behind pass as later (`R2;R1` named, R0
+  held), and the answer went out with the port on R0. **Where nothing is
+  read, nothing supersedes**: the overlapping case waits its budget and
+  logs `STS-WORKER-0060`, which is the honest outcome, and rare in one
+  development process. An ordered marker (a generation in the service
+  row, or the Root's notBefore and serial) was the other way, and was
+  refused: where the row is not merged each worker's copy is its own, so
+  two workers number their Roots from different copies and a later Root
+  can carry the lower number, the same false "later" again; and two
+  builds in one second leave notBefore tied with a random serial. In the
+  same mode `buildRootNow()`'s `replaced` is the worker's copy, which is
+  harmless now that it is asked only where a read is real.
+  `tests/front_listener_hold.js` C16 and C16b (the real non-persisted
+  path) and P0–P2 (a persisted keystore over a merging store in memory,
+  its first read failing in P2).
 
 **And the fourth review found the window of the hold itself unguarded.**
 While an answer is held (for the settings catch-up or the listener), its
