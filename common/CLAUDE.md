@@ -19942,3 +19942,20 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## NOTHING INSIDE A ds:Signature IS READ AS ANYTHING ELSE (2026-12-22)
+
+**An enveloped signature does not cover itself**, so whatever a document
+puts inside its `ds:Signature` is unsigned while the document still
+verifies. A reader that then looks an element up by name can find that one
+first. `crypto.js`'s `verifyXmlSignature()` refuses a signature carrying any
+element that is not a signature's own (`foreignSignatureContent()`,
+`STS-KEYS-0301`): the parts XML Signature defines, and inside `KeyInfo` the
+names listed in `KEY_INFO_ELEMENTS`. A new KeyInfo form owes a name there.
+
+**The other half is the reader's**: take what is acted on from the element
+the verifier returned, never from the document again.
+`tests/xml_signed_element_reads.js` holds both.
+`verifyWsSecuritySignature()` and `verifyWsSecurityHmac()` need no such
+refusal: they check each part by its POSITION in the envelope, and what sits
+in the signature is at none of them.

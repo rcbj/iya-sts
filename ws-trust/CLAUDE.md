@@ -1524,3 +1524,11 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A DELEGATED TOKEN IS READ FROM WHAT ITS SIGNATURE COVERED (2026-12-22)
+
+`delegatedSubject()` takes the subject, the token's id, its audiences and its
+delegates from the assertion the verifier returned, not from a second search
+of the request. The search found an unsigned element placed ahead of the
+signed one, and named somebody the issuer had not. `trustNsFor()` answers in
+a trust namespace this STS knows, and never in one a request made up.
