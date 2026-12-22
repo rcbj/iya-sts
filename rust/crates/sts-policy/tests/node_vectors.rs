@@ -577,6 +577,12 @@ fn run(case: &Value, ports: Ports) -> Answer {
                     &text_arg(&args, 1),
                 )),
                 "namedBy" => plain(k.named_by(realm, &arg(&args, 0)).json()),
+                "allows" => plain(json!(k.allows(
+                    realm,
+                    &text_arg(&args, 0),
+                    text_arg(&args, 1) == "primary",
+                    None,
+                ))),
                 other => panic!("authn {other}"),
             }
         }
@@ -816,6 +822,9 @@ fn field_json(f: &sts_policy::tables::Field) -> Map<String, Value> {
         o.insert("role".into(), s(r));
     }
     o.insert("email".into(), json!(f.email));
+    if let Some(d) = &f.follows {
+        o.insert("follows".into(), s(d));
+    }
     if let Some(d) = &f.door {
         o.insert("door".into(), s(d));
     }

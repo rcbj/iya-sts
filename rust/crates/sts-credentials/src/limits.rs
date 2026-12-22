@@ -55,6 +55,11 @@ pub struct Bucket {
 pub trait BucketStore: Send + Sync {
     fn get(&self, key: &str) -> Option<Bucket>;
     fn set(&self, key: &str, bucket: Bucket);
+    /// One attempt more in a window that is still running at `now`, or the
+    /// first of one ending at `until`; answers the bucket with it. **ONE
+    /// STEP**: attempts made at the same moment are each counted, which a
+    /// [`BucketStore::get`] and a [`BucketStore::set`] do not promise.
+    fn count(&self, key: &str, now: f64, until: f64) -> Bucket;
     fn delete(&self, key: &str);
     fn len(&self) -> usize;
     /// The keys, oldest first.
@@ -80,6 +85,20 @@ impl BucketStore for MemoryBuckets {
         if held.0.insert(key.to_string(), bucket).is_none() {
             held.1.push(key.to_string());
         }
+    }
+    fn count(&self, key: &str, now: f64, until: f64) -> Bucket {
+        let mut held = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        let row = match held.0.get(key) {
+            Some(row) if row.until > now => Bucket {
+                count: row.count + 1.0,
+                until: row.until,
+            },
+            _ => Bucket { count: 1.0, until },
+        };
+        if held.0.insert(key.to_string(), row).is_none() {
+            held.1.push(key.to_string());
+        }
+        row
     }
     fn delete(&self, key: &str) {
         let mut held = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
@@ -285,48 +304,134 @@ impl RateLimiter {
         self.prune();
         let mut refusal: Option<(&'static str, f64, f64)> = None;
         for check in checks.iter().filter(|c| c.on) {
-            match self.buckets.get(&check.key) {
-                Some(row) if row.until > now => {
-                    let row = Bucket {
-                        count: row.count + 1.0,
-                        until: row.until,
-                    };
-                    self.buckets.set(&check.key, row);
-                    if row.count > check.limit && refusal.is_none() {
-                        refusal = Some((
-                            check.kind,
-                            check.limit,
-                            ((row.until - now) / 1000.0).ceil(),
-                        ));
-                    }
-                }
-                _ => self.buckets.set(
-                    &check.key,
-                    Bucket {
-                        count: 1.0,
-                        until: now + span,
-                    },
-                ),
+            let row = self.buckets.count(&check.key, now, now + span);
+            if row.count > check.limit && refusal.is_none() {
+                refusal = Some((
+                    check.kind,
+                    check.limit,
+                    ((row.until - now) / 1000.0).ceil(),
+                ));
             }
         }
         let Some((kind, limit, retry)) = refusal else {
             return Verdict::of(json!({ "ok": true }));
         };
+        RateLimiter::too_many(what, "", span, kind, limit, retry)
+    }
+
+    /// The refusal of [`RateLimiter::attempt`] and its log line.
+    fn too_many(
+        what: &str,
+        across: &str,
+        span: f64,
+        kind: &str,
+        limit: f64,
+        retry: f64,
+    ) -> Verdict {
         tracing::warn!(
-            "{}websecurity: too many \"{}\" attempts ({} bucket, limit {} per \
-             {}s). Refusing for another {}s.",
+            "{}websecurity: too many \"{}\" attempts{} ({} bucket, limit {} \
+             per {}s). Refusing for another {}s.",
             tag(if kind == "address" {
                 codes::STS_HTTP_0018
             } else {
                 codes::STS_HTTP_0017
             }),
             what,
+            across,
             kind,
             js::number_text(limit),
             js::number_text((span / 1000.0).round()),
             js::number_text(retry)
         );
         RateLimiter::refusal(kind, limit, retry, "Too many attempts.")
+    }
+
+    /// `attemptShared(what, req, identity, limit)`: the same budget counted
+    /// by every node, so guesses spread over several are not several
+    /// budgets. Where the store cannot be asked it is this process's count,
+    /// as in Node: a code cannot be spent then either.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn attempt_shared(
+        &self,
+        what: &str,
+        address: &str,
+        identity: &str,
+        limit: &Limit,
+    ) -> Verdict {
+        if !self.windows.shares() {
+            return self.attempt(what, address, identity, limit);
+        }
+        let span = self.window_ms();
+        let mut refusal = None;
+        for check in self.checks(what, address, identity, limit) {
+            if !check.on {
+                continue;
+            }
+            let counted = self
+                .windows
+                .count(RATE_LIMIT_SCOPE, &check.key, span as i64)
+                .await;
+            match counted {
+                Ok(row) if row.count as f64 > check.limit => {
+                    let left = (row.remaining_ms as f64 / 1000.0).ceil();
+                    refusal = refusal.or(Some((
+                        check.kind,
+                        check.limit,
+                        left.max(1.0),
+                    )));
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    tracing::warn!(
+                        "{}websecurity: the \"{}\" attempt could not be \
+                         counted in the shared store ({}); it is counted in \
+                         this process's buckets, so for now the budget is \
+                         per node.",
+                        tag(codes::STS_CLUSTER_0023),
+                        what,
+                        why
+                    );
+                    return self.attempt(what, address, identity, limit);
+                }
+            }
+        }
+        let Some((kind, limit, retry)) = refusal else {
+            return Verdict::of(json!({ "ok": true, "shared": true }));
+        };
+        let across = " across the cluster";
+        RateLimiter::too_many(what, across, span, kind, limit, retry)
+    }
+
+    /// `succeededShared(what, req, identity)`: a success clears both
+    /// buckets, here and on every node. One that cannot be cleared is only
+    /// a count forgotten late.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn succeeded_shared(
+        &self,
+        what: &str,
+        address: &str,
+        identity: &str,
+    ) {
+        self.succeeded(what, address, identity, false);
+        if !self.windows.shares() {
+            return;
+        }
+        for check in self.checks(what, address, identity, &Limit::default()) {
+            if !check.on {
+                continue;
+            }
+            if let Err(why) =
+                self.windows.clear(RATE_LIMIT_SCOPE, &check.key).await
+            {
+                tracing::warn!(
+                    "{}websecurity: a \"{}\" bucket could not be cleared in \
+                     the shared store: {}.",
+                    tag(codes::STS_CLUSTER_0023),
+                    what,
+                    why
+                );
+            }
+        }
     }
 
     /// `blocked(what, req, identity, limit)`: whether either bucket is

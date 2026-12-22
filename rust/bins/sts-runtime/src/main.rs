@@ -69,12 +69,14 @@ mod listener;
 mod listeners;
 mod live_copy;
 mod oauth;
+mod outbound;
 mod pki;
 mod saml;
 mod solo;
 mod stack;
 mod store;
 mod threads;
+mod trust;
 #[cfg(test)]
 mod unit_tests;
 
@@ -379,6 +381,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     tls_at_require(&settings, &truststore);
     // 3.
     let stack = Arc::new(Stack::build(settings.clone())?);
+    stack.trust.clients_of(truststore.clone());
     if let Err(e) = stack.start().await {
         fatal(
             codes::STS_CORE_0036,

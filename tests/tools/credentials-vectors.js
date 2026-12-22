@@ -76,6 +76,8 @@ async function build(ROOT) {
   const errorCodes = req('common/error_codes');
   const stsCrypto = req('common/crypto');
   const totpModule = req('common/totp');
+  const hotpModule = req('common/hotp');
+  const yubiModule = req('common/yubiotp');
   const backupModule = req('common/backup_codes');
   const appsModule = req('common/app_passwords');
   const credentialsModule = req('common/credentials');
@@ -93,6 +95,7 @@ async function build(ROOT) {
   let HASHES = null;
   let OBSERVED = null;
   let GEN = 0;
+  let COUNTED = { held: {}, seq: 0 };
   let RNG = seeded(1);
   const rec = function (key, value) {
     if (TAPE) {
@@ -293,11 +296,40 @@ async function build(ROOT) {
   const apps = new appsModule.AppPasswords(Object.assign(
     appsModule.AppPasswords.defaultDeps(),
     { config: fakeConfig, crypto: recordedCrypto, randomInt: randomInt }));
+  // THE COUNTERS A CODE IS SPENT IN (#1955): in memory, one case's, and
+  // each question recorded in the order it was asked.
+  const fakeCounters = {
+    advance: function (spec) {
+      const key = ['codes.advance', spec.scope, String(spec.key), spec.value,
+                   String(spec.realm), COUNTED.seq++];
+      const slot = spec.scope + '\u0000' + spec.key;
+      const highest = COUNTED.held[slot];
+      let answer;
+      if (CASE && CASE.countersFail) {
+        answer = { ok: false, reason: 'store', why: 'the store is down' };
+      } else if (highest !== undefined && spec.value <= highest) {
+        answer = { ok: false, reason: 'behind', highest: highest };
+      } else {
+        COUNTED.held[slot] = spec.value;
+        answer = { ok: true, advanced: true, highest: spec.value };
+      }
+      return Promise.resolve(clone(rec(key, answer)));
+    }
+  };
+  const hotp = new hotpModule.Hotp(Object.assign(
+    hotpModule.Hotp.defaultDeps(),
+    { config: fakeConfig, crypto: recordedCrypto,
+      authnPolicy: fakeAuthnPolicy }));
+  const yubiotp = new yubiModule.YubiOtp(Object.assign(
+    yubiModule.YubiOtp.defaultDeps(),
+    { config: fakeConfig, crypto: recordedCrypto, mode: fakeMode,
+      authnPolicy: fakeAuthnPolicy }));
   const Credentials = credentialsModule.Credentials;
   const credentials = new Credentials(Object.assign(
     Credentials.defaultDeps(),
     { config: fakeConfig, crypto: recordedCrypto, mode: fakeMode,
       realms: fakeRealms, keystore: fakeKeystore, totp: totp,
+      hotp: hotp, yubiotp: yubiotp, counters: fakeCounters,
       backupCodes: backup,
       // The module's export carries the statics beside the instance's
       // methods, and the doors read both.
@@ -382,10 +414,12 @@ async function build(ROOT) {
     readPasswordHistory: 'history', isPerson: 'person',
     personExists: 'exists', readAccountDisabled: 'disabled',
     readMfaRequired: 'mfaRequired', readTotp: 'totp',
+    readHotp: 'hotp', readYubi: 'yubi',
     readBackupCodes: 'backup', readAppPasswords: 'apps',
     readWebauthn: 'webauthn', readRecoveryPending: 'recovery'
   };
   const WRITES = { writePassword: 'password', writeTotp: 'totp',
+                   writeHotp: 'hotp', writeYubi: 'yubi',
                    writeBackupCodes: 'backup', writeAppPasswords: 'apps',
                    replaceWebauthn: 'webauthn',
                    writeRecoveryPending: 'recovery' };
@@ -468,6 +502,7 @@ async function build(ROOT) {
     HASHES = {};
     OBSERVED = [];
     GEN = 0;
+    COUNTED = { held: {}, seq: 0 };
     RNG = seeded(spec.seed || 7);
     Date.now = function () {
       return spec.now || 1767225600000;
@@ -511,6 +546,31 @@ async function build(ROOT) {
     let threw = null;
     try {
       value = fn();
+    } catch (e) {
+      threw = String((e && e.message) || e);
+    }
+    return { value: clone(value), code: errorCodes.codeOf(value) || '',
+             threw: threw };
+  };
+
+  // The same of a door that answers a promise.
+  const verdictSettled = async function (fn) {
+    let settled = null;
+    const now = verdict(function () {
+      const out = fn();
+      if (out && typeof out.then === 'function') {
+        settled = out;
+        return null;
+      }
+      return out;
+    });
+    if (!settled) {
+      return now;
+    }
+    let value;
+    let threw = null;
+    try {
+      value = await settled;
     } catch (e) {
       threw = String((e && e.message) || e);
     }
@@ -755,7 +815,7 @@ async function build(ROOT) {
       for (const step of steps) {
         const args = typeof step.args === 'function' ? step.args(world)
           : step.args;
-        const answer = verdict(function () {
+        const answer = await verdictSettled(function () {
           if (step.method.indexOf('authn.') === 0) {
             const out = Authn.prototype[step.method.slice(6)].apply(
               authnSelf, args);
@@ -764,8 +824,21 @@ async function build(ROOT) {
           return credentials[step.method].apply(credentials, args);
         });
         const v = answer.value || {};
-        if (v.ok && step.method === 'beginTotpEnrolment') {
+        if (v.ok && (step.method === 'beginTotpEnrolment' ||
+                     step.method === 'beginHotpEnrolment')) {
           PENDING.secret = v.secret;
+        }
+        if (v.ok && step.method === 'beginYubiEnrolment') {
+          const line = / --private-id (\S+) --key (\S+)$/.exec(v.ykman);
+          PENDING.yubi = { publicId: v.publicId, p: line[1], k: line[2] };
+        }
+        // Of `mechanismsFor()`, what this crate answers.
+        if (step.method === 'mechanismsFor' && answer.value) {
+          Object.keys(answer.value).forEach(function (key) {
+            if (!/^(totp|hotp|yubi|oneTimeCode)/.test(key)) {
+              delete answer.value[key];
+            }
+          });
         }
         if (v.ok && step.method === 'beginBackupCodes') {
           PENDING.handle = v.handle;
@@ -863,7 +936,10 @@ async function build(ROOT) {
     mode: { acceptsPasswordAloneFromSecondFactorAccounts: true },
     entries: { alice: { password: stored, mfaRequired: true } } },
   [verifyStep('alice', PASSWORD, { via: 'ldap', door: 'ldap' }),
-   { method: 'passwordOnlyDoors', args: ['alice'] }]);
+   { method: 'passwordOnlyDoors', args: ['alice'] },
+   // Records the reads of every kind of one-time code, which the crate's
+   // `passwordOnlyDoors` counts too.
+   { method: 'secondFactorDemand', args: ['alice'] }]);
   await scenario('an administrator, by the policy for administrators', {
     policy: { forAdministrators: 'always' }, roles: { ops: [true, false],
                                                       admin: [true, true] },
@@ -1123,6 +1199,220 @@ async function build(ROOT) {
   [{ method: 'verifyTotp', args: function () {
     return ['kim', codeAt(SECRET, NOW)];
   } }]);
+  // THE OTHER ONE-TIME CODES (#1955 P4, P5). The secrets and the public
+  // identity are invented here; a sealed one differs per scenario, because
+  // Node remembers whether a sealed text opened.
+  const hotpAt = function (counter, digits) {
+    return hotpModule.codeAt(PENDING.secret || SECRET, counter,
+                             { digits: digits || 6 });
+  };
+  const tokenOf = function (over) {
+    return JSON.stringify(Object.assign({ id: 'hotp-held', secret: SECRET,
+      algorithm: 'SHA1', digits: 6, counter: 5, enrolledAt: NOW - 86400000,
+      lastUsedAt: 0, source: 'enrolled', label: 'one-time code token',
+      sealed: false }, over || {}));
+  };
+  const held = function (counter, digits) {
+    return hotpModule.codeAt(SECRET, counter, { digits: digits || 6 });
+  };
+  const step = function (method) {
+    const args = Array.prototype.slice.call(arguments, 1);
+    return { method: method, args: typeof args[0] === 'function' ? args[0]
+      : args };
+  };
+  await scenario('a one-time code token enrolled', {
+    persists: true, entries: { opal: { password: stored } } },
+  [step('beginHotpEnrolment', 'opal', { base: 'https://sts.example' }),
+   step('secondFactorDemand', 'opal'),
+   step('confirmHotpEnrolment', 'opal', '000000'),
+   step('confirmHotpEnrolment', 'opal', 'abc'),
+   step('confirmHotpEnrolment', function () {
+     return ['opal', hotpAt(2)];
+   }),
+   step('confirmHotpEnrolment', 'opal', '123456'),
+   step('hotpOf', 'opal'), step('mechanismsFor', 'opal'),
+   step('secondFactorDemand', 'opal'),
+   step('verify', 'opal', PASSWORD, { via: 'ldap bind', door: 'ldap' }),
+   // The code that confirmed is spent, and one before it.
+   step('verifyTotpAsync', function () {
+     return ['opal', hotpAt(2)];
+   }),
+   step('verifyTotpAsync', function () {
+     return ['opal', hotpAt(4)];
+   }),
+   step('verifyTotpAsync', function () {
+     return ['opal', hotpAt(4)];
+   }),
+   step('removeHotp', 'opal', { onlyToken: 'another' }),
+   step('removeHotp', 'opal'), step('removeHotp', 'opal'),
+   step('secondFactorDemand', 'opal')]);
+  await scenario('one-time code tokens of eight digits', {
+    settings: { 'hotp.digits': 8, 'hotp.window': 0 },
+    entries: { opal: {} } },
+  [step('beginHotpEnrolment', 'opal', {}),
+   step('confirmHotpEnrolment', function () {
+     return ['opal', hotpAt(1, 8)];
+   }),
+   step('confirmHotpEnrolment', function () {
+     const code = hotpAt(0, 8);
+     return ['opal', code.slice(0, 4) + ' ' + code.slice(4)];
+   }),
+   step('mechanismsFor', 'opal')]);
+  await scenario('one-time code token refusals, off', {
+    policy: { off: ['hotp/second-factor', 'yubico-otp/second-factor'] },
+    settings: { 'yubiotp.offered': true }, entries: { opal: {} } },
+  [step('beginHotpEnrolment', 'opal'), step('beginYubiEnrolment', 'opal')]);
+  await scenario('one-time code token refusals', {
+    settings: { 'yubiotp.offered': true }, entries: { opal: {} } },
+  [step('beginHotpEnrolment', ''), step('beginHotpEnrolment', 'a\u0001b'),
+   step('beginHotpEnrolment', 'nobody'), step('beginYubiEnrolment', ' '),
+   step('beginYubiEnrolment', 'nobody'),
+   step('confirmHotpEnrolment', 'opal', '123456'),
+   step('confirmYubiEnrolment', 'opal', 'x')]);
+  await scenario('a YubiKey OTP not offered by the setting', {
+    entries: { opal: {} } }, [step('beginYubiEnrolment', 'opal')]);
+  await scenario('a one-time code token the directory will not keep', {
+    mode: { autoCreates: true }, entries: { opal: { refuses: ['writeHotp'] },
+                                            quin: { throws: ['writeHotp'] } } },
+  [step('beginHotpEnrolment', 'opal'),
+   step('confirmHotpEnrolment', function () {
+     return ['opal', hotpAt(0)];
+   }),
+   step('beginHotpEnrolment', 'quin'),
+   step('confirmHotpEnrolment', function () {
+     return ['quin', hotpAt(0)];
+   })]);
+  await scenario('a one-time code token, the seal fails', {
+    persists: true, sealFails: true, settings: { 'yubiotp.offered': true },
+    entries: { opal: {} } },
+  [step('beginHotpEnrolment', 'opal'),
+   step('confirmHotpEnrolment', function () {
+     return ['opal', hotpAt(0)];
+   }),
+   step('beginYubiEnrolment', 'opal'),
+   step('confirmYubiEnrolment', function () {
+     return ['opal', yubiotp.otpFor(PENDING.yubi, 1, 0)];
+   })]);
+  await scenario('one-time codes the counters cannot prove', {
+    countersFail: true, settings: { 'yubiotp.offered': true },
+    entries: { opal: {}, rae: { hotp: tokenOf(), totp: totpEnrolled },
+               sol: { totp: totpEnrolled } } },
+  [step('beginHotpEnrolment', 'opal'),
+   step('confirmHotpEnrolment', function () {
+     return ['opal', hotpAt(0)];
+   }),
+   step('beginYubiEnrolment', 'opal'),
+   step('confirmYubiEnrolment', function () {
+     return ['opal', yubiotp.otpFor(PENDING.yubi, 1, 0)];
+   }),
+   step('verifyTotpAsync', 'rae', held(5)),
+   step('verifyTotpAsync', 'sol', codeAt(SECRET, NOW))]);
+  const sealedToken = tokenOf({ sealed: true, secret: 'sealed:hotp-secret:' +
+    Buffer.from(SECRET + '=').toString('base64') });
+  await scenario('one-time code token: verify', {
+    entries: { rae: { hotp: tokenOf() }, sol: { hotp: '{not json' },
+               tam: { hotp: tokenOf({ secret: '1' }) },
+               uma: { hotp: tokenOf({ algorithm: 'SHA256', digits: 8 }) },
+               vic: { hotp: tokenOf({ id: 'v', source: 'pskc-import',
+                 token: 'acme:1', serial: '1', vendor: 'Acme', model: 'c200'
+               }), refuses: ['writeHotp'] },
+               wes: { hotp: sealedToken } } },
+  [step('verifyTotpAsync', 'nobody', '123456'),
+   step('verifyTotpAsync', 'rae', '12345'),
+   step('verifyTotpAsync', 'rae', held(4)),
+   step('verifyTotpAsync', 'rae', held(16)),
+   step('verifyTotpAsync', 'rae', held(15)),
+   step('verifyTotpAsync', 'sol', '123456'),
+   step('resyncHotpAsync', 'sol', '123456', '123456'),
+   step('verifyTotpAsync', 'tam', '123456'),
+   step('verifyTotpAsync', 'uma', hotpModule.codeAt(SECRET, 5,
+     { digits: 8, algorithm: 'SHA256' })),
+   step('verifyTotpAsync', 'vic', held(5)),
+   step('verifyTotpAsync', 'wes', held(5)),
+   step('mechanismsFor', 'vic'), step('mechanismsFor', 'sol'),
+   step('secondFactorDemand', 'sol')]);
+  await scenario('one-time code token: resynchronised', {
+    settings: { 'hotp.resyncWindow': 40 }, entries: { rae: { hotp: tokenOf() },
+                                                      sol: {} } },
+  [step('resyncHotpAsync', 'sol', '123456', '123456'),
+   step('resyncHotpAsync', 'rae', held(30), 'x'),
+   step('resyncHotpAsync', 'rae', held(30), held(32)),
+   step('resyncHotpAsync', 'rae', held(45), held(46)),
+   step('resyncHotpAsync', 'rae', held(44), held(45)),
+   step('resyncHotpAsync', 'rae', held(44), held(45)),
+   step('verifyTotpAsync', 'rae', held(45)),
+   step('verifyTotpAsync', 'rae', held(46))]);
+  await scenario('an app and a token held together', {
+    entries: { rae: { totp: totpEnrolled, hotp: tokenOf() },
+               sol: { totp: totpEnrolled, hotp: tokenOf({ digits: 8 }) } } },
+  [step('verifyTotpAsync', 'rae', codeAt(SECRET, NOW)),
+   step('verifyTotpAsync', 'rae', codeAt(SECRET, NOW)),
+   step('verifyTotpAsync', 'rae', held(5)),
+   step('verifyTotpAsync', 'rae', '000000'),
+   step('verifyTotpAsync', 'sol', held(5, 8)),
+   step('mechanismsFor', 'sol'), step('secondFactorDemand', 'rae')]);
+  const typed = function (use, session) {
+    return yubiotp.otpFor(PENDING.yubi, use, session);
+  };
+  await scenario('a YubiKey OTP enrolled', {
+    persists: true, settings: { 'yubiotp.offered': true },
+    entries: { opal: { password: stored }, pat: {} } },
+  [step('beginYubiEnrolment', 'opal'),
+   step('confirmYubiEnrolment', 'opal', 'not an otp'),
+   step('confirmYubiEnrolment', function () {
+     return ['opal', typed(0, 0)];
+   }),
+   step('confirmYubiEnrolment', function () {
+     return ['opal', yubiotp.otpFor(Object.assign({}, PENDING.yubi,
+       { p: '000000000000' }), 1, 1)];
+   }),
+   step('confirmYubiEnrolment', function () {
+     return ['opal', typed(1, 1).toUpperCase()];
+   }),
+   step('yubiStatusOf', 'opal'), step('mechanismsFor', 'opal'),
+   step('secondFactorDemand', 'opal'),
+   step('verify', 'opal', PASSWORD, { via: 'ldap bind', door: 'ldap' }),
+   step('verifyTotpAsync', function () {
+     return ['opal', typed(1, 1)];
+   }),
+   step('verifyTotpAsync', 'opal', '123456'),
+   // The Caps Lock flag is no part of the counter.
+   step('verifyTotpAsync', function () {
+     return ['opal', typed(0x8001, 2)];
+   }),
+   step('verifyTotpAsync', function () {
+     return ['opal', typed(2, 0)];
+   }),
+   step('verifyTotpAsync', function () {
+     return ['opal', yubiotp.otpFor(Object.assign({}, PENDING.yubi,
+       { publicId: 'cccccccccccb' }), 3, 0)];
+   }),
+   step('verifyTotpAsync', function () {
+     return ['pat', typed(3, 0)];
+   }),
+   step('yubiPasswordSplit', function () {
+     return ['opal', 'pässword' + typed(3, 0).toUpperCase()];
+   }),
+   step('yubiPasswordSplit', function () {
+     return ['opal', typed(3, 0)];
+   }),
+   step('yubiPasswordSplit', 'opal', PASSWORD),
+   step('yubiPasswordSplit', function () {
+     return ['pat', 'password' + typed(3, 0)];
+   }),
+   step('removeYubiOtp', 'opal', { onlySerial: '99' }),
+   step('removeYubiOtp', 'opal'), step('removeYubiOtp', 'opal'),
+   step('yubiStatusOf', 'opal')]);
+  await scenario('a YubiKey OTP that cannot be read', {
+    openFails: true, entries: { opal: { yubi: JSON.stringify({ id: 'yubi-1',
+      publicId: 'cccccccccccb', secret: 'sealed:yubiotp-secret:e30=',
+      sealed: true, enrolledAt: NOW }) }, pat: { yubi: 'nonsense' },
+      quin: { yubi: JSON.stringify({ id: 'yubi-2', publicId: 'cccccccccccd',
+        secret: '{}', sealed: false }) } } },
+  [step('yubiStatusOf', 'opal'), step('yubiStatusOf', 'pat'),
+   step('mechanismsFor', 'opal'), step('secondFactorDemand', 'pat'),
+   step('verifyTotpAsync', 'opal', 'cccccccccccb' + 'c'.repeat(32)),
+   step('verifyTotpAsync', 'quin', 'cccccccccccd' + 'c'.repeat(32))]);
   // Recovery codes.
   await scenario('recovery codes issued, confirmed and spent', {
     settings: { 'backupCodes.count': 3, 'backupCodes.length': 8 },

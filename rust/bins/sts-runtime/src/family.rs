@@ -115,6 +115,8 @@ pub struct FamilyDeps {
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
     pub caches: Arc<sts_cache::CacheRegistry>,
+    /// Certificate trust, and the one way out (`outbound`).
+    pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
     pub clustered: bool,
 }

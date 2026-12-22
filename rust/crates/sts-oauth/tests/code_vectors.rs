@@ -158,6 +158,15 @@ impl sts_oauth::clients::Clients for Facts {
             .filter(|f| !f.is_null())
             .cloned()
     }
+    fn allowed_response_modes_of(
+        &self,
+        client_id: &str,
+    ) -> Option<Vec<String>> {
+        self.of(client_id)
+            .get("responseModes")
+            .and_then(Json::as_array)
+            .map(|l| l.iter().map(s).collect())
+    }
     fn allowed_scopes_of(&self, client_id: &str) -> Option<Vec<String>> {
         self.of(client_id)
             .get("allowedScopes")
@@ -282,6 +291,24 @@ fn steady_location(location: &str, realm: &str) -> String {
         }
     }
     out
+}
+
+/// A page and its policy with the response's nonce held to its shape: the
+/// tag's and the policy's are one value.
+fn steady_nonce(body: &str, policy: &str) -> (String, String) {
+    let nonce = policy
+        .split_once("'nonce-")
+        .and_then(|(_, rest)| rest.split_once('\''))
+        .map(|(n, _)| n.to_string())
+        .unwrap_or_default();
+    assert!(nonce.len() >= 22, "no nonce in {}", policy);
+    // The report directives are the flush's (`sts_http::csp_reports`,
+    // #2164), which an endpoint's answer has not been through.
+    let policy = policy.split("; report-uri ").next().unwrap_or("");
+    (
+        body.replace(&format!("nonce=\"{}\"", nonce), "nonce=\"<n>\""),
+        policy.replace(&nonce, "<n>"),
+    )
 }
 
 fn steady_claims(claims: &Json) -> Json {
@@ -577,6 +604,29 @@ async fn the_code_flow() {
             if let Json::String(h) = &want_body {
                 if h.starts_with("Found.") || h.starts_with("Redirecting") {
                     want_body = Json::Null;
+                }
+            }
+            // The form_post page's script, by its hash and a nonce that is
+            // the policy's own (#2402).
+            let csp = answer
+                .headers
+                .iter()
+                .find(|(n, _)| {
+                    n.eq_ignore_ascii_case("content-security-policy")
+                })
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            if s(&want_body).contains("oauth2-form") {
+                let (body, policy) = steady_nonce(&s(&got_body), &csp);
+                let (node_body, node_policy) =
+                    steady_nonce(&s(&want_body), &s(&case["csp"]));
+                got_body = json!(body);
+                want_body = json!(node_body);
+                if policy != node_policy {
+                    failures.push(format!(
+                        "{} (the policy)\n  rust {}\n  node {}",
+                        label, policy, node_policy
+                    ));
                 }
             }
             let got = json!({ "status": answer.status,

@@ -65,6 +65,16 @@ async fn nodes_keys_clauses_and_answers() {
         assert_eq!(mine, text(row, "clause"), "{}", row);
         clauses.push(json!({ "existing": row["existing"], "clause": mine }));
     }
+    // The clock Node made these claims under, not the reader's: a set read
+    // an hour later holds only assertions that have expired.
+    let made_at = node["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["ask"]["expiresAt"].as_i64())
+        .min()
+        .unwrap_or_default()
+        - 1000;
     // Ten live rows at most: the run's last claim is the eleventh.
     let plain = UsedAssertions::new(
         Arc::new(Settings::new(
@@ -73,7 +83,7 @@ async fn nodes_keys_clauses_and_answers() {
         )),
         Arc::new(NoStore),
         Arc::new(NoSealer),
-        Arc::new(|| chrono::Utc::now().timestamp_millis()),
+        Arc::new(move || made_at),
     );
     for step in node["claims"].as_array().unwrap() {
         let ask = &step["ask"];

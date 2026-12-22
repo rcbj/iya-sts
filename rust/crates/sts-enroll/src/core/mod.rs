@@ -26,8 +26,7 @@
 //! `STS-ENROLL-0011`'s "no directory" refusal); cells (`credentialId()`
 //! stamps nothing, as a single-cell Node service stamps nothing); the
 //! cluster-SHARED throttle windows (`throttledShared()` is the local
-//! window here, as `sharesThrottle()` is false where no store shares one);
-//! paranoid PKI mode's field checks (`CertificateTrust.fields()`).
+//! window here, as `sharesThrottle()` is false where no store shares one).
 
 pub mod credentials;
 pub mod csr;
@@ -48,8 +47,8 @@ use sts_pki::authority::Authority;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::ports::{
-    Applications, Audit, Entries, EntryRead, IssuanceGate, Monitor, Passwords,
-    Roster, Signals,
+    Applications, Audit, CertificateFields, Entries, EntryRead, IssuanceGate,
+    Monitor, Passwords, Roster, Signals,
 };
 
 /// The three enrollment families.
@@ -285,6 +284,7 @@ pub struct CoreDeps {
     pub passwords: Arc<dyn Passwords>,
     pub roster: Arc<dyn Roster>,
     pub gate: Arc<dyn IssuanceGate>,
+    pub fields: Arc<dyn CertificateFields>,
     pub audit: Arc<dyn Audit>,
     pub signals: Arc<dyn Signals>,
     pub monitor: Arc<dyn Monitor>,

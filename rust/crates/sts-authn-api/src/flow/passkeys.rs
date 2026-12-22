@@ -2277,7 +2277,7 @@ impl SignIn {
     /// `mfaSetupAct(req, res, setupId, action, body)`: `totp`,
     /// `confirm`, `webauthn` or `skip`.
     #[tracing::instrument(level = "debug", skip(self, call, code))]
-    pub fn mfa_setup_act(
+    pub async fn mfa_setup_act(
         &self,
         call: &Call,
         id: &str,
@@ -2440,13 +2440,16 @@ impl SignIn {
                         codes::STS_AUTHN_0174,
                     );
                 }
-                if let Some(refused) = self.rate_limited(
-                    "mfa-code",
-                    call,
-                    &username,
-                    codes::STS_AUTHN_0040,
-                    "one-time code",
-                ) {
+                if let Some(refused) = self
+                    .rate_limited(
+                        "mfa-code",
+                        call,
+                        &username,
+                        codes::STS_AUTHN_0040,
+                        "one-time code",
+                    )
+                    .await
+                {
                     return Outcome::Answered(refused);
                 }
                 let confirmed = match self
@@ -2488,12 +2491,13 @@ impl SignIn {
                         .unwrap_or_else(|| "That code is not right.".into());
                     return refuse(&said, c);
                 }
-                self.limits.succeeded(
-                    "mfa-code",
-                    &call.request.address,
-                    &username,
-                    false,
-                );
+                self.limits
+                    .succeeded_shared(
+                        "mfa-code",
+                        &call.request.address,
+                        &username,
+                    )
+                    .await;
                 self.stores.mfa.delete(id);
                 self.facts.audit(&json!({
                     "action": "authn.mfa.enrolled", "outcome": "success",

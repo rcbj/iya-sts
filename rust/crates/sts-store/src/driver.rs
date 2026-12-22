@@ -339,6 +339,26 @@ pub trait Driver: Send + Sync {
     fn shares_secrets(&self) -> bool {
         false
     }
+    /// `advanceCounter(scope, realm, key, value)` (#46,
+    /// `cluster/cluster_counters.js`): a counter raised to `value` where it
+    /// is below it, by ONE conditional write, so of two processes raising
+    /// one counter to one value exactly one is told it advanced. Asked only
+    /// where [`Driver::shares_counters`] says so.
+    fn advance_counter<'a>(
+        &'a self,
+        _scope: &'a str,
+        _realm: &'a str,
+        _key: &'a str,
+        _value: i64,
+    ) -> StoreFuture<'a, sts_core::counters::Raised> {
+        Box::pin(async {
+            Err(StoreError::new("this store shares no counters"))
+        })
+    }
+    /// Whether this store shares the counters (`advanceCounter`).
+    fn shares_counters(&self) -> bool {
+        false
+    }
     /// `countWindow(scope, realm, key, windowMs)` (#46,
     /// `cluster/cluster_counters.js`): one attempt counted in a fixed
     /// window every process shares (`sts_cluster_windows`), a window that
