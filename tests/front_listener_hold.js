@@ -57,6 +57,7 @@
 delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
+const nodeCrypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -337,7 +338,9 @@ function childSource() {
     '      await pki.buildScope(pki.PROCESS_SCOPE, {});',
     '      laterRoot = rootFp();',
     '    }',
-    "    return { kind: 'pki', realm: key, adopted: false };",
+    '    // A store that READ the row (read: true), standing in for the',
+    '    // persisted path in this development child.',
+    "    return { kind: 'pki', realm: key, adopted: false, read: true };",
     '  };',
     '  const stale = {};',
     '  stale[H] = fpA;',
@@ -410,22 +413,20 @@ function childSource() {
     "    pool.holdForListener({ name: 'early', headers: early },",
     '      function () {',
     '        resolve(Date.now() - earlyStarted);',
-    "      }, '/admin-api/pki/build-root', { budgetMs: 4000 });",
+    "      }, '/admin-api/pki/build-root', { budgetMs: 600 });",
     '  });',
     '  out.earlyChains = tls.listenerChainsTo(fpLater);',
     '  out.earlySuperseded = pool.listenerHoldCounts().superseded -',
     '    earlySuperseded;',
     '  out.earlyRunOut = pool.listenerHoldCounts().runOut - earlyRunOut;',
     '',
-    '  // TWO ROOTS BEHIND, AND THE READ FAILS (the re-review of #3139):',
-    '  // A replaced R0 with R1 and B R1 with R2; B\'s answer names R2;R1',
-    '  // while this process still holds R0, chained to, and every store',
-    '  // read fails. R0 is neither named Root, and it is not the',
-    '  // store\'s current Root either: the wait must not end superseded.',
+    '  // TWO ROOTS BEHIND, NOTHING READ (the re-review of #3139): A',
+    '  // replaced R0 with R1 and B R1 with R2; B\'s answer names R2;R1',
+    '  // while this process still holds R0, chained to. This child does',
+    '  // not persist keys, so the real applyStoredChange() reads nothing',
+    '  // (read: false), and nothing it holds is known to be the store\'s:',
+    '  // the wait must not end superseded.',
     '  const behindHeld = rootFp();',
-    '  keystore.applyStoredChange = function () {',
-    "    return Promise.reject(new Error('the store is down (test)'));",
-    '  };',
     '  const behind = {};',
     "  behind[H] = '0B:0B;0A:0A';",
     '  const behindRunOut = pool.listenerHoldCounts().runOut;',
@@ -437,7 +438,6 @@ function childSource() {
     '        resolve(Date.now() - behindStarted);',
     "      }, '/admin-api/pki/build-root', { budgetMs: 700 });",
     '  });',
-    '  keystore.applyStoredChange = realApply;',
     '  out.behindHeldChains = tls.listenerChainsTo(behindHeld);',
     '  out.behindSuperseded = pool.listenerHoldCounts().superseded -',
     '    behindSuperseded;',
@@ -652,19 +652,21 @@ function checkChild(t, out) {
   t.check(out.behindHeldChains === true && out.behindSuperseded === 0 &&
           out.behindRunOut === 1 && out.behindMs >= 600,
           'C16b. **A COPY TWO ROOTS BEHIND IS NOT A LATER ROOT**: with the ' +
-          'answer naming R2;R1, this process holding R0 and every store ' +
-          'read failing, the wait is not ended as superseded; it runs out ' +
-          'at its budget (the re-review of #3139)',
+          'answer naming R2;R1, this process holding R0 and keys not ' +
+          'persisted (the real applyStoredChange() reads nothing), the ' +
+          'wait is not ended as superseded; it runs out at its budget ' +
+          '(the re-review of #3139)',
           JSON.stringify({ ms: out.behindMs,
                            superseded: out.behindSuperseded,
                            runOut: out.behindRunOut,
                            heldChains: out.behindHeldChains }));
-  t.check(out.earlySuperseded === 1 && out.earlyRunOut === 0 &&
-          out.earlyChains === true && out.earlyMs < 3000,
-          'C16. **A LATER ROOT THAT ARRIVED BEFORE THE WAIT BEGAN STILL ' +
-          'SUPERSEDES**: the answer names the Root its act replaced, so ' +
-          'two build-roots back to back are not held the whole budget ' +
-          'with STS-WORKER-0060 (the fourth review of #3103)',
+  t.check(out.earlySuperseded === 0 && out.earlyRunOut === 1 &&
+          out.earlyChains === true && out.earlyMs >= 500,
+          'C16. **WHERE NOTHING IS READ, NOTHING SUPERSEDES**: keys not ' +
+          'persisted, a later Root that arrived before the wait began is ' +
+          'not taken for proof, and the answer waits its budget with ' +
+          'STS-WORKER-0060 (the re-review of #3139; the persisted path is ' +
+          'P1 below)',
           out.earlyMs + ' ms, ' + JSON.stringify({
             superseded: out.earlySuperseded, runOut: out.earlyRunOut,
             chains: out.earlyChains }));
@@ -689,6 +691,199 @@ function checkChild(t, out) {
   log.debug("Leaving checkChild().");
 }
 
+// THE PERSISTED PATH, IN A CHILD OF ITS OWN (the re-review of #3139): keys
+// persisted (`keys.source=persisted`, product's path) over a store in
+// memory that answers as a merging driver, so `applyStoredChange()` really
+// reads the row. Code in a child is data here and keeps its own shape.
+const PERSISTED_CHILD = `'use strict';
+delete process.env.CONFIG_FILE;
+const ROOT = process.argv[2];
+const MARKER = process.argv[3];
+const tls = require(ROOT + '/tls/tls_server.js');
+const pki = require(ROOT + '/common/pki.js');
+const keystore = require(ROOT + '/common/keystore.js');
+const stsCrypto = require(ROOT + '/common/crypto.js');
+const pool = require(ROOT + '/common/request_pool.js');
+const H = pool.LISTENER_ROOT_HEADER;
+const SERVICE = 'pki:' + pki.SERVICE_SCOPE;
+const PROCESS = 'pki:' + pki.PROCESS_SCOPE;
+function answer(what) {
+  process.stdout.write('\\n' + MARKER + JSON.stringify(what) + '\\n');
+}
+function rootFp() {
+  return stsCrypto.parseCertificate(pki.serviceRoot().certificatePem)
+    .fingerprint256;
+}
+function tick(ms) {
+  return new Promise(function (r) { setTimeout(r, ms || 20); });
+}
+// The store, in memory, as a merging driver answers: one row per key.
+// failNext makes the next reads throw.
+const rows = new Map();
+let failNext = 0;
+let reads = 0;
+const store = {
+  loadKeys: function () {
+    return Promise.resolve(Array.from(rows.entries()).map(function (pair) {
+      return { realm: pair[0], material: pair[1] };
+    }));
+  },
+  saveKeys: function (realm, material) {
+    rows.set(realm, material);
+    return Promise.resolve();
+  },
+  deleteKeys: function (realm) {
+    rows.delete(realm);
+    return Promise.resolve();
+  },
+  loadKey: function (realm) {
+    reads++;
+    if (failNext > 0) {
+      failNext--;
+      return Promise.reject(new Error('the store is down (test)'));
+    }
+    return Promise.resolve(rows.has(realm) ? rows.get(realm) : null);
+  },
+  mergeKeys: function (realm, cipher, merge) {
+    const current = rows.has(realm) ? rows.get(realm) : null;
+    const next = merge(current);
+    if (!next || next === current) {
+      return Promise.resolve({ written: false, inserted: false,
+                               material: current });
+    }
+    rows.set(realm, next);
+    return Promise.resolve({ written: true, inserted: current === null,
+                             material: next });
+  }
+};
+async function newRoot() {
+  await pki.buildRoot({ organisation: 'iya-sts' });
+  await pki.buildScope(pki.PROCESS_SCOPE, {});
+  await tick(100);
+  await tls.reconcileWithHierarchy({ buildBranch: false });
+  return rootFp();
+}
+function hold(header, budgetMs) {
+  const marked = {};
+  marked[H] = header;
+  const before = pool.listenerHoldCounts();
+  const started = Date.now();
+  return new Promise(function (resolve) {
+    pool.holdForListener({ name: 'p', headers: marked }, function () {
+      const after = pool.listenerHoldCounts();
+      resolve({ ms: Date.now() - started,
+                superseded: after.superseded - before.superseded,
+                runOut: after.runOut - before.runOut });
+    }, '/admin-api/pki/build-root', { budgetMs: budgetMs });
+  });
+}
+(async function () {
+  const out = {};
+  keystore.setStore(store);
+  await keystore.start();
+  await pki.start();
+  await tls.reconcileWithHierarchy({ buildBranch: false });
+  out.merges = keystore.mergesPkiRows();
+  const probe = await keystore.applyStoredChange(SERVICE);
+  out.readsTheRow = !!probe && probe.read === true;
+
+  // P1. A later Root that arrived before the wait began: read whole, and
+  // the Root held is the store's, not the one the answer named.
+  const fpBefore = rootFp();
+  const fpLater = await newRoot();
+  out.p1 = await hold('AB:CD;' + fpBefore, 4000);
+  out.p1.chains = tls.listenerChainsTo(fpLater);
+
+  // P2. Two Roots behind, and the first read fails: the store holds R2
+  // while this process holds R0 and chains to it.
+  const fp0 = rootFp();
+  const s0 = { service: rows.get(SERVICE), process: rows.get(PROCESS) };
+  const fp1 = await newRoot();
+  const fp2 = await newRoot();
+  const s2 = { service: rows.get(SERVICE), process: rows.get(PROCESS) };
+  rows.set(SERVICE, s0.service);
+  rows.set(PROCESS, s0.process);
+  await keystore.applyStoredChange(SERVICE);
+  await keystore.applyStoredChange(PROCESS);
+  await tls.reconcileWithHierarchy({ buildBranch: false });
+  out.p2Behind = rootFp() === fp0 && tls.listenerChainsTo(fp0);
+  rows.set(SERVICE, s2.service);
+  rows.set(PROCESS, s2.process);
+  failNext = 1;
+  out.p2 = await hold(fp2 + ';' + fp1, 6000);
+  out.p2.chains = tls.listenerChainsTo(fp2);
+  out.p2.onR0 = tls.listenerChainsTo(fp0);
+  out.p2.reads = reads;
+  answer(out);
+  process.exit(0);
+})().catch(function (e) {
+  answer({ error: e.stack || e.message });
+  process.exit(1);
+});`;
+
+function runThePersistedChild() {
+  log.debug("Entering runThePersistedChild().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-hold-persisted-'));
+  const file = path.join(dir, 'child.js');
+  const kekFile = path.join(dir, 'kek');
+  fs.writeFileSync(file, PERSISTED_CHILD);
+  fs.writeFileSync(kekFile, nodeCrypto.randomBytes(32).toString('base64'),
+                   { mode: 0o600 });
+  const env = Object.assign({}, process.env, {
+    LOG_LEVEL: 'fatal',
+    STS_KEYS_SOURCE: 'persisted',
+    STS_KEYS_KEK_PROVIDER: 'file',
+    STS_KEYS_KEK_FILE: kekFile,
+    STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true'
+  });
+  delete env.CONFIG_FILE;
+  try {
+    const run = childProcess.spawnSync(process.execPath,
+      [file, ROOT, MARKER],
+      { cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
+        maxBuffer: 32 * 1024 * 1024 });
+    const line = String(run.stdout || '').split('\n')
+      .filter(function (one) {
+        return one.indexOf(MARKER) === 0;
+      })
+      .pop();
+    if (!line) {
+      log.debug("Leaving runThePersistedChild(). No answer.");
+      return { error: 'the child exited ' + run.status +
+                      ' without answering. stderr: ' +
+                      String(run.stderr || '').slice(-1500) };
+    }
+    log.debug("Leaving runThePersistedChild().");
+    return JSON.parse(line.slice(MARKER.length));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function checkPersistedChild(t, out) {
+  log.debug("Entering checkPersistedChild().");
+  const flat = JSON.stringify(out);
+  t.check(out.merges === true && out.readsTheRow === true,
+          'P0. with keys persisted the keystore merges the row and the ' +
+          'listener hold\'s reads are real ones (read: true)', flat);
+  const p1 = out.p1 || {};
+  t.check(p1.superseded === 1 && p1.runOut === 0 && p1.chains === true &&
+          p1.ms < 3000,
+          'P1. **A LATER ROOT THAT ARRIVED BEFORE THE WAIT BEGAN STILL ' +
+          'SUPERSEDES WHERE THE ROW IS READ**: the Root held is the ' +
+          'store\'s and not the answer\'s, so two build-roots back to back ' +
+          'are not held the whole budget (the fourth review of #3103)',
+          flat);
+  const p2 = out.p2 || {};
+  t.check(out.p2Behind === true && p2.superseded === 0 &&
+          p2.runOut === 0 && p2.chains === true && p2.onR0 === false,
+          'P2. **TWO ROOTS BEHIND, THE FIRST READ FAILING**: the answer ' +
+          'naming R2;R1 while this process holds R0 is not ended as ' +
+          'superseded; it waits, reads the row, and is forwarded once the ' +
+          'listener chains to R2 (the re-review of #3139)', flat);
+  log.debug("Leaving checkPersistedChild().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const pool = require('../common/request_pool');
@@ -701,6 +896,13 @@ async function run(t) {
     return;
   }
   checkChild(t, out);
+  const persisted = runThePersistedChild();
+  if (persisted.error) {
+    t.bad('the persisted child process answered', persisted.error);
+    log.debug("Leaving run(). The persisted child failed.");
+    return;
+  }
+  checkPersistedChild(t, persisted);
   log.debug("Leaving run().");
 }
 

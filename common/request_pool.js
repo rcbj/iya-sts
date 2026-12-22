@@ -3437,9 +3437,13 @@ async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
   // What one look learned: whether each store read answered whole, and the
   // Root this process held straight after the service row's.
   let look = null;
-  // A store read answered whole: no error, no write of ours still pending.
+  // A store read answered whole: the row was READ (`read: true`), with no
+  // error and no write of ours still pending. Where the keystore does not
+  // merge the row (development, unless `keys.source` is `persisted`) it
+  // reads nothing and says so (`read: false`), and no look is whole.
   const readWhole = function (answer) {
-    return !!answer && !answer.error && !answer.pending;
+    return !!answer && answer.read === true && !answer.error &&
+      !answer.pending;
   };
   const steps = [
     // Each step writes into the look it began in: one left running past
