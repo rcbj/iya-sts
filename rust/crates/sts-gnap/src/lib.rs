@@ -18,6 +18,17 @@
 //! | [`keys`] | `gnap/gnap_keys.ts` |
 //! | [`proof`] | `gnap/gnap_proof.ts` |
 //! | [`push`] | `gnap/gnap_http.ts` |
+//! | [`store`] | `gnap/gnap_store.ts`, its tables a trait |
+//! | [`spend`] | `gnap/gnap_spend.ts`, its ledger a trait |
+//! | [`ownership`] | `gnap/gnap_ownership.ts` |
+//! | [`delegation`] | `gnap/gnap_delegation.ts` |
+//! | [`subject`] | `gnap/gnap_subject.ts` |
+//! | [`approval`] | `gnap/gnap_approval.ts` |
+//! | [`limits_form`] | `common/limits_form.ts`, the reading of it |
+//! | [`service`] | what `gnap/gnap_grants.ts` requires, as traits |
+//! | [`callers`], [`issuing`], [`grants`], [`manage`] | `gnap/gnap_grants.ts` |
+//! | [`interact`] | the rules of `gnap/gnap_interact.ts` |
+//! | [`revocation`] | `gnap/gnap_revocation.ts` |
 //! | [`tokens`] | `gnap/gnap_tokens.ts` |
 //! | [`token_macaroon`] | `gnap/token_macaroon.ts` and its codec |
 //! | [`token_biscuit`] | `gnap/token_biscuit.ts`, its engine a trait |
@@ -30,19 +41,34 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+pub mod application;
+pub mod approval;
+pub mod callers;
+pub mod delegation;
+pub mod grants;
 pub mod httpsig;
+pub mod interact;
+pub mod issuing;
 pub mod js;
 pub mod keys;
 pub mod limits;
+pub mod limits_form;
+pub mod manage;
 pub mod merge;
 pub mod model;
+pub mod ownership;
 pub mod proof;
 pub mod push;
 pub mod refusal;
 pub mod request;
+pub mod revocation;
 pub mod rights;
 pub mod schemas;
+pub mod service;
 pub mod sf;
+pub mod spend;
+pub mod store;
+pub mod subject;
 pub mod token_biscuit;
 pub mod token_macaroon;
 pub mod token_zcap;

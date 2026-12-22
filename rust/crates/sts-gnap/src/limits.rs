@@ -233,6 +233,24 @@ pub fn after(start: i64, duration: Duration, k: i64) -> Option<i64> {
     at.checked_add(duration.seconds.checked_mul(k)?)
 }
 
+/// `new Date(at * 1000).toISOString()`.
+#[tracing::instrument(level = "trace")]
+pub fn date_text(at: i64) -> String {
+    let (year, month, day) = civil_from(at.div_euclid(DAY_S));
+    let rest = at.rem_euclid(DAY_S);
+    let year = match year {
+        0..=9999 => format!("{year:04}"),
+        _ if year < 0 => format!("-{:06}", -year),
+        _ => format!("+{year:06}"),
+    };
+    format!(
+        "{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
 /// `periodAt(interval, now)`.
 #[tracing::instrument(level = "debug")]
 pub fn period_at(interval: &Interval, now: i64) -> Period {

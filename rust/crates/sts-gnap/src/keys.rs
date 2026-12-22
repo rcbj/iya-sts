@@ -89,6 +89,25 @@ pub struct Proof {
     pub params: Option<HttpsigParams>,
 }
 
+impl Proof {
+    /// The proof as a token's record keeps it.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn to_json(&self) -> Json {
+        let params = self.params.as_ref().map_or_else(
+            || serde_json::json!({}),
+            |params| {
+                serde_json::json!({
+                    "alg": params.alg,
+                    "contentDigestAlg": params.content_digest_alg,
+                })
+            },
+        );
+        serde_json::json!({
+            "ok": true, "method": self.method.name(), "params": params,
+        })
+    }
+}
+
 /// `normaliseProof(proof)`.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn normalise_proof(proof: Option<&Json>) -> Result<Proof, Refusal> {

@@ -120,6 +120,15 @@ pub enum MintError {
     Failed(String),
 }
 
+impl std::fmt::Display for MintError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MintError::Refused(refusal) => write!(f, "{refusal}"),
+            MintError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 impl From<Refusal> for MintError {
     fn from(refusal: Refusal) -> MintError {
         MintError::Refused(refusal)
