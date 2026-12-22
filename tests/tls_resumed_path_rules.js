@@ -475,6 +475,14 @@ out.replicated = {
   oldestGone: handle.read('default', 'replicated-0').present === false,
   deadRefused: handle.read('default', 'dead').present === false
 };
+// 2b. A request worker judges no ticket, so it holds none of them.
+process.env.STS_REQUEST_WORKER = '1';
+handle.restore('default', 'in-a-worker',
+               { listener: 'main', kinds: ['guards'], until: now + MIN5 });
+out.replicated.workerRefused =
+  handle.read('default', 'in-a-worker').present === false;
+out.replicated.workerSkipsRestore = handle.restoreInWorkers === false;
+delete process.env.STS_REQUEST_WORKER;
 // 3. The store is down: every row is journalled, nothing can be forgotten.
 rs.resetCache();
 for (let i = 0; i < 64; i++) {
@@ -814,6 +822,46 @@ async function run(t) {
     t.check(goodOffNow.resumed && goodOffNow.line === 'verified',
             'K. and a resumption of the good chain verifies on its row',
             JSON.stringify(goodOffNow));
+
+    // -----------------------------------------------------------------------
+    t.log.info('K2. a status check that threw under paranoid mode, then off');
+    // -----------------------------------------------------------------------
+    // The re-review of #3106: the hold had asked the rules (they held), then
+    // the status check threw and the catch demoted the handshake
+    // (STS-PKI-0198), while `paths: true` was noted for what the rules alone
+    // said: both tickets were recorded with every kind, and with paranoid
+    // mode off their resumption verified.
+    revocation.resetCache();
+    capture.clear();
+    config.setOverride('pki.paranoid', 'on');
+    const realFromSocket = revocation.fromSocket;
+    let thrownUnder = null;
+    try {
+      // The hold's own call throws, once; the observer's revocation read
+      // after it (`checkedSocket()`) is the real one.
+      let thrown = false;
+      revocation.fromSocket = function () {
+        if (!thrown) {
+          thrown = true;
+          throw new Error('the status check failed (test)');
+        }
+        return realFromSocket.apply(revocation, arguments);
+      };
+      thrownUnder = await ask(nodes.a, good, null);
+    } finally {
+      revocation.fromSocket = realFromSocket;
+      config.setOverride('pki.paranoid', 'off');
+    }
+    t.check(thrownUnder.line === 'unverified' && !!thrownUnder.session &&
+            capture.rows.length === 0,
+            'K2. under paranoid PKI mode a good chain whose status check ' +
+            'threw is demoted, and none of its tickets is recorded',
+            JSON.stringify({ full: thrownUnder, rows: capture.rows }));
+    const thrownOff = await ask(nodes.a, good, thrownUnder.session);
+    t.check(thrownOff.resumed && thrownOff.line === 'unverified',
+            'K2. paranoid mode turned off, its resumption is unverified: a ' +
+            'refused handshake\'s ticket never verifies',
+            JSON.stringify(thrownOff));
 
     // -----------------------------------------------------------------------
     t.log.info('L. the kinds a listener asks now');
@@ -1267,6 +1315,9 @@ async function run(t) {
             rep.deadRefused,
             'Y. rows arriving from another node are held under the same ' +
             'bound, and one already dead is not held at all', flatY);
+    t.check(rep.workerRefused === true && rep.workerSkipsRestore === true,
+            'Y. a request worker, which judges no ticket, restores none and ' +
+            'holds none the change log brings', flatY);
     const down = bound.outage || {};
     t.check(down.size === 64 && down.refused === 100 &&
             down.mostLookups <= 8,
