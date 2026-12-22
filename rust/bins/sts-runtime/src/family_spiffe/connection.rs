@@ -119,7 +119,7 @@ impl Spiffe {
     }
 
     async fn listener_certificate(
-        &self,
+        self: &Arc<Self>,
     ) -> Result<(ListenerCertificate, String), String> {
         let id =
             SpiffeId::server(&self.authority()?.trust_domain(&ambient())?)?.id;

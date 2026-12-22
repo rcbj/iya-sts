@@ -74,9 +74,30 @@ impl Spiffe {
             || self.mode.value_in_force("spiffe.attestWorkloads").as_bool()
     }
 
+    /// [`Spiffe::entitled_entries`] on a blocking thread. AN ENTRY INVENTED
+    /// THERE IS NOBODY'S UNIT OF WORK: the next caller is given the same one
+    /// at once, and it is not theirs to lose when this call fails.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn entitled(
+        self: &Arc<Self>,
+        caller: &Arc<Caller>,
+    ) -> Result<Vec<Registration>, Fault> {
+        const WHY: &str = "the entry any workload nobody registered is given";
+        let who = caller.clone();
+        let look = move |me: &Spiffe| me.entitled_entries(&who);
+        if caller.brokered || !self.on("spiffe.autoCreateEntries") {
+            return self.book(look).await;
+        }
+        let me = self.clone();
+        let look = async move { me.change(look).await };
+        let look = sts_core::realm::run(sts_core::realm::current(), look);
+        let done = sts_core::unit::background(WHY, look).await;
+        done.unwrap_or_else(|e| Err(e.to_string().into()))
+    }
+
     /// `entitledEntries(caller)`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn entitled_entries(
+    fn entitled_entries(
         &self,
         caller: &Caller,
     ) -> Result<Vec<Registration>, Fault> {
@@ -225,8 +246,7 @@ impl Spiffe {
         caller: &Arc<Caller>,
     ) -> Result<Issued, Fault> {
         self.ready().await?;
-        let who = caller.clone();
-        let entries = self.book(move |me| me.entitled_entries(&who)).await?;
+        let entries = self.entitled(caller).await?;
         let bundle = self.x509_bundle().await?;
         let (mut svids, mut shortest) = (Vec::new(), 0);
         for entry in &entries {
@@ -543,11 +563,7 @@ impl service::SpiffeWorkloadApi for WorkloadApi {
                 ));
             }
             let wanted = ask.spiffe_id.trim().to_string();
-            let caller = call.caller.clone();
-            let mut entries = call
-                .spiffe
-                .book(move |me| me.entitled_entries(&caller))
-                .await?;
+            let mut entries = call.spiffe.entitled(&call.caller).await?;
             if !wanted.is_empty() {
                 let id = SpiffeId::parse(&wanted).map_err(|why| {
                     Fault::field(MESSAGE, "spiffe_id", "malformed", None, &why)

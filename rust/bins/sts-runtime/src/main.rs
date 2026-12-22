@@ -60,6 +60,7 @@ mod admin_node;
 mod certificates;
 mod family;
 mod family_gate;
+mod family_kerberos;
 mod family_policy;
 mod family_scim;
 mod family_spiffe;
@@ -75,6 +76,8 @@ mod solo;
 mod stack;
 mod store;
 mod threads;
+#[cfg(test)]
+mod unit_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;

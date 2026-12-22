@@ -30,9 +30,9 @@
 //! or marks a write (whose flush is a spawned task) does here what it does
 //! on a request thread. ANYTHING ELSE THAT IS TASK-LOCAL is taken by a
 //! [`Carrier`], which the composition root gives [`CryptoPool::carry`]: the
-//! request's call-log state and audit address today, and a unit of work
-//! (`rust/UNITS_OF_WORK.md`) when units exist. Without one, work that writes
-//! inside a unit writes as nobody's.
+//! request's unit of work (`rust/UNITS_OF_WORK.md`), its call-log state and
+//! its audit address. Without the first, work that writes inside a unit
+//! writes as nobody's.
 //!
 //! **Never wait on this pool from one of its own threads**: with every
 //! thread waiting there is none left to do the work waited for. The work is

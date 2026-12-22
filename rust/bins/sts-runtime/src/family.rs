@@ -82,6 +82,8 @@ pub struct Opened {
     pub pki: Arc<sts_pki::authority::Authority>,
     pub barrier: Arc<sts_cluster::coordination::ReadBarrier>,
     pub gate: Arc<sts_cluster::coordination::CommitGate>,
+    /// An operation of such a socket is a unit of work it opens itself.
+    pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
 }
 
@@ -104,6 +106,8 @@ pub struct FamilyDeps {
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
+    /// The sign-in screen's logic, for a door that answers one.
+    pub signin: Arc<sts_authn_api::flow::SignIn>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// The limit on guesses (`common/websecurity`'s doors).
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
@@ -112,6 +116,9 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
+    pub caches: Arc<sts_cache::CacheRegistry>,
+    /// Whether several nodes share the store.
+    pub clustered: bool,
 }
 
 /// The directory as the families have it.
@@ -274,14 +281,16 @@ impl Shared {
 
 /// EVERY FAMILY, ONE LINE EACH, in the order their routes are matched
 /// (`common/protocol_stack.ts`). Built before the store opens, so a family
-/// declares its stores in its constructor.
+/// declares its stores in its constructor. An `Err` stops the start: a
+/// family that would answer wrongly under its settings says so there.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn declare(deps: FamilyDeps) -> Families {
+pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
-    Families(vec![
+    Ok(Families(vec![
         crate::family_scim::Scim::family(shared.clone()),
-        crate::family_spiffe::Spiffe::new(shared),
-    ])
+        crate::family_spiffe::Spiffe::new(shared.clone()),
+        crate::family_kerberos::KerberosFamily::declare(shared)?,
+    ]))
 }
 
 /// The families the runtime has.

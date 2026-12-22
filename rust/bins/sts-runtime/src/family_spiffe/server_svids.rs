@@ -84,7 +84,7 @@ impl Spiffe {
     }
 
     async fn mint(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         audiences: Vec<String>,
         ask: SvidAsk,
@@ -99,7 +99,7 @@ impl Spiffe {
     }
 
     async fn sign(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         csr: Vec<u8>,
         ask: SvidAsk,

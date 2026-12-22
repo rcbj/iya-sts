@@ -537,6 +537,9 @@ Raised from: persistence/.
 | `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
 | `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
 | `STS-STORE-0216` | The database records a schema version newer than the one this build was made for, so the store is not opened and nothing in it is read or written. Start a build of the version that wrote it, or restore the database as it was before the upgrade. | none — the service refuses to start |
+| `STS-STORE-0217` | An operation was not committed because another one had changed, and committed first, something it had read and then written. Nothing of it was kept; the client sends it again. The line names the store and the operation. | RFC 9110 section 15.6.4 (503 with Retry-After), or the protocol's own refusal where the operation has one |
+| `STS-STORE-0218` | A job or a background sweep, which belongs to no operation, wrote a key while an operation that wrote it too was being committed. The two were settled as the store declares, or the operation's value stands, and the key is written again. | none — a warning in the log |
+| `STS-STORE-0219` | An operation wrote more keys than one unit of work may hold without declaring its steps. It was committed whole. A defect in this service: a bulk operation commits in steps. | none — an error in the log |
 
 ## STS-CLUSTER
 
@@ -3727,6 +3730,7 @@ Raised from: kerberos/.
 | `STS-KRB-0274` | An NT-ENTERPRISE client name is the userPrincipalName, or the mail, of more than one person, so it was refused rather than resolved to one of them (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
 | `STS-KRB-0275` | The directory could not be asked who an NT-ENTERPRISE client name is, so the request was refused as naming nobody (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
+| `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 
 ## STS-LDAP
 

@@ -145,6 +145,21 @@ pub trait Claims: Send + Sync {
     fn release(&self, handle: &Json) -> BoxFuture<'_, ()>;
 }
 
+/// Gives a claim back if the operation it was taken in is not committed. A
+/// claim is settled in the database at once and no write set holds it, so a
+/// code whose redemption the store could not take would be spent all the
+/// same, and the client told to send its request again could not. For a
+/// credential presented once; a REPLAY's claim (a proof's `jti`, a revoked
+/// family) stands whatever became of the request.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn release_unless_committed(claims: &Arc<dyn Claims>, claim: &Claim) {
+    let (claims, handle) = (claims.clone(), claim.handle.clone());
+    sts_core::unit::compensate(move || async move {
+        claims.release(&handle).await;
+        Ok(())
+    });
+}
+
 /// The run store: a persisted, tombstoned, per-realm map whose replicas
 /// merge by [`compare_rows`].
 pub trait RunRows: Send + Sync {

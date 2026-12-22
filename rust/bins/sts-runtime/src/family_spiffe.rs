@@ -31,17 +31,19 @@ mod caller;
 mod calls;
 mod connection;
 mod directory;
+#[cfg(test)]
+mod grpc_tests;
 mod listeners;
 mod peer;
 mod ports;
+#[cfg(test)]
+mod route_tests;
 mod server_agents;
 mod server_api;
 mod server_bundles;
 mod server_entries;
 mod server_svids;
 mod stores;
-#[cfg(test)]
-mod tests;
 mod wire;
 mod workload_api;
 
@@ -177,6 +179,7 @@ impl Spiffe {
             settings: parts.settings.clone(),
             audit: parts.audit.clone(),
             changing: Mutex::default(),
+            turn: Arc::default(),
         });
         let configured = parts.settings.value_of("spiffe.trustDomain");
         Arc::new(Spiffe {
@@ -237,6 +240,7 @@ impl Spiffe {
             pki: pki.clone(),
             barrier: services.barrier.clone(),
             gate: services.gate.clone(),
+            units: services.units.clone(),
             load: services.load.clone(),
         };
         if self.services.set(kept).is_err()
@@ -277,11 +281,23 @@ impl Spiffe {
 
     /// `ca.ready()` for the ambient realm: at once where it has its
     /// authorities, and otherwise by one caller at a time.
+    ///
+    /// NOBODY'S UNIT OF WORK: the call that happened to come first may fail,
+    /// and the authorities others have been given meanwhile stand.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn ready(&self) -> Result<(), Failed> {
+    pub(crate) async fn ready(self: &Arc<Self>) -> Result<(), Failed> {
         if self.has_authorities()? {
             return Ok(());
         }
+        const WHY: &str = "a realm's authorities, whoever asked first";
+        let me = self.clone();
+        let made = async move { me.make_ready().await };
+        let made = realm::run(realm::current(), made);
+        let made = sts_core::unit::background(WHY, made).await;
+        made.map_err(|e| Failed::Work(e.to_string()))?
+    }
+
+    async fn make_ready(&self) -> Result<(), Failed> {
         let _one = self.making.lock().await;
         if self.has_authorities()? {
             return Ok(());
@@ -304,7 +320,10 @@ impl Spiffe {
     /// Work of the ambient realm's authority that generates, signs or
     /// verifies, on a crypto thread, its authorities made first.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn on_crypto<T, F, W>(&self, work: F) -> Result<T, Failed>
+    pub(crate) async fn on_crypto<T, F, W>(
+        self: &Arc<Self>,
+        work: F,
+    ) -> Result<T, Failed>
     where
         T: Send + 'static,
         F: FnOnce(Arc<SpiffeAuthority>, String) -> W + Send + 'static,
@@ -409,7 +428,7 @@ impl Spiffe {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn serve_bundle(&self) -> Response {
+    async fn serve_bundle(self: &Arc<Self>) -> Response {
         if !self.enabled() {
             let why = json!({ "error": "SPIFFE is turned off on this \
                                         service (spiffe.enabled)." });

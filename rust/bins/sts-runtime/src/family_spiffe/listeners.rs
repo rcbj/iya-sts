@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
+use sts_core::unit::background;
 use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::proto::broker::api_server::ApiServer;
 use sts_spiffe::proto::spire::api::server as spire;
@@ -42,6 +43,9 @@ use crate::family::FamilyListener;
 const PRIVATE_DIRECTORY_MODE: u32 = 0o700;
 const PUBLIC_DIRECTORY_MODE: u32 = 0o755;
 const PRIVATE_SOCKET_MODE: u32 = 0o600;
+
+/// Why a listener's task is nobody's part.
+const LISTENS: &str = "a listener, started by no operation";
 
 /// One address, bound or not.
 #[derive(Clone, Debug)]
@@ -630,7 +634,7 @@ impl Spiffe {
                 let listener = TcpListener::bind((host, *port)).await?;
                 binding.port = listener.local_addr()?.port();
                 let door = door(identity, false);
-                let task = tokio::spawn(accept_tcp(door, listener));
+                let task = background(LISTENS, accept_tcp(door, listener));
                 self.sockets.keep(binding, Some((task, None)));
             }
             Address::Unix(path) => {
@@ -640,7 +644,8 @@ impl Spiffe {
                 let listener = UnixListener::bind(path)?;
                 let restricted = private && restrict(path);
                 let (door, at) = (door(None, restricted), path.as_path());
-                let task = tokio::spawn(accept_unix(door, listener, at.into()));
+                let work = accept_unix(door, listener, at.into());
+                let task = background(LISTENS, work);
                 self.sockets.keep(binding, Some((task, Some(path.clone()))));
             }
         }
@@ -663,7 +668,7 @@ impl Spiffe {
             );
         }
         let seeded = self
-            .book(|me| {
+            .change(|me| {
                 let _one = me.directory.alone();
                 let (domain, _) = me.domain()?;
                 Ok(me.registry().seed(&domain)?)
@@ -746,7 +751,8 @@ impl Spiffe {
     fn reconcile_soon(self: &Arc<Self>) {
         if let Some(runtime) = self.sockets.started.get() {
             // It reports what it does, so it is waited for by nobody.
-            drop(runtime.spawn(self.clone().reconcile()));
+            let _in = runtime.enter();
+            drop(background(LISTENS, self.clone().reconcile()));
         }
     }
 

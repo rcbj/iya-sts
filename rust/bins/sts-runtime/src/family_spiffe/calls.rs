@@ -8,10 +8,12 @@
 //! **A METHOD RUNS IN A TASK OF ITS OWN**, as Node's promises do: a client
 //! that goes away does not cut a change to the registry in half.
 //!
-//! **NO ROLLBACK.** Node undoes what a failed call changed
-//! (`cluster_barrier.asUnit()`); units of work are not in this runtime, so a
-//! change that did not commit is answered UNAVAILABLE and stays in this
-//! process's copy.
+//! **WHAT A METHOD WRITES IS ONE UNIT OF WORK**
+//! (`cluster_barrier.asUnit()`; `rust/UNITS_OF_WORK.md`), where
+//! `persistence.atomicUnits` is set on: kept for an answer and for a refusal
+//! of the client's, undone where the call failed or could not be stored.
+//! Where it is off, a change whose commit failed is answered UNAVAILABLE and
+//! stays in this process's copy.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -24,6 +26,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_core::unit::{background, Ended, Refusal};
 use sts_spiffe::attest::{Conversation, Refusal as Refused};
 use tokio::sync::{mpsc, oneshot};
 use tonic::metadata::MetadataMap;
@@ -132,6 +135,63 @@ pub fn code_of(status: u32) -> Code {
     i32::try_from(status).map_or(Code::Unknown, Code::from_i32)
 }
 
+/// The statuses that say the call FAILED, and so keeps nothing. Any other
+/// refusal keeps what it recorded.
+// A hot path, a comparison: no span.
+fn undoes(status: Code) -> bool {
+    matches!(
+        status,
+        Code::Unknown
+            | Code::Internal
+            | Code::Unavailable
+            | Code::DataLoss
+            | Code::DeadlineExceeded
+            | Code::Unimplemented
+    )
+}
+
+/// Why an operation that was undone did not happen.
+#[tracing::instrument(level = "debug")]
+fn undone(name: &str, why: &Refusal) -> Fault {
+    // Another operation's commit, not the store.
+    if why.conflict_in().is_some() {
+        return Fault::new(
+            Code::Unavailable,
+            why.code,
+            "This server could not complete the call just now. Retry.",
+        );
+    }
+    if why.permanent {
+        tracing::error!(
+            "{}spiffe: {} wrote a value the store can never hold ({why}); \
+             it is answered INTERNAL.",
+            tag(why.code),
+            name
+        );
+        return Fault::new(
+            Code::Internal,
+            why.code,
+            "This server could not store what the call changed.",
+        );
+    }
+    tracing::error!(
+        "{}spiffe: {} changed the store and the commit of that change \
+         failed ({why}); it is answered UNAVAILABLE and what it changed \
+         is rolled back, so the client's retry meets nothing of it.",
+        tag(codes::STS_SPIFFE_0159),
+        name
+    );
+    Fault::new(
+        Code::Unavailable,
+        codes::STS_SPIFFE_0159,
+        "This server could not store what the call changed just now. \
+         Retry.",
+    )
+}
+
+/// Why a call's task is nobody's part.
+const CALLS: &str = "a client's own call, begun by no operation";
+
 /// One method of one surface, asked of one realm.
 #[derive(Clone)]
 pub struct Method {
@@ -194,7 +254,7 @@ fn says_true(meta: &MetadataMap, header: &str) -> bool {
 async fn detached<T: Send + 'static>(
     work: impl Future<Output = Result<T, Status>> + Send + 'static,
 ) -> Result<T, Status> {
-    let task = tokio::spawn(realm::run(realm::current(), work));
+    let task = background(CALLS, realm::run(realm::current(), work));
     task.await.unwrap_or_else(|e| {
         tracing::error!(
             "{}spiffe: a gRPC call ended without an answer: {e}",
@@ -510,7 +570,14 @@ impl Method {
             return work.await;
         };
         let before = services.gate.mark();
-        let answer = work.await;
+        let name = format!("the SPIFFE call {}", self.name);
+        let keep = |answer: &Result<T, Fault>| {
+            !answer.as_ref().is_err_and(|fault| undoes(fault.status))
+        };
+        let answer = match services.units.run(&name, work, keep).await {
+            Ended::Committed(answer) | Ended::RolledBack(answer) => answer,
+            Ended::Refused(_, why) => return Err(undone(self.name, &why)),
+        };
         if services.gate.hold(before).await.is_err() {
             tracing::error!(
                 "{}spiffe: {} changed the store and the commit of that \
@@ -627,7 +694,8 @@ impl Method {
             let building = realm::run_sync(one.clone(), || (again.build)());
             // In a task of its own: a client that leaves while an SVID is
             // being made does not leave half of the record of it.
-            let built = tokio::spawn(realm::run(one.clone(), building)).await;
+            let building = realm::run(one.clone(), building);
+            let built = background(CALLS, building).await;
             let why = match built {
                 Ok(Ok(Next::Message(message))) => {
                     return Some((Some(Ok(message)), Some((me, again, one))))
@@ -679,7 +747,7 @@ impl Method {
         };
         // It ends with the client's half of the stream, so it is waited for
         // by nobody.
-        drop(tokio::spawn(realm::run(realm::current(), driver)));
+        drop(background(CALLS, realm::run(realm::current(), driver)));
         let answers = stream::unfold(answers, |mut answers| async move {
             answers.recv().await.map(|one| (one, answers))
         });
@@ -716,10 +784,9 @@ impl Method {
                         };
                         // Dropping a task's handle does not stop it: one
                         // that is changing the registry finishes.
-                        handling.push(tokio::spawn(realm::run(
-                            realm::current(),
-                            work(call, message, talk.clone()),
-                        )));
+                        let work = work(call, message, talk.clone());
+                        let work = realm::run(realm::current(), work);
+                        handling.push(background(CALLS, work));
                     }
                     Ok(None) => {
                         open = false;
@@ -946,6 +1013,39 @@ mod tests {
             wrap: |bytes| bytes,
             read: |bytes| (!bytes.is_empty()).then_some(bytes),
         }
+    }
+
+    #[test]
+    fn a_failure_keeps_nothing_and_a_refusal_what_it_recorded() {
+        for status in [Code::Unknown, Code::Internal, Code::Unavailable] {
+            assert!(undoes(status), "{status:?}");
+        }
+        for status in [Code::NotFound, Code::PermissionDenied] {
+            assert!(!undoes(status), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn a_call_that_was_undone_says_whether_to_send_it_again() {
+        let of = |why: &Refusal| {
+            let fault = undone("Entry.BatchCreateEntry", why);
+            (fault.status, fault.code)
+        };
+        let unstored = Some(codes::STS_SPIFFE_0159);
+        let why = Refusal::not_stored("no store");
+        assert_eq!(of(&why), (Code::Unavailable, unstored));
+        let why = Refusal::permanent("no such character");
+        assert_eq!(of(&why), (Code::Internal, Some(why.code)));
+        let why = Refusal::from(sts_core::cells::Conflict {
+            place: sts_core::cells::Place {
+                kind: sts_core::cells::Kind::Store,
+                store: "spiffe.authorities".into(),
+                realm: "default".into(),
+            },
+            key: "x509".into(),
+            within: false,
+        });
+        assert_eq!(of(&why), (Code::Unavailable, Some(why.code)));
     }
 
     #[tokio::test]

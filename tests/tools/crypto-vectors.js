@@ -6643,6 +6643,11 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./kdc-preauth-vectors.js').build(ROOT);
                    } },
+                 // Its acceptor and SPNEGO: kdc-acceptor-vectors.js.
+                 { file: 'kdc-acceptor-node.json',
+                   build: function () {
+                     return require('./kdc-acceptor-vectors.js').build(ROOT);
+                   } },
                  // /admin-api, in process (#444, phase 4): mgmt-api-vectors.js.
                  { file: 'mgmt-api-node.json',
                    build: function () {

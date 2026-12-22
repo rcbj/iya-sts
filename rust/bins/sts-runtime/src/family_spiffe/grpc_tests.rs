@@ -10,6 +10,7 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use hyper::client::conn::http2;
@@ -27,7 +28,7 @@ use tokio::net::{TcpStream, UnixStream};
 use tokio_openssl::SslStream;
 use tonic::{Code, Request, Status};
 
-use super::{realm, started};
+use super::route_tests::{realm, started_with, Store};
 use crate::stack::Stack;
 
 use brokers::api_client::ApiClient;
@@ -242,8 +243,8 @@ struct Service {
 }
 
 impl Service {
-    async fn new(name: &str, own: Json) -> Service {
-        let place = Place::new(name);
+    async fn new(units: bool, name: &str, own: Json) -> Service {
+        let place = Place::new(&format!("{name}-{units}"));
         let (workload_port, server_port) = (free_port(), free_port());
         let mut spiffe = json!({
             "trustDomain": "one.example", "grpcHost": "127.0.0.1",
@@ -256,7 +257,7 @@ impl Service {
         for (key, value) in own.as_object().unwrap() {
             spiffe[key] = value.clone();
         }
-        let stack = started(spiffe).await;
+        let stack = started_with(units, spiffe).await;
         for one in stack.families.listeners() {
             one.listen("127.0.0.1").unwrap();
         }
@@ -349,9 +350,8 @@ fn refused<T>(answer: Result<T, Status>) -> Status {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_workload_is_given_its_svids_and_the_bundles() {
-    let service = Service::new("workload", json!({})).await;
+async fn a_workload_is_given_its_svids_and_the_bundles(units: bool) {
+    let service = Service::new(units, "workload", json!({})).await;
     service.register("/web", types::Entry::default()).await;
     let svid = service.svid("/web").await;
     assert!(!svid.bundle.is_empty());
@@ -415,9 +415,10 @@ async fn a_workload_is_given_its_svids_and_the_bundles() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_malformed_workload_call_is_refused_and_served_no_worse_after() {
-    let service = Service::new("malformed", json!({})).await;
+async fn a_malformed_workload_call_is_refused_and_served_no_worse_after(
+    units: bool,
+) {
+    let service = Service::new(units, "malformed", json!({})).await;
     service.register("/web", types::Entry::default()).await;
     let mut api = service.workload().await;
     let status = refused(api.fetch_x509svid(wire::X509svidRequest {}).await);
@@ -503,9 +504,10 @@ async fn a_malformed_workload_call_is_refused_and_served_no_worse_after() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_svid_is_sent_again_before_it_expires_until_the_client_leaves() {
-    let service = Service::new("rotation", json!({})).await;
+async fn an_svid_is_sent_again_before_it_expires_until_the_client_leaves(
+    units: bool,
+) {
+    let service = Service::new(units, "rotation", json!({})).await;
     let short = types::Entry {
         x509_svid_ttl: 2,
         ..types::Entry::default()
@@ -537,10 +539,11 @@ async fn an_svid_is_sent_again_before_it_expires_until_the_client_leaves() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_server_api_answers_an_administrators_svid_and_no_other() {
+async fn the_server_api_answers_an_administrators_svid_and_no_other(
+    units: bool,
+) {
     let own = json!({ "adminIds": "spiffe://one.example/admin" });
-    let service = Service::new("server", own).await;
+    let service = Service::new(units, "server", own).await;
     service.register("/admin", types::Entry::default()).await;
     let admin = Identity::of(&service.svid("/admin").await);
     let port = service.server_port;
@@ -569,7 +572,7 @@ async fn the_server_api_answers_an_administrators_svid_and_no_other() {
     );
 
     // The same name from another service's authority.
-    let other = Service::new("other", json!({})).await;
+    let other = Service::new(units, "other", json!({})).await;
     other.register("/admin", types::Entry::default()).await;
     let wrong = Identity::of(&other.svid("/admin").await);
     let mut api = client!(EntryClient, tls(port, Some(&wrong)).await);
@@ -599,10 +602,33 @@ async fn the_server_api_answers_an_administrators_svid_and_no_other() {
     service.stop().await;
 }
 
+/// `AttestAgent` with a join token, over the open port.
+async fn attested(
+    port: u16,
+    token: String,
+    csr: Vec<u8>,
+) -> Result<agents::AttestAgentResponse, Status> {
+    let step = agents::attest_agent_request::Step::Params(
+        agents::attest_agent_request::Params {
+            data: Some(types::AttestationData {
+                r#type: "join_token".into(),
+                payload: token.into_bytes(),
+            }),
+            params: Some(agents::AgentX509svidParams { csr }),
+        },
+    );
+    let ask = agents::AttestAgentRequest { step: Some(step) };
+    let mut api = client!(AgentClient, tls(port, None).await);
+    let asked = futures_util::stream::iter([ask]);
+    let mut answers = api.attest_agent(asked).await?.into_inner();
+    Ok(answers.message().await?.expect("an answer"))
+}
+
 /// A token, an agent that spends it, and what that agent may do.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_agent_attests_with_a_join_token_and_serves_its_workloads() {
-    let service = Service::new("agent", json!({})).await;
+async fn an_agent_attests_with_a_join_token_and_serves_its_workloads(
+    units: bool,
+) {
+    let service = Service::new(units, "agent", json!({})).await;
     let mut local = client!(AgentClient, service.local().await);
     let token = local
         .create_join_token(agents::CreateJoinTokenRequest {
@@ -614,22 +640,7 @@ async fn an_agent_attests_with_a_join_token_and_serves_its_workloads() {
         .into_inner()
         .value;
     let port = service.server_port;
-    let attest = |payload: String, csr: Vec<u8>| async move {
-        let step = agents::attest_agent_request::Step::Params(
-            agents::attest_agent_request::Params {
-                data: Some(types::AttestationData {
-                    r#type: "join_token".into(),
-                    payload: payload.into_bytes(),
-                }),
-                params: Some(agents::AgentX509svidParams { csr }),
-            },
-        );
-        let ask = agents::AttestAgentRequest { step: Some(step) };
-        let mut api = client!(AgentClient, tls(port, None).await);
-        let asked = futures_util::stream::iter([ask]);
-        let mut answers = api.attest_agent(asked).await?.into_inner();
-        Ok::<_, Status>(answers.message().await?.expect("an answer"))
-    };
+    let attest = |payload, csr| attested(port, payload, csr);
     let (csr, key) = request_for(None);
     let answer = attest(token.clone(), csr.clone()).await.unwrap();
     let Some(agents::attest_agent_response::Step::Result(done)) = answer.step
@@ -722,9 +733,8 @@ async fn an_agent_attests_with_a_join_token_and_serves_its_workloads() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_operator_mints_and_federates_on_the_private_socket() {
-    let service = Service::new("operator", json!({})).await;
+async fn the_operator_mints_and_federates_on_the_private_socket(units: bool) {
+    let service = Service::new(units, "operator", json!({})).await;
     let channel = service.local().await;
     let mut api = client!(SvidClient, channel.clone());
     let (csr, _) = request_for(Some("/minted"));
@@ -813,9 +823,8 @@ async fn the_operator_mints_and_federates_on_the_private_socket() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_realm_answers_on_its_own_address_in_its_own_name() {
-    let service = Service::new("realms", json!({})).await;
+async fn a_realm_answers_on_its_own_address_in_its_own_name(units: bool) {
+    let service = Service::new(units, "realms", json!({})).await;
     drop(service.workload().await);
     let (port, sock) = (free_port(), service.place.at("acme"));
     let off = [
@@ -872,12 +881,11 @@ async fn a_realm_answers_on_its_own_address_in_its_own_name() {
     assert!(!sock.exists(), "a socket goes with its listener");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_address_that_is_taken_stops_nothing_else() {
+async fn an_address_that_is_taken_stops_nothing_else(units: bool) {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();
     let own = json!({ "workloadPort": port });
-    let service = Service::new("taken", own).await;
+    let service = Service::new(units, "taken", own).await;
     let bundle = client!(BundleClient, tls(service.server_port, None).await)
         .get_bundle(bundles::GetBundleRequest { output_mask: None })
         .await;
@@ -885,9 +893,8 @@ async fn an_address_that_is_taken_stops_nothing_else() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn many_clients_at_once_each_get_their_own_key() {
-    let service = Service::new("many", json!({})).await;
+async fn many_clients_at_once_each_get_their_own_key(units: bool) {
+    let service = Service::new(units, "many", json!({})).await;
     service.register("/web", types::Entry::default()).await;
     let at = service.place.at("workload");
     let asking = (0..16).map(|_| {
@@ -911,14 +918,15 @@ async fn many_clients_at_once_each_get_their_own_key() {
     service.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_broker_is_given_what_the_process_it_names_is_entitled_to() {
+async fn a_broker_is_given_what_the_process_it_names_is_entitled_to(
+    units: bool,
+) {
     let port = free_port();
     let own = json!({
         "brokerPort": port,
         "brokers": "spiffe://one.example/broker=pid",
     });
-    let service = Service::new("broker", own).await;
+    let service = Service::new(units, "broker", own).await;
     service.register("/broker", types::Entry::default()).await;
     service.register("/web", types::Entry::default()).await;
     let web = Identity::of(&service.svid("/web").await);
@@ -1019,4 +1027,144 @@ async fn a_broker_is_given_what_the_process_it_names_is_entitled_to() {
         assert_eq!(said.code(), wanted, "{said}");
     }
     service.stop().await;
+}
+
+fn entry_of(path: &str) -> types::Entry {
+    let id = |path: &str| {
+        Some(types::Spiffeid {
+            trust_domain: "one.example".into(),
+            path: path.into(),
+        })
+    };
+    types::Entry {
+        id: format!("entry{}", path.replace('/', "-")),
+        spiffe_id: id(path),
+        parent_id: id("/spire/server"),
+        selectors: vec![types::Selector {
+            r#type: "unix".into(),
+            value: "uid:7".into(),
+        }],
+        ..types::Entry::default()
+    }
+}
+
+async fn created(channel: Channel, path: &str) -> Result<i32, Status> {
+    let ask = entries::BatchCreateEntryRequest {
+        entries: vec![entry_of(path)],
+        output_mask: None,
+    };
+    let made = client!(EntryClient, channel)
+        .batch_create_entry(ask)
+        .await?;
+    Ok(made.into_inner().results[0].status.as_ref().unwrap().code)
+}
+
+async fn counted(service: &Service) -> i32 {
+    client!(EntryClient, service.local().await)
+        .count_entries(entries::CountEntriesRequest::default())
+        .await
+        .unwrap()
+        .into_inner()
+        .count
+}
+
+/// Each looks for the entry's id and makes it: one finds it is not there.
+/// (Any number of entries may name one SPIFFE ID, as in Node.)
+async fn an_entry_asked_for_by_many_at_once_is_made_once(units: bool) {
+    let service = Service::new(units, "once", json!({})).await;
+    let store = Store::under(&service.stack);
+    store.slow.store(true, Ordering::SeqCst);
+    let before = counted(&service).await;
+    let at = service.place.at("server");
+    let asking = (0..8).map(|_| {
+        let at = at.clone();
+        tokio::spawn(async move { created(unix(&at).await, "/one").await })
+    });
+    let all = futures_util::future::join_all(asking).await;
+    let codes: Vec<i32> =
+        all.into_iter().map(|c| c.unwrap().unwrap()).collect();
+    assert_eq!(codes.iter().filter(|c| **c == 0).count(), 1, "{codes:?}");
+    assert_eq!(counted(&service).await, before + 1);
+    service.stop().await;
+}
+
+/// A store that fails, and the same call again once it does not. Without
+/// units a store in memory has nothing to fail at.
+async fn what_the_store_did_not_take_did_not_happen(units: bool) {
+    let service = Service::new(units, "undone", json!({})).await;
+    let store = Store::under(&service.stack);
+    let before = counted(&service).await;
+    let port = service.server_port;
+    let token = client!(AgentClient, service.local().await)
+        .create_join_token(agents::CreateJoinTokenRequest {
+            ttl: 600,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .value;
+    let (csr, _) = request_for(None);
+    let agents_here = || async {
+        client!(AgentClient, service.local().await)
+            .count_agents(agents::CountAgentsRequest::default())
+            .await
+            .unwrap()
+            .into_inner()
+            .count
+    };
+    if units {
+        store.fails.store(true, Ordering::SeqCst);
+        let status = refused(created(service.local().await, "/one").await);
+        assert_eq!(status.code(), Code::Unavailable);
+        assert_eq!(
+            status.message(),
+            "This server could not store what the call changed just now. \
+             Retry."
+        );
+        let status = refused(attested(port, token.clone(), csr.clone()).await);
+        assert_eq!(status.code(), Code::Unavailable);
+        assert_eq!(counted(&service).await, before);
+        assert_eq!(agents_here().await, 0);
+        store.fails.store(false, Ordering::SeqCst);
+    }
+    assert_eq!(created(service.local().await, "/one").await.unwrap(), 0);
+    // The token was given back with the rest.
+    attested(port, token, csr).await.unwrap();
+    assert_eq!(counted(&service).await, before + 1);
+    assert_eq!(agents_here().await, 1);
+    service.stop().await;
+}
+
+/// Each of them as it is shipped, and with `persistence.atomicUnits` on.
+macro_rules! both {
+    ($($name:ident,)*) => {
+        mod units_off {
+            $(#[tokio::test(flavor = "multi_thread")]
+            async fn $name() {
+                super::$name(false).await;
+            })*
+        }
+        mod units_on {
+            $(#[tokio::test(flavor = "multi_thread")]
+            async fn $name() {
+                super::$name(true).await;
+            })*
+        }
+    };
+}
+
+both! {
+    a_workload_is_given_its_svids_and_the_bundles,
+    a_malformed_workload_call_is_refused_and_served_no_worse_after,
+    an_svid_is_sent_again_before_it_expires_until_the_client_leaves,
+    the_server_api_answers_an_administrators_svid_and_no_other,
+    an_agent_attests_with_a_join_token_and_serves_its_workloads,
+    the_operator_mints_and_federates_on_the_private_socket,
+    a_realm_answers_on_its_own_address_in_its_own_name,
+    an_address_that_is_taken_stops_nothing_else,
+    many_clients_at_once_each_get_their_own_key,
+    a_broker_is_given_what_the_process_it_names_is_entitled_to,
+    an_entry_asked_for_by_many_at_once_is_made_once,
+    what_the_store_did_not_take_did_not_happen,
 }

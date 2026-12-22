@@ -176,7 +176,7 @@ impl Spiffe {
 
     /// An agent's SVID over the key of its request.
     async fn sign_agent(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         csr: Vec<u8>,
     ) -> Result<X509Svid, Fault> {
@@ -218,7 +218,7 @@ impl Spiffe {
             svid_hash: svid_hash(&svid),
             expires_at: svid.expires_at,
         };
-        self.book(move |me| {
+        self.change(move |me| {
             let _one = me.directory.alone();
             // Looked at again: another attestation of the same agent may
             // have been recorded while this one was being signed.
@@ -401,7 +401,7 @@ async fn renew(
         expires_at: svid.expires_at,
     };
     let of = id.clone();
-    me.book(move |me| {
+    me.change(move |me| {
         let _one = me.directory.alone();
         match me.registry().record_attestation(&of, &record)? {
             // Banned while this was being signed.
@@ -480,7 +480,7 @@ impl wire::agent_server::Agent for ServerApi {
         &self,
         request: Request<wire::DeleteAgentRequest>,
     ) -> Answer<()> {
-        self.ask("Agent.DeleteAgent", request, |me, _, ask| {
+        self.tell("Agent.DeleteAgent", request, |me, _, ask| {
             let id = id_from_proto(ask.id.as_ref());
             let _one = me.directory.alone();
             me.registry()
@@ -494,7 +494,7 @@ impl wire::agent_server::Agent for ServerApi {
         &self,
         request: Request<wire::BanAgentRequest>,
     ) -> Answer<()> {
-        self.ask("Agent.BanAgent", request, |me, _, ask| {
+        self.tell("Agent.BanAgent", request, |me, _, ask| {
             let id = id_from_proto(ask.id.as_ref());
             let _one = me.directory.alone();
             me.registry()
@@ -529,7 +529,7 @@ impl wire::agent_server::Agent for ServerApi {
         &self,
         request: Request<wire::CreateJoinTokenRequest>,
     ) -> Answer<types::JoinToken> {
-        self.ask("Agent.CreateJoinToken", request, |me, _, ask| {
+        self.tell("Agent.CreateJoinToken", request, |me, _, ask| {
             let (domain, _) = me.domain()?;
             let _one = me.directory.alone();
             let asked = TokenAsk {

@@ -10,7 +10,10 @@
 //!
 //! The registry reads an entry, decides and writes it back. In Node nothing
 //! runs in between; here [`SpiffeDirectory::alone`] is what its callers hold
-//! around a change.
+//! around a change, and [`SpiffeDirectory::turn`] what an operation that
+//! makes, changes or removes an entry holds until it is committed. An SVID
+//! noted on its entry takes no turn: two notes, or a note and a change, are
+//! merged attribute by attribute (`sts-store`'s `EntryRule`).
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -71,6 +74,11 @@ pub struct SpiffeDirectory {
     pub settings: Arc<Settings>,
     pub audit: Arc<AuditLog>,
     pub changing: Mutex<()>,
+    /// Whose turn it is to change the registry: held to the END of the
+    /// operation, because a unit of work shows nobody what it wrote before
+    /// it is committed, and two that looked at once would each make the
+    /// entry only one may ([`super::Spiffe::change`]).
+    pub turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 fn now() -> String {

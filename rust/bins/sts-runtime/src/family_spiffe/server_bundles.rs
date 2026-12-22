@@ -410,7 +410,7 @@ impl wire::bundle_server::Bundle for ServerApi {
     ) -> Answer<wire::BatchCreateFederatedBundleResponse> {
         use wire::batch_create_federated_bundle_response::Result as Row;
         const NAME: &str = "Bundle.BatchCreateFederatedBundle";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let mask = ask.output_mask.as_ref();
             let rows = me.set_bundles(&ask.bundle, mask, Some(false))?;
             let row = |(status, bundle)| Row { status, bundle };
@@ -427,7 +427,7 @@ impl wire::bundle_server::Bundle for ServerApi {
     ) -> Answer<wire::BatchUpdateFederatedBundleResponse> {
         use wire::batch_update_federated_bundle_response::Result as Row;
         const NAME: &str = "Bundle.BatchUpdateFederatedBundle";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let mask = ask.output_mask.as_ref();
             let rows = me.set_bundles(&ask.bundle, mask, Some(true))?;
             let row = |(status, bundle)| Row { status, bundle };
@@ -444,7 +444,7 @@ impl wire::bundle_server::Bundle for ServerApi {
     ) -> Answer<wire::BatchSetFederatedBundleResponse> {
         use wire::batch_set_federated_bundle_response::Result as Row;
         const NAME: &str = "Bundle.BatchSetFederatedBundle";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let mask = ask.output_mask.as_ref();
             let rows = me.set_bundles(&ask.bundle, mask, None)?;
             let row = |(status, bundle)| Row { status, bundle };
@@ -461,7 +461,7 @@ impl wire::bundle_server::Bundle for ServerApi {
     ) -> Answer<wire::BatchDeleteFederatedBundleResponse> {
         use wire::batch_delete_federated_bundle_response::Result as Row;
         const NAME: &str = "Bundle.BatchDeleteFederatedBundle";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let _one = me.directory.alone();
             let mut results = Vec::new();
             for name in &ask.trust_domains {
@@ -527,7 +527,7 @@ impl domains::trust_domain_server::TrustDomain for ServerApi {
     ) -> Answer<domains::BatchCreateFederationRelationshipResponse> {
         use domains::batch_create_federation_relationship_response as answer;
         const NAME: &str = "TrustDomain.BatchCreateFederationRelationship";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let rows = me.set_relationships(
                 &ask.federation_relationships,
                 ask.output_mask.as_ref(),
@@ -550,7 +550,7 @@ impl domains::trust_domain_server::TrustDomain for ServerApi {
     ) -> Answer<domains::BatchUpdateFederationRelationshipResponse> {
         use domains::batch_update_federation_relationship_response as answer;
         const NAME: &str = "TrustDomain.BatchUpdateFederationRelationship";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let rows = me.set_relationships(
                 &ask.federation_relationships,
                 ask.output_mask.as_ref(),
@@ -573,7 +573,7 @@ impl domains::trust_domain_server::TrustDomain for ServerApi {
     ) -> Answer<domains::BatchDeleteFederationRelationshipResponse> {
         use domains::batch_delete_federation_relationship_response as answer;
         const NAME: &str = "TrustDomain.BatchDeleteFederationRelationship";
-        self.ask(NAME, request, |me, _, ask| {
+        self.tell(NAME, request, |me, _, ask| {
             let _one = me.directory.alone();
             let mut results = Vec::new();
             for name in &ask.trust_domains {

@@ -128,7 +128,7 @@ impl wire::entry_server::Entry for ServerApi {
         request: Request<wire::BatchCreateEntryRequest>,
     ) -> Answer<wire::BatchCreateEntryResponse> {
         use wire::batch_create_entry_response::Result as Row;
-        self.ask("Entry.BatchCreateEntry", request, |me, _, ask| {
+        self.tell("Entry.BatchCreateEntry", request, |me, _, ask| {
             let (domain, _) = me.domain()?;
             let mask = ask.output_mask.as_ref();
             let _one = me.directory.alone();
@@ -164,7 +164,7 @@ impl wire::entry_server::Entry for ServerApi {
         request: Request<wire::BatchUpdateEntryRequest>,
     ) -> Answer<wire::BatchUpdateEntryResponse> {
         use wire::batch_update_entry_response::Result as Row;
-        self.ask("Entry.BatchUpdateEntry", request, |me, _, ask| {
+        self.tell("Entry.BatchUpdateEntry", request, |me, _, ask| {
             let (domain, _) = me.domain()?;
             let _one = me.directory.alone();
             let update = |message: &types::Entry| {
@@ -220,7 +220,7 @@ impl wire::entry_server::Entry for ServerApi {
         request: Request<wire::BatchDeleteEntryRequest>,
     ) -> Answer<wire::BatchDeleteEntryResponse> {
         use wire::batch_delete_entry_response::Result as Row;
-        self.ask("Entry.BatchDeleteEntry", request, |me, _, ask| {
+        self.tell("Entry.BatchDeleteEntry", request, |me, _, ask| {
             let _one = me.directory.alone();
             let delete = |id: String| Row {
                 status: match me.registry().delete_entry(&id, "") {

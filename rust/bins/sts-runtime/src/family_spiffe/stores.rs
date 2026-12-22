@@ -128,9 +128,8 @@ impl AuthorityStore for Stores {
         Ok(self.authorities_in(realm))
     }
 
-    // NOT IN A UNIT OF WORK: this runtime has none yet (D17), so what is
-    // set stays set where the operation fails afterwards, as in a Node
-    // process whose commit failed.
+    // In the caller's unit of work, if it has one: a rotation that another
+    // one overtook is refused at its end.
     fn change(
         &self,
         realm: &str,

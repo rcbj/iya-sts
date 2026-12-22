@@ -1,27 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! SPIFFE over a built stack: its routes, and its listeners driven by a
-//! real gRPC client.
+//! SPIFFE over a built stack: its routes, and the service `grpc_tests` drives
+//! too.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod grpc;
-
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
+use sts_core::unit::{Committer, InMemory, Later, Refusal, Work};
 use tower::ServiceExt;
 
 use crate::stack::Stack;
 
 /// A started service in memory, with these settings beside.
 async fn started(own: Json) -> Stack {
+    started_with(false, own).await
+}
+
+/// The same, with units of work on or as they are shipped.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn started_with(units: bool, own: Json) -> Stack {
     let mut operator = json!({ "persistence": { "mode": "memory" } });
+    if units {
+        operator["persistence"]["atomicUnits"] = json!(true);
+    }
     operator["spiffe"] = own;
     let settings = Arc::new(Settings::new(operator, HashMap::new()));
     let stack = Stack::build(settings).unwrap();
@@ -29,8 +39,48 @@ async fn started(own: Json) -> Stack {
     stack
 }
 
+/// What a store takes to commit, in which the next call may begin.
+async fn a_moment() {
+    tokio::time::sleep(Duration::from_millis(5)).await;
+}
+
+/// A store in memory that can be made to fail, or to take its time.
+#[derive(Default)]
+pub(super) struct Store {
+    inner: InMemory,
+    pub(super) fails: AtomicBool,
+    pub(super) slow: AtomicBool,
+}
+
+impl Store {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn under(stack: &Stack) -> Arc<Store> {
+        let store = Arc::new(Store::default());
+        stack.units.commit_through(store.clone());
+        store
+    }
+}
+
+impl Committer for Store {
+    fn commit(&self, work: Work) -> Later<Result<(), Refusal>> {
+        if self.fails.load(Ordering::SeqCst) {
+            let why = "the test took the store away";
+            return Box::pin(async move { Err(Refusal::not_stored(why)) });
+        }
+        let slow = self.slow.load(Ordering::SeqCst);
+        let stored = self.inner.commit(work);
+        Box::pin(async move {
+            if slow {
+                a_moment().await;
+            }
+            stored.await
+        })
+    }
+}
+
 /// A realm with SPIFFE turned on in it and a trust domain of its own.
-fn realm(stack: &Stack, id: &str, own: &[(&str, Json)]) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn realm(stack: &Stack, id: &str, own: &[(&str, Json)]) {
     let mut overrides = Map::new();
     overrides.insert("spiffe.enabled".into(), json!(true));
     for (key, value) in own {
@@ -120,5 +170,21 @@ async fn many_first_callers_make_one_authority() {
     for one in answers {
         assert_eq!(one.unwrap(), (200, first.clone()));
     }
+    stack.stop().await;
+}
+
+/// The first call makes the realm's authorities, and they are not its own
+/// to lose: another has been given them meanwhile.
+#[tokio::test]
+async fn authorities_made_for_a_call_outlive_its_unit() {
+    let stack = started_with(true, json!({})).await;
+    let store = Store::under(&stack);
+    store.fails.store(true, Ordering::SeqCst);
+    realm(&stack, "acme", &[]);
+    let (status, first) = asked(&stack, "/realm/acme/spiffe/bundle").await;
+    assert_eq!(status, 200, "{first}");
+    store.fails.store(false, Ordering::SeqCst);
+    let again = asked(&stack, "/realm/acme/spiffe/bundle").await;
+    assert_eq!(again, (200, first));
     stack.stop().await;
 }

@@ -5729,6 +5729,8 @@ dependencies = [
  "sts-directory",
  "sts-enroll",
  "sts-http",
+ "sts-kdc",
+ "sts-kerberos",
  "sts-ldap",
  "sts-logout",
  "sts-mail",

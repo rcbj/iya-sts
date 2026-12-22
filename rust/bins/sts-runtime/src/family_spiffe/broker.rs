@@ -408,8 +408,7 @@ async fn jwt_svids(
         })?),
     };
     let of = referenced(&call, ask.reference).await?;
-    let who = of.caller.clone();
-    let mut entries = me.book(move |me| me.entitled_entries(&who)).await?;
+    let mut entries = me.entitled(&of.caller).await?;
     if let Some(id) = &wanted {
         entries.retain(|entry| entry.spiffe_id == id.id);
     }
