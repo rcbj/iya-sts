@@ -9,6 +9,7 @@
 
 pub mod appconfig;
 pub mod cells;
+pub mod counters;
 pub mod errors;
 pub mod log;
 pub mod mode;

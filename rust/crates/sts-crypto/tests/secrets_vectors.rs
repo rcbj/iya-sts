@@ -21,6 +21,7 @@ use sts_crypto::secrets::{
     self, Bound, KekInput, PasswordHashAsk, PasswordHashSpec, ScryptCost,
     StoredParameters,
 };
+use sts_crypto::yubiotp;
 
 fn s(v: &Json) -> &str {
     v.as_str().unwrap()
@@ -124,6 +125,36 @@ fn secrets_match_node() {
         )
         .unwrap();
         check(code == s(&h["code"]), format!("hotp {}", h));
+    }
+    for y in v["yubiotp"].as_array().unwrap() {
+        let (key, plain) = (b64(&y["key"]), b64(&y["plain"]));
+        let block = yubiotp::modhex_decode(s(&y["modhex"])).unwrap();
+        check(
+            yubiotp::encrypt(&key, &plain).unwrap().as_slice() == block,
+            format!("a Yubico OTP block made: {}", y["modhex"]),
+        );
+        let got = yubiotp::decrypt(&key, &block).unwrap();
+        let hex =
+            |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let got = json!({ "privateId": hex(&got.private_id),
+            "use": got.use_counter, "timestampLow": got.timestamp_low,
+            "timestampHigh": got.timestamp_high, "session": got.session,
+            "random": got.random, "crc": got.crc, "crcOk": got.crc_ok });
+        check(got == y["fields"], format!("{} is {}", y["fields"], got));
+        check(
+            yubiotp::modhex_encode(&block) == s(&y["modhex"]),
+            "modhex encoded".to_string(),
+        );
+        check(
+            yubiotp::decrypt(&key[1..], &block).is_none()
+                && yubiotp::decrypt(&key, &block[1..]).is_none(),
+            "a short key or block is refused".to_string(),
+        );
+    }
+    for m in v["modhex"].as_array().unwrap() {
+        let got = yubiotp::modhex_decode(s(&m["text"]));
+        let want = m["bytes"].as_str().map(|_| b64(&m["bytes"]));
+        check(got == want, format!("modhex {}", m));
     }
     let mut hashes = Vec::new();
     for h in v["hashes"].as_array().unwrap() {

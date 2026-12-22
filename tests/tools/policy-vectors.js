@@ -78,7 +78,8 @@ const KIND_HOOKS = {
 // The settings a kind reads by key, recorded when one is read in a case.
 const SETTINGS = ['webauthn.algorithms', 'authn.deviceBoundSessions',
                   'webauthn.authenticatorAttachment',
-                  'security.passwordContextWords'];
+                  'security.passwordContextWords',
+                  'piv.cardAuthSignIn'];
 
 // The mode predicates a kind asks of `common/mode.js` itself.
 const MODE_PREDICATES = ['recoversWeakerThanPasskeys'];
@@ -542,6 +543,33 @@ async function build(ROOT) {
   await op('authn', 'acme', 'reset', ['default']);
   await op('authn', 'acme', 'read', [], 'inherited again');
   await op('authn', 'default', 'reset', ['other']);
+  // THE ROWS THAT FOLLOW ANOTHER (#2031), and those a save may leave out.
+  await op('authn', 'acme', 'save', ['default', auth({
+    certificatePrimary: false, kerberosPrimary: false,
+    smartCardPrimary: undefined, pkinitSmartCardPrimary: 'Follow ',
+    smartCardCardAuthPrimary: 'follow' })], 'following');
+  await op('authn', 'acme', 'read', [], 'the certificates off');
+  await op('authn', 'acme', 'allows', ['smartCard', 'primary']);
+  await op('authn', 'acme', 'save', ['default', auth({
+    certificatePrimary: true, smartCardPrimary: undefined,
+    hotpSecondFactor: true, yubicoOtpSecondFactor: true })], 'still so');
+  await op('authn', 'acme', 'save', ['default', auth({
+    smartCardPrimary: false, hotpSecondFactor: undefined,
+    yubicoOtpSecondFactor: undefined })], 'its own value, the two kept');
+  await op('authn', 'acme', 'save', ['default', auth({
+    smartCardPrimary: undefined })], 'its own value kept');
+  await op('authn', 'acme', 'save', ['default', Object.assign(auth(), {
+    form: 'console', smartCardPrimary: undefined,
+    hotpSecondFactor: undefined })], 'the console form');
+  await op('authn', 'acme', 'save', ['default', auth({
+    smartCardPrimary: 'sometimes' })]);
+  await op('authn', 'acme', 'save', ['default', auth(Object.assign({},
+    noPrimary, { smartCardPrimary: undefined }))], 'follows one that is off');
+  await op('authn', 'acme', 'save', ['default', auth({
+    requireAttestedHardware: 'always', passkeyPrimary: false,
+    securityKeySecondFactor: false, certificatePrimary: false,
+    smartCardPrimary: undefined })], 'no way to be on hardware');
+  await op('authn', 'acme', 'reset', ['default']);
   const named = function (realm, body) {
     return op('authn', realm, 'act', ['save-named-authn-policy', body]);
   };
@@ -679,7 +707,15 @@ async function build(ROOT) {
     { deviceBoundRequired: true },
     { recoveryAssurance: 'nobody' },
     { adminEnrolment: 'on', attestationAlgorithms: 'post-quantum,slh-dsa' },
-    { allowUsernameless: 'yes' }
+    { allowUsernameless: 'yes' },
+    // Credential protection (#1955 P7).
+    { credProtect: 'none', enforceCredProtect: true },
+    { credProtect: 'userVerificationSometimes' },
+    { credProtect: 'userVerificationRequired', enforceCredProtect: true },
+    // The level the entry above stored, left out of this save.
+    { credProtect: undefined, enforceCredProtect: true },
+    { credProtect: 'none', enforceCredProtect: undefined },
+    { credProtect: 'none', enforceCredProtect: false }
   ];
   for (const bad of passkeyBad) {
     await op('passkey', 'default', 'save', ['default', passkey(bad)]);
@@ -810,6 +846,17 @@ async function build(ROOT) {
     label: '\u0007' });
   await act('default', 'update-person-attribute', { name: 'nickname',
     portalVisible: false, label: 'Nick' });
+  // Masked (ASVS 5.0.0 14.2.6), and kept by a change that says nothing of it.
+  await act('default', 'update-person-attribute', { name: 'nickname',
+    masked: 'perhaps' });
+  await act('default', 'update-person-attribute', { name: 'nickname',
+    masked: true });
+  await act('default', 'update-person-attribute', { name: 'nickname',
+    label: 'Nick name' });
+  await act('default', 'update-person-attribute', { name: 'nickname',
+    masked: 'no' });
+  await act('default', 'define-person-attribute', { name: 'locker',
+    label: 'Locker', masked: 'sometimes' });
   await op('attributes', 'default', 'save', ['strict', {
     requiredAttributes: 'badge, nickname, telephoneNumber',
     precedence: 10 }]);
@@ -866,6 +913,22 @@ async function build(ROOT) {
     enabled: true, method: 'UPGRADE', noPasskey: 'invite' })]);
   await op('postLogin', 'acme', 'read', [], 'inherited');
   await op('postLogin', 'default', 'save', ['Default', post()]);
+  // The rows a client written before them leaves out keep what is stored
+  // (#2009), and the one that is a list of slots.
+  const older = {};
+  Object.keys(pl).filter(function (key) {
+    return !/^(mail|piv)/.test(key);
+  }).forEach(function (key) {
+    older[key] = pl[key];
+  });
+  await op('postLogin', 'default', 'save', ['kept', post({
+    pivSlots: '9E 9a,,9a', mailEnabled: true, mailSnoozeDays: 30 })]);
+  await op('postLogin', 'default', 'save', ['kept', older], 'left out');
+  await op('postLogin', 'default', 'save', ['fresh', older], 'never stored');
+  await op('postLogin', 'default', 'save', ['kept', post({
+    pivSlots: '9a, 9b' })]);
+  await op('postLogin', 'default', 'save', ['kept', post({
+    pivSlots: ' ' })]);
   await op('postLogin', 'default', 'save', ['quiet', post({
     enabled: false, precedence: 5 })]);
   await op('postLogin', 'default', 'save', ['loud', post({

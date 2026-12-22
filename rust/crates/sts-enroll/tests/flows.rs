@@ -759,3 +759,79 @@ async fn a_short_rsa_key_is_refused() {
          authority certifies an RSA key of at least 2048 bits.\n"
     );
 }
+
+/// Paranoid PKI mode's field checks, asked of a certificate that holds in
+/// every other way: with the variant of where it came from, and once more
+/// of the signer of any SCEP message.
+#[tokio::test]
+async fn a_certificate_whose_fields_are_refused_authenticates_nobody() {
+    use std::sync::atomic::Ordering;
+    use sts_core::errors::codes;
+    let w = world();
+    let alg = sts_pki::authority::catalog::key_alg("ec-p256").unwrap();
+    let (_, public) = alg.generate().unwrap();
+    let issued = w
+        .core
+        .issue(&sts_enroll::core::issue::IssueSpec {
+            family: "est".into(),
+            profile: "tls-client".into(),
+            principal: Some(sts_enroll::core::Principal {
+                kind: "person".into(),
+                id: "alicew".into(),
+                has_entry: true,
+                ..Default::default()
+            }),
+            target: Some(Entry::new("person", "alicew")),
+            public_key_pem: public,
+            key_source: "client".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let pem = issued.record["certificatePem"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let credential = |client_auth: bool| {
+        w.core
+            .authenticate_presented_certificate(&pem, "est", client_auth)
+            .map(|p| p.id)
+            .map_err(|r| (r.code, r.sentence))
+    };
+    assert_eq!(credential(true).unwrap(), "alicew");
+    assert_eq!(credential(false).unwrap(), "alicew");
+    assert_eq!(*w.fields.asked.lock().unwrap(), ["tls", "scep"]);
+    w.fields.refuse.store(true, Ordering::SeqCst);
+    let (code, sentence) = credential(true).unwrap_err();
+    assert_eq!(code, codes::STS_ENROLL_0018);
+    assert!(sentence.ends_with("certificate authority: its fields"));
+
+    let ra = w.scep.ensure_ra().await.unwrap();
+    let challenge = w
+        .core
+        .create_scep_challenge(
+            &Entry::new("person", "alicew"),
+            None,
+            None,
+            "test",
+        )
+        .unwrap();
+    let (message, _, _) =
+        pkcs_req(&ra.certificate_pem, &challenge.challenge, "tx-1");
+    let r = w
+        .scep
+        .handle(&req(
+            "POST",
+            "/enroll/scep?operation=PKIOperation",
+            &[("content-type", "application/x-pki-message")],
+            message,
+        ))
+        .await
+        .unwrap();
+    let rep = pki_message::parse_pki_message(&r.body).unwrap();
+    assert_eq!(
+        (rep.pki_status.as_str(), rep.fail_info.as_str()),
+        ("2", pki_message::fail_info("badMessageCheck").as_str())
+    );
+    assert_eq!(w.fields.asked.lock().unwrap().last(), Some(&"signer"));
+}

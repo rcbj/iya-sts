@@ -5746,12 +5746,14 @@ dependencies = [
  "sts-store",
  "sts-threads",
  "sts-tls",
+ "sts-trust",
  "sts-xacml",
  "tokio",
  "tokio-openssl",
  "tonic",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]

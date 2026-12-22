@@ -38,6 +38,7 @@ pub mod backup_codes;
 pub mod credentials;
 pub mod decoy;
 pub mod evidence;
+pub mod hotp;
 pub mod js;
 pub mod limits;
 pub mod mail_factor;
@@ -46,6 +47,7 @@ pub mod ports;
 pub mod session_checks;
 pub mod totp;
 pub mod webauthn;
+pub mod yubiotp;
 
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;

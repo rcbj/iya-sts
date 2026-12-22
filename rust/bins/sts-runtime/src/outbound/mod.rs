@@ -1,0 +1,977 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! THE ONE OUTBOUND DOOR OF THIS RUNTIME (`federation/federation_http.ts`,
+//! `common/outbound_tls.ts` and `common/outbound_limits.ts`). Every
+//! connection a feature opens to a host somebody named is opened here, so
+//! there is one place that decides:
+//!
+//! 1. whether the host may be dialled, and to which address (the rules are
+//!    `sts_trust::outbound`'s; the address judged is the one connected to);
+//! 2. how it is spoken to: the outbound TLS profile, the anchors, the name
+//!    in the certificate, the path rules, and in paranoid mode the
+//!    certificate's revocation, all before a byte of the request is written;
+//! 3. how much of it there may be: connections to one destination and in
+//!    all, time to connect, time in all, and bytes read.
+//!
+//! WHO ASKS HOW. [`OutboundDoor::send`] is an HTTP request under a family's
+//! settings: federation, Shared Signals, GNAP, SCIM, SPIFFE and the audit
+//! export are callers of it. [`OutboundDoor::connect`] is the connection
+//! alone, for a protocol that is not HTTP (SMTP, syslog), and
+//! [`OutboundDoor::secure`] takes one to TLS where the protocol says so
+//! itself (STARTTLS). Certificate trust's own fetches come through its port,
+//! at the end of this file. A family's port is an adapter in the family's
+//! file, over one of these, and never a client of its own.
+//!
+//! A REDIRECT IS ANSWERED, NEVER FOLLOWED: the address that was judged is
+//! the only one there is. EVERY REQUEST HAS A CONNECTION OF ITS OWN: a kept
+//! one would carry one realm's verdict, or one address's, to another.
+
+// The families' half of the door (`send`, `secure`) is here before they
+// are.
+#![allow(dead_code)]
+
+mod ldap;
+mod tls;
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::{pin, Pin};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::body::Body;
+use futures_util::StreamExt;
+use hyper::header::{HeaderName, HeaderValue};
+use hyper::{HeaderMap, Method, Request};
+use hyper_util::rt::TokioIo;
+use sts_core::errors::{codes, ErrorCode};
+use sts_core::log::tag;
+use sts_core::mode::Mode;
+use sts_core::settings::Settings;
+use sts_trust::door::Door;
+use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
+use sts_trust::outbound::policy::{Family, Policy};
+use sts_trust::outbound::profiles::TlsProfiles;
+use sts_trust::ports::{
+    self, BoxFuture, HttpOutcome, HttpRequest, LdapOutcome, LdapRequest,
+    NamedFiles,
+};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
+use tokio::sync::Notify;
+use tokio::time::timeout;
+use url::Url;
+
+pub use tls::{LibraryBuilds, RootStore, Verify};
+
+/// RFC 9110 section 4.1's "at least 8000 octets".
+const REQUEST_TARGET_MAX: usize = 8192;
+/// What a server commonly reads of a request's header section.
+const HEADERS_MAX: usize = 16 * 1024;
+/// What is read of an answer's.
+const ANSWER_HEADERS_MAX: usize = 64 * 1024;
+
+/// Every address of a name, from the system's resolver.
+pub struct SystemResolver;
+
+impl Resolver for SystemResolver {
+    fn lookup<'a>(
+        &'a self,
+        host: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<IpAddr>, String>> {
+        Box::pin(async move {
+            let found = tokio::net::lookup_host((host, 0))
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut out: Vec<IpAddr> = Vec::new();
+            for address in found.map(|at| at.ip()) {
+                if !out.contains(&address) {
+                    out.push(address);
+                }
+            }
+            Ok(out)
+        })
+    }
+}
+
+/// How a request came to no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// The family's requests are turned off.
+    Off,
+    /// Not a URL this service dials.
+    Url,
+    /// The host may not be dialled.
+    Host,
+    /// It could not be made: what it is verified with cannot be read, or it
+    /// is larger than a request may be.
+    Build,
+    /// The certificate that answered is not one this service accepts.
+    Peer,
+    TimedOut,
+    TooLarge,
+    Network,
+}
+
+/// Why there is no answer. `why` never holds a header or a body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unanswered {
+    pub how: How,
+    /// Where the refusal has a name of its own; a caller gives any other its
+    /// own.
+    pub code: Option<ErrorCode>,
+    pub why: String,
+}
+
+impl Unanswered {
+    fn new(how: How, why: impl Into<String>) -> Unanswered {
+        Unanswered {
+            how,
+            code: None,
+            why: why.into(),
+        }
+    }
+
+    fn coded(how: How, code: ErrorCode, why: impl Into<String>) -> Unanswered {
+        Unanswered {
+            code: Some(code),
+            ..Unanswered::new(how, why)
+        }
+    }
+}
+
+impl From<NotDialled> for Unanswered {
+    fn from(refused: NotDialled) -> Unanswered {
+        Unanswered::new(How::Host, refused.why)
+    }
+}
+
+fn network(e: impl std::fmt::Display) -> Unanswered {
+    Unanswered::new(How::Network, format!("the connection failed: {e}"))
+}
+
+/// A client certificate and its key, as PEM.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub certificate_pem: String,
+    pub key_pem: String,
+}
+
+/// Where a connection goes, and what is asked of whoever answers.
+#[derive(Clone)]
+pub struct Destination {
+    /// The name or address in the URL: what the certificate must name.
+    pub host: String,
+    pub port: u16,
+    /// The address it was vetted to; `None` where the mode pins none.
+    pub address: Option<IpAddr>,
+    /// The path, for a profile chosen by URL prefix.
+    pub path: Option<String>,
+    pub tls: Option<Tls>,
+}
+
+/// The TLS half of a [`Destination`].
+#[derive(Clone)]
+pub struct Tls {
+    pub verify: Verify,
+    pub identity: Option<Identity>,
+    /// Whether certificate trust assesses the peer, its revocation
+    /// included. The fetches that ANSWER that question turn it off, or one
+    /// would wait for itself.
+    pub assess: bool,
+}
+
+/// An answer, whatever its status.
+#[derive(Debug, Clone, Default)]
+pub struct Answer {
+    pub status: u16,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    /// A header's text, empty where there is none.
+    // Hot path: a lookup.
+    pub fn header(&self, name: &str) -> &str {
+        self.headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+    }
+}
+
+/// One HTTP request under a family's settings.
+#[derive(Clone)]
+pub struct Ask<'a> {
+    pub family: &'static Family,
+    pub url: &'a str,
+    pub method: Method,
+    /// `User-Agent`, `Host` and `Content-Length` are the door's.
+    pub headers: Vec<(&'a str, String)>,
+    pub body: Vec<u8>,
+    /// What the User-Agent says is asking.
+    pub agent: &'a str,
+    /// Longest wait for the next byte.
+    pub timeout: Duration,
+    pub cap: usize,
+    /// The caller's own CA certificates, beside its use case's.
+    pub ca: Vec<String>,
+    pub identity: Option<Identity>,
+    pub exemption: Exemption,
+    /// The answer is a signed document whose signature is checked before a
+    /// byte of it is believed, so it may come over plain http.
+    pub signed_artifact: bool,
+}
+
+/// Connections open and being opened, by destination.
+#[derive(Default)]
+struct Sockets {
+    held: Mutex<Held>,
+    freed: Notify,
+}
+
+#[derive(Default)]
+struct Held {
+    total: usize,
+    per: HashMap<(String, u16), usize>,
+    /// Whether the line that says requests are waiting stands.
+    waiting_said: bool,
+}
+
+impl Sockets {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A place, once there is one; the caller bounds the wait.
+    async fn place(
+        self: &Arc<Self>,
+        to: (String, u16),
+        per_host: usize,
+        in_all: usize,
+    ) -> Place {
+        loop {
+            let mut freed = pin!(self.freed.notified());
+            // Listening before looking, so a place freed between the two is
+            // not missed.
+            freed.as_mut().enable();
+            {
+                let mut held = self.held();
+                let here = held.per.get(&to).copied().unwrap_or(0);
+                if here < per_host && held.total < in_all {
+                    held.total += 1;
+                    held.per.insert(to.clone(), here + 1);
+                    return Place {
+                        sockets: self.clone(),
+                        to,
+                    };
+                }
+                if !held.waiting_said {
+                    held.waiting_said = true;
+                    tracing::warn!(
+                        "{}outbound: requests are waiting for a connection: \
+                         {} are open in all and {} to {}:{} \
+                         (federation.outboundMaxTotalSockets, \
+                         federation.outboundMaxSockets). Said again only \
+                         after none has waited.",
+                        tag(codes::STS_HTTP_0032),
+                        held.total,
+                        here,
+                        to.0,
+                        to.1
+                    );
+                }
+            }
+            freed.await;
+        }
+    }
+}
+
+/// A connection's place among those allowed, given back when it is dropped.
+struct Place {
+    sockets: Arc<Sockets>,
+    to: (String, u16),
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        {
+            let mut held = self.sockets.held();
+            held.total = held.total.saturating_sub(1);
+            let left = held.per.get(&self.to).map_or(0, |n| n - 1);
+            if left == 0 {
+                held.per.remove(&self.to);
+            } else {
+                held.per.insert(self.to.clone(), left);
+            }
+            if held.total == 0 {
+                held.waiting_said = false;
+            }
+        }
+        self.sockets.freed.notify_waiters();
+    }
+}
+
+enum Socket {
+    Plain(TcpStream),
+    Tls(tokio_openssl::SslStream<TcpStream>),
+}
+
+/// An open connection. Dropped, it is closed and its place given back.
+pub struct Connection {
+    socket: Socket,
+    place: Place,
+}
+
+impl AsyncRead for Connection {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        into: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut self.socket {
+            Socket::Plain(s) => Pin::new(s).poll_read(cx, into),
+            Socket::Tls(s) => Pin::new(s).poll_read(cx, into),
+        }
+    }
+}
+
+impl AsyncWrite for Connection {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match &mut self.socket {
+            Socket::Plain(s) => Pin::new(s).poll_write(cx, bytes),
+            Socket::Tls(s) => Pin::new(s).poll_write(cx, bytes),
+        }
+    }
+
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut self.socket {
+            Socket::Plain(s) => Pin::new(s).poll_flush(cx),
+            Socket::Tls(s) => Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut self.socket {
+            Socket::Plain(s) => Pin::new(s).poll_shutdown(cx),
+            Socket::Tls(s) => Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+/// An HTTP request whose destination is settled.
+struct Exchange {
+    to: Destination,
+    url: Url,
+    method: Method,
+    headers: HeaderMap,
+    body: Vec<u8>,
+    timeout: Duration,
+    cap: usize,
+}
+
+/// What the door is made of.
+pub struct Parts {
+    pub settings: Arc<Settings>,
+    pub mode: Arc<Mode>,
+    pub hosts: Hosts,
+    pub policy: Policy,
+    pub profiles: Arc<TlsProfiles>,
+    pub roots: Arc<RootStore>,
+    pub files: Arc<dyn NamedFiles>,
+    pub resolver: Arc<dyn Resolver>,
+    pub version: String,
+}
+
+pub struct OutboundDoor {
+    parts: Parts,
+    contexts: tls::Contexts,
+    sockets: Arc<Sockets>,
+    /// Certificate trust, which is itself a caller of this door.
+    trust: OnceLock<Weak<Door>>,
+}
+
+impl OutboundDoor {
+    // Hot path: a constructor.
+    pub fn new(parts: Parts) -> OutboundDoor {
+        OutboundDoor {
+            parts,
+            contexts: tls::Contexts::default(),
+            sockets: Arc::new(Sockets::default()),
+            trust: OnceLock::new(),
+        }
+    }
+
+    /// The door that assesses a peer, once it is built. Until then a
+    /// connection that is to be assessed is refused.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn assessed_by(&self, door: &Arc<Door>) {
+        if self.trust.set(Arc::downgrade(door)).is_err() {
+            tracing::debug!("the outbound door has its assessor already");
+        }
+    }
+
+    fn whole(&self, key: &str, least: i64) -> i64 {
+        self.parts.settings.value_of(key).as_int().max(least)
+    }
+
+    fn millis(&self, key: &str, least: i64) -> Duration {
+        let ms = self.whole(key, least);
+        Duration::from_millis(u64::try_from(ms).unwrap_or(0))
+    }
+
+    /// `version.userAgent(what)`.
+    fn agent(&self, what: &str) -> String {
+        if self.parts.mode.publishes_build_detail() {
+            format!("sts/{} ({what})", self.parts.version)
+        } else {
+            format!("sts ({what})")
+        }
+    }
+
+    /// An HTTP request, and its answer whatever the status.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send(&self, ask: Ask<'_>) -> Result<Answer, Unanswered> {
+        if !self
+            .parts
+            .settings
+            .value_of("federation.outbound")
+            .as_bool()
+        {
+            return Err(Unanswered::new(
+                How::Off,
+                "outbound requests are turned off (federation.outbound)",
+            ));
+        }
+        let url = Url::parse(ask.url)
+            .map_err(|_| Unanswered::new(How::Url, "it is not a URL"))?;
+        let host = url.host_str().unwrap_or("").to_string();
+        let secure = match url.scheme() {
+            "https" => true,
+            "http" => false,
+            other => {
+                return Err(Unanswered::new(
+                    How::Url,
+                    format!("only http and https are dialled, not {other}:"),
+                ))
+            }
+        };
+        if !secure && !ask.signed_artifact {
+            self.parts.policy.plain_http(ask.family, &host).map_err(
+                |refused| Unanswered {
+                    how: How::Url,
+                    code: refused.code,
+                    why: refused.why,
+                },
+            )?;
+        }
+        let mut headers = HeaderMap::new();
+        for (name, value) in &ask.headers {
+            let unsendable = |_| {
+                Unanswered::new(
+                    How::Build,
+                    format!("the {name} header cannot be sent"),
+                )
+            };
+            headers.append(
+                HeaderName::try_from(*name)
+                    .map_err(|e| unsendable(e.to_string()))?,
+                HeaderValue::try_from(value)
+                    .map_err(|e| unsendable(e.to_string()))?,
+            );
+        }
+        if let Ok(agent) = HeaderValue::try_from(self.agent(ask.agent)) {
+            headers.insert(hyper::header::USER_AGENT, agent);
+        }
+        let vetted = self.parts.hosts.vet(&host, &ask.exemption).await?;
+        let tls = if secure {
+            let policy = &self.parts.policy;
+            let verify = if policy.skips_verification(ask.family) {
+                Verify::Nobody
+            } else {
+                Verify::Against(
+                    policy.anchors(ask.family.use_case, &ask.ca).map_err(
+                        |refused| {
+                            Unanswered::coded(
+                                How::Build,
+                                refused.code,
+                                refused.why,
+                            )
+                        },
+                    )?,
+                )
+            };
+            Some(Tls {
+                verify,
+                identity: ask.identity,
+                assess: true,
+            })
+        } else {
+            None
+        };
+        self.exchange(Exchange {
+            to: Destination {
+                host,
+                port: url.port_or_known_default().unwrap_or(443),
+                address: vetted.address,
+                path: Some(url.path().to_string()),
+                tls,
+            },
+            url,
+            method: ask.method,
+            headers,
+            body: ask.body,
+            timeout: ask.timeout,
+            cap: ask.cap,
+        })
+        .await
+    }
+
+    /// A connection to a host that was vetted, its TLS done and its peer
+    /// accepted.
+    #[tracing::instrument(level = "debug", skip_all, fields(host = %to.host))]
+    pub async fn connect(
+        &self,
+        to: &Destination,
+    ) -> Result<Connection, Unanswered> {
+        let per_host = self.whole("federation.outboundMaxSockets", 1);
+        let in_all = self
+            .whole("federation.outboundMaxTotalSockets", 1)
+            .max(per_host);
+        let place = self
+            .sockets
+            .place(
+                (to.host.to_lowercase(), to.port),
+                usize::try_from(per_host).unwrap_or(1),
+                usize::try_from(in_all).unwrap_or(1),
+            )
+            .await;
+        let bound = self.millis("federation.outboundConnectTimeoutMs", 100);
+        let opened = timeout(bound, async {
+            let tcp = self.dial(to).await?;
+            match &to.tls {
+                None => Ok(Socket::Plain(tcp)),
+                Some(tls) => self.handshake(tcp, to, tls).await,
+            }
+        })
+        .await;
+        let socket = match opened {
+            Ok(socket) => socket?,
+            Err(_) => {
+                let why = format!(
+                    "no connection to {}:{} was made within {} ms \
+                     (federation.outboundConnectTimeoutMs)",
+                    to.host,
+                    to.port,
+                    bound.as_millis()
+                );
+                tracing::warn!("{}outbound: {why}.", tag(codes::STS_HTTP_0034));
+                return Err(Unanswered::coded(
+                    How::TimedOut,
+                    codes::STS_HTTP_0034,
+                    why,
+                ));
+            }
+        };
+        let connection = Connection { socket, place };
+        self.assess(connection, to).await
+    }
+
+    /// Takes a plain connection to TLS (STARTTLS), its peer accepted.
+    #[tracing::instrument(level = "debug", skip_all, fields(host = %to.host))]
+    pub async fn secure(
+        &self,
+        plain: Connection,
+        to: &Destination,
+    ) -> Result<Connection, Unanswered> {
+        let (Socket::Plain(tcp), Some(tls)) = (plain.socket, &to.tls) else {
+            return Err(Unanswered::new(
+                How::Build,
+                "the connection is TLS already, or nothing says how to \
+                 verify it",
+            ));
+        };
+        let bound = self.millis("federation.outboundConnectTimeoutMs", 100);
+        let socket = timeout(bound, self.handshake(tcp, to, tls))
+            .await
+            .map_err(|_| {
+                Unanswered::coded(
+                    How::TimedOut,
+                    codes::STS_HTTP_0034,
+                    "the TLS handshake did not finish in time",
+                )
+            })??;
+        let connection = Connection {
+            socket,
+            place: plain.place,
+        };
+        self.assess(connection, to).await
+    }
+
+    async fn dial(&self, to: &Destination) -> Result<TcpStream, Unanswered> {
+        let addresses = match to.address {
+            Some(address) => vec![address],
+            None => self
+                .parts
+                .resolver
+                .lookup(to.host.trim_matches(['[', ']']))
+                .await
+                .map_err(network)?,
+        };
+        let mut last = network("the name has no address");
+        for address in addresses {
+            match TcpStream::connect(SocketAddr::new(address, to.port)).await {
+                Ok(tcp) => {
+                    if let Err(e) = tcp.set_nodelay(true) {
+                        tracing::debug!("no TCP_NODELAY: {e}");
+                    }
+                    return Ok(tcp);
+                }
+                Err(e) => last = network(e),
+            }
+        }
+        Err(last)
+    }
+
+    /// Asks certificate trust about the peer. Its own time: a responder may
+    /// be asked, under the bounds revocation has.
+    async fn assess(
+        &self,
+        connection: Connection,
+        to: &Destination,
+    ) -> Result<Connection, Unanswered> {
+        if let (Socket::Tls(stream), Some(tls)) = (&connection.socket, &to.tls)
+        {
+            self.accept_peer(stream.ssl(), to, tls).await?;
+        }
+        Ok(connection)
+    }
+
+    /// `guard()`: an exchange within the deadline.
+    async fn exchange(&self, asked: Exchange) -> Result<Answer, Unanswered> {
+        let deadline = self
+            .millis("federation.outboundDeadlineMs", 0)
+            .max(asked.timeout);
+        let place = format!("{}:{}", asked.to.host, asked.to.port);
+        match timeout(deadline, self.exchange_now(asked)).await {
+            Ok(answered) => answered,
+            Err(_) => {
+                let why = format!(
+                    "the request to {place} was not finished within {} ms \
+                     (federation.outboundDeadlineMs)",
+                    deadline.as_millis()
+                );
+                tracing::warn!("{}outbound: {why}.", tag(codes::STS_HTTP_0033));
+                Err(Unanswered::coded(How::TimedOut, codes::STS_HTTP_0033, why))
+            }
+        }
+    }
+
+    async fn exchange_now(
+        &self,
+        asked: Exchange,
+    ) -> Result<Answer, Unanswered> {
+        let request = request_of(&asked)?;
+        let connection = self.connect(&asked.to).await?;
+        let (mut sender, conversation) =
+            hyper::client::conn::http1::Builder::new()
+                .max_buf_size(ANSWER_HEADERS_MAX)
+                .handshake::<_, Body>(TokioIo::new(connection))
+                .await
+                .map_err(network)?;
+        let quiet = || {
+            Unanswered::new(
+                How::TimedOut,
+                format!(
+                    "nothing was received for {} ms",
+                    asked.timeout.as_millis()
+                ),
+            )
+        };
+        let work = async {
+            let answer = timeout(asked.timeout, sender.send_request(request))
+                .await
+                .map_err(|_| quiet())?
+                .map_err(network)?;
+            let (head, body) = answer.into_parts();
+            let mut body = Body::new(body).into_data_stream();
+            let mut read: Vec<u8> = Vec::new();
+            while let Some(part) = timeout(asked.timeout, body.next())
+                .await
+                .map_err(|_| quiet())?
+            {
+                let part = part.map_err(network)?;
+                if read.len() + part.len() > asked.cap {
+                    return Err(Unanswered::new(
+                        How::TooLarge,
+                        format!(
+                            "it answered with more than {} bytes",
+                            asked.cap
+                        ),
+                    ));
+                }
+                read.extend_from_slice(&part);
+            }
+            Ok(Answer {
+                status: head.status.as_u16(),
+                headers: head.headers,
+                body: read,
+            })
+        };
+        beside(work, conversation).await
+    }
+}
+
+/// Runs an exchange beside the connection that carries it: the connection
+/// may end first, with the end of the answer still to be read.
+async fn beside<T>(
+    work: impl Future<Output = T>,
+    connection: impl Future<Output = hyper::Result<()>>,
+) -> T {
+    let mut work = pin!(work);
+    tokio::select! {
+        done = &mut work => done,
+        ended = connection => {
+            if let Err(e) = ended {
+                tracing::debug!("an outbound connection ended: {e}");
+            }
+            work.await
+        }
+    }
+}
+
+/// The request as it is written, within what a request may be.
+fn request_of(asked: &Exchange) -> Result<Request<Body>, Unanswered> {
+    let url = &asked.url;
+    let target = match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_string(),
+    };
+    if target.len() > REQUEST_TARGET_MAX {
+        return Err(Unanswered::coded(
+            How::Build,
+            codes::STS_HTTP_0035,
+            format!(
+                "its path and query are {} bytes, and at most \
+                 {REQUEST_TARGET_MAX} are sent",
+                target.len()
+            ),
+        ));
+    }
+    let host = match url.port() {
+        Some(port) => format!("{}:{port}", asked.to.host),
+        None => asked.to.host.clone(),
+    };
+    let mut request = Request::builder()
+        .method(asked.method.clone())
+        .uri(target)
+        .body(if asked.body.is_empty() {
+            Body::empty()
+        } else {
+            Body::from(asked.body.clone())
+        })
+        .map_err(|e| Unanswered::new(How::Build, e.to_string()))?;
+    let headers = request.headers_mut();
+    headers.extend(asked.headers.clone());
+    headers.insert(
+        hyper::header::HOST,
+        HeaderValue::try_from(host)
+            .map_err(|e| Unanswered::new(How::Build, e.to_string()))?,
+    );
+    headers
+        .insert(hyper::header::CONNECTION, HeaderValue::from_static("close"));
+    let size: usize = headers
+        .iter()
+        .map(|(name, value)| name.as_str().len() + value.len() + 4)
+        .sum();
+    if size > HEADERS_MAX {
+        return Err(Unanswered::coded(
+            How::Build,
+            codes::STS_HTTP_0036,
+            format!(
+                "its headers are {size} bytes, and at most {HEADERS_MAX} \
+                 are sent"
+            ),
+        ));
+    }
+    Ok(request)
+}
+
+// ---------------------------------------------------------------------------
+// Certificate trust's port.
+// ---------------------------------------------------------------------------
+
+/// A vetted address in the port's spelling, and back.
+fn address_text(vetted: sts_trust::outbound::hosts::Vetted) -> Option<String> {
+    vetted.address.map(|address| address.to_string())
+}
+
+fn address_of(text: Option<&String>) -> Result<Option<IpAddr>, String> {
+    text.map(|text| {
+        text.parse::<IpAddr>()
+            .map_err(|_| "the vetted address is not an address".to_string())
+    })
+    .transpose()
+}
+
+fn trusting(trust: ports::TlsTrust) -> Tls {
+    Tls {
+        verify: Verify::Against(sts_trust::outbound::policy::Anchors {
+            system: trust.system,
+            pems: trust.pems,
+        }),
+        identity: None,
+        assess: false,
+    }
+}
+
+impl OutboundDoor {
+    async fn trust_fetch(&self, asked: HttpRequest) -> HttpOutcome {
+        let built = Url::parse(&asked.url)
+            .map_err(|e| e.to_string())
+            .and_then(|url| Ok((url, address_of(asked.address.as_ref())?)));
+        let (url, address) = match built {
+            Ok(built) => built,
+            Err(why) => return HttpOutcome::Failed(why),
+        };
+        let mut headers = HeaderMap::new();
+        for (name, value) in [
+            (hyper::header::USER_AGENT, &asked.user_agent),
+            (hyper::header::ACCEPT, &asked.accept),
+            (hyper::header::CONTENT_TYPE, &asked.content_type),
+        ] {
+            if value.is_empty() {
+                continue;
+            }
+            match HeaderValue::try_from(value) {
+                Ok(value) => {
+                    headers.insert(name, value);
+                }
+                Err(e) => return HttpOutcome::Failed(e.to_string()),
+            }
+        }
+        let answered = self
+            .exchange(Exchange {
+                to: Destination {
+                    host: url.host_str().unwrap_or("").to_string(),
+                    port: url.port_or_known_default().unwrap_or(443),
+                    address,
+                    path: Some(url.path().to_string()),
+                    tls: (url.scheme() == "https")
+                        .then(|| trusting(asked.trust)),
+                },
+                url,
+                method: if asked.body.is_some() {
+                    Method::POST
+                } else {
+                    Method::GET
+                },
+                headers,
+                body: asked.body.unwrap_or_default(),
+                timeout: asked.timeout,
+                cap: asked.cap,
+            })
+            .await;
+        match answered {
+            Ok(answer) => HttpOutcome::Answered {
+                status: answer.status,
+                location: answer.header("location").to_string(),
+                body: answer.body,
+            },
+            Err(e) if e.how == How::TooLarge => HttpOutcome::TooLarge,
+            Err(e) if e.how == How::TimedOut => HttpOutcome::TimedOut,
+            Err(e) => HttpOutcome::Failed(e.why),
+        }
+    }
+
+    async fn trust_search(&self, asked: LdapRequest) -> LdapOutcome {
+        let address = match address_of(asked.address.as_ref()) {
+            Ok(address) => address,
+            Err(why) => return LdapOutcome::Failed(why),
+        };
+        let search = match ldap::search_request(&asked) {
+            Ok(search) => search,
+            Err(why) => return LdapOutcome::Failed(why),
+        };
+        let to = Destination {
+            host: asked.host.clone(),
+            port: asked.port,
+            address,
+            path: None,
+            tls: asked.tls.then(|| trusting(asked.trust)),
+        };
+        let work = async {
+            match self.connect(&to).await {
+                Ok(connection) => {
+                    ldap::search(connection, &search, asked.cap).await
+                }
+                Err(e) if e.how == How::TimedOut => LdapOutcome::TimedOut,
+                Err(e) => LdapOutcome::Failed(e.why),
+            }
+        };
+        timeout(asked.timeout, work)
+            .await
+            .unwrap_or(LdapOutcome::TimedOut)
+    }
+}
+
+impl ports::Outbound for OutboundDoor {
+    fn list_permits(&self, host: &str) -> Result<(), Option<String>> {
+        self.parts.hosts.list_permits(host).map_err(|refused| {
+            // The engine words a plain refusal by the list itself.
+            let address = host.trim_matches(['[', ']']).parse::<IpAddr>();
+            (refused.kind == sts_trust::outbound::hosts::Kind::Internal
+                && address.is_ok())
+            .then_some(refused.why)
+        })
+    }
+
+    fn vet_host<'a>(
+        &'a self,
+        host: &'a str,
+        chain_named: bool,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let exemption = Exemption {
+                chain_named,
+                ..Exemption::default()
+            };
+            let vetted = self.parts.hosts.vet(host, &exemption).await;
+            vetted.map(address_text).map_err(|refused| refused.why)
+        })
+    }
+
+    fn vet_exempt_host<'a>(
+        &'a self,
+        host: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async move {
+            let vetted = self.parts.hosts.vet_exempt(host).await;
+            vetted.map(address_text).map_err(|refused| refused.why)
+        })
+    }
+
+    fn http(&self, request: HttpRequest) -> BoxFuture<'_, HttpOutcome> {
+        Box::pin(self.trust_fetch(request))
+    }
+
+    fn ldap(&self, request: LdapRequest) -> BoxFuture<'_, LdapOutcome> {
+        Box::pin(self.trust_search(request))
+    }
+}
+
+#[cfg(test)]
+mod tests;
