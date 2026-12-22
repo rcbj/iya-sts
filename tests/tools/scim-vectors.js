@@ -18,7 +18,8 @@
 //               /ResourceTypes as realms publish them.
 //   filter      filters read, evaluated case-insensitively as the service
 //               does it, and as `attributes` and `excludedAttributes`;
-//   patch       PATCH bodies over resources, and what each came to.
+//   patch       PATCH bodies over resources, and what each came to;
+//   service     requests to every route, and what each answered and left.
 //
 // Every case carries its input, so the Rust side makes none of its own. A
 // builder is a tool, not service code, and logs nothing.
@@ -250,7 +251,12 @@ async function realm(ROOT, SCIMMY) {
         personEditor: { checkCreateValues: check },
         scimMap: scimMap });
       const base = function (list) {
-        return JSON.parse(JSON.stringify(list));
+        const out = JSON.parse(JSON.stringify(list));
+        if (Array.isArray(out.Resources)) {
+          // As `forTheWire()` sends it.
+          out.itemsPerPage = out.Resources.length;
+        }
+        return out;
       };
       const one = { definitions: definitions, required: required };
       one.schemas = schema.publishSchemas(base(schemaList(SCIMMY, schema)));
@@ -530,6 +536,653 @@ async function patches(SCIMMY, scim) {
   return { people: resources, cases: out };
 }
 
+// ---------------------------------------------------------------------------
+// The service itself: its own routes, over a directory of a few entries that
+// `rust/crates/sts-scim/tests/support/mod.rs` keeps in the same way. Every
+// case starts from the same directory.
+// ---------------------------------------------------------------------------
+
+const PEOPLE = 'ou=users,dc=x';
+const GROUPS = 'ou=groups,dc=x';
+
+function seed() {
+  const all = {};
+  const at = function (dn, attributes, n) {
+    all[dn] = Object.assign({ entryuuid: ['id-' + n] }, attributes);
+  };
+  const person = function (name, n, more) {
+    at('uid=' + name + ',' + PEOPLE, Object.assign({ uid: [name],
+      cn: [name + ' cn'], sn: ['Sn'] }, more || {}), n);
+  };
+  person('alice', 1, { mail: ['a@x'], title: ['Dr'], givenname: ['Al'],
+                       manager: ['uid=bob,' + PEOPLE],
+                       federationlink: ['p|i|s1'] });
+  person('bob', 2, { departmentnumber: ['D'] });
+  person('admin', 3);
+  person('sec', 4);
+  person('boot', 5);
+  person('parent', 6);
+  person('last', 7);
+  at('cn=staff,' + GROUPS, { cn: ['staff'], description: ['d'],
+    member: ['uid=alice,' + PEOPLE, 'cn=inner,' + GROUPS] }, 11);
+  at('cn=inner,' + GROUPS, { cn: ['inner'] }, 12);
+  at('cn=role,' + GROUPS, { cn: ['role'] }, 13);
+  at('cn=secadmins,' + GROUPS, { cn: ['secadmins'] }, 14);
+  at('cn=parent,' + GROUPS, { cn: ['parent'] }, 15);
+  return all;
+}
+
+function fakeDirectory(state) {
+  const under = function (dn, base) {
+    return dn.toLowerCase().endsWith(',' + base);
+  };
+  const shown = function (dn) {
+    return { dn: dn, attributes: copy(state.entries[dn]),
+             createdAt: '2026-01-02T03:04:05Z',
+             modifiedAt: '2026-01-02T03:04:05Z' };
+  };
+  const dns = function (base) {
+    return Object.keys(state.entries).filter(function (dn) {
+      return under(dn, base);
+    });
+  };
+  const locate = function (id, base) {
+    return dns(base).filter(function (dn) {
+      return dn.toLowerCase() === String(id).toLowerCase() ||
+             state.entries[dn].entryuuid[0] === id;
+    })[0];
+  };
+  const group = function (dn) {
+    const entry = shown(dn);
+    entry.members = (entry.attributes.member || []).map(function (one) {
+      return { dn: one, kind: under(one, GROUPS) ? 'group' : 'user',
+               present: !!state.entries[one] };
+    });
+    return entry;
+  };
+  const write = function (dn, attributes) {
+    const old = state.entries[dn] || {};
+    const said = [].concat(attributes.title || attributes.description ||
+                           [])[0];
+    if (said === 'protected' || said === 'protected-bare') {
+      return { ok: false, reason: 'protected-field',
+               errors: said === 'protected' ? ['Not yours.'] : [] };
+    }
+    if (said === 'full' || said === 'schema') {
+      return { ok: false, reason: said };
+    }
+    const next = { entryuuid: old.entryuuid || ['new-' + (++state.made)] };
+    Object.keys(attributes).forEach(function (name) {
+      if (name.toLowerCase() !== 'entryuuid') {
+        next[name.toLowerCase()] = [].concat(attributes[name]).map(String);
+      }
+    });
+    if (old.uid) {
+      next.uid = next.uid || old.uid;
+    }
+    state.entries[dn] = next;
+    return { ok: true, created: !old.entryuuid };
+  };
+  const remove = function (id, base) {
+    const dn = locate(id, base);
+    const name = dn ? dn.split(',')[0].split('=')[1] : '';
+    const reason = !dn ? 'noSuchObject' : name === 'boot' ? 'protected'
+      : name === 'parent' ? 'notLeaf'
+      : name === 'last' ? 'last-security-administrator' : '';
+    if (reason) {
+      return { ok: false, reason: reason, errors: ['The last one.'] };
+    }
+    delete state.entries[dn];
+    return { ok: true };
+  };
+  return {
+    usersDn: function () { return PEOPLE; },
+    groupsDn: function () { return GROUPS; },
+    maxEntries: function () { return 99; },
+    directoryIsWindowed: function () { return state.windowed; },
+    allPersons: function () { return dns(PEOPLE).map(shown); },
+    readPerson: function (id) {
+      const dn = locate(id, PEOPLE);
+      return dn ? shown(dn) : null;
+    },
+    existingUserEntry: function (name) {
+      const dn = dns(PEOPLE).filter(function (one) {
+        return state.entries[one].uid[0].toLowerCase() ===
+               String(name).toLowerCase();
+      })[0];
+      return dn ? shown(dn) : null;
+    },
+    usernameOfEntry: function (entry) { return entry.attributes.uid[0]; },
+    groupsOfUser: function (dn) {
+      return { groups: dns(GROUPS).filter(function (one) {
+        return (state.entries[one].member || []).indexOf(dn) >= 0;
+      }).map(function (one) {
+        return { dn: one, cn: state.entries[one].cn[0] };
+      }) };
+    },
+    objectFor: function (key) {
+      const dn = locate('uid=' + key + ',' + PEOPLE, PEOPLE);
+      return { found: !!dn, dn: dn };
+    },
+    normalizeDn: function (dn) { return String(dn).toLowerCase(); },
+    resourceIdOfDn: function (dn) {
+      return state.entries[dn] ? state.entries[dn].entryuuid[0] : dn;
+    },
+    dnForResourceId: function (id) {
+      if (id === 'boom') {
+        throw new Error('The directory is away.');
+      }
+      return locate(id, PEOPLE) || locate(id, GROUPS) || id;
+    },
+    createUser: function (name, options) {
+      const dn = 'uid=' + name + ',' + PEOPLE;
+      if (/[,=]/.test(name)) {
+        return { ok: false, errors: ['A name', 'with no comma.'] };
+      }
+      if (locate(dn, PEOPLE)) {
+        return { ok: false, existing: true, errors: ['It is taken.'] };
+      }
+      state.entries[dn] = { entryuuid: ['new-' + (++state.made)],
+                            uid: [name] };
+      if (options.invent) {
+        state.entries[dn].preferredlanguage = ['en'];
+      }
+      return { ok: true, dn: dn };
+    },
+    populateVcAttributesAt: function (dn) {
+      state.entries[dn].placeofbirthcountry = ['XX'];
+    },
+    writePerson: write,
+    deletePerson: function (id) { return remove(id, PEOPLE); },
+    readGroupEntry: function (id) {
+      const dn = locate(id, GROUPS);
+      return dn ? group(dn) : null;
+    },
+    allGroupEntries: function () { return dns(GROUPS).map(group); },
+    nameUsableInDn: function (name) { return !/[,=+<>#;"\\]/.test(name); },
+    groupDnFor: function (name) { return 'cn=' + name + ',' + GROUPS; },
+    writeGroupEntry: function (dn, attributes) {
+      const gone = (attributes.member || []).filter(function (one) {
+        return !state.entries[one];
+      });
+      if (gone.length) {
+        return { ok: false, reason: 'danglingMember', members: gone };
+      }
+      if ([].concat(attributes.description || [])[0] === 'last') {
+        return { ok: false, reason: 'last-security-administrator',
+                 errors: ['The last one.'] };
+      }
+      return write(dn, attributes);
+    },
+    deleteGroupEntry: function (id) { return remove(id, GROUPS); },
+    personBatchStep: function () { return null; },
+    inPersonBatch: function (fn) { return fn(); },
+    claimCreate: function (what) {
+      const name = String(what.username || what.group || '');
+      const reason = /^long/.test(name) ? 'name'
+        : /^away/.test(name) ? 'store' : /^busy/.test(name) ? 'used' : '';
+      return Promise.resolve(reason
+        ? { ok: false, reason: reason, message: reason + ' ' + name }
+        : { ok: true, settle: function (well) {
+          state.settled.push(name + ' ' + well);
+        } });
+    }
+  };
+}
+
+function serviceCases() {
+  const out = [];
+  const add = function (method, url, body, more) {
+    out.push(Object.assign({ method: method, url: url,
+      body: body === undefined ? '' : typeof body === 'string' ? body
+        : JSON.stringify(body), as: 'admin' }, more || {}));
+  };
+  const get = function (url, more) { add('GET', url, undefined, more); };
+  const U = '/Users';
+  const G = '/Groups';
+  // Reads, sorted, paged, filtered and cut.
+  ['/Users', '/Groups', '/Users/id-1', '/Groups/id-11', '/Users/none',
+   '/Users/uid=bob,ou=users,dc=x', '/Groups/id-1', '/Groups/none',
+   '/Users/a"b', '/Users/a\\b', '/Me', '/Nothing', '/Users/id-1/more', '/',
+   '/ServiceProviderConfig', '/ResourceTypes', '/ResourceTypes/User',
+   '/ResourceTypes/none', '/Schemas', '/Schemas/' + USER, '/Schemas/none',
+   '/Schemas?filter=id eq "x"', '/ResourceTypes?filter=x',
+   '/ResourceTypes?count=x'].forEach(function (url) {
+    get(url);
+  });
+  ['sortBy=userName', 'sortBy=userName&sortOrder=descending',
+   'sortBy=userName&sortOrder=sideways', 'sortBy=name.familyName',
+   'sortBy=title', 'sortBy=title&sortOrder=descending', 'sortBy=emails',
+   'sortBy=emails.value', 'sortBy=missing', 'sortBy=meta.created',
+   'sortBy=userName&startIndex=2&count=2', 'startIndex=3', 'startIndex=0',
+   'startIndex=-4', 'startIndex=99', 'startIndex=x', 'startIndex=1.5',
+   'startIndex= 2 ', 'count=0', 'count=-1', 'count=2', 'count=999',
+   'count=x', 'count=1e1', 'count=2&count=3', 'count=',
+   'filter=userName eq "bob"', 'filter=userName eq "BOB"',
+   'filter=userName sw "a"', 'filter=title pr', 'filter=nonsense(',
+   'filter=userName gt "b"&sortBy=userName&sortOrder=descending',
+   'filter=groups.display eq "staff"', 'filter=active gt true',
+   'filter=userName eq "bob" or userName eq "alice"', 'filter=',
+   'filter=%20', 'filter=' + 'a'.repeat(4097),
+   'filter=userName eq "' + '\\\\'.repeat(9) + '"',
+   'attributes=userName', 'attributes=userName,name.givenName',
+   'attributes=emails', 'attributes=missing', 'attributes=id',
+   'attributes=groups.display', 'attributes=meta', 'attributes=urn:x',
+   'attributes=' + ENTERPRISE + ':manager', 'attributes=' + OWN,
+   'excludedAttributes=userName', 'excludedAttributes=emails,groups',
+   'excludedAttributes=id', 'excludedAttributes=meta',
+   'attributes=userName&excludedAttributes=userName',
+   'attributes= userName , title '].forEach(function (query) {
+    get(U + '?' + query);
+    get(U + '/id-1?' + query);
+    get(U + '?' + query, { windowed: true });
+    if (!/^filter=(groups|active|title|userName)/.test(query)) {
+      get(G + '?' + query);
+    }
+  });
+  [undefined, '[', {}, [], { schemas: 'x' }, { schemas: [SEARCH] },
+   { schemas: [SEARCH], filter: 'userName eq "bob"' },
+   { schemas: [SEARCH], filter: 'displayName eq "staff"' },
+   { schemas: [SEARCH], filter: 5 }, { schemas: [SEARCH], count: 'x' },
+   { schemas: [SEARCH], count: 1, startIndex: 2 },
+   { schemas: [SEARCH], count: 3 }, { schemas: [SEARCH], count: null },
+   { schemas: [SEARCH], count: 0 }, { schemas: [SEARCH], startIndex: 0 },
+   { schemas: [SEARCH], startIndex: 50 },
+   { schemas: [SEARCH], sortBy: 'id' },
+   { schemas: [SEARCH], sortBy: 'id', sortOrder: 'descending' },
+   { schemas: [SEARCH], sortOrder: 'up' },
+   { schemas: [SEARCH], attributes: ['userName', 'displayName'] },
+   { schemas: [SEARCH], attributes: 'id' },
+   { schemas: [SEARCH], attributes: '' },
+   { schemas: [SEARCH], excludedAttributes: ['meta'] }
+  ].forEach(function (body) {
+    ['/.search', '/Users/.search', '/Groups/.search'].forEach(
+      function (url) { add('POST', url, body); });
+  });
+  // Creates.
+  const user = function (name, more) {
+    return Object.assign({ schemas: [USER], userName: name,
+                           name: { familyName: 'F' } }, more || {});
+  };
+  const link = function (subject) {
+    return { [OWN]: { federationLinks: [{ relationship: 'p', issuer: 'i',
+                                          subject: subject }] } };
+  };
+  const users = [undefined, '[', '5', [], {}, { userName: 'zoe' },
+    { schemas: [USER] }, user('zoe'), user(' zoe '), user(''), user(5),
+    user('INVALID'), user('alice'), user('ALICE'), user('a,b'),
+    user('long'), user('away'), user('busy'), user('zoe', { name: {} }),
+    user('zoe', { emails: [{ value: 'z@x', type: 'work' }] }),
+    user('zoe', { emails: 'z' }), user('zoe', { preferredLanguage: 'fr' }),
+    user('zoe', { title: 'full' }), user('zoe', { title: 'schema' }),
+    user('zoe', { title: 'protected' }),
+    user('zoe', { title: 'protected-bare' }), user('zoe', link('s2')),
+    user('zoe', link('s1')), user('zoe', link('')),
+    user('zoe', { [OWN]: { federationLinks: [] } }),
+    user('zoe', { [ENTERPRISE]: { manager: { value: 'id-2' } } }),
+    user('zoe', { [ENTERPRISE]: { manager: { value: 'boom' } } }),
+    user('zoe', { [ENTERPRISE]: { manager: { value: 'nobody' } } }),
+    user('zoe', { active: false }), user('zoe', { id: 'mine' }),
+    user('zoe', { meta: { resourceType: 'User' } }),
+    user('zoe', { displayName: 'Z' }), user('é ü/ö'),
+    '{"userName":"zoe","__proto__":{"a":1}}'];
+  users.forEach(function (body) {
+    add('POST', U, body);
+    add('PUT', U + '/id-1', body);
+  });
+  add('POST', U, user('zoe'), { invent: false });
+  add('POST', U + '?attributes=userName', user('zoe'));
+  add('POST', U + '?excludedAttributes=id', user('zoe'));
+  add('POST', U + '?count=x', user('zoe'));
+  add('POST', U, user('zoe'), { limits: { payload: 10, operations: 1 } });
+  const group = function (name, more) {
+    return Object.assign({ schemas: [
+      'urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: name },
+      more || {});
+  };
+  const members = function () {
+    return { members: Array.from(arguments).map(function (one) {
+      return { value: one };
+    }) };
+  };
+  const groups = [undefined, {}, group('new'), group(' new '), group(''),
+    group('staff'), group('a,b'), group('role'), group('secadmins'),
+    group('long'), group('away'), group('busy'),
+    group('new', members('id-1', 'id-12')), group('new', members('gone')),
+    group('new', members('gone', 'uid=lost,ou=users,dc=x')),
+    group('new', members('boom')), group('new', members()),
+    group('new', { members: 'id-1' }), group('new', { members: [{}] }),
+    group('new', { externalId: 'e' }), { members: [] }];
+  groups.forEach(function (body) {
+    add('POST', G, body);
+    add('PUT', G + '/id-11', body);
+    add('PUT', G + '/id-13', body);
+  });
+  add('PUT', U + '/none', user('zoe'));
+  add('PUT', U + '/none', user('invalid'));
+  add('PUT', G + '/none', group('x'));
+  // PATCH.
+  const patch = function (operations) {
+    return { schemas: [PATCH], Operations: operations };
+  };
+  const set = function (path, value) {
+    return patch([{ op: 'replace', path: path, value: value }]);
+  };
+  [undefined, {}, patch([]), set('title', 'Mx'), set('title', 'Dr'),
+   set('title', 'full'), set('title', 'protected'), set('userName', 'bob'),
+   set('userName', 'al'), set('userName', 'invalid'),
+   set('name.familyName', ''), set('active', false),
+   patch([{ op: 'remove', path: 'emails' }]),
+   patch([{ op: 'remove', path: 'name.familyName' }]),
+   patch([{ op: 'remove', path: OWN + ':federationLinks' }]),
+   set(ENTERPRISE + ':manager', { value: 'id-3' }),
+   set(ENTERPRISE, { department: 'New' }),
+   patch([{ op: 'remove', path: ENTERPRISE + ':manager' }]),
+   patch([{ op: 'move', path: 'title' }]), set('missing', 1),
+   patch([{ op: 'add', path: 'emails',
+            value: [{ value: 'n@x', type: 'work' }] }])
+  ].forEach(function (body) {
+    add('PATCH', U + '/id-1', body);
+    add('PATCH', '/Me', body, { as: 'alice' });
+  });
+  add('PATCH', U + '/id-1?attributes=title', set('title', 'Mx'));
+  add('PATCH', U + '/none', set('title', 'Mx'));
+  add('PATCH', G + '/none', set('displayName', 'Mx'));
+  [set('displayName', 'other'), set('displayName', 'role'),
+   patch([{ op: 'add', path: 'members', value: [{ value: 'id-2' }] }]),
+   patch([{ op: 'add', path: 'members', value: [{ value: 'gone' }] }]),
+   patch([{ op: 'remove', path: 'members[value eq "id-1"]' }]),
+   patch([{ op: 'remove', path: 'members' }]),
+   set('members', [{ value: 'id-2' }])].forEach(function (body) {
+    add('PATCH', G + '/id-11', body);
+    add('PATCH', G + '/id-13', body);
+    add('PATCH', G + '/id-14', body);
+    add('PATCH', G + '/id-14', body, { as: 'sec' });
+    add('PATCH', G + '/id-13', body, { protect: false });
+  });
+  // Who may change whom, conditions, and deletes.
+  ['id-1', 'id-2', 'id-3', 'id-4', 'id-5', 'id-6', 'id-7', 'none']
+    .forEach(function (id) {
+      ['admin', 'sec', 'app', 'secapp'].forEach(function (as) {
+        [true, false].forEach(function (protect) {
+          const who = { as: as, protect: protect };
+          add('DELETE', U + '/' + id, undefined, who);
+          add('PATCH', U + '/' + id, set('title', 'New'), who);
+        });
+      });
+    });
+  ['id-11', 'id-12', 'id-13', 'id-14', 'id-15', 'id-1', 'none']
+    .forEach(function (id) {
+      ['admin', 'sec'].forEach(function (as) {
+        [true, false].forEach(function (protect) {
+          add('DELETE', G + '/' + id, undefined,
+              { as: as, protect: protect });
+        });
+      });
+    });
+  ['PUT', 'PATCH', 'DELETE', 'GET', 'POST'].forEach(function (method) {
+    ['*', ' * ', 'W/"1"', ''].forEach(function (value) {
+      const body = method === 'PATCH' ? set('title', 'x') : user('alice');
+      add(method, method === 'POST' ? U : U + '/id-1', body,
+          { ifMatch: value });
+    });
+    add(method, '/Me', user('alice'), { as: 'alice' });
+    add(method, '/Me', user('alice'), { as: 'nobody' });
+    add(method, '/Nothing/x', user('alice'));
+    add(method, U, user('zoe'), { enabled: false });
+  });
+  ['DELETE', 'PUT', 'PATCH'].forEach(function (method) {
+    add(method, U, {});
+    add(method, '/Bulk', {});
+  });
+  // Bulk.
+  const bulk = function (operations, more) {
+    return Object.assign({ schemas: [BULK], Operations: operations },
+                         more || {});
+  };
+  const post = function (id, data, path) {
+    return { method: 'POST', path: path || U, bulkId: id, data: data };
+  };
+  const del = function (id) {
+    return { method: 'DELETE', path: U + '/' + id };
+  };
+  [undefined, '[', {}, { schemas: [BULK] }, { schemas: ['x'] },
+   { schemas: [BULK, 'x'], Operations: [del('id-1')] }, bulk([]),
+   bulk({}), bulk([del('id-1')], { failOnErrors: 'x' }),
+   bulk([del('id-1')], { failOnErrors: -1 }),
+   bulk([del('id-1')], { failOnErrors: 1.5 }),
+   bulk([5]), bulk([{}]), bulk([{ method: 5 }]), bulk([{ method: 'GET' }]),
+   bulk([{ method: 'PUT' }]), bulk([{ method: 'PUT', path: 5 }]),
+   bulk([{ method: 'PUT', path: '/Other/1' }]),
+   bulk([{ method: 'PUT', path: 'xUsers/id-1', data: user('alice') }]),
+   bulk([{ method: 'POST', path: U }]),
+   bulk([{ method: 'POST', path: U, bulkId: 5 }]),
+   bulk([{ method: 'POST', path: U + '/x', bulkId: 'a' }]),
+   bulk([{ method: 'PUT', path: U }]), bulk([{ method: 'PATCH', path: U }]),
+   bulk([{ method: 'PUT', path: U + '/id-1' }]),
+   bulk([{ method: 'PUT', path: U + '/id-1', data: [] }]),
+   bulk([post('a', user('zoe'))]), bulk([post('a', user('alice'))]),
+   bulk([post('a', user('zoe')), post('b', user('zoe'))]),
+   bulk([post('a', user('zoe')), post('b', group('new',
+     members('bulkId:a', 'id-1')), G)]),
+   bulk([post('a', user('zoe')), post('b', user('yan')),
+         post('c', group('new', members('bulkId:a', 'bulkId:b')), G)]),
+   bulk([post('b', group('new', members('bulkId:a')), G),
+         post('a', user('zoe'))]),
+   bulk([post('b', group('new', members('bulkId:a')), G)]),
+   bulk([post('a', user('alice')),
+         post('b', group('new', members('bulkId:a')), G)]),
+   bulk([post('a', user('alice')),
+         post('b', group('new', members('bulkId:a')), G)],
+        { failOnErrors: 1 }),
+   bulk([post('a', user('zoe')), { method: 'PATCH', path: G + '/id-11',
+     data: patch([{ op: 'add', path: 'members',
+                    value: [{ value: 'bulkId:a' }] }]) }]),
+   bulk([{ method: 'put', path: U + '/id-1', data: user('alice') }]),
+   bulk([{ method: 'PUT', path: U + '/id-1', data: user('alice') }]),
+   bulk([{ method: 'PATCH', path: U + '/id-1', data: set('title', 'N') }]),
+   bulk([{ method: 'PATCH', path: U + '/id-1', data: set('title', 'Dr') }]),
+   bulk([{ method: 'PATCH', path: U + '/id-1', data: {} }]),
+   bulk([del('id-1'), del('id-1'), del('id-2')]),
+   bulk([del('id-1'), del('id-1'), del('id-2')], { failOnErrors: 1 }),
+   bulk([del('no'), del('id-1'), del('no'), del('id-2')],
+        { failOnErrors: 2 }),
+   bulk([del('id-1'), post('a', user('alice')),
+         post('b', group('new', members('bulkId:a')), G)]),
+   bulk([del('id-1'), del('id-2'), del('id-3'), del('id-4'), del('id-5'),
+         del('id-6')])].forEach(function (body) {
+    add('POST', '/Bulk', body);
+  });
+  add('POST', '/Bulk', bulk([del('id-1')]),
+      { limits: { payload: 10, operations: 5 } });
+  return out;
+}
+
+const SEARCH = 'urn:ietf:params:scim:api:messages:2.0:SearchRequest';
+const BULK = 'urn:ietf:params:scim:api:messages:2.0:BulkRequest';
+
+// Express's own matching, as far as these paths need it: routes in order.
+function matching(routes, method, url) {
+  for (const route of routes) {
+    const names = [];
+    const pattern = new RegExp('^' + route.path
+      .replace(/[.]/g, '\\.').replace(/\*$/, '(.*)')
+      .replace(/:([a-z]+)/g, function (all, name) {
+        names.push(name);
+        return '([^/]+)';
+      }) + '/?$', 'i');
+    const found = route.method === method && pattern.exec(url);
+    if (found) {
+      const params = {};
+      names.forEach(function (name, i) {
+        params[name] = found[i + 1];
+      });
+      return { handler: route.handler, params: params };
+    }
+  }
+  return null;
+}
+
+async function service(ROOT) {
+  const load = function (name) {
+    return require(path.join(ROOT, name));
+  };
+  const state = {};
+  const flags = {};
+  Object.assign(load('ldap/ldap_server'), fakeDirectory(state));
+  const audits = [];
+  load('common/audit').audit = function (row) {
+    audits.push({ action: row.action, actor: row.actor, target: row.target,
+                  summary: row.summary, attributes: row.detail.attributes });
+  };
+  const stats = load('common/admin_stats');
+  stats.identityOf = function (name) { return { key: name }; };
+  stats.recordScim = function () {};
+  load('ldap/directory_create_claims').refusalMessage = function (held) {
+    return held.message;
+  };
+  const rbac = load('admin-ui/admin_rbac');
+  rbac.holdsSecurity = function (name) { return name === 'sec'; };
+  rbac.administers = function (name) {
+    return ['admin', 'sec'].indexOf(name) >= 0 ? ['realm'] : [];
+  };
+  const roles = load('common/roles');
+  roles.rolesOf = function (who) {
+    return who.name === 'secapp' ? ['SECURITY_ADMIN'] : [];
+  };
+  roles.roleGroupOf = function (name) {
+    return /^(cn=)?(role|secadmins)(,|$)/i.test(name) ? 'ROLE' : null;
+  };
+  const policy = load('common/attribute_policy');
+  policy.deriveCommonName = function (held) {
+    if (held.cn || held.CN || !held.sn) {
+      return false;
+    }
+    held.cn = ['derived ' + [].concat(held.sn)[0]];
+    return true;
+  };
+  policy.createRefusal = function (held, who) {
+    return held.sn ? null : { message: who.uid + ' needs a surname.' };
+  };
+  policy.editRefusal = function (before, after) {
+    return before.sn && !after.sn ? { message: 'It keeps its surname.' }
+      : null;
+  };
+  load('federation/federation').peopleLinkedBy = function (value) {
+    return Object.keys(state.entries).filter(function (dn) {
+      return (state.entries[dn].federationlink || []).indexOf(value) >= 0;
+    }).map(function (dn) {
+      return { dn: dn, username: state.entries[dn].uid[0] };
+    });
+  };
+  const links = load('federation/federation_links');
+  links.resolveRequest = function (asked) {
+    return asked.subject
+      ? { ok: true, value: [asked.relationship, asked.issuer,
+                            asked.subject].join('|') }
+      : { ok: false, code: 'STS-FED-0105', why: 'A link has a subject.' };
+  };
+  links.parse = function (value) {
+    const parts = value.split('|');
+    return { relationship: parts[0], issuer: parts[1], subject: parts[2] };
+  };
+  const config = load('common/config');
+  const value = config.value;
+  config.value = function (key) {
+    return Object.prototype.hasOwnProperty.call(flags, key) ? flags[key]
+      : value.apply(config, arguments);
+  };
+  load('scim/scim_auth').authenticateSpent = function (req, need) {
+    if (need === 'none') {
+      return Promise.resolve({ ok: true, scheme: 'anonymous', principal: '',
+                               anonymous: true });
+    }
+    return Promise.resolve({ ok: true, scheme: 'basic', principal: req.as,
+                             isClient: /app$/.test(req.as), headers: {} });
+  };
+  const routes = [];
+  const app = {};
+  ['get', 'post', 'put', 'patch', 'delete'].forEach(function (method) {
+    app[method] = function (where, handler) {
+      routes.push({ method: method.toUpperCase(), path: where,
+                    handler: handler });
+    };
+  });
+  load('scim/scim').registerRoutes(app);
+  const out = [];
+  let base = '';
+  for (const one of serviceCases()) {
+    Object.assign(state, { entries: seed(), made: 0, settled: [],
+                           windowed: !!one.windowed });
+    audits.length = 0;
+    const limits = one.limits || { payload: 100000, operations: 5 };
+    Object.assign(flags, {
+      'scim.enabled': one.enabled !== false,
+      'scim.inventOnCreate': one.invent !== false,
+      'scim.protectAdministrators': one.protect !== false,
+      'scim.maxResults': 5,
+      'scim.bulkMaxOperations': limits.operations,
+      'scim.bulkMaxPayloadSize': limits.payload,
+      'admin.securityAdministratorsGroup': 'secadmins',
+      [load('common/security_operations').SECURITY_GROUP_SETTING]:
+        'secadmins'
+    });
+    const cut = one.url.indexOf('?');
+    const where = cut < 0 ? one.url : one.url.slice(0, cut);
+    const query = {};
+    const pairs = cut < 0 ? [] : one.url.slice(cut + 1).split('&')
+      .map(function (pair) {
+        const at = pair.indexOf('=');
+        return [pair.slice(0, at), pair.slice(at + 1).replace(/%20/g, ' ')];
+      });
+    pairs.forEach(function (pair) {
+      query[pair[0]] = pair[0] in query
+        ? [].concat(query[pair[0]], pair[1]) : pair[1];
+    });
+    const found = matching(routes, one.method, '/scim/v2' + where);
+    const headers = { host: 'sts.example',
+                      'content-type': 'application/scim+json' };
+    if (one.ifMatch !== undefined) {
+      headers['if-match'] = one.ifMatch;
+    }
+    const req = { method: one.method, path: '/scim/v2' + where,
+      originalUrl: '/scim/v2' + one.url, url: '/scim/v2' + one.url,
+      headers: headers, query: query, params: found ? found.params : {},
+      body: one.body, protocol: 'https', secure: true, as: one.as,
+      get: function (name) { return headers[name.toLowerCase()]; },
+      socket: { encrypted: true } };
+    base = load('common/helpers').baseUrlOf(req);
+    const answer = found && await new Promise(function (resolve) {
+      const got = { status: 0, location: null };
+      const res = { headersSent: false,
+        set: function (name, text) {
+          if (name === 'Location') {
+            got.location = text;
+          }
+          return res;
+        },
+        status: function (n) { got.status = n; return res; },
+        type: function () { return res; },
+        end: function (text) {
+          got.body = text;
+          got.code = codeOf(res) || null;
+          resolve(got);
+        } };
+      const timer = setTimeout(function () {
+        resolve({ hung: true });
+      }, 2000);
+      timer.unref();
+      found.handler(req, res);
+    });
+    out.push({ asked: Object.assign({}, one, { where: where, query: pairs,
+                                               limits: limits }),
+               answer: answer, audits: copy(audits),
+               settled: state.settled.slice(0),
+               entries: copy(state.entries) });
+  }
+  return { base: base, cases: out };
+}
+
 async function build(ROOT) {
   require(path.join(ROOT, 'common/protocol_stack'));
   // The copy the service itself loaded, with its resources declared.
@@ -545,7 +1198,9 @@ async function build(ROOT) {
     map: map(scimMap),
     realm: await realm(ROOT, SCIMMY),
     filter: filters(SCIMMY, scim),
-    patch: await patches(SCIMMY, scim)
+    patch: await patches(SCIMMY, scim),
+    // The last: it takes the service's own modules apart.
+    service: await service(ROOT)
   };
 }
 

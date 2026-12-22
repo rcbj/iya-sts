@@ -14,6 +14,13 @@
 //! | [`map`] | `scim/scim_map.ts` |
 //! | [`realm_schema`] | `scim/scim_realm_schema.ts` |
 //! | [`discovery`] | the ServiceProviderConfig, the ResourceTypes and the Schemas |
+//! | [`auth`] | `scim/scim_auth.ts`: the turnstile, and HOBA registration |
+//! | [`schemes`] | its table of schemes, and what is published of it |
+//! | [`challenges`] | the nonces and challenges handed out, and what is spent |
+//! | [`store`] | the traits the runtime fills |
+//! | [`endpoint`] | its `handle()` and its routes: the one door |
+//! | [`service`] | `scim/scim.ts`'s handlers |
+//! | [`bulk`] | the SCIM library's `BulkRequest` |
 //! | [`error`] | the Error body, and `scim.ts`'s `sendScimError()` |
 //! | [`js`] | what JavaScript does to a value an answer shows |
 //!
@@ -23,8 +30,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod bounds;
+pub mod bulk;
+pub mod challenges;
 pub mod discovery;
+pub mod endpoint;
 pub mod error;
 pub mod filter;
 pub mod instance;
@@ -32,5 +43,9 @@ pub mod js;
 pub mod list;
 pub mod map;
 pub mod patch;
+mod prose;
 pub mod realm_schema;
 pub mod schema;
+pub mod schemes;
+pub mod service;
+pub mod store;

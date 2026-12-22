@@ -432,3 +432,28 @@ pub fn locale_compare(a: &str, b: &str) -> Ordering {
                 .cmp(bb.iter().map(|c| c.is_uppercase()))
         })
 }
+
+/// Node's `Buffer.from(text, 'base64')`: either alphabet, padding and
+/// unused bits ignored, anything else skipped.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn base64(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    let (mut held, mut bits) = (0u32, 0);
+    for c in text.bytes().take_while(|c| *c != b'=') {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => continue,
+        };
+        held = (held << 6 | u32::from(six)) & 0xffff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits & 0xff) as u8);
+        }
+    }
+    out
+}

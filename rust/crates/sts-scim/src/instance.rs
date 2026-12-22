@@ -39,6 +39,7 @@ fn invalid(text: impl Into<String>) -> Unset {
     Unset::Refused(Thrown::Scim(ScimError::new(400, kind, text)))
 }
 
+// A hot path: once per extension a request holds, so no span.
 /// Whether anything under a value is said. A `null` where an object could
 /// be is refused, as Node refuses it.
 pub(crate) fn has_values(value: &Value) -> Result<bool, Thrown> {

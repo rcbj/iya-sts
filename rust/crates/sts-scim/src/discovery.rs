@@ -15,16 +15,14 @@ use crate::schema::{unknown_resource_type, ResourceKind};
 pub const LIST_SCHEMA: &str =
     "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 
-// How many documents a list carries: the default page.
-const PAGE: usize = 20;
-
 fn list(documents: Vec<Value>) -> Value {
+    let size = documents.len();
     json!({
         "schemas": [LIST_SCHEMA],
         "Resources": documents,
         "startIndex": 1,
-        "itemsPerPage": PAGE,
-        "totalResults": documents.len(),
+        "itemsPerPage": size,
+        "totalResults": size,
     })
 }
 

@@ -220,6 +220,7 @@ impl Patch {
     }
 }
 
+// A hot path: once per message, inside its own span.
 // Whether `schemas` names this one and no other. Text is read as Node reads
 // it, by its length and by what it holds.
 pub(crate) fn only_schema(said: Option<&Value>, wanted: &str) -> bool {

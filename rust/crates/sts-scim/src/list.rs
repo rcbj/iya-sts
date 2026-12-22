@@ -336,12 +336,13 @@ pub fn page(mut found: Vec<Instance<'_>>, query: &Query) -> Value {
         .take(place(query.count))
         .map(Instance::into_value)
         .collect();
+    let size = resources.len();
     json!({
         "schemas": [LIST_SCHEMA],
-        "startIndex": query.start_index,
-        "itemsPerPage": resources.len(),
-        "totalResults": total,
         "Resources": resources,
+        "startIndex": query.start_index,
+        "itemsPerPage": size,
+        "totalResults": total,
     })
 }
 
