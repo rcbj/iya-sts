@@ -6,7 +6,7 @@
 //! with `STS_WRITE_VECTORS` — `pq-x509-rust.json`, whose signatures
 //! `tests/rust_crypto_vectors.js` verifies in Node.
 //!
-//! For each of the 34 algorithms: the SubjectPublicKeyInfo and every PKCS#8
+//! For each of the 36 algorithms: the SubjectPublicKeyInfo and every PKCS#8
 //! arm are Node's bytes (so the expanded keys are noble's), each decodes
 //! back to Node's key, the public key is the private key's, and Node's
 //! signature verifies here.
@@ -55,13 +55,6 @@ fn post_quantum_x509_matches_node() {
                 failures.push(format!("{}: {}", id, what));
             }
         };
-        // The three hybrid KEMs are a feature Rust has never had (#444's
-        // list); every other id Node knows must be here.
-        if ["ML-KEM-768-X25519", "ML-KEM-768-P256", "ML-KEM-1024-P384"]
-            .contains(&id)
-        {
-            continue;
-        }
         let a = pq_x509::alg(id).unwrap();
         check(a.oid == row["oid"].as_str().unwrap(), "the OID");
         check(

@@ -75,7 +75,7 @@ impl SoapVersion {
 pub fn trust_ns_of(doc: Option<&Document>) -> String {
     doc.and_then(|d| {
         let rst = first_by_local(d, Document::ROOT, "RequestSecurityToken")?;
-        d.element(rst)?.ns.clone()
+        d.element(rst)?.ns.as_deref().map(String::from)
     })
     .filter(|ns| !ns.is_empty())
     .unwrap_or_else(|| term("wst.namespace", "trust13").to_string())
