@@ -673,7 +673,8 @@ async fn every_declared_store_does_what_it_declares() {
         let row = |n: i64| {
             let record = json!({ "n": n, "when": n, "updatedAt": n });
             let kinds = [record, json!(n), json!(n.to_string())];
-            kinds.into_iter().find(|v| {
+            let typed = crate::family_oid4vc::example_row(&h.handle, n);
+            typed.into_iter().chain(kinds).find(|v| {
                 h.access.write(REALM, "probe", Some(v.clone())).is_ok()
             })
         };

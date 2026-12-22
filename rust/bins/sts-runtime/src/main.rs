@@ -61,6 +61,7 @@ mod certificates;
 mod family;
 mod family_gate;
 mod family_kerberos;
+mod family_oid4vc;
 mod family_policy;
 mod family_scim;
 mod identity_funnel;

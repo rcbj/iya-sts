@@ -286,7 +286,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     Ok(Families(vec![
         crate::family_scim::Scim::family(shared.clone()),
-        crate::family_kerberos::KerberosFamily::declare(shared)?,
+        crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
+        crate::family_oid4vc::Vc::family(shared),
     ]))
 }
 

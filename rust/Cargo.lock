@@ -5537,6 +5537,7 @@ dependencies = [
 name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "chrono",
@@ -5544,6 +5545,7 @@ dependencies = [
  "hyper-util",
  "indexmap 2.14.2",
  "openssl",
+ "serde",
  "serde_json",
  "sts-audit",
  "sts-authn",
@@ -5563,6 +5565,7 @@ dependencies = [
  "sts-mail",
  "sts-mgmt-api",
  "sts-oauth",
+ "sts-oid4vc",
  "sts-pdp",
  "sts-pki",
  "sts-policy",
@@ -5577,6 +5580,7 @@ dependencies = [
  "tokio-openssl",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]
