@@ -17,6 +17,7 @@
 //! | [`queue`] | `ssf_streams.ts`: the queue, the poll, the dead letters |
 //! | [`transmit`] | `ssf.ts`: one event onto one stream, and its status |
 //! | [`push`] | `ssf_http.ts`: RFC 8935 delivery |
+//! | [`auth`] | `ssf_auth.ts`, `common/ssf_scopes.ts` |
 //!
 //! A library: no route, no socket, no timer and no store of its own. What a
 //! step needs of the service arrives through a trait ([`ports`],
@@ -29,6 +30,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod caep;
 pub mod events;
 pub mod model;

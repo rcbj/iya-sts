@@ -22,7 +22,8 @@
 //               the whole register after it;
 //   claims      token-claims-change's claims;
 //   merges      two nodes' copies of one account's row;
-//   streams     `ssf-stream-vectors.js`.
+//   streams     `ssf-stream-vectors.js`;
+//   auth        `ssf-auth-vectors.js`.
 //
 // The service is the real one. What is replaced is what holds state beside
 // the registers (names, the clock) and the settings of a case. A builder is
@@ -31,6 +32,7 @@
 
 const path = require('path');
 const streamVectors = require('./ssf-stream-vectors');
+const authVectors = require('./ssf-auth-vectors');
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
 const ISSUER = 'https://idp.vectors.example:8443';
@@ -167,7 +169,7 @@ function bench(ROOT) {
 function settings(b) {
   const out = {};
   b.config.SETTINGS.forEach(function (row) {
-    if (/^(ssf|caep|risc|roles)\./.test(row.key)) {
+    if (/^(ssf|caep|risc|roles|gnap)\./.test(row.key)) {
       out[row.key] = b.config.value(row.key);
     }
   });
@@ -975,6 +977,7 @@ async function build(ROOT) {
     const made = await streamVectors.build(b, CLOCK, chooser);
     global.Date = RealDate;
     out.streams = made.vectors;
+    out.auth = authVectors.build(b);
     out.streams.answers = await streamVectors.answered(b, made.bench);
     return out;
   } finally {
