@@ -17,6 +17,9 @@
 //! | [`queue`] | `ssf_streams.ts`: the queue, the poll, the dead letters |
 //! | [`transmit`] | `ssf.ts`: one event onto one stream, and its status |
 //! | [`push`] | `ssf_http.ts`: RFC 8935 delivery |
+//! | [`received`] | a SET somebody sent, before and after it is verified |
+//! | [`transmitters`] | `ssf_transmitters.ts`: a federation partner's SETs |
+//! | [`receivers`] | `ssf_receivers.ts`: this service's own receivers |
 //! | [`auth`] | `ssf_auth.ts`, `common/ssf_scopes.ts` |
 //!
 //! A library: no route, no socket, no timer and no store of its own. What a
@@ -38,6 +41,8 @@ pub mod owner;
 pub mod ports;
 pub mod push;
 pub mod queue;
+pub mod received;
+pub mod receivers;
 pub mod register;
 pub mod risc;
 pub mod set;
@@ -46,3 +51,4 @@ pub mod streams;
 pub mod subjects;
 mod text;
 pub mod transmit;
+pub mod transmitters;
