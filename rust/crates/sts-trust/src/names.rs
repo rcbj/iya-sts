@@ -7,6 +7,7 @@
 //! 4518's caseIgnoreMatch approximates it.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::LazyLock;
 
 use sts_pki::path::entry::Entry;
@@ -280,6 +281,104 @@ pub fn subject_of(cert: &Entry) -> String {
         .join(",")
 }
 
+/// RFC 8705 section 2.1.2's five parameters, by the GeneralName tag each
+/// reads; the subject has none.
+const MEMBERS: [(&str, Option<u8>); 5] = [
+    ("tls_client_auth_subject_dn", None),
+    ("tls_client_auth_san_dns", Some(0x82)),
+    ("tls_client_auth_san_uri", Some(0x86)),
+    ("tls_client_auth_san_ip", Some(0x87)),
+    ("tls_client_auth_san_email", Some(0x81)),
+];
+
+fn address_of(octets: &[u8]) -> Option<IpAddr> {
+    <[u8; 4]>::try_from(octets)
+        .map(IpAddr::from)
+        .or_else(|_| <[u8; 16]>::try_from(octets).map(IpAddr::from))
+        .ok()
+}
+
+/// `subjectAltNamesOf()`: the names of one kind.
+fn alternative_names(cert: &Entry, tag: u8) -> Vec<String> {
+    let Ok(read) = sts_pki::x509::read::Certificate::from_der(&cert.der) else {
+        return Vec::new();
+    };
+    let Some(names) = read
+        .extension("2.5.29.17")
+        .and_then(|ext| sts_pki::der::read(&ext.value))
+        .and_then(|seq| sts_pki::der::children(seq.content))
+    else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .filter(|name| name.tag == tag)
+        .filter_map(|name| {
+            if tag == 0x87 {
+                return address_of(name.content).map(|a| a.to_string());
+            }
+            Some(name.content.iter().map(|&b| char::from(b)).collect())
+        })
+        .collect()
+}
+
+/// Whether a certificate carries the one subject an RFC 8705 client
+/// registered, and what it carries of that kind for a refusal to quote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Matched {
+    pub ok: bool,
+    pub presented: Vec<String>,
+}
+
+/// `matches()`: a DN compared as a name, a dNSName without its case, an
+/// address by its octets, an rfc822Name with its host's case folded (RFC
+/// 5280 section 7.5), and a URI exactly.
+#[tracing::instrument(level = "debug", skip(registered, der))]
+pub fn matches(member: &str, registered: &str, der: &[u8]) -> Matched {
+    let Some((_, tag)) = MEMBERS.iter().find(|(name, _)| *name == member)
+    else {
+        return Matched::default();
+    };
+    let Some(cert) = Entry::from_der(der) else {
+        return Matched::default();
+    };
+    let Some(tag) = *tag else {
+        let subject = subject_of(&cert);
+        let wanted = normal_dn(registered);
+        return Matched {
+            ok: wanted.is_some() && wanted == normal_dn(&subject),
+            presented: Some(subject)
+                .filter(|text| !text.is_empty())
+                .into_iter()
+                .collect(),
+        };
+    };
+    let key = |text: &str| -> Option<String> {
+        let text = text.trim();
+        let folded = match tag {
+            0x82 => {
+                let lower = text.to_lowercase();
+                lower.strip_suffix('.').unwrap_or(&lower).to_string()
+            }
+            0x87 => text.parse::<IpAddr>().ok()?.to_string(),
+            0x81 => match text.rsplit_once('@') {
+                Some((local, host)) => {
+                    format!("{local}@{}", host.to_lowercase())
+                }
+                None => text.to_string(),
+            },
+            _ => text.to_string(),
+        };
+        (!folded.is_empty()).then_some(folded)
+    };
+    let presented = alternative_names(&cert, tag);
+    let wanted = key(registered);
+    Matched {
+        ok: wanted.is_some() && presented.iter().any(|one| key(one) == wanted),
+        presented,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -312,5 +411,43 @@ mod tests {
         }
         assert_eq!(parse_dn("CN=a\\ ").unwrap()[0][0].value, "a ");
         assert_eq!(parse_dn("CN=a  ").unwrap()[0][0].value, "a");
+    }
+
+    #[test]
+    fn a_registered_subject_is_matched_as_its_kind_is_compared() {
+        let cert = sts_pki::listener::bootstrap(
+            &sts_pki::listener::ListenerIdentity {
+                hostnames: vec!["Client.example".into()],
+                ips: vec!["2001:db8::1".into(), "192.0.2.7".into()],
+                organisation: "Acme, Inc.".into(),
+                rsa_bits: 2048,
+                self_signed_years: 1,
+            },
+            "rsa",
+        )
+        .unwrap();
+        let der = sts_pki::x509::keys::pem_to_der(&cert.cert_pem).unwrap();
+        let ask = |member: &str, value: &str| {
+            matches(&format!("tls_client_auth_{member}"), value, &der)
+        };
+        let subject = ask("subject_dn", "CN=nobody");
+        assert!(!subject.ok);
+        assert!(ask("subject_dn", &subject.presented[0]).ok);
+        assert!(ask("subject_dn", &subject.presented[0].to_lowercase()).ok);
+        for (member, value, ok) in [
+            ("san_dns", "client.EXAMPLE.", true),
+            ("san_dns", "example", false),
+            ("san_dns", "", false),
+            ("san_ip", "2001:DB8:0:0:0:0:0:1", true),
+            ("san_ip", "192.0.2.7", true),
+            ("san_ip", "192.0.2.8", false),
+            ("san_ip", "client.example", false),
+            ("san_uri", "client.example", false),
+            ("san_email", "client.example", false),
+            ("nothing", "client.example", false),
+        ] {
+            assert_eq!(ask(member, value).ok, ok, "{member} {value}");
+        }
+        assert!(!matches("tls_client_auth_san_dns", "a", b"no").ok);
     }
 }

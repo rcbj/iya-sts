@@ -199,12 +199,27 @@ pub struct PeerCertificate {
     /// A revocation refusal the handshake recorded:
     /// `(code, policy, why)`.
     pub revocation_refused: Option<(ErrorCode, String, String)>,
-    /// RFC 8705 section 2.1.2's subject parameters this certificate
-    /// matches, by member, with what it carries for each.
-    pub subject_values: HashMap<String, Vec<String>>,
-    /// Whether `certificate_trust` holds a pinned self-signed leaf
+    /// Asked of a registered subject and a registered certificate. With
+    /// none, neither authenticates anybody.
+    pub door: Option<Arc<dyn CertificateDoor>>,
+}
+
+/// What certificate trust answers about a certificate a client REGISTERED,
+/// asked only once the registration is known.
+pub trait CertificateDoor: Send + Sync + std::fmt::Debug {
+    /// `certificateSubject.matches()`: whether the certificate carries the
+    /// value registered for one of RFC 8705 section 2.1.2's parameters, and
+    /// what it does carry of that kind.
+    fn matches(
+        &self,
+        member: &str,
+        registered: &str,
+        der: &[u8],
+    ) -> (bool, Vec<String>);
+
+    /// Whether a registered self-signed certificate is held
     /// (`tls-client-self-signed`), and why not.
-    pub pinned_refusal: Option<(ErrorCode, String)>,
+    fn registered(&self, der: &[u8]) -> Result<(), (ErrorCode, String)>;
 }
 
 /// A certificate this realm issued as somebody's identity.
@@ -1178,9 +1193,16 @@ impl ClientAuth {
                     ),
                 ));
             }
-            if let Some((code, why)) = &cert.pinned_refusal {
+            let held = match &cert.door {
+                Some(door) => door.registered(&cert.der),
+                None => Err((
+                    codes::STS_PKI_0238,
+                    "certificate trust could not be asked".to_string(),
+                )),
+            };
+            if let Err((code, why)) = held {
                 return Err(refusal(
-                    *code,
+                    code,
                     format!(
                         "RFC 8705 section 2.2: the registered certificate is \
                          refused: {}.",
@@ -1296,12 +1318,12 @@ impl ClientAuth {
                  _san_uri, _san_ip or _san_email.",
             ));
         };
-        let carried = cert
-            .subject_values
-            .get(&member)
-            .cloned()
+        let (matched, carried) = cert
+            .door
+            .as_ref()
+            .map(|door| door.matches(&member, &value, &cert.der))
             .unwrap_or_default();
-        if !carried.contains(&value) {
+        if !matched {
             let label = subject_label(&member);
             return Err(refusal(
                 codes::STS_OAUTH_0485,

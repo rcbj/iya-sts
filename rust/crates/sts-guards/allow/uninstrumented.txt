@@ -961,7 +961,6 @@ crates/sts-http/src/csp.rs not_a_page_type
 crates/sts-http/src/lib.rs not_found
 crates/sts-oauth/src/dpop.rs ath_of
 crates/sts-oauth/src/dpop.rs normalize_htu
-crates/sts-oauth/src/dpop.rs signing_algs
 crates/sts-oauth/src/dpop.rs thumbprint
 crates/sts-oauth/src/dpop.rs verify_proof
 crates/sts-oauth/src/dpop_reservation.rs reserve

@@ -40,6 +40,9 @@ pub struct Field {
     pub mechanism: Option<String>,
     pub role: Option<String>,
     pub email: bool,
+    /// What a computed authentication row answers while the entry holds no
+    /// value for it (#2031): another row's key, or `setting:<key>`.
+    pub follows: Option<String>,
     /// A computed service-account row's door id (#221).
     pub door: Option<String>,
 }
@@ -124,6 +127,7 @@ fn field_of(row: &Value) -> Field {
             .map(String::from),
         role: row.get("role").and_then(Value::as_str).map(String::from),
         email: row.get("email").and_then(Value::as_bool).unwrap_or(false),
+        follows: row.get("follows").and_then(Value::as_str).map(String::from),
         door: row.get("door").and_then(Value::as_str).map(String::from),
     }
 }

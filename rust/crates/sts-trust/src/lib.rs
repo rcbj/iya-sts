@@ -22,6 +22,7 @@
 //! | [`pins`] | `certificate_trust.ts`'s pinned-certificate audit |
 //! | [`android`] | `attestation_revocation.ts`'s consultation of Google's status list |
 //! | [`files`] | `outbound_tls.ts`'s reading of a file a setting names |
+//! | [`outbound`] | `federation_http.ts`, `outbound_tls.ts` and `outbound_tls_profiles.ts`: what may be dialled, and how |
 //!
 //! NOTHING HERE TOUCHES THE NETWORK, THE DIRECTORY OR A SOCKET. Each is a
 //! trait in [`ports`], filled by the crate that owns the thing, and a fetch
@@ -45,6 +46,7 @@ pub mod door;
 pub mod files;
 pub mod material;
 pub mod names;
+pub mod outbound;
 pub mod paths;
 pub mod pins;
 pub mod ports;

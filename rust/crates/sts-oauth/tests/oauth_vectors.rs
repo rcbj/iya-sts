@@ -8,12 +8,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
+use sts_crypto::algorithms::{AcceptAll, Cause, SignaturePolicy, Surface};
+use sts_crypto::keys::KeyPolicy;
+use sts_crypto::signature_policy::{self, RealmSignaturePolicy};
 use sts_oauth::answer::sanitize_description;
 use sts_oauth::bcp::{self, BcpMode, Question};
 use sts_oauth::client_auth::{
@@ -74,6 +78,44 @@ fn sanitized_descriptions() {
     }
 }
 
+thread_local! {
+    /// The realm's signature policy on this test's thread. The installed one
+    /// is the process's, and the tests of this binary run beside each other.
+    static POLICY: RefCell<Option<Arc<RealmSignaturePolicy>>> =
+        const { RefCell::new(None) };
+}
+
+/// The runtime installs the realm's; here each thread has its own.
+struct PerThread;
+
+impl PerThread {
+    fn ask<T>(&self, f: impl FnOnce(&dyn SignaturePolicy) -> T) -> T {
+        POLICY.with(|p| match &*p.borrow() {
+            Some(policy) => f(policy.as_ref()),
+            None => f(&AcceptAll),
+        })
+    }
+}
+
+impl SignaturePolicy for PerThread {
+    fn accept_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
+        self.ask(|p| p.accept_cause(surface, alg))
+    }
+    fn key_policy(&self) -> Option<KeyPolicy> {
+        self.ask(|p| p.key_policy())
+    }
+    fn peer_rsa_floor(&self) -> u32 {
+        self.ask(|p| p.peer_rsa_floor())
+    }
+}
+
+/// This thread verifies under the realm these settings describe.
+fn under(settings: &Arc<Settings>, mode: &Arc<Mode>) {
+    signature_policy::install(Arc::new(PerThread));
+    let policy = RealmSignaturePolicy::new(settings.clone(), mode.clone());
+    POLICY.with(|p| *p.borrow_mut() = Some(Arc::new(policy)));
+}
+
 fn s(v: &Json) -> String {
     v.as_str().unwrap_or("").to_string()
 }
@@ -88,6 +130,7 @@ fn client_authentication() {
         let mode_name = s(&case["mode"]);
         let (settings, mode) =
             settings_with(&[("global.mode", json!(mode_name))]);
+        under(&settings, &mode);
         let auth = ClientAuth::new(
             settings,
             mode,

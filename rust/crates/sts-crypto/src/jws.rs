@@ -1626,7 +1626,14 @@ pub fn verify_jws_under(
         },
         signature_policy,
     )
-    .map_err(JwtError::Signature)?;
+    .map_err(|e| {
+        let library = (!own_signer && e.code() == Some(codes::STS_KEYS_0272))
+            .then(|| library_key_problem(peeked.as_ref(), key))
+            .flatten();
+        // error-code: none — the library's refusal, which Node marks nothing
+        // on; the caller's own code is recorded.
+        JwtError::Signature(library.map_or(e, CryptoError::new))
+    })?;
     let claims = verified.claims.unwrap_or(Json::Null);
     check_claims(&claims, checks).map_err(|e| {
         // `jsonwebtoken` refuses these in the same words and marks nothing.
@@ -1650,6 +1657,44 @@ fn names_pss_parameters(key: &PKeyRef<Public>) -> bool {
         .and_then(|outer| der::children(outer.content))
         .and_then(|parts| der::children(parts.first()?.content))
         .is_some_and(|algorithm| algorithm.len() > 1)
+}
+
+/// `jsonwebtoken`'s `validateAsymmetricKey()`: its sentence for a key of the
+/// wrong type or curve, which is what an RS, PS or ES token is refused with.
+fn library_key_problem(
+    header: Option<&Map<String, Json>>,
+    key: &JwsKey,
+) -> Option<String> {
+    let alg = header?.get("alg")?.as_str()?;
+    let public = key.public_key().ok()?;
+    let (kind, allowed): (&str, &[&str]) = match public.id() {
+        Id::EC => ("ec", &["ES256", "ES384", "ES512"]),
+        Id::RSA => (
+            "rsa",
+            &["RS256", "PS256", "RS384", "PS384", "RS512", "PS512"],
+        ),
+        Id::RSA_PSS => ("rsa-pss", &["PS256", "PS384", "PS512"]),
+        Id::ED25519 => return Some("Unknown key type \"ed25519\".".into()),
+        Id::ED448 => return Some("Unknown key type \"ed448\".".into()),
+        _ => return None,
+    };
+    if !allowed.contains(&alg) {
+        return Some(format!(
+            "\"alg\" parameter for \"{}\" key type must be one of: {}.",
+            kind,
+            allowed.join(", ")
+        ));
+    }
+    let curve = match alg {
+        "ES256" => "prime256v1",
+        "ES384" => "secp384r1",
+        "ES512" => "secp521r1",
+        _ => return None,
+    };
+    Some(format!(
+        "\"alg\" parameter \"{}\" requires curve \"{}\".",
+        alg, curve
+    ))
 }
 
 /// What `verifyJws()` asks before it hands RS, PS, ES and HS tokens to

@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! WHO A TLS CLIENT CERTIFICATE IS, for RFC 8705's client authentication
+//! (`mtls.js`'s `peerCertificate()`, `peerVerified()` and
+//! `issuedIdentityOf()`, over `tls_client_certificates.js`'s
+//! `identityOf()`, `checkCertificate()` and `stillHeld()`).
+//!
+//! Presented, verified and an identity are three questions. A certificate
+//! binds a token by being presented; it is verified by a path to an anchor
+//! of the client truststore that is not refused on revocation; and one THIS
+//! SERVICE issued, whose every key pair chains to one Root, is an identity
+//! only where a realm's own TLS client or enrollment authority signed it,
+//! for clientAuth, naming one person or application of that realm.
+//!
+//! A PERSON'S IS NOT RESOLVED FURTHER: which account holds a renamed
+//! person's certificate now is asked by the certificate sign-in, which this
+//! runtime does not serve yet, and client authentication refuses a person's
+//! whoever they are.
+
+use std::sync::Arc;
+
+use serde_json::Value as Json;
+use sts_core::errors::{codes, ErrorCode};
+use sts_core::log::tag;
+use sts_enroll::core::trust::{extended_key_usages, san_uris};
+use sts_enroll::core::{normal_serial, Core};
+use sts_oauth::client_auth::{
+    CertificateDoor, IssuedIdentity, PeerCertificate,
+};
+use sts_pki::authority::catalog::{PROCESS_SCOPE, SERVICE_SCOPE};
+use sts_pki::path::entry::Entry;
+use sts_pki::x509::read::Certificate;
+use sts_tls::ConnectionFacts;
+use sts_trust::checks::Ask;
+use sts_trust::door::Material;
+use sts_trust::names;
+use sts_trust::revocation::presented::Handshake;
+use sts_trust::revocation::{Options, Presented};
+
+use super::Trust;
+
+const TLS_CLIENT: &str = "tls-client";
+/// `IDENTITY_USE_CASES`: whose leaves are client identities.
+const IDENTITY_USE_CASES: [&str; 4] = [TLS_CLIENT, "acme", "est", "scep"];
+const CLIENT_AUTH: &str = "1.3.6.1.5.5.7.3.2";
+const PERSON: [&str; 2] = ["urn:sts:person:", "urn:sts:sa:"];
+const APPLICATION: &str = "urn:sts:application:";
+
+/// `identityOf()`'s answer about a certificate one of this service's own
+/// authorities signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Identity {
+    scope: String,
+    authority: String,
+    serial: String,
+    kind: &'static str,
+    name: String,
+    /// Why it is nobody's; empty for an identity.
+    why: String,
+}
+
+/// The holder a register slot names, `person:alice:0123456789ab`
+/// (`slotHolder()`).
+fn slot_holder(slot: &str) -> Option<(&str, &str)> {
+    let (rest, mark) = slot.rsplit_once(':')?;
+    let (kind, id) = rest.split_once(':')?;
+    let marked = mark.len() == 12
+        && mark
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (marked && !id.is_empty() && matches!(kind, "person" | "application"))
+        .then_some((kind, id))
+}
+
+fn common_name(leaf: &Entry) -> String {
+    names::parse_dn(&names::subject_of(leaf))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|ava| ava.kind.eq_ignore_ascii_case("CN"))
+        .map(|ava| ava.value)
+        .unwrap_or_default()
+}
+
+/// The people and the applications a certificate names.
+fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {
+    let named = |uri: &str, prefix: &str| {
+        uri.strip_prefix(prefix)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+    };
+    san_uris(cert)
+        .iter()
+        .filter_map(|uri| {
+            PERSON
+                .iter()
+                .find_map(|prefix| named(uri, prefix))
+                .map(|name| ("person", name))
+                .or_else(|| {
+                    named(uri, APPLICATION).map(|name| ("application", name))
+                })
+        })
+        .collect()
+}
+
+impl Trust {
+    /// The enrollment records, once the enrollment core is made. Until then
+    /// no enrolled certificate is held by anybody.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn enrolled_by(&self, core: Arc<Core>) {
+        if self.enrolled.set(core).is_err() {
+            tracing::debug!("trust: the enrollment core was already given");
+        }
+    }
+
+    /// Whose certificate one is that this service's own authority signed;
+    /// `None` for another authority's.
+    fn identity_of(&self, presented: &Presented) -> Option<Identity> {
+        let links = self.door.revocation().issuers_of(presented);
+        if !links.iter().any(|link| link.source == "register") {
+            return None;
+        }
+        let first = links.first()?;
+        let signed_by = first
+            .authority
+            .as_ref()
+            .filter(|_| first.source == "register");
+        let mut out = Identity {
+            serial: first.serial_hex.clone(),
+            ..Identity::default()
+        };
+        if let Some(by) = signed_by {
+            out.scope.clone_from(&by.scope);
+            out.authority.clone_from(&by.ca);
+        }
+        let of_a_realm = signed_by.is_some()
+            && out.scope != SERVICE_SCOPE
+            && out.scope != PROCESS_SCOPE;
+        let read = Certificate::from_der(&presented.leaf).ok();
+        let holders = read.as_ref().map(holders_of).unwrap_or_default();
+        out.why = if !of_a_realm
+            || !IDENTITY_USE_CASES.contains(&out.authority.as_str())
+        {
+            "the certificate chains to this service's own Root, but it was \
+             not issued by a realm's TLS client or enrollment Issuing CA. \
+             Every key pair this service issues chains to that Root, so the \
+             Root alone vouches for nothing"
+                .to_string()
+        } else if !read.as_ref().is_some_and(|cert| {
+            extended_key_usages(cert).iter().any(|e| e == CLIENT_AUTH)
+        }) {
+            format!(
+                "the certificate was issued by the \"{}\" authority and does \
+                 not carry clientAuth in its extended key usage",
+                out.authority
+            )
+        } else if holders.len() != 1 {
+            "the certificate does not name exactly one person or \
+             application in a urn:sts:person:, urn:sts:sa: or \
+             urn:sts:application: subjectAltName, so there is no one entry \
+             it could be the identity of"
+                .to_string()
+        } else if out.authority == TLS_CLIENT
+            && Entry::from_der(&presented.leaf).map(|leaf| common_name(&leaf))
+                != Some(holders[0].1.clone())
+        {
+            "the certificate's common name and its subjectAltName do not \
+             name the same holder"
+                .to_string()
+        } else if self.registry.get(&out.scope).is_none() {
+            format!(
+                "the certificate was issued in the \"{}\" realm, which no \
+                 longer exists",
+                out.scope
+            )
+        } else {
+            String::new()
+        };
+        if out.why.is_empty() {
+            (out.kind, out.name) = holders.into_iter().next()?;
+        }
+        Some(out)
+    }
+
+    /// `stillHeld()`: whether the holder's record still lists it.
+    fn still_held(&self, who: &Identity) -> bool {
+        let serial = normal_serial(&who.serial);
+        if who.authority == TLS_CLIENT {
+            return self.authority.0.get().is_some_and(|own| {
+                own.certificates_for(&who.scope, TLS_CLIENT)
+                    .iter()
+                    .any(|row| {
+                        let text = |name: &str| {
+                            row.get(name).and_then(Json::as_str).unwrap_or("")
+                        };
+                        slot_holder(text("slot"))
+                            == Some((who.kind, who.name.as_str()))
+                            && normal_serial(text("serialHex")) == serial
+                    })
+            });
+        }
+        // The caller has seen that the certificate's realm is this one.
+        self.enrolled
+            .get()
+            .and_then(|core| {
+                core.find_enrolled(&who.serial, Some(&who.authority))
+            })
+            .is_some_and(|found| {
+                found.entry.kind == who.kind && found.entry.id == who.name
+            })
+    }
+
+    fn issued_identity(&self, presented: &Presented) -> IssuedIdentity {
+        let Some(who) = presented
+            .verified
+            .then(|| self.identity_of(presented))
+            .flatten()
+        else {
+            return IssuedIdentity::default();
+        };
+        let here = sts_core::realm::current_id();
+        let why = if who.why.is_empty() && who.scope != here {
+            format!(
+                "the certificate is a TLS client certificate issued in the \
+                 \"{}\" realm and this request is in \"{here}\"; a realm's \
+                 authority vouches for that realm's people and nobody else's",
+                who.scope
+            )
+        } else {
+            who.why.clone()
+        };
+        let accepted = why.is_empty();
+        IssuedIdentity {
+            issued_here: true,
+            accepted,
+            kind: who.kind.to_string(),
+            username: who.name.clone(),
+            serial_hex: who.serial.clone(),
+            why,
+            held: accepted && self.still_held(&who),
+        }
+    }
+
+    /// Why a verified certificate's revocation status refuses it, where it
+    /// does. A question that FAILS refuses wherever a status that cannot be
+    /// learned does.
+    async fn refused_on_revocation(
+        &self,
+        presented: &Presented,
+    ) -> Option<(ErrorCode, String, String)> {
+        let revocation = self.door.revocation();
+        match revocation.verdict_for(presented, &Options::default()).await {
+            Ok(verdict) => verdict.refused.then(|| {
+                (
+                    verdict.code.unwrap_or(codes::STS_PKI_0118),
+                    verdict.policy,
+                    verdict.why,
+                )
+            }),
+            Err(fault) => {
+                tracing::error!(
+                    "{}revocation: a client certificate's status could not \
+                     be asked for: {fault}",
+                    tag(codes::STS_PKI_0121)
+                );
+                self.mode.refuses_unknown_revocation_status().then(|| {
+                    (
+                        codes::STS_PKI_0121,
+                        revocation.policy().effective.to_string(),
+                        "its status could not be asked for".to_string(),
+                    )
+                })
+            }
+        }
+    }
+
+    /// The client certificate a request's connection was made with, `None`
+    /// where it presented none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn client_of(
+        self: &Arc<Self>,
+        connection: Option<ConnectionFacts>,
+    ) -> Option<PeerCertificate> {
+        let tls = connection?.tls?;
+        let (leaf, chain) = tls.peer_chain.split_first()?;
+        let presented = self.door.presented(&Handshake {
+            leaf: leaf.clone(),
+            chain: chain.to_vec(),
+            authorized: tls.authorized,
+            resumed: tls.resumed,
+        })?;
+        let revocation_refused = self.refused_on_revocation(&presented).await;
+        let issued = self.issued_identity(&presented);
+        let gated = issued.issued_here && !issued.accepted;
+        let entry = Entry::from_der(leaf);
+        Some(PeerCertificate {
+            der: leaf.clone(),
+            self_issued: entry.as_ref().is_some_and(|e| e.facts().self_issued),
+            verified: tls.authorized && !gated && revocation_refused.is_none(),
+            error: tls.authorization_error.unwrap_or_default(),
+            subject: entry.as_ref().map(names::subject_of).unwrap_or_default(),
+            issued: Some(issued),
+            revocation_refused,
+            door: Some(self.clone()),
+        })
+    }
+}
+
+impl std::fmt::Debug for Trust {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Trust")
+    }
+}
+
+impl CertificateDoor for Trust {
+    fn matches(
+        &self,
+        member: &str,
+        registered: &str,
+        der: &[u8],
+    ) -> (bool, Vec<String>) {
+        let found = names::matches(member, registered, der);
+        (found.ok, found.presented)
+    }
+
+    fn registered(&self, der: &[u8]) -> Result<(), (ErrorCode, String)> {
+        let material = Material {
+            pinned: true,
+            ..Material::of(der, Vec::new())
+        };
+        let verdict = self
+            .door
+            .assess_now("tls-client-self-signed", &material, &Ask::default())
+            .map_err(|fault| (codes::STS_PKI_0238, fault.why))?;
+        if verdict.ok {
+            return Ok(());
+        }
+        Err((verdict.code.unwrap_or(codes::STS_PKI_0238), verdict.why))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slot_holder;
+
+    #[test]
+    fn a_slot_names_its_holder() {
+        assert_eq!(
+            slot_holder("application:urn:a:b:0123456789ab"),
+            Some(("application", "urn:a:b"))
+        );
+        assert_eq!(
+            slot_holder("person:alice:00ff00ff00ff"),
+            Some(("person", "alice"))
+        );
+        for slot in [
+            "",
+            "person:alice",
+            "person::0123456789ab",
+            "person:alice:0123456789AB",
+            "person:alice:0123456789abc",
+            "device:x:0123456789ab",
+        ] {
+            assert_eq!(slot_holder(slot), None, "{slot}");
+        }
+    }
+}
