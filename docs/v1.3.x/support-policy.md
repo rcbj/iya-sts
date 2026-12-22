@@ -59,8 +59,11 @@ look for the label.
 |---|---|---|---|---|---|
 | 1.3.x | Standard | 1.3.0's release (not yet released) | 1.4.0's release | 1.4.0 + 3 months | 1.4.0 + 3 months |
 | **1.2.x** | **LTS** | 2026-12-21 | 2027-12-21 | 2028-12-21 | 2028-12-21 |
-| 1.1.x | Standard | 2026-11-19 | 2026-12-21 | 2027-03-21 | 2027-03-21 |
+| 1.1.x | Standard | 2026-11-19 | 2026-12-21 | 2027-03-31 | 2027-03-31 |
 | 1.0.x | Standard | 2026-11-10 | 2026-11-19 | — | **Ended** |
+
+The 1.1.x line is supported to the end of March 2027, ten days more than
+its three months.
 
 A line's end of life is
 announced in the release notes of the release that starts its last phase,
