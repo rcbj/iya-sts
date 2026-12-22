@@ -2059,7 +2059,8 @@ function checkRust(ROOT, rust, node, check) {
       try {
         x = JSON.parse(a);
         y = JSON.parse(b);
-      } catch (e) {
+      } catch {
+        // Not both JSON: there is nothing to walk.
         x = null;
       }
       if (x && typeof x === 'object' && y && typeof y === 'object') {

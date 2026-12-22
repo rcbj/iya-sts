@@ -369,7 +369,7 @@ function stale() {
     let current = null;
     try {
       current = fs.readFileSync(one.file, 'utf8');
-    } catch (error) {
+    } catch {
       // A missing export is a stale one; the caller names the file.
       current = null;
     }

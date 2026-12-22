@@ -420,7 +420,8 @@ async function build(ROOT) {
       try {
         claims = token.split('.').length === 3
           ? JSON.parse(Buffer.from(token.split('.')[1], 'base64url')) : {};
-      } catch (e) {
+      } catch {
+        // Not a JWT of ours: no claims.
         claims = {};
       }
       const kind = oauth2.ownTokenKind(token, claims);

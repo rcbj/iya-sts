@@ -517,7 +517,6 @@ function build(ROOT) {
   const mode = h.mode;
   const realms = h.realms;
   const state = h.state;
-  const people = h.people;
   const gone = h.gone;
   const helpers = h.helpers;
   const disabled = h.disabled;
@@ -614,11 +613,10 @@ function build(ROOT) {
 
   // ---- a different person in the same browser replaces the session ------
   clock.now += 60 * 1000;
-  const emil = start('another person replaces the session', 'emil', ['pwd'],
-                     '1', 'WS-Federation',
-                     { application: 'rp-one',
-                       credential: { kind: 'password' } }, doraCookie3);
-  const emilCookie = cookieOf(emil.res);
+  start('another person replaces the session', 'emil', ['pwd'], '1',
+        'WS-Federation',
+        { application: 'rp-one',
+          credential: { kind: 'password' } }, doraCookie3);
   sessionOf('the replaced session is gone', doraCookie3);
 
   // ---- an arrival session, then the sign-in that upgrades it -------------
@@ -782,10 +780,9 @@ function build(ROOT) {
   sessionOf('a session past its lifetime is ended', lateCookie);
 
   // ---- the sweep --------------------------------------------------------------
-  const a = start('a sign-in the sweep keeps', 'dora', ['pwd'], '1',
-                  'OAuth 2.0 / OIDC',
-                  { application: 'app-one',
-                    credential: { kind: 'password' } });
+  start('a sign-in the sweep keeps', 'dora', ['pwd'], '1',
+        'OAuth 2.0 / OIDC', { application: 'app-one',
+                              credential: { kind: 'password' } });
   clock.now += 1800 * 1000;
   start('a sign-in the sweep also keeps', 'fay', ['pwd'], '1',
         'SAML 2.0', { application: 'sp-one',

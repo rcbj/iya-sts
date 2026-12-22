@@ -225,7 +225,7 @@ async function child(ROOT, outFile) {
     }
   });
   const realRandom = stsCrypto.randomBytes;
-  stsCrypto.randomBytes = function (n) {
+  stsCrypto.randomBytes = function (_n) {
     const out = realRandom.apply(this, arguments);
     if (random) {
       random.push(Buffer.from(out).toString('hex'));
