@@ -1087,9 +1087,28 @@ The header is one of `common/request_headers.ts`'s internal names.
   asked for nor the one held when the wait began (recorded per wait, since
   the wait is shared by fingerprint) AND the listener chains to it
   (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
-  answer never goes out while the port is on a stale chain. One limit: if
+  answer never goes out while the port is on a stale chain. ~~One limit: if
   this process already held the later Root when the wait began, it cannot
-  tell it from the old one, and the wait runs out as before.
+  tell it from the old one, and the wait runs out as before.~~ **Closed by
+  the fourth review**: that is exactly two build-roots back to back on two
+  workers, so the worker now names the Root its act REPLACED
+  (`x-sts-pool-listener-root: NEW;REPLACED`, from `pki_admin.ts` through
+  `pki.listenerRootReplaced()`), and the wait excludes that one instead
+  (the Root held when it began only when the worker named none).
+
+**And the fourth review found the window of the hold itself unguarded.**
+While an answer is held (for the settings catch-up or the listener), its
+stream had no `error` listener, and node emits an IncomingMessage's
+failure only to a listener: a worker connection cut in that window left a
+destroyed stream that the hold then piped, which never ends, so the client
+waited for nothing and the request never finished. And the request was
+not yet `answered`, so its ticket ended as abandoned though the worker had
+run the act. `request_pool.js`'s `receive()` now marks a held answer
+`answered` on arrival (never resent, never a 502: a client told the
+build-root failed would build a third Root), listens for its failure, and
+on release forwards nothing once the request is finished, the client gone
+or the headers sent; a failed answer is ended as a truncation
+(`STS-WORKER-0029`). `tests/front_listener_hold.js` C16-C19.
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of

@@ -5394,7 +5394,8 @@ let listenerRootObserver = null;
 /**
  * Installs the function told, in the request's context, that the act it is
  * answering replaced the service Root and rebuilt the process branch under
- * it (`true`), or that a rollback undid the service row (`false`).
+ * it (`true`), or that a rollback undid the service row (`false`); with
+ * the first, the fingerprint of the Root the act replaced, or ''.
  *
  * @param fn - the observer; anything but a function clears it
  */
@@ -5406,14 +5407,14 @@ function onListenerRootSaved(fn) {
 
 // Tells the observer, if there is one; its throw never reaches the caller,
 // and the answer then goes unmarked and is forwarded at once.
-function tellListenerRoot(replaced) {
+function tellListenerRoot(replaced, replacedRoot) {
   log.debug("Entering tellListenerRoot(). " + replaced);
   if (!listenerRootObserver) {
     log.debug("Leaving tellListenerRoot(). No observer.");
     return;
   }
   try {
-    listenerRootObserver(replaced);
+    listenerRootObserver(replaced, replacedRoot || '');
   } catch (e) {
     log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
   }
@@ -5423,10 +5424,12 @@ function tellListenerRoot(replaced) {
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it in the same act.
+ *
+ * @param replacedRoot - the fingerprint of the Root the act replaced, or ''
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug("Entering listenerRootReplaced().");
-  tellListenerRoot(true);
+  tellListenerRoot(true, replacedRoot || '');
   log.debug("Leaving listenerRootReplaced().");
 }
 

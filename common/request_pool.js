@@ -3383,18 +3383,25 @@ function withinMs(step, ms) {
  * left, so it answers by the deadline whatever the store does.
  *
  * SUPERSEDED (#3103's third review): when, after a look, the Root this
- * process holds is neither `fingerprint` nor the Root it held when the wait
- * began, and the listener chains to it, a later act has replaced the Root
- * this answer was for and the port has converged on that one: the wait
- * ends without a warning. The starting Root is excluded because it is the
- * one being replaced, and the listener chaining to it says nothing.
+ * process holds is neither `fingerprint` nor the Root the act REPLACED, and
+ * the listener chains to it, a later act has replaced the Root this answer
+ * was for and the port has converged on that one: the wait ends without a
+ * warning. The replaced Root is excluded because the listener chaining to
+ * it says nothing. **It is the act's, named by the worker (the fourth
+ * review)**, not the Root this process held when the wait began: with two
+ * build-roots back to back on two workers, the second's Root can reach this
+ * process before the first's wait begins, and excluding THAT one held the
+ * first answer the whole budget and warned STS-WORKER-0060 for nothing. The
+ * starting Root stands in only when the worker named none.
  *
  * @param fingerprint - the Root's fingerprint, as node spells it
  * @param budgetMs - how long to wait at most
+ * @param replacedRoot - optional: the fingerprint of the Root the act
+ *   replaced, as the worker named it
  * @returns a promise of `'chains'`, `'superseded'` or `'ran-out'`; never
  *   rejected
  */
-async function awaitListenerUnder(fingerprint, budgetMs) {
+async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
   log.debug("Entering awaitListenerUnder().");
   // Lazily, for runListenerPass()'s reason (rule 1): tls_server.js registers
   // routes when it is required.
@@ -3402,9 +3409,12 @@ async function awaitListenerUnder(fingerprint, budgetMs) {
   const pki = require('./pki');
   const deadline = Date.now() + budgetMs;
   const wanted = String(fingerprint).toUpperCase();
-  // PER WAIT, not per answer: the wait is shared by fingerprint, and the Root
-  // held when it began is what a later Root is told apart from.
-  const startRoot = tls.heldRootFingerprint();
+  // PER WAIT, not per answer: the wait is shared by the whole header (the
+  // new Root and the one it replaced), and the replaced Root is what a later
+  // Root is told apart from; the Root held when the wait began only when
+  // the worker named none.
+  const startRoot = replacedRoot
+    ? String(replacedRoot).toUpperCase() : tls.heldRootFingerprint();
   const left = function () {
     return deadline - Date.now();
   };
@@ -3470,23 +3480,25 @@ const listenerWaits = new Map();
  *
  * @param fingerprint - the Root's fingerprint
  * @param budgetMs - the budget of a new wait
+ * @param replacedRoot - optional: the Root the act replaced
  * @returns a promise of the wait's outcome (awaitListenerUnder()); never
  *   rejected
  */
-function sharedListenerWait(fingerprint, budgetMs) {
+function sharedListenerWait(fingerprint, budgetMs, replacedRoot) {
   log.debug("Entering sharedListenerWait().");
-  const held = listenerWaits.get(fingerprint);
+  const key = fingerprint + ';' + (replacedRoot || '');
+  const held = listenerWaits.get(key);
   if (held) {
     log.debug("Leaving sharedListenerWait(). Joined the wait in flight.");
     return held;
   }
   listenerWaitsStarted++;
-  const wait = awaitListenerUnder(fingerprint, budgetMs)
+  const wait = awaitListenerUnder(fingerprint, budgetMs, replacedRoot)
     .then(function (outcome) {
-      listenerWaits.delete(fingerprint);
+      listenerWaits.delete(key);
       return outcome;
     });
-  listenerWaits.set(fingerprint, wait);
+  listenerWaits.set(key, wait);
   log.debug("Leaving sharedListenerWait(). Started.");
   return wait;
 }
@@ -3505,8 +3517,12 @@ function sharedListenerWait(fingerprint, budgetMs) {
  */
 function holdForListener(answer, onAnswer, path, testing) {
   log.debug("Entering holdForListener().");
-  const fingerprint = answer && answer.headers &&
+  const marked = answer && answer.headers &&
     answer.headers[LISTENER_ROOT_HEADER];
+  // `NEW` or `NEW;REPLACED` (request_worker.ts, markListenerAnswer()).
+  const parts = String(marked || '').split(';');
+  const fingerprint = parts[0];
+  const replacedRoot = parts[1] || '';
   if (!fingerprint) {
     log.debug("Leaving holdForListener(). Not a hierarchy answer.");
     onAnswer(answer);
@@ -3515,23 +3531,24 @@ function holdForListener(answer, onAnswer, path, testing) {
   listenerHolds++;
   const budget = testing && Number(testing.budgetMs) > 0
     ? Number(testing.budgetMs) : LISTENER_HOLD_MS;
-  sharedListenerWait(String(fingerprint), budget).then(function (outcome) {
-    if (outcome === 'superseded') {
-      listenerHoldsSuperseded++;
-      log.debug('holdForListener(): the Root the answer to ' + path +
-                ' named has been replaced again, and the listener chains ' +
-                'to the later one; it is forwarded.');
-    } else if (outcome !== 'chains') {
-      listenerHoldsRunOut++;
-      warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
-                    path + ' replaced the service Root, and this ' +
-                    'process\'s listener did not present a chain under ' +
-                    'that Root within ' + (budget / 1000) + 's; it is ' +
-                    'forwarded, and the listener is re-issued when the ' +
-                    'branch arrives.');
-    }
-    onAnswer(answer);
-  });
+  sharedListenerWait(String(fingerprint), budget, replacedRoot)
+    .then(function (outcome) {
+      if (outcome === 'superseded') {
+        listenerHoldsSuperseded++;
+        log.debug('holdForListener(): the Root the answer to ' + path +
+                  ' named has been replaced again, and the listener chains ' +
+                  'to the later one; it is forwarded.');
+      } else if (outcome !== 'chains') {
+        listenerHoldsRunOut++;
+        warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
+                      path + ' replaced the service Root, and this ' +
+                      'process\'s listener did not present a chain under ' +
+                      'that Root within ' + (budget / 1000) + 's; it is ' +
+                      'forwarded, and the listener is re-issued when the ' +
+                      'branch arrives.');
+      }
+      onAnswer(answer);
+    });
   log.debug("Leaving holdForListener(). Held.");
 }
 
@@ -8477,6 +8494,84 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     log.debug("Leaving onAnswer().");
   };
 
+  // -------------------------------------------------------------------------
+  // AN ANSWER HELD BEFORE IT IS FORWARDED (#3102's fourth review): a
+  // build-root answer is held for the listener (1.1.x has no settings
+  // catch-up, develop's #2019), an ordinary one is forwarded in this turn,
+  // as it always was. While one is held, three things can happen to it, and
+  // each was unhandled until this:
+  //
+  // * ITS OWN STREAM FAILS (the worker's connection cut while the answer
+  //   waits). Node emits an IncomingMessage's `error` only when it has a
+  //   listener, so the failure was dropped, and the hold then piped a
+  //   destroyed stream that never ends: the client waited for nothing and
+  //   this request never finished. A listener is attached before the hold,
+  //   and a failed answer is ended as a truncation (STS-WORKER-0029).
+  // * THE UPSTREAM REQUEST FAILS. The worker HAS answered — it ran the act,
+  //   and a build-root replaced the Root — so it is `answered` from here:
+  //   it is never sent again, its ticket is the worker's to announce, and
+  //   no 502 says it went away (a client told that would build a third
+  //   Root). The answer's own stream reports what was lost.
+  // * THE CLIENT GOES. The `close` handler finishes the request; the hold
+  //   then forwards nothing.
+  // -------------------------------------------------------------------------
+  let holding = false;
+  const receive = function (answer) {
+    log.debug("Entering receive().");
+    const path = req.originalUrl || req.url;
+    const headers = (answer && answer.headers) || {};
+    if (!headers[LISTENER_ROOT_HEADER]) {
+      onAnswer(answer);
+      log.debug("Leaving receive(). Forwarded at once.");
+      return;
+    }
+    answered = true;
+    holding = true;
+    let heldFailure = null;
+    const onHeldError = function (err) {
+      heldFailure = err;
+    };
+    answer.on('error', onHeldError);
+    const release = function (held) {
+      log.debug("Entering release().");
+      holding = false;
+      answer.removeListener('error', onHeldError);
+      if (done || clientGone || res.headersSent || res.destroyed) {
+        // Nobody to answer, or somebody already did.
+        answer.resume();
+        finish();
+        log.debug("Leaving release(). Nobody is waiting.");
+        return;
+      }
+      const failure = heldFailure || answer.errored;
+      if (failure) {
+        log.warn(errorCodes.tag('STS-WORKER-0029') +
+                 'request_pool: the answer from worker ' + entry.pid +
+                 ' to ' + path + ' failed while it was held: ' +
+                 ((failure && failure.message) || failure));
+        finish();
+        res.destroy();
+        log.debug("Leaving release(). The answer failed while held.");
+        return;
+      }
+      try {
+        onAnswer(held);
+      } catch (e) {
+        // Inside a promise's continuation: a throw here would be an
+        // unhandled rejection and the client would wait for nothing.
+        log.warn(errorCodes.tag('STS-WORKER-0029') +
+                 'request_pool: the held answer from worker ' + entry.pid +
+                 ' to ' + path + ' could not be forwarded: ' +
+                 ((e && e.message) || e));
+        finish();
+        res.destroy();
+      }
+      log.debug("Leaving release().");
+    };
+    holdForListener(answer, release, path);
+    log.debug("Leaving receive(). Held.");
+  };
+
   const open = function () {
     log.debug("Entering open().");
     if (!askedAt) {
@@ -8498,8 +8593,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       maxHeaderSize: WORKER_ANSWER_MAX_HEADER_BYTES
     }, function (answer) {
       // Held for the listener when a build-root marked it (#3102); an
-      // ordinary answer goes on at once.
-      holdForListener(answer, onAnswer, req.originalUrl || req.url);
+      // ordinary answer goes on at once (receive()).
+      receive(answer);
     });
     // The `socket` event is when the agent hands one over. Measured on
     // node 22, it is not emitted inside `http.request()`, so the listener
@@ -8561,6 +8656,16 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     // Nothing more is written to a connection that has failed — see the
     // body's `data` handler below.
     failed = true;
+    if (holding) {
+      // A HELD ANSWER (receive(), above): the worker answered, and the
+      // answer's own stream says whether anything of it was lost. Not sent
+      // again, and no 502.
+      log.debug('request_pool: the connection to worker ' + entry.pid +
+                ' for a held answer to ' + req.method + ' ' + req.url +
+                ' ended: ' + err.message);
+      log.debug("Leaving onUpstreamError(). A held answer.");
+      return;
+    }
     if (detached && answered) {
       // AN EARLY ANSWER'S CONNECTION ENDING (#215, 2026-09-26). The worker
       // answered before the body had all arrived and this process stopped

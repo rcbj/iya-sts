@@ -15714,14 +15714,48 @@ async function csrProofOfPossession(csr, spkiPem, desc) {
 // process holds until its listener chains to the new Root. Nothing else
 // calls it: an act that moves the Root and leaves the branches (import-ca,
 // `ensureRoot()`) has no new listener chain coming.
+//
+// **AND WHICH ROOT IT REPLACED (#3102's fourth review).** The front process
+// tells a later act's Root from the one this act replaced; the Root it held
+// when its own wait began is not that one when another act's Root reached it
+// first (two build-roots back to back on two workers), and the wait then
+// ran its whole budget and warned STS-WORKER-0060 for nothing.
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it.
+ *
+ * @param replacedRoot - the SHA-256 fingerprint of the Root the act
+ *   replaced (serviceRootFingerprint() before it), or '' when unknown
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug('Entering listenerRootReplaced().');
-  keystore.listenerRootReplaced();
+  keystore.listenerRootReplaced(replacedRoot || '');
   log.debug('Leaving listenerRootReplaced().');
+}
+
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, as node
+ * spells it, or '' when it holds none (or one that will not parse).
+ *
+ * @returns the fingerprint
+ */
+function serviceRootFingerprint() {
+  log.debug('Entering serviceRootFingerprint().');
+  let fingerprint = '';
+  try {
+    const root = serviceRoot();
+    if (root && root.certificatePem) {
+      fingerprint = String(stsCrypto.parseCertificate(root.certificatePem)
+        .fingerprint256 || '');
+    }
+  } catch (e) {
+    // No Root, or one that will not parse: nothing to name.
+    log.debug('Caught in serviceRootFingerprint(): ' +
+              ((e && e.message) || e));
+    fingerprint = '';
+  }
+  log.debug('Leaving serviceRootFingerprint().');
+  return fingerprint;
 }
 
 module.exports = {
@@ -15797,6 +15831,7 @@ module.exports = {
   useCasesFor: useCasesFor,
   scopeKindOf: scopeKindOf,
   serviceRoot: serviceRoot,
+  serviceRootFingerprint: serviceRootFingerprint,
   hasRoot: hasRoot,
   // Whether a scope's Intermediate carries the current Root's signature, for
   // `tls_server.js`'s reconcile (2026-09-13): the front process of a dispatched
