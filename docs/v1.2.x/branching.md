@@ -275,8 +275,8 @@ git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), no
 GitHub release whose notes name that image's digest, and no other run of
 the workflow, on `main` or on the line's branch `M.N.x`, that reached its
 *Publish the images* step for `M.N.O` (an earlier attempt at the same
-release, or the same release under way from the other branch, which is
-refused, unless it is an
+release, or the same release published first from the other branch,
+since the two publish one after the other, which is refused, unless it is an
 earlier attempt of this same run with this same build, which
 **Re-run failed jobs** finishes). It then pushes the
 release over it, in both registries and for both images, and the run shows
@@ -319,7 +319,13 @@ merged since. The check is in the workflow, so it covers runs started after
 it was added, not a run that was already waiting then.
 
 Releases of different lines (`1.1.x` and `main`) may run at the same time;
-releases of one line are built one after the other. A push that does not
+releases of one line are built one after the other, and **one release is
+published by one run at a time, whichever branch it comes from**: a second
+run publishing the same version, from the same branch or the other one,
+waits for the first and is then refused, because the version's images,
+tags or release are the first run's. For `main`, the approved job also asks
+again whether the line has a maintenance branch, so a branch cut while the
+run waited for its approval stops it. A push that does not
 start a release never waits for one, and never holds one up.
 
 `main` releases only the newest release line or a newer one. Lowering its
