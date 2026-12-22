@@ -1335,9 +1335,9 @@ function oneApproval(docs, judged) {
   }
   // `release`'s own group was refused here until the re-review of #2885,
   // as one it would hold while it waits for approval. Held as
-  // `publish-<branch>` that is the point: it holds back only a second
-  // publish of the same branch, never a build (`build`'s group is
-  // `release-<branch>`). Rule 8 pins it exactly (GATED_CONCURRENCY).
+  // `publish-<M.N.O>` (`publish-<branch>` until #3119) that is the point:
+  // it holds back only a second publish of the same release, from either
+  // branch, never a build (`build`'s group is `release-<branch>`). Rule 8 pins it exactly (GATED_CONCURRENCY).
   // 7c: the start rule.
   const on = doc.on || doc[true] || {};
   const pushOn = on.push || {};
@@ -1472,14 +1472,18 @@ const GATED_ENV = {
 // The re-review's first point: the release job had no group, so a push and
 // the dispatch fallback for one untagged VERSION, approved at nearly the
 // same moment, could both pass check-held and push two builds as M.N.O.
-// One publish per branch at a time: the second waits, then finds the tags
-// held by the first's build and refuses. (GitHub keeps one PENDING job per
+// One publish per RELEASE at a time (per branch until #3119, whose third
+// review found main and M.N.x could publish one M.N.O at once): the second
+// waits, then finds the tags held by the first's build and refuses. (GitHub keeps one PENDING job per
 // group, so a third cancels the second while it waits; nothing is pushed
 // by a cancelled job.) The other two gated jobs share the workflow-level
 // group image-floating-tags (rule 7).
+// The release job's group: one publish per release (#3119).
+const PUBLISH_GROUP =
+  'publish-${{ needs.build.outputs.release || github.run_id }}';
 const GATED_CONCURRENCY = {
-  'build-container.yml/release': { group: 'publish-${{ github.ref_name }}',
-    'cancel-in-progress': false }
+  'build-container.yml/release': {
+    group: PUBLISH_GROUP, 'cancel-in-progress': false }
 };
 const HELD_NOT_PUSHED = "${{ steps.held.outputs.pushed != 'true' }}";
 const GATED_IFS = {
@@ -1502,7 +1506,10 @@ const FIXED_STEPS = {
     'Work out the release': '638a1bc6fc2e2fe9'
   },
   'build-container.yml/release': {
-    'Check the release is still this run\'s': '6bc64807a0892799',
+    // #3119's third review: for main it asks release-floats.js
+    // --main-release again, so a maintenance branch cut while the run
+    // waited is caught (was 6bc64807a0892799).
+    'Check the release is still this run\'s': '12df032371393f01',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
     // #3112: the body is release-prepare-notes.js `body ... release`,
@@ -2379,7 +2386,7 @@ function mutants(texts) {
         "release-${{ github.ref_name }}\n  cancel-in-progress: false\n" +
         '\npermissions: {}\n'), /a workflow-level concurrency group/],
     ['the release job in the build\'s group', B,
-      replaceOnce(b, '      group: publish-${{ github.ref_name }}\n',
+      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
         '      group: release-${{ github.ref_name }}\n'),
       /release's concurrency is .*"release-/],
     // The review's pins: each a change to a FIXED step or a new step in a
@@ -2504,18 +2511,30 @@ function mutants(texts) {
       /`floats` could publish, and checks out `ref: v1\.1\.0`/],
     // The merger's re-review of #2885: each passed the gate before.
     ['the release job without its publish group', B,
-      replaceOnce(b, '    concurrency:\n      group: publish-${{ ' +
-        'github.ref_name }}\n      cancel-in-progress: false\n', ''),
+      replaceOnce(b, '    concurrency:\n      group: ' + PUBLISH_GROUP +
+        '\n      cancel-in-progress: false\n', ''),
       /release's concurrency is null/],
     ['the publish group cancelled in progress', B,
-      replaceOnce(b, '      group: publish-${{ github.ref_name }}\n' +
-        '      cancel-in-progress: false\n', '      group: publish-${{ ' +
-        'github.ref_name }}\n      cancel-in-progress: true\n'),
+      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n' +
+        '      cancel-in-progress: false\n', '      group: ' +
+        PUBLISH_GROUP + '\n      cancel-in-progress: true\n'),
       /release's concurrency is .*"cancel-in-progress":true/],
     ['one publish group per run', B,
-      replaceOnce(b, '      group: publish-${{ github.ref_name }}\n',
+      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
         '      group: publish-${{ github.run_id }}\n'),
-      /release's concurrency is .*run_id/],
+      /release's concurrency is .*"publish-\$\{\{ github\.run_id/],
+    // #3119's third review: per branch, main and M.N.x could publish one
+    // M.N.O at once.
+    ['rule 6\'s main-side half not asked again at publish time', B,
+      replaceOnce(b, '            if [ "${KIND}" = main ]; then\n' +
+        '              node tests/tools/release-floats.js --main-release \\\n',
+        '            if false; then\n' +
+        '              node tests/tools/release-floats.js --main-release \\\n'),
+      /the fixed step \*Check the release is still this run's\* changed/],
+    ['one publish group per branch again', B,
+      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
+        '      group: publish-${{ github.ref_name }}\n'),
+      /release's concurrency is .*ref_name/],
     ['BASH_ENV for the whole of build-container.yml', B,
       replaceOnce(b, '\npermissions: {}\n', '\nenv:\n  BASH_ENV: /tmp/x\n' +
         '\npermissions: {}\n'),

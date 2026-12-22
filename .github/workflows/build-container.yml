@@ -981,18 +981,29 @@ jobs:
       needs.build.outputs.kind == 'maintenance' }}
     runs-on: ubuntu-latest
     environment: release
-    # ONE PUBLISH PER BRANCH AT A TIME (the merger's re-review of #2885). A
-    # push and the dispatch fallback for one untagged VERSION, approved at
-    # nearly the same moment, could otherwise both pass check-held and push
-    # two different builds as M.N.O. The second waits for the first and then
-    # finds the tags held by the first's build, and refuses: check-held
-    # finds the first run's *Publish the images* in the Actions API, so the
-    # first's :M.N.O is never taken for a candidate's (#3114), whether or
-    # not the first got as far as v<M.N.O>. GitHub keeps one
-    # PENDING job per group: a third cancels the waiting second, which has
-    # pushed nothing. tests/release_gate.js pins this (GATED_CONCURRENCY).
+    # ONE PUBLISH PER RELEASE AT A TIME, WHATEVER THE BRANCH (the merger's
+    # re-review of #2885; per release since #3119). A push and the dispatch
+    # fallback for one untagged VERSION, approved at nearly the same moment,
+    # could otherwise both pass check-held and push two different builds as
+    # M.N.O, and so could main and M.N.x both releasing M.N.O: a main build
+    # that passed *Work out the release* before M.N.x was cut, and M.N.x
+    # prepared to the same patch (the third review of #3119). The group was
+    # `publish-<branch>` until then, which kept those two apart. Now the
+    # second run for an M.N.O waits for the first, then finds the first's
+    # push in check-held (its tags, its git tag or its release, or its run
+    # through release_push_runs, so the first's :M.N.O is never taken for
+    # a candidate's, #3114, whether or not the first got as far as
+    # v<M.N.O>) and refuses; *Check the release is still
+    # this run's* also asks rule 6's main-side half again for main. GitHub
+    # keeps one PENDING job per group: a third run for the same M.N.O, from
+    # either branch, cancels the waiting second, which has pushed nothing.
+    # Different releases never share a group. `needs` is available to a
+    # job's concurrency (GitHub's context availability table); a run that
+    # is no release has no release output and skips this job, and takes
+    # its own run id as the group so it never queues behind another.
+    # tests/release_gate.js pins this (GATED_CONCURRENCY).
     concurrency:
-      group: publish-${{ github.ref_name }}
+      group: publish-${{ needs.build.outputs.release || github.run_id }}
       cancel-in-progress: false
     permissions:
       # The git tags and the GitHub release.
@@ -1109,6 +1120,20 @@ jobs:
             echo "Release ${RELEASE_TAG} is begun already: this run" \
                  "finishes it."
           else
+            # Rule 6's main-side half ASKED AGAIN (#3119, the third review):
+            # *Work out the release* asked it when the build began, and a
+            # maintenance branch M.N.x cut since (while this run waited for
+            # approval) would otherwise publish beside it. Only for a
+            # release not begun: one this run began is finished.
+            if [ "${KIND}" = main ]; then
+              node tests/tools/release-floats.js --main-release \
+                "${RELEASE_TAG}" </dev/null >/dev/null || {
+                echo "::error::main may not release ${RELEASE_TAG}: its" \
+                     "line has a maintenance branch on origin now, or" \
+                     "origin could not be asked. Nothing was published."
+                exit 1
+              }
+            fi
             branch="${GITHUB_REF_NAME}"
             again="re-prepare it (tests/tools/prepare-release.sh"
             again="${again} ${branch}; merged, its pull request starts a"
