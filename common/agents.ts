@@ -3633,8 +3633,9 @@ class Agents {
 
   /**
    * The lifecycle write has already succeeded. Ends this agent's
-   * live sessions and no other agent's. A distinguished name that
-   * is not this entry ends nothing.
+   * live sessions and no other agent's. The read is that agent's
+   * index: scanning every session would read every other agent's
+   * too. A distinguished name that is not this entry ends nothing.
    *
    * @param agentDn - the agent's distinguished name, or its id
    * @param reason - the lifecycle just stored
@@ -3649,7 +3650,7 @@ class Agents {
     }
     try {
       const sessions = require('./agent_sessions');
-      const listed = sessions.list() || {};
+      const listed = sessions.forAgent(agentId) || {};
       const rows = listed.sessions || [];
       rows.forEach(function (row: Json): void {
         if (!row || row.agentId !== agentId || row.live !== true ||
