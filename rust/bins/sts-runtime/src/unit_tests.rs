@@ -27,6 +27,11 @@ use tower::ServiceExt;
 
 use crate::stack::Stack;
 
+/// What a store takes to commit, in which the next request may begin.
+async fn a_moment() {
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+}
+
 /// A store that can be made to fail.
 #[derive(Default)]
 struct Failing {
@@ -43,8 +48,7 @@ impl Committer for Failing {
         }
         let stored = self.inner.commit(work);
         Box::pin(async move {
-            // A store takes a moment, in which the next request may begin.
-            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            a_moment().await;
             stored.await
         })
     }
