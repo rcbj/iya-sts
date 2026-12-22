@@ -151,6 +151,12 @@ pub struct AdminParts {
     pub identities: Arc<identity::IdentityRecords>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// This process's threads: the work the acts are done on, and what
+    /// Thread pools and Node Health report.
+    pub threads: crate::threads::Threads,
+    /// This node's name, and whether it is one of several.
+    pub node_name: String,
+    pub clustered: bool,
 }
 
 /// The journal of a request's writes: `(realm, key)` of every entry the
@@ -1965,6 +1971,7 @@ impl KeySource for Keys {
 
 /// The setup operations' reads.
 struct Setup {
+    node: crate::admin_node::NodeViews,
     /// A new realm's subtree, applications and native roles
     /// (`admin_realm_seed.rs`).
     builder: Arc<realm_seed::RealmBuilder>,
@@ -2063,7 +2070,7 @@ impl SetupPorts for Setup {
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
-        self.views.answer(asked)
+        self.node.answer(asked).or_else(|| self.views.answer(asked))
     }
 }
 
@@ -2555,6 +2562,7 @@ impl AdminStack {
             Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
         let services = Arc::new(Services {
+            crypto: parts.threads.crypto.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
             lifecycle: parts.lifecycle.clone(),
@@ -2581,6 +2589,12 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                node: crate::admin_node::NodeViews::new(
+                    settings.clone(),
+                    parts.threads.clone(),
+                    &parts.node_name,
+                    parts.clustered,
+                ),
                 builder,
                 seeder: seeder.clone(),
                 views: Arc::new(views::Views {

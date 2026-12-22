@@ -140,7 +140,7 @@ impl TokenEndpoint {
             with_refresh: true,
             ..Mint::default()
         };
-        self.respond(self.issue(issuing, opts))
+        self.respond(self.issue(issuing, opts).await)
     }
 }
 
@@ -386,7 +386,16 @@ impl TokenEndpoint {
                      so every request carries the person's user_code.",
                 );
             }
-            if !ciba.user_code_matches(&username, &code) {
+            let (requests, name) = (ciba.clone(), username.clone());
+            let matches = self
+                .crypto
+                .run(move || requests.user_code_matches(&name, &code))
+                .await;
+            let matches = match matches {
+                Ok(m) => m,
+                Err(e) => return self.not_done(e),
+            };
+            if !matches {
                 return self.refusal(
                     codes::STS_OAUTH_0651,
                     400,

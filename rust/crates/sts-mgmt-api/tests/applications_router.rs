@@ -155,6 +155,7 @@ async fn the_applications_operations_answer_within_their_models() {
     ));
     let fake = Arc::new(Fake { applications });
     let services = Arc::new(Services {
+        crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),
         lifecycle,

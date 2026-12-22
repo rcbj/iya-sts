@@ -254,11 +254,13 @@ impl Scep {
         reason: &str,
     ) -> Result<Json, Refusal> {
         let bits = self.wanted_bits();
-        let generated = tokio::task::spawn_blocking(move || {
-            sts_crypto::pkcs7::generate_rsa(bits)
-        })
-        .await;
-        let Ok(Ok((private_pem, public_pem))) = generated else {
+        let generated = self
+            .core
+            .crypto()
+            .run(move || sts_crypto::pkcs7::generate_rsa(bits))
+            .await
+            .map_err(crate::core::not_checked)?;
+        let Ok((private_pem, public_pem)) = generated else {
             return Err(Refusal::new(codes::STS_SCEP_0006, 503, "The SCEP RA certificate could not be issued: no RSA key could be generated."));
         };
         let authority = self.core.authority().clone();
@@ -278,10 +280,10 @@ impl Scep {
         };
         let made = {
             let (authority, scope) = (authority.clone(), scope.clone());
-            tokio::task::spawn_blocking(move || {
-                authority.certify(&scope, "scep", &spec)
-            })
-            .await
+            self.core
+                .crypto()
+                .run(move || authority.certify(&scope, "scep", &spec))
+                .await
         };
         let mut record = match made {
             Ok(Ok(r)) => r,
@@ -1253,7 +1255,15 @@ impl Scep {
             .as_ref()
             .map(|s| s.pem.clone())
             .unwrap_or_default();
-        let body = if result.ok {
+        let reply_spec = CertRepSpec {
+            ra_certificate_pem: keys.certificate_pem.clone(),
+            ra_private_key_pem: keys.private_key_pem.clone(),
+            transaction_id: message.transaction_id.clone(),
+            recipient_nonce: message.sender_nonce.clone(),
+            digest,
+            ..Default::default()
+        };
+        let spec = if result.ok {
             let inner = match &result.crl_der {
                 Some(crl) => {
                     pki_message::certs_only(&[], std::slice::from_ref(crl))
@@ -1263,31 +1273,36 @@ impl Scep {
                     &[],
                 ),
             };
-            pki_message::envelope(&inner, &signer_pem, &result.cipher).and_then(
-                |content| {
-                    pki_message::cert_rep(&CertRepSpec {
-                        ra_certificate_pem: keys.certificate_pem.clone(),
-                        ra_private_key_pem: keys.private_key_pem.clone(),
-                        transaction_id: message.transaction_id.clone(),
-                        recipient_nonce: message.sender_nonce.clone(),
-                        pki_status: pki_message::pki_status("SUCCESS"),
-                        content: Some(content),
-                        digest: digest.clone(),
-                        ..Default::default()
-                    })
+            pki_message::envelope(&inner, &signer_pem, &result.cipher).map(
+                |content| CertRepSpec {
+                    pki_status: pki_message::pki_status("SUCCESS"),
+                    content: Some(content),
+                    ..reply_spec
                 },
             )
         } else {
-            pki_message::cert_rep(&CertRepSpec {
-                ra_certificate_pem: keys.certificate_pem.clone(),
-                ra_private_key_pem: keys.private_key_pem.clone(),
-                transaction_id: message.transaction_id.clone(),
-                recipient_nonce: message.sender_nonce.clone(),
+            Some(CertRepSpec {
                 pki_status: pki_message::pki_status("FAILURE"),
                 fail_info: result.fail_info.clone(),
-                digest: digest.clone(),
-                ..Default::default()
+                ..reply_spec
             })
+        };
+        // Signed by the RA on a crypto thread.
+        let body = match spec {
+            Some(spec) => match self
+                .core
+                .crypto()
+                .run(move || pki_message::cert_rep(&spec))
+                .await
+            {
+                Ok(body) => body,
+                Err(e) => {
+                    let r = crate::core::not_checked(e);
+                    self.record(json!({ "operation": op_name, "outcome": "refused", "status": r.status, "errorCode": r.code.as_str() }));
+                    return scep_error(r.status, r.code, &r.sentence, &[]);
+                }
+            },
+            None => None,
         };
         let Some(body) = body else {
             tracing::error!(

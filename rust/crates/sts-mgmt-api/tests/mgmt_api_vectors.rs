@@ -280,6 +280,50 @@ impl KeySource for Keys {
 }
 
 /// The first place two values differ, as a JSON pointer.
+/// The rows only this runtime reads (D22), out of an answer that lists
+/// settings, and whether a row it ignores can be edited, and why not: what is
+/// left is what Node answers.
+fn as_nodes_settings(answer: &mut Json) {
+    use sts_core::settings::{node_rows, retired_row, row};
+    match answer {
+        Json::Array(list) => {
+            list.retain(|one| {
+                let key = one["key"].as_str().unwrap_or("");
+                row(key).is_none() || node_rows().iter().any(|r| r.key == key)
+            });
+            list.iter_mut().for_each(as_nodes_settings);
+        }
+        Json::Object(o) => {
+            let key = o.get("key").and_then(Json::as_str).unwrap_or("");
+            if retired_row(key).is_some() {
+                if let Some(Json::Bool(false)) = o.get("editable") {
+                    o.shift_remove("restartReason");
+                }
+                o.shift_remove("editable");
+            }
+            let rows = |o: &Map<String, Json>| {
+                o.get("groups")
+                    .and_then(Json::as_array)
+                    .map_or(0, |groups| {
+                        groups
+                            .iter()
+                            .filter_map(|g| g["settings"].as_array())
+                            .map(Vec::len)
+                            .sum::<usize>()
+                    })
+            };
+            let before = rows(o);
+            o.values_mut().for_each(as_nodes_settings);
+            let left_out = before - rows(o);
+            if left_out > 0 {
+                let count = o["settingCount"].as_u64().unwrap();
+                o["settingCount"] = json!(count - left_out as u64);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn first_difference(a: &Json, b: &Json, at: &str) -> Option<String> {
     match (a, b) {
         (Json::Object(x), Json::Object(y)) => {
@@ -310,6 +354,33 @@ fn first_difference(a: &Json, b: &Json, at: &str) -> Option<String> {
                 |v: &Json| v.to_string().chars().take(300).collect::<String>();
             format!("{}: {} vs {}", at, s(a), s(b))
         }),
+    }
+}
+
+/// A setting of the workers this runtime does not have says so, and what to
+/// look at instead, and cannot be edited.
+#[test]
+fn a_retired_setting_says_what_replaced_it() {
+    use sts_core::settings::{retired, row};
+    let settings = Settings::new(json!({}), Default::default());
+    let mode =
+        Mode::shared(Arc::new(Settings::new(json!({}), Default::default())));
+    let facts = Default::default();
+    let view = sts_mgmt_api::config_view::ConfigView {
+        settings: &settings,
+        mode: &mode,
+        facts: &facts,
+        realm: "default",
+    };
+    assert!(!retired().is_empty());
+    for one in retired() {
+        let shown = view.describe(row(one.key).unwrap());
+        assert_eq!(shown["editable"], false, "{}", one.key);
+        let why = shown["restartReason"].as_str().unwrap();
+        assert!(why.starts_with("RETIRED: "), "{why}");
+        for now in one.now {
+            assert!(why.contains(now), "{why}");
+        }
     }
 }
 
@@ -409,6 +480,7 @@ async fn admin_api_answers_as_node_does() {
         case: Mutex::new(0),
     });
     let services = Arc::new(Services {
+        crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),
         lifecycle: lifecycle.clone(),
@@ -516,10 +588,13 @@ async fn admin_api_answers_as_node_does() {
             serde_json::from_str::<Json>(&text),
             serde_json::from_str::<Json>(node_body),
         ) {
-            (Ok(mine), Ok(theirs)) => {
+            (Ok(mut mine), Ok(mut theirs)) => {
+                let answered = mine.clone();
+                as_nodes_settings(&mut mine);
+                as_nodes_settings(&mut theirs);
                 if let Some(d) = first_difference(&mine, &theirs, "") {
                     problems.push(format!("body {}", d));
-                } else if text != node_body {
+                } else if mine == answered && text != node_body {
                     problems.push("the same JSON in other bytes".into());
                 }
             }

@@ -38,6 +38,7 @@ use sts_credentials::webauthn::enrolment::KeyDoors;
 use sts_credentials::webauthn::policy::WebauthnPolicy;
 use sts_credentials::webauthn::trust::Metadata;
 use sts_credentials::Verdict;
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
@@ -176,6 +177,9 @@ pub struct SignIn {
     pub stores: PendingStores,
     pub sessions: Arc<Sessions>,
     pub credentials: Arc<Credentials>,
+    /// Where a password or a recovery code is hashed: never on the thread
+    /// that serves the request.
+    pub crypto: Arc<CryptoPool>,
     pub limits: Arc<RateLimiter>,
     pub facts: Arc<dyn SignInFacts>,
     /// The passkey doors of `common/credentials.ts`.
@@ -354,6 +358,13 @@ impl SignIn {
             status,
             json!({ "ok": false, "next": "refused", "errors": [why] }),
         )
+    }
+
+    /// The crypto threads did not do the work: a 503 the person may try
+    /// again after, or a 500 where the work itself failed.
+    fn not_checked(why: PoolError) -> Answer {
+        let status = if why.is_refusal() { 503 } else { 500 };
+        SignIn::step_refused(&why.to_string(), status).marked(why.code())
     }
 
     /// `screenRefused(res, record, message, extra)`, to the API: the
@@ -1013,8 +1024,18 @@ impl SignIn {
             let opts = VerifyOptions::from_json(&json!({
                 "via": "the sign-in screen", "allowPasswordReset": true,
                 "secondFactor": "asked-next" }));
-            let credential =
-                self.credentials.verify(&username, &fields.password, &opts);
+            let credentials = self.credentials.clone();
+            let (name, password) = (username.clone(), fields.password.clone());
+            let verified = self
+                .crypto
+                .run(move || credentials.verify(&name, &password, &opts))
+                .await;
+            // Not checked is not wrong: nothing is counted against the
+            // person, and the sign-in waits where it was.
+            let credential = match verified {
+                Ok(v) => v,
+                Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
+            };
             if !credential.ok() {
                 self.limits.note_failure(&username);
                 tracing::info!(
@@ -2041,7 +2062,7 @@ impl SignIn {
 
     /// `mfaBackupCodeAct(req, res, mfaId, body)` and `finishBackupCode()`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn mfa_backup_code_act(
+    pub async fn mfa_backup_code_act(
         &self,
         call: &Call,
         id: &str,
@@ -2061,7 +2082,16 @@ impl SignIn {
         ) {
             return Outcome::Answered(refused);
         }
-        let verdict = self.credentials.verify_backup_code(&username, code);
+        let credentials = self.credentials.clone();
+        let (name, given) = (username.clone(), code.to_string());
+        let verified = self
+            .crypto
+            .run(move || credentials.verify_backup_code(&name, &given))
+            .await;
+        let verdict = match verified {
+            Ok(v) => v,
+            Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
+        };
         if !verdict.ok() {
             return Outcome::Answered(self.step_verdict_refused(
                 &step,
@@ -2230,7 +2260,16 @@ impl SignIn {
         }
         let opts = VerifyOptions::from_json(&json!({
             "via": "the password-factor screen", "secondFactor": "asked-next" }));
-        let credential = self.credentials.verify(&username, password, &opts);
+        let credentials = self.credentials.clone();
+        let (name, given) = (username.clone(), password.to_string());
+        let verified = self
+            .crypto
+            .run(move || credentials.verify(&name, &given, &opts))
+            .await;
+        let credential = match verified {
+            Ok(v) => v,
+            Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
+        };
         if !credential.ok() {
             self.limits.note_failure(&username);
             tracing::info!(
@@ -2377,7 +2416,7 @@ impl SignIn {
 
     /// `passwordChangeAct(req, res, changeId, step, body)`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn password_change_act(
+    pub async fn password_change_act(
         &self,
         call: &Call,
         id: &str,
@@ -2404,11 +2443,24 @@ impl SignIn {
             .get("authn")
             .map(|a| text(a.get("application")))
             .unwrap_or_default();
-        let written = match self.credentials.set_password(
-            &username,
-            new_password,
-            &json!({ "via": "the forced password change", "application": application }),
-        ) {
+        let credentials = self.credentials.clone();
+        let (name, password) = (username.clone(), new_password.to_string());
+        let set = self
+            .crypto
+            .run(move || {
+                credentials.set_password(
+                    &name,
+                    &password,
+                    &json!({ "via": "the forced password change",
+                             "application": application }),
+                )
+            })
+            .await;
+        let set = match set {
+            Ok(v) => v,
+            Err(e) => return SignIn::not_checked(e),
+        };
+        let written = match set {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(

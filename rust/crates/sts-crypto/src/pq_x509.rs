@@ -6,8 +6,9 @@
 //! ML-KEM.
 //!
 //! * **The registry**: ML-DSA (RFC 9881), all twelve SLH-DSA sets (RFC
-//!   9909), ML-KEM (RFC 9935), and the eighteen composite ML-DSA signatures
-//!   of RFC 10073.
+//!   9909), ML-KEM (RFC 9935), the three composite ML-KEMs XML Encryption
+//!   encapsulates to ([`crate::composite_kem`]), and the eighteen composite
+//!   ML-DSA signatures of RFC 10073.
 //! * **SubjectPublicKeyInfo and PKCS#8** for every one, the PKCS#8 CHOICE's
 //!   three arms (`seed`, `expandedKey`, `both`) for ML-DSA and ML-KEM, the
 //!   parameters ABSENT (RFC 9881 section 3 — an explicit NULL makes
@@ -33,6 +34,7 @@ use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 use sha3::digest::{ExtendableOutput, Update};
 
+use crate::composite_kem::{CompositeKem, COMPOSITE_KEMS};
 use crate::der_lite as der;
 use crate::error::{CryptoError, CryptoResult};
 use crate::pq;
@@ -56,6 +58,7 @@ pub enum Family {
     SlhDsa,
     MlKem,
     Composite,
+    CompositeKem,
 }
 
 impl Family {
@@ -65,6 +68,7 @@ impl Family {
             Family::SlhDsa => "SLH-DSA",
             Family::MlKem => "ML-KEM",
             Family::Composite => "Composite ML-DSA",
+            Family::CompositeKem => "Composite ML-KEM",
         }
     }
 }
@@ -366,6 +370,7 @@ pub struct Alg {
     pub oid: &'static str,
     pub spec: &'static str,
     pub composite: Option<&'static Composite>,
+    pub composite_kem: Option<&'static CompositeKem>,
 }
 
 static ALGS: std::sync::LazyLock<Vec<Alg>> = std::sync::LazyLock::new(|| {
@@ -380,6 +385,7 @@ static ALGS: std::sync::LazyLock<Vec<Alg>> = std::sync::LazyLock::new(|| {
             oid,
             spec: if ml { "RFC.9881" } else { "RFC.9909" },
             composite: None,
+            composite_kem: None,
         });
     }
     for (name, oid) in KEM_OIDS {
@@ -391,6 +397,19 @@ static ALGS: std::sync::LazyLock<Vec<Alg>> = std::sync::LazyLock::new(|| {
             oid,
             spec: "RFC.9935",
             composite: None,
+            composite_kem: None,
+        });
+    }
+    for k in &COMPOSITE_KEMS {
+        out.push(Alg {
+            id: k.id,
+            name: k.name,
+            family: Family::CompositeKem,
+            usage: Use::Kem,
+            oid: k.oid,
+            spec: "I-D.ietf-lamps-pq-composite-kem-24",
+            composite: None,
+            composite_kem: Some(k),
         });
     }
     for c in &COMPOSITES {
@@ -402,6 +421,7 @@ static ALGS: std::sync::LazyLock<Vec<Alg>> = std::sync::LazyLock::new(|| {
             oid: c.oid,
             spec: "RFC.10073",
             composite: Some(c),
+            composite_kem: None,
         });
     }
     out
@@ -522,7 +542,9 @@ pub fn encode_pkcs8(
 ) -> CryptoResult<Vec<u8>> {
     let a = known(id)?;
     let content = match a.family {
-        Family::SlhDsa | Family::Composite => private.to_vec(),
+        Family::SlhDsa | Family::Composite | Family::CompositeKem => {
+            private.to_vec()
+        }
         _ => match form.unwrap_or(PrivateForm::Seed) {
             PrivateForm::Seed => {
                 if private.len() != seed_len(a) {
@@ -579,7 +601,10 @@ pub fn decode_pkcs8(pkcs8: &[u8]) -> CryptoResult<Option<DecodedPrivate>> {
         return Ok(None);
     };
     let content = parts[2].content;
-    if matches!(a.family, Family::SlhDsa | Family::Composite) {
+    if matches!(
+        a.family,
+        Family::SlhDsa | Family::Composite | Family::CompositeKem
+    ) {
         return Ok(Some(DecodedPrivate {
             alg: a,
             private: Some(content.to_vec()),
@@ -925,6 +950,7 @@ pub fn generate_key_pair(id: &str) -> CryptoResult<(Vec<u8>, Vec<u8>)> {
         Family::Composite => {
             generate_composite(a.composite.ok_or_else(|| err("no composite"))?)
         }
+        Family::CompositeKem => composite_kem_of(a)?.generate(),
         Family::MlDsa | Family::MlKem => {
             let seed = random_bytes(seed_len(a))?;
             Ok((from_seed(a, &seed)?.raw_public_key()?, seed))
@@ -949,7 +975,12 @@ pub fn public_from_private(id: &str, private: &[u8]) -> CryptoResult<Vec<u8>> {
             a.composite.ok_or_else(|| err("no composite"))?,
             private,
         ),
+        Family::CompositeKem => composite_kem_of(a)?.public_of(private),
     }
+}
+
+fn composite_kem_of(a: &Alg) -> CryptoResult<&'static CompositeKem> {
+    a.composite_kem.ok_or_else(|| err("no composite"))
 }
 
 fn signing_alg(id: &str, verb: &str) -> CryptoResult<&'static Alg> {
@@ -1073,6 +1104,10 @@ pub fn label_for(id: &str) -> String {
                 format!("{} (composite)", a.name.trim_start_matches("id-"))
             }
             Family::MlKem => format!("{} (key establishment)", a.name),
+            Family::CompositeKem => format!(
+                "{} (composite key establishment — draft)",
+                a.composite_kem.map_or(a.name, |k| k.pqc)
+            ),
             _ => a.name.to_string(),
         },
     }
@@ -1094,14 +1129,18 @@ pub fn openssl_private(
     match a.family {
         Family::MlDsa | Family::MlKem => from_seed(a, private),
         Family::SlhDsa => pq::private_from_raw(a.id, private),
-        Family::Composite => Err(err("a composite has no single OpenSSL key")),
+        Family::Composite | Family::CompositeKem => {
+            Err(err("a composite has no single OpenSSL key"))
+        }
     }
 }
 
 /// Whether OpenSSL knows a key — for a caller holding a [`PKeyRef`].
 pub fn is_pq_key<T>(key: &PKeyRef<T>) -> Option<&'static Alg> {
-    ALGS.iter()
-        .find(|a| a.family != Family::Composite && pq::is_a(key, a.id))
+    ALGS.iter().find(|a| {
+        !matches!(a.family, Family::Composite | Family::CompositeKem)
+            && pq::is_a(key, a.id)
+    })
 }
 
 #[cfg(test)]

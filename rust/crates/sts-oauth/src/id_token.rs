@@ -37,7 +37,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
 
 use crate::clients::Clients;
-use crate::token_endpoint::{IdTokens, Signer};
+use crate::token_endpoint::{Awaited, IdTokens, Signer};
 
 /// The core ID Token.
 pub struct CoreIdTokens {
@@ -78,7 +78,7 @@ impl CoreIdTokens {
     }
 
     /// The signature: an HMAC with the client's secret, or the realm's key.
-    fn sign(
+    async fn sign(
         &self,
         payload: &Map<String, Json>,
         alg: &str,
@@ -132,13 +132,13 @@ impl CoreIdTokens {
                 alg
             ));
         }
-        self.signer.sign(payload, "JWT", alg)
+        self.signer.sign(payload, "JWT", alg).await
     }
 }
 
-impl IdTokens for CoreIdTokens {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn id_token(&self, base: &str, issuing: &Json) -> Option<String> {
+impl CoreIdTokens {
+    /// `idToken()`: the claims, and the token over them.
+    async fn minted(&self, base: &str, issuing: &Json) -> Option<String> {
         let client_id = s(issuing.get("client_id"));
         let registered = self.clients.client_config_of(&client_id);
         let alg = match s(registered.get("id_token_signed_response_alg")) {
@@ -268,7 +268,7 @@ impl IdTokens for CoreIdTokens {
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
-        match self.sign(&p, &alg, &registered) {
+        match self.sign(&p, &alg, &registered).await {
             Ok(t) => Some(t),
             Err(e) => {
                 tracing::error!(
@@ -279,5 +279,16 @@ impl IdTokens for CoreIdTokens {
                 None
             }
         }
+    }
+}
+
+impl IdTokens for CoreIdTokens {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn id_token<'a>(
+        &'a self,
+        base: &'a str,
+        issuing: &'a Json,
+    ) -> Awaited<'a, Option<String>> {
+        Box::pin(self.minted(base, issuing))
     }
 }

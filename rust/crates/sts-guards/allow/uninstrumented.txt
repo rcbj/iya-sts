@@ -951,9 +951,6 @@ crates/sts-crypto/src/xmldsig.rs verify_query_string
 crates/sts-crypto/src/xmldsig.rs verify_signature_value
 crates/sts-crypto/src/xmldsig.rs weak
 crates/sts-crypto/src/xmldsig.rs xml_signature_key_problem
-crates/sts-crypto/src/xmlenc.rs decrypt_element
-crates/sts-crypto/src/xmlenc.rs encrypt_element
-crates/sts-crypto/src/xmlenc.rs parses_as_fragment
 crates/sts-http/src/call_log.rs new
 crates/sts-http/src/call_log.rs take_incident
 crates/sts-http/src/csp.rs base_policy

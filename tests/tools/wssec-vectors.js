@@ -374,7 +374,8 @@ function build(ROOT) {
     try {
       xml = hmacSign(envelope({ token: krbToken }), sigAlg,
                      '<wsse:Reference URI="#krb"/>');
-    } catch (e) {
+    } catch {
+      // A method this engine makes no signature with.
       return;
     }
     signed.push({ name: sigAlg.replace(/.*#/, '') + ' with a session key',
@@ -482,4 +483,5 @@ function checkRust(ROOT, rows, check) {
   });
 }
 
-module.exports = { build: build, checkRust: checkRust, policyNow: policyNow };
+module.exports = { build: build, checkRust: checkRust, policyNow: policyNow,
+                   envelope: envelope, x509Token: x509Token };

@@ -508,7 +508,7 @@ async fn the_code_flow() {
                 },
                 ..AuthorizeAsk::default()
             };
-            let answer = endpoint.answer(&ask);
+            let answer = endpoint.answer(&ask).await;
             compared += 1;
             let label = format!("{} [{}]", name, mode_name);
             let location = answer.header("location").unwrap_or("").to_string();
@@ -649,6 +649,7 @@ async fn the_code_flow() {
         let signer: Arc<dyn sts_oauth::token_endpoint::Signer> =
             Arc::new(sts_oauth::token_endpoint::KeySetSigner {
                 set: set.clone(),
+                threads: Arc::new(sts_crypto::signer::InPlace),
             });
         let tokens = sts_oauth::token_endpoint::TokenEndpoint {
             settings: settings.clone(),
@@ -666,6 +667,7 @@ async fn the_code_flow() {
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
             signer: signer.clone(),
+            crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 settings: settings.clone(),

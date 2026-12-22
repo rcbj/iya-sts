@@ -115,11 +115,11 @@ async fn a_request_that_fails_leaves_nothing() {
     // A refusal keeps what it recorded.
     assert_eq!(left_by(true, "400").await, (400, false, true));
     assert_eq!(left_by(true, "500").await, (500, false, false));
-    assert_eq!(left_by(true, "panic").await, (0, false, false));
+    assert_eq!(left_by(true, "panic").await, (500, false, false));
     assert_eq!(left_by(true, "refused").await, (503, true, false));
     // Before units.
     assert_eq!(left_by(false, "500").await, (500, false, true));
-    assert_eq!(left_by(false, "panic").await, (0, false, true));
+    assert_eq!(left_by(false, "panic").await, (500, false, true));
 }
 
 // ---------------------------------------------------------------------------

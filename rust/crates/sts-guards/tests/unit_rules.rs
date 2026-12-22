@@ -15,7 +15,9 @@
 //!     work is started by `unit::within()`, and work that is not by
 //!     `unit::background()`, which says why. The ones on SPAWNS are the
 //!     listeners, the scheduler, the membership and the flushes, none of
-//!     them a part of an operation, and `unit.rs` itself.
+//!     them a part of an operation, and `unit.rs` itself. `sts-pdp`'s
+//!     numbering of revisions is one task for every request that waits for
+//!     it, and `sts-threads`' probe writes nothing.
 //!
 //! EACH LIST IS COMPARED BOTH WAYS: a new one fails until it is listed, and
 //! so is seen in review, and a line whose code has gone fails until it is
@@ -84,10 +86,12 @@ const SPAWNS: &[&str] = &[
     "crates/sts-core/src/unit.rs|savepoint",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-core/src/unit.rs|within",
+    "crates/sts-pdp/src/revisions.rs|start",
     "crates/sts-store/src/persistence.rs|directory_through",
     "crates/sts-store/src/persistence.rs|flush",
     "crates/sts-store/src/persistence.rs|retry_after_failure",
     "crates/sts-store/src/persistence.rs|schedule",
+    "crates/sts-threads/src/request.rs|probe",
 ];
 
 fn sources() -> Vec<SourceFile> {

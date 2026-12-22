@@ -66,6 +66,7 @@ fn build(version: &str) -> Built {
         directory.clone(),
     );
     let stack = SignInStack::declare(RuntimeParts {
+        crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),
         registry: registry.clone(),

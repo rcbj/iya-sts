@@ -13016,6 +13016,8 @@ pub struct WithGroupSettingsConfigFile4 {
     pub settings: Option<crate::WithGroupSettingsConfigFile3>,
 }
 
+pub type WithGroupSettingsDescription = Vec<crate::WithKeyGroupLabel2>;
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithIdFormatMetaClaimsItem {
@@ -13388,6 +13390,82 @@ pub struct WithKeyGroupLabel {
     pub appconfig_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub default: Option<Option<WithKeyGroupLabelDefault>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked: Option<bool>,
+    #[serde(rename = "realmSettable", default, skip_serializing_if = "Option::is_none")]
+    pub realm_settable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WithKeyGroupLabel2Value {
+    V1(Vec<String>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WithKeyGroupLabel2Default {
+    V1(Vec<String>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithKeyGroupLabel2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    #[serde(rename = "enumValues", default, skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
+    #[serde(rename = "csvValues", default, skip_serializing_if = "Option::is_none")]
+    pub csv_values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordered: Option<bool>,
+    /// The sentence beside each of a list's values.
+    #[serde(rename = "csvValueNotes", default, skip_serializing_if = "Option::is_none")]
+    pub csv_value_notes: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(rename = "selectAll", default, skip_serializing_if = "Option::is_none")]
+    pub select_all: Option<crate::WithOnlyWhileOnAloneWhileOnKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub value: Option<Option<WithKeyGroupLabel2Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+    #[serde(rename = "restartReason", default, skip_serializing_if = "Option::is_none")]
+    pub restart_reason: Option<String>,
+    #[serde(rename = "editRefusal", default, skip_serializing_if = "Option::is_none")]
+    pub edit_refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub env: Option<Option<String>>,
+    #[serde(rename = "legacyEnv", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub legacy_env: Option<Option<String>>,
+    #[serde(rename = "appconfigPath", default, skip_serializing_if = "Option::is_none")]
+    pub appconfig_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub default: Option<Option<WithKeyGroupLabel2Default>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub masked: Option<bool>,
     #[serde(rename = "realmSettable", default, skip_serializing_if = "Option::is_none")]

@@ -36,6 +36,7 @@ use crate::keys::{
     KeyPolicy, Material, Source,
 };
 use crate::pq;
+use crate::signer::{SignatureScheme, SigningKey};
 
 fn alg_row(name: &str) -> CryptoResult<&'static JwsAlg> {
     JwsAlg::by_name(name).ok_or_else(|| {
@@ -68,6 +69,11 @@ fn rsa_sign(
         signer.set_rsa_padding(Padding::PKCS1_PSS)?;
         signer.set_rsa_pss_saltlen(RsaPssSaltlen::DIGEST_LENGTH)?;
         signer.set_rsa_mgf1_md(hash.message_digest())?;
+    } else {
+        // Said, though it is the default: OpenSSL refuses it of a key that
+        // is not RSA, which would otherwise sign in its own scheme under an
+        // RS256 header.
+        signer.set_rsa_padding(Padding::PKCS1)?;
     }
     Ok(signer.sign_oneshot_to_vec(input)?)
 }
@@ -118,7 +124,17 @@ fn ec_verify(
     Ok(verifier.verify_oneshot(&der, input).unwrap_or(false))
 }
 
-fn eddsa_sign(key: &PKeyRef<Private>, input: &[u8]) -> CryptoResult<Vec<u8>> {
+/// EdDSA, by an Edwards key and no other: with no digest named OpenSSL signs
+/// with an RSA or EC key under that key's default one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn eddsa_sign(
+    key: &PKeyRef<Private>,
+    input: &[u8],
+) -> CryptoResult<Vec<u8>> {
+    use openssl::pkey::Id;
+    if !matches!(key.id(), Id::ED25519 | Id::ED448) {
+        return Err(CryptoError::new("EdDSA needs an Ed25519 or Ed448 key"));
+    }
     let mut signer = Signer::new_without_digest(key)?;
     Ok(signer.sign_oneshot_to_vec(input)?)
 }
@@ -1031,6 +1047,30 @@ pub fn sign_jws(
     key: &JwsKey,
     options: &SignOptions,
 ) -> CryptoResult<String> {
+    let (alg, input) = signing_input(payload, options)?;
+    let signature = sign_input(alg, key, input.as_bytes())?;
+    Ok(format!("{}.{}", input, b64::encode(&signature)))
+}
+
+/// `signJwsOffLoop()`: [`sign_jws`] with a key that may be elsewhere. An
+/// HMAC is keyed by a secret both sides hold and is refused.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn sign_jws_by(
+    payload: &Map<String, Json>,
+    key: &dyn SigningKey,
+    options: &SignOptions,
+) -> CryptoResult<String> {
+    let (alg, input) = signing_input(payload, options)?;
+    let scheme = SignatureScheme::jose(alg)?;
+    let signature = key.sign(scheme, input.as_bytes()).await?;
+    Ok(format!("{}.{}", input, b64::encode(&signature)))
+}
+
+/// The algorithm, and the framed header and payload it signs.
+fn signing_input<'a>(
+    payload: &Map<String, Json>,
+    options: &'a SignOptions,
+) -> CryptoResult<(&'a str, String)> {
     let alg = options.algorithm.as_deref().unwrap_or("RS256");
     alg_row(alg)?;
     let header = header_for(alg, options);
@@ -1067,8 +1107,7 @@ pub fn sign_jws(
         b64::encode(Json::Object(header).to_string().as_bytes()),
         b64::encode(Json::Object(body).to_string().as_bytes())
     );
-    let signature = sign_input(alg, key, input.as_bytes())?;
-    Ok(format!("{}.{}", input, b64::encode(&signature)))
+    Ok((alg, input))
 }
 
 /// What a verified JWS says.

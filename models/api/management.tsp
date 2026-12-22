@@ -4590,6 +4590,59 @@ namespace IyaSts.Api.Management {
 @component model `WithIdTitleModule` is (`WithThreadIdSlotReady`)[];
   
 
+// THE RUST RUNTIME'S MEMBERS (rust/DESIGN.md 4.6.1, D22). Node answers none of
+// them, so each is optional; `runtime` absent means `node`.
+@component model `WithThreadPoolLateness` {
+    `windowSeconds`?: numeric;
+    `samples`?: integer;
+    `averageMs`?: numeric;
+    `p99Ms`?: numeric;
+    `maxMs`?: numeric;
+    @js(#{`description`:"The latest a thread has been since the process started."}) `worstMs`?: numeric
+  }
+
+@component model `WithThreadPoolBatch` {
+    `inFlight`?: integer;
+    `waiting`?: integer;
+    `limit`?: NullableInteger;
+    `queueLimit`?: integer;
+    `queued`?: integer;
+    `refused`?: integer;
+    `timedOut`?: integer
+  }
+
+@component model `WithThreadPool` {
+    @js(#{`description`:"request, crypto, blocking or database."}) `id`?: string;
+    `title`?: string;
+    `setting`?: string;
+    `text`?: string;
+    `threads`?: integer;
+    `inFlight`?: integer;
+    `busy`?: integer;
+    `waiting`?: integer;
+    `queueLimit`?: integer;
+    `finished`?: integer;
+    `refused`?: integer;
+    `cancelled`?: integer;
+    `failed`?: integer;
+    `waitedMs`?: numeric;
+    `longestWaitMs`?: numeric;
+    `oldestWaitingMs`?: numeric;
+    `ranMs`?: numeric;
+    `lateness`?: `WithThreadPoolLateness` | null;
+    `batch`?: `WithThreadPoolBatch`
+  }
+
+@component model `WithThreadPools` is (`WithThreadPool`)[];
+  
+
+@component model `WithThreadCounts` {
+    `total`?: NullableInteger;
+    `request`?: integer;
+    `crypto`?: integer;
+    `blockingLimit`?: integer
+  }
+
 @component model `WithIdTitleModule2` {
     `id`?: string;
     `title`?: string;
@@ -4696,6 +4749,7 @@ namespace IyaSts.Api.Management {
     `role`?: string;
     `source`?: string;
     `rssBytes`?: NullableNumber;
+    @js(#{`description`:"On the Rust runtime: resident memory that is no file's, which the allocator and the thread stacks hold."}) `allocatedBytes`?: NullableNumber;
     `heapUsedBytes`?: NullableNumber;
     `heapTotalBytes`?: NullableNumber;
     `externalBytes`?: NullableNumber;
@@ -15000,6 +15054,8 @@ op `getCaches`(`parameters/0/schema`: string,
       `mainThread`:#{`type`:"boolean"},
       `scope`:#{`type`:"string"},
       `scopeText`:#{`type`:"string"},
+      `runtime`:#{`type`:"string"},
+      `threadPools`:#{`$ref`:"#/components/schemas/WithThreadPools"},
       `pools`:#{`$ref`:"#/components/schemas/WithClusteredTextIntervalSeconds"}
     },
     `$types`:#["object","null"]
@@ -15045,6 +15101,8 @@ op `getWorkerPools`(@js(#{`examples`:#["node-a"]}) `parameters/0/schema`: string
     `mainThread`?: boolean;
     `scope`?: string;
     `scopeText`?: string;
+    @js(#{`description`:"`node` or `rust`: which runtime answered. Absent means `node`."}) `runtime`?: string;
+    @js(#{`description`:"The thread pools of a node on the Rust runtime, whose `pools` is empty."}) `threadPools`?: `WithThreadPools`;
     `pools`?: `WithClusteredTextIntervalSeconds`;
     `answeredBy`?: WithNodePid;
     `state`?: string;
@@ -15087,6 +15145,8 @@ op `getWorkerPools`(@js(#{`examples`:#["node-a"]}) `parameters/0/schema`: string
       `pid`:#{`type`:#["integer","null"]},
       `scope`:#{`type`:"string"},
       `scopeText`:#{`type`:"string"},
+      `runtime`:#{`type`:"string"},
+      `threads`:#{`$ref`:"#/components/schemas/WithThreadCounts"},
       `cgroup`:#{`type`:#["string","null"]},
       `cgroupVersion`:#{`type`:#["integer","null"]},
       `cpu`:#{`$ref`:"#/components/schemas/WithAvailableFromEcsCgroupVersion"},
@@ -15147,6 +15207,8 @@ op `getNodeHealth`(@js(#{`examples`:#["node-a"]}) `parameters/0/schema`: string,
     `pid`?: NullableInteger;
     `scope`?: string;
     `scopeText`?: string;
+    @js(#{`description`:"`node` or `rust`: which runtime answered. Absent means `node`."}) `runtime`?: string;
+    @js(#{`description`:"The threads of a node on the Rust runtime, by pool."}) `threads`?: `WithThreadCounts`;
     `cgroup`?: NullableString;
     `cgroupVersion`?: NullableInteger;
     `cpu`?: `WithAvailableFromEcsCgroupVersion`;

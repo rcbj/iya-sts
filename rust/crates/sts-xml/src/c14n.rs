@@ -63,20 +63,20 @@ fn attr_escape(s: &str) -> String {
         .replace('\r', "&#xD;")
 }
 
-/// A rendered-namespace map: prefix to URI, as the Node code's plain object.
+/// The namespaces rendered so far, prefix to URI: the Node code's plain
+/// object, as ONE stack an element pushes onto and cuts back when it closes,
+/// never a copy per level (#444). The last entry for a prefix is its value.
 type Rendered = Vec<(String, String)>;
 
 fn get<'a>(map: &'a Rendered, prefix: &str) -> Option<&'a str> {
     map.iter()
+        .rev()
         .find(|(k, _)| k == prefix)
         .map(|(_, v)| v.as_str())
 }
 
 fn set(map: &mut Rendered, prefix: &str, uri: &str) {
-    match map.iter_mut().find(|(k, _)| k == prefix) {
-        Some(entry) => entry.1 = uri.to_string(),
-        None => map.push((prefix.to_string(), uri.to_string())),
-    }
+    map.push((prefix.to_string(), uri.to_string()));
 }
 
 /// The non-element children both forms share.
@@ -149,23 +149,27 @@ fn render_start(
 
 /// Exclusive Canonical XML 1.0 of the subtree at `apex`.
 pub fn exclusive(doc: &Document, apex: NodeId, o: &Options) -> String {
-    exclusive_at(doc, apex, &Vec::new(), o)
+    let mut out = String::new();
+    exclusive_at(doc, apex, &mut Vec::new(), o, &mut out);
+    out
 }
 
 fn exclusive_at(
     doc: &Document,
     id: NodeId,
-    rendered: &Rendered,
+    rendered: &mut Rendered,
     o: &Options,
-) -> String {
+    out: &mut String,
+) {
     let Some(el) = doc.element(id) else {
-        return leaf(doc, id, o);
+        out.push_str(&leaf(doc, id, o));
+        return;
     };
     let included = o.included(id);
-    let mut child_rendered = rendered.clone();
-    let mut out = String::new();
+    let mark = rendered.len();
     if included {
-        let in_scope = doc.in_scope(id);
+        // What the parent rendered, before this element adds to it.
+        let no_default = get(rendered, "").is_none();
         // The order Object.keys() gives the utilized map: insertion order.
         let mut utilized: Vec<String> =
             vec![el.prefix.clone().unwrap_or_default()];
@@ -191,53 +195,53 @@ fn exclusive_at(
         }
         let mut ns_out: Vec<(String, String)> = Vec::new();
         for prefix in &utilized {
-            let uri = match get(&in_scope, prefix) {
+            let uri = match doc.namespace_for(id, prefix) {
                 Some(uri) => uri.to_string(),
                 None if prefix.is_empty() => String::new(),
                 None => continue,
             };
-            if prefix.is_empty()
-                && uri.is_empty()
-                && get(rendered, "").is_none()
-            {
+            if prefix.is_empty() && uri.is_empty() && no_default {
                 continue;
             }
-            if get(&child_rendered, prefix) != Some(uri.as_str()) {
+            if get(rendered, prefix) != Some(uri.as_str()) {
                 ns_out.push((prefix.clone(), uri.clone()));
-                set(&mut child_rendered, prefix, &uri);
+                set(rendered, prefix, &uri);
             }
         }
         sort_namespaces(&mut ns_out);
         sort_attributes(&mut attrs);
-        out = render_start(&el.name(), &ns_out, &attrs);
+        out.push_str(&render_start(&el.name(), &ns_out, &attrs));
     }
     for &child in doc.children(id) {
-        out.push_str(&exclusive_at(doc, child, &child_rendered, o));
+        exclusive_at(doc, child, rendered, o, out);
     }
     if included {
         out.push_str(&format!("</{}>", el.name()));
     }
-    out
+    rendered.truncate(mark);
 }
 
 /// Inclusive Canonical XML 1.0 of the subtree at `apex`.
 pub fn inclusive(doc: &Document, apex: NodeId, o: &Options) -> String {
-    inclusive_at(doc, apex, &Vec::new(), true, o)
+    let mut out = String::new();
+    inclusive_at(doc, apex, &mut Vec::new(), true, o, &mut out);
+    out
 }
 
 fn inclusive_at(
     doc: &Document,
     id: NodeId,
-    rendered: &Rendered,
+    rendered: &mut Rendered,
     is_apex: bool,
     o: &Options,
-) -> String {
+    out: &mut String,
+) {
     let Some(el) = doc.element(id) else {
-        return leaf(doc, id, o);
+        out.push_str(&leaf(doc, id, o));
+        return;
     };
     let included = o.included(id);
-    let mut child_rendered = rendered.clone();
-    let mut out = String::new();
+    let mark = rendered.len();
     if included {
         let source: Rendered = if is_apex {
             doc.in_scope(id)
@@ -252,9 +256,9 @@ fn inclusive_at(
         };
         let mut ns_out: Vec<(String, String)> = Vec::new();
         for (prefix, uri) in &source {
-            if get(&child_rendered, prefix) != Some(uri.as_str()) {
+            if get(rendered, prefix) != Some(uri.as_str()) {
                 ns_out.push((prefix.clone(), uri.clone()));
-                set(&mut child_rendered, prefix, uri);
+                set(rendered, prefix, uri);
             }
         }
         sort_namespaces(&mut ns_out);
@@ -264,15 +268,15 @@ fn inclusive_at(
             .filter(|a| a.declared_prefix().is_none())
             .collect();
         sort_attributes(&mut attrs);
-        out = render_start(&el.name(), &ns_out, &attrs);
+        out.push_str(&render_start(&el.name(), &ns_out, &attrs));
     }
     for &child in doc.children(id) {
-        out.push_str(&inclusive_at(doc, child, &child_rendered, false, o));
+        inclusive_at(doc, child, rendered, false, o, out);
     }
     if included {
         out.push_str(&format!("</{}>", el.name()));
     }
-    out
+    rendered.truncate(mark);
 }
 
 /// The canonicalization method URIs.
