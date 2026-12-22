@@ -8314,6 +8314,28 @@ function audienceNamesEntry(entry, aud) {
   return named;
 }
 
+// A PRIVATE KEY PASTED WITH ITS CERTIFICATE (2026-12-22). Every attribute but
+// the sealed and the withheld ones is published, drawn or sent to a partner,
+// so a value holding a private key is refused whole rather than trimmed: the
+// administrator should learn that the key was about to be stored.
+const PRIVATE_KEY_ARMOUR = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+
+function privateKeyPasteProblem(attribute, values) {
+  log.debug("Entering privateKeyPasteProblem().");
+  if (SEALED_FIELDS.indexOf(attribute) >= 0 ||
+      WITHHELD_FIELDS.indexOf(attribute) >= 0 ||
+      !values.some(function (one) {
+        return PRIVATE_KEY_ARMOUR.test(String(one));
+      })) {
+    log.debug("Leaving privateKeyPasteProblem(). None.");
+    return '';
+  }
+  log.debug("Leaving privateKeyPasteProblem(). A private key.");
+  return '`' + attribute + '` was given a PRIVATE KEY. This attribute is ' +
+    'read by others, so nothing was written. Give the certificate or public ' +
+    'key alone.';
+}
+
 /**
  * Validates the fields a create was given against the published schema.
  *
@@ -8368,6 +8390,12 @@ function normaliseFields(value) {
                   'so the alternative to refusing this is keeping one of ' +
                   'them and discarding the rest silently.');
       code = code || 'STS-REG-0008';
+      return;
+    }
+    const pasted = privateKeyPasteProblem(name, values);
+    if (pasted) {
+      errors.push(pasted);
+      code = code || 'STS-REG-0382';
       return;
     }
     if (name === 'oauthConfidential') {
@@ -12268,6 +12296,13 @@ function updateApplication(identifier, change) {
                                  'forgotten.'] }, 'STS-REG-0008');
   }
   let value = String(asked.value == null ? '' : asked.value);
+  // A REMOVE is not checked: it may be taking off a value stored before.
+  const pasted = mode === 'remove' ? ''
+    : privateKeyPasteProblem(attribute, [value]);
+  if (pasted) {
+    log.debug("Leaving updateApplication(). A private key.");
+    return errorCodes.mark({ ok: false, errors: [pasted] }, 'STS-REG-0382');
+  }
   if (attribute === 'oauthConfidential') {
     if (mode !== 'set') {
       log.debug("Leaving updateApplication(). Not set as a whole.");
