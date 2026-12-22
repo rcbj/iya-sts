@@ -122,6 +122,8 @@ pub struct RealmChange {
     pub cleared: Vec<String>,
     /// The retiring mark (#262) newly set. One-way: nothing unmarks.
     pub retiring: bool,
+    /// The store is not known to hold this realm.
+    pub new: bool,
 }
 
 /// The realm registry's half of a flush.
@@ -140,7 +142,28 @@ pub struct AppconfigDelta {
     pub cleared: Vec<String>,
 }
 
+impl RealmsDelta {
+    /// The removals and the rows, each in id order: the one order every
+    /// node's transaction locks them in.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn in_order(&self) -> (Vec<&String>, Vec<&RealmChange>) {
+        let mut removed: Vec<&String> = self.removed.iter().collect();
+        removed.sort();
+        let mut upserts: Vec<&RealmChange> = self.upserts.iter().collect();
+        upserts.sort_by_key(|c| c.row.get("id").and_then(Json::as_str));
+        (removed, upserts)
+    }
+}
+
 impl AppconfigDelta {
+    /// What is set, in key order, for the same reason.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn in_order(&self) -> Vec<(&String, &Json)> {
+        let mut out: Vec<_> = self.set.iter().collect();
+        out.sort_by_key(|(k, _)| *k);
+        out
+    }
+
     pub fn is_empty(&self) -> bool {
         self.set.is_empty() && self.cleared.is_empty()
     }
@@ -209,6 +232,7 @@ pub fn realm_change_of(row: &Json, was: Option<&Json>) -> Option<RealmChange> {
             set: overrides,
             cleared: Vec::new(),
             retiring: false,
+            new: true,
         });
     };
     let (set, cleared) = map_delta(&overrides, &overrides_of(was));
@@ -231,6 +255,7 @@ pub fn realm_change_of(row: &Json, was: Option<&Json>) -> Option<RealmChange> {
         set,
         cleared,
         retiring,
+        new: false,
     })
 }
 

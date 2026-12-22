@@ -1054,7 +1054,7 @@ impl DataKeys {
         for _ in 0..2 {
             let mine = mine.clone();
             let merge: crate::driver::KeyMerge =
-                Box::new(move |current: Option<&str>| {
+                Arc::new(move |current: Option<&str>| {
                     let theirs = match current {
                         Some(text) => {
                             Some(parse_dek_row(text).map_err(|e| {

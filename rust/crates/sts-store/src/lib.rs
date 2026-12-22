@@ -14,8 +14,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod batch;
 pub mod cluster_secrets;
 pub mod codec;
+pub mod commit;
+pub mod committer;
 pub mod dialect;
 pub mod driver;
 pub mod fan_in;
