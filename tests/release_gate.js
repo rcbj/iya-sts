@@ -1474,13 +1474,23 @@ const GATED_ENV = {
 // same moment, could both pass check-held and push two builds as M.N.O.
 // One publish per RELEASE at a time (per branch until #3119, whose third
 // review found main and M.N.x could publish one M.N.O at once): the second
-// waits, then finds the tags held by the first's build and refuses. (GitHub keeps one PENDING job per
-// group, so a third cancels the second while it waits; nothing is pushed
-// by a cancelled job.) The other two gated jobs share the workflow-level
-// group image-floating-tags (rule 7).
-// The release job's group: one publish per release (#3119).
-const PUBLISH_GROUP =
-  'publish-${{ needs.build.outputs.release || github.run_id }}';
+// waits, then finds the tags held by the first's build and refuses.
+// (GitHub keeps one PENDING job per group, so a third cancels the second
+// while it waits; nothing is pushed by a cancelled job.) The other two
+// gated jobs share the workflow-level group image-floating-tags (rule 7).
+// The release job's group: one publish per release (#3119), keyed on the
+// kind (its fourth review): `release` is written on every run, so the
+// unkeyed `release || run_id` put a develop push's or a candidate's
+// skipped release job into a release's group. The value as YAML reads the
+// folded scalar: one line, the breaks turned into spaces.
+const PUBLISH_GROUP = "publish-${{ (needs.build.outputs.kind == 'main' || " +
+  "needs.build.outputs.kind == 'maintenance') && " +
+  'needs.build.outputs.release || github.run_id }}';
+// The group's text in build-container.yml, for the mutants.
+const PUBLISH_GROUP_YAML = '      group: >-\n' +
+  "        publish-${{ (needs.build.outputs.kind == 'main' ||\n" +
+  "        needs.build.outputs.kind == 'maintenance') &&\n" +
+  '        needs.build.outputs.release || github.run_id }}\n';
 const GATED_CONCURRENCY = {
   'build-container.yml/release': {
     group: PUBLISH_GROUP, 'cancel-in-progress': false }
@@ -2386,7 +2396,7 @@ function mutants(texts) {
         "release-${{ github.ref_name }}\n  cancel-in-progress: false\n" +
         '\npermissions: {}\n'), /a workflow-level concurrency group/],
     ['the release job in the build\'s group', B,
-      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
+      replaceOnce(b, PUBLISH_GROUP_YAML,
         '      group: release-${{ github.ref_name }}\n'),
       /release's concurrency is .*"release-/],
     // The review's pins: each a change to a FIXED step or a new step in a
@@ -2511,16 +2521,16 @@ function mutants(texts) {
       /`floats` could publish, and checks out `ref: v1\.1\.0`/],
     // The merger's re-review of #2885: each passed the gate before.
     ['the release job without its publish group', B,
-      replaceOnce(b, '    concurrency:\n      group: ' + PUBLISH_GROUP +
-        '\n      cancel-in-progress: false\n', ''),
+      replaceOnce(b, '    concurrency:\n' + PUBLISH_GROUP_YAML +
+        '      cancel-in-progress: false\n', ''),
       /release's concurrency is null/],
     ['the publish group cancelled in progress', B,
-      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n' +
-        '      cancel-in-progress: false\n', '      group: ' +
-        PUBLISH_GROUP + '\n      cancel-in-progress: true\n'),
+      replaceOnce(b, PUBLISH_GROUP_YAML +
+        '      cancel-in-progress: false\n', PUBLISH_GROUP_YAML +
+        '      cancel-in-progress: true\n'),
       /release's concurrency is .*"cancel-in-progress":true/],
     ['one publish group per run', B,
-      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
+      replaceOnce(b, PUBLISH_GROUP_YAML,
         '      group: publish-${{ github.run_id }}\n'),
       /release's concurrency is .*"publish-\$\{\{ github\.run_id/],
     // #3119's third review: per branch, main and M.N.x could publish one
@@ -2531,8 +2541,14 @@ function mutants(texts) {
         '            if false; then\n' +
         '              node tests/tools/release-floats.js --main-release \\\n'),
       /the fixed step \*Check the release is still this run's\* changed/],
+    // #3119's fourth review: the release output alone, not keyed on the
+    // kind, groups a develop push's skipped release job with a release.
+    ['the publish group not keyed on the kind', B,
+      replaceOnce(b, PUBLISH_GROUP_YAML, '      group: publish-${{ ' +
+        'needs.build.outputs.release || github.run_id }}\n'),
+      /release's concurrency is .*"publish-\$\{\{ needs\.build\.outputs\.release \|\|/],
     ['one publish group per branch again', B,
-      replaceOnce(b, '      group: ' + PUBLISH_GROUP + '\n',
+      replaceOnce(b, PUBLISH_GROUP_YAML,
         '      group: publish-${{ github.ref_name }}\n'),
       /release's concurrency is .*ref_name/],
     ['BASH_ENV for the whole of build-container.yml', B,
