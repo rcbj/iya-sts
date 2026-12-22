@@ -370,6 +370,16 @@ operation as it is and every store writes at once, as before.
   attribute of an entry do not refuse each other: the later one stands, as
   between two nodes. A value spent out of an entry needs its claim.
 * **The certificate authority** is not a part of a unit.
+* **Work on a crypto thread is its caller's** (`unit::carried()`, given to
+  `CryptoPool::carry()` in `Threads::start()`): it writes into the unit, and
+  the unit ends after it, also when the client has gone. A request the pool
+  refused is a 503, so it leaves nothing, whatever it had written. The
+  blocking threads carry no unit: only keys are made there, and nothing is
+  written.
+* **The policy repository's revisions** (`sts-pdp`, `revisions.rs`; not in
+  the runtime yet) are numbered by one task that every waiting request
+  shares, so it does not see what a unit has not committed. An act that
+  writes a policy and waits for its number has to wait after its commit.
 * **Step 5**: no call to a partner is made through `unit::outside()` yet, and
   no job runs in a unit. No bulk operation of the runtime declares its steps.
 

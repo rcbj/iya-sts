@@ -55,8 +55,13 @@ impl Committer for Failing {
 }
 
 async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
+    stack_with(atomic, json!({})).await
+}
+
+async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic } }),
+        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
+                "threads": threads }),
         HashMap::new(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
@@ -210,6 +215,138 @@ async fn a_code_presented_by_many_at_once_is_redeemed_once() {
         }
         statuses.sort_unstable();
         assert_eq!(statuses, [200, 400, 400, 400], "round {round}");
+    }
+    stack.stop().await;
+}
+
+/// THE CODE'S TOKENS COULD NOT BE SIGNED: the crypto threads refused, after
+/// the code was spent. The client is told to send it again, and it can.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_code_whose_request_was_shed_is_not_spent() {
+    let small = json!({ "crypto": 1, "cryptoQueueLimit": 1 });
+    let (stack, _) = stack_with(true, small).await;
+    a_resource_server(&stack);
+    // The realm's keys are made with the first of them.
+    a_code(&stack, "first");
+    let (status, body) = redeem(&stack, "first").await;
+    assert_eq!(status, 200, "{body}");
+    a_code(&stack, "one");
+    let release = full(&stack);
+    let (status, body) = redeem(&stack, "one").await;
+    assert_eq!(status, 503, "{body}");
+    drop(release);
+    idle(&stack).await;
+    let (status, body) = redeem(&stack, "one").await;
+    assert_eq!(status, 200, "{body}");
+    stack.stop().await;
+}
+
+// ---------------------------------------------------------------------------
+// The crypto threads.
+// ---------------------------------------------------------------------------
+
+/// Every crypto thread and every place to wait for one, taken until the
+/// sender is dropped.
+fn full(stack: &Stack) -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Arc::new(std::sync::Mutex::new(held));
+    let sizes = &stack.threads.sizes;
+    for _ in 0..sizes.crypto + sizes.crypto_queue {
+        let held = held.clone();
+        tokio::spawn(stack.threads.crypto.run(move || {
+            let held = held.lock().unwrap_or_else(|e| e.into_inner());
+            // An error is the sender gone, which is the release.
+            assert!(held.recv().is_err());
+        }));
+    }
+    release
+}
+
+/// Until the crypto threads have nothing left to do.
+async fn idle(stack: &Stack) {
+    for _ in 0..5000 {
+        let s = stack.threads.crypto.stats();
+        if s.busy == 0 && s.waiting == 0 {
+            return;
+        }
+        a_moment().await;
+    }
+    panic!("the crypto threads never came to rest");
+}
+
+/// What a request that writes on a crypto thread leaves, and its status.
+async fn written_there(atomic: bool, how: &'static str) -> (u16, bool) {
+    let small = json!({ "crypto": 1, "cryptoQueueLimit": 1 });
+    let (stack, store) = stack_with(atomic, small).await;
+    store.fails.store(how == "refused", Ordering::SeqCst);
+    let one = stack.clone();
+    let work = move || async move {
+        let writer = one.clone();
+        let write = move || writer.listener_keys.set("k", json!({ "n": 1 }));
+        one.threads.crypto.run(write).await.unwrap();
+        if how == "shed" {
+            let _release = full(&one);
+            // What a handler makes of it is not what the client is told.
+            assert!(one.threads.crypto.run(|| ()).await.is_err());
+        }
+        match how {
+            "500" | "shed" => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            _ => axum::http::StatusCode::OK,
+        }
+    };
+    let routes = axum::Router::new().route("/write", axum::routing::get(work));
+    let ask = Request::get("/write").body(Body::empty()).unwrap();
+    let response = stack.guard(routes).oneshot(ask).await.unwrap();
+    let kept = stack.listener_keys.get("k").is_some();
+    stack.stop().await;
+    (response.status().as_u16(), kept)
+}
+
+/// A write made on a crypto thread is the request's: kept with it, and gone
+/// with it when it failed, could not be stored, or was shed after it wrote.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_on_a_crypto_thread_is_the_requests() {
+    assert_eq!(written_there(true, "200").await, (200, true));
+    assert_eq!(written_there(true, "500").await, (500, false));
+    assert_eq!(written_there(true, "refused").await, (503, false));
+    assert_eq!(written_there(true, "shed").await, (503, false));
+    // Before units.
+    assert_eq!(written_there(false, "shed").await, (503, true));
+}
+
+/// THE CLIENT WENT AWAY while its work was on a crypto thread: that work
+/// runs to its end, and what it writes then is nobody's to keep.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_dropped_during_its_work_leaves_nothing() {
+    let (stack, _) = stack(true).await;
+    let (begun, begins) = std::sync::mpsc::channel::<()>();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let ends = Arc::new(std::sync::Mutex::new(Some((begun, held))));
+    let one = stack.clone();
+    let work = move || async move {
+        one.listener_keys.set("before", json!({ "n": 1 }));
+        let writer = one.clone();
+        let (begun, held) = ends.lock().unwrap().take().unwrap();
+        let write = move || {
+            begun.send(()).unwrap();
+            assert!(held.recv().is_err());
+            writer.listener_keys.set("after", json!({ "n": 1 }));
+        };
+        one.threads.crypto.run(write).await.unwrap();
+        axum::http::StatusCode::OK
+    };
+    let routes = axum::Router::new().route("/write", axum::routing::get(work));
+    let ask = Request::get("/write").body(Body::empty()).unwrap();
+    let asked = tokio::spawn(stack.guard(routes).oneshot(ask));
+    tokio::task::spawn_blocking(move || begins.recv().unwrap())
+        .await
+        .unwrap();
+    asked.abort();
+    assert!(asked.await.unwrap_err().is_cancelled());
+    drop(release);
+    idle(&stack).await;
+    for key in ["before", "after"] {
+        assert!(stack.listener_keys.get(key).is_none(), "{key} was kept");
     }
     stack.stop().await;
 }
