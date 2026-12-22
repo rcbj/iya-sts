@@ -441,3 +441,104 @@ async fn a_partners_door_is_shut_until_a_stream_is_registered() {
     assert_eq!((no.status, no.err().as_str()), (404, "invalid_request"));
     on.stop().await;
 }
+
+impl Service {
+    /// An operation of `/admin-api`, on a service that asks for no token.
+    async fn admin(&self, path: &str, body: Option<Json>) -> (u16, Json) {
+        let method = if body.is_some() { "POST" } else { "GET" };
+        let body = body.map_or(String::new(), |body| body.to_string());
+        let headers = [("Content-Type", "application/json")];
+        let said = self.send(method, path, &headers, &body).await;
+        assert!(said.status < 500, "{path}: {}", said.text);
+        (said.status, said.json())
+    }
+}
+
+fn without_a_token() -> Json {
+    json!({ "adminApi": { "authRequired": false } })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_administrator_reads_and_runs_a_stream() {
+    let on = Service::start(without_a_token()).await;
+    let ann = basic("ann");
+    let id = on.stream("/realm/acme", &ann).await;
+    // One realm's streams are not another's.
+    let status = json!({ "stream_id": id, "status": "paused" });
+    let (code, _) = on
+        .admin("/admin-api/ssf/status", Some(status.clone()))
+        .await;
+    assert_eq!(code, 400);
+    let at = "/realm/acme/admin-api/ssf";
+    let (code, said) = on.admin(&format!("{at}/status"), Some(status)).await;
+    assert_eq!((code, &said["ok"]), (200, &json!(true)), "{said}");
+    let act = |name: &'static str| {
+        on.admin_act(format!("{at}/{name}"), json!({ "stream_id": id }))
+    };
+    assert_eq!(act("verify").await.0, 200);
+    // It is a poll stream: nothing of it is dead.
+    assert_eq!(act("revive").await.0, 400);
+    let (_, view) = on.admin(&format!("{at}?stream={id}"), None).await;
+    let row = &view["streamDetail"][0];
+    assert_eq!(row["status"], "paused");
+    // The announcement, and the verification held while it is paused.
+    assert_eq!(row["queue"].as_array().unwrap().len(), 2, "{row}");
+    assert_eq!(act("delete").await.0, 200);
+    assert_eq!(act("delete").await.0, 400);
+    let (code, said) = act("nonsense").await;
+    assert_eq!(code, 400);
+    assert!(said["errors"][0].as_str().unwrap().contains("six are"));
+    on.stop().await;
+}
+
+impl Service {
+    async fn admin_act(&self, path: String, body: Json) -> (u16, Json) {
+        self.admin(&path, Some(body)).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn acts_at_once_are_all_kept_in_their_own_realm() {
+    const SENT: usize = 12;
+    let on = Arc::new(Service::start(without_a_token()).await);
+    let acts = (0..SENT).map(|n| {
+        let on = on.clone();
+        tokio::spawn(async move {
+            let asked = json!({
+                "type": "account-disabled", "payload": "{}",
+                "account_id": format!("person-{n}"),
+            });
+            let path = "/realm/acme/admin-api/risc/emit".to_string();
+            on.admin_act(path, asked).await
+        })
+    });
+    for one in acts.collect::<Vec<_>>() {
+        let (code, said) = one.await.unwrap();
+        assert_eq!(code, 200, "{said}");
+    }
+    let (_, there) = on.admin("/realm/acme/admin-api/risc", None).await;
+    assert_eq!(there["tracked"], SENT, "{there}");
+    let (_, here) = on.admin("/admin-api/risc", None).await;
+    assert_eq!(here["tracked"], 0);
+    let gone = "/realm/acme/admin-api/risc/clear".to_string();
+    assert_eq!(on.admin_act(gone, json!({})).await.0, 200);
+    let one = "/realm/acme/admin-api/risc/accounts?account=person-1";
+    let (_, said) = on.admin(one, None).await;
+    assert_eq!(said["account"], Json::Null);
+    Arc::into_inner(on).unwrap().stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_admin_operations_ask_for_a_token() {
+    let on = Service::start(json!({})).await;
+    let paths = ["ssf", "ssf/dead-letters", "caep", "risc", "signals"];
+    for path in paths {
+        let path = format!("/admin-api/{path}");
+        let no = on.ask("GET", &path, &basic("ann"), &json!({})).await;
+        assert_eq!(no.status, 401, "{path}: {}", no.text);
+    }
+    let body = r#"{"stream_id":"x"}"#;
+    let no = on.send("POST", "/admin-api/ssf/delete", &[], body);
+    assert_eq!(no.await.status, 401);
+    on.stop().await;
+}

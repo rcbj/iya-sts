@@ -21,6 +21,7 @@
 //! * the events of an account, a credential and a claim: what changes them
 //!   tells nobody here yet.
 
+mod admin;
 mod gate;
 mod here;
 mod jobs;
@@ -45,6 +46,8 @@ use serde_json::{json, Value as Json};
 use sts_audit::AuditLog;
 use sts_core::realm;
 use sts_core::realm_lifecycle::{BoxFuture, RetireContext, Retirer};
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_ssf::receivers::{ArrivalRefusal, SURFACES};
 use sts_ssf::streams::{self, StreamStore as _};
 use tokio::runtime::Handle;
@@ -345,6 +348,14 @@ impl Here {
 impl Family for Ssf {
     fn name(&self) -> &'static str {
         "ssf"
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        matches!(name, "ssf" | "caep" | "risc" | "signals")
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.administer(asked)
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

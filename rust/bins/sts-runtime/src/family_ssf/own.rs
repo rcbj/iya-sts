@@ -180,7 +180,15 @@ impl Here {
         let mut why = String::new();
         let kept = self.stores.create("internal", &mut |held| {
             match streams::create_stream(rules, &asker, &asked, held) {
-                Ok(record) => Some(record),
+                Ok(mut record) => {
+                    let said = "This is one of this service's own two \
+                                receivers. It was seeded at startup and is \
+                                an ORDINARY stream: pause it, narrow it or \
+                                delete it and it stays that way until a \
+                                restart.";
+                    streams::note(self.world(), &mut record, "created", said);
+                    Some(record)
+                }
                 Err(no) => {
                     why = no.errors.join(" ");
                     None

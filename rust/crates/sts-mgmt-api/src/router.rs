@@ -387,11 +387,12 @@ fn computes(method: &Method, path: &str) -> bool {
     };
     operations::find(method.as_str(), path)
         .and_then(|row| handler_of(row.operation))
-        .is_some_and(|handler| {
-            matches!(
-                handler,
-                Handler::UsersAction | Handler::RealmsAction | Handler::Family
-            )
+        .is_some_and(|handler| match handler {
+            Handler::UsersAction | Handler::RealmsAction => true,
+            Handler::Family => crate::families::acts_on_crypto(
+                crate::families::family_of(path),
+            ),
+            _ => false,
         })
 }
 

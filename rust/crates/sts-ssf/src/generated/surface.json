@@ -1180,5 +1180,76 @@
   "A `verified: true` on an Add Subject request is believed. There is no confirmation step here to skip.",
   "It sends nothing when a realm's authentication policy is TIGHTENED (Directory → Policies — a second factor required, a mechanism withdrawn). A live session keeps the level it was established at, and CAEP 1.0 has no event for \"the level this realm requires went up\": assurance-level-change says a subject's assurance moved, and it did not (#243).",
   "Streams are in memory and die with the process, like everything else this service mints — the signing key is regenerated on every start, so a restored queue would be tokens nothing can verify."
+ ],
+ "protocolEndpoints": [
+  {
+   "name": "What the Shared Signals surface is",
+   "methods": [
+    "GET"
+   ],
+   "url": "/ssf",
+   "route": "/ssf"
+  },
+  {
+   "name": "Transmitter configuration metadata",
+   "methods": [
+    "GET"
+   ],
+   "url": "/.well-known/ssf-configuration",
+   "route": "/.well-known/ssf-configuration"
+  },
+  {
+   "name": "The stream management API",
+   "methods": [
+    "DELETE",
+    "GET",
+    "PATCH",
+    "POST",
+    "PUT"
+   ],
+   "url": "/ssf/stream",
+   "route": "/ssf/stream"
+  },
+  {
+   "name": "A stream's status",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/ssf/status",
+   "route": "/ssf/status"
+  },
+  {
+   "name": "Add a subject to a stream",
+   "methods": [
+    "POST"
+   ],
+   "url": "/ssf/subjects/add",
+   "route": "/ssf/subjects/add"
+  },
+  {
+   "name": "Remove a subject from a stream",
+   "methods": [
+    "POST"
+   ],
+   "url": "/ssf/subjects/remove",
+   "route": "/ssf/subjects/remove"
+  },
+  {
+   "name": "Ask for a verification event",
+   "methods": [
+    "POST"
+   ],
+   "url": "/ssf/verify",
+   "route": "/ssf/verify"
+  },
+  {
+   "name": "Poll delivery (RFC 8936)",
+   "methods": [
+    "POST"
+   ],
+   "url": "/ssf/poll",
+   "route": "/ssf/poll"
+  }
  ]
 }

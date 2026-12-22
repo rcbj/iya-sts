@@ -19,20 +19,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use sts_cluster::schedule::BoxFuture;
 use sts_cluster::scheduler::ClaimRefused;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_ssf::owner::{self, Receiver};
+use sts_ssf::ports::World;
 use sts_ssf::push::{self, Answer, PushGate, PushRequest, PushResult, Turn};
 use sts_ssf::register;
 use sts_ssf::risc::Risc;
 use sts_ssf::streams::{self, StreamRefusal, StreamStore as _};
 use sts_ssf::transmit::{
-    self, Changed, Desk, Event, NewStatus, Placed, Prepared, Probe, PushJob,
-    Sent, Settled, TransmitRefusal,
+    self, BuiltSet, Changed, Desk, Event, NewStatus, Placed, Prepared, Probe,
+    PushJob, Sent, Settled, TransmitRefusal,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, Notify};
@@ -60,6 +61,9 @@ impl Outbound for NoDoor {
     }
 }
 
+/// A push under way; `None` where it was not made, or not settled.
+type Pushing = tokio::task::JoinHandle<Option<PushResult>>;
+
 /// This process's pushes.
 pub(super) struct Pushes {
     door: Arc<dyn Outbound>,
@@ -77,6 +81,15 @@ impl Pushes {
             waiting: Mutex::default(),
             ended: Notify::new(),
         }
+    }
+
+    /// `pushGateState()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn state(&self, world: World<'_>) -> Json {
+        let (active, waiting) = self.gate.state();
+        let (concurrency, backlog) = PushGate::limits(world);
+        json!({ "active": active, "waiting": waiting,
+                "concurrency": concurrency, "backlog": backlog })
     }
 
     /// Until nothing is being pushed or waits to be.
@@ -130,6 +143,97 @@ async fn before_the_next_try(wait_ms: f64) {
     tokio::time::sleep(Duration::from_millis(wait_ms as u64)).await;
 }
 
+fn not_stored() -> TransmitRefusal {
+    TransmitRefusal {
+        code: codes::STS_SSF_0168,
+        why: "The event was not pushed: what was written before it could not \
+              be stored just now. Try again."
+            .to_string(),
+        built: None,
+    }
+}
+
+fn not_changed(why: String) -> StreamRefusal {
+    StreamRefusal {
+        code: codes::STS_SSF_0168,
+        errors: vec![format!("The stream was not changed: {why}.")],
+    }
+}
+
+// The report of an event that was not put on a stream.
+fn refused(no: &TransmitRefusal) -> Json {
+    let mut out = json!({ "ok": false, "delivered": false, "jti": "" });
+    if let Some(set) = &no.built {
+        out["jti"] = json!(set.claims.get("jti"));
+        out["token"] = json!(set.token);
+        out["claims"] = json!(set.claims);
+    }
+    out["why"] = json!(no.why);
+    out
+}
+
+// A `TransmitReport`, once the push of it is over.
+fn report(
+    runtime: &Handle,
+    placed: &Placed,
+    set: &BuiltSet,
+    pushing: Option<Pushing>,
+) -> Json {
+    let mut out = json!({ "ok": true, "delivered": false,
+                              "jti": set.claims.get("jti") });
+    if !set.token.is_empty() {
+        out["token"] = json!(set.token);
+    }
+    out["claims"] = json!(set.claims);
+    let why = match placed {
+        Placed::Queued => {
+            "Queued. This is a poll stream, so nothing is sent until the \
+                 receiver asks at /ssf/poll."
+                .to_string()
+        }
+        Placed::Held { status } => {
+            out["held"] = json!(true);
+            format!(
+                "Held. This push stream is {status}, so the event is kept \
+                     and pushed when the stream is enabled again."
+            )
+        }
+        Placed::DeadLettered => {
+            out["ok"] = json!(false);
+            out["deadLettered"] = json!(true);
+            "This stream is DEAD — its pushes all failed for \
+                 ssf.deadStreamTimeoutS — so the event was put on its \
+                 dead-letter queue and not pushed. Revive it on /admin/ssf or \
+                 with POST /admin-api/ssf/revive."
+                .to_string()
+        }
+        Placed::Push(_) => {
+            let pushed = pushing.map(|task| runtime.block_on(task));
+            let result = match pushed {
+                Some(Ok(Some(result))) => result,
+                Some(Err(e)) => {
+                    tracing::error!(
+                        "{}ssf: a push stopped: {e}",
+                        tag(codes::STS_SSF_0056)
+                    );
+                    return refused(&not_stored());
+                }
+                _ => return refused(&not_stored()),
+            };
+            out["ok"] = json!(result.ok);
+            out["delivered"] = json!(result.ok);
+            out["status"] = json!(result.status);
+            if !result.ok {
+                out["deadLettered"] = json!(true);
+            }
+            out["err"] = json!(result.err);
+            result.why
+        }
+    };
+    out["why"] = json!(why);
+    out
+}
+
 /// The slot of one push, given back however the push ends.
 struct Slot<'a>(&'a Here);
 
@@ -159,6 +263,69 @@ impl Here {
         record: &Object,
         event: &Event,
     ) -> Result<Sent, TransmitRefusal> {
+        let done = self.put(runtime, record, event)?;
+        self.pushing(runtime, &done.placed);
+        Ok(done)
+    }
+
+    /// `transmit(record, asked, { now: true })`: the push waited for, and
+    /// what the management API answers of it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn transmit_now(
+        &self,
+        runtime: &Handle,
+        record: &Object,
+        event: &Event,
+    ) -> Json {
+        let one = std::slice::from_ref(record);
+        self.transmit_all_now(runtime, one, event)
+            .pop()
+            .unwrap_or_default()
+    }
+
+    /// The same on several streams, their pushes under way together.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn transmit_all_now(
+        &self,
+        runtime: &Handle,
+        records: &[Object],
+        event: &Event,
+    ) -> Vec<Json> {
+        let begun: Vec<_> = records
+            .iter()
+            .map(|record| {
+                self.put(runtime, record, event).map(|done| {
+                    let pushing = self.pushing(runtime, &done.placed);
+                    (done, pushing)
+                })
+            })
+            .collect();
+        begun
+            .into_iter()
+            .map(|one| match one {
+                Ok((done, pushing)) => {
+                    report(runtime, &done.placed, &done.set, pushing)
+                }
+                Err(no) => refused(&no),
+            })
+            .collect()
+    }
+
+    // The push an event is owed, begun.
+    fn pushing(&self, runtime: &Handle, placed: &Placed) -> Option<Pushing> {
+        match placed {
+            Placed::Push(job) => Some(self.push(runtime, job.as_ref().clone())),
+            _ => None,
+        }
+    }
+
+    // The event built, signed and queued, and the registers told.
+    fn put(
+        &self,
+        runtime: &Handle,
+        record: &Object,
+        event: &Event,
+    ) -> Result<Sent, TransmitRefusal> {
         let issuer = self.issuer(None);
         let desk = Desk {
             world: self.world(),
@@ -175,18 +342,10 @@ impl Here {
                 "{}ssf: a Security Event Token was not sent: {e}",
                 tag(codes::STS_SSF_0168)
             );
-            Err(TransmitRefusal {
-                code: codes::STS_SSF_0168,
-                why: "The event was not pushed: what was written before \
-                          it could not be stored just now. Try again."
-                    .to_string(),
-            })
+            Err(not_stored())
         })?;
         if done.placed != Placed::DeadLettered {
             self.note_sent(record, &done, event);
-        }
-        if let Placed::Push(job) = &done.placed {
-            self.push(runtime, job.as_ref().clone());
         }
         Ok(done)
     }
@@ -195,7 +354,7 @@ impl Here {
     // nothing for an event of the other's.
     fn note_sent(&self, record: &Object, sent: &Sent, event: &Event) {
         let id = record["stream_id"].as_str().unwrap_or("");
-        let claims = json!(sent.claims);
+        let claims = json!(sent.set.claims);
         let world = self.world();
         let session = sts_ssf::caep::session_id_of(&claims["sub_id"]);
         if !session.is_empty() {
@@ -228,12 +387,57 @@ impl Here {
         record: &Object,
         to: NewStatus<'_>,
     ) -> Result<Changed, StreamRefusal> {
-        let id = record["stream_id"].as_str().unwrap_or("").to_string();
-        let broken = |why: String| StreamRefusal {
-            code: codes::STS_SSF_0168,
-            errors: vec![format!("The stream was not changed: {why}.")],
+        let (changed, _) = self.change_to(runtime, record, to)?;
+        if let Some(Ok(placed)) = &changed.announced {
+            self.pushing(runtime, placed);
+        }
+        self.drain_after(runtime, &changed)?;
+        Ok(changed)
+    }
+
+    /// The same, with the push of the announcement waited for: the stream
+    /// now, and the announcement's report, `null` where there was none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn change_status_now(
+        &self,
+        runtime: &Handle,
+        record: &Object,
+        to: NewStatus<'_>,
+    ) -> Result<(Changed, Json), StreamRefusal> {
+        let (changed, set) = self.change_to(runtime, record, to)?;
+        let report = match (&changed.announced, &set) {
+            (Some(Ok(placed)), Some(set)) => {
+                report(runtime, placed, set, self.pushing(runtime, placed))
+            }
+            (Some(Err(no)), _) => refused(no),
+            _ => Json::Null,
         };
-        let owner = self.owner_of(record).map_err(broken)?;
+        self.drain_after(runtime, &changed)?;
+        Ok((changed, report))
+    }
+
+    fn drain_after(
+        &self,
+        runtime: &Handle,
+        changed: &Changed,
+    ) -> Result<(), StreamRefusal> {
+        if changed.drain {
+            let id = changed.record["stream_id"].as_str().unwrap_or("");
+            let owner = self.owner_of(&changed.record).map_err(not_changed)?;
+            self.drain(runtime, &owner, id);
+        }
+        Ok(())
+    }
+
+    // The change, its announcement placed and nothing pushed yet.
+    fn change_to(
+        &self,
+        runtime: &Handle,
+        record: &Object,
+        to: NewStatus<'_>,
+    ) -> Result<(Changed, Option<BuiltSet>), StreamRefusal> {
+        let id = record["stream_id"].as_str().unwrap_or("").to_string();
+        let owner = self.owner_of(record).map_err(not_changed)?;
         let world = self.world();
         let mut refused = None;
         let mut told: Option<(Prepared, String)> = None;
@@ -252,7 +456,7 @@ impl Here {
                 record,
                 event,
             )
-            .map_err(|e| broken(e.to_string()))?;
+            .map_err(|e| not_changed(e.to_string()))?;
             let signed = ready.and_then(|ready| {
                 let token =
                     runtime.block_on(transmit::sign(world, self, &ready))?;
@@ -274,7 +478,7 @@ impl Here {
                 told.as_ref().map(|(r, t)| (r, t.as_str())),
             )
         })
-        .map_err(|e| broken(e.to_string()))??;
+        .map_err(|e| not_changed(e.to_string()))??;
         if let Some(no) = refused {
             changed.announced = Some(Err(no));
         }
@@ -282,9 +486,6 @@ impl Here {
             Some(Ok(placed)) => {
                 if *placed != Placed::DeadLettered {
                     self.audit_announcement(&id, told.as_ref());
-                }
-                if let Placed::Push(job) = placed {
-                    self.push(runtime, job.as_ref().clone());
                 }
             }
             Some(Err(no)) => self.audit(json!({
@@ -300,10 +501,11 @@ impl Here {
             })),
             None => {}
         }
-        if changed.drain {
-            self.drain(runtime, &owner, &id);
-        }
-        Ok(changed)
+        let set = told.map(|(ready, token)| BuiltSet {
+            claims: ready.claims,
+            token,
+        });
+        Ok((changed, set))
     }
 
     fn audit_announcement(&self, id: &str, told: Option<&(Prepared, String)>) {
@@ -338,7 +540,11 @@ impl Here {
                     .await
                 };
                 match next {
-                    Some(Ok(Some(job))) => me.push_one(job).await,
+                    Some(Ok(Some(job))) => {
+                        if me.push_one(job).await.is_none() {
+                            return;
+                        }
+                    }
                     Some(Err(e)) => {
                         tracing::warn!(
                             "{}ssf: a held event was not read: {e}",
@@ -372,14 +578,15 @@ impl Here {
             .ok()
     }
 
-    fn push(&self, runtime: &Handle, job: PushJob) {
+    fn push(&self, runtime: &Handle, job: PushJob) -> Pushing {
         let me = self.clone();
         let one = realm::current();
-        runtime.spawn(realm::run(one, async move { me.push_one(job).await }));
+        runtime.spawn(realm::run(one, async move { me.push_one(job).await }))
     }
 
-    // `pushEntry()`: one event POSTed, and its stream settled.
-    async fn push_one(&self, job: PushJob) {
+    // `pushEntry()`: one event POSTed, and its stream settled. `None` where
+    // it was not made, or not settled.
+    async fn push_one(&self, job: PushJob) -> Option<PushResult> {
         // What was written before the push is stored first (STS-SSF-0168):
         // the event stays queued where it could not be.
         if let Err(e) = self.shared.deps.persistence.settle_writes().await {
@@ -388,14 +595,15 @@ impl Here {
                  was written before it could not be committed ({e}).",
                 tag(codes::STS_SSF_0168)
             );
-            return;
+            return None;
         }
         let result = self.deliver(&job).await;
         let me = self.clone();
-        let done = self.apart(move |runtime| me.settle(runtime, &job, &result));
-        if done.await.is_none() {
-            tracing::debug!("ssf: a push was not settled.");
-        }
+        self.apart(move |runtime| {
+            me.settle(runtime, &job, &result);
+            result
+        })
+        .await
     }
 
     // The request, its turn and its retries.

@@ -69,16 +69,35 @@ fn stream_updated() -> String {
 }
 
 /// Why an event was not put on a stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TransmitRefusal {
     pub code: ErrorCode,
     pub why: String,
+    /// The event, where it was signed before it was refused.
+    pub built: Option<Box<BuiltSet>>,
+}
+
+/// An event's claims, and the token they were signed as ('' where a dead
+/// stream's was not signed).
+#[derive(Clone, PartialEq)]
+pub struct BuiltSet {
+    pub claims: Object,
+    pub token: String,
+}
+
+impl std::fmt::Debug for BuiltSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BuiltSet")
+            .field("jti", &self.claims.get("jti"))
+            .finish_non_exhaustive()
+    }
 }
 
 fn refuse(code: ErrorCode, why: impl Into<String>) -> TransmitRefusal {
     TransmitRefusal {
         code,
         why: why.into(),
+        built: None,
     }
 }
 
@@ -861,7 +880,7 @@ pub struct Desk<'a> {
 /// [`crate::risc::Risc::note_transmitted`] are owed its claims.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sent {
-    pub claims: Object,
+    pub set: BuiltSet,
     pub placed: Placed,
 }
 
@@ -885,7 +904,7 @@ pub async fn transmit(
                 row.map_or("undefined", |row| row.name)
             ),
             json!({
-                "jti": sent.claims.get("jti"),
+                "jti": sent.set.claims.get("jti"),
                 "type": event.uri,
                 "subject": event.subject.as_ref()
                     .map(subjects::describe_subject).unwrap_or_default(),
@@ -965,8 +984,17 @@ async fn attempt(
     let placed = streams::change(desk.store, &ready.stream_id, |unit| {
         place(world, reach, &owner, unit, &ready, &token)
     })?;
-    Ok(placed.map(|placed| Sent {
+    let set = BuiltSet {
         claims: ready.claims,
-        placed,
-    }))
+        token,
+    };
+    Ok(match placed {
+        Ok(placed) => Ok(Sent { set, placed }),
+        Err(mut no) => {
+            if no.code == codes::STS_SSF_0030 {
+                no.built = Some(Box::new(set));
+            }
+            Err(no)
+        }
+    })
 }

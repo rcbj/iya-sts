@@ -55,6 +55,12 @@ pub trait Family: Send + Sync {
         Vec::new()
     }
 
+    /// Whether an operation of `/admin-api/<name>` is this family's: Shared
+    /// Signals answers its two profiles' and the inbox's.
+    fn administers(&self, name: &str) -> bool {
+        self.name() == name
+    }
+
     /// An operation of its console page. `None` for one it does not have,
     /// which is answered as a route that is not there. It is asked while
     /// the request holds the registers' lock, so it may read and may not
@@ -256,7 +262,7 @@ impl Families {
     pub fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         self.0
             .iter()
-            .find(|f| f.name() == asked.family)
+            .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
     }
 }

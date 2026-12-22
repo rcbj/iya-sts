@@ -40,6 +40,8 @@ pub mod account_signals;
 pub mod application_sessions;
 pub mod auth;
 pub mod caep;
+pub mod console;
+pub mod dead_letter_report;
 pub mod events;
 pub mod model;
 pub mod owner;

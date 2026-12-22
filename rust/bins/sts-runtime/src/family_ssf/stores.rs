@@ -21,6 +21,7 @@ use serde_json::{Map, Value as Json};
 use sts_core::realm;
 use sts_core::realm_store::{RealmMap, RealmView, StoreSpec};
 use sts_core::settings::Settings;
+use sts_ssf::dead_letter_report::Sweeps;
 use sts_ssf::queue::QUEUED_KEEP_MS;
 use sts_ssf::receivers::INBOX_KEEP_MS;
 use sts_ssf::register::{Register, Rows, StoreError};
@@ -116,6 +117,8 @@ pub(super) struct Stores {
     /// The management API's: it declares the handle, and its three surfaces
     /// read what is put here.
     pub announcements: RealmMap<Json>,
+    /// What this process's sweeps did, by realm.
+    sweeps: Mutex<HashMap<String, Sweeps>>,
     /// What this process made dead letters of since its last sweep.
     new_letters: Mutex<HashMap<String, NewLetters>>,
     stream_turns: Turns,
@@ -184,6 +187,7 @@ impl Stores {
             partner_locks: plain("ssf.relationshipLocks"),
             blocks: plain("federation.signalBlocks"),
             announcements: d.announcements.clone(),
+            sweeps: Mutex::default(),
             new_letters: Mutex::default(),
             stream_turns: Turns::default(),
             caep_turns: Turns::default(),
@@ -200,8 +204,20 @@ impl Stores {
             ] {
                 turns.forget(id);
             }
+            gone.sweeps
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(id);
         }));
         stores
+    }
+
+    /// This process's sweeps of the ambient realm.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_sweeps<R>(&self, work: impl FnOnce(&mut Sweeps) -> R) -> R {
+        let mut all =
+            self.sweeps.lock().unwrap_or_else(PoisonError::into_inner);
+        work(all.entry(realm::current_id()).or_default())
     }
 
     /// The new dead letters of the ambient realm, and the count begun again.
@@ -292,6 +308,57 @@ impl Stores {
         write(&view, key, before.as_ref(), now);
     }
 
+    /// The CAEP register's rows as they are now, the oldest first.
+    /// A hot path, so it carries no span.
+    pub fn caep_rows(&self) -> Rows {
+        rows_of(&self.caep.in_realm(&realm::current_id()))
+    }
+
+    /// Every stream with what it holds, as they are now, and the dead
+    /// letters of streams that are gone: for a report, which changes none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn units(&self) -> (Vec<StreamUnit>, Vec<(String, Object)>) {
+        let here = realm::current_id();
+        let mut queued = by_stream(&self.queued.in_realm(&here));
+        let mut letters = by_stream(&self.letters.in_realm(&here));
+        let units = self
+            .streams
+            .in_realm(&here)
+            .entries()
+            .into_iter()
+            .map(|(id, row)| StreamUnit {
+                record: Some(object(row)),
+                queue: queued.shift_remove(&id).unwrap_or_default(),
+                letters: letters.shift_remove(&id).unwrap_or_default(),
+            })
+            .collect();
+        let orphans = letters
+            .into_iter()
+            .flat_map(|(id, rows)| {
+                rows.into_values().map(move |row| (id.clone(), row))
+            })
+            .collect();
+        (units, orphans)
+    }
+
+    /// The SETs a surface took in, the oldest first, with their keys.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn inbox_of(&self, surface: &str) -> Vec<(String, Object)> {
+        let under = format!("{surface}|");
+        let view = self.inbox.in_realm(&realm::current_id());
+        let mut out: Vec<(String, Object)> =
+            pick(&view, |key, _| key.starts_with(&under))
+                .into_iter()
+                .map(|(key, row)| (key, object(row)))
+                .collect();
+        out.sort_by(|a, b| {
+            field(&a.1, "at")
+                .cmp(&field(&b.1, "at"))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        out
+    }
+
     /// The register's rows as they are now, for a question.
     /// A hot path, so it carries no span.
     pub fn risc_rows(&self) -> Rows {
@@ -362,6 +429,20 @@ fn rows_of(view: &RealmView<Json>) -> Rows {
         .into_iter()
         .map(|(key, row)| (key, object(row)))
         .collect()
+}
+
+// Rows kept as `<stream_id> <jti>`, by stream and then by `jti`.
+fn by_stream(
+    view: &RealmView<Json>,
+) -> IndexMap<String, IndexMap<String, Object>> {
+    let mut out: IndexMap<String, IndexMap<String, Object>> = IndexMap::new();
+    for (key, row) in view.entries() {
+        let (id, jti) = key.split_once(' ').unwrap_or((&key, ""));
+        out.entry(id.to_string())
+            .or_default()
+            .insert(jti.to_string(), object(row));
+    }
+    out
 }
 
 fn write(

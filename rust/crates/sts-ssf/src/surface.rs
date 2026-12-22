@@ -28,6 +28,75 @@ static SURFACE: LazyLock<Json> = LazyLock::new(|| {
     )
 });
 
+/// `caepEventTypes()` and `riscEventTypes()`: a profile's event types with
+/// their members.
+#[tracing::instrument(level = "debug", skip(world))]
+pub fn catalogue(world: World<'_>, family: &str) -> Json {
+    let supported = events::supported_event_uris(world);
+    let none = Vec::new();
+    let said = SURFACE["eventTypes"].as_array().unwrap_or(&none);
+    events::family(family)
+        .map(|row| {
+            let words = said.iter().find(|one| one["uri"] == row.uri);
+            let members: Vec<Json> = row
+                .members
+                .iter()
+                .map(|member| {
+                    let what = words
+                        .and_then(|one| one["members"].as_array())
+                        .and_then(|all| {
+                            all.iter().find(|m| m["name"] == member.name)
+                        })
+                        .map(|m| m["what"].clone());
+                    json!({
+                        "name": member.name, "required": member.required,
+                        "type": member.kind, "values": member.values,
+                        "what": what,
+                    })
+                })
+                .collect();
+            let required: Vec<&str> = row
+                .members
+                .iter()
+                .filter(|member| member.required)
+                .map(|member| member.name)
+                .collect();
+            let mut out = json!({
+                "uri": row.uri, "name": row.name,
+                "short": row.uri.rsplit('/').next(),
+                "subject": row.subject,
+            });
+            if family == "risc" {
+                out["subjectFormats"] =
+                    json!(row.subject_formats.clone().unwrap_or_default());
+                out["deprecated"] = json!(row.deprecated.unwrap_or(""));
+            }
+            out["offered"] = json!(supported.iter().any(|u| u == row.uri));
+            out["members"] = json!(members);
+            out["required"] = json!(required);
+            out["what"] = words.map_or(Json::Null, |one| one["what"].clone());
+            out
+        })
+        .collect()
+}
+
+/// `protocolEndpoints` of `GET /admin-api/ssf`, under `base`.
+#[tracing::instrument(level = "debug")]
+pub fn protocol_endpoints(base: &str) -> Json {
+    let none = Vec::new();
+    SURFACE["protocolEndpoints"]
+        .as_array()
+        .unwrap_or(&none)
+        .iter()
+        .map(|row| {
+            let mut row = row.clone();
+            let path = row["url"].as_str().unwrap_or("").to_string();
+            row["url"] = json!(format!("{base}{path}"));
+            row
+        })
+        .collect()
+}
+
 /// What the runtime says of its realm.
 pub struct Situation<'a> {
     /// `baseUrlOf(req)`.

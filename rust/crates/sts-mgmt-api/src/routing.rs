@@ -173,7 +173,27 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScep
         | Operation::GetScepMonitor
         | Operation::GetScim
-        | Operation::GetScimMonitor => Some(Handler::Family),
+        | Operation::GetScimMonitor
+        | Operation::GetSsf
+        | Operation::GetSsfDeadLetters
+        | Operation::SetSsfStreamStatus
+        | Operation::TransmitSsfEvent
+        | Operation::DeleteSsfStream
+        | Operation::ReviveSsfStream
+        | Operation::VerifySsfStream
+        | Operation::ClearSsfDeadLetters
+        | Operation::GetCaep
+        | Operation::GetCaepSessions
+        | Operation::EmitCaepEvent
+        | Operation::ResetCaepSession
+        | Operation::ClearCaepSessions
+        | Operation::GetRisc
+        | Operation::GetRiscAccounts
+        | Operation::EmitRiscEvent
+        | Operation::ResetRiscAccount
+        | Operation::ClearRiscAccounts
+        | Operation::GetSignals
+        | Operation::ClearSignalsInbox => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -190,7 +210,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
-        | "/admin-api/scep/:action" => Some(Handler::Family),
+        | "/admin-api/scep/:action"
+        | "/admin-api/ssf/:action"
+        | "/admin-api/caep/:action"
+        | "/admin-api/risc/:action"
+        | "/admin-api/signals/:action" => Some(Handler::Family),
         _ => None,
     }
 }

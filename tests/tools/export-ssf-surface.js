@@ -8,7 +8,8 @@
 // ---------------------------------------------------------------------------
 // WHAT SHARED SIGNALS SAYS OF ITSELF, FOR `sts-ssf` (#444): the document
 // `GET /ssf` answers, as `ssf/ssf.ts`'s `description()` builds it, without
-// what a realm's settings and streams decide. The Rust port reads Node's own
+// what a realm's settings and streams decide, and the endpoints
+// `admin-core/protocol_endpoints.ts` lists for /admin/ssf. The Rust port reads Node's own
 // sentences from `rust/crates/sts-ssf/src/generated/surface.json` and no
 // sentence is written twice.
 //
@@ -48,6 +49,8 @@ function surface() {
                   return this.headers[String(name).toLowerCase()];
                 } };
   const said = mod('ssf/ssf').description(req);
+  const page = mod('admin-core/protocol_endpoints').forPage(req,
+                                                            '/admin/ssf');
   const out = {
     delivery: said.delivery,
     push: { note: said.push.note, transport: said.push.transport },
@@ -59,7 +62,12 @@ function surface() {
       return Object.assign({}, row, { path: row.path.replace(base, '') });
     }),
     reachableNegatives: said.reachableNegatives,
-    doesNotDo: said.doesNotDo
+    doesNotDo: said.doesNotDo,
+    // What `GET /admin-api/ssf` adds as `protocolEndpoints`.
+    protocolEndpoints: (page || []).map(function (row) {
+      return Object.assign({}, row,
+                           { url: String(row.url).replace(base, '') });
+    })
   };
   log.debug("Leaving surface().");
   return out;

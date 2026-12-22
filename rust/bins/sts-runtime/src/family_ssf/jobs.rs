@@ -14,6 +14,7 @@ use sts_cluster::scheduler::ClaimRefused;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_ssf::ports::Clock as _;
 use sts_ssf::streams::{self, StreamStore as _};
 use sts_ssf::transmit::{self, Event, NewStatus, Upkeep};
 use sts_ssf::{events, owner, queue};
@@ -288,6 +289,20 @@ impl Here {
             .collect();
         let here = realm::current_id();
         let letters: usize = new.by_stream.values().sum();
+        let now = self.now_ms() as f64;
+        let due = dead.iter().filter(|record| {
+            record.get("nextProbeAtMs").and_then(Json::as_f64) <= Some(now)
+        });
+        let did = [
+            ("held", all.held),
+            ("letters", letters),
+            ("expired", all.expired),
+            ("orphaned", all.orphaned),
+            ("trimmed", all.trimmed),
+            ("deadStreams", dead.len()),
+            ("probes", due.count()),
+        ];
+        self.stores.with_sweeps(|kept| kept.note(world, &did));
         if letters > 0 || all.trimmed > 0 {
             let mut most: Vec<_> = new.by_stream.iter().collect();
             most.sort_by(|a, b| b.1.cmp(a.1));

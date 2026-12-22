@@ -40,8 +40,9 @@ pub(super) struct Emitted {
 }
 
 impl Here {
-    // The streams that take an event.
-    fn takers(
+    /// The streams that take an event.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn takers(
         &self,
         uri: &str,
         subject: Option<&Json>,
@@ -84,7 +85,9 @@ impl Here {
         }
     }
 
-    fn event_of(
+    /// The event, with a `txn` of its own.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn event_of(
         &self,
         uri: &str,
         payload: &Payload,
