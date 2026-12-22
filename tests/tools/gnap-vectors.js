@@ -23,7 +23,18 @@
 //             sets for what is raised;
 //   rights    the judge over a catalogue and verdicts made here, with the
 //             question it put to the policy;
-//   merge     pairs of copies of one grant.
+//   merge     pairs of copies of one grant;
+//   fields    structured field values, well formed and mangled;
+//   digests   Content-Digest fields over a body;
+//   keys      the key a member presents, changed one place at a time, over
+//             every algorithm, as a JWK, a certificate, a thumbprint and a
+//             reference;
+//   proofs    requests proved by every method and algorithm, then altered,
+//             and the two halves of a key rotation;
+//   bindings  a certificate and the application it is held to;
+//   pushes    addresses a push finish names, under each setting.
+//
+// The keys are made for each run and only their public halves are written.
 //
 // What is random is drawn from a seeded generator, so two runs write the
 // same file. A builder is a tool, not service code, and logs nothing.
@@ -791,14 +802,799 @@ function mergeVectors(at) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Client keys and their proofs.
+// ---------------------------------------------------------------------------
+
+const NOW = 1790000000;
+const BASE = 'https://as.example';
+const OCTET = Buffer.from('0123456789abcdef0123456789abcdef');
+
+function b64u(value) {
+  return Buffer.from(value).toString('base64url');
+}
+
+function fieldVectors(at) {
+  const sf = at('common/structured_fields');
+  const random = generator(8941);
+  const seeds = ['a, b;c, (d "e");f=1', 'sha-256=:AAEC:, x', '1.5, -2, ?0',
+    '"a\\"b\\\\c";x="y"', 'sig1=("@method" "@target-uri";req);created=1;' +
+      'keyid="k"', 'a=1, a=2, b;q=0.500', '(  )', '()', '( a b )', '(a b',
+    '(a"b")', ':AA==:', ':AA:', ':A:', ':AAA==:', ':A=A:', ':AB CD:', '?1',
+    '?2', '?', '-', '--1', '1.', '1.2345', '1234567890123456',
+    '123456789012345', '1234567890123.1', '123456789012.125', '0.5', '-0.0',
+    '00012', '"abc', '"a\\', '"a\\n"', '"\u00e9"', 'caf\u00e9',
+    'a,', 'a ,b', 'a\t,\tb', 'a b', 'A', 'a.b/c:d', '*a', '*a=1', 'a=',
+    'a;;b', 'a; b=1', 'a;b =1', 'a;B', '_a', '', ' ', '  a  ', ',', ';a',
+    '1;a;a=2', 'a=(1 2);x, b=?1;y', '9.9995', '-1.0005'];
+  const alphabet = 'ab1 .-"\\:?=;,()*A/+\t_'.split('');
+  const inputs = seeds.slice();
+  for (let i = 0; i < 6000; i++) {
+    const letters = random.pick(seeds).split('');
+    for (let k = random.upto(3); k >= 0; k--) {
+      const where = random.upto(letters.length + 1);
+      letters.splice(where, random.upto(2), random.pick(alphabet));
+    }
+    inputs.push(letters.join(''));
+  }
+  const kinds = { list: ['parseList', 'serializeList'],
+                  dictionary: ['parseDictionary', 'serializeDictionary'],
+                  item: ['parseItem', 'serializeItem'] };
+  const out = [];
+  inputs.forEach(function (input) {
+    Object.keys(kinds).forEach(function (kind) {
+      const row = { kind: kind, input: input };
+      try {
+        const read = sf[kinds[kind][0]](input);
+        row.text = sf[kinds[kind][1]](read);
+      } catch (e) {
+        row.why = e.message;
+      }
+      out.push(row);
+    });
+  });
+  return out;
+}
+
+function digestVectors(at) {
+  const stsCrypto = at('common/crypto');
+  const errorCodes = at('common/error_codes');
+  const body = '{"a":1}';
+  const right = stsCrypto.contentDigest(body, 'sha-256');
+  const long = stsCrypto.contentDigest(body, 'sha-512');
+  const values = [undefined, '', ' ', right, long, right + ', ' + long,
+    right.replace(/:.{4}/, ':AAAA'), right + ', sha-512=:AAAA:',
+    'sha-256=abc', 'sha-256', 'sha-256="x"', 'sha-256=()', 'md5=:AAAA:',
+    'sha-256=:AAAA', 'SHA-256=:AAAA:', 'sha-256=:AAAA:, ' + right,
+    right + ', sha-256=:AAAA:', right + ';x=1', 'x=1, ' + right];
+  const out = [];
+  values.forEach(function (value) {
+    [['sha-256'], ['sha-512'], ['sha-256', 'sha-512'],
+     ['md5']].forEach(function (accepted) {
+      const got = stsCrypto.verifyContentDigest(value, Buffer.from(body),
+                                                { accepted: accepted });
+      out.push({ value: value, body: body, accepted: accepted,
+                 out: got.ok ? { ok: true }
+                   : { code: errorCodes.codeOf(got), why: got.why } });
+    });
+  });
+  return out;
+}
+
+// One DER element.
+function der(tag, parts) {
+  const content = Buffer.concat([].concat(parts));
+  const n = content.length;
+  const length = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
+  return Buffer.concat([Buffer.from([tag].concat(length)), content]);
+}
+
+// A certificate over any key. Its signature is not one: nothing read here
+// asks who signed it.
+function certificateOver(spki, cn, serial) {
+  const oid = function (hex) {
+    return der(0x06, Buffer.from(hex, 'hex'));
+  };
+  const name = der(0x30, der(0x31, der(0x30, [oid('550403'),
+                                             der(0x0c, Buffer.from(cn))])));
+  const algorithm = der(0x30, oid('2a8648ce3d040302'));
+  const time = function (text) {
+    return der(0x17, Buffer.from(text));
+  };
+  const body = der(0x30, [der(0xa0, der(0x02, Buffer.from([2]))),
+    der(0x02, Buffer.from([serial])), algorithm, name,
+    der(0x30, [time('250101000000Z'), time('490101000000Z')]), name, spki]);
+  return der(0x30, [body, algorithm,
+                    der(0x03, Buffer.concat([Buffer.from([0]),
+                                             Buffer.alloc(64, 1)]))]);
+}
+
+const CLASSICAL = [
+  ['RS256', 'rsa', { modulusLength: 2048 }],
+  ['RS512', 'rsa', { modulusLength: 2048 }],
+  ['PS256', 'rsa', { modulusLength: 2048 }],
+  ['PS512', 'rsa', { modulusLength: 2048 }],
+  ['ES256', 'ec', { namedCurve: 'P-256' }],
+  ['ES384', 'ec', { namedCurve: 'P-384' }],
+  ['ES512', 'ec', { namedCurve: 'P-521' }],
+  ['EdDSA', 'ed25519', {}],
+  ['EdDSA', 'ed448', {}]
+];
+
+// Every kind of client key: how it signs, and the members that name it.
+function clientKeys(at) {
+  const nodeCrypto = require('crypto');
+  const stsCrypto = at('common/crypto');
+  const pqJose = at('common/pq_jose');
+  const registry = at('common/crypto_impl/algorithm_registry');
+  const spkiOf = function (pem) {
+    return Buffer.from(String(pem).replace(/-----[^-]+-----/g, '')
+      .replace(/\s+/g, ''), 'base64');
+  };
+  let serial = 1;
+  const made = CLASSICAL.map(function (row) {
+    const pair = nodeCrypto.generateKeyPairSync(row[1], row[2]);
+    return { alg: row[0], jwk: pair.publicKey.export({ format: 'jwk' }),
+             signer: pair.privateKey,
+             spki: pair.publicKey.export({ type: 'spki', format: 'der' }) };
+  }).concat(registry.postQuantumJoseNames().map(function (alg) {
+    const pair = pqJose.generate(alg);
+    return { alg: alg, jwk: { kty: 'AKP', alg: alg, pub: b64u(pair.pub) },
+             signer: pair.priv,
+             spki: spkiOf(stsCrypto.pqcX509PublicPem(
+               String(registry.spelling(alg, 'x509')), pair.pub)) };
+  }));
+  return made.map(function (one, i) {
+    const cert = certificateOver(one.spki, 'client-' + i, serial++);
+    return Object.assign(one, { cert: cert, jwk: Object.assign(
+      { kid: 'k' + i, alg: one.alg }, one.jwk) });
+  });
+}
+
+function keyMember(key, proof) {
+  return { proof: proof, jwk: key.jwk };
+}
+
+function keyVectors(at, made) {
+  const errorCodes = at('common/error_codes');
+  const keys = at('gnap/gnap_keys');
+  const nodeCrypto = require('crypto');
+  const stsCrypto = at('common/crypto');
+  const answer = answers(errorCodes);
+  const rsa = made[0];
+  const curve = made[4];
+  const pem = function (bytes) {
+    return '-----BEGIN CERTIFICATE-----\n' + bytes.toString('base64') +
+      '\n-----END CERTIFICATE-----\n';
+  };
+  const small = nodeCrypto.generateKeyPairSync('ec',
+                                               { namedCurve: 'secp256k1' });
+  const documents = [];
+  made.forEach(function (key) {
+    documents.push(keyMember(key, 'httpsig'),
+                   { proof: 'mtls', cert: pem(key.cert) },
+                   { proof: 'mtls', 'cert#S256':
+                       stsCrypto.certificateThumbprint(key.cert) });
+    made.forEach(function (other) {
+      documents.push({ proof: 'jws', jwk: Object.assign({}, key.jwk,
+                                                { alg: other.alg }) });
+    });
+  });
+  [keyMember(curve, 'httpsig'), keyMember(rsa, { method: 'httpsig',
+     alg: 'rsa-v1_5-sha256', 'content-digest-alg': 'sha-512' }),
+   keyMember(made[7], 'jwsd'), keyMember(made[9], 'jws'),
+   { proof: 'mtls', cert: curve.cert.toString('base64') },
+   { proof: 'mtls', 'cert#S256': 'A'.repeat(43) }].forEach(function (one) {
+    variants(one).forEach(function (variant) {
+      documents.push(variant);
+    });
+  });
+  ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k', 'priv'].forEach(
+    function (name) {
+      documents.push({ proof: 'jws',
+                       jwk: Object.assign({}, curve.jwk, { [name]: null }) });
+    });
+  ['mtls', 'jwsd', 'jws', 'toString', 'constructor'].forEach(
+    function (method) {
+      documents.push(keyMember(curve, method),
+                     keyMember(curve, { method: method, alg: 'x',
+                                        'content-digest-alg': 'y' }));
+    });
+  documents.push(
+    { proof: 'httpsig', jwk: curve.jwk, cert: pem(curve.cert) },
+    { proof: 'httpsig' }, { proof: 'httpsig', cert: pem(curve.cert) + 'AA' },
+    { proof: 'httpsig', cert: pem(curve.cert.subarray(0, 100)) },
+    { proof: 'mtls', cert: certificateOver(small.publicKey.export(
+      { type: 'spki', format: 'der' }), 'k1', 99).toString('base64') },
+    { proof: 'jws', jwk: { kty: 'oct', k: 'AAAA', alg: 'HS256', kid: 'x' } },
+    { proof: 'jws', jwk: Object.assign({}, curve.jwk, { alg: 'HS256' }) },
+    { proof: 'jws', jwk: Object.assign({}, curve.jwk, { use: 'enc' }) });
+  const shown = function (got) {
+    if (!got.ok) {
+      return answer(got);
+    }
+    return { value: { method: got.proof.method, params: got.proof.params,
+                      format: got.format, identity: got.identity,
+                      thumbprint: got.thumbprint, alg: got.alg,
+                      reference: got.reference,
+                      confirmation: keys.confirmationOf(got) } };
+  };
+  const out = documents.map(function (key) {
+    return { key: key, out: shown(keys.describe(key)) };
+  });
+  const references = [null, { secret: 's', proof: 'jws' },
+    { secret: 's' }, { secret: 's', alg: 'HS512', proof: 'mtls' },
+    { secret: 's', proof: 'x' }, { key: keyMember(curve, 'jws') },
+    { key: 'another' }, { key: null }, { key: {} }];
+  references.forEach(function (resolved) {
+    ['ref-1', ''].forEach(function (key) {
+      out.push({ key: key, resolved: resolved,
+                 out: shown(keys.describe(key, {
+                   resolveReference: function () {
+                     return resolved;
+                   } })) });
+    });
+  });
+  return out;
+}
+
+function proofVectors(at, made) {
+  const errorCodes = at('common/error_codes');
+  const stsCrypto = at('common/crypto');
+  const sf = at('common/structured_fields');
+  const keys = at('gnap/gnap_keys');
+  const GnapProof = at('gnap/gnap_proof').GnapProof;
+  const nodeCrypto = require('crypto');
+  const out = [];
+  const jwsName = { 'hmac-sha256': 'HS256', 'rsa-v1_5-sha256': 'RS256',
+    'rsa-pss-sha512': 'PS512', 'ecdsa-p256-sha256': 'ES256',
+    'ecdsa-p384-sha384': 'ES384', ed25519: 'EdDSA' };
+  const over = function (alg, signer, input) {
+    const bytes = Buffer.from(input, 'latin1');
+    const name = jwsName[alg] || alg;
+    const hash = 'sha' + name.slice(2);
+    switch (/^(RS|PS|ES|HS)\d+$/.test(name) ? name.slice(0, 2) : name) {
+      case 'HS':
+        return nodeCrypto.createHmac(hash, signer).update(bytes).digest();
+      case 'RS':
+        return nodeCrypto.sign(hash, bytes, signer);
+      case 'PS':
+        return nodeCrypto.sign(hash, bytes, { key: signer,
+          padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: nodeCrypto.constants.RSA_PSS_SALTLEN_DIGEST });
+      case 'ES':
+        return nodeCrypto.sign(hash, bytes, { key: signer,
+                                              dsaEncoding: 'ieee-p1363' });
+      case 'EdDSA':
+        return nodeCrypto.sign(null, bytes, signer);
+      default:
+        return stsCrypto.jwsSignatureOver(name, signer, bytes);
+    }
+  };
+  const proofFor = function (peer) {
+    return new GnapProof(Object.assign(GnapProof.defaultDeps(), {
+      baseUrlOf: function () {
+        return BASE;
+      },
+      nowSec: function () {
+        return NOW;
+      },
+      store: { rememberOutcome: function () {
+        return 'new';
+      } },
+      mtls: {
+        peerCertificate: function () {
+          return peer ? { raw: Buffer.from(peer.der, 'base64') } : null;
+        },
+        peerVerified: function () {
+          return { verified: peer.verified, error: peer.error, why: peer.why };
+        },
+        issuedIdentityOf: function () {
+          return peer.issued || {};
+        }
+      }
+    }));
+  };
+  const judge = function (request, how) {
+    const row = Object.assign({ request: request }, how);
+    const req = { method: request.method, url: request.url,
+                  headers: request.headers,
+                  rawBody: Buffer.from(request.body, 'base64') };
+    const proof = proofFor(how.peer);
+    const body = proof.readBody(req);
+    row.token = proof.presentedToken(req);
+    row.read = body.ok ? { json: body.json, jose: body.jose }
+      : answers(errorCodes)(body);
+    if (body.ok) {
+      const described = function (key) {
+        return keys.describe(key, { resolveReference: function () {
+          return how.resolved ? { secret: OCTET, alg: how.resolved.alg,
+                                  proof: how.resolved.proof } : null;
+        } });
+      };
+      const got = proof.verifyRequest(req, body, described(how.key), {
+        accessToken: how.accessToken || null, mtlsTrust: how.trust,
+        rotation: how.next ? described(how.next) : null });
+      row.out = got.ok ? { ok: true } : answers(errorCodes)(got);
+    }
+    out.push(row);
+  };
+  const altered = function (request, change) {
+    const next = copy(request);
+    change(next);
+    return next;
+  };
+  // A request signed with exactly this Signature-Input member.
+  const signedAs = function (request, label, input, alg, signer) {
+    return altered(request, function (next) {
+      let base = '';
+      // A member that is not a list has no base; its signature is over none.
+      if (input.startsWith('(')) {
+        const got = stsCrypto.httpSignatureBase(
+          { method: next.method, targetUri: BASE + next.url,
+            headers: next.headers },
+          sf.member(sf.parseDictionary('x=' + input), 'x'));
+        base = got.ok ? got.base : '';
+      }
+      const value = ':' + over(alg, signer, base).toString('base64') + ':';
+      const add = function (name, text) {
+        next.headers[name] = (next.headers[name] ?
+          next.headers[name] + ', ' : '') + label + '=' + text;
+      };
+      add('signature-input', input);
+      add('signature', value);
+    });
+  };
+  const plain = function (method, body) {
+    const headers = { host: 'as.example' };
+    if (body) {
+      headers['content-type'] = 'application/json';
+      headers['content-digest'] = stsCrypto.contentDigest(body, 'sha-256');
+    }
+    return { method: method, url: '/gnap/tx?a=1&b=x%20y&a=2',
+             headers: headers, body: Buffer.from(body).toString('base64') };
+  };
+  const BODY = '{"access_token":{"access":["photos"]}}';
+  const params = function (kid, tag) {
+    return ';created=' + NOW + ';keyid="' + kid + '";nonce="n1";tag="' +
+      (tag || 'gnap') + '"';
+  };
+  const jwsOf = function (header, payload, alg, signer) {
+    const input = b64u(typeof header === 'string' ? header
+      : JSON.stringify(header)) + '.' + payload;
+    return input + '.' + b64u(over(alg, signer, input));
+  };
+  const headerOf = function (key, typ, method, url) {
+    return { typ: typ, alg: key.jwk.alg, kid: key.jwk.kid,
+             htm: method || 'POST', uri: BASE + (url || '/gnap/tx'),
+             created: NOW };
+  };
+  const digestOf = function (body) {
+    return b64u(nodeCrypto.createHash('sha256').update(body).digest());
+  };
+  const detachedRequest = function (compact, body, method) {
+    const headers = { host: 'as.example', 'detached-jws': compact };
+    if (body) {
+      headers['content-type'] = 'application/json';
+    }
+    return { method: method || 'POST', url: '/gnap/tx', headers: headers,
+             body: Buffer.from(body).toString('base64') };
+  };
+  const attachedRequest = function (compact, type) {
+    return { method: 'POST', url: '/gnap/tx',
+             headers: { 'content-type': type || 'application/jose' },
+             body: Buffer.from(compact).toString('base64') };
+  };
+  const flipped = function (text) {
+    const at0 = text.length - 8;
+    return text.slice(0, at0) + (text[at0] === 'A' ? 'B' : 'A') +
+      text.slice(at0 + 1);
+  };
+
+  // Every key, every method, whole and tampered with.
+  const COVERED = '("@method" "@target-uri" "content-digest")';
+  made.forEach(function (key, i) {
+    const alg = key.jwk.alg;
+    const again = made.filter(function (one) {
+      return one !== key && one.alg === alg;
+    })[0] || made[(i + 1) % made.length];
+    const stranger = Object.assign({}, again.jwk, { kid: key.jwk.kid });
+    const http = signedAs(plain('POST', BODY), 'sig1',
+                          COVERED + params(key.jwk.kid), alg, key.signer);
+    const compact = jwsOf(headerOf(key, 'gnap-binding-jwsd'), digestOf(BODY),
+                          alg, key.signer);
+    const detached = detachedRequest(compact, BODY);
+    const attached = attachedRequest(jwsOf(headerOf(key, 'gnap-binding-jws'),
+                                           b64u(BODY), alg, key.signer));
+    [['httpsig', http], ['jwsd', detached], ['jws', attached]].forEach(
+      function (pair) {
+        const how = { key: keyMember(key, pair[0]) };
+        const cert = { key: { proof: pair[0],
+                              cert: key.cert.toString('base64') } };
+        judge(pair[1], how);
+        judge(pair[1], cert);
+        judge(pair[1], { key: { proof: pair[0], jwk: stranger } });
+        judge(altered(pair[1], function (r) {
+          r.method = 'PUT';
+        }), how);
+        judge(altered(pair[1], function (r) {
+          r.url += 'x';
+        }), how);
+        judge(altered(pair[1], function (r) {
+          r.body = Buffer.from('{"a":2}').toString('base64');
+        }), how);
+        judge(altered(pair[1], function (r) {
+          ['signature', 'detached-jws'].forEach(function (name) {
+            if (r.headers[name]) {
+              r.headers[name] = flipped(r.headers[name]);
+            }
+          });
+          if (pair[0] === 'jws') {
+            r.body = Buffer.from(flipped(Buffer.from(r.body, 'base64')
+              .toString())).toString('base64');
+          }
+        }), how);
+      });
+  });
+
+  // One fast key, and everything a header or a signature may say.
+  const key = made[4];
+  const other = made[7];
+  const kid = key.jwk.kid;
+  const member = keyMember(key, 'httpsig');
+  const get = plain('GET', '');
+  get.headers.authorization = 'GNAP abc.def==';
+  const inputs = [];
+  ['("@method" "@target-uri")', '("@method" "@target-uri" "authorization")',
+   '("@method")', '("@target-uri" "@method" "authorization" "@path" ' +
+     '"@query" "@authority" "@scheme" "@request-target")', '()',
+   '("@method" "@target-uri" "authorization" "@method")',
+   '("@method" "@target-uri" "authorization" "@query-param";name="b")',
+   '("@method" "@target-uri" "authorization" "@query-param";name="a")',
+   '("@method" "@target-uri" "authorization" "@query-param";name="z")',
+   '("@method" "@target-uri" "authorization" "@query-param")',
+   '("@method" "@target-uri" "authorization" "@status")',
+   '("@method" "@target-uri" "authorization" "@nope")',
+   '("@method" "@target-uri" "authorization" "@signature-params")',
+   '("@method" "@target-uri" "authorization" "missing")',
+   '("@method" "@target-uri" "authorization" "Host")',
+   '("@method" "@target-uri" "authorization" "host";req)',
+   '("@method" "@target-uri" "authorization" "host";tr)',
+   '("@method" "@target-uri" "authorization" "host";bs)',
+   '("@method" "@target-uri" "authorization" "host";bs;sf)',
+   '("@method" "@target-uri" "authorization" "host";sf)',
+   '("@method" "@target-uri" "authorization" "host";key="a")',
+   '("@method" "@target-uri" "authorization" "host";x)',
+   '("@method" "@target-uri" "authorization" "host";sf=1)',
+   '("@method" "@target-uri" "authorization" "priority";sf)',
+   '("@method" "@target-uri" "authorization" "priority";key="u")',
+   '("@method" "@target-uri" "authorization" "priority";key="v")',
+   '("@method" "@target-uri" "authorization" "priority";key=u)',
+   '("@method" "@target-uri" "authorization" "cache-status";sf)',
+   '("@method" "@target-uri" "authorization" "cache-status";key="a")',
+   '("@method" "@target-uri" "authorization" "client-cert";sf)',
+   '("@method" "@target-uri" "authorization" "x-odd")',
+   '("@method" "@target-uri" "authorization" "x-odd";bs)',
+   '("@method";req "@target-uri" "authorization")',
+   '("@method" "@target-uri" "authorization";bs)',
+   '("@method" "@target-uri" token)', '("@method" 1)', 'token', '"x"'
+  ].forEach(function (covered) {
+    inputs.push(covered + params(kid));
+  });
+  const all = '("@method" "@target-uri" "authorization")';
+  [NOW - 300, NOW - 301, NOW + 300, NOW + 301, -1, 0, '"x"', '1.5', '?1',
+   'abc'].forEach(function (created) {
+    inputs.push(all + ';created=' + created + ';keyid="' + kid +
+                '";tag="gnap"');
+  });
+  [';keyid="' + kid + '";tag="gnap"', ';created=' + NOW + ';tag="gnap"',
+   ';created=' + NOW + ';keyid="other";tag="gnap"',
+   ';created=' + NOW + ';keyid="' + kid + '"',
+   ';created=' + NOW + ';keyid="' + kid + '";tag="gnap-rotate"',
+   params(kid) + ';alg="ecdsa-p256-sha256"', params(kid) + ';alg=1',
+   params(kid) + ';expires=' + NOW, params(kid) + ';expires=' + (NOW + 1),
+   params(kid) + ';expires="x"', params(kid) + ';nonce=1',
+   params(kid) + ';nonce=""', params(kid) + ';extra=1',
+   ';created=' + NOW + ';keyid=' + kid + ';tag="gnap"',
+   ';created=' + NOW + ';keyid="' + kid + '";tag=gnap'
+  ].forEach(function (text) {
+    inputs.push(all + text);
+  });
+  get.headers.priority = 'u=1,  i';
+  get.headers['cache-status'] = 'a; hit, b';
+  get.headers['client-cert'] = ':AAEC:';
+  get.headers['x-odd'] = '  caf\u00e9 ';
+  const use = { key: member, accessToken: 'abc.def==' };
+  inputs.forEach(function (input) {
+    judge(signedAs(get, 'sig1', input, 'ES256', key.signer), use);
+  });
+  const good = signedAs(get, 'sig1', all + params(kid), 'ES256', key.signer);
+  judge(signedAs(good, 'sig2', all + params(kid), 'ES256', key.signer), use);
+  judge(signedAs(get, 'bad', '("@method")' + params(kid), 'ES256',
+                 key.signer), use);
+  judge(signedAs(signedAs(get, 'bad', '("@method")' + params(kid), 'ES256',
+                          key.signer), 'sig1', all + params(kid), 'ES256',
+                 key.signer), use);
+  judge(signedAs(good, 'sig1', all + params(kid), 'ES256', key.signer), use);
+  ['signature', 'signature-input', 'authorization'].forEach(function (name) {
+    judge(altered(good, function (r) {
+      delete r.headers[name];
+    }), use);
+    ['', 'x', '(', 'sig1', 'sig1=1', 'sig1=()', 'sig1=:AAAA:', 'sig2=:AAAA:',
+     'GNAP x', 'gnap abc.def=='].forEach(function (value) {
+      judge(altered(good, function (r) {
+        r.headers[name] = value;
+      }), use);
+    });
+  });
+  judge(get, use);
+  ['GNAP  abc', 'GNAP abc ', 'GNAPabc', 'GNAP a b', 'GNAP =', 'GNAP a=b',
+   'Bearer abc', 'GNAP a,b', 'GNAP \tabc=='].forEach(function (value) {
+    judge(altered(get, function (r) {
+      r.headers.authorization = value;
+    }), { key: member });
+  });
+  // The object form names its own algorithm and digest.
+  ['ecdsa-p256-sha256', 'ES256', 'ecdsa-p384-sha384', 'hmac-sha256', 'none',
+   'x', 'constructor'].forEach(function (alg) {
+    ['sha-256', 'sha-512', 'md5'].forEach(function (digest) {
+      const sent = plain('POST', BODY);
+      if (digest === 'sha-512') {
+        sent.headers['content-digest'] = stsCrypto.contentDigest(BODY, digest);
+      }
+      judge(signedAs(sent, 'sig1', COVERED + params(kid), 'ES256',
+                     key.signer),
+            { key: { proof: { method: 'httpsig', alg: alg,
+                              'content-digest-alg': digest },
+                     jwk: key.jwk } });
+    });
+  });
+  // A shared secret, by reference.
+  [undefined, 'HS256', 'HS384', 'RS256'].forEach(function (alg) {
+    const named = alg || 'HS256';
+    const signs = named === 'RS256' ? 'HS256' : named;
+    judge(signedAs(plain('POST', BODY), 'sig1', COVERED + params('any'),
+                   signs, OCTET), { key: 'ref', resolved: { alg: alg } });
+    judge(detachedRequest(jwsOf(Object.assign(headerOf(key,
+      'gnap-binding-jwsd'), { alg: named }), digestOf(BODY), signs, OCTET),
+                          BODY),
+          { key: 'ref', resolved: { alg: alg, proof: 'jwsd' } });
+  });
+
+  // The JOSE header, one member at a time, signed as it stands.
+  const headers = variants(Object.assign(headerOf(key, 'gnap-binding-jwsd',
+                                                  'GET'),
+    { ath: b64u(nodeCrypto.createHash('sha256').update('abc').digest()) }))
+    .concat([{ crit: ['x'], x: 1 }, { crit: [] }, { crit: 'x' },
+             { crit: ['alg'] }, { crit: [1] }, { crit: ['y'] },
+             { crit: ['x', 'x'], x: 1 }, { created: NOW - 300 },
+             { created: NOW - 301 }, { created: NOW + 300 },
+             { created: NOW + 301 }, { created: NOW + 0.5 },
+             { alg: 'none' }, { alg: 'ES384' }, { typ: 'gnap-binding-jws' },
+             { created: String(NOW) }].map(function (change) {
+      return Object.assign(headerOf(key, 'gnap-binding-jwsd', 'GET'),
+        { ath: b64u(nodeCrypto.createHash('sha256').update('abc')
+          .digest()) }, change);
+    }));
+  headers.forEach(function (header) {
+    ['jwsd', 'jws'].forEach(function (method) {
+      judge(detachedRequest(jwsOf(header, '', 'ES256', key.signer), '',
+                            'GET'),
+            { key: keyMember(key, method), accessToken: 'abc' });
+    });
+  });
+  ['5', '[]', '"x"', '{', ''].forEach(function (header) {
+    judge(detachedRequest(jwsOf(header, '', 'ES256', key.signer), '', 'GET'),
+          { key: keyMember(key, 'jwsd') });
+  });
+  const whole = headerOf(key, 'gnap-binding-jwsd');
+  const once = digestOf(BODY);
+  [once, b64u(once), '', digestOf('x'), b64u(BODY)].forEach(
+    function (payload) {
+      const compact = jwsOf(whole, payload, 'ES256', key.signer);
+      const parts = compact.split('.');
+      judge(detachedRequest(compact, BODY),
+            { key: keyMember(key, 'jwsd') });
+      judge(detachedRequest(parts[0] + '..' + parts[2], BODY),
+            { key: keyMember(key, 'jwsd') });
+      judge(detachedRequest(compact, ''), { key: keyMember(key, 'jwsd') });
+      judge(detachedRequest(compact, ''), { key: keyMember(key, 'jws') });
+    });
+  ['a.b', 'a.b.c.d', '', '..'].forEach(function (compact) {
+    judge(detachedRequest(compact, BODY), { key: keyMember(key, 'jwsd') });
+  });
+  // The content of an attached JWS, and what is not one.
+  const attachedHeader = headerOf(key, 'gnap-binding-jws');
+  [BODY, '"x"', '"a.b.c"', '"a.' + b64u('{"in":1}') + '.c"',
+   'a.' + b64u('{"in":2}') + '.c', 'a.b.c', '{', '', 'null'].forEach(
+    function (payload) {
+      ['application/jose', 'application/jose; x=1', 'application/json',
+       'text/plain'].forEach(function (type) {
+        judge(attachedRequest(jwsOf(attachedHeader, b64u(payload), 'ES256',
+                                    key.signer), type),
+              { key: keyMember(key, 'jws') });
+      });
+    });
+  ['{"a":1}', '{', 'null', '1', 'a.b', '  {"a":1} ', 'a.b.c', '\ufeff{}']
+    .forEach(function (content) {
+      ['application/jose', 'application/json'].forEach(function (type) {
+        judge(attachedRequest(content, type), { key: keyMember(key, 'jws') });
+      });
+    });
+
+  // Rotation: the old key proves the request, and the new key proves it.
+  const rotating = function (method, from, to, change) {
+    const act = Object.assign({ covers: ' "signature";key="sig1" ' +
+      '"signature-input";key="sig1"', innerTyp: 'gnap-binding-rotation-' +
+      method, wrap: false, signOld: from, signNew: to }, change);
+    const how = { key: keyMember(from, method),
+                  next: keyMember(to, act.nextMethod || method) };
+    let request;
+    if (method === 'httpsig') {
+      request = signedAs(plain('POST', BODY), 'sig1',
+                         COVERED + params(from.jwk.kid), from.jwk.alg,
+                         act.signOld.signer);
+      request = signedAs(request, 'sig2', COVERED.slice(0, -1) + act.covers +
+                         ')' + params(to.jwk.kid, 'gnap-rotate'), to.jwk.alg,
+                         act.signNew.signer);
+    } else {
+      const inner = jwsOf(headerOf(from, act.innerTyp),
+                          method === 'jws' ? b64u(BODY) : digestOf(BODY),
+                          from.jwk.alg, act.signOld.signer);
+      const outer = jwsOf(headerOf(to, 'gnap-binding-' + method),
+                          b64u(act.wrap ? JSON.stringify(inner) : inner),
+                          to.jwk.alg, act.signNew.signer);
+      request = method === 'jws' ? attachedRequest(outer)
+        : detachedRequest(outer, BODY);
+    }
+    judge(request, how);
+  };
+  const third = made[5];
+  const lattice = made.filter(function (one) {
+    return one.jwk.kty === 'AKP';
+  })[0];
+  ['httpsig', 'jwsd', 'jws'].forEach(function (method) {
+    [[key, other], [other, key], [key, lattice], [lattice, key]].forEach(
+      function (pair) {
+        [{}, { signOld: pair[1].alg === pair[0].alg ? pair[1] : pair[0] },
+         { innerTyp: 'gnap-binding-' + method }, { wrap: true },
+         { covers: '' }, { covers: ' "signature";key="sig1"' },
+         { covers: ' "signature" "signature-input"' },
+         { covers: ' "signature-input";key="sig1"' },
+         { nextMethod: method === 'jws' ? 'jwsd' : 'jws' },
+         { nextMethod: 'mtls' }].forEach(function (change) {
+          rotating(method, pair[0], pair[1], change);
+        });
+      });
+    // The new key's proof made by somebody else's key of its kind.
+    rotating(method, other, key, { signNew: { signer: nodeCrypto
+      .generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey } });
+    rotating(method, key, third, { signOld: { signer: nodeCrypto
+      .generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey } });
+    judge(detachedRequest('a.b.c', BODY),
+          { key: keyMember(key, method), next: keyMember(other, method) });
+    judge(plain('POST', BODY),
+          { key: keyMember(key, method), next: keyMember(other, method) });
+  });
+
+  // Mutual TLS.
+  made.forEach(function (one, i) {
+    const next = made[(i + 1) % made.length];
+    [one, next].forEach(function (held) {
+      ['pki', 'self-signed'].forEach(function (trust) {
+        [true, false].forEach(function (verified) {
+          const peer = { der: held.cert.toString('base64'),
+                         verified: verified, error: i % 2 ? 'E' + i : '',
+                         why: 'nobody signed it' };
+          [keyMember(one, 'mtls'),
+           { proof: 'mtls', cert: one.cert.toString('base64') },
+           { proof: 'mtls', 'cert#S256':
+               stsCrypto.certificateThumbprint(one.cert) }]
+            .forEach(function (named) {
+              judge(plain('POST', BODY), { key: named, peer: peer,
+                                           trust: trust });
+            });
+        });
+      });
+    });
+  });
+  judge(plain('POST', BODY), { key: keyMember(key, 'mtls'), trust: 'pki' });
+  judge(plain('POST', BODY), { key: { proof: 'httpsig',
+                                      'cert#S256': 'A'.repeat(43) } });
+  judge(plain('POST', BODY), { key: keyMember(key, 'mtls'), trust: 'pki',
+                               next: keyMember(other, 'mtls') });
+
+  // The certificate and the application it is held to.
+  const subjects = at('common/certificate_subject');
+  const bindings = [];
+  const der64 = key.cert.toString('base64');
+  const issuedAs = [undefined, {},
+    { identity: { issuedHere: true, accepted: true, kind: 'application',
+                  username: 'app', serialHex: '0a' }, held: true },
+    { identity: { issuedHere: true, accepted: true, kind: 'application',
+                  username: 'app', serialHex: '0a' }, held: false },
+    { identity: { issuedHere: true, accepted: true, kind: 'person',
+                  username: 'app', serialHex: '0a' }, held: true },
+    { identity: { issuedHere: true, accepted: true, kind: 'application',
+                  username: 'else', serialHex: '0a' }, held: true },
+    { identity: { issuedHere: true, accepted: false, kind: 'application',
+                  username: 'app', serialHex: '0a' }, held: true }];
+  const members = Object.keys(subjects.MEMBERS);
+  const registered = [{}].concat(members.map(function (name) {
+    return { [name]: 'other' };
+  }), [{ [members[0]]: 'CN=client-4' }, { [members[0]]: 'CN=x',
+                                         [members[1]]: 'y' }]);
+  issuedAs.forEach(function (issued) {
+    [null, 'app'].forEach(function (identifier) {
+      registered.forEach(function (values) {
+        const fields = {};
+        Object.keys(values).forEach(function (name) {
+          fields[subjects.MEMBERS[name].attribute] = values[name];
+        });
+        const got = proofFor({ der: der64, issued: issued }).certificateBinding(
+          {}, identifier ? { identifier: identifier, fields: fields } : null);
+        const list = identifier ? Object.keys(values) : [];
+        bindings.push({ der: der64, issued: issued, application: identifier,
+          subjects: list.map(function (name) {
+            const met = subjects.matches(name, values[name], key.cert);
+            return { member: name, value: values[name], ok: met.ok,
+                     presented: met.presented };
+          }),
+          out: got.ok ? { value: got.mapping } : answers(errorCodes)(got) });
+      });
+    });
+  });
+  bindings.push({ application: 'app', subjects: [],
+    out: answers(errorCodes)(proofFor(null).certificateBinding({}, null)) });
+  return { proofs: out, bindings: bindings };
+}
+
+function pushVectors(at) {
+  const config = at('common/config');
+  const GnapHttp = at('gnap/gnap_http');
+  const urls = ['https://client.example/push', 'http://client.example/push',
+    'http://localhost:9/push', 'http://127.0.0.1/x', 'http://127.1/x',
+    'http://[::1]:8/x', 'HTTPS://CLIENT.example/', 'ftp://client.example/',
+    'javascript:alert(1)', '/push', '', 'https://', 'https://other.example/',
+    'https://u:p@client.example/', 'http://127.0.0.1.example/', 'data:,x'];
+  const out = [];
+  [true, false].forEach(function (allowHttp) {
+    ['', 'client.example', ' Client.Example , localhost'].forEach(
+      function (hosts) {
+        config.setOverride('gnap.pushAllowHttp', allowHttp);
+        config.setOverride('gnap.pushAllowedHosts', hosts);
+        urls.forEach(function (url) {
+          const got = GnapHttp.urlVerdict(url);
+          out.push({ url: url, allowHttp: allowHttp, hosts: hosts,
+                     why: got.why, code: got.errorCode });
+        });
+      });
+  });
+  config.clearOverride('gnap.pushAllowHttp');
+  config.clearOverride('gnap.pushAllowedHosts');
+  return out;
+}
+
 function build(ROOT) {
   const at = function (name) {
     return require(path.join(ROOT, name));
   };
   at.root = ROOT;
-  return { model: modelVectors(at), requests: requestVectors(at),
-           access: accessVectors(at), limits: limitVectors(at),
-           rights: rightsVectors(at), merge: mergeVectors(at) };
+  const config = at('common/config');
+  config.setOverride('keys.postQuantumSigning', true);
+  try {
+    const made = clientKeys(at);
+    const proved = proofVectors(at, made);
+    return { model: modelVectors(at), requests: requestVectors(at),
+             access: accessVectors(at), limits: limitVectors(at),
+             rights: rightsVectors(at), merge: mergeVectors(at),
+             now: NOW, base: BASE, secret: OCTET.toString('base64'),
+             fields: fieldVectors(at), digests: digestVectors(at),
+             keys: keyVectors(at, made), proofs: proved.proofs,
+             bindings: proved.bindings, pushes: pushVectors(at) };
+  } finally {
+    config.clearOverride('keys.postQuantumSigning');
+  }
 }
 
 module.exports = { build: build };
