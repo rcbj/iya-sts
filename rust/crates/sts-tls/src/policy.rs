@@ -296,6 +296,20 @@ impl ClientAuth {
     }
 }
 
+/// What a verified client chain with a signature over a 224-bit hash is
+/// (#3070, #3081): `demoteWeakHashChain()`'s two questions, answered when
+/// the policy is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeakHashChain {
+    /// Product: treated as unverified.
+    Refused,
+    /// Product with `tls.acceptSha224ClientCertificates`: accepted, and the
+    /// log names the certificate.
+    AcceptedWithWarning,
+    /// Development.
+    Accepted,
+}
+
 /// `policyFor()`'s answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListenerPolicy {
@@ -317,6 +331,9 @@ pub struct ListenerPolicy {
     pub session_cache_size: u32,
     /// `None` for a kind whose protocol decides it.
     pub client_auth: Option<ClientAuth>,
+    /// [`policy_for`] answers `Refused`: the mode is not its question, and a
+    /// caller that forgets to ask is refused. The runtime's `Listeners` asks.
+    pub weak_hash_chain: WeakHashChain,
 }
 
 /// `policyFor(kind, realmId)`.
@@ -434,6 +451,7 @@ pub fn policy_for(settings: &Settings, kind: &ListenerKind) -> ListenerPolicy {
         )
         .unwrap_or(0),
         client_auth,
+        weak_hash_chain: WeakHashChain::Refused,
     }
 }
 

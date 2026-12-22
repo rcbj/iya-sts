@@ -1095,6 +1095,7 @@ fn wrap_cek(
                     info: &info,
                     psk,
                     psk_id,
+                    ..Default::default()
                 },
             )?;
             header.insert("ek".into(), Json::from(b64::encode(&enc)));
@@ -1229,6 +1230,7 @@ pub fn encrypt_compact(
                 info: options.hpke_info,
                 psk,
                 psk_id,
+                ..Default::default()
             },
         )?;
         let ct = context.seal(header_b64.as_bytes(), &body)?;
@@ -1460,6 +1462,7 @@ fn unwrap_cek(
                     info: &info,
                     psk: &psk,
                     psk_id: &psk_id,
+                    ..Default::default()
                 },
             )?;
             context.open(b"", encrypted_key)
@@ -1660,6 +1663,7 @@ pub fn decrypt_compact(
                     info: options.hpke_info,
                     psk: &psk,
                     psk_id: &psk_id,
+                    ..Default::default()
                 },
             )?;
             context.open(parts[0].as_bytes(), &b64::decode_loose(parts[3])?)

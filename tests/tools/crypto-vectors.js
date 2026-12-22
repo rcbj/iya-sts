@@ -3472,7 +3472,58 @@ async function foreign() {
   }
   const sigstoreFacts = pki.sigstoreSignerFacts(Buffer.from(withSct.der));
   sigstoreFacts.spki = sigstoreFacts.spki.toString('base64');
+
+  // #3070: a certificate's own signature over a 224-bit hash, read from the
+  // DER. Only the algorithm is asked about, so each is one certificate with
+  // its signatureAlgorithm replaced.
+  const cryptoLib = require(path.join(ROOT, 'common', 'crypto.js'));
+  const derOf = function (tag, content) {
+    const n = content.length;
+    const size = n < 0x80 ? [n] : [0x82, n >> 8, n & 0xff];
+    return Buffer.concat([Buffer.from([tag].concat(size)), content]);
+  };
+  const oidOf = function (dotted) {
+    const arcs = dotted.split('.').map(Number);
+    const out = [];
+    [arcs[0] * 40 + arcs[1]].concat(arcs.slice(2)).forEach(function (arc) {
+      const part = [arc & 0x7f];
+      for (let v = arc >>> 7; v; v >>>= 7) {
+        part.unshift((v & 0x7f) | 0x80);
+      }
+      out.push.apply(out, part);
+    });
+    return derOf(6, Buffer.from(out));
+  };
+  const withAlgorithm = function (algorithm) {
+    // The certificate's SEQUENCE and its tbsCertificate's both have a
+    // two-octet length.
+    const der = Buffer.from(withSct.der);
+    const tbs = der.subarray(4, 8 + der.readUInt16BE(6));
+    return derOf(0x30, Buffer.concat([tbs, algorithm,
+      derOf(3, Buffer.alloc(33))]));
+  };
+  const pssOver = function (hash) {
+    return derOf(0x30, Buffer.concat([oidOf('1.2.840.113549.1.1.10'),
+      derOf(0x30, hash ? derOf(0xa0, derOf(0x30, oidOf(hash)))
+        : Buffer.alloc(0))]));
+  };
+  const signedOver224 = [['as issued', Buffer.from(withSct.der)],
+    ['not a certificate', Buffer.from('nothing')], ['empty', Buffer.alloc(0)]]
+    .concat(['1.2.840.113549.1.1.14', '1.2.840.10045.4.3.1',
+             '2.16.840.1.101.3.4.3.1', '2.16.840.1.101.3.4.3.5',
+             '2.16.840.1.101.3.4.3.9', '2.16.840.1.101.3.4.3.13',
+             '1.2.840.113549.1.1.11', '1.2.840.113549.1.1.5']
+      .map(function (oid) {
+        return [oid, withAlgorithm(derOf(0x30, oidOf(oid)))];
+      }), ['2.16.840.1.101.3.4.2.4', '2.16.840.1.101.3.4.2.7',
+           '2.16.840.1.101.3.4.2.1', ''].map(function (hash) {
+      return ['RSASSA-PSS ' + hash, withAlgorithm(pssOver(hash))];
+    })).map(function (row) {
+      return { name: row[0], der: row[1].toString('base64'),
+               hash: cryptoLib.certificate224BitSignature(row[1]) };
+    });
   return {
+    signedOver224: signedOver224,
     now: now,
     bundle: { text: bundleText,
               described: pki.describeCertificateBundle(bundleText, now) },

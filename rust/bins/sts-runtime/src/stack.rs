@@ -1253,9 +1253,9 @@ mod tests {
         // RSA, ES256, ES384, ES512 and ES256K, and the two request-object
         // encryption keys: the EdDSA and Ed448 keys the set holds are left
         // out while keys.eddsaSigning is off, as Node leaves them out. And
-        // the eleven post-quantum keys, which the first JWKS fetch makes
+        // the twelve post-quantum keys, which the first JWKS fetch makes
         // (`pqKeysForAsync()`), keys.postQuantumSigning being on.
-        assert_eq!(default["keys"].as_array().unwrap().len(), 18);
+        assert_eq!(default["keys"].as_array().unwrap().len(), 19);
         assert_eq!(
             default["keys"]
                 .as_array()
@@ -1263,7 +1263,7 @@ mod tests {
                 .iter()
                 .filter(|k| k["kty"] == "AKP")
                 .count(),
-            11
+            12
         );
         let (status, acme) = jwks_of(&stack, "/realm/acme/oauth2/jwks").await;
         assert_eq!(status, 200);

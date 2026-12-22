@@ -908,6 +908,54 @@ pub fn chain_has_refused_curve(chain: &[Vec<u8>]) -> bool {
     })
 }
 
+/// The signature algorithms over a 224-bit hash (`CERT_224_SIGNATURES`):
+/// RSA, ECDSA and DSA over SHA-224, then the three over SHA3-224.
+const SIGNED_OVER_224: &[(&str, &str)] = &[
+    ("1.2.840.113549.1.1.14", "SHA-224"),
+    ("1.2.840.10045.4.3.1", "SHA-224"),
+    ("2.16.840.1.101.3.4.3.1", "SHA-224"),
+    ("2.16.840.1.101.3.4.3.5", "SHA3-224"),
+    ("2.16.840.1.101.3.4.3.9", "SHA3-224"),
+    ("2.16.840.1.101.3.4.3.13", "SHA3-224"),
+];
+
+/// RSASSA-PSS's `hashAlgorithm` (`CERT_224_HASHES`).
+const HASHES_224: &[(&str, &str)] = &[
+    ("2.16.840.1.101.3.4.2.4", "SHA-224"),
+    ("2.16.840.1.101.3.4.2.7", "SHA3-224"),
+];
+
+const RSASSA_PSS: &str = "1.2.840.113549.1.1.10";
+
+/// `certificate224BitSignature()` (#3070): the 224-bit hash a certificate's
+/// own signature is over, read from the DER alone. `None` for any other
+/// algorithm, and for bytes that are not a certificate (whose signature
+/// nothing verified).
+// A hot path: every link of every client chain, so no span of its own.
+pub fn certificate_224_bit_signature(cert_der: &[u8]) -> Option<&'static str> {
+    let named = |table: &[(&str, &'static str)], oid: &str| {
+        table.iter().find(|(o, _)| *o == oid).map(|(_, h)| *h)
+    };
+    let sequence = |e: crate::der::Element<'_>| e.tag == crate::der::SEQUENCE;
+    let outer = crate::der::read(cert_der).filter(|e| sequence(*e))?;
+    let tbs = crate::der::read(outer.content)?;
+    let algorithm = crate::der::read(tbs.rest).filter(|e| sequence(*e))?;
+    let oid = crate::der::read(algorithm.content)
+        .filter(|e| e.tag == crate::der::OID)?;
+    let dotted = crate::der::oid_string(oid.content)?;
+    if dotted != RSASSA_PSS {
+        return named(SIGNED_OVER_224, &dotted);
+    }
+    // RSASSA-PSS-params: hashAlgorithm [0] EXPLICIT AlgorithmIdentifier.
+    // Absent it is SHA-1, which is not this function's question.
+    let params = crate::der::read(oid.rest).filter(|e| sequence(*e))?;
+    let first = crate::der::read(params.content).filter(|e| e.tag == 0xa0)?;
+    let hash = crate::der::read(first.content).filter(|e| sequence(*e))?;
+    let hash_oid =
+        crate::der::read(hash.content).filter(|e| e.tag == crate::der::OID)?;
+    named(HASHES_224, &crate::der::oid_string(hash_oid.content)?)
+}
+
 /// A PEM's DER, for a caller that holds a chain as text.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn der_of_pem(pem: &str) -> PkiResult<Vec<u8>> {
