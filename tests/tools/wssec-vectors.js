@@ -482,4 +482,5 @@ function checkRust(ROOT, rows, check) {
   });
 }
 
-module.exports = { build: build, checkRust: checkRust, policyNow: policyNow };
+module.exports = { build: build, checkRust: checkRust, policyNow: policyNow,
+                   envelope: envelope, x509Token: x509Token };

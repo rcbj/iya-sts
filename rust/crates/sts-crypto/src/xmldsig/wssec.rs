@@ -244,13 +244,15 @@ fn strip_js_ws(s: &str) -> String {
 }
 
 /// `String.prototype.trim()`.
-fn js_trim(s: &str) -> &str {
+// No span: a hot path, per value read from a document.
+pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(js_space)
 }
 
 /// `Buffer.from(text, 'base64')`: both alphabets, anything else skipped,
 /// the end at the first `=`.
-fn node_base64(text: &str) -> Vec<u8> {
+// No span: a hot path, per value read from a document.
+pub(crate) fn node_base64(text: &str) -> Vec<u8> {
     let mut bits: u32 = 0;
     let mut count = 0;
     let mut out = Vec::new();
@@ -753,7 +755,7 @@ pub fn serialize_in_scope(doc: &Document, node: NodeId) -> String {
         .map(|(p, ns)| Attribute {
             prefix: (!p.is_empty()).then(|| "xmlns".to_string()),
             local: if p.is_empty() { "xmlns".to_string() } else { p },
-            ns: Some(XMLNS_NS.to_string()),
+            ns: Some(XMLNS_NS.into()),
             value: ns,
         })
         .collect();
@@ -832,7 +834,7 @@ fn write_element(
             for a in &attrs {
                 let p = a.prefix.clone().unwrap_or_default();
                 if need_define(&p, a.ns.as_deref(), &scope) {
-                    let ns = a.ns.clone().unwrap_or_default();
+                    let ns = a.ns.as_deref().unwrap_or_default().to_string();
                     let decl = if p.is_empty() {
                         "xmlns".to_string()
                     } else {
@@ -846,7 +848,7 @@ fn write_element(
             let p = e.prefix.clone().unwrap_or_default();
             if node_name == prefixed && need_define(&p, e.ns.as_deref(), &scope)
             {
-                let ns = e.ns.clone().unwrap_or_default();
+                let ns = e.ns.as_deref().unwrap_or_default().to_string();
                 let decl = if p.is_empty() {
                     "xmlns".to_string()
                 } else {
@@ -1469,6 +1471,189 @@ pub fn sign_ws_security(
     let first = doc.children(security).first().copied();
     doc.insert_before(security, node, first);
     Ok(doc.serialize())
+}
+
+/// The ValueType of a reference to an X.509 v3 BinarySecurityToken.
+const X509V3_VALUE_TYPE: &str = "http://docs.oasis-open.org/wss/2004/01/\
+     oasis-200401-wss-x509-token-profile-1.0#X509v3";
+
+/// `signWsSecurityMessage()`'s options.
+#[derive(Clone, Debug, Default)]
+pub struct WsSecurityMessageOptions<'a> {
+    /// The SignatureMethod; RSA-SHA256 when `None`.
+    pub sig_alg: Option<&'a str>,
+    /// The `wsu:Id` of each part to sign, in the order of the References.
+    pub ids: Vec<String>,
+    /// The id of the BinarySecurityToken carrying the signer's certificate.
+    pub token_id: &'a str,
+    /// The id of the header child the signature goes after; last when
+    /// `None`, or when no such child is in the header.
+    pub after: Option<&'a str>,
+    pub signature_id: Option<&'a str>,
+    /// The sign chokepoint's settings (#1368).
+    pub policy: XmlPolicy,
+}
+
+/// `WSS_DIGEST_URIS`.
+fn wss_digest_uri(hash: Hash) -> Option<&'static str> {
+    Some(match hash.node_name() {
+        "sha1" => SHA1,
+        "sha224" => "http://www.w3.org/2001/04/xmldsig-more#sha224",
+        "sha256" => SHA256,
+        "sha384" => SHA384,
+        "sha512" => SHA512,
+        "sha3-224" => "http://www.w3.org/2007/05/xmldsig-more#sha3-224",
+        "sha3-256" => "http://www.w3.org/2007/05/xmldsig-more#sha3-256",
+        "sha3-384" => "http://www.w3.org/2007/05/xmldsig-more#sha3-384",
+        "sha3-512" => "http://www.w3.org/2007/05/xmldsig-more#sha3-512",
+        _ => return None,
+    })
+}
+
+/// `prepareWsSecurityMessageSignature()`: THE SENDER'S HALF OF WS-SECURITY
+/// (#1917). A `ds:Signature` in the message's `wsse:Security` header, one
+/// Reference per part by its id, exclusive canonicalization throughout
+/// (Basic Security Profile R5404 and R5412), and a KeyInfo that is a
+/// SecurityTokenReference to the BinarySecurityToken (X.509 Token Profile
+/// 1.1 section 3.3.2).
+///
+/// The caller has laid the header out: the parts carry their ids and the
+/// token is in the header. This adds the signature and nothing else.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn prepare_ws_security_message(
+    xml: &str,
+    o: &WsSecurityMessageOptions,
+) -> Result<PreparedSignature, XmlSignError> {
+    let failed = |why: String| XmlSignError::Failed(CryptoError::new(why));
+    let sig_alg = o.sig_alg.unwrap_or(RSA_SHA256);
+    if let Some(cause) = o.policy.sign_cause(sig_alg) {
+        return Err(XmlSignError::Refused(cause));
+    }
+    let method = signature_method(sig_alg);
+    let digest = match method.map(|m| (m, m.family)) {
+        // A post-quantum method keeps the digest the engine pairs it with.
+        Some((m, Family::PostQuantum)) => {
+            Some((md_for(m.default_digest), m.default_digest))
+        }
+        Some((
+            m,
+            Family::Rsa | Family::RsaPss | Family::Ecdsa | Family::EdDsa,
+        )) => {
+            let hash = m.hash.unwrap_or(Hash::Sha256);
+            let uri = wss_digest_uri(hash).ok_or_else(|| {
+                failed(format!("no DigestMethod for {}", hash.node_name()))
+            })?;
+            Some((hash, uri))
+        }
+        _ => None,
+    };
+    let Some((hash, digest_uri)) = digest else {
+        return Err(failed(format!(
+            "a WS-Security message is signed with RSA, RSA-PSS, ECDSA, EdDSA, \
+             ML-DSA or SLH-DSA, whose keys carry an X.509 certificate to \
+             reference; {} is not one",
+            method.map_or(sig_alg, |m| m.label.as_str())
+        )));
+    };
+    let mut doc = Document::parse(xml)
+        .map_err(|e| failed(format!("malformed XML — cannot sign: {}", e)))?;
+    let header = child(&doc, doc.document_element(), "Header", None);
+    let security =
+        child(&doc, header, "Security", Some(WSSE_NS)).ok_or_else(|| {
+            failed(
+                "the message has no wsse:Security header to hold the \
+                 signature"
+                    .to_string(),
+            )
+        })?;
+    if !duplicate_ids_of(&doc).is_empty() {
+        return Err(failed(
+            "an id is carried by more than one element".to_string(),
+        ));
+    }
+    let by_id: std::collections::HashMap<String, NodeId> = doc
+        .descendants(Document::ROOT)
+        .into_iter()
+        .map(|n| (wsu_id_of(&doc, n), n))
+        .filter(|(id, _)| !id.is_empty())
+        .collect();
+    let mut references = String::new();
+    for id in &o.ids {
+        let target = *by_id.get(id).ok_or_else(|| {
+            failed(format!("no element carries the id \"{}\"", id))
+        })?;
+        let octets = canonicalize_by(&doc, target, C14N_EXCLUSIVE, None, None)?;
+        references.push_str(&format!(
+            "<ds:Reference URI=\"#{}\"><ds:Transforms><ds:Transform \
+             Algorithm=\"{}\"/></ds:Transforms><ds:DigestMethod \
+             Algorithm=\"{}\"/><ds:DigestValue>{}</ds:DigestValue>\
+             </ds:Reference>",
+            xml_escape(id),
+            C14N_EXCLUSIVE,
+            digest_uri,
+            digest_b64(hash, &octets)?
+        ));
+    }
+    if !by_id.contains_key(o.token_id) {
+        return Err(failed(format!(
+            "no BinarySecurityToken carries the id \"{}\"",
+            o.token_id
+        )));
+    }
+    let signature = format!(
+        "<ds:Signature xmlns:ds=\"{ds}\"{id}><ds:SignedInfo \
+         xmlns:ds=\"{ds}\"><ds:CanonicalizationMethod Algorithm=\"{c}\"/>\
+         <ds:SignatureMethod Algorithm=\"{s}\"/>{references}\
+         </ds:SignedInfo><ds:SignatureValue></ds:SignatureValue>\
+         <ds:KeyInfo><wsse:SecurityTokenReference xmlns:wsse=\"{wsse}\">\
+         <wsse:Reference URI=\"#{token}\" ValueType=\"{x509}\"/>\
+         </wsse:SecurityTokenReference></ds:KeyInfo></ds:Signature>",
+        ds = DS_NS,
+        id = o
+            .signature_id
+            .filter(|id| !id.is_empty())
+            .map(|id| format!(" Id=\"{}\"", xml_escape(id)))
+            .unwrap_or_default(),
+        c = C14N_EXCLUSIVE,
+        s = sig_alg,
+        wsse = WSSE_NS,
+        token = xml_escape(o.token_id),
+        x509 = X509V3_VALUE_TYPE,
+    );
+    let sig = import(&mut doc, &signature)?;
+    // Right after the token, so a receiver reading the header from the top
+    // meets it before the signature that uses it.
+    let siblings = doc.children(security);
+    let before = o
+        .after
+        .and_then(|id| by_id.get(id))
+        .and_then(|after| siblings.iter().position(|n| n == after))
+        .and_then(|at| siblings.get(at + 1).copied());
+    doc.insert_before(security, sig, before);
+    // As it stands in the document: exclusive C14N renders only the
+    // prefixes it uses, so its place does not change its octets.
+    let signed_info = direct_child(&doc, sig, "SignedInfo", None)
+        .ok_or_else(|| CryptoError::new("no SignedInfo"))?;
+    let octets =
+        canonicalize_by(&doc, signed_info, C14N_EXCLUSIVE, None, None)?;
+    let value = direct_child(&doc, sig, "SignatureValue", None)
+        .ok_or_else(|| CryptoError::new("no SignatureValue"))?;
+    Ok(PreparedSignature {
+        method: sig_alg.to_string(),
+        octets,
+        doc,
+        value,
+    })
+}
+
+/// `signWsSecurityMessage()`, with a key in this process.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn sign_ws_security_message(
+    xml: &str,
+    key: &PKeyRef<Private>,
+    o: &WsSecurityMessageOptions,
+) -> Result<String, XmlSignError> {
+    Ok(prepare_ws_security_message(xml, o)?.sign_with(key)?)
 }
 
 #[cfg(test)]

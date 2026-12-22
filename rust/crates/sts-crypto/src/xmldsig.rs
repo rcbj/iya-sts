@@ -2248,10 +2248,66 @@ fn sign_octets(
                 m.pq_alg.ok_or_else(|| CryptoError::new("no algorithm"))?;
             pq::sign_message(key, alg, octets, None)
         }
+        // These two sign a WS-Security message only: `signs_with()` keeps
+        // them from every other caller.
+        Family::RsaPss => {
+            let hash = m.hash.ok_or_else(|| {
+                CryptoError::new(format!("{} names no digest", method))
+            })?;
+            let mut signer = Signer::new(hash.md(), key)?;
+            signer.set_rsa_padding(Padding::PKCS1_PSS)?;
+            signer.set_rsa_mgf1_md(hash.md())?;
+            signer.set_rsa_pss_saltlen(RsaPssSaltlen::DIGEST_LENGTH)?;
+            Ok(signer.sign_oneshot_to_vec(octets)?)
+        }
+        Family::EdDsa => {
+            let mut signer = Signer::new_without_digest(key)?;
+            Ok(signer.sign_oneshot_to_vec(octets)?)
+        }
         _ => Err(CryptoError::new(format!(
             "{} is not a SignatureMethod this service signs with",
             method
         ))),
+    }
+}
+
+/// A DOCUMENT LAID OUT FOR SIGNING, waiting for its SignatureValue: the
+/// octets a key signs, and the document the value goes into. Split so that
+/// the key may be anywhere — in this process, or in an HSM that answers
+/// later.
+#[derive(Debug)]
+pub struct PreparedSignature {
+    method: String,
+    octets: Vec<u8>,
+    doc: Document,
+    value: NodeId,
+}
+
+impl PreparedSignature {
+    /// The SignatureMethod's URI.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn method(&self) -> &str {
+        &self.method
+    }
+
+    /// SignedInfo's canonical octets.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn octets(&self) -> &[u8] {
+        &self.octets
+    }
+
+    /// Writes the SignatureValue and answers the signed document.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn finish(mut self, signature: &[u8]) -> String {
+        text_into(&mut self.doc, self.value, &standard_b64(signature));
+        self.doc.serialize()
+    }
+
+    /// Signs with a key in this process.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sign_with(self, key: &PKeyRef<Private>) -> CryptoResult<String> {
+        let value = sign_octets(&self.method, key, &self.octets)?;
+        Ok(self.finish(&value))
     }
 }
 
