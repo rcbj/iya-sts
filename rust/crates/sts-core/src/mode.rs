@@ -91,6 +91,17 @@ pub trait OAuthBcpWaivers: Send + Sync {
     fn waivers(&self) -> Vec<Json>;
 }
 
+/// The waivers `report()` FINDS by looking at another module's state rather
+/// than at a setting, by requirement id: `audit-append-only` (the audit
+/// store's probe), `audit-export-destination`, `access-type-schemas` (the
+/// application register) and `xml-rsa-floor` (the stored partner keys).
+/// Node requires each module lazily; here one slot, filled where the
+/// process is assembled, and EMPTY until those modules are ported, which
+/// answers no waiver.
+pub trait FoundWaivers: Send + Sync {
+    fn waivers(&self, requirement: &str) -> Vec<Json>;
+}
+
 /// A signing key `pki.pinnedSigners` off would demote (#263): what
 /// `pki.js`'s `pinsBlockingSignersOff()` lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +135,7 @@ pub struct Mode {
     /// attributes that override them, never by how many entries carry one.
     announced: Mutex<HashSet<String>>,
     bcp_waivers: OnceLock<Arc<dyn OAuthBcpWaivers>>,
+    found_waivers: OnceLock<Arc<dyn FoundWaivers>>,
     pinned_signers: OnceLock<Arc<dyn PinnedSigners>>,
 }
 
@@ -259,7 +271,6 @@ predicates! {
     refuses_assertion_without_audience =
         "refusesAssertionWithoutAudience",
         product_unless(FEDERATION_ALLOW_ASSERTION_WITHOUT_AUDIENCE);
-    warns_without_audit_destination = "warnsWithoutAuditDestination", product;
     omits_unapproved_signing_curves = "omitsUnapprovedSigningCurves", product;
     refuses_plain_syslog =
         "refusesPlainSyslog", product_unless(AUDIT_ALLOW_PLAIN_SYSLOG);
@@ -292,6 +303,36 @@ predicates! {
     prefixes_cookies = "prefixesCookies", product;
     issues_unsigned_assertions = "issuesUnsignedAssertions", development;
     serves_without_security_header = "servesWithoutSecurityHeader", development;
+    serves_proxy_browsers_in_the_clear =
+        "servesProxyBrowsersInTheClear", development;
+    staples_ocsp =
+        "staplesOcsp", product;
+    revokes_tokens_on_authorization_change =
+        "revokesTokensOnAuthorizationChange", product;
+    requires_compliant_device_for_admin =
+        "requiresCompliantDeviceForAdmin", product;
+    issues_unauthorized_credential_configurations =
+        "issuesUnauthorizedCredentialConfigurations", development;
+    hides_passkey_holders =
+        "hidesPasskeyHolders", product;
+    refuses_outdated_kerberos_keys =
+        "refusesOutdatedKerberosKeys", product;
+    lists_internal_addresses =
+        "listsInternalAddresses", product;
+    blocks_public_ip_endpoints =
+        "blocksPublicIpEndpoints", product;
+    uses_unvalidated_implementations =
+        "usesUnvalidatedImplementations", development;
+    requires_attested_hardware_of_everyone =
+        "requiresAttestedHardwareOfEveryone", product_unless(AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE);
+    refuses_plaintext_seed_files =
+        "refusesPlaintextSeedFiles", product_unless(PSKC_ALLOW_PLAINTEXT_IMPORT);
+    refuses_plaintext_yubi_csv =
+        "refusesPlaintextYubiCsv", product_unless(YUBIOTP_ALLOW_PLAINTEXT_IMPORT);
+    refuses_repeated_protocol_parameters =
+        "refusesRepeatedProtocolParameters", product;
+    derives_empty_response_modes =
+        "derivesEmptyResponseModes", product_unless(OAUTH2_EMPTY_RESPONSE_MODES_MEAN_ANY);
 }
 
 impl Mode {
@@ -300,6 +341,7 @@ impl Mode {
             settings,
             announced: Mutex::new(HashSet::new()),
             bcp_waivers: OnceLock::new(),
+            found_waivers: OnceLock::new(),
             pinned_signers: OnceLock::new(),
         }
     }
@@ -315,6 +357,11 @@ impl Mode {
         let gate: Arc<dyn WriteGate> = mode.clone();
         settings.set_write_gate(Arc::downgrade(&gate));
         mode
+    }
+
+    /// Fills the found-waivers slot, once.
+    pub fn set_found_waivers(&self, slot: Arc<dyn FoundWaivers>) -> bool {
+        self.found_waivers.set(slot).is_ok()
     }
 
     /// Fills the RFC 9700 waivers slot, once.
@@ -473,6 +520,93 @@ impl Mode {
             .collect()
     }
 
+    /// `restrictsOutboundTlsSuites()`: the PROCESS's mode, never a realm's.
+    pub fn restricts_outbound_tls_suites(&self) -> bool {
+        self.settings.process_value(keys::GLOBAL_MODE).as_str() == PRODUCT
+    }
+
+    /// `countsLocalAuditDatabase()`: whether the audit table counts as the
+    /// destination ASVS 5.0.0 16.4.3 asks for.
+    pub fn counts_local_audit_database(&self) -> bool {
+        self.settings.value(keys::AUDIT_EXPORT_LOCAL_DATABASE)
+            != SettingValue::Bool(false)
+    }
+
+    /// `warnsWithoutAuditDestination()`.
+    pub fn warns_without_audit_destination(&self) -> bool {
+        self.is_product() && !self.counts_local_audit_database()
+    }
+
+    /// `requiresAuditDestination()`: a product realm with no destination
+    /// must not start.
+    pub fn requires_audit_destination(&self) -> bool {
+        self.warns_without_audit_destination()
+            && self.settings.value(keys::AUDIT_EXPORT_ALLOW_NONE)
+                != SettingValue::Bool(true)
+    }
+
+    /// `publishesBuildDetail()`: `security.publishBuildInfo`, and for
+    /// `auto` development only.
+    pub fn publishes_build_detail(&self) -> bool {
+        match self
+            .settings
+            .value(keys::SECURITY_PUBLISH_BUILD_INFO)
+            .as_str()
+        {
+            "on" => true,
+            "off" => false,
+            _ => !self.is_product(),
+        }
+    }
+
+    /// `undeclaredScopeWaivers()`: a client that declared no scopes given
+    /// more than `openid`.
+    pub fn undeclared_scope_waivers(&self) -> Vec<Json> {
+        let value = self.settings.value(keys::OAUTH2_UNDECLARED_CLIENT_SCOPES);
+        if matches!(value.as_str(), "" | "openid") {
+            return Vec::new();
+        }
+        vec![json!({
+            "requirement": "least-scopes-by-default",
+            "section": "ASVS 5.0.0 10.4.11",
+            "level": "MUST",
+            "setting": "oauth2.undeclaredClientScopes",
+        })]
+    }
+
+    /// `smimeCbcWaivers()`: S/MIME content encrypted without a tag.
+    pub fn smime_cbc_waivers(&self) -> Vec<Json> {
+        let value = self.settings.value(keys::MAIL_SMIME_CONTENT_ENCRYPTION);
+        if value.as_str() != "aes256-cbc" {
+            return Vec::new();
+        }
+        vec![json!({
+            "requirement": "authenticated-mail-encryption",
+            "section": "ASVS 5.0.0 11.3.3",
+            "level": "MUST",
+            "setting": "mail.smimeContentEncryption",
+        })]
+    }
+
+    /// `hstsPreloadWaivers()`: `preload` asked for and withheld, because
+    /// the header does not cover the subdomains.
+    pub fn hsts_preload_waivers(&self) -> Vec<Json> {
+        if !self.settings.value(keys::SECURITY_HSTS_PRELOAD).as_bool()
+            || self
+                .settings
+                .value(keys::SECURITY_HSTS_INCLUDE_SUB_DOMAINS)
+                .as_bool()
+        {
+            return Vec::new();
+        }
+        vec![json!({
+            "requirement": "hsts-preload",
+            "section": "ASVS 5.0.0 3.7.4",
+            "level": "SHOULD",
+            "setting": "security.hstsIncludeSubDomains",
+        })]
+    }
+
     /// What `mode.js` exports by `name` answers, called with no argument —
     /// `cleartextStartupProblem()` is then asked about a port that is not
     /// HTTPS, as Node's `undefined` is falsy. `None` for a name it does not
@@ -500,6 +634,21 @@ impl Mode {
             "accessEnforcementWaivers" => {
                 json!(self.access_enforcement_waivers())
             }
+            "restrictsOutboundTlsSuites" => {
+                json!(self.restricts_outbound_tls_suites())
+            }
+            "countsLocalAuditDatabase" => {
+                json!(self.counts_local_audit_database())
+            }
+            "warnsWithoutAuditDestination" => {
+                json!(self.warns_without_audit_destination())
+            }
+            "requiresAuditDestination" => {
+                json!(self.requires_audit_destination())
+            }
+            "publishesBuildDetail" => json!(self.publishes_build_detail()),
+            "smimeCbcWaivers" => json!(self.smime_cbc_waivers()),
+            "hstsPreloadWaivers" => json!(self.hsts_preload_waivers()),
             other => json!(self.simple_predicate(other)?),
         };
         Some(answer)
@@ -756,26 +905,42 @@ impl Mode {
 
     /// The whole answer for `/admin/mode`, `GET /admin-api/mode` and the
     /// metadata report. A requirement carries `waived` where an
-    /// administrator waived part of it in this realm (#1295): the RFC 9700
-    /// rows on `oauth-security-bcp` (whatever the mode), and in product the
-    /// access switches on `access-decisions-fail-closed` and the missing
-    /// certificate on `public-certificate`.
+    /// administrator waived part of it in this realm (#1295), or where this
+    /// installation was found not to meet it. Some rows say so whatever the
+    /// mode and the rest in product only, as `mode.js` decides each.
     pub fn report(&self) -> Json {
         let product = self.is_product();
-        let bcp = self
-            .bcp_waivers
-            .get()
-            .map(|slot| slot.waivers())
-            .unwrap_or_default();
-        let access = if product {
-            self.access_enforcement_waivers()
-        } else {
-            Vec::new()
-        };
-        let certificate = if product {
-            self.certificate_waivers()
-        } else {
-            Vec::new()
+        let waived_on = |id: &str| -> Vec<Json> {
+            match id {
+                "oauth-security-bcp" => self
+                    .bcp_waivers
+                    .get()
+                    .map(|slot| slot.waivers())
+                    .unwrap_or_default(),
+                "access-decisions-fail-closed" if product => {
+                    self.access_enforcement_waivers()
+                }
+                "public-certificate" if product => self.certificate_waivers(),
+                "declared-scopes" if product => self.undeclared_scope_waivers(),
+                "smime-authenticated-encryption" if product => {
+                    self.smime_cbc_waivers()
+                }
+                "strict-transport-security" if product => {
+                    self.hsts_preload_waivers()
+                }
+                "audit-append-only"
+                | "access-type-schemas"
+                | "xml-rsa-floor"
+                | "audit-export-destination"
+                    if product || id != "audit-export-destination" =>
+                {
+                    self.found_waivers
+                        .get()
+                        .map(|slot| slot.waivers(id))
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            }
         };
         let requirements: Vec<Json> = requirements()
             .iter()
@@ -791,12 +956,11 @@ impl Mode {
                         row.insert(k.clone(), v.clone());
                     }
                 }
-                let waived = match one.get("id").and_then(Json::as_str) {
-                    Some("oauth-security-bcp") => &bcp,
-                    Some("access-decisions-fail-closed") => &access,
-                    Some("public-certificate") => &certificate,
-                    _ => &Vec::new(),
-                };
+                let waived = one
+                    .get("id")
+                    .and_then(Json::as_str)
+                    .map(waived_on)
+                    .unwrap_or_default();
                 if !waived.is_empty() {
                     row.insert("waived".into(), json!(waived));
                 }
@@ -979,7 +1143,7 @@ mod tests {
     #[test]
     fn every_node_predicate_is_answered() {
         let names = predicate_names();
-        assert_eq!(names.len(), 126);
+        assert_eq!(names.len(), 147);
         let m = mode(PRODUCT);
         let missing: Vec<&&str> =
             names.iter().filter(|n| m.answer(n).is_none()).collect();
@@ -1057,14 +1221,14 @@ mod tests {
     fn the_report() {
         let report = mode(PRODUCT).report();
         assert_eq!(report["mode"], "product");
-        assert_eq!(report["requirements"].as_array().map(Vec::len), Some(112));
+        assert_eq!(report["requirements"].as_array().map(Vec::len), Some(132));
         assert_eq!(
             report["requirements"][0]["inForce"],
             report["requirements"][0]["product"]
         );
         assert!(report["developmentOnlySettings"]
             .as_array()
-            .is_some_and(|rows| rows.len() == 34));
+            .is_some_and(|rows| rows.len() == 40));
         // No certificate file is named, so product waives the requirement.
         let certificate = report["requirements"]
             .as_array()

@@ -1568,12 +1568,28 @@ pub fn unstorable_text(value: &Json) -> bool {
 /// A dot path into an appconfig document; `None` for any missing hop, so a
 /// file that omits a whole section falls through to the next layer. On the
 /// read path of every setting: a hot path, with no span.
+///
+/// A key with more than one dot may be a property named by the REST of the
+/// key (`"overview.updateCore"` beside `overview`), because the shorter key
+/// may already be a value and cannot also be an object. It is read before
+/// the next segment is walked, as `config.js`'s `dig()` does.
 pub(crate) fn dig<'a>(root: &'a Json, dotted: &str) -> Option<&'a Json> {
     let mut node = root;
-    for part in dotted.split('.') {
-        node = node.as_object()?.get(part)?;
+    let mut rest = dotted;
+    while let Some((part, after)) = rest.split_once('.') {
+        let map = node.as_object()?;
+        match map.get(rest) {
+            Some(hit) if is_scalar(hit) => return Some(hit),
+            _ => node = map.get(part)?,
+        }
+        rest = after;
     }
-    Some(node)
+    node.as_object()?.get(rest)
+}
+
+/// JavaScript's `hit === null || typeof hit !== 'object'`.
+fn is_scalar(value: &Json) -> bool {
+    !matches!(value, Json::Array(_) | Json::Object(_))
 }
 
 static EMPTY_ROW: SettingRow = SettingRow {
@@ -1628,7 +1644,7 @@ mod tests {
         assert!(rows().len() > 1100);
         assert_eq!(keys::GLOBAL_PORT.as_str(), "global.port");
         assert!(row("global.port").is_some_and(|r| r.env == Some("STS_PORT")));
-        // A derived default is one of the four of other settings, or a
+        // A derived default is one of the five of other settings, or a
         // strongerInProduct() pair; the export refuses any other kind.
         let by_hand = [
             "global.https",
@@ -1641,7 +1657,7 @@ mod tests {
             .iter()
             .filter(|r| r.default == DefaultValue::Derived)
             .collect();
-        assert_eq!(derived.len(), 23);
+        assert_eq!(derived.len(), 36);
         for one in derived {
             assert!(
                 by_hand.contains(&one.key) || one.by_mode.is_some(),
@@ -1658,7 +1674,7 @@ mod tests {
         assert_eq!(development.value(keys::TOTP_WINDOW).as_int(), 1);
         assert_eq!(product.value(keys::TOTP_WINDOW).as_int(), 0);
         assert_eq!(product.source_of(keys::TOTP_WINDOW), Source::Default);
-        assert_eq!(product.value(keys::PKI_KEY_ALGORITHM).as_str(), "rsa-3072");
+        assert_eq!(product.value(keys::PKI_KEY_ALGORITHM).as_str(), "ec-p384");
         assert!(development.value(keys::LDAP_PLAIN_LISTENER).as_bool());
         assert!(!product.value(keys::LDAP_PLAIN_LISTENER).as_bool());
         // The realm's mode decides, as value('global.mode') reads it.
