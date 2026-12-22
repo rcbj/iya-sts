@@ -10,10 +10,16 @@
 
 use serde_json::{json, Value as Json};
 use sts_directory::{Attributes, Entry};
+use sts_scim::error::Thrown;
+use sts_scim::filter;
+use sts_scim::instance::Instance;
+use sts_scim::list::{self, Params, Query};
 use sts_scim::map::{self, GroupRef, Locations, MemberRef};
+use sts_scim::patch::{self, Patch};
 use sts_scim::realm_schema::{
     apply_to, Definition, RealmAttributes, RealmSchema, Verb,
 };
+use sts_scim::schema::{Direction, ResourceKind, Schemas};
 use sts_scim::{discovery, js};
 
 fn vectors() -> Option<Json> {
@@ -293,4 +299,119 @@ fn a_realm_publishes_its_schemas_as_nodes() {
         }
     }
     d.done("realm schemas");
+}
+
+/// An outcome as the tool writes one. A sentence the engine made is not
+/// compared, only that the step failed that way.
+fn outcome(answer: Result<Json, Thrown>) -> Json {
+    match answer {
+        Ok(v) => json!({ "ok": v }),
+        Err(Thrown::Type(text)) => json!({ "crashed": text }),
+        Err(Thrown::Scim(e)) => json!({
+            "status": e.status,
+            "scimType": e.scim_type.map(|t| t.as_str()),
+            "detail": e.detail,
+            "code": e.code.map(|c| c.as_str()),
+        }),
+    }
+}
+
+fn settled(v: &Json) -> Json {
+    if v.get("crashed").is_some() {
+        return json!("crashed");
+    }
+    let mut v = v.clone();
+    if let Some((head, _)) = s(&v["detail"]).split_once("resources here: ") {
+        v["detail"] = json!(head);
+    }
+    // The sentences that are the engine's own, and this crate's for them.
+    let detail = s(&v["detail"])
+        .replace(
+            "Cannot read properties of undefined (reading 'filter')",
+            "There are no values to remove from",
+        )
+        .to_string();
+    if !detail.is_empty() {
+        v["detail"] = json!(detail);
+    }
+    if let Some(held) = v.get("ok").filter(|h| h.is_object()) {
+        v = json!({ "ok": map::prune(held) });
+    }
+    v
+}
+
+#[test]
+fn filters_answer_as_nodes() {
+    let Some(v) = vectors() else { return };
+    let v = &v["filter"];
+    let people = rows(&v["people"]);
+    let user = Schemas::built_in().of(ResourceKind::User);
+    let mut d = Differences::default();
+    for one in rows(&v["evaluated"]) {
+        let text = s(&one["filter"]);
+        let params = Params {
+            filter: Some(text.to_string()),
+            ..Params::default()
+        };
+        let ours = Query::many(&params)
+            .and_then(|q| list::keep(q.filter.as_ref(), people, user))
+            .map(|kept| {
+                kept.iter().map(|at| people[*at]["id"].clone()).collect()
+            });
+        d.same(text, &settled(&outcome(ours)), &settled(&one["answer"]));
+    }
+    for one in rows(&v["projected"]) {
+        let (name, text) = (s(&one["name"]), s(&one["text"]));
+        let who = people.iter().find(|p| p["id"] == one["id"]).unwrap();
+        let read = if name == "attributes" {
+            filter::wanted(text)
+        } else {
+            filter::unwanted(text)
+        };
+        let ours = read.and_then(|f| {
+            Instance::new(user, who, Direction::Out, Some(&f))
+                .map(Instance::into_value)
+        });
+        let about = format!("{name}={text} {}", one["id"]);
+        d.same(&about, &settled(&outcome(ours)), &settled(&one["answer"]));
+    }
+    d.done("filters");
+}
+
+#[test]
+fn a_patch_does_what_nodes_does() {
+    let Some(v) = vectors() else { return };
+    let v = &v["patch"];
+    let people = rows(&v["people"]);
+    let user = Schemas::built_in().of(ResourceKind::User);
+    let mut d = Differences::default();
+    for one in rows(&v["cases"]) {
+        // A `replace` with no value: Node writes the text "undefined" into
+        // the list and refuses the resource; here the operation is refused.
+        let op = &one["body"]["Operations"][0];
+        if op["path"] == "schemas"
+            && op["op"] == "replace"
+            && op.get("value").is_none()
+        {
+            continue;
+        }
+        let who = &people[one["source"].as_u64().unwrap() as usize];
+        let body = (one["absent"] != true)
+            .then(|| patch::normalise(user, one["body"].clone()));
+        let source = Instance::new(user, who, Direction::Out, None).unwrap();
+        let mut differs = Json::Null;
+        let ours = Patch::read(body.as_ref())
+            .and_then(|p| p.apply(&source))
+            .and_then(|t| {
+                let again =
+                    Instance::new(user, &t.to_value(), Direction::Both, None)?;
+                differs = json!(again.differs(&source));
+                Instance::new(user, &t.to_value(), Direction::Out, None)
+                    .map(Instance::into_value)
+            });
+        let about = format!("{} {}", who["id"], one["body"]);
+        d.same(&about, &settled(&outcome(ours)), &settled(&one["answer"]));
+        d.same(&format!("differs {about}"), &differs, &one["differs"]);
+    }
+    d.done("patches");
 }

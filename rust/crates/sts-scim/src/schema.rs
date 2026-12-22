@@ -241,6 +241,7 @@ impl Attribute {
         }
     }
 
+    // A hot path: once per resource or value, so no span.
     /// One complex value: every member it knows, in the schema's order.
     pub(crate) fn object(
         &self,
@@ -369,6 +370,7 @@ impl Attribute {
         }
     }
 
+    // A hot path: once per resource or value, so no span.
     /// One value of a multi-valued attribute. A `null` among complex values
     /// is an empty place, and stays one.
     pub(crate) fn element(

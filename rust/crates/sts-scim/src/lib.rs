@@ -7,6 +7,10 @@
 //! |---|---|
 //! | [`schema`] | the SCIM library's `Attribute` and `SchemaDefinition`, over the model's schemas |
 //! | [`filter`] | the SCIM library's `Filter`, and `scim.ts`'s `foldFilter()` |
+//! | [`instance`] | the SCIM library's `Schema`: a resource, and a change to it |
+//! | [`patch`] | the SCIM library's `PatchOp`, and `scim.ts`'s `normalisePatch()` |
+//! | [`list`] | the parameters of a read, `applyFilter()` and the ListResponse |
+//! | [`bounds`] | `scimBody()`, `scimmyTextRefusal()` and `preconditionRefusal()` |
 //! | [`map`] | `scim/scim_map.ts` |
 //! | [`realm_schema`] | `scim/scim_realm_schema.ts` |
 //! | [`discovery`] | the ServiceProviderConfig, the ResourceTypes and the Schemas |
@@ -19,10 +23,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bounds;
 pub mod discovery;
 pub mod error;
 pub mod filter;
+pub mod instance;
 pub mod js;
+pub mod list;
 pub mod map;
+pub mod patch;
 pub mod realm_schema;
 pub mod schema;

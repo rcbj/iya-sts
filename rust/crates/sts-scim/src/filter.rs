@@ -854,6 +854,7 @@ impl Filter {
         Ok(Filter { alternatives })
     }
 
+    // A hot path: once per resource or value, so no span.
     /// A filter from expression objects, checked.
     pub(crate) fn of(
         alternatives: Vec<IndexMap<String, Expr>>,
@@ -864,6 +865,7 @@ impl Filter {
         Ok(Filter { alternatives })
     }
 
+    // A hot path: once per resource or value, so no span.
     /// The part of an attribute filter that is about an extension, on the
     /// extension's own names.
     pub(crate) fn for_extension(&self, id: &str) -> Option<Filter> {
@@ -1362,6 +1364,7 @@ fn listed(names: &str, comparator: &str) -> Result<Filter, Thrown> {
     Filter::new(&terms.join(" and "))
 }
 
+// A hot path: once per resource or value, so no span.
 /// Cuts a resource to what the filter asks for.
 pub(crate) fn project(
     schema: &Schema,
