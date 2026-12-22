@@ -2542,7 +2542,7 @@ const SECTIONS = [
       // service can draw, how often this realm's held rows carry each code, is
       // an account of what this service has DONE. A catalogue with no such
       // column would belong in the documentation, which is where the rest of
-      // this table is published (`docs/v1.2.x/error-codes.md`).
+      // this table is published (`docs/v1.3.x/error-codes.md`).
       { path: '/admin/error-codes', label: 'Error codes',
         blurb: 'Every way this service can fail or refuse, by subsystem, ' +
                'with what the client is told instead and how many rows in ' +
@@ -10189,7 +10189,7 @@ const PROTOCOL_SETTINGS_PAGES = [
            '(5) Allow the sign-in: the <a ' +
            'href="/admin/policies#authn">authentication policy</a>\'s ' +
            'smart card row. The whole walk-through is <a ' +
-           'href="https://rcbj.github.io/iya-sts/v1.2.x/configure-tls.html' +
+           'href="https://rcbj.github.io/iya-sts/v1.3.x/configure-tls.html' +
            '#smart-card-and-certificate-sign-in">Smart-card and ' +
            'certificate sign-in</a>.'],
     links: [['/admin/hardware-tokens', 'PIV enrolment and escrowed keys'],

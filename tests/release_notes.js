@@ -62,7 +62,7 @@ const log = require('bunyan').createLogger({ name: 'release_notes',
 const ROOT = path.join(__dirname, '..');
 // The release being written: its pages and its fragments. A released
 // version's page is static text and is never checked (docs/CLAUDE.md).
-const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
+const DOCS = path.join(ROOT, 'docs', 'v1.3.x');
 const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.3.0');
 // Each release has a page of its own (rcbj, 2026-12-18), in one place for
 // every line: 1.3.0's is the one that gathers the notes (develop moved on
@@ -221,7 +221,7 @@ function checkFragments(t) {
       }
       if (!fs.existsSync(path.join(DOCS, target))) {
         bad.push(file + ': a link to ' + target + ', which is not a page ' +
-                 'of docs/v1.2.x/ (links are relative to that folder)');
+                 'of docs/v1.3.x/ (links are relative to that folder)');
       }
     }
     const h = headingOf(f);
@@ -287,10 +287,10 @@ function checkPage(t) {
     .test(text) && /replace: "<h4", "<h5"/.test(text),
   'each note\'s heading ends with its pull request, and a heading in its ' +
   'body is drawn a level down');
-  t.check(text.indexOf('replace: \'href="\', \'href="../v1.2.x/\'') >= 0 &&
-    text.indexOf('replace: \'href="../v1.2.x/http\', \'href="http\'') >= 0 &&
-    text.indexOf('replace: \'href="../v1.2.x/#\', \'href="#\'') >= 0,
-  'a note\'s relative link, written beside docs/v1.2.x/, is pointed there ' +
+  t.check(text.indexOf('replace: \'href="\', \'href="../v1.3.x/\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.3.x/http\', \'href="http\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.3.x/#\', \'href="#\'') >= 0,
+  'a note\'s relative link, written beside docs/v1.3.x/, is pointed there ' +
   'from the release\'s own page');
   log.debug("Leaving checkPage().");
 }
@@ -321,7 +321,7 @@ function checkReleasePages(t) {
             f + ' carries its release, its order and its one section',
             sections.join(' | '));
   });
-  ['v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
+  ['v1.3.x', 'v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
     const old = fs.readFileSync(path.join(ROOT, 'docs', d,
       'release-notes.md'), 'utf8');
     t.check(old.indexOf('../release-notes/index.md') >= 0 &&
@@ -365,7 +365,7 @@ function checkFold(t) {
   log.debug("Entering checkFold().");
   const text = fs.readFileSync(PAGE, 'utf8');
   const folded = notesTool.fold(text, '1.3.0',
-    path.join(ROOT, 'docs', '_release_notes'), '../v1.2.x/');
+    path.join(ROOT, 'docs', '_release_notes'), '../v1.3.x/');
   if (notesTool.fragmentsIn(FRAGMENTS).length === 0) {
     // 8, above: nothing to draw, and the fold says so rather than
     // drawing an empty section.

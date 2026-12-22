@@ -6279,7 +6279,7 @@ function isRemote(wk) {
 // other verb for a string. A KMS or HSM key is a handle and is returned as
 // it is. **The KEK is still resident** — it has to be, or nothing opens —
 // unless it is in a KMS or an HSM (`keys.kekProvider`), which rcbj kept
-// opt-in; `docs/v1.2.x/key-management.md` says so.
+// opt-in; `docs/v1.3.x/key-management.md` says so.
 // ---------------------------------------------------------------------------
 function heldKek(read) {
   log.debug("Entering heldKek().");

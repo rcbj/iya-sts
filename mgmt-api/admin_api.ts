@@ -10472,7 +10472,7 @@ class AdminApi {
             schema: { type: 'string' },
             description: 'The FRONT of an error code: a whole code is one ' +
                          'failure condition and `STS-OAUTH` every failure in ' +
-                         'that subsystem. docs/v1.2.x/error-codes.md lists ' +
+                         'that subsystem. docs/v1.3.x/error-codes.md lists ' +
                          'them. ' +
                          'Every refused or failed request ' +
                          'carries a code; no code is ' +

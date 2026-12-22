@@ -1083,7 +1083,7 @@ the worker's broadcast is only a nudge to read the row
 before the row commits. The front's read found the old branch, and the new
 one waited for the front's change-log pull, which under that run's load took
 nine seconds. The docs promise more than that: *Every branch is re-issued
-under the new Root in the same act* (`docs/v1.2.x/pki.md`), so this was a
+under the new Root in the same act* (`docs/v1.3.x/pki.md`), so this was a
 defect and not a contract the job had to wait out.
 
 **The fix is the settings catch-up's shape (`request_pool.js`,
@@ -1834,7 +1834,7 @@ rcbj asked for:
 
 The settings are drawn, all on Server configuration → Listeners
 (`admin-ui/listeners_admin.ts`), along with the TLS group that moved there
-from this page and, since #472, the Custom listeners group. `docs/v1.2.x/tls.md` has
+from this page and, since #472, the Custom listeners group. `docs/v1.3.x/tls.md` has
 the table.
 
 * **A POLICY PER LISTENER, FROM ONE FUNCTION.** `policyFor(kind, realmId)`
@@ -2368,7 +2368,7 @@ refuses any other realm's path on a realm's listener (STS-TLS-0041), and its
 listener (STS-TLS-0047); `common/request_pool.js` carries the id to a worker
 in a header it strips from the client first. Which application is where, and
 where URLs are built, is `common/CLAUDE.md`'s (*Hosted applications and the
-listeners they are on*); `docs/v1.2.x/listeners.md` is the operator's half.
+listeners they are on*); `docs/v1.3.x/listeners.md` is the operator's half.
 
 ## MONITORING → TLS CONNECTION, AND NO OPEN DOOR (#597, 2026-10-12)
 

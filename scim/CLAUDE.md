@@ -493,7 +493,7 @@ reading, and what the client does instead:
   (`STS-SCIMC-0009`), which is what this service's own provider answers
   (`STS-SCIM-0091`): an operator should see it. An upgrade therefore does not
   remove the administrators an earlier release made there, and
-  `docs/v1.2.x/scim.md` tells the operator to check.
+  `docs/v1.3.x/scim.md` tells the operator to check.
 
 **What has no test yet**: the bootstrap administrator over HTTP (held only
 by `administers()` reading the seeded flag); a role group renamed through
@@ -518,7 +518,7 @@ User and Group ingress turn that into a 403 (`protectedRefusal()`,
 `STS-SCIM-0093`). **A create is two writes** (`createUser()`, then
 `writePerson()` over it); the second runs under
 `ProtectedFields.asDirectory()`, because it is the create. The principal
-asks the role at the write, not at the door. `docs/v1.2.x/scim.md`,
+asks the role at the write, not at the door. `docs/v1.3.x/scim.md`,
 *Setting up a provisioning application*, is the operator's half.
 
 ## scimmy's FILTER TOKENISER IS BOUNDED BEFORE IT RUNS (#2916; 1.1.x #2915)
@@ -1096,7 +1096,7 @@ count stop stays: it is what ended the loop while the page repeated.
 Everything above is a SERVICE PROVIDER. `scim_client.ts` is a CLIENT of
 somebody else's: per realm, any number of clients, each pushing this realm's
 people and groups to one remote SCIM service provider over RFC 7644. rcbj's
-decisions are on #552 and the user's half is `docs/v1.2.x/scim.md`, *The outbound
+decisions are on #552 and the user's half is `docs/v1.3.x/scim.md`, *The outbound
 SCIM client*; what follows is why it is built the way it is.
 
 **A CLIENT IS AN APPLICATION ENTRY, NOT A SETTING AND NOT A STORE OF ITS
@@ -1394,7 +1394,7 @@ job's step 3), the `decimal` and `boolean` conversions, a required
 
 rcbj's three decisions are on #553 (one jurisdiction attribute per client,
 providers without PATCH supported through the owner cell, a GLOBAL pause);
-the user's half is `docs/v1.2.x/scim.md`, *In a service deployed as cells*. **In a
+the user's half is `docs/v1.3.x/scim.md`, *In a service deployed as cells*. **In a
 service that is one cell every answer below is the single-cell one** —
 `multi()` is false, `pushingCells()` is `['']`, the transfer question is not
 asked, no operation is called — and `tests/scim_client.js` runs unchanged to

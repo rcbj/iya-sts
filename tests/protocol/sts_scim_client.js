@@ -239,7 +239,7 @@ async function setUpTarget() {
   // A GROUP'S MEMBERS ARE A PROTECTED FIELD (#2971): a SCIM PATCH of
   // `members` needs a caller holding ADMIN_WRITE, whatever its scope, so a
   // provisioning application is a member of the realm's ADMIN_WRITE role —
-  // docs/v1.2.x/scim.md, *Setting up a provisioning application*. Without it
+  // docs/v1.3.x/scim.md, *Setting up a provisioning application*. Without it
   // the group's push is refused 403 (STS-SCIM-0093) and dead-lettered.
   // Step 6 still holds: scim.protectAdministrators keeps the realm's own
   // Admin Write group out of its reach whatever role it is in.

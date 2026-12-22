@@ -34,8 +34,8 @@ draft-ietf-jose-pq-composite-sigs), and establishes keys with **ML-KEM**
 tokens, JWKS, DPoP), SAML and WS-*, passkeys, the certificate authority,
 TLS, Kerberos PKINIT, verifiable credentials, OpenPGP and S/MIME. Every TLS
 listener offers hybrid ML-KEM key exchange first by default.
-[Post-quantum cryptography support](docs/v1.2.x/post-quantum.md) covers each
-use case; [Supported algorithms](docs/v1.2.x/supported-algorithms.md) lists
+[Post-quantum cryptography support](docs/v1.3.x/post-quantum.md) covers each
+use case; [Supported algorithms](docs/v1.3.x/supported-algorithms.md) lists
 every algorithm on every surface.
 
 ## iya-sts — Flexible, Secure Identity Integration for the AI Era
@@ -71,7 +71,7 @@ One identity layer. Multiple protocols. Multiple trust relationships. Modern app
 iya-sts is built for organizations that don't want to replace their entire identity infrastructure just to build what's next.
 
 # OpenID Connect Certification
-<p align="left"><img src="docs/v1.2.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="IYA STS — Security Token Service"></p>
+<p align="left"><img src="docs/v1.3.x/oid-l-certification-mark-l-cmyk-150dpi-90mm.jpg" alt="IYA STS — Security Token Service"></p>
 
 **Iya-STS v1.0.0**, from Iya CyberSecurity Solutions, has achieved OpenID Connect Provider (OP) certification through the OpenID Foundation across all seven published OP conformance profiles and all four OpenID Connect logout profiles.
 
@@ -115,13 +115,13 @@ For independent verification, refer to the official OpenID Foundation certificat
 
 ## Architecture
 
-[![iya-sts architecture](docs/v1.2.x/architecture.svg)](docs/v1.2.x/architecture.svg)
+[![iya-sts architecture](docs/v1.3.x/architecture.svg)](docs/v1.3.x/architecture.svg)
 
 One front process owns every listener, and a request dispatcher hands work to
 two pools of worker threads (request and surface); one scheduler runs every
 periodic job. The protocol families and the hosted applications share one
 session model and one set of services over the embedded directory and the key
-material. [`docs/v1.2.x/architecture.md`](docs/v1.2.x/architecture.md) walks through each
+material. [`docs/v1.3.x/architecture.md`](docs/v1.3.x/architecture.md) walks through each
 layer. Each source directory has a `CLAUDE.md` with the maintainer's notes for
 the modules in it.
 
@@ -129,33 +129,33 @@ the modules in it.
 
 | Family | Major specifications | What it is |
 |---|---|---|
-| [Post-quantum cryptography](docs/v1.2.x/post-quantum.md) | FIPS 203, FIPS 204, FIPS 205, RFC 9964, RFC 10073, RFC 10082, RFC 9881, RFC 9882 | ML-DSA, SLH-DSA and composite ML-DSA signatures, and ML-KEM key establishment, across every protocol family; [every algorithm](docs/v1.2.x/supported-algorithms.md). |
-| [OAuth 2.0 / OpenID Connect](docs/v1.2.x/oauth-oidc.md) | RFC 6749, OIDC Core 1.0, RFC 8414, RFC 7636, RFC 8693, RFC 9101, RFC 9126, RFC 9396, RFC 9068, RFC 7662/9701 | A full authorization server and OpenID provider, with discovery, registration, logout and CIBA. |
-| [OAuth security profiles](docs/v1.2.x/oauth-security.md) | RFC 9700, OAuth 2.1, RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9470, FAPI 1.0 / 2.0, JARM | Switchable compliance modes and sender-constrained tokens. |
-| [Assertion grants](docs/v1.2.x/jwt-assertions.md) | RFC 7521, RFC 7523, RFC 7522 | JWT and SAML assertions as client credentials and as authorization grants. |
-| [SAML 2.0](docs/v1.2.x/saml2-sso.md) | SAML 2.0 Core, Bindings, Profiles, Metadata | Web Browser SSO over Redirect, POST, SimpleSign and Artifact, with Single Logout. |
-| [SAML 1.1](docs/v1.2.x/saml11.md) | SAML 1.1 | Browser/POST and Browser/Artifact profiles and an attribute authority. |
-| [WS-Trust](docs/v1.2.x/ws-trust.md) | WS-Trust 1.0–1.4, WS-Security | A SOAP security token service: issue, renew, validate, cancel. |
-| [WS-Federation](docs/v1.2.x/ws-federation.md) | WS-Federation 1.2 | The passive requestor profile, with federation metadata. |
-| [Federation](docs/v1.2.x/federation.md) | SAML 2.0, SAML 1.1, WS-Fed, OIDC, OAuth 2.0 | Either end of a configured relationship with a foreign identity provider. |
-| [OpenID Federation](docs/v1.2.x/oidfed.md) | OpenID Federation 1.1 | Every realm a federation entity: trust chains, metadata policy, trust marks. |
-| [GNAP](docs/v1.2.x/gnap.md) | RFC 9635, RFC 9767, RFC 9421 | A key-proofed grant negotiation server issuing tokens in five formats. |
-| [Kerberos and SPNEGO](docs/v1.2.x/kerberos.md) | RFC 4120, RFC 4121, RFC 4178, RFC 4559, MS-KKDCP, MS-SFU | A KDC on TCP/UDP 88, a Kerberized service, and SPNEGO sign-in over HTTP. |
-| [LDAP](docs/v1.2.x/ldap.md) | RFC 4511 | The embedded directory on 389 and LDAPS 636 — the store for people, groups and applications. |
-| [SCIM](docs/v1.2.x/scim.md) | RFC 7642, RFC 7643, RFC 7644 | Provisioning into that same directory. |
-| [Authentication](docs/v1.2.x/authentication.md) | WebAuthn Level 3, CTAP 2.1, FIDO U2F, RFC 6238, [W3C Device Bound Session Credentials](docs/v1.2.x/sessions.md#binding-the-cookie-to-the-browser-device-bound-session-credentials) (draft) | Passwords, passkeys (including credProtect and imported U2F keys), recovery codes and emailed codes; a sign-on session bound to a key the browser holds. |
-| [One-time code tokens](docs/v1.2.x/one-time-code-tokens.md) | RFC 4226 (HOTP), RFC 6030 (PSKC) | A counter-based second factor from a YubiKey HOTP slot or a vendor seed file. |
-| [YubiKey OTP](docs/v1.2.x/yubiotp.md) | Yubico OTP, YK-VAL 2.0 | Local validation of a YubiKey OTP, and an optional YK-VAL 2.0 server. Nothing is sent to YubiCloud. |
-| [Hardware tokens](docs/v1.2.x/hardware-tokens.md) | NIST SP 800-73-4, FIPS 201-3, YubiKey PIV attestation, WebAuthn enterprise attestation | A register of physical keys, PIV certificates from attested keys, and lost-token retirement. |
-| [OpenPGP keys and encrypted mail](docs/v1.2.x/openpgp.md) | RFC 9580, RFC 4880, RFC 9980, RFC 3156, RFC 8551, RFC 9629, RFC 9935, OpenPGP Web Key Directory | A person's OpenPGP key, publication in the Web Key Directory, and mail encrypted to that key or to an S/MIME certificate, classical or post-quantum, including SLH-DSA. |
-| [TLS / mutual TLS](docs/v1.2.x/tls.md) | RFC 8446, RFC 5280 | Client certificates on the main port, and certificate sign-in. |
-| [OpenID for Verifiable Credentials](docs/v1.2.x/oid4vci.md) | OpenID4VCI 1.0, OpenID4VP 1.0, SD-JWT VC, W3C DID Core, Token/Bitstring Status List | A credential issuer, a verifier, status lists and wallet sign-in. |
-| [Shared Signals](docs/v1.2.x/shared-signals.md) | OpenID SSF 1.0, CAEP, RISC, RFC 8417, RFC 8935/8936 | A security event transmitter, and a receiver of its own. |
-| [SPIFFE](docs/v1.2.x/spiffe.md) | SPIFFE, SPIRE Server API | Bundle endpoint, Workload API and SPIRE Server API per trust realm. |
-| [XACML](docs/v1.2.x/xacml.md) | XACML 3.0, ALFA | A policy decision point that decides this service's own issuance and access. |
-| [Certificate authority](docs/v1.2.x/pki.md) | RFC 5280, RFC 6960, RFC 8555, RFC 7030, RFC 8894, OpenSSH PROTOCOL.certkeys and PROTOCOL.krl | A Root, an Intermediate per realm, CRLs and OCSP, ACME, EST and SCEP enrollment, and an OpenSSH user CA per realm. |
-| [Keys in a hardware security module](docs/v1.2.x/hsm.md) | PKCS #11 3.x, RFC 7512 | The key-encryption key, and a realm's classical signing keys, inside a PKCS #11 module. |
-| [Mail](docs/v1.2.x/mail.md) | SMTP, DKIM | Outbound mail for password reset, verification and security notices. |
+| [Post-quantum cryptography](docs/v1.3.x/post-quantum.md) | FIPS 203, FIPS 204, FIPS 205, RFC 9964, RFC 10073, RFC 10082, RFC 9881, RFC 9882 | ML-DSA, SLH-DSA and composite ML-DSA signatures, and ML-KEM key establishment, across every protocol family; [every algorithm](docs/v1.3.x/supported-algorithms.md). |
+| [OAuth 2.0 / OpenID Connect](docs/v1.3.x/oauth-oidc.md) | RFC 6749, OIDC Core 1.0, RFC 8414, RFC 7636, RFC 8693, RFC 9101, RFC 9126, RFC 9396, RFC 9068, RFC 7662/9701 | A full authorization server and OpenID provider, with discovery, registration, logout and CIBA. |
+| [OAuth security profiles](docs/v1.3.x/oauth-security.md) | RFC 9700, OAuth 2.1, RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9470, FAPI 1.0 / 2.0, JARM | Switchable compliance modes and sender-constrained tokens. |
+| [Assertion grants](docs/v1.3.x/jwt-assertions.md) | RFC 7521, RFC 7523, RFC 7522 | JWT and SAML assertions as client credentials and as authorization grants. |
+| [SAML 2.0](docs/v1.3.x/saml2-sso.md) | SAML 2.0 Core, Bindings, Profiles, Metadata | Web Browser SSO over Redirect, POST, SimpleSign and Artifact, with Single Logout. |
+| [SAML 1.1](docs/v1.3.x/saml11.md) | SAML 1.1 | Browser/POST and Browser/Artifact profiles and an attribute authority. |
+| [WS-Trust](docs/v1.3.x/ws-trust.md) | WS-Trust 1.0–1.4, WS-Security | A SOAP security token service: issue, renew, validate, cancel. |
+| [WS-Federation](docs/v1.3.x/ws-federation.md) | WS-Federation 1.2 | The passive requestor profile, with federation metadata. |
+| [Federation](docs/v1.3.x/federation.md) | SAML 2.0, SAML 1.1, WS-Fed, OIDC, OAuth 2.0 | Either end of a configured relationship with a foreign identity provider. |
+| [OpenID Federation](docs/v1.3.x/oidfed.md) | OpenID Federation 1.1 | Every realm a federation entity: trust chains, metadata policy, trust marks. |
+| [GNAP](docs/v1.3.x/gnap.md) | RFC 9635, RFC 9767, RFC 9421 | A key-proofed grant negotiation server issuing tokens in five formats. |
+| [Kerberos and SPNEGO](docs/v1.3.x/kerberos.md) | RFC 4120, RFC 4121, RFC 4178, RFC 4559, MS-KKDCP, MS-SFU | A KDC on TCP/UDP 88, a Kerberized service, and SPNEGO sign-in over HTTP. |
+| [LDAP](docs/v1.3.x/ldap.md) | RFC 4511 | The embedded directory on 389 and LDAPS 636 — the store for people, groups and applications. |
+| [SCIM](docs/v1.3.x/scim.md) | RFC 7642, RFC 7643, RFC 7644 | Provisioning into that same directory. |
+| [Authentication](docs/v1.3.x/authentication.md) | WebAuthn Level 3, CTAP 2.1, FIDO U2F, RFC 6238, [W3C Device Bound Session Credentials](docs/v1.3.x/sessions.md#binding-the-cookie-to-the-browser-device-bound-session-credentials) (draft) | Passwords, passkeys (including credProtect and imported U2F keys), recovery codes and emailed codes; a sign-on session bound to a key the browser holds. |
+| [One-time code tokens](docs/v1.3.x/one-time-code-tokens.md) | RFC 4226 (HOTP), RFC 6030 (PSKC) | A counter-based second factor from a YubiKey HOTP slot or a vendor seed file. |
+| [YubiKey OTP](docs/v1.3.x/yubiotp.md) | Yubico OTP, YK-VAL 2.0 | Local validation of a YubiKey OTP, and an optional YK-VAL 2.0 server. Nothing is sent to YubiCloud. |
+| [Hardware tokens](docs/v1.3.x/hardware-tokens.md) | NIST SP 800-73-4, FIPS 201-3, YubiKey PIV attestation, WebAuthn enterprise attestation | A register of physical keys, PIV certificates from attested keys, and lost-token retirement. |
+| [OpenPGP keys and encrypted mail](docs/v1.3.x/openpgp.md) | RFC 9580, RFC 4880, RFC 9980, RFC 3156, RFC 8551, RFC 9629, RFC 9935, OpenPGP Web Key Directory | A person's OpenPGP key, publication in the Web Key Directory, and mail encrypted to that key or to an S/MIME certificate, classical or post-quantum, including SLH-DSA. |
+| [TLS / mutual TLS](docs/v1.3.x/tls.md) | RFC 8446, RFC 5280 | Client certificates on the main port, and certificate sign-in. |
+| [OpenID for Verifiable Credentials](docs/v1.3.x/oid4vci.md) | OpenID4VCI 1.0, OpenID4VP 1.0, SD-JWT VC, W3C DID Core, Token/Bitstring Status List | A credential issuer, a verifier, status lists and wallet sign-in. |
+| [Shared Signals](docs/v1.3.x/shared-signals.md) | OpenID SSF 1.0, CAEP, RISC, RFC 8417, RFC 8935/8936 | A security event transmitter, and a receiver of its own. |
+| [SPIFFE](docs/v1.3.x/spiffe.md) | SPIFFE, SPIRE Server API | Bundle endpoint, Workload API and SPIRE Server API per trust realm. |
+| [XACML](docs/v1.3.x/xacml.md) | XACML 3.0, ALFA | A policy decision point that decides this service's own issuance and access. |
+| [Certificate authority](docs/v1.3.x/pki.md) | RFC 5280, RFC 6960, RFC 8555, RFC 7030, RFC 8894, OpenSSH PROTOCOL.certkeys and PROTOCOL.krl | A Root, an Intermediate per realm, CRLs and OCSP, ACME, EST and SCEP enrollment, and an OpenSSH user CA per realm. |
+| [Keys in a hardware security module](docs/v1.3.x/hsm.md) | PKCS #11 3.x, RFC 7512 | The key-encryption key, and a realm's classical signing keys, inside a PKCS #11 module. |
+| [Mail](docs/v1.3.x/mail.md) | SMTP, DKIM | Outbound mail for password reset, verification and security notices. |
 
 `GET /admin/sts-metadata` lists every endpoint from the running router, with the
 coverage of each specification.
@@ -205,7 +205,7 @@ docker run --rm -p 8081:8081 iya-sts        # add -e VAR=value for any setting
 `docker compose up` starts the service with its PostgreSQL store. The
 audit log it keeps in that store counts as the audit export target, so a
 first product start needs no destination (see
-[Audit export](docs/v1.2.x/audit-export.md#when-there-is-no-destination)).
+[Audit export](docs/v1.3.x/audit-export.md#when-there-is-no-destination)).
 
 ### The published image
 
@@ -225,7 +225,7 @@ docker run --rm -p 8081:8081 ghcr.io/rcbj/iya-sts:latest
 `M.N.O` is the version the image reports (see *Versioning*), and the image's
 `org.opencontainers.image.revision` label names the commit it was built from.
 The published image is the same as one built here, in development mode by
-default; [`docs/v1.2.x/configuration.md`](docs/v1.2.x/configuration.md) covers product mode.
+default; [`docs/v1.3.x/configuration.md`](docs/v1.3.x/configuration.md) covers product mode.
 
 **The main port is HTTPS**, on a self-signed certificate generated at each
 start. Fetch it once and trust it from then on:
@@ -235,8 +235,8 @@ curl -k https://localhost:8081/tls/server-certificate > /tmp/sts.pem
 curl --cacert /tmp/sts.pem https://localhost:8081/healthcheck
 ```
 
-`STS_HTTPS=false` serves plain HTTP instead. [`docs/v1.2.x/tls.md`](docs/v1.2.x/tls.md) has
-the details, and [`docs/v1.2.x/getting-started.md`](docs/v1.2.x/getting-started.md) walks
+`STS_HTTPS=false` serves plain HTTP instead. [`docs/v1.3.x/tls.md`](docs/v1.3.x/tls.md) has
+the details, and [`docs/v1.3.x/getting-started.md`](docs/v1.3.x/getting-started.md) walks
 through a first sign-in.
 
 ### The ports
@@ -256,7 +256,7 @@ two sockets. Every one is settable.
 | **8181** | tcp | `spiffe.serverPort` / `STS_SPIFFE_SERVER_PORT` | The SPIRE Server API over gRPC, mutual TLS. |
 | *(off)* | tcp | `spiffe.brokerPort` / `STS_SPIFFE_BROKER_PORT` | The SPIFFE Broker API, mutual TLS. `0` by default. |
 | **8444** | tcp | `debugger.port` / `STS_DEBUGGER_PORT` | The embedded protocol debugger, for console administrators. |
-| **8446** | tcp | `cells.port` / `STS_CELL_PORT` | The inter-cell channel, mutual TLS 1.3, bound only when `cells.id` is set ([cells](docs/v1.2.x/cells.md)). A private address between cells, never published. |
+| **8446** | tcp | `cells.port` / `STS_CELL_PORT` | The inter-cell channel, mutual TLS 1.3, bound only when `cells.id` is set ([cells](docs/v1.3.x/cells.md)). A private address between cells, never published. |
 
 And two Unix domain sockets (mount the directory as a volume to reach them):
 
@@ -268,18 +268,18 @@ And two Unix domain sockets (mount the directory as a volume to reach them):
 A socket that fails to bind is reported and is not fatal. `docker-compose.yml`
 publishes 8081, 8082 and the KDC on 88 (TCP and UDP), with the acceptor
 holding `HTTP/localhost`, so `kinit` and a browser's SPNEGO sign-in work from
-the host ([the recipe](docs/v1.2.x/kerberos.md#signing-in-from-a-browser-on-the-base-installation));
+the host ([the recipe](docs/v1.3.x/kerberos.md#signing-in-from-a-browser-on-the-base-installation));
 a `docker run` needs `-p 88:88/tcp -p 88:88/udp`, and a client that can reach
 only 8081 uses `POST /KdcProxy`. The Kerberos-protected test service that was on
-8888 is the development companion's ([docker-compose](docs/v1.2.x/docker-compose.md)).
+8888 is the development companion's ([docker-compose](docs/v1.3.x/docker-compose.md)).
 
 ### Configuration
 
 `CONFIG_FILE` selects an appconfig file from `env/`, every setting also has an
 environment variable, and most can be changed while running from the console
-or `/admin-api`. [`docs/v1.2.x/configuration.md`](docs/v1.2.x/configuration.md) explains how a
+or `/admin-api`. [`docs/v1.3.x/configuration.md`](docs/v1.3.x/configuration.md) explains how a
 value is resolved and lists every setting. Deployment behind a load balancer is
-covered there too, and [`docs/v1.2.x/aws-cluster.md`](docs/v1.2.x/aws-cluster.md) covers the
+covered there too, and [`docs/v1.3.x/aws-cluster.md`](docs/v1.3.x/aws-cluster.md) covers the
 AWS cluster.
 
 ## Versioning

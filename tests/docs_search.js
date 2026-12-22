@@ -84,9 +84,9 @@ function checkRecord(t) {
 function checkMatch(t) {
   log.debug("Entering checkMatch().");
   const pages = [
-    { t: 'PKCE', u: '/v1.2.x/oauth.html', h: [['the-code',
+    { t: 'PKCE', u: '/v1.3.x/oauth.html', h: [['the-code',
       'The code challenge']], b: 'PKCE The code challenge STS-LDAP-0021' },
-    { t: 'Something else', u: '/v1.2.x/other.html', h: [],
+    { t: 'Something else', u: '/v1.3.x/other.html', h: [],
       b: 'A paragraph that mentions PKCE once.' }
   ];
   const hits = search.searchPages(pages, 'PKCE');
@@ -97,7 +97,7 @@ function checkMatch(t) {
             return hit.page.t + ':' + hit.score;
           })));
   const code = search.searchPages(pages, 'sts-ldap-0021');
-  t.check(code.length === 1 && code[0].page.u === '/v1.2.x/oauth.html',
+  t.check(code.length === 1 && code[0].page.u === '/v1.3.x/oauth.html',
           'an error code matches regardless of case');
   const where = search.searchPages(pages, 'challenge');
   t.check(where.length === 1 && where[0].where === 'the-code',
@@ -109,16 +109,16 @@ function checkMatch(t) {
           'one two').length, 8,
           'terms are lowercase, unique, at least two characters, and ' +
           'at most eight');
-  t.equal(search.safeUrl('/iya-sts/', '/v1.2.x/oauth.html', 'the-code'),
-          '/iya-sts/v1.2.x/oauth.html#the-code',
+  t.equal(search.safeUrl('/iya-sts/', '/v1.3.x/oauth.html', 'the-code'),
+          '/iya-sts/v1.3.x/oauth.html#the-code',
           'a result URL keeps the site prefix and the heading');
-  t.equal(search.safeUrl('/iya-sts', '/v1.2.x/a.html',
+  t.equal(search.safeUrl('/iya-sts', '/v1.3.x/a.html',
           'groups--admingroups'),
-          '/iya-sts/v1.2.x/a.html#groups--admingroups',
+          '/iya-sts/v1.3.x/a.html#groups--admingroups',
           'a heading id may contain a doubled hyphen');
   t.equal(search.safeUrl('/', 'javascript:alert(1)', ''), '',
           'a result URL that is not a path is dropped');
-  t.equal(search.safeUrl('javascript:', '/v1.2.x/a.html', ''), '',
+  t.equal(search.safeUrl('javascript:', '/v1.3.x/a.html', ''), '',
           'a site prefix that is not a path is dropped');
   log.debug("Leaving checkMatch().");
 }
@@ -137,16 +137,16 @@ function checkBuiltIndex(t) {
   try {
     const named = index.versionsFrom(fs.readFileSync(path.join(ROOT, 'docs',
       '_data', 'versions.yml'), 'utf8'));
-    t.check(named[0] === 'v1.2.x' && named.indexOf('v1.1.x') >= 0 &&
+    t.check(named[0] === 'v1.3.x' && named.indexOf('v1.1.x') >= 0 &&
             named.indexOf('v1.0.0') >= 0,
             'versions.yml is read in file order, newest first',
             JSON.stringify(named));
     const sample = '# folder: v9.9.9\n' +
-      '- { folder: v1.2.x, nav: v1-2-x }\n' +
+      '- { folder: v1.3.x, nav: v1-3-x }\n' +
       'a comment folder: v0\n' +
       '- { folder: v1.0.0, nav: v1-0-0 }\n';
     t.equal(JSON.stringify(index.versionsFrom(sample)),
-            '["v1.2.x","v1.0.0"]',
+            '["v1.3.x","v1.0.0"]',
             'a comment that mentions a folder is not a version row');
     let missing = '';
     try {
@@ -157,34 +157,34 @@ function checkBuiltIndex(t) {
     }
     t.check(/no built folder/.test(missing),
             'a version with no built folder fails the build', missing);
-    fs.mkdirSync(path.join(dir, 'v1.2.x'));
+    fs.mkdirSync(path.join(dir, 'v1.3.x'));
     let empty = '';
     try {
-      index.writeSite(dir, ['v1.2.x']);
+      index.writeSite(dir, ['v1.3.x']);
     } catch (e) {
       log.debug("Caught in checkBuiltIndex(): " + ((e && e.message) || e));
       empty = String((e && e.message) || e);
     }
     t.check(/no pages/.test(empty),
             'a version with no pages fails the build', empty);
-    writePage(dir, 'v1.2.x/index.html', PAGE);
-    writePage(dir, 'v1.2.x/other.html', BODY_ONLY);
-    writePage(dir, 'v1.2.x/api.html',
+    writePage(dir, 'v1.3.x/index.html', PAGE);
+    writePage(dir, 'v1.3.x/other.html', BODY_ONLY);
+    writePage(dir, 'v1.3.x/api.html',
               '<main class="page-content"><h1>Notes</h1>' +
               '<p>PAGE NAMED API</p></main>');
-    writePage(dir, 'v1.2.x/api/index.html',
+    writePage(dir, 'v1.3.x/api/index.html',
               '<main class="page-content"><h1>TypeDoc</h1>' +
               '<p>TYPEDOCONLY</p></main>');
-    writePage(dir, 'v1.2.x/redirect.html', '<html><body>go</body></html>');
-    index.writeSite(dir, ['v1.2.x']);
-    const built = path.join(dir, 'v1.2.x', 'search-index.json');
+    writePage(dir, 'v1.3.x/redirect.html', '<html><body>go</body></html>');
+    index.writeSite(dir, ['v1.3.x']);
+    const built = path.join(dir, 'v1.3.x', 'search-index.json');
     const mode = fs.statSync(built).mode & 0o777;
     t.equal(mode, 0o644, 'the index is readable by the upload step');
     const data = JSON.parse(fs.readFileSync(built, 'utf8'));
     const urls = data.pages.map(function (page) { return page.u; });
-    t.check(urls.indexOf('/v1.2.x/') >= 0 &&
-            urls.indexOf('/v1.2.x/other.html') >= 0 &&
-            urls.indexOf('/v1.2.x/api.html') >= 0,
+    t.check(urls.indexOf('/v1.3.x/') >= 0 &&
+            urls.indexOf('/v1.3.x/other.html') >= 0 &&
+            urls.indexOf('/v1.3.x/api.html') >= 0,
             'pages, including one named api.html, are indexed',
             JSON.stringify(urls));
     t.check(urls.every(function (url) { return url.indexOf('/api/') < 0; }),

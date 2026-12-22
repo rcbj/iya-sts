@@ -202,7 +202,7 @@
     var shown = [];
     var timer = 0;
 
-    // A version folder: v1.0.0, or a release line's v1.2.x (2026-12-17).
+    // A version folder: v1.0.0, or a release line's v1.3.x (2026-12-17).
     if (asked && /^v[0-9][0-9.x]*$/.test(asked)) {
       if (hidden) {
         hidden.value = asked;
