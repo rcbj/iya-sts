@@ -6770,6 +6770,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./ssf-vectors.js').build(ROOT);
                    } },
+                 // Its token encryption (#2981):
+                 // tests/tools/wsfed-encryption-vectors.js.
+                 { file: 'wsfed-encryption-node.json',
+                   build: function () {
+                     return require('./wsfed-encryption-vectors.js')
+                       .build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.

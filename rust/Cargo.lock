@@ -5692,11 +5692,13 @@ name = "sts-ws-federation"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "openssl",
  "serde_json",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
  "sts-http",
+ "sts-pki",
  "sts-saml",
  "sts-ws-trust",
  "sts-xml",
