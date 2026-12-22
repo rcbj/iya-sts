@@ -41,14 +41,16 @@ use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::funnel::{self, NotAPerson};
-use sts_directory::{Directory, EntryExt};
+use sts_directory::{Directory, Field, LiveIndex};
 use sts_store::model::StoredEntry;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
 
 /// The funnel, over the live directory.
 pub struct IdentityFunnel {
     pub live: Arc<MemoryDirectory>,
+    /// Who a name or a subject is, shared with the sign-in's ports.
+    pub index: Arc<LiveIndex>,
     pub persistence: Arc<Persistence>,
     pub registry: Arc<RealmRegistry>,
     pub settings: Arc<Settings>,
@@ -82,8 +84,7 @@ impl IdentityFunnel {
 
     /// `existingUserEntry(name)`: the `uid` DN under `ou=users`, then the
     /// first person there answering to the name (a `uid` value, a live
-    /// pseudonym, the RDN). The scan runs only for a name the direct key
-    /// misses — a newcomer or an alias.
+    /// pseudonym, the RDN), from the index.
     fn existing_user_entry(
         &self,
         realm_id: &str,
@@ -100,19 +101,11 @@ impl IdentityFunnel {
             return Some(e);
         }
         let suffix = format!(",{}", users);
-        self.live
-            .realm_entries(realm_id)
+        self.index
+            .holding(realm_id, Field::Name, &wanted)
             .into_iter()
-            .find(|(k, e)| {
-                k.ends_with(&suffix)
-                    && !k[..k.len() - suffix.len()].contains(',')
-                    && (e
-                        .values("uid")
-                        .iter()
-                        .chain(e.values("stspseudonym"))
-                        .any(|v| v.trim().to_lowercase() == wanted)
-                        || Directory::username_of_dn(&e.dn).to_lowercase()
-                            == wanted)
+            .find(|(k, _)| {
+                k.strip_suffix(&suffix).is_some_and(|n| !n.contains(','))
             })
             .map(|(_, e)| e)
     }
@@ -122,13 +115,11 @@ impl IdentityFunnel {
     fn name_of_subject(&self, realm_id: &str, subject: &str) -> Option<String> {
         let wanted = subject.trim().to_lowercase();
         let wanted = wanted.strip_prefix("urn:uuid:").unwrap_or(&wanted);
-        self.live
-            .realm_entries(realm_id)
-            .into_values()
-            .find(|e| {
-                e.first("entryuuid")
-                    .is_some_and(|u| u.to_lowercase() == wanted)
-            })
+        self.index
+            .holding(realm_id, Field::Uuid, wanted)
+            .into_iter()
+            .next()
+            .map(|(_, e)| e)
             .map(|e| Directory::person_name_of(&e))
             .filter(|n| !n.is_empty())
     }
@@ -155,7 +146,7 @@ impl IdentityFunnel {
         self.registry
             .list()
             .iter()
-            .map(|r| self.live.realm_entries(&r.id).len())
+            .map(|r| self.index.count(&r.id))
             .sum()
     }
 

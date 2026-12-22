@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-ssf"
+version = "0.1.0"
+description = "Shared Signals (ssf/): SSF 1.0, CAEP and RISC. The subjects, the event types, the Security Event Token, the two registers, the streams and what is sent and received over them. A library; nothing here is a route yet."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-credentials.workspace = true
+sts-crypto.workspace = true
+sts-oauth.workspace = true
+sts-pki.workspace = true
+sts-registers.workspace = true
+chrono.workspace = true
+indexmap.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

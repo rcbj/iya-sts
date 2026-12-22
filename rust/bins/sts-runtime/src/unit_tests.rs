@@ -20,7 +20,7 @@ use serde_json::{json, Value as Json};
 use sts_core::realm_store::{OnConflict, StoreSpec};
 use sts_core::settings::Settings;
 use sts_core::unit::{Committer, Ended, InMemory, Later, Refusal, Units, Work};
-use sts_directory::EntryExt;
+use sts_directory::{EntryExt, Field, LiveIndex};
 use sts_store::persistence::LiveDirectory;
 use sts_store::shadow::EntryLookup;
 use tower::ServiceExt;
@@ -487,6 +487,68 @@ async fn the_next_admin_request_sees_nothing_of_one_that_failed() {
     stack.stop().await;
 }
 
+/// THE INDEX OF PEOPLE IS EVERY REQUEST'S, and so holds nothing of a unit
+/// that is not committed; the unit itself finds what it wrote and not what
+/// it removed.
+#[tokio::test]
+async fn the_index_of_people_holds_only_what_is_committed() {
+    let (stack, _) = stack(true).await;
+    let (old, entry) = person(&stack, "olga");
+    stack.directory.put(REALM, entry);
+    let people = LiveIndex::new(stack.directory.clone()).count(REALM);
+    for kept in [false, true] {
+        // First asked inside the operation, which is when it reads the
+        // directory.
+        let index = LiveIndex::new(stack.directory.clone());
+        let found =
+            |name: &str| !index.holding(REALM, Field::Name, name).is_empty();
+        let (_, entry) = person(&stack, "nina");
+        let act = async {
+            stack.directory.put(REALM, entry);
+            stack.directory.apply_entry(REALM, &old, None);
+            assert!(found("nina") && !found("olga"), "the unit's own writes");
+            assert_eq!(index.count(REALM), people);
+            // Another request, meanwhile.
+            let theirs = std::thread::scope(|s| {
+                let ask = || (found("nina"), found("olga"), index.count(REALM));
+                s.spawn(ask).join().unwrap()
+            });
+            assert_eq!(theirs, (false, true, people), "shown to others");
+        };
+        stack.units.run("act", act, |_| kept).await;
+        assert_eq!((found("nina"), found("olga")), (kept, !kept));
+        assert_eq!(index.count(REALM), people);
+    }
+    stack.stop().await;
+}
+
+/// A refill in the middle of an operation shows what the operation has
+/// written into the live directory (a realm made in it is seeded through the
+/// copy), and the next refill takes it out where it was rolled back.
+#[tokio::test]
+async fn a_refilled_copy_shows_the_operations_own_writes_and_no_others() {
+    let (stack, _) = stack(true).await;
+    let dir = &stack.admin.dir;
+    let (key, entry) = person(&stack, "nina");
+    let shown = || {
+        let tree = dir.tree();
+        let r = tree.realms().iter().position(|t| t.id == REALM).unwrap();
+        tree.get(r, &key).is_some()
+    };
+    dir.reload();
+    for kept in [false, true] {
+        let act = async {
+            stack.directory.put(REALM, entry.clone());
+            dir.reload();
+            assert!(shown(), "the operation's own write");
+        };
+        stack.units.run("act", act, |_| kept).await;
+        dir.reload();
+        assert_eq!(shown(), kept);
+    }
+    stack.stop().await;
+}
+
 /// First sign-ins of one person at once: one entry, and every one of them is
 /// told of that entry, whose identifier is the subject of its tokens.
 #[tokio::test]
@@ -494,6 +556,7 @@ async fn first_sign_ins_at_once_make_one_person() {
     let (stack, _) = stack(false).await;
     let funnel = Arc::new(crate::identity_funnel::IdentityFunnel {
         live: stack.directory.clone(),
+        index: sts_directory::LiveIndex::new(stack.directory.clone()),
         persistence: stack.persistence.clone(),
         registry: stack.registry.clone(),
         settings: stack.settings.clone(),

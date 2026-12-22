@@ -11,6 +11,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+sts-core.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

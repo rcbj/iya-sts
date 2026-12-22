@@ -14,6 +14,7 @@ publish.workspace = true
 sts-threads.workspace = true
 sts-core.workspace = true
 sts-crypto.workspace = true
+sts-directory.workspace = true
 sts-audit.workspace = true
 sts-model.workspace = true
 sts-store.workspace = true
@@ -31,6 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 
 [dev-dependencies]

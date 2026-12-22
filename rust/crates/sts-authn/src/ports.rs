@@ -18,6 +18,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
+pub use sts_directory::AccountLock;
 
 use crate::js::Object;
 
@@ -159,9 +160,12 @@ pub trait People: Send + Sync {
 }
 
 /// The account state (`common/account_state.ts`, sts-registers'
-/// `AccountState::is_disabled`) and the service-account policy's door rule.
+/// `AccountState::disabled_state`) and the service-account policy's door
+/// rule. The state keeps "could not tell" apart (#2865): a door refuses on
+/// it ([`AccountLock::refuses`]), and a session it is asked about is not
+/// ended for it.
 pub trait Accounts: Send + Sync {
-    fn is_disabled(&self, who: &str) -> bool;
+    fn disabled_state(&self, who: &str) -> AccountLock;
     fn service_account_refuses_door(&self, username: &str, door: &str) -> bool;
 }
 

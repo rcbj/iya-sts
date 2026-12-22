@@ -109,8 +109,8 @@ impl People for Plain {
 }
 
 impl Accounts for Plain {
-    fn is_disabled(&self, _w: &str) -> bool {
-        false
+    fn disabled_state(&self, _w: &str) -> sts_authn::ports::AccountLock {
+        sts_authn::ports::AccountLock::Enabled
     }
     fn service_account_refuses_door(&self, _u: &str, _d: &str) -> bool {
         false
@@ -185,6 +185,8 @@ impl DeviceBinding for Plain {
 /// The host: the sign-out's settings, the mode, one realm.
 struct Host {
     product: bool,
+    /// How long after the sign-ins the sign-out is asked.
+    later_ms: i64,
     audited: Mutex<Vec<Value>>,
 }
 
@@ -227,7 +229,7 @@ impl HostPort for Host {
         String::new()
     }
     fn now_ms(&self) -> f64 {
-        chrono::Utc::now().timestamp_millis() as f64
+        (chrono::Utc::now().timestamp_millis() + self.later_ms) as f64
     }
 }
 
@@ -240,6 +242,10 @@ struct World {
 }
 
 fn world(product: bool) -> World {
+    world_at(product, 0)
+}
+
+fn world_at(product: bool, later_ms: i64) -> World {
     let settings = Arc::new(CoreSettings::new(Value::Null, HashMap::new()));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
         SettingsEnvironment::new(settings.clone(), Vec::new()),
@@ -359,6 +365,7 @@ fn world(product: bool) -> World {
         uma: unported,
         host: Arc::new(Host {
             product,
+            later_ms,
             audited: Mutex::new(Vec::new()),
         }),
     });
@@ -461,5 +468,25 @@ fn one_sessions_end_revokes_what_it_was_issued_by_mode() {
             assert!(!revoked(&w, jti), "the other session's {}", jti);
         }
         assert!(reply.cookies.iter().any(|c| c.starts_with("sts_session=;")));
+    }
+}
+
+/// A sign-out never asks for a newer sign-in (#2457): ending another
+/// session proceeds on the session already held, however old it is.
+#[test]
+fn ending_another_session_needs_no_recent_sign_in() {
+    for product in [false, true] {
+        let w = world_at(product, 24 * 3600 * 1000);
+        let mut reply = Reply::default();
+        let mut body = serde_json::Map::new();
+        body.insert("scope".into(), json!("selected"));
+        body.insert("select".into(), json!([format!("session:{}", w.sids[1])]));
+        let got = w
+            .logout
+            .sign_out_act(&asked(&w.cookies[0]), &mut reply, &body)
+            .unwrap();
+        assert_eq!(got.status, 200, "{:?}", got);
+        assert!(w.sessions.session_by_id(&w.sids[1]).is_none(), "it ended");
+        assert!(w.sessions.session_by_id(&w.sids[0]).is_some());
     }
 }

@@ -276,40 +276,6 @@ impl<'a> Groups<'a> {
             .collect()
     }
 
-    /// The entries whose `memberOf` names this group and which it does not
-    /// list back (`unlistedClaimsOf()`), in the store's order.
-    fn unlisted_claims_of(&self, group_dn: &str) -> Vec<(String, &'a Entry)> {
-        let key = normalize_dn(Some(group_dn));
-        let listed: Vec<String> = self
-            .tree
-            .get(self.r, group_dn)
-            .map(|g| self.member_keys_of(g))
-            .unwrap_or_default();
-        self.entries()
-            .filter(|e| {
-                e.values("memberof")
-                    .iter()
-                    .any(|v| normalize_dn(Some(v)) == key)
-            })
-            .map(|e| (normalize_dn(Some(&e.dn)), e))
-            .filter(|(k, _)| !listed.contains(k))
-            .collect()
-    }
-
-    /// `claimedMembersOf(groupDn)`, sorted by normalised DN.
-    fn claimed_members_of(&self, group_dn: &str) -> Vec<Json> {
-        let mut rows = self.unlisted_claims_of(group_dn);
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
-        rows.into_iter()
-            .map(|(_, e)| {
-                json!({ "dn": e.dn,
-                        "userKey": console_key(&e.dn, Some(e)),
-                        "cn": e.first("cn").unwrap_or(""),
-                        "mail": e.first("mail").unwrap_or("") })
-            })
-            .collect()
-    }
-
     /// `resolveServiceAccountOwner(value)`: `{kind, dn, name}`.
     fn owner_of(&self, value: &str) -> (String, String, String) {
         let text = value.trim();
@@ -471,8 +437,6 @@ impl<'a> Groups<'a> {
                     "memberCount": keys.len(),
                     "presentCount": present,
                     "danglingCount": keys.len() - present,
-                    "claimedCount":
-                        self.unlisted_claims_of(&entry.dn).len(),
                     "ownerCount": entry.values("owner").len(),
                     "attributeCount": entry.attributes.len(),
                 }),
@@ -537,7 +501,6 @@ impl<'a> Groups<'a> {
                 "presentCount": present,
                 "danglingCount": members.len() - present,
                 "members": members,
-                "claimed": self.claimed_members_of(&stored.dn),
                 "owners": self.owners_of(stored),
                 "maxOwners": MAX_GROUP_OWNERS,
             }),

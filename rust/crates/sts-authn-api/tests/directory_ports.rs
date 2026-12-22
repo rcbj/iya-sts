@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The live directory as the sign-in, the session and the `/admin-api` gate
+//! ask it: a person is found by their SUBJECT as well as by a name they
+//! answer to (`locateEntry()`), so a disabled person's session and token —
+//! which name them by `urn:uuid:<entryUUID>` — are refused (#2865).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::json;
+use sts_authn::ports::{AccountLock, Accounts};
+use sts_authn_api::wiring::DirectoryPorts;
+use sts_core::mode::Mode;
+use sts_core::realm::{RealmRegistry, SettingsEnvironment};
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::settings::Settings;
+use sts_credentials::ports::CredentialDirectory;
+use sts_store::model::StoredEntry;
+use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
+
+const DORA: &str = "0b6f6c1e-8c55-4b8a-9b2e-3d1f0d5c2a11";
+
+fn ports() -> DirectoryPorts {
+    let settings = Arc::new(Settings::new(
+        json!({ "persistence": { "mode": "memory" } }),
+        HashMap::new(),
+    ));
+    let mode = Mode::shared(settings.clone());
+    let registry = Arc::new(RealmRegistry::new(Arc::new(
+        SettingsEnvironment::new(settings.clone(), Vec::new()),
+    )));
+    let life =
+        RealmLifecycle::new(registry.clone(), settings.clone(), mode.clone());
+    let directory = Arc::new(MemoryDirectory::default());
+    let persistence = Persistence::new(
+        StoreMode::Memory,
+        None,
+        settings.clone(),
+        life,
+        directory.clone(),
+    );
+    DirectoryPorts {
+        index: sts_directory::LiveIndex::new(directory.clone()),
+        directory,
+        persistence,
+        registry,
+        settings,
+        mode,
+    }
+}
+
+fn person(p: &DirectoryPorts, uid: &str, more: &[(&str, &str)]) {
+    let base = p.registry.base_dn_of(&p.registry.default_realm());
+    let mut e = StoredEntry {
+        dn: format!("uid={uid},ou=users,{base}"),
+        ..StoredEntry::default()
+    };
+    e.attributes.insert("uid".into(), vec![uid.into()]);
+    for (k, v) in more {
+        e.attributes.insert(k.to_string(), vec![v.to_string()]);
+    }
+    p.directory.put("default", e);
+}
+
+#[test]
+fn a_disabled_person_is_found_by_every_name_a_door_holds() {
+    let p = ports();
+    person(
+        &p,
+        "dora",
+        &[
+            ("entryuuid", DORA),
+            ("stspseudonym", "dee"),
+            ("pwdaccountlockedtime", "000001010000Z"),
+        ],
+    );
+    person(&p, "emil", &[]);
+    let subject = format!("urn:uuid:{DORA}");
+    for who in ["dora", "DORA", "dee", "dora@EXAMPLE.COM", subject.as_str()] {
+        assert_eq!(
+            p.disabled_state(who),
+            AccountLock::Disabled,
+            "{who} is a disabled person's name"
+        );
+    }
+    assert!(p.read_account_disabled(&subject).unwrap());
+    for who in ["emil", "nobody", "", "anonymous"] {
+        assert_eq!(p.disabled_state(who), AccountLock::Enabled);
+    }
+}

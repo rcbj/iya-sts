@@ -34,8 +34,6 @@
 //! admin:write, not admin:security); a realm administrator's confinement
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "admin_bootstrap.rs"]
@@ -53,6 +51,10 @@ mod realm_seed;
 #[path = "admin_views.rs"]
 mod views;
 
+#[cfg(test)]
+#[path = "admin_create_cost.rs"]
+mod create_cost;
+
 use axum::http::HeaderMap;
 use serde_json::{json, Value as Json};
 use sts_core::mode::Mode;
@@ -60,19 +62,19 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
-use sts_directory::ports::DirectoryJournal;
-use sts_directory::{Directory, EntryExt};
+use sts_directory::{Directory, EntryExt, Grant};
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::console::ConsolePorts;
-use sts_mgmt_api::gate::{ConsoleOperation, Effective, GatePorts};
+use sts_mgmt_api::gate::{Caller, ConsoleOperation, Effective, GatePorts};
 use sts_mgmt_api::router::{KeySource, Services};
 use sts_mgmt_api::setup::{Listener, Seeded, SetupPorts};
 use sts_oauth::clients::Clients;
 use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
 use sts_store::key_sets::KeySet;
-use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence};
+
+use crate::live_copy::LiveCopy;
 
 /// The first path segment of every route Node's router serves
 /// (`realms.reserved()`, as `GET /admin-api/realms` answers it): a realm
@@ -159,77 +161,28 @@ pub struct AdminParts {
     pub clustered: bool,
 }
 
-/// The journal of a request's writes: `(realm, key)` of every entry the
-/// directory's handlers touched (`touchDirectory()`).
-#[derive(Default)]
-struct Touched(Mutex<Vec<(String, String)>>);
-
-impl DirectoryJournal for Touched {
-    fn touched(&self, realm: &str, key: &str) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let one = (realm.to_string(), key.to_string());
-        if !held.contains(&one) {
-            held.push(one);
-        }
-    }
-}
-
-/// A request's turn with the registers' directory. In a unit of work it
-/// lasts to the unit's end, because the copy shows what the request wrote:
-/// the next request may read it once that is committed, and otherwise reads
-/// a new copy.
-struct CopyTurn {
-    dir: Arc<LiveDir>,
-    kept: Arc<AtomicBool>,
-    _one: tokio::sync::OwnedMutexGuard<()>,
-}
-
-impl Drop for CopyTurn {
-    fn drop(&mut self) {
-        if !self.kept.load(Ordering::SeqCst) {
-            self.dir.forget();
-        }
-    }
-}
-
 /// The registers' directory, over the live one.
 pub struct LiveDir {
     settings: Arc<Settings>,
-    registry: Arc<RealmRegistry>,
-    live: Arc<MemoryDirectory>,
     persistence: Arc<Persistence>,
     tree: Arc<Mutex<Directory>>,
-    touched: Arc<Touched>,
-    /// Every entry as it was read into the copy: what a write of it is
-    /// merged against, when somebody else wrote it since. The rows are the
-    /// live directory's own, shared.
-    read: Mutex<HashMap<(String, String), Arc<StoredEntry>>>,
-    /// The live directory's change count and the realms the copy was made
-    /// at: a copy still current is not made again.
-    copied_at: Mutex<Option<(u64, Vec<String>)>>,
+    copy: LiveCopy,
 }
 
 impl LiveDir {
-    fn fresh(&self) -> Directory {
-        let domain = self.settings.value_of("global.domain");
-        let mut fresh =
-            Directory::new(&realm::base_dn_of_domain(domain.as_str()))
-                .with_journal(self.touched.clone());
-        let mut read = HashMap::new();
-        for one in self.registry.list() {
-            if one.id != realm::DEFAULT_ID {
-                fresh.add_realm(&one.id, &self.registry.base_dn_of(&one));
-            }
-            let rows = self.live.rows_of(&one.id);
-            let entries =
-                rows.iter().map(|(_, e)| StoredEntry::clone(e)).collect();
-            fresh.restore(&one.id, entries);
-            read.extend(
-                rows.into_iter().map(|(k, e)| ((one.id.clone(), k), e)),
-            );
-        }
-        *self.read() = read;
-        fresh
+    fn new(
+        settings: Arc<Settings>,
+        registry: Arc<RealmRegistry>,
+        live: Arc<MemoryDirectory>,
+        persistence: Arc<Persistence>,
+        tree: Arc<Mutex<Directory>>,
+    ) -> Arc<LiveDir> {
+        Arc::new(LiveDir {
+            settings: settings.clone(),
+            persistence,
+            tree: tree.clone(),
+            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
+        })
     }
 
     /// The copy itself, for a test of what is written back from it.
@@ -238,83 +191,11 @@ impl LiveDir {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn read(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<(String, String), Arc<StoredEntry>>>
-    {
-        self.read.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The copy is not to be kept: it holds writes that were rolled back.
-    fn forget(&self) {
-        *self
-            .copied_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
-    }
-
     /// Refills the registers' directory from the live one, before a
     /// request reads it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
-        // A COPY STILL CURRENT IS KEPT: rebuilding the whole directory
-        // before every request made each request cost the directory's size
-        // (a bulk load of 5,000 creates slowed from 11 to 6 a second). The
-        // copy is current while nothing has written the live directory
-        // since it was made or since this copy's own writes went back, and
-        // the realms are the same.
-        let realms: Vec<String> =
-            self.registry.list().iter().map(|r| r.id.clone()).collect();
-        let now = self.live.changes();
-        let mut at = self
-            .copied_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some((seen, _)) = at.as_ref().filter(|(_, r)| *r == realms) {
-            // What others wrote since — a password set, a sign-in's entry —
-            // is brought in entry by entry; a removal, a realm replaced
-            // whole or a log that no longer reaches back copies again.
-            if let Some(changed) = self.live.changed_since(*seen) {
-                let mut tree =
-                    self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let mut whole = true;
-                for (realm_id, key) in &changed {
-                    match self.live.row(realm_id, key) {
-                        Some(e) => {
-                            tree.restore(
-                                realm_id,
-                                vec![StoredEntry::clone(&e)],
-                            );
-                            self.read()
-                                .insert((realm_id.clone(), key.clone()), e);
-                        }
-                        None => {
-                            whole = false;
-                            break;
-                        }
-                    }
-                }
-                drop(tree);
-                if whole {
-                    *at = Some((now, realms));
-                    self.touched
-                        .0
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clear();
-                    return;
-                }
-            }
-        }
-        let fresh = self.fresh();
-        *self.tree.lock().unwrap_or_else(PoisonError::into_inner) = fresh;
-        *at = Some((now, realms));
-        drop(at);
-        self.touched
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.copy.reload();
     }
 
     /// Puts every entry the request wrote back into the live directory and
@@ -327,29 +208,27 @@ impl LiveDir {
     /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
-        let touched: Vec<(String, String)> = std::mem::take(
-            &mut *self
-                .touched
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let touched = self.copy.touched.take();
         if touched.is_empty() {
             return;
         }
+        let in_a_unit = sts_core::unit::inside();
+        if in_a_unit {
+            // The copy shows these before they are committed, and is to
+            // show them no longer where they never are.
+            self.copy.undone_unless_committed(touched.clone());
+        }
         let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = self.live.changes();
+        let before = self.copy.live.changes();
         let mut applied: u64 = 0;
-        let mut stale = false;
         for (realm_id, key) in touched {
             let Some(r) = tree.realms().iter().position(|t| t.id == realm_id)
             else {
                 continue;
             };
             let entry = tree.get(r, &key).cloned();
-            let at = (realm_id.clone(), key.clone());
-            let was = self.read().get(&at).cloned();
-            let over = self.live.write_over(
+            let was = self.copy.base(&realm_id, &key);
+            let over = self.copy.live.write_over(
                 &realm_id,
                 &key,
                 was.as_deref(),
@@ -359,44 +238,19 @@ impl LiveDir {
                 applied += 1;
                 self.persistence.directory_changed(Some(&key));
             }
-            // A copy that holds an entry somebody deleted is made again.
-            stale = stale || (over.held.is_none() && entry.is_some());
-            if let Some(held) = &over.held {
-                if over.held != entry {
-                    tree.restore(&realm_id, vec![held.clone()]);
+            if over.held != entry {
+                match &over.held {
+                    Some(held) => tree.restore(&realm_id, vec![held.clone()]),
+                    // Somebody deleted it.
+                    None => tree.forget(&realm_id, &key),
                 }
             }
-            match over.held {
-                Some(held) => self.read().insert(at, Arc::new(held)),
-                None => self.read().remove(&at),
-            };
+            self.copy.set_base(&realm_id, &key, over.held.map(Arc::new));
         }
-        drop(tree);
-        if stale {
-            self.forget();
-            return;
-        }
-        if sts_core::unit::inside() {
-            // Nothing is in the live directory yet. Its commit logs each
-            // entry there, and the next request takes them from the log.
-            return;
-        }
-        // This copy's own writes are in the live directory now: the copy
-        // stays current through them — unless somebody else wrote while
-        // they went back, when the next request copies again.
-        let after = self.live.changes();
-        if after != before + applied {
-            return;
-        }
-        if let Some(at) = self
-            .copied_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-        {
-            if at.0 == before {
-                at.0 = after;
-            }
+        // In a unit nothing is in the live directory yet: the commit logs
+        // each entry there, and the next refill takes them from the log.
+        if !in_a_unit {
+            self.copy.wrote(before, applied);
         }
     }
 
@@ -412,65 +266,23 @@ impl LiveDir {
     }
 }
 
-/// `groupsOfUser(key)` over the registers' directory: every group listing
-/// the person (`member`, `uniqueMember`), and every group the person's own
-/// `memberOf` names, one row per group, sorted by normalised DN.
+/// `groupsOfUser(key)` over the registers' directory, as the registers'
+/// ports answer it: every group that LISTS the person, by normalised DN
+/// ([`Directory::groups_of_person`], #1622).
 fn groups_of_user(tree: &Directory, r: usize, key: &str) -> Json {
-    let wanted = key.trim();
-    let mut out = json!({ "key": wanted, "dn": "", "entryFound": false,
-                          "groups": [] });
-    if wanted.is_empty() {
-        return out;
-    }
-    let users = tree.users_dn(r);
-    let located = tree.locate(r, wanted);
-    let dn = located
-        .map(|e| e.dn.clone())
-        .unwrap_or_else(|| format!("uid={},{}", wanted, users));
-    out["dn"] = json!(dn);
-    out["entryFound"] = json!(located.is_some());
-    let person = sts_ldap::service_dn::normalize_dn(Some(&dn));
-    let mut rows: Vec<(String, Json)> = Vec::new();
-    let Some(t) = tree.realms().get(r) else {
-        return out;
-    };
-    for (gkey, group) in &t.entries {
-        let rule = tree.group_rule(r, &group.dn, &group.attributes);
-        if rule.is_empty() {
-            continue;
-        }
-        let via: Vec<&str> = ["member", "uniquemember"]
-            .into_iter()
-            .filter(|a| {
-                group.values(a).iter().any(|v| {
-                    sts_ldap::service_dn::normalize_dn(Some(v)) == person
-                })
-            })
-            .map(|a| {
-                if a == "member" {
-                    "member"
-                } else {
-                    "uniqueMember"
-                }
-            })
-            .collect();
-        let claimed = located.is_some_and(|e| {
-            e.values("memberof")
-                .iter()
-                .any(|v| sts_ldap::service_dn::normalize_dn(Some(v)) == *gkey)
-        });
-        if via.is_empty() && !claimed {
-            continue;
-        }
-        rows.push((
-            gkey.clone(),
-            json!({ "dn": group.dn, "cn": group.first("cn").unwrap_or(""),
-                    "rule": rule, "via": via, "viaMemberOf": claimed }),
-        ));
-    }
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
-    out["groups"] = Json::Array(rows.into_iter().map(|(_, g)| g).collect());
-    out
+    let model = sts_directory::DirectoryModel::get();
+    let found = tree.groups_of_person(r, key);
+    let groups: Vec<Json> = found
+        .groups
+        .iter()
+        .map(|g| {
+            let via: Vec<String> =
+                g.via.iter().map(|a| model.canonical_name(a)).collect();
+            json!({ "dn": g.dn, "cn": g.cn, "rule": g.rule, "via": via })
+        })
+        .collect();
+    json!({ "key": key.trim(), "dn": found.dn,
+            "entryFound": found.entry_found, "groups": groups })
 }
 
 /// The console roster's reads, in one realm (`rosterViewFor(realm)`).
@@ -539,49 +351,6 @@ impl rp::RosterDirectory for Roster {
     }
     fn name_usable_in_dn(&self, name: &str) -> bool {
         !name.chars().any(|c| ",=+<>#;\"\\".contains(c))
-    }
-    fn claimed_members_of(&self, dn: &str) -> Vec<Json> {
-        // `unlistedClaimsOf()`: the people whose own `memberOf` names the
-        // group and whom the group does not list.
-        self.dir.with(|t| {
-            let r = self.r(t);
-            let key = sts_ldap::service_dn::normalize_dn(Some(dn));
-            let listed: Vec<String> = t
-                .get(r, dn)
-                .map(|g| {
-                    ["member", "uniquemember"]
-                        .into_iter()
-                        .flat_map(|a| g.values(a).to_vec())
-                        .map(|v| sts_ldap::service_dn::normalize_dn(Some(&v)))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let Some(tree) = t.realms().get(r) else {
-                return Vec::new();
-            };
-            let mut rows: Vec<(String, Json)> = tree
-                .entries
-                .iter()
-                .filter(|(k, e)| {
-                    t.is_person_dn(r, &e.dn)
-                        && !listed.contains(k)
-                        && e.values("memberof").iter().any(|v| {
-                            sts_ldap::service_dn::normalize_dn(Some(v)) == key
-                        })
-                })
-                .map(|(k, e)| {
-                    (
-                        k.clone(),
-                        json!({ "dn": e.dn,
-                                "userKey": e.first("uid").unwrap_or(""),
-                                "cn": e.first("cn").unwrap_or(""),
-                                "mail": e.first("mail").unwrap_or("") }),
-                    )
-                })
-                .collect();
-            rows.sort_by(|a, b| a.0.cmp(&b.0));
-            rows.into_iter().map(|(_, v)| v).collect()
-        })
     }
     fn read_person_flags(&self, name: &str) -> Json {
         self.dir.with(|t| {
@@ -1610,8 +1379,8 @@ fn regex_lite_did(fold: &str) -> bool {
 struct PeopleCredentials(Arc<sts_credentials::credentials::Credentials>);
 
 impl rp::Credentials for PeopleCredentials {
-    fn account_disabled(&self, name: &str) -> bool {
-        self.0.account_disabled(name)
+    fn account_disabled_state(&self, name: &str) -> sts_directory::AccountLock {
+        self.0.account_disabled_state(name)
     }
     fn set_account_disabled(
         &self,
@@ -1762,6 +1531,136 @@ struct Gate {
     roles: Arc<sts_registers::role_permissions::RolePermissions>,
     /// The console roster, for `holdsSecurity()`.
     roster: Arc<RosterRoles>,
+    ownership: Arc<sts_registers::ownership::Ownership>,
+    dir: Arc<LiveDir>,
+    apps: Arc<ApplicationRegistry>,
+}
+
+/// `securityChangeOf()`'s hooks: what the Security Administrator rules read
+/// of the realm the request is about.
+struct SecurityHooks<'a> {
+    dir: &'a LiveDir,
+    roster: &'a RosterRoles,
+    apps: &'a ApplicationRegistry,
+    realm: &'a str,
+}
+
+impl sts_mgmt_api::security::SecurityReads for SecurityHooks<'_> {
+    /// By `cn`, or by the DN the group writer would write to: both reach
+    /// the one group, so both are asked as it.
+    fn names_security_group(&self, group: &str) -> bool {
+        let roster = self.roster.rbac(self.realm).roster_for("security");
+        let dn = roster["dn"].as_str().unwrap_or("");
+        let cn = roster["cn"].as_str().unwrap_or("");
+        let key = |t: &str| sts_ldap::service_dn::normalize_dn(Some(t));
+        (!cn.is_empty() && group.trim().eq_ignore_ascii_case(cn))
+            || (!dn.is_empty()
+                && (key(group) == key(dn)
+                    || self.dir.with(|t| {
+                        LiveDir::realm_index(t, self.realm).is_some_and(|r| {
+                            key(&groups::Groups { tree: t, r }
+                                .group_dn_for(group.trim()))
+                                == key(dn)
+                        })
+                    })))
+    }
+    fn holds_security(&self, username: &str) -> bool {
+        let held = rp::RosterRoles::roles_of(self.roster, username, self.realm);
+        held.get("security") == Some(&Json::Bool(true))
+            && held.get("open") != Some(&Json::Bool(true))
+    }
+    fn application_values(&self, id: &str, attribute: &str) -> Vec<String> {
+        let row = self.apps.get(id).unwrap_or(Json::Null);
+        let held = row["fields"]
+            .as_object()
+            .and_then(|f| {
+                f.iter().find(|(k, _)| k.eq_ignore_ascii_case(attribute))
+            })
+            .map(|(_, v)| v.clone());
+        match held {
+            Some(Json::Array(list)) => list
+                .iter()
+                .map(|v| v.as_str().unwrap_or("").to_string())
+                .collect(),
+            Some(Json::String(s)) => vec![s],
+            _ => Vec::new(),
+        }
+    }
+    fn person_values(&self, name: &str, attribute: &str) -> Vec<String> {
+        self.dir.with(|t| {
+            LiveDir::realm_index(t, self.realm)
+                .and_then(|r| t.existing_user_entry(r, name))
+                .map(|e| e.values(&attribute.to_lowercase()).to_vec())
+                .unwrap_or_default()
+        })
+    }
+    fn group_values(&self, group: &str, attribute: &str) -> Vec<String> {
+        self.dir.with(|t| {
+            let Some(r) = LiveDir::realm_index(t, self.realm) else {
+                return Vec::new();
+            };
+            let named = groups::Groups { tree: t, r }.group_dn_for(group);
+            t.get(r, &named)
+                .or_else(|| t.get(r, group))
+                .map(|e| e.values(&attribute.to_lowercase()).to_vec())
+                .unwrap_or_default()
+        })
+    }
+}
+
+/// A role entry's three member lists, and a group's.
+const ROLE_MEMBERS: &[&str] =
+    &["roleMemberUser", "roleMemberGroup", "roleMemberApplication"];
+const GROUP_MEMBERS: &[&str] = &["member", "uniqueMember", "memberUid"];
+
+/// `isSecurityAdminMembers()`: who holds SECURITY_ADMIN is held in two
+/// places, the role entry's member lists and the roster group's `member`.
+fn security_grants(
+    ownership: &sts_registers::ownership::Ownership,
+    rbac: &sts_registers::rbac::Rbac,
+) -> Vec<Grant> {
+    let role = ownership.object_of("role", "SECURITY_ADMIN");
+    let roster = rbac.roster_for("security");
+    [(&role, ROLE_MEMBERS), (&roster, &["member"][..])]
+        .into_iter()
+        .filter_map(|(object, fields)| {
+            let dn = object["dn"].as_str().filter(|d| !d.is_empty())?;
+            Some(Grant::new(dn, fields))
+        })
+        .collect()
+}
+
+/// `ownerMayChangeRoleMembers()` and `ownerMayChangeGroupMembers()`, of the
+/// one object the request names: the caller owns it now and it is open to
+/// its owners now. SECURITY_ADMIN and the console roster's groups are
+/// refused by name, so the exception does not rest on their being native.
+fn owner_grant(
+    ownership: &sts_registers::ownership::Ownership,
+    rbac: &sts_registers::rbac::Rbac,
+    name: &str,
+    kind: &str,
+    id: &str,
+) -> Option<Grant> {
+    let object = ownership.object_of(kind, id);
+    let dn = object["dn"].as_str().filter(|d| !d.is_empty())?;
+    let grant = match kind {
+        "role" => Grant::new(dn, ROLE_MEMBERS),
+        "group" => Grant::new(dn, GROUP_MEMBERS),
+        _ => return None,
+    };
+    let reserved = if kind == "role" {
+        object["name"]
+            .as_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case("SECURITY_ADMIN"))
+    } else {
+        rbac.roster().iter().any(|one| {
+            Grant::new(one["dn"].as_str().unwrap_or(""), &[]).dn == grant.dn
+        })
+    };
+    (!reserved
+        && object["protected"] == json!(false)
+        && ownership.owns(name, kind, id))
+    .then_some(grant)
 }
 
 impl Gate {
@@ -1775,6 +1674,35 @@ impl Gate {
 }
 
 impl GatePorts for Gate {
+    fn write_grants(&self, realm_id: &str, caller: &Caller) -> Vec<Grant> {
+        let carries = |s: &str| caller.scopes.iter().any(|c| c == s);
+        self.in_realm(realm_id, || {
+            let rbac = self.roster.rbac(realm_id);
+            let mut out = Vec::new();
+            // The default realm's roster is the service's, over every
+            // realm; a realm's own reaches that realm.
+            if carries("admin:security")
+                && caller.roles.iter().any(|r| r == "SECURITY_ADMIN")
+                && (caller.realm == "default" || caller.realm == realm_id)
+            {
+                out.extend(security_grants(&self.ownership, &rbac));
+            }
+            if let Some(owned) = caller.owned.as_ref().filter(|_| {
+                carries("owner:write")
+                    && caller.kind == "person"
+                    && caller.realm == realm_id
+            }) {
+                out.extend(owner_grant(
+                    &self.ownership,
+                    &rbac,
+                    &caller.name,
+                    &owned.kind,
+                    &owned.id,
+                ));
+            }
+            out
+        })
+    }
     fn revoked(&self, realm_id: &str, jti: &str) -> bool {
         self.in_realm(realm_id, || self.tokens.is_revoked(jti))
     }
@@ -1890,52 +1818,30 @@ impl GatePorts for Gate {
             }
         })
     }
-    /// `SecurityOperations.classify()`'s HOLDER rule (#645): an act on the
-    /// account of a person who holds the Security Administrator's role —
-    /// a disable, an enable, a second factor cleared, a person's key pair —
-    /// is a Security Administrator's (`holderChange()`, over
-    /// `holdsSecurity()`: the roster's `security`, not merely `open`).
-    /// NOT PORTED: the reference rules — a write naming a policy in a
-    /// policy-reference attribute (`changedReferences()`) — which rest on
-    /// the policy kinds' registry.
+    fn is_service_account(&self, realm_id: &str, name: &str) -> bool {
+        self.dir.with(|t| {
+            LiveDir::realm_index(t, realm_id)
+                .and_then(|r| t.existing_user_entry(r, name))
+                .and_then(|e| e.first("stsserviceaccount"))
+                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        })
+    }
     fn security_change(
         &self,
-        realm: &str,
+        realm_id: &str,
         operation: &ConsoleOperation,
         body: &Json,
     ) -> Option<String> {
-        let text = |k: &str| {
-            body.get(k)
-                .and_then(Json::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string()
-        };
-        let who = match operation.path.trim_end_matches('/') {
-            "/admin/users" if operation.action != "create" => {
-                match text("user") {
-                    u if u.is_empty() => text("username"),
-                    u => u,
-                }
-            }
-            "/admin/mfa" => match text("user") {
-                u if u.is_empty() => text("username"),
-                u => u,
-            },
-            "/admin/pki" if text("target") == "person" => text("identifier"),
-            _ => return None,
-        };
-        if who.is_empty() {
-            return None;
-        }
-        let held = rp::RosterRoles::roles_of(self.roster.as_ref(), &who, realm);
-        let holds = held.get("security") == Some(&Json::Bool(true))
-            && held.get("open") != Some(&Json::Bool(true));
-        holds.then(|| {
-            format!(
-                "{} holds the Security Administrator's role, so their \
-                 account is a Security Administrator's to act on",
-                who
+        self.in_realm(realm_id, || {
+            sts_mgmt_api::security::classify(
+                operation,
+                body,
+                &SecurityHooks {
+                    dir: &self.dir,
+                    roster: &self.roster,
+                    apps: &self.apps,
+                    realm: realm_id,
+                },
             )
         })
     }
@@ -2392,16 +2298,13 @@ impl AdminStack {
         let tree = Arc::new(Mutex::new(Directory::new(
             &realm::base_dn_of_domain(domain.as_str()),
         )));
-        let dir = Arc::new(LiveDir {
-            settings: settings.clone(),
-            registry: parts.registry.clone(),
-            live: parts.live.clone(),
-            persistence: parts.persistence.clone(),
-            tree: tree.clone(),
-            touched: Arc::new(Touched::default()),
-            read: Mutex::default(),
-            copied_at: Mutex::new(None),
-        });
+        let dir = LiveDir::new(
+            settings.clone(),
+            parts.registry.clone(),
+            parts.live.clone(),
+            parts.persistence.clone(),
+            tree.clone(),
+        );
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree),
             Arc::new(crate::oauth::SealingEnv {
@@ -2585,7 +2488,11 @@ impl AdminStack {
                 scopes,
                 roles: permissions,
                 roster: roster.clone(),
+                ownership: ownership.clone(),
+                dir: dir.clone(),
+                apps: apps.clone(),
             }),
+            acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
@@ -2711,21 +2618,13 @@ impl AdminStack {
                 let (dir, serial) = (dir.clone(), serial.clone());
                 async move {
                     let one = serial.lock_owned().await;
-                    let turn = CopyTurn {
-                        dir: dir.clone(),
-                        kept: Arc::new(AtomicBool::new(
-                            !sts_core::unit::inside(),
-                        )),
-                        _one: one,
-                    };
                     dir.reload();
                     let response = next.run(request).await;
                     dir.write_back();
-                    let kept = turn.kept.clone();
-                    sts_core::unit::after_commit(move || {
-                        kept.store(true, Ordering::SeqCst)
-                    });
-                    sts_core::unit::hold(turn);
+                    // To the unit's end: the copy shows what the request
+                    // wrote, and the next one may read it once that is
+                    // committed or put back.
+                    sts_core::unit::hold(one);
                     response
                 }
             },

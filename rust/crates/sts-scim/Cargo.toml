@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-scim"
+version = "0.1.0"
+description = "SCIM 2.0 (scim/): the resources and their schemas, the mapping to and from directory entries, filters, PATCH, bulk, and the turnstile in front of them."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-crypto.workspace = true
+sts-directory.workspace = true
+sts-ldap.workspace = true
+base64.workspace = true
+chrono.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

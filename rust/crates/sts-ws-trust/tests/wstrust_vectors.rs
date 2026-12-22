@@ -485,24 +485,30 @@ fn check_delegation(doc: &Document, at: &Places, one: &Json) {
             assert_eq!(product["answer"]["errorCode"], "STS-WSTRUST-0008");
         }
     }
-    if let T::Kerberos(_) | T::Jwt(_) = &d.token {
-        assert_eq!(development["both"], d.both);
-        return;
-    }
-    assert_eq!(s(&development["element"]), d.element.name());
     assert_eq!(development["both"], d.both);
-    let named = match d.saml.named.claimed().as_str() {
+    let a = match &d.token {
+        T::Kerberos(_) | T::Jwt(_) => return,
+        T::Assertion(a) => a,
+        T::None => {
+            assert_eq!("delegated-subject", s(&development["subject"]));
+            assert_eq!(d.reference.claimed(), s(&development["tokenId"]));
+            assert_eq!(development["audiences"], serde_json::json!([]));
+            assert_eq!(development["delegates"], serde_json::json!([]));
+            return;
+        }
+    };
+    assert_eq!(s(&development["element"]), d.element.name());
+    let named = match a.named.claimed().as_str() {
         "" => "delegated-subject",
         name => name,
     };
     assert_eq!(named, s(&development["subject"]));
-    assert_eq!(d.saml.token_id.claimed(), s(&development["tokenId"]));
+    assert_eq!(a.id.claimed().trim(), s(&development["tokenId"]));
     assert_eq!(
-        serde_json::json!(d.saml.audiences.claimed()),
+        serde_json::json!(a.audiences.claimed()),
         development["audiences"]
     );
-    let delegates: Vec<Json> = d
-        .saml
+    let delegates: Vec<Json> = a
         .delegates
         .claimed()
         .iter()

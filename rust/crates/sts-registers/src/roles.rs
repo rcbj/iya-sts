@@ -208,7 +208,38 @@ pub struct RoleRow {
     pub owner_protected: bool,
     pub console: bool,
     pub native: bool,
+    /// How it is held (#1072): `static`, or `dynamic-selectable`, which
+    /// NOBODY holds until their own session chose it at sign-in.
+    pub membership_mode: String,
+    /// The eligibility policy it owns, kept by every write that is not its
+    /// lifecycle's.
+    pub eligibility_policy: String,
+    pub selection: String,
+    pub exclusive_group: String,
     pub built_in: bool,
+}
+
+const STATIC: &str = "static";
+const DYNAMIC: &str = "dynamic-selectable";
+/// `MEMBERSHIP_MODES` and `SELECTION_KINDS`.
+const MEMBERSHIP_MODES: &[&str] = &[STATIC, DYNAMIC];
+const SELECTION_KINDS: &[&str] = &["optional", "required"];
+
+impl RoleRow {
+    /// `isDynamic(row)`. A hot path (every role of every decision): no
+    /// span.
+    pub fn is_dynamic(&self) -> bool {
+        self.membership_mode == DYNAMIC
+    }
+}
+
+// The exclusive group's shape: `/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/`.
+fn is_exclusive_group(name: &str) -> bool {
+    name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._:-".contains(c))
 }
 
 /// The context a role decision is made in (`normalizeContext()`).
@@ -526,6 +557,31 @@ impl Roles {
             owner_protected: role.sts_owner_protected == Some(true),
             console: console.is_some(),
             native: native.is_some(),
+            // `membershipModeOf()`: absent and anything unknown is static,
+            // since a value this service did not write is not a reason to
+            // offer a role.
+            membership_mode: match role
+                .role_membership_mode
+                .as_deref()
+                .map(|m| js::lower(js::trim(m)))
+            {
+                Some(m) if m == DYNAMIC => DYNAMIC,
+                _ => STATIC,
+            }
+            .to_string(),
+            eligibility_policy: role
+                .role_eligibility_policy
+                .clone()
+                .unwrap_or_default(),
+            selection: match role.role_selection.as_deref() {
+                Some("required") => "required",
+                _ => "optional",
+            }
+            .to_string(),
+            exclusive_group: role
+                .role_selection_exclusive
+                .clone()
+                .unwrap_or_default(),
             built_in: false,
         }
     }
@@ -555,7 +611,10 @@ impl Roles {
     /// `write(name, record)`: creates or replaces a stored role. `record`
     /// is Node's record object: `description`, `users`, `groups`,
     /// `applications`, `permissions`, `application`, `displayName`,
-    /// `memberTypes`, `owners`, `ownerProtected`, `conferredBy`.
+    /// `memberTypes`, `owners`, `ownerProtected`, `conferredBy`,
+    /// `membershipMode`, `selection`, `exclusiveGroup`,
+    /// `eligibilityPolicy`; the last four are kept where they are not
+    /// named, as every caller writes the whole record.
     #[tracing::instrument(level = "debug", skip(self, record))]
     pub fn write(&self, name: &str, record: &Value) -> Outcome {
         if let Some(problem) = check_name(name) {
@@ -715,6 +774,107 @@ impl Roles {
                      Grant it on /admin/rbac.")}),
             );
         }
+        // HOW IT IS HELD (#1072).
+        let kept = |k: &str, held: Option<&String>, or: &str| -> String {
+            let text = match given(k) {
+                None => held.cloned().unwrap_or_default(),
+                some => js::or_empty(some),
+            };
+            if text.is_empty() {
+                or.to_string()
+            } else {
+                text
+            }
+        };
+        let held_as = |of: fn(&RoleRow) -> &String| before.as_ref().map(of);
+        let mode = js::lower(js::trim(&kept(
+            "membershipMode",
+            held_as(|b| &b.membership_mode),
+            STATIC,
+        )));
+        if !MEMBERSHIP_MODES.contains(&mode.as_str()) {
+            return Outcome::marked(
+                codes::STS_XACML_0303,
+                json!({"ok": false, "why": format!(
+                    "A role's membership mode is {}; \"{mode}\" is not one.",
+                    MEMBERSHIP_MODES.join(" or "))}),
+            );
+        }
+        let dynamic = mode == DYNAMIC;
+        if dynamic && (console.is_some() || native_role_for(name).is_some()) {
+            return Outcome::marked(
+                codes::STS_XACML_0305,
+                json!({"ok": false, "why": format!(
+                    "\"{name}\" is one of this service's own roles, whose \
+                     holders are fixed (the console roster, or the seed); it \
+                     cannot be offered at sign-in instead.")}),
+            );
+        }
+        if dynamic
+            && !(users.is_empty()
+                && groups.is_empty()
+                && applications.is_empty()
+                && conferred_by.is_empty())
+        {
+            return Outcome::marked(
+                codes::STS_XACML_0304,
+                json!({"ok": false, "why": format!(
+                    "\"{name}\" is a dynamic selectable role, which nobody \
+                     holds: it is offered at sign-in to whoever its \
+                     eligibility policy permits, so it can have no member \
+                     and no conferring client. Make it static to give it \
+                     members, or take them off before making it dynamic.")}),
+            );
+        }
+        if dynamic && !member_types.is_empty() && !has("user") {
+            return Outcome::marked(
+                codes::STS_XACML_0308,
+                json!({"ok": false, "why": format!(
+                    "\"{name}\" may be held by applications only, and a \
+                     dynamic role is chosen by a PERSON at sign-in.")}),
+            );
+        }
+        let selection = js::lower(js::trim(&kept(
+            "selection",
+            held_as(|b| &b.selection),
+            "optional",
+        )));
+        if !SELECTION_KINDS.contains(&selection.as_str()) {
+            return Outcome::marked(
+                codes::STS_XACML_0306,
+                json!({"ok": false, "why": format!(
+                    "A dynamic role's selection is {}; \"{selection}\" is \
+                     not one.", SELECTION_KINDS.join(" or "))}),
+            );
+        }
+        let exclusive = js::trim(&kept(
+            "exclusiveGroup",
+            held_as(|b| &b.exclusive_group),
+            "",
+        ))
+        .to_string();
+        if !exclusive.is_empty() && !is_exclusive_group(&exclusive) {
+            return Outcome::marked(
+                codes::STS_XACML_0307,
+                json!({"ok": false, "why": format!(
+                    "An exclusive group is a name of up to 64 letters, \
+                     digits and . _ : -, starting with a letter or a digit; \
+                     \"{exclusive}\" is not.")}),
+            );
+        }
+        let eligibility = js::trim(&kept(
+            "eligibilityPolicy",
+            held_as(|b| &b.eligibility_policy),
+            "",
+        ))
+        .to_string();
+        let only = |when: bool, value: &str| -> Vec<String> {
+            if when && !value.is_empty() {
+                vec![value.to_string()]
+            } else {
+                Vec::new()
+            }
+        };
         if !conferred_by.is_empty() && !member_types.is_empty() && !has("user")
         {
             return Outcome::marked(
@@ -757,6 +917,14 @@ impl Roles {
                 Some(row) => vec![row.permission.to_string()],
                 None => js::strings(given("permissions")),
             },
+            // #1072. A static role writes none of them but the policy it
+            // may still own, so switching back to static keeps what was
+            // configured.
+            "roleMembershipMode": only(dynamic, DYNAMIC),
+            "roleEligibilityPolicy": only(true, &eligibility),
+            "roleSelection": only(
+                dynamic && selection == "required", "required"),
+            "roleSelectionExclusive": only(dynamic, &exclusive),
         });
         let written = directory.write_role(name, &attributes);
         if written.value.get("ok") == Some(&Value::Bool(false)) {
@@ -770,6 +938,15 @@ impl Roles {
                     "A description cannot carry an operator error code."
                         .to_string()
                 });
+            // A change to the role's members by somebody who may not make
+            // it (#2971) keeps the directory's own code and reason.
+            if written.code == Some(codes::STS_LDAP_0308) {
+                return Outcome::marked(
+                    codes::STS_LDAP_0308,
+                    json!({"ok": false, "reason": "protected-field",
+                           "why": why}),
+                );
+            }
             let nul = written.value.get("reason")
                 == Some(&Value::String("nul".into()));
             return Outcome::marked(
@@ -1094,7 +1271,12 @@ impl Roles {
         }
         self.all()
             .into_iter()
-            .filter(|row| row.conferred_by.iter().any(|c| c == client_id))
+            // A dynamic role is conferred by nobody, whatever its entry
+            // says (#1072).
+            .filter(|row| {
+                !row.is_dynamic()
+                    && row.conferred_by.iter().any(|c| c == client_id)
+            })
             .map(|row| row.name)
             .collect()
     }
@@ -1222,6 +1404,13 @@ impl Roles {
         self.all()
             .into_iter()
             .filter(|role| {
+                // A DYNAMIC ROLE (#1072) IS HELD ONLY BY BEING CHOSEN at
+                // sign-in, whatever its entry says (an ldapmodify can put a
+                // member on one). Node reads the choice off the session;
+                // this runtime has no choosing yet, so nobody holds one.
+                if role.is_dynamic() {
+                    return false;
+                }
                 if !who.is_user() {
                     return contains(&role.applications, &who.name);
                 }

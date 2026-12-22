@@ -4818,6 +4818,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-model",
  "sts-store",
  "tokio",
@@ -4841,6 +4842,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-directory",
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
@@ -4850,6 +4852,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
  "url",
 ]
 
@@ -4925,7 +4928,9 @@ dependencies = [
  "sts-authn",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-pki",
+ "tokio",
  "tracing",
 ]
 
@@ -4992,6 +4997,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-gnap"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-guards"
 version = "0.1.0"
 dependencies = [
@@ -5025,6 +5046,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-kdc"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "sts-kerberos",
+ "sts-pki",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sts-kerberos"
 version = "0.1.0"
 dependencies = [
@@ -5045,6 +5083,7 @@ dependencies = [
  "ldap3_proto",
  "serde",
  "serde_json",
+ "sts-core",
  "tokio-util",
  "tracing",
 ]
@@ -5410,6 +5449,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-oid4vc"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "flate2",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-oauth",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-pdp"
 version = "0.1.0"
 dependencies = [
@@ -5530,6 +5586,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-scim"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "indexmap 2.14.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-directory",
+ "sts-ldap",
+ "thiserror",
+ "tracing",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-spiffe"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "num-bigint 0.5.1",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-ssf"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-pki",
+ "sts-registers",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-store"
 version = "0.1.0"
 dependencies = [
@@ -5596,8 +5708,13 @@ dependencies = [
 name = "sts-ws-trust"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "openssl",
+ "regex",
  "serde_json",
  "sts-core",
+ "sts-crypto",
  "sts-saml",
  "sts-xml",
  "tracing",

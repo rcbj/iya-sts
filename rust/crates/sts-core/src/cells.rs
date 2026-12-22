@@ -542,6 +542,24 @@ impl<V> Staged<V> {
         keys
     }
 
+    /// The rows this unit wrote or took out, at this level and below it,
+    /// as it sees them, and none recorded as read: what a reader of the
+    /// SHARED rows lays over them.
+    pub fn changes(&self) -> Vec<(String, Row<V>)> {
+        let mut keys = indexmap::IndexSet::new();
+        let mut level = Some(self);
+        while let Some(one) = level {
+            for (key, slot) in one.slots().rows.iter() {
+                if !matches!(slot.held, Held::Read) {
+                    keys.insert(key.clone());
+                }
+            }
+            level = one.under.as_deref();
+        }
+        let row = |key: String| (key.clone(), self.peek(&key));
+        keys.into_iter().map(row).collect()
+    }
+
     /// The rows this unit sees, each recorded as read.
     pub fn entries(&self) -> Vec<(String, Arc<V>)> {
         // The ordinary unit has written nothing here: one look at the

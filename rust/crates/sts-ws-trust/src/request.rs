@@ -404,8 +404,8 @@ impl ValidateTarget {
 /// `xsd:dateTime` WS-Trust allows here: milliseconds, or `None` where it
 /// answers NaN. A time with no zone is UTC. Node's also reads forms of V8's
 /// own (`Tue, 01 Jan 2030`), which no version of WS-Trust allows: here such
-/// a Lifetime is not one, and the setting's is issued.
-fn date_ms(text: &str) -> Option<i64> {
+/// a Lifetime is not one, and the setting's is issued. A hot path: no span.
+pub(crate) fn date_ms(text: &str) -> Option<i64> {
     let (sign, rest) = match text.as_bytes().first()? {
         b'+' => (1, &text[1..]),
         b'-' => (-1, &text[1..]),

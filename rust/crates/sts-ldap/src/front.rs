@@ -37,6 +37,7 @@
 use crate::ber::Reader;
 use crate::dn::Dn;
 use crate::fault::Fault;
+use crate::guard::{MessageGuard, MessageLimits, Refusal};
 use crate::js;
 use crate::message::{Message, Operation, ResultMessage};
 
@@ -66,6 +67,10 @@ pub enum Event {
     Write(Vec<u8>),
     Destroy,
     Thrown(String),
+    /// A message over the limit (#2220), before any of it was kept: the
+    /// caller says so and closes the connection. Only from
+    /// [`Connection::read`].
+    Refused(Refusal),
 }
 
 /// One connection's parser and the library's answers.
@@ -75,6 +80,8 @@ pub struct Connection {
     buffer: Option<Vec<u8>>,
     destroyed: bool,
     halted: bool,
+    guard: MessageGuard,
+    bound: bool,
 }
 
 impl Connection {
@@ -85,7 +92,34 @@ impl Connection {
             buffer: None,
             destroyed: false,
             halted: false,
+            guard: MessageGuard::default(),
+            bound: false,
         }
+    }
+
+    /// Whether the connection has bound as somebody (`cn=anonymous` is
+    /// nobody), which decides the limit its next message meets.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn set_bound(&mut self, bound: bool) {
+        self.bound = bound;
+    }
+
+    /// One read from a client: the size guard (`ldap_message_guard.ts`),
+    /// then the parser. **A SOCKET CALLS THIS AND NEVER [`Self::feed`]**,
+    /// which keeps whatever it is given. The limits are the caller's at
+    /// each read, so a change to either applies to the next one. A refused
+    /// read is dropped whole, as Node drops the chunk.
+    #[tracing::instrument(level = "debug", skip_all, fields(len = data.len()))]
+    pub fn read(&mut self, data: &[u8], limits: &MessageLimits) -> Vec<Event> {
+        if self.is_closed() {
+            return Vec::new();
+        }
+        if let Err(refusal) = self.guard.feed(data, self.bound, limits) {
+            self.buffer = None;
+            self.destroyed = true;
+            return vec![Event::Refused(refusal)];
+        }
+        self.feed(data)
     }
 
     /// Bytes held for a PDU not yet complete.

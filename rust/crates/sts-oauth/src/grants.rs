@@ -35,6 +35,9 @@ pub const FAMILY_CLAIM: &str = "refresh_family";
 /// `AUTH_CODE_TTL_MS`.
 pub const AUTH_CODE_TTL_MS: f64 = 5.0 * 60.0 * 1000.0;
 
+/// `FAPI2_MAX_CODE_LIFETIME_S`, in milliseconds.
+const FAPI2_MAX_CODE_LIFETIME_MS: f64 = 60.0 * 1000.0;
+
 /// `TRANSACTION_TTL_MS` and `MAX_TRANSACTIONS`.
 const TRANSACTION_TTL_MS: f64 = 10.0 * 60.0 * 1000.0;
 const MAX_TRANSACTIONS: usize = 500;
@@ -154,15 +157,24 @@ impl GrantStores {
         setting_number(&self.settings, key)
     }
 
-    /// `authCodeTtlMs()`: OAuth 2.1's ten-minute cap and FAPI 2.0's
-    /// sixty seconds are their slices'.
+    /// `authCodeTtlMs()`: the setting's (sixty seconds in product where
+    /// nobody set one, ASVS 5.0.0 10.4.3, #2402), held to sixty seconds by
+    /// FAPI 2.0 (section 5.3.2.1 item 11, `fapi.codeLifetimeMs()`). OAuth
+    /// 2.1's ten-minute cap is above the setting's own five.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn code_ttl_ms(&self) -> f64 {
         let seconds = self.setting_num("oauth2.authorizationCodeTtlS");
-        if seconds.is_finite() && seconds > 0.0 {
+        let wanted = if seconds.is_finite() && seconds > 0.0 {
             seconds.floor() * 1000.0
         } else {
             AUTH_CODE_TTL_MS
+        };
+        if crate::authorization_servers::fapi_profile(&self.settings)
+            .starts_with("2-")
+        {
+            wanted.min(FAPI2_MAX_CODE_LIFETIME_MS)
+        } else {
+            wanted
         }
     }
 

@@ -366,6 +366,11 @@ operation as it is and every store writes at once, as before.
   writes before they are committed. Requests that write it wait for each
   other's end. A reader outside `/admin-api` (the scopes a role gates) can see
   them early.
+* **What several requests share is made of what is committed**: the index of
+  people (`sts-directory/src/live_index.rs`) and the copies
+  (`sts-runtime/src/live_copy.rs`) read `MemoryDirectory::committed_row()`.
+  The index lays the caller's own writes over its answer. Anything new that
+  is kept from one request to the next reads the same way.
 * **The directory's rule is the merge of 5.3**, so two units that change ONE
   attribute of an entry do not refuse each other: the later one stands, as
   between two nodes. A value spent out of an entry needs its claim.

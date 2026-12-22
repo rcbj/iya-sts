@@ -66,6 +66,9 @@ pub const ANONYMOUS_USERNAME: &str = "anonymous";
 const AUTHN_TTL_MS: f64 = 10.0 * 60.0 * 1000.0;
 const MFA_TTL_MS: f64 = 5.0 * 60.0 * 1000.0;
 const RESERVED_REFUSAL: &str = "invalid";
+/// `refusals.authn.codeNotAfterPasskey`.
+const CODE_NOT_AFTER_PASSKEY: &str = "A code cannot be used in place of a \
+    passkey. Start over and sign in with your password.";
 
 /// The request as the screen's logic reads it.
 #[derive(Debug, Clone, Default)]
@@ -927,28 +930,42 @@ impl SignIn {
                 .marked(codes::STS_AUTHN_0007),
             );
         }
+        // A SECOND FACTOR REQUIRED OF THE WHOLE REALM IS SAID TO EVERY NAME,
+        // BEFORE WHO HOLDS WHAT IS READ (#2136). It is product's default,
+        // and asked only in `finish_password_sign_in()`, after the decoy, it
+        // refused a holder and gave everybody else a ceremony, so the answer
+        // still named the holders. What is required of one ACCOUNT is asked
+        // there still, as Node asks it.
+        if passwordless
+            && self.facts.predicate("hidesPasskeyHolders")
+            && truthy(
+                self.credentials
+                    .mfa_requirement_for(&username)
+                    .get("byRealm"),
+            )
+        {
+            return Outcome::Answered(self.passkey_alone_refused(
+                call,
+                &mut record,
+                false,
+            ));
+        }
         if passwordless
             && !self.facts.predicate("enrolsKeysOnFirstUse")
             && number(self.mechanisms_for(&username).get("primaryKeys")) < 1.0
         {
+            // AND WITHOUT SAYING SO (#2136, ASVS 5.0.0 6.3.8): a refusal
+            // here told a stranger which names sign in with a passkey.
             tracing::info!(
-                "authn: product mode, so a passwordless sign-in for \"{}\", \
-                 who holds no passkey, was refused rather than enrolling one \
-                 at the sign-in screen.",
+                "{}authn: product mode, so a passwordless sign-in for \
+                 \"{}\", who holds no passkey, is answered with a decoy \
+                 assertion ceremony rather than an enrolment or a refusal \
+                 that would say so.",
+                sts_core::log::tag(codes::STS_AUTHN_0206),
                 username
             );
             return Outcome::Answered(
-                self.screen_refused(
-                    call,
-                    &mut record,
-                    "There is no passkey registered for signing in to this \
-                     account. Sign in with your password, then add a passkey \
-                     at /portal/keys.",
-                    400,
-                    false,
-                    false,
-                )
-                .marked(codes::STS_AUTHN_0206),
+                self.begin_decoy_passkey_step(call, &record, &username),
             );
         }
         if !passwordless && !self.facts.authn_allows("password", "primary") {
@@ -1014,7 +1031,7 @@ impl SignIn {
                     .marked(codes::STS_AUTHN_0008),
                 );
             }
-            let delay = self.limits.wait_after_failures_ms(&username);
+            let delay = self.limits.wait_after_failures_ms(&username).await;
             if delay > 0.0 {
                 tokio::time::sleep(std::time::Duration::from_millis(
                     delay as u64,
@@ -1037,7 +1054,7 @@ impl SignIn {
                 Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
             };
             if !credential.ok() {
-                self.limits.note_failure(&username);
+                self.limits.note_failure(&username).await;
                 tracing::info!(
                     "authn: the sign-in for \"{}\" was refused ({}): {}",
                     username,
@@ -1071,7 +1088,7 @@ impl SignIn {
                 &username,
                 false,
             );
-            self.limits.forget_failures(&username);
+            self.limits.forget_failures(&username).await;
             if self.facts.setting("risk.breachCheckAtSignIn")
                 != Json::Bool(false)
                 && self.facts.breached(&fields.password)
@@ -1131,6 +1148,34 @@ impl SignIn {
             passwordless,
             second_factor,
         ))
+    }
+
+    /// A second factor is required, and a security key on its own is one
+    /// factor (STS-AUTHN-0171).
+    fn passkey_alone_refused(
+        &self,
+        call: &Call,
+        record: &mut Json,
+        by_user: bool,
+    ) -> Answer {
+        self.screen_refused(
+            call,
+            record,
+            &format!(
+                "A second factor is required {}, and a security key on its \
+                 own is one factor. Sign in with your password; you will be \
+                 asked for your second factor, or to set one up.",
+                if by_user {
+                    "for this account"
+                } else {
+                    "in this realm"
+                }
+            ),
+            400,
+            false,
+            false,
+        )
+        .marked(codes::STS_AUTHN_0171)
     }
 
     /// `finishPasswordSignIn(req, res, base, record, username,
@@ -1230,26 +1275,7 @@ impl SignIn {
         let requirement = self.credentials.mfa_requirement_for(username);
         if truthy(requirement.get("required")) && passwordless {
             let by_user = truthy(requirement.get("byUser"));
-            return self
-                .screen_refused(
-                    call,
-                    &mut record,
-                    &format!(
-                        "A second factor is required {}, and a security key \
-                         on its own is one factor. Sign in with your \
-                         password; you will be asked for your second factor, \
-                         or to set one up.",
-                        if by_user {
-                            "for this account"
-                        } else {
-                            "in this realm"
-                        }
-                    ),
-                    400,
-                    false,
-                    false,
-                )
-                .marked(codes::STS_AUTHN_0171);
+            return self.passkey_alone_refused(call, &mut record, by_user);
         }
         if truthy(requirement.get("required")) && factor.is_empty() {
             let offered = self.enrolment_offered_for(&mfa_allowed);
@@ -1380,7 +1406,10 @@ impl SignIn {
             self.stores.pending.delete(&id);
             let mfa_id = self.facts.random_id(24);
             let holds_totp = truthy(enrolled.get("totp"));
-            let alternate = if force_key {
+            // NO OTHER WAY ROUND ON A PASSWORDLESS STEP: a one-time code is
+            // never a first factor, and a link drawn only for a person who
+            // holds one says what they hold.
+            let alternate = if force_key || passwordless {
                 ""
             } else if factor == "webauthn" && holds_totp {
                 "totp"
@@ -1406,6 +1435,14 @@ impl SignIn {
             self.narrow_step(&mut step);
             if factor == "webauthn" {
                 step["atSignIn"] = json!(true);
+            }
+            // THE RECOVERY CODE ON A PASSWORDLESS STEP (#2331): offered on
+            // every such step alike, after the narrowing, which reads this
+            // person's policies and codes and so would draw it for some
+            // holders and not others.
+            if passwordless {
+                step["backup"] =
+                    json!(self.credentials.backup_codes().offered());
             }
             self.stores.mfa.set(&mfa_id, step);
             let now = self.now();
@@ -1687,7 +1724,26 @@ impl SignIn {
             ));
         };
         let username = text(step.get("username"));
+        let passwordless = truthy(step.get("passwordless"));
         match page {
+            // Drawn for every passwordless step alike, whoever holds what;
+            // `mfa_backup_code_act()` decides.
+            "backup-code" if passwordless => {
+                if let Some(p) =
+                    SignIn::key_demand_problem(&step, "a recovery code")
+                {
+                    return Err(p);
+                }
+            }
+            // A ONE-TIME CODE NEVER FOLLOWS A PASSWORDLESS STEP: a link not
+            // drawn is still a URL, and a code posted there signed the
+            // person in on the code alone, claiming a password.
+            "totp" if passwordless => {
+                return Err((
+                    codes::STS_AUTHN_0638,
+                    CODE_NOT_AFTER_PASSKEY.into(),
+                ));
+            }
             "totp" => {
                 if let Some(p) =
                     SignIn::key_demand_problem(&step, "a one-time code")
@@ -1861,7 +1917,13 @@ impl SignIn {
                 view["amr"] = json!(amr);
             }
             "backup-code" => {
-                let status = self.credentials.backup_code_status(&username);
+                // No counts on a passwordless step: they would tell whoever
+                // typed a name whether its person holds codes.
+                let status = if truthy(step.get("passwordless")) {
+                    Json::Null
+                } else {
+                    self.credentials.backup_code_status(&username)
+                };
                 let factor = text(step.get("factor"));
                 let remaining = number(status.get("remaining"));
                 let remaining = if remaining.is_finite() {
@@ -1904,7 +1966,14 @@ impl SignIn {
             .get("authn")
             .map(|a| text(a.get("uiLocales")))
             .unwrap_or_default();
-        let own = self.facts.preferred_language_of(&username);
+        // A language read off the entry says that the entry exists, so a
+        // passwordless step in product, which anybody can mint by typing a
+        // name, is drawn in the browser's (#2136).
+        let own = if self.passkey_failure_is_generic(&step) {
+            None
+        } else {
+            self.facts.preferred_language_of(&username)
+        };
         Ok(Ok(json!({ "view": view, "uiLocales": ui,
                       "preferredLanguage": own.unwrap_or(Json::Null) })))
     }
@@ -1944,6 +2013,16 @@ impl SignIn {
         if let Some((code, why)) = SignIn::key_demand_problem(&step, what) {
             return Err(SignIn::step_refused(&why, 400).marked(code));
         }
+        if truthy(step.get("passwordless")) && what != "a recovery code" {
+            tracing::info!(
+                "authn: {} was posted against a passwordless step of \
+                 \"{}\". Refused.",
+                what,
+                text(step.get("username"))
+            );
+            return Err(SignIn::step_refused(CODE_NOT_AFTER_PASSKEY, 400)
+                .marked(codes::STS_AUTHN_0638));
+        }
         Ok(step)
     }
 
@@ -1972,7 +2051,11 @@ impl SignIn {
             .map(|a| text(a.get("protocol")))
             .unwrap_or_default();
         let mut evidence = evidence;
-        evidence.acr = "mfa".into();
+        // Two factors, unless a recovery code stood in for a passkey used
+        // alone (`Evidence::recovery_code_alone()`).
+        if !truthy(step.get("passwordless")) {
+            evidence.acr = "mfa".into();
+        }
         let started = evidence.start_session(
             &self.sessions,
             &mut response,
@@ -2073,14 +2156,30 @@ impl SignIn {
             Err(a) => return Outcome::Answered(a),
         };
         let username = text(step.get("username"));
+        let passwordless = truthy(step.get("passwordless"));
+        // A PASSWORDLESS STEP'S OWN BUDGET (`recoveryBucketOf()`): anybody
+        // can mint one for any name, so spending it must not lock the
+        // person's codes after their password.
+        let bucket = if passwordless {
+            format!("passwordless-recovery\n{username}")
+        } else {
+            username.clone()
+        };
         if let Some(refused) = self.rate_limited(
             "mfa-code",
             call,
-            &username,
+            &bucket,
             codes::STS_AUTHN_0042,
             "recovery code",
         ) {
             return Outcome::Answered(refused);
+        }
+        if passwordless {
+            if let Some(refused) =
+                self.passwordless_recovery_refusal(&step, &username, code)
+            {
+                return Outcome::Answered(refused);
+            }
         }
         let credentials = self.credentials.clone();
         let (name, given) = (username.clone(), code.to_string());
@@ -2092,6 +2191,20 @@ impl SignIn {
             Ok(v) => v,
             Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
         };
+        if !verdict.ok() && passwordless {
+            // The reason describes somebody else's account to whoever
+            // typed the name; the row and the log carry it.
+            let recorded = self.step_verdict_refused(
+                &step,
+                &username,
+                "backup-code",
+                &verdict,
+                codes::STS_AUTHN_0092,
+                "recovery code",
+            );
+            let code = recorded.code.unwrap_or(codes::STS_AUTHN_0092);
+            return Outcome::Answered(SignIn::generic_passkey_refusal(code));
+        }
         if !verdict.ok() {
             return Outcome::Answered(self.step_verdict_refused(
                 &step,
@@ -2105,7 +2218,7 @@ impl SignIn {
         self.limits.succeeded(
             "mfa-code",
             &call.request.address,
-            &username,
+            &bucket,
             false,
         );
         self.stores.mfa.delete(id);
@@ -2118,8 +2231,68 @@ impl SignIn {
         Outcome::Answered(self.finish_step(
             call,
             step.clone(),
-            Evidence::recovery_code_after(&step),
+            if passwordless {
+                Evidence::recovery_code_alone()
+            } else {
+                Evidence::recovery_code_after(&step)
+            },
         ))
+    }
+
+    /// A RECOVERY CODE IN PLACE OF A PASSKEY USED ALONE (#2331): only for a
+    /// person who holds no password. A decoy step, a person with a password
+    /// and a person whose passkey policy closes the recovery-code door are
+    /// refused exactly as a passkey that did not verify is, with what it was
+    /// on the row. No code is compared, so none is spent, and the
+    /// comparisons a set costs are made anyway.
+    fn passwordless_recovery_refusal(
+        &self,
+        step: &Json,
+        username: &str,
+        code: &str,
+    ) -> Option<Answer> {
+        let decoy = truthy(step.get("decoy"));
+        let refused = if decoy {
+            Some((codes::STS_AUTHN_0206, "no-passkey-held"))
+        } else if self.credentials.has_password(username) {
+            Some((codes::STS_AUTHN_0639, "holds-a-password"))
+        } else {
+            self.webauthn
+                .recovery_refusal(&json!({ "username": username,
+                    "door": "recovery-code", "at": "door",
+                    "covered": true }))
+                .map(|r| {
+                    (
+                        sts_core::errors::known(&text(r.get("code")))
+                            .unwrap_or(codes::STS_AUTHN_0380),
+                        "recovery-door-refused",
+                    )
+                })
+        };
+        if let Some((why, note)) = refused {
+            self.credentials.spend_recovery_code_cost();
+            tracing::info!(
+                "{}authn: a recovery code was posted against the \
+                 passwordless step of \"{}\" ({}); refused.",
+                sts_core::log::tag(why),
+                username,
+                note
+            );
+            self.note_refused(step, username, "backup-code", why, note);
+            return Some(SignIn::generic_passkey_refusal(why));
+        }
+        // THE SAME WORK WHATEVER IS TYPED: a code of the wrong shape, or a
+        // person with no set, is refused before any comparison, so the
+        // set's cost is paid here for those.
+        let total =
+            number(self.credentials.backup_code_status(username).get("total"));
+        let holds_a_set = total.is_finite() && total > 0.0;
+        if !holds_a_set
+            || !sts_credentials::backup_codes::BackupCodes::well_formed(code)
+        {
+            self.credentials.spend_recovery_code_cost();
+        }
+        None
     }
 
     /// `noteRecoveryDoor(username, door)` (Node's fixes of 2026-11-14 and
@@ -2253,7 +2426,7 @@ impl SignIn {
                     .marked(codes::STS_AUTHN_0008),
             );
         }
-        let delay = self.limits.wait_after_failures_ms(&username);
+        let delay = self.limits.wait_after_failures_ms(&username).await;
         if delay > 0.0 {
             tokio::time::sleep(std::time::Duration::from_millis(delay as u64))
                 .await;
@@ -2271,7 +2444,7 @@ impl SignIn {
             Err(e) => return Outcome::Answered(SignIn::not_checked(e)),
         };
         if !credential.ok() {
-            self.limits.note_failure(&username);
+            self.limits.note_failure(&username).await;
             tracing::info!(
                 "authn: the password second factor for \"{}\" was refused ({}).",
                 username,
@@ -2288,7 +2461,7 @@ impl SignIn {
             &username,
             false,
         );
-        self.limits.forget_failures(&username);
+        self.limits.forget_failures(&username).await;
         self.stores.mfa.delete(id);
         if truthy(step.get("thenEnrol")) {
             return Outcome::Unported("thenEnrol");

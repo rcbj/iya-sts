@@ -72,6 +72,7 @@ fn build(version: &str) -> Built {
         registry: registry.clone(),
         lifecycle,
         handles,
+        index: sts_directory::LiveIndex::new(directory.clone()),
         directory: directory.clone(),
         persistence,
         records: None,

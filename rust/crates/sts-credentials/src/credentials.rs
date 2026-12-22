@@ -42,6 +42,8 @@ use sts_crypto::secrets::{
     PasswordHashAsk,
 };
 
+use sts_directory::AccountLock;
+
 use crate::app_passwords::{door_ids, AppPasswords};
 use crate::backup_codes::BackupCodes;
 use crate::js;
@@ -175,6 +177,10 @@ enum Ready {
     /// Settled before any comparison; `name` where an app password may
     /// still be tried (no credential, or one this service cannot read).
     Done(Verdict, Option<String>),
+    /// Settled without a comparison, and still owing what one costs
+    /// (#2136): the verdict, `name` as in `Done`, and whose policy names
+    /// the hash (`verifyPrepare()`'s `decoy`).
+    Decoyed(Verdict, Option<String>, String),
     Stored {
         stored: String,
         name: String,
@@ -236,17 +242,41 @@ impl Credentials {
     // The facts a door reads about a person.
     // -----------------------------------------------------------------------
 
-    /// `accountDisabled(username)`: a throwing read is not disabled.
+    /// `accountDisabled(username)`: whether a door refuses this person.
+    /// A directory that could not be read answers TRUE (#2865).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn account_disabled(&self, username: &str) -> bool {
+        self.account_disabled_state(username).refuses()
+    }
+
+    /// `accountDisabledState(username)`: the same question with "could not
+    /// tell" kept apart, for a caller that ACTS on a disabled account
+    /// rather than refusing one. `Enabled` where nothing can be asked: a
+    /// directory that does not exist has disabled nobody.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn account_disabled_state(&self, username: &str) -> AccountLock {
         let name = trimmed(username);
         let Some(directory) = &self.d.directory else {
-            return false;
+            return AccountLock::Enabled;
         };
         if name.is_empty() {
-            return false;
+            return AccountLock::Enabled;
         }
-        directory.read_account_disabled(&name).unwrap_or(false)
+        match directory.read_account_disabled(&name) {
+            Ok(disabled) => AccountLock::of(disabled),
+            Err(e) => {
+                tracing::error!(
+                    "{}credentials: whether the account \"{}\" is disabled \
+                     could not be read from the directory ({}); it is \
+                     treated as disabled, and refused, until the directory \
+                     answers.",
+                    tag(codes::STS_AUTHN_0642),
+                    name,
+                    e
+                );
+                AccountLock::Unknown
+            }
+        }
     }
 
     /// `setAccountDisabled(username, disabled)`: the administrative lock
@@ -777,11 +807,15 @@ impl Credentials {
                 name,
                 via
             );
-            return Ready::Done(self.disabled_refusal(&name, &via), None);
+            // In a mode that compares passwords, the refusal costs what a
+            // wrong password does, so its timing does not say the name
+            // exists (#2136).
+            let refused = self.disabled_refusal(&name, &via);
+            return self.refused_unread(refused, name);
         }
         if !name.is_empty() {
             if let Some(v) = self.service_account_door_refusal(&name, opts) {
-                return Ready::Done(v, None);
+                return self.refused_unread(v, name);
             }
         }
         if !self.d.env.predicate("verifiesCredentials") {
@@ -843,7 +877,7 @@ impl Credentials {
             }
         };
         if stored.is_empty() {
-            return Ready::Done(
+            return Ready::Decoyed(
                 coded(
                     codes::STS_AUTHN_0052,
                     json!({ "ok": false, "reason": "no-credential",
@@ -855,7 +889,8 @@ impl Credentials {
                              /admin-api/users/set-password, SCIM, or an LDAP \
                              modify") }),
                 ),
-                Some(name),
+                Some(name.clone()),
+                name,
             );
         }
         if !is_hashed_secret(&stored) {
@@ -865,7 +900,7 @@ impl Credentials {
                 name,
                 PASSWORD_ATTRIBUTE
             );
-            return Ready::Done(
+            return Ready::Decoyed(
                 coded(
                     codes::STS_AUTHN_0053,
                     json!({ "ok": false, "reason": "unreadable-credential",
@@ -874,10 +909,44 @@ impl Credentials {
                              form this service writes, so it cannot be \
                              verified") }),
                 ),
-                Some(name),
+                Some(name.clone()),
+                name,
             );
         }
         Ready::Stored { stored, name }
+    }
+
+    /// A refusal made before the password was read: decoyed in a mode that
+    /// compares passwords, and as cheap as every other answer in one that
+    /// compares none.
+    fn refused_unread(&self, verdict: Verdict, name: String) -> Ready {
+        if self.d.env.predicate("verifiesCredentials") {
+            Ready::Decoyed(verdict, None, name)
+        } else {
+            Ready::Done(verdict, None)
+        }
+    }
+
+    /// `spendDecoy(name, password)` (#2136, ASVS 5.0.0 6.3.8): the presented
+    /// password verified against a hash nobody holds, at the parameters this
+    /// person's policy would write, and the answer dropped. Without it the
+    /// response time said which accounts exist, whatever the response said.
+    /// It never changes the answer: a hash that cannot be made is logged
+    /// and skipped.
+    fn spend_decoy(&self, name: &str, password: &str) {
+        let profile = self.d.policies.password_profile_for(name, "");
+        let spec = self.d.policies.password_hash_spec(&profile);
+        match crate::decoy::password_hash(&hash_ask(&spec)) {
+            Ok(hash) => {
+                let _ = verify_secret(password, &hash);
+            }
+            Err(e) => tracing::warn!(
+                "credentials: no decoy password hash could be made, so a \
+                 refusal that needed no comparison costs less than a wrong \
+                 password this time: {}",
+                e
+            ),
+        }
     }
 
     fn previous_password_hash(&self, name: &str) -> String {
@@ -1173,6 +1242,11 @@ impl Credentials {
         }
         let (stored, name) = match ready {
             Ready::Done(v, _) => {
+                self.note_refusal(username, opts, &v);
+                return v;
+            }
+            Ready::Decoyed(v, _, whose) => {
+                self.spend_decoy(&whose, password);
                 self.note_refusal(username, opts, &v);
                 return v;
             }
@@ -1824,8 +1898,10 @@ impl Credentials {
         password: &str,
     ) -> Option<(String, Json)> {
         let name = match ready {
-            Ready::Done(_, Some(n)) => n.clone(),
-            Ready::Done(_, None) => return None,
+            Ready::Done(_, Some(n)) | Ready::Decoyed(_, Some(n), _) => {
+                n.clone()
+            }
+            Ready::Done(_, None) | Ready::Decoyed(_, None, _) => return None,
             Ready::Stored { name, .. } => name.clone(),
         };
         if name.is_empty() {
@@ -2774,6 +2850,26 @@ impl Credentials {
             BackupCodes::matches_hash(presented, &stored)
         } else {
             BackupCodes::matches(presented, &stored)
+        }
+    }
+
+    /// `Authn.recoveryCodeCost()`: what comparing a code against a set of
+    /// this realm's size costs, paid where none is compared (a recovery
+    /// code refused at a passwordless step before any is read), so the
+    /// refusal does not come back sooner. What comes out is dropped, and a
+    /// failure to pay refuses nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn spend_recovery_code_cost(&self) {
+        // A well-formed code of the realm's length, so every comparison is
+        // the whole derivation whatever was typed.
+        let presented = self.backup.generate_code(None);
+        let hash = crate::decoy::recovery_code_hash(&self.backup);
+        let count = self.backup.settings().count;
+        let count = if count >= 1.0 { count } else { 10.0 };
+        let mut done = 0.0;
+        while done < count {
+            let _ = BackupCodes::matches_hash(&presented, &hash);
+            done += 1.0;
         }
     }
 

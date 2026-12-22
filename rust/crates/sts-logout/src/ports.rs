@@ -107,7 +107,9 @@ pub trait AuthnPort: Send + Sync {
     fn hint_account_key(&self, asked: &Asked, key: &str);
     /// `hintAccount(req, hint)`.
     fn hint_account(&self, asked: &Asked, hint: &Value);
-    /// `sessionOf(req)`.
+    /// `sessionOf(req, false, true)`: the session a sign-out ends, handed
+    /// over even where the directory could not say whether its account is
+    /// disabled (#2865).
     fn session_of(&self, asked: &Asked) -> Option<Value>;
     /// `signedInAccounts(req)`: `{ key, sub, username, displayName,
     /// current, sid }` per account.
@@ -129,8 +131,6 @@ pub trait AuthnPort: Send + Sync {
         opts: &Value,
         asked: Option<&Asked>,
     ) -> String;
-    /// `lastAuthenticatedAt(session)`: epoch SECONDS, 0 for none.
-    fn last_authenticated_at(&self, session: &Value) -> f64;
     /// `sessionNamesFactor(session, factor)` (#722).
     fn session_names_factor(&self, session: &Value, factor: &Value) -> bool;
 }

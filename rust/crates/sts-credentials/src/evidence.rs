@@ -231,6 +231,17 @@ impl Evidence {
         }
     }
 
+    /// A recovery code IN PLACE of a passkey used alone (#2331): one factor,
+    /// so `acr` is `1` and `amr` never claims a password nobody typed.
+    #[tracing::instrument(level = "debug")]
+    pub fn recovery_code_alone() -> Evidence {
+        Evidence {
+            amr: vec!["otp".to_string()],
+            acr: "1".to_string(),
+            credential: json!({ "kind": "backup-code" }),
+        }
+    }
+
     /// An emailed code or link (`kind` `code` or `link`) after the first
     /// factor: `otp` once.
     #[tracing::instrument(level = "debug", skip(step))]

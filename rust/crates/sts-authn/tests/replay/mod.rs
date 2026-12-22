@@ -33,7 +33,7 @@ const PURE: &[&str] = &[
     "people.subjectForName",
     "people.nameForSubject",
     "people.hasSubjectResolver",
-    "accounts.isDisabled",
+    "accounts.disabledState",
     "accounts.serviceAccountRefusesDoor",
     "authnPolicy.allows",
     "mechanisms.declared",
@@ -233,8 +233,9 @@ impl People for Replay {
 }
 
 impl Accounts for Replay {
-    fn is_disabled(&self, who: &str) -> bool {
-        self.answer("accounts", "isDisabled", json!([who])) == json!(true)
+    fn disabled_state(&self, who: &str) -> sts_directory::AccountLock {
+        let v = self.answer("accounts", "disabledState", json!([who]));
+        sts_directory::AccountLock::named(v.as_str().unwrap_or(""))
     }
     fn service_account_refuses_door(&self, username: &str, door: &str) -> bool {
         self.answer(

@@ -213,6 +213,34 @@ impl MemoryDirectory {
         }
     }
 
+    /// One entry as it is COMMITTED, whatever the caller's unit wrote: for
+    /// what every request shares, an index or a copy. It would otherwise
+    /// show one request's writes to the others, and keep those of a request
+    /// that failed.
+    // Hot path (every entry an index files): no span.
+    pub fn committed_row(&self, realm: &str, key: &str) -> Row<StoredEntry> {
+        self.rows(realm).get(key)
+    }
+
+    /// Every entry of a realm as it is committed ([`Self::committed_row`]).
+    // Hot path (an index is made from it): no span.
+    pub fn committed_rows(
+        &self,
+        realm: &str,
+    ) -> Vec<(String, Arc<StoredEntry>)> {
+        self.rows(realm).entries()
+    }
+
+    /// What the caller's unit made of a realm's entries, `None` for one it
+    /// removed: what is laid over an index of the committed ones. Empty
+    /// outside a unit.
+    // Hot path (every lookup by a value): no span.
+    pub fn own_changes(&self, realm: &str) -> Vec<(String, Row<StoredEntry>)> {
+        let rows = self.rows(realm);
+        unit::written_over::<StoredEntry>(Arc::as_ptr(&rows) as usize)
+            .map_or_else(Vec::new, |mine| mine.changes())
+    }
+
     /// The first entry of a realm a test holds, in its order, without
     /// copying the others (as `realm_entries()` would).
     #[tracing::instrument(level = "debug", skip(self, test))]

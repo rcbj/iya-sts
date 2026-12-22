@@ -402,6 +402,7 @@ impl Stack {
         );
         let handles = StoreHandles::new();
         let directory = Arc::new(MemoryDirectory::default());
+        let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
         // A database store: postgres, or the same store on MariaDB (#677).
@@ -844,6 +845,7 @@ impl Stack {
                 &handles,
                 Arc::new(sts_authn_api::wiring::DirectoryPorts {
                     directory: directory.clone(),
+                    index: index.clone(),
                     persistence: persistence.clone(),
                     registry: registry.clone(),
                     settings: settings.clone(),
@@ -858,6 +860,7 @@ impl Stack {
         let funnel: Arc<dyn sts_authn::ports::Records> =
             Arc::new(crate::identity_funnel::IdentityFunnel {
                 live: directory.clone(),
+                index: index.clone(),
                 persistence: persistence.clone(),
                 registry: registry.clone(),
                 settings: settings.clone(),
@@ -880,6 +883,7 @@ impl Stack {
             });
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
+                index: index.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),
@@ -913,6 +917,7 @@ impl Stack {
         // pending sign-ins, and the live directory.
         let directory_ports = Arc::new(sts_authn_api::wiring::DirectoryPorts {
             directory: directory.clone(),
+            index: index.clone(),
             persistence: persistence.clone(),
             registry: registry.clone(),
             settings: settings.clone(),

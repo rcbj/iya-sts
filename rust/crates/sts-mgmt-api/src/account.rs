@@ -1182,6 +1182,15 @@ async fn serve(
         } else {
             None
         };
+        // WHO IS WRITING (#2971): the person, whose own console role is not
+        // read because nothing this API writes yet is a protected field. A
+        // door that comes to write one is refused until it says who.
+        let _writing = sts_directory::ProtectedFields::enter(
+            sts_directory::WritePrincipal {
+                who: c.username.clone(),
+                ..Default::default()
+            },
+        );
         if let Some(out) = pseudonyms_answer(api.ports.as_ref(), c, post) {
             return send(&parts.method, &trimmed, out);
         }

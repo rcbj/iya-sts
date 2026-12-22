@@ -37,7 +37,7 @@
 //! ```compile_fail
 //! let doc = sts_xml::dom::Document::new();
 //! let seat = sts_ws_trust::credential::delegation_claim(&doc).unwrap();
-//! println!("{}", seat.saml.named);
+//! println!("{}", seat.reference);
 //! ```
 
 use std::fmt;
@@ -86,6 +86,8 @@ pub struct AssertionClaim {
     pub id: Unverified<String>,
     /// `delegatedAudiences()`: who it says it is for.
     pub audiences: Unverified<Vec<String>>,
+    /// `delegatedDelegates()`: who it says already acted.
+    pub delegates: Unverified<Vec<Delegate>>,
 }
 
 /// A JWT in the `wsse:BinarySecurityToken` this service's own answer
@@ -125,6 +127,7 @@ pub enum RequesterClaim {
     /// refused (`STS-WSTRUST-0002`) and never passed over for the next kind.
     IncompleteUsernameToken {
         element: NodeId,
+        username: Unverified<String>,
     },
     Assertion(AssertionClaim),
     Jwt(JwtClaim),
@@ -159,7 +162,7 @@ pub enum DelegatedToken {
     Kerberos(KerberosClaim),
     Jwt(JwtClaim),
     /// No token this service reads. Product refuses it
-    /// (`STS-WSTRUST-0008`); development believes [`SamlSeat::named`].
+    /// (`STS-WSTRUST-0008`).
     None,
 }
 
@@ -171,21 +174,6 @@ pub struct Delegate {
     pub instant: String,
 }
 
-/// What the seat holds in SAML's vocabulary, read from the whole of the
-/// element.
-#[derive(Debug)]
-pub struct SamlSeat {
-    /// The first NameID, else the first NameIdentifier; empty for none.
-    pub named: Unverified<String>,
-    /// `delegatedTokenId()`: the assertion's identifier, else the
-    /// KeyIdentifier naming one; empty for neither.
-    pub token_id: Unverified<String>,
-    /// `delegatedAudiences()`.
-    pub audiences: Unverified<Vec<String>>,
-    /// `delegatedDelegates()`.
-    pub delegates: Unverified<Vec<Delegate>>,
-}
-
 /// The subject a request delegates for.
 #[derive(Debug)]
 pub struct DelegationClaim {
@@ -195,7 +183,9 @@ pub struct DelegationClaim {
     /// mode (`STS-WSTRUST-0025`); `element` is then OnBehalfOf.
     pub both: bool,
     pub token: DelegatedToken,
-    pub saml: SamlSeat,
+    /// The KeyIdentifier of a token that is elsewhere, for the record;
+    /// empty for none. It is evidence of nobody.
+    pub reference: Unverified<String>,
 }
 
 /// A Kerberos token as a signature's KeyInfo names it.
@@ -298,6 +288,7 @@ fn assertion_claim(doc: &Document, element: NodeId) -> AssertionClaim {
         named: Unverified::new(named_in(doc, element)),
         id: Unverified::new(assertion_id(doc, element).to_string()),
         audiences: Unverified::new(audiences_in(doc, element)),
+        delegates: Unverified::new(delegates_in(doc, element)),
     }
 }
 
@@ -367,18 +358,6 @@ fn delegates_in(doc: &Document, root: NodeId) -> Vec<Delegate> {
         );
     }
     out
-}
-
-/// `delegatedTokenId()`.
-fn token_id_in(doc: &Document, root: NodeId) -> String {
-    let id = first_by_local(doc, root, "Assertion")
-        .map(|a| js_trim(assertion_id(doc, a)).to_string())
-        .unwrap_or_default();
-    if id.is_empty() {
-        text_by_local(doc, root, "KeyIdentifier")
-    } else {
-        id
-    }
 }
 
 /// A BinarySecurityToken of the JWT type, compared exactly.
@@ -472,7 +451,10 @@ pub fn requester_claim(doc: &Document) -> Option<RequesterClaim> {
             .map(|p| text_of(doc, p))
             .unwrap_or_default();
         return Some(if username.is_empty() || password.is_empty() {
-            RequesterClaim::IncompleteUsernameToken { element }
+            RequesterClaim::IncompleteUsernameToken {
+                element,
+                username: Unverified::new(username),
+            }
         } else {
             RequesterClaim::UsernameToken {
                 element,
@@ -521,12 +503,7 @@ pub fn delegation_claim(doc: &Document) -> Option<DelegationClaim> {
         node,
         both: obo.is_some() && act_as.is_some(),
         token,
-        saml: SamlSeat {
-            named: Unverified::new(named_in(doc, node)),
-            token_id: Unverified::new(token_id_in(doc, node)),
-            audiences: Unverified::new(audiences_in(doc, node)),
-            delegates: Unverified::new(delegates_in(doc, node)),
-        },
+        reference: Unverified::new(text_by_local(doc, node, "KeyIdentifier")),
     })
 }
 

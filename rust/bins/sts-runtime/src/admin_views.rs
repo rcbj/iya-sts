@@ -493,7 +493,6 @@ impl Views {
         }
         let mut group = info["group"].clone();
         let members = group["members"].as_array().cloned().unwrap_or_default();
-        let claimed = group["claimed"].as_array().cloned().unwrap_or_default();
         let member_page = Paging::of(
             asked.query,
             members.len(),
@@ -503,23 +502,12 @@ impl Views {
                 ..Options::default()
             },
         );
-        let claimed_page = Paging::of(
-            asked.query,
-            claimed.len(),
-            Options {
-                name: "claimed",
-                noun: "entries",
-                ..Options::default()
-            },
-        );
         let members_shown = member_page.slice(&members);
-        let claimed_shown = claimed_page.slice(&claimed);
         group["members"] = json!(members_shown);
-        group["claimed"] = json!(claimed_shown);
         // `knownHere`: the shown rows' keys the identity register knows.
         let known_keys = self.register.user_keys();
         let mut known = Map::new();
-        for one in members_shown.iter().chain(claimed_shown.iter()) {
+        for one in members_shown {
             let key = one["userKey"].as_str().unwrap_or("");
             if !key.is_empty() && known_keys.contains(key) {
                 known.insert(key.to_string(), json!(true));
@@ -528,7 +516,6 @@ impl Views {
         out.insert("canWrite".into(), json!(true));
         out.insert("group".into(), group);
         out.insert("membersPaging".into(), member_page.to_json());
-        out.insert("claimedPaging".into(), claimed_page.to_json());
         out.insert("known".into(), Json::Object(known));
         out.insert("adminGroups".into(), self.admin_groups());
         Json::Object(out)
@@ -936,7 +923,6 @@ impl Views {
             .map(|mut role| {
                 if let Some(o) = role.as_object_mut() {
                     o.remove("members");
-                    o.remove("claimed");
                 }
                 role
             })
