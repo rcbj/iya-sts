@@ -70,6 +70,7 @@ use sts_xml::dom::{Document, NodeId};
 use crate::error::{CryptoError, CryptoResult};
 use crate::keys::{rsa_key_problem, KeyPolicy};
 use crate::pq;
+use crate::signer::{SignatureScheme, SigningKey};
 
 /// The namespaces and algorithm identifiers.
 pub mod uri {
@@ -2217,7 +2218,8 @@ fn text_into(doc: &mut Document, el: NodeId, text: &str) {
 
 /// The signer for a method: RSA PKCS#1 v1.5, ECDSA as `r||s`, or a pure
 /// post-quantum signature.
-fn sign_octets(
+#[tracing::instrument(level = "debug", skip(key, octets))]
+pub(crate) fn sign_octets(
     method: &str,
     key: &PKeyRef<Private>,
     octets: &[u8],
@@ -2260,10 +2262,7 @@ fn sign_octets(
             signer.set_rsa_pss_saltlen(RsaPssSaltlen::DIGEST_LENGTH)?;
             Ok(signer.sign_oneshot_to_vec(octets)?)
         }
-        Family::EdDsa => {
-            let mut signer = Signer::new_without_digest(key)?;
-            Ok(signer.sign_oneshot_to_vec(octets)?)
-        }
+        Family::EdDsa => crate::jws::eddsa_sign(key, octets),
         _ => Err(CryptoError::new(format!(
             "{} is not a SignatureMethod this service signs with",
             method
@@ -2303,7 +2302,15 @@ impl PreparedSignature {
         self.doc.serialize()
     }
 
-    /// Signs with a key in this process.
+    /// Signs with a key that may be elsewhere.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn sign_by(self, key: &dyn SigningKey) -> CryptoResult<String> {
+        let scheme = SignatureScheme::xml(&self.method)?;
+        let value = key.sign(scheme, &self.octets).await?;
+        Ok(self.finish(&value))
+    }
+
+    /// Signs with a key in this process, on this thread.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn sign_with(self, key: &PKeyRef<Private>) -> CryptoResult<String> {
         let value = sign_octets(&self.method, key, &self.octets)?;
@@ -2332,17 +2339,36 @@ pub fn sign_enveloped(
     key: &PKeyRef<Private>,
     o: &EnvelopedOptions,
 ) -> Result<String, XmlSignError> {
+    Ok(prepare_enveloped(xml, o)?.sign_with(key)?)
+}
+
+/// `signXmlOffLoop()`: [`sign_enveloped`] with a key that may be elsewhere.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn sign_enveloped_by(
+    xml: &str,
+    key: &dyn SigningKey,
+    o: &EnvelopedOptions<'_>,
+) -> Result<String, XmlSignError> {
+    Ok(prepare_enveloped(xml, o)?.sign_by(key).await?)
+}
+
+/// The document laid out for [`sign_enveloped`], refused here where the
+/// realm does not sign with the method.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn prepare_enveloped(
+    xml: &str,
+    o: &EnvelopedOptions,
+) -> Result<PreparedSignature, XmlSignError> {
     if let Some(cause) = o.sig_alg.and_then(|alg| o.policy.sign_cause(alg)) {
         return Err(XmlSignError::Refused(cause));
     }
-    Ok(sign_enveloped_as_asked(xml, key, o)?)
+    Ok(prepare_enveloped_as_asked(xml, o)?)
 }
 
-fn sign_enveloped_as_asked(
+fn prepare_enveloped_as_asked(
     xml: &str,
-    key: &PKeyRef<Private>,
     o: &EnvelopedOptions,
-) -> CryptoResult<String> {
+) -> CryptoResult<PreparedSignature> {
     let sig_alg = o.sig_alg.unwrap_or(RSA_SHA256);
     // `chainKeyInfo`: nothing where no KeyInfo is wanted at all.
     let chain = if o.omit_key_info {
@@ -2375,7 +2401,7 @@ fn sign_enveloped_as_asked(
     };
     let method = signature_method(sig_alg);
     if method.is_some_and(|m| m.family == Family::Ecdsa) {
-        return sign_general(&mut doc, root, key, sig_alg, &ref_uri, chain, o);
+        return prepare_general(doc, root, sig_alg, &ref_uri, chain, o);
     }
     let post_quantum = method.is_some_and(|m| m.family == Family::PostQuantum);
     // signEnveloped(): RSA, and the post-quantum rows.
@@ -2428,11 +2454,14 @@ fn sign_enveloped_as_asked(
     let si = direct_child(&doc, sig, "SignedInfo", None)
         .ok_or_else(|| CryptoError::new("no SignedInfo"))?;
     let octets = canonicalize_by(&doc, si, c14n_fn, None, None)?;
-    let value = sign_octets(sig_alg, key, &octets)?;
-    let sv = direct_child(&doc, sig, "SignatureValue", None)
+    let value = direct_child(&doc, sig, "SignatureValue", None)
         .ok_or_else(|| CryptoError::new("no SignatureValue"))?;
-    text_into(&mut doc, sv, &standard_b64(&value));
-    Ok(doc.serialize())
+    Ok(PreparedSignature {
+        method: sig_alg.to_string(),
+        octets,
+        doc,
+        value,
+    })
 }
 
 fn import(doc: &mut Document, xml: &str) -> CryptoResult<NodeId> {
@@ -2449,15 +2478,14 @@ fn import(doc: &mut Document, xml: &str) -> CryptoResult<NodeId> {
 /// ECDSA path: the one enveloped-signature transform (added, as the engine
 /// adds it), so the Reference is digested over INCLUSIVE C14N of the
 /// node-set, and the SignedInfo under the method's own comments flag.
-fn sign_general(
-    doc: &mut Document,
+fn prepare_general(
+    mut doc: Document,
     root: NodeId,
-    key: &PKeyRef<Private>,
     sig_alg: &str,
     ref_uri: &str,
     chain: &str,
     o: &EnvelopedOptions,
-) -> CryptoResult<String> {
+) -> CryptoResult<PreparedSignature> {
     let method = signature_method(sig_alg)
         .ok_or_else(|| CryptoError::new("no method"))?;
     let digest_uri = method.default_digest;
@@ -2470,7 +2498,7 @@ fn sign_general(
         )));
     }
     let ref_uri = if ref_uri.is_empty() {
-        let id = engine_id_of(doc, root);
+        let id = engine_id_of(&doc, root);
         if id.is_empty() {
             String::new()
         } else {
@@ -2516,25 +2544,28 @@ fn sign_general(
          </ds:SignatureValue>{}</ds:Signature>",
         DS_NS, signed_info, key_info
     );
-    let sig = import(doc, &signature)?;
-    place(doc, root, sig, o.placement);
+    let sig = import(&mut doc, &signature)?;
+    place(&mut doc, root, sig, o.placement);
     let transforms = [Transform {
         algorithm: TRANSFORM_ENVELOPED.to_string(),
         ..Transform::default()
     }];
-    let octets = transform_octets(doc, root, &transforms, sig, None)?;
+    let octets = transform_octets(&doc, root, &transforms, sig, None)?;
     let digest = digest_b64(digest_hash, &octets)?;
-    let si = direct_child(doc, sig, "SignedInfo", None)
+    let si = direct_child(&doc, sig, "SignedInfo", None)
         .ok_or_else(|| CryptoError::new("no SignedInfo"))?;
-    let dv = first_descendant(doc, si, None, "DigestValue")
+    let dv = first_descendant(&doc, si, None, "DigestValue")
         .ok_or_else(|| CryptoError::new("no DigestValue"))?;
-    text_into(doc, dv, &digest);
-    let si_octets = canonicalize_by(doc, si, c14n_alg, None, None)?;
-    let value = sign_octets(sig_alg, key, &si_octets)?;
-    let sv = direct_child(doc, sig, "SignatureValue", None)
+    text_into(&mut doc, dv, &digest);
+    let octets = canonicalize_by(&doc, si, c14n_alg, None, None)?;
+    let value = direct_child(&doc, sig, "SignatureValue", None)
         .ok_or_else(|| CryptoError::new("no SignatureValue"))?;
-    text_into(doc, sv, &standard_b64(&value));
-    Ok(doc.serialize())
+    Ok(PreparedSignature {
+        method: sig_alg.to_string(),
+        octets,
+        doc,
+        value,
+    })
 }
 
 /// `crypto.signQueryString()`: the base64 signature over the query string
@@ -2547,6 +2578,28 @@ pub fn sign_query_string(
     sig_alg: Option<&str>,
     policy: &XmlPolicy,
 ) -> Result<String, XmlSignError> {
+    let sig_alg = query_method(sig_alg, policy)?;
+    Ok(standard_b64(&sign_octets(sig_alg, key, query.as_bytes())?))
+}
+
+/// `signQueryStringOffLoop()`: [`sign_query_string`] with a key that may be
+/// elsewhere.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn sign_query_string_by(
+    query: &str,
+    key: &dyn SigningKey,
+    sig_alg: Option<&str>,
+    policy: &XmlPolicy,
+) -> Result<String, XmlSignError> {
+    let scheme = SignatureScheme::xml(query_method(sig_alg, policy)?)?;
+    Ok(standard_b64(&key.sign(scheme, query.as_bytes()).await?))
+}
+
+/// The method a query string is signed with, or the refusal.
+fn query_method<'a>(
+    sig_alg: Option<&'a str>,
+    policy: &XmlPolicy,
+) -> Result<&'a str, XmlSignError> {
     if let Some(cause) = policy.sign_cause(sig_alg.unwrap_or("undefined")) {
         return Err(XmlSignError::Refused(cause));
     }
@@ -2558,7 +2611,7 @@ pub fn sign_query_string(
         ))
         .into());
     }
-    Ok(standard_b64(&sign_octets(sig_alg, key, query.as_bytes())?))
+    Ok(sig_alg)
 }
 
 // ---------------------------------------------------------------------------

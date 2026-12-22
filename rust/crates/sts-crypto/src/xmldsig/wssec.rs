@@ -1656,6 +1656,16 @@ pub fn sign_ws_security_message(
     Ok(prepare_ws_security_message(xml, o)?.sign_with(key)?)
 }
 
+/// `signWsSecurityMessageOffLoop()`: with a key that may be elsewhere.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn sign_ws_security_message_by(
+    xml: &str,
+    key: &dyn SigningKey,
+    o: &WsSecurityMessageOptions<'_>,
+) -> Result<String, XmlSignError> {
+    Ok(prepare_ws_security_message(xml, o)?.sign_by(key).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

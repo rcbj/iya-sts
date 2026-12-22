@@ -30,6 +30,7 @@ pub mod random;
 pub mod raw_sig;
 pub mod secrets;
 pub mod signature_policy;
+pub mod signer;
 pub mod sigstore;
 pub mod webauthn;
 pub mod wss_keys;
