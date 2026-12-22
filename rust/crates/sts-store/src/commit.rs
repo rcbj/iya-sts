@@ -103,12 +103,14 @@ pub(crate) struct Lost<'a> {
 }
 
 /// One wait between two tries of ONE operation: at most
-/// [`CONFLICT_RETRIES`] of them for a transaction, and [`RESOLVE_TRIES`]
-/// for a lost COMMIT. Nothing periodic, so no scheduler job (root
+/// [`CONFLICT_RETRIES`] of them for a transaction, [`RESOLVE_TRIES`]
+/// for a lost COMMIT, and three for a data key another process made
+/// (`sealed_settings.rs`). Nothing periodic, so no scheduler job (root
 /// `CLAUDE.md`, *What does NOT count*). `sts-guards` does not read it as
 /// repeating because it is a function of its own; a caller whose tries are
 /// not bounded may not use it.
-async fn pause(d: Duration) {
+#[tracing::instrument(level = "debug")]
+pub(crate) async fn pause(d: Duration) {
     tokio::time::sleep(d).await;
 }
 

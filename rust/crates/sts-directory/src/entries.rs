@@ -54,9 +54,20 @@ pub enum Field {
     Recorded,
     /// Either WebAuthn user handle, as written.
     UserHandle,
+    /// A name a role lists, trimmed and lower-cased behind the prefix of
+    /// its kind ([`ROLE_MEMBERS`]).
+    RoleMember,
 }
 
-const FIELDS: usize = 8;
+const FIELDS: usize = 9;
+
+/// The attributes [`Field::RoleMember`] files, and the prefix that keeps a
+/// person, an application and a group of one name apart.
+pub(crate) const ROLE_MEMBERS: [(&str, &str); 3] = [
+    ("rolememberuser", "u:"),
+    ("rolememberapplication", "a:"),
+    ("rolemembergroup", "g:"),
+];
 
 /// The attributes [`Field::Recorded`] files, one space for the three: a
 /// certificate subject, a DID and a SPIFFE ID are never one string.
@@ -179,6 +190,13 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for a in HANDLES {
         for v in entry.values(a) {
             put(Field::UserHandle, v.clone());
+        }
+    }
+    for (a, prefix) in ROLE_MEMBERS {
+        for name in entry.values(a).iter().map(|v| folded(v)) {
+            if !name.is_empty() {
+                put(Field::RoleMember, format!("{prefix}{name}"));
+            }
         }
     }
     out

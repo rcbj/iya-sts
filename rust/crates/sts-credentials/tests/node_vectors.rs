@@ -976,6 +976,9 @@ impl PasskeyProfile for Tape {
             &self.ask(vec![s("passkey.clientRule"), s(client)]),
         ))
     }
+    fn enforces_cred_protect(&self) -> bool {
+        self.ask(vec![s("passkey.credProtectRule")])["enforce"] == json!(true)
+    }
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
         PasskeyRules::refusal_for(self, at, facts)
     }
@@ -1645,6 +1648,8 @@ mod webauthn {
             previous_sign_count: i["previousSignCount"].as_f64(),
             public_key_jwk: i["publicKeyJwk"].clone(),
             allow_insecure: i["allowInsecure"] == json!(true),
+            expected_app_id: text(&i["expectedAppId"]),
+            appid_used: i["appidUsed"] == json!(true),
         }
     }
 

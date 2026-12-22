@@ -133,6 +133,16 @@ function runKerberos(t) {
         t.check(ok, what, detail);
       });
   }
+  // A store's secret settings (#444, phase 2c), sealed by sts-store and
+  // opened by Node (tests/tools/sealed-settings-vectors.js).
+  if (fs.existsSync(path.join(VECTORS, 'sealed-settings-rust.json'))) {
+    require('./tools/sealed-settings-vectors.js').checkRust(
+      path.join(__dirname, '..'), VECTORS,
+      function (/** @type {boolean} */ ok, /** @type {string} */ what,
+                /** @type {any} */ detail) {
+        t.check(ok, what, detail);
+      });
+  }
   // The sign-out's sealed result (#444, phase 5): what sts-logout sealed,
   // opened by Node's own Logout (tests/tools/logout-vectors.js).
   if (fs.existsSync(path.join(VECTORS, 'logout-rust.json'))) {
@@ -341,11 +351,14 @@ function runSigned(t) {
   log.debug("Entering runSigned().");
   // The XACML engine's (#444), which needs no key and so no other set:
   // `tests/tools/xacml-vectors.js` holds what the sts-xacml crate wrote to
-  // Node's engine.
+  // Node's engine, and what sts-pdp decided of the access questions.
   if (fs.existsSync(path.join(VECTORS, 'xacml-rust.json')) &&
+      fs.existsSync(path.join(VECTORS, 'xacml-access-rust.json')) &&
       fs.existsSync(path.join(VECTORS, 'xacml-node.json'))) {
     require('./tools/xacml-vectors.js').checkRust(
-      path.join(__dirname, '..'), read('xacml-rust.json'),
+      path.join(__dirname, '..'),
+      Object.assign({}, read('xacml-rust.json'),
+                    read('xacml-access-rust.json')),
       read('xacml-node.json'), function (ok, what, detail) {
         t.check(ok, what, detail);
       });

@@ -196,7 +196,8 @@ async function seed() {
     try {
       await kc2.getKey(AZURE_RSA);
       return null;
-    } catch (e) {
+    } catch {
+      // No such key yet: it is made.
       return kc2.createRsaKey(AZURE_RSA, { keySize: 3072,
         keyOps: ['wrapKey', 'unwrapKey', 'encrypt', 'decrypt'] });
     }
@@ -259,7 +260,7 @@ function frontIdentity() {
           const token = JSON.parse(body);
           token.expires_on = String(token.expires_on);
           out = JSON.stringify(token);
-        } catch (e) {
+        } catch {
           // Not a token: handed back as it came.
           out = body;
         }

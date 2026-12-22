@@ -73,7 +73,8 @@ function call(base, o) {
         let json = null;
         try {
           json = JSON.parse(text);
-        } catch (e) {
+        } catch {
+          // Not JSON: the caller reads the text.
           json = null;
         }
         resolve({ status: res.statusCode, headers: res.headers, text: text,
@@ -241,7 +242,8 @@ async function surface(base, path, user, password, secret) {
             }).on('error', rej);
         });
         target = list.find(function (t) { return t.type === 'page'; });
-      } catch (e) {
+      } catch {
+        // The browser is not listening yet.
         target = null;
       }
     }

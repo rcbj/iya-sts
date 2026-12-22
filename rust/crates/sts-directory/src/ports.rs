@@ -117,6 +117,8 @@ pub trait DirectorySettings: Send + Sync {
     fn group_members_readable(&self) -> bool;
     /// `admin.securityGroup`.
     fn security_group(&self) -> String;
+    /// `admin.writeGroup`.
+    fn write_group(&self) -> String;
 }
 
 fn listed(value: sts_core::settings::SettingValue) -> Vec<String> {
@@ -161,6 +163,9 @@ impl DirectorySettings for sts_core::settings::Settings {
     fn security_group(&self) -> String {
         self.text(sts_core::settings::keys::ADMIN_SECURITY_GROUP)
     }
+    fn write_group(&self) -> String {
+        self.text(sts_core::settings::keys::ADMIN_WRITE_GROUP)
+    }
 }
 
 fn int(value: sts_core::settings::SettingValue) -> i64 {
@@ -183,6 +188,7 @@ pub struct FixedSettings {
     pub directory_readable_attributes: Vec<String>,
     pub group_members_readable: bool,
     pub security_group: String,
+    pub write_group: String,
 }
 
 impl Default for FixedSettings {
@@ -196,6 +202,7 @@ impl Default for FixedSettings {
             directory_readable_attributes: Vec::new(),
             group_members_readable: false,
             security_group: String::new(),
+            write_group: "admin-write".to_string(),
         }
     }
 }
@@ -221,6 +228,9 @@ impl DirectorySettings for FixedSettings {
     }
     fn security_group(&self) -> String {
         self.security_group.clone()
+    }
+    fn write_group(&self) -> String {
+        self.write_group.clone()
     }
 }
 
