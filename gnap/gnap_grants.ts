@@ -1842,15 +1842,20 @@ class GnapGrants {
       if (rsIds.length === 1) {
         monitor.record(rsIds[0], 'rs.presented', {});
       }
+      const issuedDetail = { grant: grant.id, jti: record.jti,
+        format: format, bearer: !!asked.bearer,
+        label: asked.label || '' };
+      // grant.ro.sessionId is the sign-on session. On a derived
+      // grant it is null, and applications.seen below still passes
+      // that. The execution session is the one on this record.
+      this.noteExecutionSession(record, issuedDetail);
       audit.audit({ action: 'gnap.token.issue', category: 'protocol',
         protocol: PROTOCOL,
         channel: 'http', outcome: 'success', actor: username ||
                                                     grant.client.identifier,
         target: grant.client.identifier,
         summary: 'A GNAP ' + format + ' access token was issued',
-        detail: { grant: grant.id, jti: record.jti, format: format,
-                  bearer: !!asked.bearer,
-                  label: asked.label || '' } });
+        detail: issuedDetail });
       out.push(response);
     }
     if (client) {
@@ -3264,6 +3269,34 @@ class GnapGrants {
     }
     log.debug("Leaving GnapGrants.copyAgentClaims().");
     return copied;
+  }
+
+  /**
+   * Copies a stored execution session id onto an audit detail.
+   *
+   * `grant.ro.sessionId` is the sign-on session the resource owner
+   * interacted on. On a derived grant that member is null, and
+   * `applications.seen` still passes it. This id is the one already
+   * stored on the token record, which a passed derivation copied
+   * from the agent execution session. They are not the same id.
+   * Nothing here looks a session up, reads the request, or invents
+   * one. A non-empty string is copied exactly, and a string of only
+   * whitespace counts. '', null, an object, a number and a missing
+   * field omit the member, and '' is not written. `sessionId` is
+   * not `sid`. situation, subject, actor and relationshipId are
+   * not added.
+   *
+   * @param record - the token record just stored
+   * @param detail - the audit detail being built
+   */
+  private noteExecutionSession(record, detail): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.noteExecutionSession().");
+    const value = record ? record.sessionId : undefined;
+    if (detail && typeof value === 'string' && value) {
+      detail.sessionId = value;
+    }
+    log.debug("Leaving GnapGrants.noteExecutionSession().");
   }
 
   /**
@@ -5100,13 +5133,19 @@ class GnapGrants {
     monitor.record(record.instanceId,
                    newDescriptor ? 'token.key_rotated' : 'token.rotated',
                    { format: record.format });
+    const rotatedDetail = { from: record.jti, to: next.jti,
+      format: record.format };
+    // The new record already holds a stored sessionId, if the
+    // token had one. grant.ro is the sign-on session and is not
+    // read here, and a rotation does not look a session up.
+    this.noteExecutionSession(next, rotatedDetail);
     audit.audit({ action: 'gnap.token.rotate', category: 'protocol',
       protocol: PROTOCOL,
       channel: 'http', outcome: 'success', actor: record.instanceId,
       target: record.instanceId,
       summary: 'A GNAP access token was rotated' + (newDescriptor ? ' onto a ' +
           'new key' : ''),
-      detail: { from: record.jti, to: next.jti, format: record.format } });
+      detail: rotatedDetail });
     const response: Record<string, any> = { value: minted.value, access:
                                             next.access, expires_in: lifetime,
                                             manage: { uri: this.realmBase(req) +
