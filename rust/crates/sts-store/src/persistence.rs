@@ -52,18 +52,59 @@ use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
 
 const RETRY_FIRST_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 30_000;
+/// How often another node's entry is merged with a copy of the one held here
+/// before it is merged under the directory's lock.
+const MERGES_ON_A_COPY: usize = 3;
 
 /// The embedded directory, as persistence reads and restores it. Keys are
 /// normalised DNs; normalising is the directory's job, not this module's.
 pub trait LiveDirectory: EntryLookup + Send + Sync {
     /// Every entry of one realm, keyed by normalised DN, in its order.
     fn realm_entries(&self, realm: &str) -> IndexMap<String, StoredEntry>;
-    /// Replaces a realm's whole directory with what the store held.
-    fn replace_realm(&self, realm: &str, entries: Vec<StoredEntry>);
+    /// Replaces a realm's whole directory with what the store held, and
+    /// answers what it put there, keyed: read again later it could hold what
+    /// another thread wrote since.
+    fn replace_realm(
+        &self,
+        realm: &str,
+        entries: Vec<StoredEntry>,
+    ) -> IndexMap<String, StoredEntry>;
     /// Puts what the store decided into the live directory, without
     /// journalling it: an entry another node's write left there, or `None`
     /// for one it deleted.
     fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>);
+    /// Decides an entry under the one lock every write takes: `f` is handed
+    /// the entry held and answers what to hold instead, or `None` to leave
+    /// it. Every reader and writer waits while `f` runs, and it may not ask
+    /// this directory anything.
+    fn update_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    );
+    /// [`LiveDirectory::apply_entry`] only while the entry is still `was`;
+    /// whether it was. What another node changed is merged with a copy, and
+    /// a write made here since that copy was read must not be undone by the
+    /// result.
+    fn swap_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        was: Option<&StoredEntry>,
+        entry: Option<StoredEntry>,
+    ) -> bool {
+        let mut entry = Some(entry);
+        let mut swapped = false;
+        self.update_entry(realm, key, &mut |held| {
+            if held != was {
+                return None;
+            }
+            swapped = true;
+            entry.take()
+        });
+        swapped
+    }
 }
 
 /// `persistence.mode`.
@@ -789,8 +830,20 @@ impl Persistence {
                 || !d.removed.is_empty()
                 || driver.name() == "ldif"
         }) {
+            let mut rows = marks.realm_rows.clone();
+            if driver.name() == "ldif" {
+                // Written whole: what was refused of a realm is in it too.
+                let shadow = self.shadow();
+                for row in &mut rows {
+                    let id = row["id"].as_str().unwrap_or("").to_string();
+                    if let Some(live) = row["overrides"].as_object() {
+                        row["overrides"] =
+                            Json::Object(shadow.with_refused(&id, live));
+                    }
+                }
+            }
             batch.realms = Some(RealmsPart {
-                rows: marks.realm_rows.clone(),
+                rows,
                 delta: delta.clone(),
                 whole: false,
             });
@@ -801,7 +854,8 @@ impl Persistence {
             .filter(|d| !d.is_empty() || driver.name() == "ldif")
         {
             batch.overrides = Some(OverridesPart {
-                live: marks.config_live.clone(),
+                // Read by the store that writes its file whole, alone.
+                live: self.shadow().with_refused("", &marks.config_live),
                 delta: delta.clone(),
             });
         }
@@ -1076,11 +1130,13 @@ impl Persistence {
                 .iter()
                 .find(|u| u.realm == one.realm && u.key == one.key)
                 .map(|u| u.json.clone());
-            let live = self
-                .directory
-                .entry_at(&one.realm, &one.key)
-                .map(|e| crate::merge::entry_json(&e).to_string());
-            let moved = live.is_some() && live != sent;
+            let held = self.directory.entry_at(&one.realm, &one.key);
+            let live = held
+                .as_ref()
+                .map(|e| crate::merge::entry_json(e).to_string());
+            // Deleted here since is changed here too: putting the stored
+            // entry back would lose the deletion.
+            let mut moved = live != sent;
             match &one.entry {
                 Some(entry) => {
                     self.shadow().set_entry(
@@ -1088,19 +1144,23 @@ impl Persistence {
                         &one.key,
                         crate::merge::entry_json(entry).to_string(),
                     );
-                    if !moved {
-                        self.directory.apply_entry(
+                    moved = moved
+                        || !self.directory.swap_entry(
                             &one.realm,
                             &one.key,
+                            held.as_ref(),
                             Some(entry.clone()),
                         );
-                    }
                 }
                 None => {
                     self.shadow().forget_entry(&one.realm, &one.key);
-                    if !moved {
-                        self.directory.apply_entry(&one.realm, &one.key, None);
-                    }
+                    moved = moved
+                        || !self.directory.swap_entry(
+                            &one.realm,
+                            &one.key,
+                            held.as_ref(),
+                            None,
+                        );
                 }
             }
             if moved {
@@ -1430,17 +1490,11 @@ impl Persistence {
             None
         };
         let saved = saved.unwrap_or_default();
-        for (key, raw) in &saved {
-            match self.settings.restore_override(key, raw.clone()) {
-                Ok(()) => restored.overrides += 1,
-                Err(r) => tracing::warn!(
-                    "persistence: the stored override {} was not applied: {}",
-                    key,
-                    r.problem
-                ),
-            }
-        }
-        self.shadow().set_appconfig(saved);
+        // One refused stays in the store, and out of the shadow.
+        let refused =
+            self.settings.apply_persisted_overrides(&saved, &Map::new());
+        restored.overrides = saved.len() - refused.len();
+        self.shadow().set_appconfig(saved, &refused);
         let rows = if self.persists_realms() {
             driver.load_realms().await.map_err(|e| e.to_string())?
         } else {
@@ -1454,10 +1508,11 @@ impl Persistence {
             if self.lifecycle.registry().get(id).is_some() {
                 let taken = self.lifecycle.overrides(id).unwrap_or_default();
                 let held = Persistence::held_shadow_row(&row, &taken, &[]);
-                self.shadow().set_realm(id, held);
+                let mut shadow = self.shadow();
+                shadow.set_realm(id, held);
+                shadow.leave(id, Persistence::not_taken(&row, &taken));
             }
         }
-        let mut loaded: Vec<String> = Vec::new();
         if let Some(by_realm) =
             driver.load_directory().await.map_err(|e| e.to_string())?
         {
@@ -1479,23 +1534,17 @@ impl Persistence {
                     continue;
                 }
                 restored.entries += entries.len();
-                self.directory.replace_realm(&realm, entries);
-                loaded.push(realm);
-            }
-        }
-        // The shadow is what the store holds: what was read back, and
-        // nothing for a realm that was not.
-        let mut shadow = self.shadow();
-        for realm in self.lifecycle.registry().list() {
-            if !loaded.contains(&realm.id) {
-                continue;
-            }
-            for (key, entry) in self.directory.realm_entries(&realm.id) {
-                shadow.set_entry(
-                    &realm.id,
-                    &key,
-                    crate::merge::entry_json(&entry).to_string(),
-                );
+                // The shadow is what the store holds: what was read back,
+                // and nothing for a realm that was not.
+                let put = self.directory.replace_realm(&realm, entries);
+                let mut shadow = self.shadow();
+                for (key, entry) in &put {
+                    shadow.set_entry(
+                        &realm,
+                        key,
+                        crate::merge::entry_json(entry).to_string(),
+                    );
+                }
             }
         }
         Ok(restored)
@@ -1619,43 +1668,50 @@ impl Persistence {
         let _flush = self.flush_lock.hold().await;
         let theirs = log.read_entry(realm, key).await?;
         let base = self.shadow().entry(realm, key).map(str::to_string);
-        let live = self.directory.entry_at(realm, key);
-        let live_json = live
-            .as_ref()
-            .map(|e| crate::merge::entry_json(e).to_string());
-        let pending = live_json != base;
-        let mut keep: Option<Option<StoredEntry>> = None;
-        if pending {
-            let base_entry = base
-                .as_deref()
-                .and_then(|b| serde_json::from_str::<Json>(b).ok())
-                .and_then(|b| crate::merge::entry_of_json(&b));
-            let verdict = crate::merge::merge_entry(
-                base_entry.as_ref(),
-                live.as_ref(),
+        // THE ENTRY REPLACED IS THE ENTRY MERGED. Another thread may write it
+        // between the two, and its write is then merged too: on a copy at
+        // first, so nobody waits for a merge, and after a few turns under the
+        // directory's own lock, so a writer busy with this entry cannot hold
+        // another node's change off, and every flush behind it.
+        let decide = |live: Option<&StoredEntry>| {
+            let keep = Persistence::kept_of_mine(
+                base.as_deref(),
+                live,
                 theirs.as_ref(),
             );
-            keep = match (&live, verdict.outcome) {
-                // A local delete not yet written: it stands.
-                (None, _) => Some(None),
-                (
-                    _,
-                    crate::merge::Outcome::Mine | crate::merge::Outcome::Merged,
-                ) => Some(verdict.entry),
-                _ => None,
+            let next = match &keep {
+                // Deleted here, and the store not told yet: it stands.
+                Some(None) => None,
+                Some(Some(mine)) => Some(Some(mine.clone())),
+                None => Some(theirs.clone()),
             };
+            (keep, next)
+        };
+        let mut settled = None;
+        for _ in 0..MERGES_ON_A_COPY {
+            let live = self.directory.entry_at(realm, key);
+            let (keep, next) = decide(live.as_ref());
+            let put = next.is_none_or(|next| {
+                self.directory.swap_entry(realm, key, live.as_ref(), next)
+            });
+            if put {
+                settled = Some(keep);
+                break;
+            }
         }
-        self.quietly(|| match (&keep, &theirs) {
-            (Some(None), _) => {}
-            (Some(Some(entry)), _) => {
-                self.directory.apply_entry(realm, key, Some(entry.clone()))
-            }
-            (None, None) => self.directory.apply_entry(realm, key, None),
-            (None, Some(entry)) => {
-                self.directory.apply_entry(realm, key, Some(entry.clone()))
-            }
+        let keep = settled.unwrap_or_else(|| {
+            let mut kept = None;
+            self.directory.update_entry(realm, key, &mut |live| {
+                let (keep, next) = decide(live);
+                kept = keep;
+                next
+            });
+            kept
         });
         {
+            // WHAT THE STORE HOLDS, never the live entry read again: that
+            // could be another thread's write, which would then be in both
+            // and never be stored.
             let mut shadow = self.shadow();
             match (&theirs, &keep) {
                 (None, _) => shadow.forget_entry(realm, key),
@@ -1664,15 +1720,11 @@ impl Persistence {
                     key,
                     crate::merge::canonical_json(entry),
                 ),
-                (Some(_), None) => {
-                    if let Some(stored) = self.directory.entry_at(realm, key) {
-                        shadow.set_entry(
-                            realm,
-                            key,
-                            crate::merge::entry_json(&stored).to_string(),
-                        );
-                    }
-                }
+                (Some(entry), None) => shadow.set_entry(
+                    realm,
+                    key,
+                    crate::merge::entry_json(entry).to_string(),
+                ),
             }
         }
         if matches!(keep, Some(Some(_))) {
@@ -1680,6 +1732,44 @@ impl Persistence {
             self.directory_changed(Some(key));
         }
         Ok(())
+    }
+
+    /// What stands of this process's own change to an entry another node
+    /// changed: `None` when there is none, or the store's wins; otherwise
+    /// the entry to hold, `None` for one deleted here.
+    fn kept_of_mine(
+        base: Option<&str>,
+        live: Option<&StoredEntry>,
+        theirs: Option<&StoredEntry>,
+    ) -> Option<Option<StoredEntry>> {
+        let now = live.map(|e| crate::merge::entry_json(e).to_string());
+        if now.as_deref() == base {
+            return None;
+        }
+        let base = base
+            .and_then(|b| serde_json::from_str::<Json>(b).ok())
+            .and_then(|b| crate::merge::entry_of_json(&b));
+        let verdict = crate::merge::merge_entry(base.as_ref(), live, theirs);
+        match (live, verdict.outcome) {
+            // A local delete not yet written: it stands.
+            (None, _) => Some(None),
+            (
+                _,
+                crate::merge::Outcome::Mine | crate::merge::Outcome::Merged,
+            ) => Some(verdict.entry),
+            _ => None,
+        }
+    }
+
+    /// The stored overrides of a realm row that the realm did not take.
+    fn not_taken(row: &Json, taken: &Map<String, Json>) -> Map<String, Json> {
+        row.get("overrides")
+            .and_then(Json::as_object)
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| !taken.contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 
     /// `heldShadowRowOf()` (4d8af71d5): THE SHADOW OF A ROW THIS PROCESS HAS
@@ -1903,23 +1993,28 @@ impl Persistence {
                 e.sentences
             );
         }
-        self.shadow().forget_realm(id);
-        self.directory.replace_realm(id, Vec::new());
+        // ITS PEOPLE FIRST, then the realm: nobody is served it empty, and
+        // nothing written into it here can be replaced by the tree.
+        let put = self.directory.replace_realm(id, tree);
+        {
+            let mut shadow = self.shadow();
+            shadow.forget_realm(id);
+            for (key, entry) in &put {
+                shadow.set_entry(
+                    id,
+                    key,
+                    crate::merge::entry_json(entry).to_string(),
+                );
+            }
+        }
         if !self.restore_realm(row) {
+            self.directory.replace_realm(id, Vec::new());
+            self.shadow().forget_realm(id);
             return;
         }
-        self.directory.replace_realm(id, tree);
         let taken = self.lifecycle.overrides(id).unwrap_or_default();
         let held = Persistence::held_shadow_row(row, &taken, &[]);
-        let mut shadow = self.shadow();
-        shadow.set_realm(id, held);
-        for (key, entry) in self.directory.realm_entries(id) {
-            shadow.set_entry(
-                id,
-                &key,
-                crate::merge::entry_json(&entry).to_string(),
-            );
-        }
+        self.shadow().set_realm(id, held);
     }
 
     /// Another process's row for a realm held here, `live` being the row it
@@ -1953,13 +2048,21 @@ impl Persistence {
             .get("retiringSince")
             .and_then(Json::as_f64)
             .filter(|n| *n > 0.0);
+        let was = |k: &str| {
+            live.get(k).and_then(Json::as_str).unwrap_or("").to_string()
+        };
+        let base = sts_core::realm_lifecycle::ReplicaBase {
+            name: was("name"),
+            description: was("description"),
+            overrides: map(live),
+        };
         match self.lifecycle.update_replicated(
             id,
             &text("name"),
             &text("description"),
             &map(row),
             retiring,
-            &map(live),
+            &base,
         ) {
             Ok(taken) => {
                 if instance == Instance::Adopt {
@@ -2000,29 +2103,13 @@ impl Persistence {
         }
         let _flush = self.flush_lock.hold().await;
         let saved = driver.load_overrides().await?.unwrap_or_default();
+        let base = self.shadow().appconfig();
+        let refused = self.settings.apply_persisted_overrides(&saved, &base);
+        self.shadow().set_appconfig(saved, &refused);
+        // What was set or reset here and is not stored yet is owed.
         let pending = self
             .shadow()
             .appconfig_delta(&self.settings.runtime_overrides());
-        let mut wanted = saved.clone();
-        for k in &pending.cleared {
-            wanted.shift_remove(k);
-        }
-        for (k, v) in &pending.set {
-            wanted.insert(k.clone(), v.clone());
-        }
-        self.quietly(|| {
-            for key in self.settings.runtime_overrides().keys() {
-                if !wanted.contains_key(key) {
-                    self.settings.clear_override(key);
-                }
-            }
-            for (key, raw) in &wanted {
-                if let Err(r) = self.settings.restore_override(key, raw.clone()) {
-                    tracing::warn!("persistence: another node's override {} was not applied: {}", key, r.problem);
-                }
-            }
-        });
-        self.shadow().set_appconfig(saved);
         if !pending.is_empty() {
             drop(_flush);
             self.config_changed(None);
@@ -2162,13 +2249,7 @@ impl MemoryDirectory {
     /// Puts an entry under its DN, lower-cased as its key.
     pub fn put(&self, realm: &str, entry: StoredEntry) {
         let key = entry.dn.to_lowercase();
-        self.changed(realm, &key);
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(realm.to_string())
-            .or_default()
-            .insert(key, entry);
+        self.apply_entry(realm, &key, Some(entry));
     }
 }
 
@@ -2192,23 +2273,52 @@ impl LiveDirectory for MemoryDirectory {
             .cloned()
             .unwrap_or_default()
     }
-    fn replace_realm(&self, realm: &str, entries: Vec<StoredEntry>) {
-        self.changed(realm, "");
-        let rows = entries
+    // A WRITE IS LOGGED UNDER THE LOCK IT IS MADE UNDER, in all three: a
+    // reader that saw it logged before it was made would copy the entry it
+    // replaced and believe its copy current from then on.
+    fn replace_realm(
+        &self,
+        realm: &str,
+        entries: Vec<StoredEntry>,
+    ) -> IndexMap<String, StoredEntry> {
+        let rows: IndexMap<String, StoredEntry> = entries
             .into_iter()
             .map(|e| (e.dn.to_lowercase(), e))
             .collect();
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(realm.to_string(), rows);
+        let mut realms =
+            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
+        self.changed(realm, "");
+        realms.insert(realm.to_string(), rows.clone());
+        rows
     }
     fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>) {
+        let mut realms =
+            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
         self.changed(realm, key);
+        let rows = realms.entry(realm.to_string()).or_default();
+        match entry {
+            Some(e) => {
+                rows.insert(key.to_string(), e);
+            }
+            None => {
+                rows.shift_remove(key);
+            }
+        }
+    }
+    fn update_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) {
         let mut realms =
             self.realms.lock().unwrap_or_else(PoisonError::into_inner);
         let rows = realms.entry(realm.to_string()).or_default();
-        match entry {
+        let Some(next) = f(rows.get(key)) else {
+            return;
+        };
+        self.changed(realm, key);
+        match next {
             Some(e) => {
                 rows.insert(key.to_string(), e);
             }
@@ -2308,5 +2418,75 @@ impl crate::replication::Applier for Persistence {
                 _ => Ok(()),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use std::collections::HashMap;
+
+    use sts_core::mode::Mode;
+    use sts_core::realm::{RealmRegistry, SettingsEnvironment};
+
+    use super::*;
+    use crate::merge::{entry_json, Outcome};
+    use crate::model::DirectoryOutcome;
+    use crate::shadow::{Diff, Upsert};
+
+    /// An entry deleted here while the flush that wrote it was out: the
+    /// store's verdict does not put it back, and the deletion is owed.
+    #[test]
+    fn a_verdict_does_not_undo_a_deletion_made_meanwhile() {
+        let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
+        let registry = Arc::new(RealmRegistry::new(Arc::new(
+            SettingsEnvironment::new(settings.clone(), Vec::new()),
+        )));
+        let lifecycle = RealmLifecycle::new(
+            registry,
+            settings.clone(),
+            Arc::new(Mode::new(settings.clone())),
+        );
+        let directory = Arc::new(MemoryDirectory::default());
+        let me = Persistence::new(
+            StoreMode::Memory,
+            None,
+            settings,
+            lifecycle,
+            directory.clone(),
+        );
+        let sent = StoredEntry {
+            dn: "uid=a".to_string(),
+            ..StoredEntry::default()
+        };
+        let mut merged = sent.clone();
+        merged
+            .attributes
+            .insert("cn".to_string(), vec!["theirs".to_string()]);
+        let diff = Diff {
+            upserts: vec![Upsert {
+                realm: "default".to_string(),
+                key: "uid=a".to_string(),
+                json: entry_json(&sent).to_string(),
+                entry: sent.clone(),
+                base: None,
+            }],
+            ..Diff::default()
+        };
+        let verdict = || {
+            vec![DirectoryOutcome {
+                realm: "default".to_string(),
+                key: "uid=a".to_string(),
+                outcome: Outcome::Merged,
+                entry: Some(merged.clone()),
+            }]
+        };
+        me.apply_outcomes(&diff, verdict());
+        assert_eq!(directory.entry_at("default", "uid=a"), None);
+        // Still as it was sent: the verdict is taken.
+        directory.put("default", sent);
+        me.apply_outcomes(&diff, verdict());
+        assert_eq!(directory.entry_at("default", "uid=a"), Some(merged));
     }
 }

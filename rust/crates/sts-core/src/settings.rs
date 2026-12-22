@@ -1533,17 +1533,30 @@ impl Settings {
     }
 
     /// `applyPersistedOverrides()`: the stored process-wide overrides put
-    /// back — each checked, one refused reported and SKIPPED (STS-CORE-0008;
-    /// it stays in the store), and an override no longer stored cleared.
-    /// The keys applied.
+    /// back, at a start and when another node changed them. `base` is what
+    /// the store held when this process last agreed with it. The keys that
+    /// were REFUSED: one is reported and skipped (STS-CORE-0008), what is in
+    /// force here is left alone, and the caller leaves the stored row alone
+    /// too.
+    ///
+    /// UNDER ONE LOCK, the one every write of an override takes: a key whose
+    /// value here is still `base`'s takes the stored value, or is cleared
+    /// where the store no longer holds it, and a key set or reset here since
+    /// keeps what was written here, which is owed to the store. Comparing
+    /// first and writing after would undo a write another thread made in
+    /// between, which Node's one thread cannot have.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn apply_persisted_overrides(
         &self,
         saved: &serde_json::Map<String, Json>,
+        base: &serde_json::Map<String, Json>,
     ) -> Vec<String> {
-        let mut applied = Vec::new();
+        // Each is judged before the lock is taken: a check reads settings.
+        let mut refused = Vec::new();
         for (key, raw) in saved {
-            if let Some(refusal) = self.check_stored_override(key, raw, None) {
+            if let Some(refusal) =
+                self.check_stored_override(key, raw, Some(false))
+            {
                 tracing::warn!(
                     "{}config: the saved override for \"{}\" was not applied: \
                      {} It is left in the store; nothing is deleted on the \
@@ -1552,19 +1565,26 @@ impl Settings {
                     key,
                     refusal.problem
                 );
-                continue;
+                refused.push(key.clone());
             }
-            self.write_process(key, Some(raw.clone()));
-            applied.push(key.clone());
         }
-        let gone: Vec<String> = self
-            .runtime_overrides()
-            .keys()
-            .filter(|key| !saved.contains_key(*key))
-            .cloned()
-            .collect();
-        for key in &gone {
-            self.write_process(key, None);
+        let mut gone: Vec<&str> = Vec::new();
+        {
+            let mut map = match self.overrides.write() {
+                Ok(map) => map,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            for (key, raw) in saved {
+                if !refused.contains(key) && map.get(key) == base.get(key) {
+                    map.insert(key.clone(), raw.clone());
+                }
+            }
+            for (key, was) in base {
+                if !saved.contains_key(key) && map.get(key) == Some(was) {
+                    map.shift_remove(key);
+                    gone.push(key);
+                }
+            }
         }
         if !gone.is_empty() {
             tracing::info!(
@@ -1575,7 +1595,7 @@ impl Settings {
             );
         }
         self.apply_log_level();
-        applied
+        refused
     }
 
     /// Removes a process-wide runtime override without a check; whether

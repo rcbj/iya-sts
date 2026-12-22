@@ -65,12 +65,32 @@ impl LiveDirectory for Dir {
             .cloned()
             .unwrap_or_default()
     }
-    fn replace_realm(&self, realm: &str, entries: Vec<StoredEntry>) {
-        let rows = entries
+    fn replace_realm(
+        &self,
+        realm: &str,
+        entries: Vec<StoredEntry>,
+    ) -> IndexMap<String, StoredEntry> {
+        let rows: IndexMap<String, StoredEntry> = entries
             .into_iter()
             .map(|e| (e.dn.to_lowercase(), e))
             .collect();
-        self.0.lock().unwrap().insert(realm.to_string(), rows);
+        let mut realms = self.0.lock().unwrap();
+        realms.insert(realm.to_string(), rows.clone());
+        rows
+    }
+    fn update_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) {
+        let mut realms = self.0.lock().unwrap();
+        let rows = realms.entry(realm.to_string()).or_default();
+        match f(rows.get(key)) {
+            Some(Some(e)) => rows.insert(key.to_string(), e),
+            Some(None) => rows.shift_remove(key),
+            None => None,
+        };
     }
     fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>) {
         let mut realms = self.0.lock().unwrap();
