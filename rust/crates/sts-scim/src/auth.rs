@@ -1137,13 +1137,25 @@ impl Turnstile<'_> {
         };
         let given = response.to_lowercase();
         if !constant_time_equals(given.as_bytes(), expected.as_bytes()) {
+            // The password is named only where the test controls are open.
+            let shared = if self.settings.opens_test_controls {
+                let held = self.deps.passwords.shared_digest_password();
+                let held = if held.is_empty() { "(empty)" } else { &held };
+                format!(
+                    ", which is \"{held}\" unless scim.digestPassword has \
+                     been changed. Any username works with it."
+                )
+            } else {
+                " (scim.digestPassword). It is not repeated here.".to_string()
+            };
             return Err(self.unauthenticated(
                 codes::STS_SCIM_0047,
-                "The digest response does not match. This is the one scheme \
-                 here where the password is really checked — it has to be, \
-                 since the response IS a hash over it — so every user shares \
-                 one password (scim.digestPassword). It is not repeated \
-                 here.",
+                &format!(
+                    "The digest response does not match. This is the one \
+                     scheme here where the password is really checked — it \
+                     has to be, since the response IS a hash over it — so \
+                     every user shares one password{shared}"
+                ),
             ));
         }
         let note = format!(

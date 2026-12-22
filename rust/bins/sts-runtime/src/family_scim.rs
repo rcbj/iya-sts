@@ -41,6 +41,8 @@ use sts_core::realm;
 use sts_directory::protected::{Grant, ProtectedFields, WritePrincipal};
 use sts_directory::{Attributes, Directory as Tree, Entry, EntryExt};
 use sts_ldap::service_dn::normalize_dn;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_registers::roles::{Roles, Who, NATIVE_ROLES};
 use sts_scim::auth::{
     self as scim_auth, Access, Ask, AuthDeps, Caller, Certificate, Connection,
@@ -50,6 +52,8 @@ use sts_scim::auth::{
 };
 use sts_scim::challenges::{Bounds, Challenges, Kind, Ledger, Spent};
 use sts_scim::endpoint::{Answer, Call, Endpoint, OneCell, BASE};
+use sts_scim::error::{ScimError, ScimType};
+use sts_scim::monitor::{Monitor, Seen};
 use sts_scim::realm_schema::{Definition, RealmAttributes};
 use sts_scim::schemes::{AuthSettings, Scheme};
 use sts_scim::service::{Deps, Method, Request};
@@ -702,15 +706,25 @@ impl HeldNames {
 }
 
 impl Held for HeldNames {
-    // A name that was made stays claimed until the claim expires: a node
-    // that has not read the entry yet is still held off. One that was not
-    // made is given back.
+    // `settle(true)`: given back once the entry is written down, when any
+    // node can read it. Where the store refused it the claim runs out by
+    // itself. A name that was not made is given back now.
     fn settle(mut self: Box<Self>, succeeded: bool) {
-        if succeeded {
-            self.handles.clear();
-        } else {
+        if !succeeded {
             self.release();
+            return;
         }
+        let handles = std::mem::take(&mut self.handles);
+        let shared = self.shared.clone();
+        self.runtime.spawn(async move {
+            if let Err(e) = shared.deps.persistence.settle_writes().await {
+                tracing::debug!("ldap: a create's claim runs out: {e}");
+                return;
+            }
+            for handle in &handles {
+                shared.deps.claims.release(handle).await;
+            }
+        });
     }
 }
 
@@ -1488,22 +1502,25 @@ impl Audit for People {
 
 impl Configuration for People {
     fn settings(&self) -> Settings {
-        let on = |key: &str| self.setting(key).as_bool();
-        let count = |key: &str| {
-            usize::try_from(self.setting(key).as_int()).unwrap_or(0)
-        };
-        Settings {
-            enabled: on("scim.enabled"),
-            invent_on_create: on("scim.inventOnCreate"),
-            max_results: self.setting("scim.maxResults").as_int(),
-            bulk_max_operations: count("scim.bulkMaxOperations"),
-            bulk_max_payload_size: count("scim.bulkMaxPayloadSize"),
-            protect_administrators: on("scim.protectAdministrators"),
-            security_group: self
-                .setting("admin.securityGroup")
-                .as_str()
-                .to_string(),
-        }
+        settings_of(&self.shared.deps.settings)
+    }
+}
+
+fn settings_of(settings: &sts_core::settings::Settings) -> Settings {
+    let on = |key: &str| settings.value_of(key).as_bool();
+    let int = |key: &str| settings.value_of(key).as_int();
+    let count = |key: &str| usize::try_from(int(key)).unwrap_or(0);
+    Settings {
+        enabled: on("scim.enabled"),
+        invent_on_create: on("scim.inventOnCreate"),
+        max_results: int("scim.maxResults"),
+        bulk_max_operations: count("scim.bulkMaxOperations"),
+        bulk_max_payload_size: count("scim.bulkMaxPayloadSize"),
+        protect_administrators: on("scim.protectAdministrators"),
+        security_group: settings
+            .value_of("admin.securityGroup")
+            .as_str()
+            .to_string(),
     }
 }
 
@@ -1511,8 +1528,14 @@ impl Configuration for People {
 // WHO IS ASKING
 // ---------------------------------------------------------------------------
 
-/// The challenges, by realm: a realm's go with it.
-type ByRealm = Arc<Mutex<HashMap<String, Arc<Challenges>>>>;
+/// What this process keeps of a realm. It goes with the realm.
+#[derive(Default)]
+struct Kept {
+    challenges: Arc<Challenges>,
+    monitor: Arc<Monitor>,
+}
+
+type ByRealm = Arc<Mutex<HashMap<String, Kept>>>;
 
 /// The authorization server, the sessions, the passwords and the policy.
 struct Credentials {
@@ -1741,6 +1764,9 @@ impl Sessions for Credentials {
             ("key", json!(key)),
             ("cookie", json!(false)),
             ("application", json!(caller.client_id())),
+            // Node reads this off its identity register, which the token
+            // endpoint told: a client is nobody to make a person of.
+            ("isClient", json!(caller.is_client())),
             (
                 "summary",
                 json!(format!(
@@ -1761,22 +1787,20 @@ impl Sessions for Credentials {
             detail.insert(name.to_string(), value);
         }
         let mut response = sts_authn::ports::Response::default();
-        self.shared
-            .deps
-            .sessions
-            .start_session(
-                &mut response,
-                who,
-                &["pwd".to_string()],
-                "1",
-                "SCIM",
-                &mut detail,
-                None,
-            )
-            .map(|s| session_of(&s))
-            .ok_or_else(|| {
-                format!("refused ({})", text_of(detail.get("refusedWith")))
-            })
+        let started = self.shared.deps.sessions.start_session(
+            &mut response,
+            who,
+            &["pwd".to_string()],
+            "1",
+            "SCIM",
+            &mut detail,
+            None,
+        );
+        // Whoever signed in for the first time has an entry now.
+        self.shared.door.refresh();
+        started.map(|s| session_of(&s)).ok_or_else(|| {
+            format!("refused ({})", text_of(detail.get("refusedWith")))
+        })
     }
 }
 
@@ -1970,6 +1994,8 @@ impl Connection for NoGate {
 struct Arrived {
     method: String,
     path: String,
+    /// The realm's segment, taken off before the routes are matched.
+    prefix: String,
     query: String,
     base: String,
     headers: HeaderMap,
@@ -1982,11 +2008,13 @@ impl Arrived {
         self.headers.get(name).and_then(|v| v.to_str().ok())
     }
 
+    // `req.originalUrl`: as the client sent it, its realm in front.
     fn target(&self) -> String {
+        let sent = format!("{}{}", self.prefix, self.path);
         if self.query.is_empty() {
-            self.path.clone()
+            sent
         } else {
-            format!("{}?{}", self.path, self.query)
+            format!("{sent}?{}", self.query)
         }
     }
 }
@@ -1995,7 +2023,9 @@ impl Arrived {
 pub struct Scim {
     shared: Arc<Shared>,
     attributes: Arc<PersonAttributes>,
-    challenges: ByRealm,
+    kept: ByRealm,
+    /// When the counting started, which is when the process did.
+    since_ms: i64,
 }
 
 impl Scim {
@@ -2006,8 +2036,8 @@ impl Scim {
             shared.deps.settings.clone(),
             shared.deps.mode.clone(),
         ));
-        let challenges = ByRealm::default();
-        let gone = challenges.clone();
+        let kept = ByRealm::default();
+        let gone = kept.clone();
         shared.deps.lifecycle.on_remove(Arc::new(move |id: &str| {
             gone.lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -2016,7 +2046,8 @@ impl Scim {
         Arc::new(Scim {
             shared,
             attributes,
-            challenges,
+            kept,
+            since_ms: Machine.now_ms(),
         })
     }
 
@@ -2056,6 +2087,11 @@ impl Scim {
         }
     }
 
+    fn of_realm<T>(&self, f: impl FnOnce(&Kept) -> T) -> T {
+        let mut all = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        f(all.entry(realm::current_id()).or_default())
+    }
+
     // The library over this realm.
     fn endpoint(&self, runtime: &Handle) -> Endpoint {
         let people = Arc::new(People {
@@ -2068,13 +2104,7 @@ impl Scim {
             people: people.clone(),
             runtime: runtime.clone(),
         });
-        let here = self
-            .challenges
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(realm::current_id())
-            .or_default()
-            .clone();
+        let here = self.of_realm(|kept| kept.challenges.clone());
         Endpoint {
             service: Deps {
                 directory: people.clone(),
@@ -2154,6 +2184,7 @@ impl Scim {
         Arrived {
             method: request.method().to_string(),
             path: request.uri().path().to_string(),
+            prefix: http.registry().current_prefix(),
             query: request.uri().query().unwrap_or("").to_string(),
             base: sts_authn_api::router::base_of(
                 &self.shared.deps.settings,
@@ -2184,13 +2215,11 @@ impl Scim {
             .split('/')
             .map(sts_http::cors::percent_decode_strict)
             .collect();
-        let call = match &decoded {
-            Some(all) => {
-                let all: Vec<&str> = all.iter().map(String::as_str).collect();
-                Call::of(method, &all)
-            }
-            None => Call::Unknown(arrived.path.clone()),
+        let Some(decoded) = decoded else {
+            return undecodable();
         };
+        let all: Vec<&str> = decoded.iter().map(String::as_str).collect();
+        let call = Call::of(method, &all);
         let target = arrived.target();
         let sent = Presented {
             method: &arrived.method,
@@ -2210,6 +2239,7 @@ impl Scim {
                 .collect(),
             body: arrived.body.clone(),
         };
+        let began = std::time::Instant::now();
         let answer = self.endpoint(runtime).answer(
             &self.auth_settings(),
             &sent,
@@ -2217,7 +2247,133 @@ impl Scim {
             &call,
             &request,
         );
+        let took = began.elapsed().as_millis();
+        self.of_realm(|kept| kept.monitor.clone()).answered(
+            &call,
+            method,
+            &answer,
+            &Seen {
+                method: &arrived.method,
+                path: &arrived.path,
+                at_ms: Machine.now_ms(),
+                took_ms: i64::try_from(took).unwrap_or(i64::MAX),
+            },
+        );
         respond(answer)
+    }
+
+    // `description()`: what this surface is, with its counters.
+    fn description(&self, base: &str) -> Json {
+        let most = self.shared.deps.settings.value_of("ldap.maxEntries");
+        let store = self
+            .shared
+            .door
+            .read(|t, r| {
+                let users = t.users_dn(r);
+                let alice = format!("uid=alice,{users}");
+                let held = &t.realms()[r].entries;
+                sts_scim::surface::Store {
+                    people: held
+                        .values()
+                        .filter(|e| t.is_person_dn(r, &e.dn))
+                        .count(),
+                    groups: held
+                        .values()
+                        .filter(|e| {
+                            !t.group_rule(r, &e.dn, &e.attributes).is_empty()
+                        })
+                        .count(),
+                    entries: held.len(),
+                    max_entries: most.as_int().max(0).unsigned_abs(),
+                    example_id: t
+                        .get(r, &alice)
+                        .map(Entry::entry_uuid)
+                        .filter(|id| !id.is_empty())
+                        .unwrap_or(alice),
+                    groups_dn: t.groups_dn(r),
+                    base_dn: t.realms()[r].base.clone(),
+                    users_dn: users,
+                }
+            })
+            .unwrap_or_default();
+        let settings = settings_of(&self.shared.deps.settings);
+        let auth = self.auth_settings();
+        let mut out =
+            sts_scim::surface::describe(base, &auth, &settings, &store);
+        out["counters"] = self.of_realm(|kept| kept.monitor.snapshot());
+        out["console"] = json!(format!("{base}/admin/scim"));
+        out["managementApi"] = json!(format!("{base}/admin-api/scim"));
+        out
+    }
+
+    // `GET /scim`: the description page, or the document it draws.
+    fn describe(&self, _: &Handle, arrived: &Arrived) -> Response {
+        let info = self.description(&arrived.base);
+        let format = sts_oauth::js::form_decode(&arrived.query)
+            .into_iter()
+            .find(|(name, _)| name == "format")
+            .map(|(_, value)| value)
+            .filter(|value| !value.is_empty());
+        let as_json = match format {
+            Some(format) => format.eq_ignore_ascii_case("json"),
+            None => prefers_json(arrived.header("accept").unwrap_or("")),
+        };
+        if as_json {
+            return document(200, &info);
+        }
+        let view = json!({
+            "kind": "scim", "document": info, "base": BASE,
+            "verifiesCredentials": self.auth_settings().verifies_credentials,
+        });
+        let shells = self.shared.deps.surfaces.shells();
+        let shell = shells.description(
+            &arrived.headers,
+            "",
+            "/scim",
+            "SCIM 2.0",
+            &view,
+        );
+        let options = sts_http::shell::ServeOptions {
+            csp: vec![("style-src".into(), Some("'self'".into()))],
+            ..Default::default()
+        };
+        sts_http::shell::serve(&arrived.headers, shell, &options)
+    }
+
+    // `scimJson()`. The outbound clients are `null`, as in a Node process
+    // that never loaded them.
+    fn console_view(&self, asked: &Asked<'_>) -> Json {
+        let mut out = self.description(asked.base);
+        if let Some(held) = out.as_object_mut() {
+            held.remove("console");
+            held.remove("managementApi");
+        }
+        out["mapping"] = sts_scim::surface::mapping();
+        out["installed"] = json!(true);
+        out["settings"] = asked
+            .setup
+            .map_or(Json::Null, |s| s.page_settings("/admin/scim"));
+        out["scimClients"] = Json::Null;
+        out["protocolEndpoints"] =
+            sts_scim::surface::protocol_endpoints(asked.base);
+        out
+    }
+
+    // `scimMonitorJson()`.
+    fn metrics_view(&self, asked: &Asked<'_>) -> Json {
+        let said = self.description(asked.base);
+        let here = realm::current();
+        let named = json!({ "id": here.id, "name": here.name });
+        json!({
+            "installed": true,
+            "enabled": said["enabled"],
+            "baseUrl": said["baseUrl"],
+            "schemes": said["authentication"]["schemes"],
+            "authRequired": said["authentication"]["required"],
+            "store": said["store"],
+            "counters": self.of_realm(
+                |kept| kept.monitor.metrics(&named, self.since_ms)),
+        })
     }
 
     // `POST /.well-known/hoba/register` (RFC 7486 section 7).
@@ -2325,6 +2481,38 @@ impl Scim {
     }
 }
 
+// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
+// for as much.
+fn prefers_json(accept: &str) -> bool {
+    let weight = |wanted: &str| {
+        let family = wanted.split('/').next().unwrap_or("");
+        accept
+            .split(',')
+            .filter_map(|one| {
+                let mut parts = one.split(';').map(str::trim);
+                let name = parts.next()?.to_lowercase();
+                let rank = if name == wanted {
+                    3
+                } else if name == format!("{family}/*") {
+                    2
+                } else if name == "*/*" {
+                    1
+                } else {
+                    return None;
+                };
+                let q = parts
+                    .find_map(|p| p.strip_prefix("q="))
+                    .and_then(|q| q.parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                Some((rank, q))
+            })
+            .max_by_key(|(rank, _)| *rank)
+            .map_or(0.0, |(_, q)| q)
+    };
+    let json = weight("application/json");
+    json > 0.0 && json > weight("text/html")
+}
+
 // Something of the service's own failed. It is said in SCIM's words and
 // carries nothing of what it was.
 fn broken(why: &str) -> Response {
@@ -2360,8 +2548,29 @@ fn made(status: u16, kind: &'static str, body: String) -> Response {
     out
 }
 
+// A document `res.send()` sent, so one with an ETag.
 fn document(status: u16, body: &Json) -> Response {
-    made(status, JSON_TYPE, format!("{body:#}"))
+    sent(status, JSON_TYPE, body)
+}
+
+fn sent(status: u16, kind: &'static str, body: &Json) -> Response {
+    let text = format!("{body:#}");
+    let (parts, _) = made(status, kind, text.clone()).into_parts();
+    sts_http::express::send(parts.status, parts.headers, text, true)
+}
+
+// `surface_refusals`: a path the router could not decode never reaches a
+// handler, and is answered in SCIM's shape.
+fn undecodable() -> Response {
+    let body = ScimError::new(
+        400,
+        Some(ScimType::InvalidSyntax),
+        "The request body could not be read.",
+    )
+    .body();
+    let mut out = sent(400, SCIM_TYPE, &body);
+    out.extensions_mut().insert(sts_http::BeforeCors);
+    sts_http::mark(out, codes::STS_HTTP_0014)
 }
 
 fn respond(answer: Answer) -> Response {
@@ -2410,11 +2619,31 @@ impl Family for Scim {
             .patch(at(Scim::scim))
             .delete(at(Scim::scim))
             .fallback(crate::oauth::unrouted);
-        axum::Router::new().route("/scim/v2/{*rest}", scim).route(
-            HOBA_REGISTER_PATH,
-            get(at(Scim::describe_registration))
-                .post(at(Scim::register_key))
-                .fallback(crate::oauth::unrouted),
-        )
+        axum::Router::new()
+            .route(
+                "/scim",
+                get(at(Scim::describe)).fallback(crate::oauth::unrouted),
+            )
+            .route("/scim/v2/{*rest}", scim)
+            .route(
+                HOBA_REGISTER_PATH,
+                get(at(Scim::describe_registration))
+                    .post(at(Scim::register_key))
+                    .fallback(crate::oauth::unrouted),
+            )
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.shared.door.refresh();
+        let body = match asked.operation_id {
+            "getScim" => self.console_view(asked),
+            "getScimMonitor" => self.metrics_view(asked),
+            _ => return None,
+        };
+        Some(Answered {
+            status: 200,
+            body,
+            code: None,
+        })
     }
 }
