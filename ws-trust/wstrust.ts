@@ -255,9 +255,11 @@ interface RouteRegistrar {
 // The rights an agent projection issued (#3028). They replace the
 // configured scope on a JWT. They are not a proof-key confirmation.
 // situation, subject, actor and relationshipId are that projection's
-// situation. Each is set only when it is a non-empty string, so
-// introspection can tell the situations apart. A refusal and a
-// projection that does not apply carry none of them.
+// situation. sessionId is the execution session already placed on
+// the input. Each is set only when it is a non-empty string, so
+// introspection can tell the situations apart, and sessionId is
+// not a browser `sid`. A refusal and a projection that does not
+// apply carry none of them.
 interface AgentConfirmation {
   scopes: string[];
   audiences: string[];
@@ -267,6 +269,7 @@ interface AgentConfirmation {
   subject?: string;
   actor?: string;
   relationshipId?: string;
+  sessionId?: string;
 }
 
 interface AgentProjectionAnswer {
@@ -677,7 +680,8 @@ class WsTrust {
     // with the intersection. An empty intersection scope is no scope:
     // the configured list is not put back. The situation, the subject,
     // the actor and the relationship id are copied only when each is a
-    // non-empty string. No confirmation, and an empty string, assign
+    // non-empty string. The session id is copied the same way, and it
+    // is not `sid`. No confirmation, and an empty string, assign
     // nothing: a token no agent was a party to does not gain them.
     // The person's `sub` is not this `subject`.
     let scope = '';
@@ -713,6 +717,10 @@ class WsTrust {
         confirmation.relationshipId);
       if (relationshipText) {
         claims.relationshipId = relationshipText;
+      }
+      const sessionText = this.agentClaimText(confirmation.sessionId);
+      if (sessionText) {
+        claims.sessionId = sessionText;
       }
     } else {
       scope = this.configuredScope(application);
@@ -4517,7 +4525,11 @@ class WsTrust {
    * situation, the subject, the actor and the relationship id are
    * copied onto it only when each is a non-empty string. An object,
    * a blank and a missing field are left off. A refusal and a
-   * projection that does not apply do not carry them. When that
+   * projection that does not apply do not carry them. The session
+   * id already written on the input is copied the same way once
+   * the confirmation is built, and it does not wait for the facts
+   * read: a blank relationship still copies a session that was
+   * placed, and a facts refusal has already returned. When that
    * projection applies and has passed, and this request already
    * has the agent, the relationship id and the session id, the risk
    * facts are read. They are not read before that answer is known.
@@ -4731,6 +4743,8 @@ class WsTrust {
     // copied, and it is not trimmed. An object, a blank and a
     // missing field are omitted. A refusal and a skip returned
     // above, with no confirmation, so they do not gain the four.
+    // The session id is copied from the input afterwards, the same
+    // way. The request is not read for it.
     const confirmation: AgentConfirmation = {
       scopes: this.textList(projected.scopes),
       audiences: this.textList(projected.audiences),
@@ -4753,6 +4767,10 @@ class WsTrust {
       projected.relationshipId);
     if (relationshipText) {
       confirmation.relationshipId = relationshipText;
+    }
+    const sessionText = this.agentClaimText(input.sessionId);
+    if (sessionText) {
+      confirmation.sessionId = sessionText;
     }
     answer = {
       ok: true, applies: true, errorCode: '', why: '',
