@@ -36,6 +36,7 @@ pub mod replication;
 pub mod schema;
 pub mod shadow;
 pub mod side;
+pub mod windows;
 
 pub use driver::{Driver, StoreError, StoreFuture, StoreResult};
 pub use model::{

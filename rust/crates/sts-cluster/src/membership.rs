@@ -584,10 +584,16 @@ pub struct ClusterNode {
     mode: Mutex<ClusterMode>,
     fail_stop: FailStop,
     state: Mutex<NodeState>,
+    digest: Mutex<Option<ClaimDigest>>,
     me: Weak<ClusterNode>,
 }
 
-/// A single-use value's stored form: SHA-256 of `scope \n value`.
+/// A value's name in the store, from its scope and itself.
+pub type ClaimDigest = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
+
+/// A single-use value's stored form with no key: SHA-256 of
+/// `scope \n value`. A process that holds the digest key uses that
+/// ([`ClusterNode::set_claim_digest`], #222).
 pub fn claim_digest(scope: &str, value: &str) -> String {
     URL_SAFE_NO_PAD
         .encode(Hash::Sha256.digest(format!("{}\n{}", scope, value).as_bytes()))
@@ -627,6 +633,7 @@ impl ClusterNode {
             mode: Mutex::new(ClusterMode::ActiveActive),
             fail_stop,
             state: Mutex::new(NodeState::default()),
+            digest: Mutex::new(None),
             me: me.clone(),
         })
     }
@@ -641,6 +648,25 @@ impl ClusterNode {
 
     pub fn ttl_ms(&self) -> f64 {
         self.ttl_ms
+    }
+
+    /// How a claimed value is named in the store, KEYED (#222,
+    /// `cluster_claims.js`'s `digestOf()`): what is claimed is sometimes
+    /// guessable, and an unkeyed digest of it is recovered by hashing the
+    /// guesses. Until it is given, the plain digest.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_claim_digest(&self, digest: ClaimDigest) {
+        *self.digest.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(digest);
+    }
+
+    fn digest_of(&self, scope: &str, value: &str) -> String {
+        let keyed = self
+            .digest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        keyed.map_or_else(|| claim_digest(scope, value), |f| f(scope, value))
     }
 
     /// Joins the cluster and starts the heartbeat.
@@ -1331,7 +1357,7 @@ impl Claims for ClusterNode {
         ttl_ms: f64,
     ) -> BoxFuture<'_, Result<Claim, ClaimRefused>> {
         let ttl = ttl_ms.floor().clamp(1000.0, MAX_CLAIM_TTL_MS);
-        let digest = claim_digest(scope, value);
+        let digest = self.digest_of(scope, value);
         let reservation = random_reservation();
         let (scope, realm) = (scope.to_string(), realm.to_string());
         Box::pin(async move {

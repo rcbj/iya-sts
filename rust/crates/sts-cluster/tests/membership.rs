@@ -201,6 +201,25 @@ async fn a_claim_is_single_use_and_released_only_by_its_holder() {
     ));
 }
 
+/// A claimed value's name in the store is the keyed digest once the process
+/// holds the key (#222), so a reader of the table cannot test guesses.
+#[tokio::test(start_paused = true)]
+async fn a_claim_is_stored_under_the_keyed_digest() {
+    let w = world();
+    let a = node(&w, "a");
+    a.join().await.unwrap();
+    let plain = a.claim("t.once", "v", "", 5000.0).await.unwrap();
+    assert_eq!(
+        plain.handle["key"],
+        sts_cluster::membership::claim_digest("t.once", "v")
+    );
+    a.set_claim_digest(Arc::new(|scope, value| {
+        format!("keyed:{}:{}", scope, value.len())
+    }));
+    let keyed = a.claim("t.once", "other", "", 5000.0).await.unwrap();
+    assert_eq!(keyed.handle["key"], "keyed:t.once:5");
+}
+
 mod with_the_scheduler {
     use std::collections::HashMap;
 

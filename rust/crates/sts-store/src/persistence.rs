@@ -1013,6 +1013,23 @@ impl Persistence {
             .clone()
     }
 
+    /// `digestOf()` of `cluster_counters.js` and `cluster_claims.js`: the
+    /// name a value every node must agree on has in the store, keyed under
+    /// `label` where this process holds the digest key and plain where not.
+    // Hot path (a password attempt, a one-time value): no span.
+    pub fn shared_digest(
+        &self,
+        label: &str,
+        scope: &str,
+        value: &str,
+    ) -> String {
+        self.data_keys()
+            .keyed_digest(label, &format!("{}\n{}", scope, value))
+            .unwrap_or_else(|| {
+                sts_cluster::membership::claim_digest(scope, value)
+            })
+    }
+
     /// Installs the composition root's steps; before [`Persistence::start`].
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_hooks(&self, hooks: StoreHooks) {

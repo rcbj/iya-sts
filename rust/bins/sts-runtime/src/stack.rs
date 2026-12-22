@@ -456,6 +456,17 @@ impl Stack {
                     }),
                 )
             });
+        // A claimed value's name in the store is keyed once the keystore has
+        // started, and is the same on every node (#222).
+        if let Some(n) = &node {
+            let p = Arc::downgrade(&persistence);
+            n.set_claim_digest(Arc::new(move |scope, value| {
+                p.upgrade().map_or_else(
+                    || sts_cluster::membership::claim_digest(scope, value),
+                    |p| p.shared_digest("cluster-claim", scope, value),
+                )
+            }));
+        }
         // THIS PROCESS'S ORIGIN (`adoptStableOrigin()`): the front's slot of
         // this node, joined under the membership planned above — '' with
         // clustering off, where nothing is taken over.

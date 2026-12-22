@@ -19,3 +19,4 @@ pub mod settings;
 pub mod startup;
 pub mod time;
 pub mod version;
+pub mod windows;
