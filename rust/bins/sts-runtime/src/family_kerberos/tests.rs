@@ -65,7 +65,11 @@ async fn start_at(more: Json, port: u16) -> (Arc<Stack>, SocketAddr) {
         "krb5": { "kdcPort": port },
     });
     for (group, values) in more.as_object().unwrap() {
-        for (name, value) in values.as_object().unwrap() {
+        let Some(values) = values.as_object() else {
+            operator[group] = values.clone();
+            continue;
+        };
+        for (name, value) in values {
             operator[group][name] = value.clone();
         }
     }
@@ -150,9 +154,13 @@ fn password_key(realm: &str, name: &str, password: &str) -> Vec<u8> {
 }
 
 fn seal(key: &[u8], usage: u32, plain: &[u8]) -> EncryptedData {
-    let aes = Enctype::by_id(AES256).unwrap();
+    seal_as(AES256, key, usage, plain)
+}
+
+fn seal_as(etype: i64, key: &[u8], usage: u32, plain: &[u8]) -> EncryptedData {
+    let aes = Enctype::by_id(etype).unwrap();
     let cipher = aes.encrypt(key, usage, plain, None).unwrap();
-    EncryptedData::new(AES256, None, cipher)
+    EncryptedData::new(etype, None, cipher)
 }
 
 fn open(key: &[u8], usage: u32, sealed: &EncryptedData) -> Vec<u8> {
@@ -205,8 +213,25 @@ fn tgt(realm: &str, who: &str, password: &str, reply: &[u8]) -> Held {
 }
 
 fn tgs_req(held: &Held, realm: &str, service: &[&str]) -> Vec<u8> {
+    tgs_for(held, body(realm, None, service))
+}
+
+/// A TGS-REQ with these options and a ticket beside the one it is made
+/// with.
+fn tgs_asking(
+    held: &Held,
+    service: &[&str],
+    options: &[u32],
+    also: Option<Ticket>,
+) -> Vec<u8> {
+    let mut asked = body(&held.realm, None, service);
+    asked.kdc_options = options.to_vec();
+    asked.additional_tickets = also.map(|ticket| vec![ticket]);
+    tgs_for(held, asked)
+}
+
+fn tgs_for(held: &Held, mut asked: KdcReqBody) -> Vec<u8> {
     let aes = Enctype::by_id(AES256).unwrap();
-    let mut asked = body(realm, None, service);
     let raw = asked.encode().unwrap();
     asked.raw = Some(raw.clone());
     let usage = key_usage::TGS_REQ_AUTH_CKSUM;
@@ -525,21 +550,32 @@ async fn negotiate(
     realm: &str,
     host: &str,
 ) -> (String, EncryptionKey) {
-    use base64::Engine as _;
     let request = tgs_req(held, realm, &["HTTP", host]);
     let reply = send(at, Over::Tcp, &request).await;
     let reply = KdcRep::read(&reply)
         .unwrap_or_else(|_| panic!("{:?}", KrbError::read(&reply)));
     let part = open(&held.key.key, 8, &reply.enc_part);
     let session = EncKdcRepPart::read(&part).unwrap().key;
+    let token = presented(reply.ticket, &session, &held.realm, &held.who);
+    (token, session)
+}
+
+/// The header a client sends with a ticket.
+fn presented(
+    ticket: Ticket,
+    session: &EncryptionKey,
+    realm: &str,
+    who: &str,
+) -> String {
+    use base64::Engine as _;
     let flags = gss::build_gss_checksum(&gss::GssChecksumOptions {
         flags: vec![2, 16, 32],
         ..gss::GssChecksumOptions::default()
     });
     let proof = Authenticator {
         vno: 5,
-        crealm: held.realm.clone(),
-        cname: PrincipalName::new(1, &[held.who.as_str()]),
+        crealm: realm.to_string(),
+        cname: PrincipalName::new(1, &[who]),
         cksum: Some(Checksum {
             r#type: gss::CHECKSUM_TYPE_GSS,
             checksum: flags.unwrap(),
@@ -554,8 +590,9 @@ async fn negotiate(
         pvno: 5,
         msg_type: 14,
         ap_options: vec![2],
-        ticket: reply.ticket,
-        authenticator: seal(
+        ticket,
+        authenticator: seal_as(
+            session.etype,
             &session.key,
             key_usage::AP_REQ_AUTH,
             &proof.encode(),
@@ -567,7 +604,7 @@ async fn negotiate(
     );
     let token = encode_neg_token_init(None, Some(&token), None).unwrap();
     let token = base64::engine::general_purpose::STANDARD.encode(token.token);
-    (format!("Negotiate {token}"), session)
+    format!("Negotiate {token}")
 }
 
 /// An answer of the door: its status, its headers and its page.
@@ -690,6 +727,311 @@ async fn a_ticket_signs_a_browser_in_once() {
         (200, Some("withheld"))
     );
     assert!(!quiet.header("set-cookie").contains("sts_session="));
+    stack.stop().await;
+}
+
+/// A ticket made here, with the password of the service it is for.
+struct Forged<'a> {
+    etype: i64,
+    service: &'a [&'a str],
+    password: &'a str,
+    /// What the service's name adds to the realm's in its key's salt.
+    salt: &'a str,
+    who: &'a str,
+    flags: &'a [u32],
+    /// Seconds from now.
+    authtime: i64,
+    starttime: Option<i64>,
+}
+
+impl Forged<'_> {
+    fn made(&self) -> Held {
+        let realm = "EXAMPLE.COM";
+        let key = random_bytes(32).unwrap();
+        let session = EncryptionKey::new(self.etype, key);
+        let at = |after: i64| KrbTime(now().0 + after);
+        let part = EncTicketPart {
+            flags: self.flags.to_vec(),
+            key: session.clone(),
+            crealm: realm.to_string(),
+            cname: PrincipalName::new(1, &[self.who]),
+            transited: None,
+            authtime: at(self.authtime),
+            starttime: self.starttime.map(at),
+            endtime: at(3_600),
+            renew_till: Some(at(7_200)),
+            caddr: None,
+            authorization_data: None,
+        };
+        let key = Enctype::by_id(self.etype).unwrap().string_to_key(
+            self.password,
+            format!("{realm}{}", self.salt).as_bytes(),
+            None,
+        );
+        let usage = key_usage::KDC_REP_TICKET;
+        let plain = part.encode().unwrap();
+        Held {
+            ticket: Ticket {
+                tkt_vno: 5,
+                realm: realm.to_string(),
+                sname: PrincipalName::new(2, self.service),
+                enc_part: seal_as(self.etype, &key.unwrap(), usage, &plain),
+                raw: None,
+            },
+            key: session,
+            realm: realm.to_string(),
+            who: self.who.to_string(),
+        }
+    }
+
+    fn token(&self) -> String {
+        let held = self.made();
+        presented(held.ticket, &held.key, &held.realm, &held.who)
+    }
+}
+
+/// A ticket for the acceptor, with the password the settings give it.
+fn for_the_door(password: &str) -> Forged<'_> {
+    Forged {
+        etype: AES256,
+        service: &["HTTP", "web.example.com"],
+        password,
+        salt: "HTTPweb",
+        who: "alice",
+        flags: &[10],
+        authtime: -10,
+        starttime: Some(-10),
+    }
+}
+
+/// Its name, flags, authtime and starttime, and whether it is usable.
+type Start = (&'static str, &'static [u32], i64, Option<i64>, bool);
+/// When a ticket starts, and whether it may be used by now: RFC 4120
+/// section 3.2.3, over a tolerance of 300 seconds.
+const STARTS: [Start; 6] = [
+    ("ordinary", &[8, 10], -10, Some(-10), true),
+    ("inside the tolerance", &[8, 10], -10, Some(200), true),
+    ("beyond it", &[8, 10], -10, Some(400), false),
+    ("no start, inside", &[8, 10], 200, None, true),
+    ("no start, beyond", &[8, 10], 400, None, false),
+    ("INVALID", &[7, 8, 10], -10, Some(-10), false),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_door_takes_a_ticket_from_its_start_on() {
+    let (stack, _) = start(json!({})).await;
+    for (name, flags, authtime, starttime, usable) in STARTS {
+        let token = Forged {
+            flags,
+            authtime,
+            starttime,
+            ..for_the_door("service-account-password")
+        }
+        .token();
+        let sent = [("authorization", token.as_str())];
+        let said = asked(stack.router(), DOOR, &sent).await;
+        let status = if usable { 200 } else { 401 };
+        assert_eq!(said.status, status, "{name}: {}", said.body);
+        if !usable {
+            let error = said.header("www-authenticate");
+            let error = error.strip_prefix("Negotiate ").unwrap();
+            assert_eq!(error_in(error), 33, "{name}");
+        }
+        // It was not remembered: the same is said of it again.
+        let again = asked(stack.router(), DOOR, &sent).await;
+        assert_eq!(again.status, 401, "{name}");
+        let replay = again.body.contains("has been seen before");
+        assert_eq!(replay, usable, "{name}: {}", again.body);
+    }
+    stack.stop().await;
+}
+
+/// The code of the KRB-ERROR an answer of the door carries.
+fn error_in(header: &str) -> i64 {
+    use base64::Engine as _;
+    let sent = base64::engine::general_purpose::STANDARD.decode(header);
+    let token = decode_negotiation_token(&sent.unwrap()).unwrap();
+    let NegotiationToken::Resp(resp) = token else {
+        panic!("not a NegTokenResp")
+    };
+    let inner = resp.response_token.unwrap();
+    let inner = gss::decode_initial_context_token(&inner).unwrap().inner;
+    refused(&inner)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_kdc_takes_a_ticket_from_its_start_on() {
+    let (stack, at) = start(json!({})).await;
+    let realm = "EXAMPLE.COM";
+    let door = ["HTTP", "web.example.com"];
+    let code = |reply: &[u8]| KrbError::read(reply).map_or(0, |e| e.error_code);
+    for (name, flags, authtime, starttime, usable) in STARTS {
+        let tgt = |who| Forged {
+            service: &["krbtgt", "EXAMPLE.COM"],
+            password: "krbtgt-mock-password",
+            salt: "krbtgt",
+            who,
+            flags,
+            authtime,
+            starttime,
+            ..for_the_door("")
+        };
+        let good = signed_in(at, Over::Tcp, realm, "alice").await;
+        // A ticket-granting ticket, for a service and renewed.
+        let held = tgt("alice").made();
+        let plain = tgs_req(&held, realm, &door);
+        let again = tgs_asking(&held, &["krbtgt", realm], &[30], None);
+        // The other side's, user to user.
+        let theirs = tgt("bob").made().ticket;
+        let to_user = tgs_asking(&good, &["bob"], &[28], Some(theirs));
+        for (what, request) in
+            [("tgs", plain), ("renewal", again), ("user", to_user)]
+        {
+            let reply = send(at, Over::Tcp, &request).await;
+            let expected = if usable { 0 } else { 33 };
+            assert_eq!(code(&reply), expected, "{name}, {what}");
+        }
+        // Evidence for S4U2Proxy, which goes on to be refused for its PAC.
+        let evidence = Forged {
+            flags,
+            authtime,
+            starttime,
+            ..for_the_door("service-account-password")
+        };
+        let front = Forged {
+            flags: &[1, 10],
+            authtime: -10,
+            starttime: None,
+            who: "HTTP/web.example.com",
+            ..tgt("")
+        };
+        let request = tgs_asking(
+            &front.made(),
+            &["HTTP", "app.example.com"],
+            &[14],
+            Some(evidence.made().ticket),
+        );
+        let said = code(&send(at, Over::Tcp, &request).await);
+        assert_eq!(said == 33, !usable, "{name}, evidence: {said}");
+        assert_ne!(said, 0);
+        // The armor of an AS-REQ (RFC 6113 section 5.4.1.1).
+        let request = armored(&held);
+        let said = code(&send(at, Over::Tcp, &request).await);
+        assert_eq!(said == 33, !usable, "{name}, armor: {said}");
+        assert_ne!(said, 0);
+    }
+    stack.stop().await;
+}
+
+/// An AS-REQ under this armor, whose inner request is nothing.
+fn armored(held: &Held) -> Vec<u8> {
+    use sts_kerberos::fast::{Armor, FastRequest};
+    let proof = Authenticator {
+        vno: 5,
+        crealm: held.realm.clone(),
+        cname: PrincipalName::new(1, &[held.who.as_str()]),
+        cksum: None,
+        cusec: 1,
+        ctime: now(),
+        subkey: Some(EncryptionKey::new(AES256, random_bytes(32).unwrap())),
+        seq_number: None,
+        authorization_data: None,
+    };
+    let usage = key_usage::AP_REQ_AUTH;
+    let ap = ApReq {
+        pvno: 5,
+        msg_type: 14,
+        ap_options: Vec::new(),
+        ticket: held.ticket.clone(),
+        authenticator: seal(&held.key.key, usage, &proof.encode()),
+    };
+    let fast = FastRequest {
+        armor: Some(Armor {
+            r#type: 1,
+            value: ap.encode().unwrap(),
+        }),
+        req_checksum: Checksum {
+            r#type: 16,
+            checksum: vec![0; 12],
+        },
+        enc_fast_req: seal(&held.key.key, 51, b"nothing"),
+    };
+    KdcReq {
+        pvno: 5,
+        msg_type: 10,
+        padata: vec![PaData::new(136, fast.encode())],
+        req_body: body(&held.realm, Some("alice"), &["krbtgt", &held.realm]),
+    }
+    .encode()
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_risk_nobody_can_assess_starts_no_session() {
+    let password = "A-Service-Password-Of-Its-Own-7";
+    let product = |assess: bool| {
+        json!({
+            "mode": "product",
+            "keys": { "source": "generated" },
+            "krb5": { "enabled": true, "servicePassword": password },
+            "risk": { "assessSignIns": assess },
+        })
+    };
+    let dn = "uid=alice,ou=users,dc=example,dc=com";
+    for (assess, status) in [(true, 403), (false, 200)] {
+        let (stack, _) = start(product(assess)).await;
+        assert_eq!(stack.settings.value_of("global.mode").as_str(), "product");
+        let attributes = [
+            ("objectclass", "inetOrgPerson"),
+            ("uid", "alice"),
+            ("cn", "Alice"),
+            ("sn", "Alice"),
+            ("entryuuid", "016dc8f1-1bc4-45d9-9657-9b2ebb3cd4d2"),
+        ];
+        let entry = StoredEntry {
+            dn: dn.to_string(),
+            attributes: attributes
+                .map(|(n, value)| (n.to_string(), vec![value.to_string()]))
+                .into_iter()
+                .collect(),
+            ..StoredEntry::default()
+        };
+        stack.directory.apply_entry("default", dn, Some(entry));
+        // That realm's KDC gives none where risk is on.
+        let token = Forged {
+            etype: 20,
+            ..for_the_door(password)
+        }
+        .token();
+        let sent = [("authorization", token.as_str())];
+        let said = asked(stack.router(), DOOR, &sent).await;
+        assert_eq!(said.status, status, "{assess}: {}", said.body);
+        let held = said.headers.get_all("set-cookie").iter();
+        let session = held
+            .filter(|c| c.to_str().unwrap().contains("sts_session="))
+            .count();
+        assert_eq!(session, usize::from(!assess));
+        assert!(!said.body.contains("STS-"), "{}", said.body);
+        stack.stop().await;
+    }
+}
+
+/// Development only observes a risk, unless it is told to decide on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn development_signs_in_unless_it_enforces_risk() {
+    let (stack, at) = start(json!({})).await;
+    let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
+    for (enforced, status) in [(false, 200), (true, 403)] {
+        let (token, _) =
+            negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
+        let key = "risk.enforceInDevelopment";
+        stack.settings.set_override(key, json!(enforced)).unwrap();
+        let sent = [("authorization", token.as_str())];
+        let said = asked(stack.router(), DOOR, &sent).await;
+        assert_eq!(said.status, status, "{enforced}: {}", said.body);
+    }
+    let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
+    assert_eq!(refused(&send(at, Over::Tcp, &request).await), 12);
     stack.stop().await;
 }
 
