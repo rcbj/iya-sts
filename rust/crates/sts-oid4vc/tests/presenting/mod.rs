@@ -16,6 +16,7 @@ use sts_oid4vc::credential_request::{Enrolment as Named, People};
 use sts_oid4vc::dcql::{
     self, format_by_id, parse_names, Chosen, Requestable, VerifierConfig,
 };
+use sts_oid4vc::issued::{IssuedCredential, IssuedRow};
 use sts_oid4vc::mdoc::MdocVerifier;
 use sts_oid4vc::offers::key_of;
 use sts_oid4vc::ports::{
@@ -27,9 +28,8 @@ use sts_oid4vc::siop::{
     Proof, Siop, SubjectRegister, WebDids,
 };
 use sts_oid4vc::vp_answer::{
-    self, Answers, Disowned, Facts, IssuedCredential, IssuedRegister,
-    IssuedRow, Later, LdpPresentations, Outcome, Refused, Returned, Returning,
-    Standing, TransactionStore,
+    self, Answers, Disowned, Facts, IssuedRegister, Later, LdpPresentations,
+    Outcome, Refused, Returned, Returning, Standing, TransactionStore,
 };
 use sts_oid4vc::vp_jwt::VpRequest;
 use sts_oid4vc::vp_request::{
@@ -586,8 +586,10 @@ fn row_of(v: &Json) -> IssuedRow {
                 user_authentication: listed(&one["userAuthentication"]),
                 valid_from: or_text(&one["validFrom"]),
                 valid_until: or_text(&one["validUntil"]),
+                ..IssuedCredential::default()
             })
             .collect(),
+        ..IssuedRow::default()
     }
 }
 

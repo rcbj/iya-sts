@@ -10,6 +10,7 @@
 //! `credential_identifier` the token response granted, or by a
 //! configuration the token's scope or `authorization_details` names.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_oauth::js::{node_base64url, truthy};
@@ -267,7 +268,8 @@ pub fn enc_values(settings: &dyn Settings, key: &str) -> Vec<&'static str> {
 }
 
 /// How the answer is encrypted. Only [`response_encryption`] makes one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResponseEncryption {
     pub jwk: Json,
     pub alg: String,
@@ -698,7 +700,8 @@ pub fn status_expiry_ms(
 
 /// A credential a wallet collects later. It holds the person's claims and
 /// their keys, and no token.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Deferred {
     pub config_id: String,
     pub claims: Json,
@@ -709,7 +712,9 @@ pub struct Deferred {
     pub sign_in_subject: String,
     pub signing_alg: String,
     pub encryption: Option<ResponseEncryption>,
+    #[serde(rename = "readyAt")]
     pub ready_at_ms: i64,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 

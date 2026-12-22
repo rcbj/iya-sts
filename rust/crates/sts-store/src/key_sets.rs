@@ -70,6 +70,13 @@ pub struct CurveKey {
 }
 
 impl KeySet {
+    /// `credentialSigners`: the dedicated credential signers and the mdoc
+    /// authority's keys, as Node writes them.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn credential_signers(&self) -> &[Json] {
+        signer_rows(&self.blob)
+    }
+
     fn text(&self, key: &str) -> Option<&str> {
         self.blob
             .get(key)
@@ -201,7 +208,7 @@ pub fn is_pq_alg(alg: &str) -> bool {
 }
 
 /// `KEY_SET_MEMBERS`: the members a set may gain after it was made.
-const KEY_SET_MEMBERS: [&str; 10] = [
+const KEY_SET_MEMBERS: [&str; 11] = [
     "pqKeys",
     "vciRequestEncKey",
     "refreshTokenEncKeys",
@@ -212,6 +219,7 @@ const KEY_SET_MEMBERS: [&str; 10] = [
     "browserDeviceKeys",
     "kemEncKeys",
     "vcApiKeys",
+    "credentialSigners",
 ];
 
 /// `hasMember(blob, member)`: an empty list is none.
@@ -246,7 +254,34 @@ pub fn joined_members(stored: &Json, offered: &Json) -> Option<Json> {
             }
         }
     }
+    // The credential signers grow one key family at a time, BY SLOT: a
+    // credential signed with the stored key must go on verifying, so a race
+    // never replaces it.
+    if has_member(stored, CREDENTIAL_SIGNERS) {
+        let fresh: Vec<Json> = signer_rows(offered)
+            .iter()
+            .filter(|one| {
+                !signer_rows(stored).iter().any(|r| r["slot"] == one["slot"])
+            })
+            .cloned()
+            .collect();
+        if !fresh.is_empty() {
+            if let Some(Json::Array(held)) = joined.get_mut(CREDENTIAL_SIGNERS)
+            {
+                held.extend(fresh);
+                added += 1;
+            }
+        }
+    }
     (added > 0).then_some(joined)
+}
+
+const CREDENTIAL_SIGNERS: &str = "credentialSigners";
+
+fn signer_rows(blob: &Json) -> &[Json] {
+    blob.get(CREDENTIAL_SIGNERS)
+        .and_then(Json::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// `pqKeyFrom(alg, generate(alg))` for every one of `PQ_ALGS`: `{ alg,
@@ -427,6 +462,40 @@ impl KeySets {
             (sts_core::time::now_ms_f64() - started) as i64
         );
         Ok(kept)
+    }
+
+    /// `joinCredentialSigners()`: the realm's dedicated credential signers
+    /// gain `rows`. A slot another process filled first keeps that
+    /// process's key, so the caller signs with what is answered and not
+    /// with what it made.
+    #[tracing::instrument(level = "debug", skip(self, rows))]
+    pub async fn join_credential_signers(
+        &self,
+        realm: &str,
+        rows: Vec<Json>,
+    ) -> Result<KeySet, String> {
+        let set = self.open_or_make(realm).await?;
+        let _one = self.making.lock().await;
+        let set = self.open(realm).unwrap_or(set);
+        let mut offered = set.blob;
+        let fresh: Vec<Json> = rows
+            .into_iter()
+            .filter(|one| {
+                !signer_rows(&offered)
+                    .iter()
+                    .any(|r| r["slot"] == one["slot"])
+            })
+            .collect();
+        if let Some(map) = offered.as_object_mut() {
+            let held = map
+                .entry(CREDENTIAL_SIGNERS)
+                .or_insert_with(|| Json::Array(Vec::new()));
+            match held {
+                Json::Array(held) => held.extend(fresh),
+                other => *other = Json::Array(fresh),
+            }
+        }
+        self.join(realm, &offered).await
     }
 
     /// One set's new members written (`writeKeysNow()` with

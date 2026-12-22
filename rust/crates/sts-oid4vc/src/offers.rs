@@ -13,6 +13,7 @@
 //! number of requests that saw the code unused, one is answered a
 //! [`Redeemed`].
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
@@ -40,20 +41,25 @@ pub fn random_id(random: &dyn Randomness, bytes: usize) -> VcResult<String> {
 }
 
 /// An offer passed by reference.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OfferRecord {
     pub offer: Json,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IssuerState {
     pub configuration_ids: Vec<String>,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
 /// What a pre-authorized code stands for.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreAuthorized {
     pub configuration_ids: Vec<String>,
     /// Empty for a code that needs none.
@@ -67,6 +73,7 @@ pub struct PreAuthorized {
     pub signing_alg: String,
     /// The session it was made in, whose sign-out discards it.
     pub session_id: String,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 

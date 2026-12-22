@@ -23,6 +23,9 @@
 //! | [`mdoc`] | `vc_mdoc.ts` |
 //! | [`mdoc_issue`] | `vc_mdoc_issue.ts` |
 //! | [`sd_jwt`] | SD-JWT VC, from `vc_issuer.ts` and `vc_verifier.ts` |
+//! | [`claims`] | `vc_claims.ts`, `country_codes.js` |
+//! | [`issued`] | `vc_issued.ts` |
+//! | [`status`] | the register of `vc_status.ts` |
 //! | [`offers`] | `vc_offers.ts` |
 //! | [`issuer_metadata`] | the Credential Issuer Metadata of `vc_issuer.ts` |
 //! | [`proofs`] | the proofs of possession and `c_nonce`s of `vc_issuer.ts` |
@@ -61,6 +64,7 @@ pub mod dcql;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
+pub mod issued;
 pub mod issuer_metadata;
 pub mod jose_cose;
 pub mod js;

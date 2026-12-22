@@ -368,3 +368,11 @@ mod tests {
         assert_eq!(text(Some(&json!([1, null, "a"]))), "1,,a");
     }
 }
+
+/// `new Date(ms).toISOString()`; empty for an instant no `Date` holds.
+#[tracing::instrument(level = "trace")]
+pub fn iso(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(sts_core::time::iso)
+        .unwrap_or_default()
+}

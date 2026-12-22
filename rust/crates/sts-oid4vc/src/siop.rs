@@ -895,9 +895,9 @@ fn person(username: String, subject: &str) -> Person {
     Person {
         username,
         subject: subject.to_string(),
-        amr: vec!["swk"],
-        acr: "1",
-        key_storage: "",
+        amr: vec!["swk".into()],
+        acr: "1".into(),
+        key_storage: "".into(),
         format: "siopv2".to_string(),
     }
 }
