@@ -1777,7 +1777,10 @@ things in this module's policy, all fixed here.
     sends nothing on the connection while a `newSession` callback is
     outstanding, and one `done()` releases the flight's every ticket, so a
     socket's tickets are released together after one `flushMinted()`,
-    bounded by `TICKET_RELEASE_WAIT_MS`, `STS-TLS-0109` past it). A node
+    bounded by `TICKET_RELEASE_WAIT_MS`, `STS-TLS-0109` past it — and,
+    since the review of #3106, so are every other socket's that issued
+    tickets in the same turn: one flush, one timer, one budget for the
+    group, the wait itself being rcbj's decision (c)). A node
     that resumes one and finds no row marks the socket
     (`revocation_status.markVerdictPending()`) and `awaitResumedChain()`
     makes ONE read barrier before any request is read (`common/app.js` on
@@ -1789,8 +1792,11 @@ things in this module's policy, all fixed here.
     #406's chain wait and #1360's hold. Elsewhere the session was made
     here, so a missing row was never written or was lost;
   - **a lost row only demotes**: forgotten for room
-    (`VERIFIED_TICKET_ENTRIES`), not replicated, or not recordable
-    (`STS-TLS-0108`), its sessions resume unverified until the client's
+    (`VERIFIED_TICKET_ENTRIES`, sized as rate × life and evicted by EXPIRY,
+    rows from other nodes held under it too, and bounded work with a hard
+    cap through a store outage: `revocation_status.js`, *Sizing*), not
+    replicated, or not recordable (`STS-TLS-0108`), its sessions resume
+    unverified until the client's
     next full handshake. Before this design a single node let OpenSSL's
     verdict stand on a missing record, because a leaf-keyed record could
     not tell a lost `ok` from a lost refusal; a ticket's row can only ever

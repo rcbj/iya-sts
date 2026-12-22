@@ -405,6 +405,129 @@ async function brokenStaysDemoted(t, nodes, broken, capture, mode) {
   log.debug("Leaving brokenStaysDemoted().");
 }
 
+// THE BOUND, IN A CHILD OF ITS OWN (the review of #3106): a bound small
+// enough to fill is set in a process whose store holds nothing else. Code
+// in a child is data here and keeps its own shape.
+const BOUND_MARKER = 'STS-3106-BOUND ';
+const BOUND_CHILD = `const ROOT = process.argv[2];
+const MARKER = process.argv[3];
+const crypto = require('crypto');
+const realms = require(ROOT + '/common/realms');
+const rs = require(ROOT + '/common/revocation_status');
+rs.setTicketBoundsForTests(64, 4);
+const registry = require(ROOT + '/common/cache_registry');
+const out = {};
+const DAY = 86400000;
+const MIN5 = 300000;
+function t() {
+  return 'tls13:' + crypto.randomBytes(32).toString('hex');
+}
+function size() {
+  const d = registry.detail('tls.verified-tickets');
+  return ((d && d.rows) || []).length;
+}
+// 1. By expiry: a day-long listener's rows written first outlive the
+// main port's written after them.
+const day = [];
+const main = [];
+for (let i = 0; i < 32; i++) {
+  day.push(t());
+  rs.recordVerifiedTicket('custom:day', day[i], ['guards'], DAY);
+}
+for (let i = 0; i < 32; i++) {
+  main.push(t());
+  rs.recordVerifiedTicket('main', main[i], ['guards'], MIN5);
+}
+const more = t();
+out.moreWrote = rs.recordVerifiedTicket('main', more, ['guards'], MIN5);
+out.expiry = {
+  size: size(),
+  dayKept: day.every(function (k) {
+    return rs.verifiedTicket('custom:day', k, ['guards']) === true;
+  }),
+  firstMainGone: rs.verifiedTicket('main', main[0], ['guards']) === null,
+  restKept: main.slice(1).every(function (k) {
+    return rs.verifiedTicket('main', k, ['guards']) === true;
+  }),
+  moreKept: rs.verifiedTicket('main', more, ['guards']) === true
+};
+// 2. Another node's rows arrive through the change log's restore: the
+// bound holds for them, and a dead row is refused.
+rs.resetCache();
+const handle = realms.handleFor('tls.verifiedTickets');
+const now = Date.now();
+for (let i = 0; i < 200; i++) {
+  handle.restore('default', 'replicated-' + i,
+                 { listener: 'main', kinds: ['guards'],
+                   until: now + MIN5 + i });
+}
+handle.restore('default', 'dead',
+               { listener: 'main', kinds: ['guards'], until: now - 1 });
+out.replicated = {
+  size: size(),
+  newestHeld: handle.read('default', 'replicated-199').present === true,
+  oldestGone: handle.read('default', 'replicated-0').present === false,
+  deadRefused: handle.read('default', 'dead').present === false
+};
+// 3. The store is down: every row is journalled, nothing can be forgotten.
+rs.resetCache();
+for (let i = 0; i < 64; i++) {
+  rs.recordVerifiedTicket('main', t(), ['guards'], MIN5);
+}
+let lookups = 0;
+realms.setOnDemandReader({
+  active: function () { return false; },
+  read: function () { return { present: false }; },
+  byIndex: function () { return []; },
+  journalled: function () { lookups++; return true; }
+});
+let refused = 0;
+let most = 0;
+for (let i = 0; i < 100; i++) {
+  lookups = 0;
+  if (rs.recordVerifiedTicket('main', t(), ['guards'], MIN5) === false) {
+    refused++;
+  }
+  most = Math.max(most, lookups);
+}
+out.outage = { size: size(), refused: refused, mostLookups: most };
+realms.setOnDemandReader(null);
+const after = t();
+out.outage.afterWrote = rs.recordVerifiedTicket('main', after, ['guards'],
+                                                MIN5);
+out.outage.afterSize = size();
+process.stdout.write(MARKER + JSON.stringify(out) + '\\n');
+process.exit(0);`;
+
+function runBoundChild() {
+  log.debug("Entering runBoundChild().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-3106-bound-'));
+  const file = path.join(dir, 'child.js');
+  fs.writeFileSync(file, BOUND_CHILD);
+  const env = Object.assign({}, process.env, { LOG_LEVEL: 'fatal' });
+  delete env.CONFIG_FILE;
+  try {
+    const run = childProcess.spawnSync(process.execPath,
+      [file, path.join(__dirname, '..'), BOUND_MARKER],
+      { cwd: path.join(__dirname, '..'), env: env, encoding: 'utf8',
+        timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+    const line = String(run.stdout || '').split('\n')
+      .filter(function (one) {
+        return one.indexOf(BOUND_MARKER) === 0;
+      })
+      .pop();
+    if (!line) {
+      log.debug("Leaving runBoundChild(). No answer.");
+      return { error: 'the child exited ' + run.status + ': ' +
+                      String(run.stderr || '').slice(-1500) };
+    }
+    log.debug("Leaving runBoundChild().");
+    return JSON.parse(line.slice(BOUND_MARKER.length));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const config = require('../common/config');
@@ -1053,6 +1176,63 @@ async function run(t) {
               JSON.stringify(resumedX));
       sessionX = resumedX.session || sessionX;
     }
+
+    // -----------------------------------------------------------------------
+    t.log.info('Y. the bound: by expiry, for replicated rows, in an outage');
+    // -----------------------------------------------------------------------
+    const bound = runBoundChild();
+    const flatY = JSON.stringify(bound);
+    const ex = bound.expiry || {};
+    t.check(bound.moreWrote === true && ex.size === 64 && ex.dayKept &&
+            ex.firstMainGone && ex.restKept && ex.moreKept,
+            'Y. a full map forgets the row that dies soonest, not the ' +
+            'oldest: a day-long listener\'s rows written first outlive the ' +
+            'main port\'s first row written after them', flatY);
+    const rep = bound.replicated || {};
+    t.check(rep.size === 64 && rep.newestHeld && rep.oldestGone &&
+            rep.deadRefused,
+            'Y. rows arriving from another node are held under the same ' +
+            'bound, and one already dead is not held at all', flatY);
+    const down = bound.outage || {};
+    t.check(down.size === 64 && down.refused === 100 &&
+            down.mostLookups <= 8,
+            'Y. with every row waiting for the store, a new row is refused ' +
+            'and the map does not grow, for a bounded number of looks per ' +
+            'insert, not one per row held', flatY);
+    t.check(down.afterWrote === true && down.afterSize === 64,
+            'Y. and once rows can be forgotten again, a new one is recorded',
+            flatY);
+
+    // -----------------------------------------------------------------------
+    t.log.info('Z. one commit releases every socket of a turn');
+    // -----------------------------------------------------------------------
+    const realFlushZ = persistence.flushMinted;
+    let flushesZ = 0;
+    persistence.flushMinted = function () {
+      flushesZ++;
+      return realFlushZ.apply(persistence, arguments);
+    };
+    const releasedZ = [];
+    try {
+      const socketsZ = [{ destroyed: false }, { destroyed: false },
+                        { destroyed: true }];
+      socketsZ.forEach(function (socket, i) {
+        tlsServer.releaseTicket(socket, true, function () {
+          releasedZ.push(String(i));
+        });
+      });
+      tlsServer.releaseTicket(socketsZ[0], true, function () {
+        releasedZ.push('0b');
+      });
+      await delay(300);
+    } finally {
+      persistence.flushMinted = realFlushZ;
+    }
+    t.check(flushesZ === 1 &&
+            releasedZ.slice().sort().join(',') === '0,0b,1',
+            'Z. three sockets\' tickets issued in one turn wait for ONE ' +
+            'flush and are released together, a closed socket\'s not at all',
+            JSON.stringify({ flushes: flushesZ, released: releasedZ }));
   } finally {
     capture.stop();
     tickets.sharesKey = realSharesKey;
@@ -1086,6 +1266,8 @@ module.exports = {
             'sessions never verify, not even after a later good handshake ' +
             'of the same leaf; a good one\'s verify on any node, a withheld ' +
             'row arriving at a read barrier; a lost row only demotes; and ' +
-            'nothing is relayed or recorded unsettled (#3105)',
+            'nothing is relayed or recorded unsettled (#3105); the record is ' +
+            'bounded by expiry, for replicated rows and through an outage, ' +
+            'and one commit releases a turn\'s tickets (#3106)',
   run: run
 };
