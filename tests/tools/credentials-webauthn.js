@@ -399,6 +399,19 @@ async function build(ROOT) {
   assert('short authenticator data', Object.assign(assertionInput(c),
     { authenticatorData: Buffer.alloc(10).toString('base64url'),
       publicKeyJwk: jwk }));
+  // A LEGACY U2F APPID (#1955): hashed only where the credential has one
+  // AND the client said it used it.
+  const appId = 'https://u2f.example/app-id.json';
+  const u2f = { publicKeyJwk: jwk, expectedAppId: appId, appidUsed: true };
+  assert('the AppID, used', Object.assign(
+    assertionInput(c, { signedRpId: appId, flags: 0x01 }), u2f));
+  assert('the AppID, used, over the RP ID hash', Object.assign(
+    assertionInput(c), u2f));
+  assert('the AppID, not said to be used', Object.assign(
+    assertionInput(c, { signedRpId: appId }), u2f, { appidUsed: false }));
+  assert('an AppID claimed for a key that has none', Object.assign(
+    assertionInput(c, { signedRpId: appId }), u2f,
+    { expectedAppId: undefined }));
   // RS1, insecure: refused by name unless allowed.
   const rs1 = await kit.ceremony({ alg: -65535 });
   const rs1Reg = await register('RS1', rs1.input(kit.none()));

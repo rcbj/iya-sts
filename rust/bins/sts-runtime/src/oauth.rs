@@ -56,7 +56,7 @@ use sts_oauth::token_endpoint::{Signer, TokenAsk, TokenEndpoint};
 use sts_registers::applications::AppEnv;
 use sts_registers::applications::ApplicationRegistry;
 use sts_store::key_sets::KeySets;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 /// `AUTOPOST_SCRIPT`: submits the `form_post` page's form.

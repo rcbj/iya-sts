@@ -72,6 +72,8 @@ mod stack;
 mod store;
 mod threads;
 mod trust;
+#[cfg(test)]
+mod unit_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -184,6 +184,7 @@ fn every_register_answers_as_node_does() {
                     Arc::new(roles_over(&replay)),
                     replay.clone(),
                     replay.clone(),
+                    replay.clone(),
                 );
                 Some(got(actions.act(&step["input"]["body"], "vectors")))
             }
@@ -212,6 +213,7 @@ fn every_register_answers_as_node_does() {
             "groupClaims" => {
                 let gc = GroupClaims::new(
                     Some(replay.clone()),
+                    replay.clone(),
                     replay.clone(),
                     replay.clone(),
                     replay.clone(),
@@ -337,6 +339,7 @@ fn every_register_answers_as_node_does() {
             "rbac" => {
                 let rbac = Rbac::new(
                     Some(replay.clone()),
+                    replay.clone(),
                     replay.clone(),
                     replay.clone(),
                     replay.clone(),

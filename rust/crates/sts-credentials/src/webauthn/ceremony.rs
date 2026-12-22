@@ -517,6 +517,11 @@ pub struct AssertionInput {
     pub previous_sign_count: Option<f64>,
     pub public_key_jwk: Json,
     pub allow_insecure: bool,
+    /// The AppID the credential was imported under (#1955), `""` for one
+    /// registered here.
+    pub expected_app_id: String,
+    /// The client's `appid: true`: it used the `appid` extension.
+    pub appid_used: bool,
 }
 
 /// `verifyAssertion(input)`.
@@ -548,11 +553,24 @@ pub fn verify_assertion(input: &AssertionInput) -> Result<Json, String> {
             js_text(Some(&input.expected_origin))
         ),
     );
-    c.add(
-        "rpIdHash is SHA-256 of the RP ID",
-        auth.rp_id_hash == sha256(input.expected_rp_id.as_bytes()),
-        format!("rpId={}", input.expected_rp_id),
-    );
+    // THE RP ID HASH, OR A LEGACY U2F APPID'S (#1955; WebAuthn Level 3
+    // section 10.1.1). The AppID's only where the caller names one AND the
+    // client said it used it: a credential registered here has none, so a
+    // client claiming `appid: true` for it is still held to the RP ID.
+    let app_id_hashed = !input.expected_app_id.is_empty() && input.appid_used;
+    if app_id_hashed {
+        c.add(
+            "rpIdHash is SHA-256 of the AppID (the appid extension)",
+            auth.rp_id_hash == sha256(input.expected_app_id.as_bytes()),
+            format!("appid={}", input.expected_app_id),
+        );
+    } else {
+        c.add(
+            "rpIdHash is SHA-256 of the RP ID",
+            auth.rp_id_hash == sha256(input.expected_rp_id.as_bytes()),
+            format!("rpId={}", input.expected_rp_id),
+        );
+    }
     c.add(
         "user presence",
         auth.flags.up,
@@ -628,6 +646,7 @@ pub fn verify_assertion(input: &AssertionInput) -> Result<Json, String> {
         "flags": auth.flags.to_json(),
         "coseAlg": cose_alg,
         "algorithm": cose_name(cose_alg),
+        "appIdHashed": app_id_hashed,
     }))
 }
 

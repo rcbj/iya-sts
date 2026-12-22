@@ -153,14 +153,14 @@ pub struct Concept {
     pub fields: Vec<ConceptField>,
 }
 
-/// One field a write may change only with Admin Write (#2971).
+/// One field the model marks `@protectedField` (#2971).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ProtectedField {
     pub name: String,
 }
 
-/// An object's protected fields, and the container its entries are in
-/// (`directory.protected.json`). Empty for one that is on every entry.
+/// One object's protected fields, and the container it is filed under
+/// (empty for the operational object, whose fields are on every entry).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ProtectedObject {
     #[serde(default)]
@@ -183,7 +183,6 @@ struct Bundle {
     fields: HashMap<String, Fields>,
     #[serde(default)]
     concepts: Vec<Concept>,
-    #[serde(default)]
     protected: BTreeMap<String, ProtectedObject>,
 }
 

@@ -209,6 +209,12 @@ impl Why {
     }
 }
 
+impl std::fmt::Display for Why {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text())
+    }
+}
+
 impl From<String> for Why {
     fn from(text: String) -> Why {
         Why::Text(text)

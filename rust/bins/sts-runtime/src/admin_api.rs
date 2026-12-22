@@ -71,8 +71,9 @@ use sts_mgmt_api::setup::{Listener, Seeded, SetupPorts};
 use sts_oauth::clients::Clients;
 use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
+use sts_registers::security_roster::{self, NotClaimed, RosterClaims};
 use sts_store::key_sets::KeySet;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::live_copy::LiveCopy;
 
@@ -153,6 +154,8 @@ pub struct AdminParts {
     pub identities: Arc<identity::IdentityRecords>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// The cluster's claims, which the console roster takes one of.
+    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
     /// Thread pools and Node Health report.
     pub threads: crate::threads::Threads,
@@ -181,8 +184,14 @@ impl LiveDir {
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree),
+            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
         })
+    }
+
+    /// The copy itself, for a test of what is written back from it.
+    #[cfg(test)]
+    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+        self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -195,13 +204,24 @@ impl LiveDir {
     /// Puts every entry the request wrote back into the live directory and
     /// marks it for the store's next flush; an entry the request removed is
     /// removed there.
+    ///
+    /// MERGED WITH WHAT ANOTHER WRITER PUT THERE SINCE IT WAS READ. Put back
+    /// whole, the entry undid every such change: a password set, or a second
+    /// factor enrolled, while an administrator's request ran. What the two
+    /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
         let touched = self.copy.touched.take();
         if touched.is_empty() {
             return;
         }
-        let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let in_a_unit = sts_core::unit::inside();
+        if in_a_unit {
+            // The copy shows these before they are committed, and is to
+            // show them no longer where they never are.
+            self.copy.undone_unless_committed(touched.clone());
+        }
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, key) in touched {
@@ -210,11 +230,31 @@ impl LiveDir {
                 continue;
             };
             let entry = tree.get(r, &key).cloned();
-            self.copy.live.apply_entry(&realm_id, &key, entry);
-            applied += 1;
-            self.persistence.directory_changed(Some(&key));
+            let was = self.copy.base(&realm_id, &key);
+            let over = self.copy.live.write_over(
+                &realm_id,
+                &key,
+                was.as_deref(),
+                entry.clone(),
+            );
+            if over.wrote {
+                applied += 1;
+                self.persistence.directory_changed(Some(&key));
+            }
+            if over.held != entry {
+                match &over.held {
+                    Some(held) => tree.restore(&realm_id, vec![held.clone()]),
+                    // Somebody deleted it.
+                    None => tree.forget(&realm_id, &key),
+                }
+            }
+            self.copy.set_base(&realm_id, &key, over.held.map(Arc::new));
         }
-        self.copy.wrote(before, applied);
+        // In a unit nothing is in the live directory yet: the commit logs
+        // each entry there, and the next refill takes them from the log.
+        if !in_a_unit {
+            self.copy.wrote(before, applied);
+        }
     }
 
     /// Reads the registers' directory. A hot path: every port's read goes
@@ -290,8 +330,11 @@ impl rp::RosterDirectory for Roster {
         dn: &str,
         attributes: &Json,
         origin: &str,
+        _claimed: &str,
     ) -> Json {
-        // `writeGroupEntry()`: the roster's writes (`rbac/grant`,
+        // NOT PORTED: the directory's own refusal of a write that takes a
+        // Security Administrator away without the claim (#3072), so nothing
+        // reads `_claimed` yet. `writeGroupEntry()`: the roster's writes (`rbac/grant`,
         // `rbac/revoke`, the bootstrap administrator's seeding) through the
         // directory's group writer, in the roster's realm.
         groups::write_group_json(
@@ -742,8 +785,40 @@ impl rp::Subjects for Subjects {
     }
 }
 
+/// The roster's claims over the cluster's (`cluster/cluster_claims`), run to
+/// their end on this request's thread.
+struct ClusterRosterClaims {
+    claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    realm: String,
+}
+
+impl RosterClaims for ClusterRosterClaims {
+    fn claim(&self, key: &str) -> Result<String, NotClaimed> {
+        let ttl = security_roster::CLAIM_TTL_MS as f64;
+        let work =
+            self.claims
+                .claim(security_roster::SCOPE, key, &self.realm, ttl);
+        match crate::admin_families::finish(work) {
+            Ok(held) => Ok(held.handle.to_string()),
+            Err(sts_cluster::scheduler::ClaimRefused::Held) => {
+                Err(NotClaimed::Used)
+            }
+            Err(_) => Err(NotClaimed::Store),
+        }
+    }
+    fn release(&self, handle: &str) {
+        match serde_json::from_str(handle) {
+            Ok(held) => {
+                crate::admin_families::finish(self.claims.release(&held))
+            }
+            Err(e) => tracing::debug!("a claim's handle is not JSON: {e}"),
+        }
+    }
+}
+
 /// The console roster's read in a realm.
 struct RosterRoles {
+    claims: Arc<dyn sts_cluster::scheduler::Claims>,
     dir: Arc<LiveDir>,
     settings: Arc<Settings>,
     mode: Arc<RegMode>,
@@ -761,6 +836,10 @@ impl RosterRoles {
             Arc::new(LogAudit(self.audit.clone())),
             self.mode.clone(),
             Arc::new(Bootstrap(self.settings.clone(), self.mode.mode.clone())),
+            Arc::new(ClusterRosterClaims {
+                claims: self.claims.clone(),
+                realm: realm_id.to_string(),
+            }),
         )
     }
 }
@@ -1402,6 +1481,23 @@ impl rp::ServiceAccounts for NoServiceAccounts {
     }
     fn set_owner_protected(&self, _name: &str, _flag: bool) -> rp::Marked {
         rp::Marked::plain(json!({ "ok": false }))
+    }
+    fn is_service_account_name(&self, _name: &str) -> bool {
+        false
+    }
+}
+
+/// A dynamic role's eligibility policy: the policy store is not in this
+/// runtime yet, so none is written and none is removed.
+struct NoRolePolicies;
+
+impl rp::RolePolicies for NoRolePolicies {
+    fn set_policy(&self, _: &str, _: &Json, _: &str) -> rp::Marked {
+        rp::Marked::plain(json!({ "ok": false,
+            "why": "Eligibility policies are not ported to this runtime yet." }))
+    }
+    fn remove_policy(&self, _: &str, _: &str, _: &str) -> bool {
+        false
     }
 }
 
@@ -2299,6 +2395,7 @@ impl AdminStack {
             registry: parts.registry.clone(),
         });
         let roster = Arc::new(RosterRoles {
+            claims: parts.claims.clone(),
             dir: dir.clone(),
             settings: settings.clone(),
             mode: reg_mode.clone(),
@@ -2475,6 +2572,7 @@ impl AdminStack {
                             roles.clone(),
                             Arc::new(RegApps(apps.clone())),
                             Arc::new(LogAudit(parts.audit.clone())),
+                            Arc::new(NoRolePolicies),
                         ),
                     ),
                     app_permissions: Arc::new(
@@ -2564,22 +2662,33 @@ impl AdminStack {
     /// refilled before the request and its writes put back after it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
+        self.one_at_a_time(
+            sts_mgmt_api::router::router(self.services.clone())
+                .merge(self.account.clone().router()),
+        )
+    }
+
+    /// The routes that work on the registers' directory.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn one_at_a_time(&self, routes: axum::Router) -> axum::Router {
         let dir = self.dir.clone();
         let serial = self.serial.clone();
-        sts_mgmt_api::router::router(self.services.clone())
-            .merge(self.account.clone().router())
-            .layer(axum::middleware::from_fn(
-                move |request: axum::extract::Request,
-                      next: axum::middleware::Next| {
-                    let (dir, serial) = (dir.clone(), serial.clone());
-                    async move {
-                        let _one = serial.lock().await;
-                        dir.reload();
-                        let response = next.run(request).await;
-                        dir.write_back();
-                        response
-                    }
-                },
-            ))
+        routes.layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request,
+                  next: axum::middleware::Next| {
+                let (dir, serial) = (dir.clone(), serial.clone());
+                async move {
+                    let one = serial.lock_owned().await;
+                    dir.reload();
+                    let response = next.run(request).await;
+                    dir.write_back();
+                    // To the unit's end: the copy shows what the request
+                    // wrote, and the next one may read it once that is
+                    // committed or put back.
+                    sts_core::unit::hold(one);
+                    response
+                }
+            },
+        ))
     }
 }

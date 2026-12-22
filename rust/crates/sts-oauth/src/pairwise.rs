@@ -223,7 +223,7 @@ impl PairwiseSubjects {
             }
         }
         for key in &gone {
-            self.ephemeral.delete(key);
+            self.ephemeral.evict(key);
         }
         gone.len()
     }

@@ -37,6 +37,7 @@
 use serde_json::{json, Map, Value as Json};
 
 use crate::js;
+use crate::webauthn::policy::PRIMARY_LANE;
 
 /// What a verified credential puts on its authentication event.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,13 +105,13 @@ pub fn aaguid_string(value: &str) -> String {
     )
 }
 
-/// `Credentials.keyLane(key)`: `pqc` or `classical`.
+/// `Credentials.keyLane(key)`: `pqc` or `primary`.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn key_lane(key: &Json) -> String {
     if key.get("lane").and_then(Json::as_str) == Some("pqc") {
         "pqc".to_string()
     } else {
-        "classical".to_string()
+        PRIMARY_LANE.to_string()
     }
 }
 

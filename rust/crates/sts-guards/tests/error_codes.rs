@@ -38,25 +38,8 @@ use sts_guards::{is_service_code, listed, ratchet, Workspace};
 
 /// Literals that still spell a code, `file|code`. Each is in a crate
 /// another phase-2b slice is changing (rust/DESIGN.md section 11), where
-/// it is listed rather than edited, or in the XACML engine, which depends
-/// on nothing of the service's and so has no `ErrorCode` to name.
+/// it is listed rather than edited, or in the remote PEP.
 const LITERALS: &[(&str, &str)] = &[
-    // sts-xacml is the ENGINE, shared by the runtime and the remote PEP,
-    // and depends on no crate of the service's — `ErrorCode` is sts-core's.
-    // Whether the engine takes sts-core (and its tokio and tracing
-    // dependencies) for three codes is the xacml slice's decision.
-    (
-        "crates/sts-xacml/src/access.rs|STS-XACML-0044",
-        "engine has no sts-core",
-    ),
-    (
-        "crates/sts-xacml/src/access.rs|STS-XACML-0045",
-        "engine has no sts-core",
-    ),
-    (
-        "crates/sts-xacml/src/access.rs|STS-XACML-0046",
-        "engine has no sts-core",
-    ),
     // The remote PEP naming a code inside a sentence for its own log or
     // overview (`proxy_tests.rs` is a test file under `src/`).
     (
@@ -93,12 +76,6 @@ const REFUSAL_TYPES: &[(&str, &str)] = &[
     (
         "crates/sts-cluster/src/scheduler.rs|ClaimRefused",
         "an internal outcome",
-    ),
-    // The XACML engine's `Refused::code()` answers `&'static str`, for the
-    // reason LITERALS gives.
-    (
-        "crates/sts-xacml/src/access.rs|Refused",
-        "engine has no sts-core",
     ),
     // The remote PEP's: the field is text, and every value given to it is
     // a constant of the table. `AddRefused` is read by its one caller.

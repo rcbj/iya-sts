@@ -891,7 +891,6 @@ async function build(ROOT) {
   // -------------------------------------------------------------------------
   // THE PASSWORD CHECK over profiles read above.
   // -------------------------------------------------------------------------
-  const PASSWORDS = [];
   const profiles = [I.password.read('default'),
                     Object.assign({}, I.password.read('default'),
                                   { minLength: 20 })];

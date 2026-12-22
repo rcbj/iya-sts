@@ -169,6 +169,17 @@ function recorder(errorCodes) {
     steps.push(row);
     return answer;
   };
+  // A step whose act answers a promise: it is recorded once it settles.
+  rec.stepAsync = async function (steps, register, op, input, run) {
+    rec.calls = [];
+    const answer = await run();
+    const calls = rec.calls;
+    rec.calls = null;
+    steps.push({ register: register, op: op, input: clone(input),
+                 answer: clone(answer), code: rec.codeOf(answer),
+                 calls: calls });
+    return answer;
+  };
   return rec;
 }
 
@@ -425,6 +436,41 @@ async function build(ROOT) {
   act({ action: 'delete-role', role: 'SSF_READ' });
   act({ action: 'delete-role', role: 'nosuch' });
   act({ action: 'delete-role', role: 'editors' });
+  // Dynamic selectable roles (#1072).
+  const eligibility = req('xacml/role_eligibility');
+  ['setPolicy', 'removePolicy'].forEach(function (method) {
+    eligibility[method] = rec.fn('rolePolicies', method, eligibility[method]);
+  });
+  act({ action: 'create-role', role: 'on-call', membershipMode: 'sometimes' });
+  act({ action: 'create-role', role: 'on-call', memberTypes: 'application',
+        membershipMode: 'dynamic-selectable' });
+  act({ action: 'create-role', role: 'on-call', selection: 'maybe',
+        membershipMode: 'dynamic-selectable' });
+  act({ action: 'create-role', role: 'on-call', exclusiveGroup: '-shift',
+        membershipMode: 'dynamic-selectable' });
+  act({ action: 'create-role', role: 'on-call', displayName: 'On call',
+        membershipMode: 'Dynamic-Selectable', selection: 'required',
+        exclusiveGroup: 'shift' });
+  act({ action: 'add-member', role: 'on-call', kind: 'user',
+        member: 'dora' });
+  act({ action: 'set-selection', role: 'on-call', selection: 'optional' });
+  act({ action: 'set-selection', role: 'on-call', exclusiveGroup: '' });
+  act({ action: 'set-selection', role: 'on-call', selection: 'never' });
+  act({ action: 'set-eligibility-policy', role: 'on-call' });
+  act({ action: 'set-eligibility-policy', role: 'on-call',
+        document: '<Policy/>' });
+  act({ action: 'set-membership-mode', role: 'on-call', mode: 'static' });
+  act({ action: 'set-membership-mode', role: 'on-call', mode: 'other' });
+  act({ action: 'set-selection', role: 'on-call', selection: 'required' });
+  act({ action: 'add-member', role: 'on-call', kind: 'user',
+        member: 'dora' });
+  act({ action: 'set-membership-mode', role: 'on-call',
+        mode: 'dynamic-selectable' });
+  act({ action: 'set-membership-mode', role: 'nosuch', mode: 'static' });
+  act({ action: 'set-membership-mode', role: 'EVERYBODY', mode: 'static' });
+  act({ action: 'set-membership-mode', role: 'SSF_READ',
+        mode: 'dynamic-selectable' });
+  act({ action: 'delete-role', role: 'on-call' });
   act({ action: 'bogus' });
 
   // ---- the console roster (admin-ui/admin_rbac.ts, rbac/grant) --------
@@ -440,11 +486,21 @@ async function build(ROOT) {
   grant({ action: 'grant', username: 'dora', role: 'READ' });
   grant({ action: 'grant', username: 'dora', role: 'read' });
   grant({ action: 'grant', username: 'emil', role: 'security' });
-  grant({ action: 'revoke', username: '', role: 'read' });
-  grant({ action: 'revoke', username: 'dora', role: 'nosuch' });
-  grant({ action: 'revoke', username: 'emil', role: 'read' });
-  grant({ action: 'revoke', username: 'dora', role: 'read' });
-  grant({ action: 'revoke', username: 'emil', role: 'security' });
+  const revoke = function (username, role) {
+    const body = { action: 'revoke', username: username, role: role };
+    return rec.stepAsync(steps, 'rbac', 'rbacAction', { body: body },
+      function () {
+        return actions.rbacAction(body, { actor: 'vectors', via: 'api' });
+      });
+  };
+  await revoke('', 'read');
+  await revoke('dora', 'nosuch');
+  await revoke('emil', 'read');
+  await revoke('dora', 'read');
+  // The last Security Administrator stays; the last but one does not.
+  await revoke('emil', 'security');
+  grant({ action: 'grant', username: 'dora', role: 'security' });
+  await revoke('emil', 'security');
   grant({ action: 'promote' });
 
   // ---- a disabled account (common/account_state.ts, rule 3at) ---------

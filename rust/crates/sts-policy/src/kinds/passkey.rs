@@ -93,6 +93,15 @@ static FIELDS: LazyLock<Vec<Field>> = LazyLock::new(|| {
                 f.values = strings(&["discouraged", "preferred", "required"])
             }
             "backupEligibility" => f.values = strings(&["allow", "disallow"]),
+            // CTAP 2.1 section 12.1's three policies (#1955 P7).
+            "credProtect" => {
+                f.values = strings(&[
+                    "none",
+                    "userVerificationOptional",
+                    "userVerificationOptionalWithCredentialIDList",
+                    "userVerificationRequired",
+                ])
+            }
             "minPinLength" => {
                 f.dflt = Value::from(4);
                 f.min = Some(4);

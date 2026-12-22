@@ -46,9 +46,12 @@ use tokio::sync::oneshot;
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
-use crate::driver::{Driver, StoreResult};
+use crate::driver::{Driver, StoreError, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
+use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
+
+pub use crate::live_directory::{MemoryDirectory, WrittenOver};
 
 const RETRY_FIRST_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 30_000;
@@ -378,7 +381,60 @@ impl Persistence {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn shadow(&self) -> std::sync::MutexGuard<'_, Shadow> {
+    // What a unit's commit (`unit_commit.rs`) reads and does here; each is
+    // on the hot path of every commit and carries no span.
+
+    // Hot path: no span.
+    pub(crate) async fn hold_flushes(&self) -> impl Sized + '_ {
+        self.flush_lock.hold().await
+    }
+
+    /// The driver, while anything is written down at all.
+    // Hot path: no span.
+    pub(crate) fn driver_writing(&self) -> Option<Arc<dyn Driver>> {
+        self.driver.clone().filter(|_| self.enabled())
+    }
+
+    /// Whether the driver rewrites a file whole.
+    // Hot path: no span.
+    pub(crate) fn writes_files(&self) -> bool {
+        self.driver.as_ref().is_some_and(|d| d.name() == "ldif")
+    }
+
+    /// Whether the realm registry changed and is not stored.
+    // Hot path: no span.
+    pub(crate) fn realms_owed(&self) -> bool {
+        self.state().realms_dirty
+    }
+
+    /// One flush, by the holder of [`Persistence::hold_flushes`].
+    // Hot path: no span.
+    pub(crate) async fn flush_held(&self) -> Result<bool, String> {
+        self.flush_all().await
+    }
+
+    // Hot path: no span.
+    pub(crate) fn lifecycle(&self) -> &Arc<RealmLifecycle> {
+        &self.lifecycle
+    }
+
+    // Hot path: no span.
+    pub(crate) fn directory(&self) -> &Arc<dyn LiveDirectory> {
+        &self.directory
+    }
+
+    // Hot path: no span.
+    pub(crate) fn settings(&self) -> &Arc<Settings> {
+        &self.settings
+    }
+
+    // Hot path: no span.
+    pub(crate) fn count_write(&self) {
+        self.state().writes += 1;
+    }
+
+    // Hot path: no span.
+    pub(crate) fn shadow(&self) -> std::sync::MutexGuard<'_, Shadow> {
         self.shadow.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -400,7 +456,8 @@ impl Persistence {
         self.flag("persistence.realms")
     }
 
-    fn persists_appconfig(&self) -> bool {
+    // Hot path: no span.
+    pub(crate) fn persists_appconfig(&self) -> bool {
         self.flag("persistence.appconfig")
     }
 
@@ -410,7 +467,14 @@ impl Persistence {
 
     /// A directory entry changed (its normalised DN), or `None` for the
     /// whole directory.
+    ///
+    /// INSIDE A UNIT an entry is in the unit's write set, which its commit
+    /// stores; marked here as well, a flush would look for it and find the
+    /// entry the unit has not published.
     pub fn directory_changed(&self, key: Option<&str>) {
+        if key.is_some() && sts_core::unit::inside() {
+            return;
+        }
         {
             let mut st = self.state();
             if !st.enabled || st.stopped || st.restoring || QUIET.get() {
@@ -452,7 +516,8 @@ impl Persistence {
             self.realms_changed();
             return;
         }
-        if !self.persists_appconfig() {
+        // Staged, as an entry is.
+        if !self.persists_appconfig() || sts_core::unit::inside() {
             return;
         }
         {
@@ -710,7 +775,10 @@ impl Persistence {
             }
             return unsealed.map_or(Ok(false), Err);
         }
-        let fate = Committer::new(driver).commit(batch, Poison::Drop).await;
+        let fate = match self.seal_settings(&mut batch).await {
+            Ok(()) => Committer::new(driver).commit(batch, Poison::Drop).await,
+            Err(why) => Fate::NotStored(StoreError::new(why)),
+        };
         let (answer, dropped) = match fate {
             Fate::Stored(answer) => (answer, Vec::new()),
             Fate::Partly(answer, dropped) => (answer, dropped),
@@ -749,6 +817,22 @@ impl Persistence {
             return Err(crate::minted::DROPPED.to_string());
         }
         unsealed.map_or(Ok(true), Err)
+    }
+
+    /// The batch's secret settings sealed, and the data keys they were
+    /// sealed under stored. The marks keep the plaintext, which is what the
+    /// shadow compares.
+    async fn seal_settings(
+        &self,
+        batch: &mut FlushBatch,
+    ) -> Result<(), String> {
+        if batch.realms.is_none() && batch.overrides.is_none() {
+            return Ok(());
+        }
+        let keys = self.data_keys();
+        SealedSettings::new(keys.clone()).seal_batch(batch)?;
+        keys.settle().await;
+        Ok(())
     }
 
     /// The marks of the directory, the realms and the settings, taken for
@@ -1489,7 +1573,8 @@ impl Persistence {
         } else {
             None
         };
-        let saved = saved.unwrap_or_default();
+        let sealed = SealedSettings::new(self.data_keys());
+        let saved = sealed.open_overrides(saved.unwrap_or_default()).await;
         // One refused stays in the store, and out of the shadow.
         let refused =
             self.settings.apply_persisted_overrides(&saved, &Map::new());
@@ -1500,7 +1585,7 @@ impl Persistence {
         } else {
             None
         };
-        for row in rows.unwrap_or_default() {
+        for row in sealed.open_realms(rows.unwrap_or_default()).await {
             if self.restore_realm(&row) {
                 restored.realms += 1;
             }
@@ -1858,7 +1943,9 @@ impl Persistence {
             return Ok(());
         }
         let _flush = self.flush_lock.hold().await;
-        let stored = driver.load_realms().await?.unwrap_or_default();
+        let stored = SealedSettings::new(self.data_keys())
+            .open_realms(driver.load_realms().await?.unwrap_or_default())
+            .await;
         let id_of = |row: &Json| {
             row.get("id")
                 .and_then(Json::as_str)
@@ -2102,7 +2189,9 @@ impl Persistence {
             return Ok(());
         }
         let _flush = self.flush_lock.hold().await;
-        let saved = driver.load_overrides().await?.unwrap_or_default();
+        let saved = SealedSettings::new(self.data_keys())
+            .open_overrides(driver.load_overrides().await?.unwrap_or_default())
+            .await;
         let base = self.shadow().appconfig();
         let refused = self.settings.apply_persisted_overrides(&saved, &base);
         self.shadow().set_appconfig(saved, &refused);
@@ -2162,171 +2251,6 @@ impl Persistence {
             "shadowEntries": self.shadow().entry_count(),
             "minted": self.minted().map(|m| m.status()).unwrap_or(Json::Null),
         })
-    }
-}
-
-/// A directory held in memory only: the runtime's until the embedded LDAP
-/// directory is ported, and what a test hands persistence.
-#[derive(Default)]
-pub struct MemoryDirectory {
-    realms: Mutex<IndexMap<String, IndexMap<String, StoredEntry>>>,
-    /// How many writes it has taken, so a reader that copied it can tell
-    /// whether its copy is still current without comparing every entry.
-    changes: std::sync::atomic::AtomicU64,
-    /// The newest writes, `(change, realm, key)`, so such a reader can
-    /// bring its copy up to date entry by entry; a realm replaced whole is
-    /// logged with an empty key. Bounded: a reader further behind copies
-    /// again.
-    log: Mutex<std::collections::VecDeque<(u64, String, String)>>,
-}
-
-/// How many writes [`MemoryDirectory::changed_since`] remembers.
-const CHANGE_LOG: usize = 4096;
-
-impl MemoryDirectory {
-    /// The writes taken so far. A hot path (asked before every request a
-    /// copy is kept for), so it carries no span.
-    pub fn changes(&self) -> u64 {
-        self.changes.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    fn changed(&self, realm: &str, key: &str) {
-        let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = self
-            .changes
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1;
-        log.push_back((n, realm.to_string(), key.to_string()));
-        while log.len() > CHANGE_LOG {
-            log.pop_front();
-        }
-    }
-
-    /// The entries written since change `seen`, `(realm, key)` in the
-    /// order written, or None where the log no longer reaches back that
-    /// far or a realm was replaced whole since. A hot path (asked before
-    /// every request a copy is kept for), so it carries no span.
-    pub fn changed_since(&self, seen: u64) -> Option<Vec<(String, String)>> {
-        let log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = self.changes();
-        if now == seen {
-            return Some(Vec::new());
-        }
-        let first = log.front().map_or(u64::MAX, |(n, _, _)| *n);
-        if first > seen + 1 {
-            return None;
-        }
-        let mut out = Vec::new();
-        for (n, realm, key) in log.iter() {
-            if *n <= seen {
-                continue;
-            }
-            if key.is_empty() {
-                return None;
-            }
-            out.push((realm.clone(), key.clone()));
-        }
-        Some(out)
-    }
-
-    /// The first entry of a realm a test holds, in its order, without
-    /// copying the others (as `realm_entries()` would).
-    #[tracing::instrument(level = "debug", skip(self, test))]
-    pub fn find_in(
-        &self,
-        realm: &str,
-        test: &dyn Fn(&str, &StoredEntry) -> bool,
-    ) -> Option<(String, StoredEntry)> {
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(realm)?
-            .iter()
-            .find(|(k, e)| test(k, e))
-            .map(|(k, e)| (k.clone(), e.clone()))
-    }
-
-    /// Puts an entry under its DN, lower-cased as its key.
-    pub fn put(&self, realm: &str, entry: StoredEntry) {
-        let key = entry.dn.to_lowercase();
-        self.apply_entry(realm, &key, Some(entry));
-    }
-}
-
-impl EntryLookup for MemoryDirectory {
-    fn entry_at(&self, realm: &str, key: &str) -> Option<StoredEntry> {
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(realm)?
-            .get(key)
-            .cloned()
-    }
-}
-
-impl LiveDirectory for MemoryDirectory {
-    fn realm_entries(&self, realm: &str) -> IndexMap<String, StoredEntry> {
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(realm)
-            .cloned()
-            .unwrap_or_default()
-    }
-    // A WRITE IS LOGGED UNDER THE LOCK IT IS MADE UNDER, in all three: a
-    // reader that saw it logged before it was made would copy the entry it
-    // replaced and believe its copy current from then on.
-    fn replace_realm(
-        &self,
-        realm: &str,
-        entries: Vec<StoredEntry>,
-    ) -> IndexMap<String, StoredEntry> {
-        let rows: IndexMap<String, StoredEntry> = entries
-            .into_iter()
-            .map(|e| (e.dn.to_lowercase(), e))
-            .collect();
-        let mut realms =
-            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
-        self.changed(realm, "");
-        realms.insert(realm.to_string(), rows.clone());
-        rows
-    }
-    fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>) {
-        let mut realms =
-            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
-        self.changed(realm, key);
-        let rows = realms.entry(realm.to_string()).or_default();
-        match entry {
-            Some(e) => {
-                rows.insert(key.to_string(), e);
-            }
-            None => {
-                rows.shift_remove(key);
-            }
-        }
-    }
-    fn update_entry(
-        &self,
-        realm: &str,
-        key: &str,
-        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
-    ) {
-        let mut realms =
-            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
-        let rows = realms.entry(realm.to_string()).or_default();
-        let Some(next) = f(rows.get(key)) else {
-            return;
-        };
-        self.changed(realm, key);
-        match next {
-            Some(e) => {
-                rows.insert(key.to_string(), e);
-            }
-            None => {
-                rows.shift_remove(key);
-            }
-        }
-        self.changed(realm, key);
     }
 }
 

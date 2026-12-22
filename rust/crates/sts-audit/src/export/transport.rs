@@ -137,7 +137,9 @@ pub trait Files: Send + Sync {
         path: &str,
         mode: u32,
     ) -> Result<Box<dyn AppendFile>, String>;
-    fn exists(&self, path: &str) -> bool;
+    /// Creates the name, or answers false when it is taken in any way: a
+    /// file, a directory or a link, dangling or not.
+    fn claim(&self, path: &str) -> bool;
     fn rename(&self, from: &str, to: &str) -> Result<(), String>;
 }
 
@@ -376,8 +378,14 @@ impl Files for RealTransports {
         Ok(Box::new(StdAppend(file)))
     }
 
-    fn exists(&self, path: &str) -> bool {
-        std::fs::metadata(path).is_ok()
+    fn claim(&self, path: &str) -> bool {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .is_ok()
     }
 
     fn rename(&self, from: &str, to: &str) -> Result<(), String> {

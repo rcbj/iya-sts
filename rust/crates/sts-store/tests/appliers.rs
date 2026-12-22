@@ -170,6 +170,63 @@ async fn mariadb_what_is_written_here_is_kept() {
     written_here_is_kept(Engine::Mariadb).await;
 }
 
+/// A row another node wrote, and the same row written here once that one is
+/// stored: the write made here is the later one, whenever it falls between
+/// the read of the other's row and its application.
+async fn a_row_written_here_is_kept(engine: Engine) {
+    let Some(url) = engine.url() else {
+        return;
+    };
+    let _turn = TURN.lock().await;
+    let owner = Owner::new(engine, &url).await;
+    owner.clean().await;
+    let start = || async {
+        let p = process(engine.mode(), engine.driver(&url));
+        p.persistence.start().await.unwrap();
+        p
+    };
+    let a = start().await;
+    a.change("1");
+    assert_eq!(a.through().await, Through::Written);
+    let b = start().await;
+    // Large enough that opening it takes a while.
+    let row = |of: &str| json!({ "of": of, "many": "x".repeat(2_000_000) });
+    let of = |p: &Process, key: &str| {
+        let held = p.minted.in_realm("r1").get(key).unwrap();
+        held["of"].as_str().unwrap().to_string()
+    };
+    let mut undone = Vec::new();
+    for round in 0..40_u64 {
+        let key = format!("k{round}");
+        a.minted.in_realm("r1").set(&key, row("a"));
+        a.persistence.flush().await.unwrap();
+        let (mine, at, one) = (b.minted.clone(), key.clone(), row("b"));
+        let writer = tokio::task::spawn_blocking(move || {
+            std::thread::sleep(Duration::from_millis(round));
+            mine.in_realm("r1").set(&at, one);
+        });
+        b.persistence.pull_changes().await.unwrap();
+        writer.await.unwrap();
+        b.persistence.flush().await.unwrap();
+        a.persistence.pull_changes().await.unwrap();
+        if (of(&b, &key), of(&a, &key)) != ("b".into(), "b".into()) {
+            undone.push(round);
+        }
+    }
+    assert!(undone.is_empty(), "{engine:?}: undone in rounds {undone:?}");
+    owner.clean().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn postgres_a_row_written_here_is_kept() {
+    a_row_written_here_is_kept(Engine::Postgres).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn mariadb_a_row_written_here_is_kept() {
+    a_row_written_here_is_kept(Engine::Mariadb).await;
+}
+
 /// A setting no version of this service knows, and one with a value no
 /// longer valid.
 const REFUSED: [(&str, &str); 2] =

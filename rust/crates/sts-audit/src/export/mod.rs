@@ -190,6 +190,9 @@ impl SecretBox for NoSealing {
     }
 }
 
+/// Why the outbound list does not admit a bare host, or `None`.
+pub type OutboundList = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// What the exporter is built with.
 pub struct ExportPorts {
     pub settings: Arc<Settings>,
@@ -212,6 +215,14 @@ pub struct ExportPorts {
     pub user_agent: String,
     /// `persistence.originId()`, or `''`.
     pub origin: Arc<dyn Fn() -> String + Send + Sync>,
+    /// `outboundListPermits()` (#2481): why `security.outboundAllowedHosts`
+    /// does not admit a bare host, or `None` when it may be dialled. The
+    /// list is the one outbound door's to read; no door is a refusal to
+    /// build an exporter, never a host let through.
+    pub outbound_list: OutboundList,
+    /// `localDatabaseKept()`: whether audit rows are written to `sts_audit`
+    /// now, so the log survives a restart (#2572).
+    pub kept: Arc<dyn Fn() -> bool + Send + Sync>,
     /// The realms, for the job's off check (run outside every realm).
     pub realms: Option<Arc<dyn Realms>>,
 }
@@ -612,6 +623,51 @@ impl AuditExport {
             }
         }
         why
+    }
+
+    /// `withoutDestination()`: whether the ambient realm is in product and
+    /// sends its audit log nowhere (#2403).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn without_destination(&self) -> bool {
+        self.ports.mode.warns_without_audit_destination()
+            && !self.off_here().is_empty()
+    }
+
+    /// `startupProblem()` (#2510): why this process must not start, or
+    /// `''`. A product realm that sends its audit log nowhere, unless
+    /// `auditExport.localDatabase` or `auditExport.allowNone` is on. Asked
+    /// once, before a socket is bound.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn startup_problem(&self) -> String {
+        let Some(realms) = self.ports.realms.as_ref() else {
+            return String::new();
+        };
+        for id in realms.ids() {
+            let Some(realm) = realms.get(&id) else {
+                continue;
+            };
+            let why = sts_core::realm::run_sync(realm, || {
+                if self.ports.mode.requires_audit_destination() {
+                    self.off_here()
+                } else {
+                    String::new()
+                }
+            });
+            if !why.is_empty() {
+                return format!(
+                    "{}audit export: realm \"{}\" sends its audit log \
+                     nowhere ({}). Product mode does not start until a \
+                     destination is enabled, auditExport.localDatabase is \
+                     on, or auditExport.allowNone is on for this one start. \
+                     Add and enable a destination, turn the waiver off and \
+                     restart.",
+                    sts_core::log::tag(codes::STS_AUDIT_0025),
+                    id,
+                    why
+                );
+            }
+        }
+        String::new()
     }
 
     /// `offHere()`: the off reason in the ambient realm.
@@ -1082,7 +1138,13 @@ impl AuditExport {
             }
         };
         match self.append_line(dest, event, &checked) {
-            Ok(()) => SendResult::accepted("accepted"),
+            Ok(true) => SendResult::accepted("accepted"),
+            Ok(false) => SendResult::failed(
+                "pause",
+                codes::STS_AUDIT_0023.as_str(),
+                "the log could not be rotated: no destination name could be \
+                 claimed",
+            ),
             Err(why) => SendResult::failed(
                 "transient",
                 codes::STS_AUDIT_0008.as_str(),
@@ -1091,12 +1153,33 @@ impl AuditExport {
         }
     }
 
+    /// `freeName(base)`: a rotation name claimed by creating it (ASVS 5.0.0
+    /// 15.4.2), so nothing can take it, as a file or a link, before the
+    /// rename replaces it.
+    fn free_name(&self, base: &str) -> Result<Option<String>, String> {
+        let pid = self.ports.pid;
+        let tail: String = sts_crypto::random::random_bytes(4)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Ok([
+            base.to_string(),
+            format!("{base}-{pid}"),
+            format!("{base}-{pid}-{tail}"),
+        ]
+        .into_iter()
+        .find(|name| self.ports.files.claim(name)))
+    }
+
+    /// The event appended to the open file, which is rotated first when it
+    /// is full; false when no rotation name could be claimed.
     fn append_line(
         &self,
         dest: &Json,
         event: &Json,
         path: &str,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let key = Self::file_key(&text_of(dest.get("id")));
         let mode = event::parse_mode(dest.get("mode")).max(0) as u32;
         let mut files = self.files();
@@ -1119,18 +1202,14 @@ impl AuditExport {
         if rotate > 0 && held.file.size()? as i64 >= rotate {
             let stamp = js::iso(self.now()).replace([':', '.'], "-");
             let base = format!("{}.{}", path, stamp);
-            let with_pid = format!("{}-{}", base, self.ports.pid);
-            let rotated = if !self.ports.files.exists(&base) {
-                base
-            } else if !self.ports.files.exists(&with_pid) {
-                with_pid
-            } else {
-                format!("{}-{}", with_pid, self.now())
+            let Some(rotated) = self.free_name(&base)? else {
+                return Ok(false);
             };
             self.ports.files.rename(path, &rotated)?;
             held.file = self.ports.files.open_append(path, mode)?;
         }
-        held.file.append(format!("{}\n", event).as_bytes())
+        held.file.append(format!("{}\n", event).as_bytes())?;
+        Ok(true)
     }
 
     fn close_file(&self, id: &str) {
@@ -1618,6 +1697,17 @@ impl AuditExport {
             return Screened::refused(
                 codes::STS_AUDIT_0005.as_str(),
                 "Cloud metadata addresses are refused.",
+                true,
+            );
+        }
+        // At the save and at every delivery, before the name is resolved.
+        if let Some(why) = (self.ports.outbound_list)(&bare) {
+            return Screened::refused(
+                codes::STS_AUDIT_0005.as_str(),
+                &first_or(
+                    why,
+                    "The host is not in security.outboundAllowedHosts.",
+                ),
                 true,
             );
         }
@@ -2411,6 +2501,9 @@ impl AuditExport {
             "thisProcess": true,
             "enabled":
                 self.ports.settings.value(keys::AUDIT_EXPORT_ENABLED).as_bool(),
+            "withoutDestination": self.without_destination(),
+            "localDatabase": self.ports.mode.counts_local_audit_database(),
+            "localDatabaseKept": (self.ports.kept)(),
             "job": { "id": JOB_ID, "kind": "per-process", "scope": "realm" },
             "destinations": destinations,
             "stats": {
