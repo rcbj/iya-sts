@@ -75,7 +75,7 @@ pub fn select(
     expression: &str,
 ) -> Result<Vec<NodeId>, Refusal> {
     let refused = |reason: String| {
-        Refusal::protection(
+        Refusal::refused(
             codes::STS_WSTRUST_0079,
             TrustFault::RequestFailed,
             reason,

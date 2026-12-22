@@ -884,4 +884,8 @@ async function build(at) {
            exchanges: exchanges, acts: await actVectors(at, keys) };
 }
 
-module.exports = { build: build };
+module.exports = { build: build, certified: certified, request: request,
+                   token: token, b64: b64, Stage: Stage, Bench: Bench,
+                   NOW: NOW, STAMP: STAMP, HEADERS: HEADERS, WST: WST,
+                   WSSE: WSSE, WSU: WSU, APP: APP, BODY: BODY,
+                   BODY_CONTENT: BODY_CONTENT };

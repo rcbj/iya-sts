@@ -71,15 +71,11 @@ const NOT_ITS_KEY: &str =
 type Held<T> = Result<T, Refusal>;
 
 fn failed_check(reason: impl Into<String>) -> Refusal {
-    Refusal::protection(
-        codes::STS_WSTRUST_0075,
-        TrustFault::FailedCheck,
-        reason,
-    )
+    Refusal::refused(codes::STS_WSTRUST_0075, TrustFault::FailedCheck, reason)
 }
 
 fn not_named(reason: impl Into<String>) -> Refusal {
-    Refusal::protection(
+    Refusal::refused(
         codes::STS_WSTRUST_0080,
         TrustFault::InvalidRequest,
         reason,
@@ -87,11 +83,7 @@ fn not_named(reason: impl Into<String>) -> Refusal {
 }
 
 fn not_sealed(reason: impl Into<String>) -> Refusal {
-    Refusal::protection(
-        codes::STS_WSTRUST_0077,
-        TrustFault::RequestFailed,
-        reason,
-    )
+    Refusal::refused(codes::STS_WSTRUST_0077, TrustFault::RequestFailed, reason)
 }
 
 /// The id a signature's Reference resolves an element by.
@@ -234,7 +226,8 @@ impl Arrival {
     /// `markSigned()`: the request's signature was ACCEPTED, over the
     /// message as it arrived or over its opened copy. Taken before
     /// [`Arrival::open`], while the signed nodes stand where they were
-    /// signed.
+    /// signed, and by [`crate::verification::signed_request`], which is
+    /// what accepts one.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn mark_signed(&mut self, over_opened: bool, crypto: &CryptoPolicy) {
         if over_opened {
@@ -259,7 +252,7 @@ impl Arrival {
         self.covering = Some(Covering::Nodes { nodes, own });
     }
 
-    /// Whether a signature was accepted ([`Arrival::mark_signed`]).
+    /// Whether the request's signature was accepted.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn signature_accepted(&self) -> bool {
         self.covering.is_some()
@@ -595,7 +588,7 @@ impl Arrival {
         crypto: &CryptoPolicy,
     ) -> Held<Recipient> {
         let missing = |reason: &str| {
-            Refusal::protection(
+            Refusal::refused(
                 codes::STS_WSTRUST_0076,
                 TrustFault::InvalidRequest,
                 reason,
@@ -630,7 +623,7 @@ impl Arrival {
                 ));
             };
             if !self.covered_by_signature(node, crypto) {
-                return Err(Refusal::protection(
+                return Err(Refusal::refused(
                     codes::STS_WSTRUST_0081,
                     TrustFault::InvalidRequest,
                     "the certificate the recipient expression selects is \
@@ -720,11 +713,7 @@ fn held_to_its_key(owners: &[String], app: &Protection) -> Held<()> {
         .filter(|o| !o.is_empty())
         .collect();
     let refuse = |code| {
-        Err(Refusal::protection(
-            code,
-            TrustFault::FailedCheck,
-            NOT_ITS_KEY,
-        ))
+        Err(Refusal::refused(code, TrustFault::FailedCheck, NOT_ITS_KEY))
     };
     if applications.iter().any(|&one| one != app.application) {
         tracing::warn!(
@@ -1315,7 +1304,7 @@ pub fn beyond_policy(
     crypto: &CryptoPolicy,
 ) -> Held<()> {
     let refused = |reason: String| {
-        Refusal::protection(
+        Refusal::refused(
             codes::STS_WSTRUST_0078,
             TrustFault::InvalidRequest,
             reason,

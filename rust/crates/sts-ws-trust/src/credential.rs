@@ -125,6 +125,7 @@ pub enum RequesterClaim {
     /// refused (`STS-WSTRUST-0002`) and never passed over for the next kind.
     IncompleteUsernameToken {
         element: NodeId,
+        username: Unverified<String>,
     },
     Assertion(AssertionClaim),
     Jwt(JwtClaim),
@@ -472,7 +473,10 @@ pub fn requester_claim(doc: &Document) -> Option<RequesterClaim> {
             .map(|p| text_of(doc, p))
             .unwrap_or_default();
         return Some(if username.is_empty() || password.is_empty() {
-            RequesterClaim::IncompleteUsernameToken { element }
+            RequesterClaim::IncompleteUsernameToken {
+                element,
+                username: Unverified::new(username),
+            }
         } else {
             RequesterClaim::UsernameToken {
                 element,

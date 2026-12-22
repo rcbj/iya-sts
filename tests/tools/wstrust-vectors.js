@@ -1189,6 +1189,8 @@ async function build(ROOT) {
            mex: mexVectors(at('ws-trust/wstrust_mex'), WsModel),
            messages: messageVectors(at, WsModel),
            protection: await require('./wstrust-protection-vectors.js')
+             .build(at),
+           credentials: await require('./wstrust-credential-vectors.js')
              .build(at) };
 }
 

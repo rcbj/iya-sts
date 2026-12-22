@@ -13,6 +13,7 @@
 //! | [`answer`] | `ws-trust/wstrust.ts`: the answers of each operation |
 //! | [`request`] | `ws-trust/wstrust.ts`: what a RequestSecurityToken asks |
 //! | [`credential`] | `ws-trust/wstrust.ts`: where a credential is read |
+//! | [`verification`] | `ws-trust/wstrust.ts`: whether it is good, and whose |
 //! | [`protection`] | the switches and maps the next three read |
 //! | [`xpath`] | `ws-trust/ws_encryption.ts`: the expressions of a map |
 //! | [`encryption`] | `ws-trust/ws_encryption.ts` |
@@ -40,5 +41,6 @@ pub mod model;
 pub mod protection;
 pub mod request;
 pub mod soap;
+pub mod verification;
 pub mod xml_format;
 pub mod xpath;

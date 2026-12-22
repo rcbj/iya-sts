@@ -164,11 +164,9 @@ impl Refusal {
         soap_fault(version, &self.reason, Some(self.fault), trust_ns)
     }
 
-    /// `encryptionFault()`: a request its message protection refuses, or an
-    /// answer that could not be protected. A 500, as every other fault of
-    /// a request that was read.
+    /// A fault of a request that was read: a 500, whatever refused it.
     #[tracing::instrument(level = "debug", skip(reason))]
-    pub(crate) fn protection(
+    pub(crate) fn refused(
         code: ErrorCode,
         fault: TrustFault,
         reason: impl Into<String>,

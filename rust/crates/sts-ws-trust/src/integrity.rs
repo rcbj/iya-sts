@@ -74,7 +74,7 @@ pub fn hold_request(
         return Ok(());
     }
     let refused = |code, reason: String| {
-        Refusal::protection(code, TrustFault::FailedCheck, reason)
+        Refusal::refused(code, TrustFault::FailedCheck, reason)
     };
     if !request.signature_accepted() {
         return Err(refused(
@@ -158,11 +158,7 @@ pub async fn protect(
 }
 
 fn not_signed(reason: impl Into<String>) -> Refusal {
-    Refusal::protection(
-        codes::STS_WSTRUST_0086,
-        TrustFault::RequestFailed,
-        reason,
-    )
+    Refusal::refused(codes::STS_WSTRUST_0086, TrustFault::RequestFailed, reason)
 }
 
 /// `signResponse()`: a `wsu:Timestamp`, a BinarySecurityToken holding the
