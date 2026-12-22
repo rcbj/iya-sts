@@ -2672,6 +2672,41 @@ class WsFederation {
     log.debug("Leaving WsFederation.askWhichAccount().");
   }
 
+  // WHERE THE SIGN-OUT PAGE OFFERS TO GO BACK TO (2026-12-22): the request's
+  // `wreply` when it is an http(s) address — and, where only a registered
+  // address may be used, one an application of this sign-out registered: the
+  // `wtrealm` it names, or a relying party the session had signed in to. ''
+  // otherwise, and the page offers no link. The page is this service's own,
+  // and a link on it to wherever the request said was a way to send a
+  // person who has just signed out to somebody else's sign-in form.
+  private signOutReturn(params, realms: string[]): string {
+    const { applications, errorCodes, log, mode } = this.deps;
+    log.debug("Entering WsFederation.signOutReturn().");
+    const wreply = params.wreply ? String(params.wreply) : '';
+    if (!wreply) {
+      log.debug("Leaving WsFederation.signOutReturn(). None asked for.");
+      return '';
+    }
+    let allowed = /^https?:\/\//i.test(wreply);
+    if (allowed && !mode.acceptsUnregisteredAddresses()) {
+      allowed = [String(params.wtrealm || '')].concat(realms)
+        .filter(Boolean).some(function (realm) {
+          const entry: any = applications.get(realm);
+          return !!entry && [].concat(
+            applications.returnAddressesOf(entry, 'wsfedReplyUrl').registered,
+            (entry.fields && entry.fields.wsfedSignOutUri) || [])
+            .map(String).indexOf(wreply) >= 0;
+        });
+    }
+    if (!allowed) {
+      log.info(errorCodes.tag('STS-WSFED-0043') + 'wsfed: a sign-out named ' +
+               'a wreply that is no registered http(s) address of its ' +
+               'relying party; the page links nowhere.');
+    }
+    log.debug("Leaving WsFederation.signOutReturn(). " + allowed);
+    return allowed ? wreply : '';
+  }
+
   private signOut(req, res, params, cleanupOnly) {
     const { app, endSession, log, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.signOut(). cleanupOnly=" + !!cleanupOnly);
@@ -2695,7 +2730,7 @@ class WsFederation {
     const t = PageLocale.forPage({
       application: params.wtrealm ? String(params.wtrealm) : '',
       username: (session && session.user && session.user.username) || '' });
-    const wreply = params.wreply ? String(params.wreply) : '';
+    const wreply = this.signOutReturn(params, names);
     const cleanupUrl = (url) => {
       log.debug("Entering cleanupUrl().");
       log.debug("Leaving cleanupUrl().");
