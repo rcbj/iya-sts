@@ -1,0 +1,918 @@
+{
+ "specifications": [
+  "RFC 7642",
+  "RFC 7643",
+  "RFC 7644",
+  "RFC 6750",
+  "RFC 7617",
+  "RFC 7616",
+  "RFC 7486",
+  "RFC 9449"
+ ],
+ "doesNotDo": {
+  "permissive": "IT AUTHENTICATES, AND IT CHECKS ALMOST NOTHING. A credential is required, and every scheme behind that requirement is permissive: any caller can get an access token with either scope from this service's own token endpoint with any grant, any username with any password but \"invalid\" passes Basic, any username passes Digest with the one shared password, and anybody can register a HOBA key for any name. It is a turnstile, not a lock. What it buys is that a client's 401, 403, challenge-response and scope handling can be exercised at all — none of which an open endpoint can produce. Do not put this port on a public address on the strength of it.",
+  "permissiveOff": "IT AUTHENTICATES, AND IT CHECKS ALMOST NOTHING. A credential is required — except that it is currently turned off here, so it is not, and every scheme behind that requirement is permissive: any caller can get an access token with either scope from this service's own token endpoint with any grant, any username with any password but \"invalid\" passes Basic, any username passes Digest with the one shared password, and anybody can register a HOBA key for any name. It is a turnstile, not a lock. What it buys is that a client's 401, 403, challenge-response and scope handling can be exercised at all — none of which an open endpoint can produce. Do not put this port on a public address on the strength of it.",
+  "product": "IT AUTHENTICATES, AND IN PRODUCT MODE IT CHECKS. A credential is required, and each scheme behind that requirement is verified: an access token must come from this service's own token endpoint with the scope, a Basic password is checked against the hashed userPassword on the person's entry, a HOBA key must have been registered by its signed-in owner, and Digest is not offered.",
+  "productOff": "IT AUTHENTICATES, AND IN PRODUCT MODE IT CHECKS. A credential is required — except that it is currently turned off here, so it is not, and each scheme behind that requirement is verified: an access token must come from this service's own token endpoint with the scope, a Basic password is checked against the hashed userPassword on the person's entry, a HOBA key must have been registered by its signed-in owner, and Digest is not offered.",
+  "scope": "A SCOPE GRANTS AND NOTHING ELSE READS ONE. scim:read and scim:write are the first scope requirement anywhere in this service, and they apply at these endpoints only — no other surface here reads a scope, and holding one confers nothing beyond /scim/v2. Note also that only the OAuth schemes carry scopes at all: Basic, Digest, HOBA, a cookie and a client certificate authenticate a caller who may then do both, so a caller who cannot get a scope can simply use another scheme. Each scheme has a switch of its own for exactly that reason.",
+  "active": "active: false DISABLES THE ACCOUNT (since 2026-09-17). It is the password-policy lock pwdAccountLockedTime on the entry, and every door refuses the person while it is set — a password, a session, a token grant, a Kerberos AS-REQ — and everything they held is ended when it is written. active: true enables them again; a resource that leaves active out leaves the account as it was.",
+  "etag": "NO ETag AND NO changePassword, both advertised as unsupported rather than half-implemented. A version built over a timestamp with one-second resolution would be a concurrency control a client trusts and that is wrong; and no password in this service is checked, so there is none to change.",
+  "member": "A MEMBER THAT NAMES NOTHING IS REFUSED (400 invalidValue). A group lists only people, groups and applications that are there, and deleting one takes it out of every group that listed it."
+ },
+ "endpoints": [
+  {
+   "method": "GET",
+   "path": "/scim/v2/ServiceProviderConfig",
+   "what": "What this server supports. Read it first."
+  },
+  {
+   "method": "GET",
+   "path": "/scim/v2/ResourceTypes",
+   "what": "User and Group."
+  },
+  {
+   "method": "GET",
+   "path": "/scim/v2/Schemas",
+   "what": "The core User and Group schemas, and the enterprise User extension."
+  },
+  {
+   "method": "GET",
+   "path": "/scim/v2/Users",
+   "what": "The list, with ?filter, ?sortBy, ?startIndex, ?count, ?attributes."
+  },
+  {
+   "method": "POST",
+   "path": "/scim/v2/Users",
+   "what": "Create."
+  },
+  {
+   "method": "POST",
+   "path": "/scim/v2/Users/.search",
+   "what": "The same query as a POST body, for a filter too long for a URL."
+  },
+  {
+   "method": "GET",
+   "path": "/scim/v2/Users/{id}",
+   "what": "One user."
+  },
+  {
+   "method": "PUT",
+   "path": "/scim/v2/Users/{id}",
+   "what": "Replace."
+  },
+  {
+   "method": "PATCH",
+   "path": "/scim/v2/Users/{id}",
+   "what": "Modify (section 3.5.2), path grammar and all."
+  },
+  {
+   "method": "DELETE",
+   "path": "/scim/v2/Users/{id}",
+   "what": "Delete."
+  },
+  {
+   "method": "(the same seven)",
+   "path": "/scim/v2/Groups",
+   "what": "Groups, whose members are resolved from member, uniqueMember and memberUid alike."
+  },
+  {
+   "method": "POST",
+   "path": "/scim/v2/.search",
+   "what": "A query across BOTH resource types at once."
+  },
+  {
+   "method": "POST",
+   "path": "/scim/v2/Bulk",
+   "what": "Up to {{n}} operations in one request."
+  },
+  {
+   "method": "GET / PUT / PATCH / DELETE",
+   "path": "/scim/v2/Me",
+   "what": "The subject this request authenticated as (section 3.11), delegated to the same User handlers. 501 when nothing authenticated, and on POST; 404 when the credential names somebody with no entry here."
+  },
+  {
+   "method": "POST",
+   "path": "/.well-known/hoba/register",
+   "what": "Register a HOBA public key (RFC 7486 section 7). Unauthenticated on purpose — it is how a caller gets a credential. GET describes it."
+  }
+ ],
+ "negatives": [
+  {
+   "key": "noCredential",
+   "what": "A request with no credential",
+   "answer": "401, with a WWW-Authenticate header per offered scheme — RFC 7644 section 2 makes that header a SHALL. The discovery endpoints are exempt unless scim.authDiscovery is on."
+  },
+  {
+   "key": "wrongScope",
+   "what": "An access token with the wrong scope for the operation",
+   "answer": "403 with WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"{{write}}\". Reads need \"{{read}}\" and writes need \"{{write}}\"; neither implies the other."
+  },
+  {
+   "key": "foreignToken",
+   "what": "An access token this service did not issue, or one that was revoked",
+   "answer": "401. These endpoints verify the signature, unlike the OID4VCI credential endpoints, which accept a foreign token: a scope on a token nobody verified is a permission its holder wrote for themselves."
+  },
+  {
+   "key": "refusedPassword",
+   "what": "Basic with the password \"{{password}}\"",
+   "answer": "401 — the same reserved value every other family here refuses."
+  },
+  {
+   "key": "digest",
+   "what": "Digest with a wrong password, a stale nonce, or a repeated nc",
+   "answer": "401 three ways: the password really is checked here, a stale nonce carries stale=true (which a conforming client retries silently), and a replayed nonce count does NOT — it was a valid credential and has been seen before, which is a different sentence."
+  },
+  {
+   "key": "hoba",
+   "what": "A HOBA signature that does not verify, or a reused (kid, challenge, nonce)",
+   "answer": "401. The signature is really verified — RSA-SHA256 over RFC 7486 section 5's length-prefixed blob — and the challenge may be REUSED until its max-age, so what is refused as a replay is the triple and not the challenge."
+  },
+  {
+   "key": "otherScheme",
+   "what": "A credential in a scheme this service does not offer",
+   "answer": "401 naming the ones it does. An access token in the query string is refused separately, by the same check /oauth2/userinfo uses."
+  },
+  {
+   "key": "meAlias",
+   "what": "GET /Me with no credential, or POST /Me",
+   "answer": "501 — the alias is unavailable rather than the resource missing. A credential naming somebody with no entry gets 404."
+  },
+  {
+   "key": "refusedUsername",
+   "what": "A userName of \"{{username}}\"",
+   "answer": "400 invalidValue — the same reserved value the password grant, WS-Trust, the WS-Federation sign-in screen and every LDAP bind here refuse."
+  },
+  {
+   "key": "duplicate",
+   "what": "A second user with a userName somebody already has",
+   "answer": "409 uniqueness."
+  },
+  {
+   "key": "specialCharacter",
+   "what": "A userName or displayName carrying an RFC 4514 special character (a comma, a quote, a plus, a hash, a semicolon, an equals, an angle bracket or a backslash)",
+   "answer": "400 invalidValue — the entry's DN is built from the name, so a name carrying one would produce an entry the other doors cannot name. It is the SAME refusal the console and the management API give, from the same rule; an ldapadd can still create such an entry with the escaping written out."
+  },
+  {
+   "key": "dnShaped",
+   "what": "A userName that is DN-shaped or DID-shaped",
+   "answer": "400 invalidValue — an entry named by a distinguished name gets here by presenting a client certificate and one named by a decentralized identifier by presenting that, so there is nothing to create one from by hand. Also the console's and the management API's answer, from the same function."
+  },
+  {
+   "key": "unknownId",
+   "what": "An id that names nothing",
+   "answer": "404."
+  },
+  {
+   "key": "badFilter",
+   "what": "A filter this server cannot evaluate",
+   "answer": "400 invalidFilter — refused rather than answered with an empty list, because \"no results\" and \"I could not read your filter\" are different answers."
+  },
+  {
+   "key": "meMethod",
+   "what": "Any method on /Me",
+   "answer": "501."
+  }
+ ],
+ "description": {
+  "store": "The embedded LDAP directory in this process. There is no second store and no cache: a SCIM POST and an ldapadd write the same entry, and a person provisioned here appears on /admin/users, in an ldapsearch, and in the attributes their access token carries.",
+  "identifiersWhy": "RFC 7643 section 3.1 asks for an opaque, server-assigned, unique identifier that is never reassigned. It was the entry's DN until 2026-09-14, and a rename reassigned it. The entryUUID is assigned when the entry is created, survives a rename, and is the same value a person's token carries in `sub` as urn:uuid:<value>. A DN presented as an id still resolves, for a client that stored one before the change. Member and manager values are ids too, and are stored as the DNs LDAP holds.",
+  "mapping": "Which LDAP attribute each SCIM member is. The whole table, with the schema document that defines each attribute, is on /admin/scim."
+ },
+ "mapping": {
+  "user": [
+   {
+    "scim": "userName",
+    "ldap": "uid",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": true,
+    "schema": "RFC 4519 2.39",
+    "note": "The SCIM uniqueness constraint. It is the RDN of an auto-created entry, so for anybody this service authenticated it is also their sign-in name — but it is NOT the SCIM id, which is the entry's entryUUID."
+   },
+   {
+    "scim": "externalId",
+    "ldap": "scimExternalId",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (no standard type)",
+    "note": "The provisioning client's own identifier for this person. Stored verbatim and read by nothing here."
+   },
+   {
+    "scim": "name.formatted",
+    "ldap": "cn",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.3",
+    "note": ""
+   },
+   {
+    "scim": "name.familyName",
+    "ldap": "sn",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.32",
+    "note": ""
+   },
+   {
+    "scim": "name.givenName",
+    "ldap": "givenName",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.6",
+    "note": ""
+   },
+   {
+    "scim": "displayName",
+    "ldap": "displayName",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.3",
+    "note": ""
+   },
+   {
+    "scim": "title",
+    "ldap": "title",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.38",
+    "note": ""
+   },
+   {
+    "scim": "name.honorificPrefix",
+    "ldap": "schacPersonalTitle",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "SCHAC 1.5.0",
+    "note": ""
+   },
+   {
+    "scim": "userType",
+    "ldap": "employeeType",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.5",
+    "note": ""
+   },
+   {
+    "scim": "preferredLanguage",
+    "ldap": "preferredLanguage",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.10",
+    "note": ""
+   },
+   {
+    "scim": "profileUrl",
+    "ldap": "labeledURI",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2079 2",
+    "note": ""
+   },
+   {
+    "scim": "active",
+    "ldap": "pwdAccountLockedTime",
+    "kind": "lock",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "draft-behera-ldap-password-policy 5.3.3 (inverted)",
+    "note": "DISABLES THE ACCOUNT. false writes the administrative lock 000001010000Z and ends everything the person holds; every door then refuses them. true removes it. Not sent: unchanged."
+   },
+   {
+    "scim": "emails",
+    "ldap": "mail",
+    "kind": "multi",
+    "type": "work",
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4524 2.16",
+    "note": ""
+   },
+   {
+    "scim": "phoneNumbers",
+    "ldap": "telephoneNumber",
+    "kind": "multi",
+    "type": "work",
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.35",
+    "note": ""
+   },
+   {
+    "scim": "phoneNumbers",
+    "ldap": "mobile",
+    "kind": "multi",
+    "type": "mobile",
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4524 2.18",
+    "note": ""
+   },
+   {
+    "scim": "addresses.streetAddress",
+    "ldap": "street",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.34",
+    "note": ""
+   },
+   {
+    "scim": "addresses.locality",
+    "ldap": "l",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.16",
+    "note": ""
+   },
+   {
+    "scim": "addresses.region",
+    "ldap": "st",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.33",
+    "note": ""
+   },
+   {
+    "scim": "addresses.postalCode",
+    "ldap": "postalCode",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.24",
+    "note": ""
+   },
+   {
+    "scim": "addresses.country",
+    "ldap": "c",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.2",
+    "note": ""
+   },
+   {
+    "scim": "addresses.formatted",
+    "ldap": "postalAddress",
+    "kind": "complex",
+    "type": null,
+    "parent": "addresses",
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.23",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber",
+    "ldap": "employeeNumber",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.6",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+    "ldap": "departmentNumber",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.4",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:organization",
+    "ldap": "o",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.19",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:division",
+    "ldap": "ou",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.20",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:manager.value",
+    "ldap": "manager",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 2798 2.9",
+    "note": "A DN in the directory and an id in SCIM, translated both ways by the SCIM handlers since the id became the entryUUID (2026-09-14). A value naming no entry is kept as it was sent."
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:salutation",
+    "ldap": "salutation",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:birthFamilyName",
+    "ldap": "birthFamilyName",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:birthGivenName",
+    "ldap": "birthGivenName",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:birthMiddleName",
+    "ldap": "birthMiddleName",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:alsoKnownAs",
+    "ldap": "alsoKnownAs",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:placeOfBirthCountry",
+    "ldap": "placeOfBirthCountry",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:placeOfBirthRegion",
+    "ldap": "placeOfBirthRegion",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:placeOfBirthLocality",
+    "ldap": "placeOfBirthLocality",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#128; no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:User:federationLinks",
+    "ldap": "federationLink",
+    "kind": "links",
+    "type": null,
+    "parent": null,
+    "extension": true,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (#109; no standard type)",
+    "note": "Which federation partners' subjects sign this person in, each { relationship, issuer, subject } — issuer optional on the way in, the relationship's fedPeer. NOT SENT: unchanged, so a provisioning client that knows nothing of this extension cannot unlink anybody by leaving it out. Sent, even empty: replaced, and every link removed ends the sessions that partner signed the person in to. A link another person carries is refused 409."
+   },
+   {
+    "scim": "groups",
+    "ldap": "(member, uniqueMember, memberUid on the group)",
+    "kind": "derived",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": true,
+    "required": false,
+    "schema": "RFC 4519 2.17, 2.40; RFC 2307 2.3",
+    "note": "READ-ONLY, as RFC 7643 section 4.1.2 requires. Membership is a fact about the GROUP's entry, so it is changed through a Group resource and never through a User one. Resolved by ldap_server.js's groupsOfUser(), which is the same function the groups claim reads — so a token and a SCIM resource cannot disagree about who is in what."
+   },
+   {
+    "scim": "meta.created",
+    "ldap": "createTimestamp",
+    "kind": "derived",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": true,
+    "required": false,
+    "schema": "RFC 4512 3.4",
+    "note": ""
+   },
+   {
+    "scim": "meta.lastModified",
+    "ldap": "modifyTimestamp",
+    "kind": "derived",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": true,
+    "required": false,
+    "schema": "RFC 4512 3.4",
+    "note": ""
+   }
+  ],
+  "group": [
+   {
+    "scim": "displayName",
+    "ldap": "cn",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": true,
+    "schema": "RFC 4519 2.3",
+    "note": ""
+   },
+   {
+    "scim": "externalId",
+    "ldap": "scimExternalId",
+    "kind": "single",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "this service's own (no standard type)",
+    "note": ""
+   },
+   {
+    "scim": "members",
+    "ldap": "member",
+    "kind": "members",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": false,
+    "required": false,
+    "schema": "RFC 4519 2.17",
+    "note": "READ resolves member, uniqueMember and memberUid alike; WRITE puts a new value in `member`, since a SCIM member id is a DN. A dangling member — a DN nothing is stored at — is returned as a member, because the group saying so is the fact; the directory has refused a new one since 2026-11-10, so only an older store holds one."
+   },
+   {
+    "scim": "meta.created",
+    "ldap": "createTimestamp",
+    "kind": "derived",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": true,
+    "required": false,
+    "schema": "RFC 4512 3.4",
+    "note": ""
+   },
+   {
+    "scim": "meta.lastModified",
+    "ldap": "modifyTimestamp",
+    "kind": "derived",
+    "type": null,
+    "parent": null,
+    "extension": false,
+    "readOnly": true,
+    "required": false,
+    "schema": "RFC 4512 3.4",
+    "note": ""
+   }
+  ]
+ },
+ "operations": [
+  {
+   "operation": "create",
+   "label": "Create",
+   "method": "POST",
+   "what": "A resource was created (RFC 7644 section 3.3)."
+  },
+  {
+   "operation": "list",
+   "label": "List",
+   "method": "GET",
+   "what": "A collection was queried (section 3.4.2), with or without a filter."
+  },
+  {
+   "operation": "read",
+   "label": "Read",
+   "method": "GET",
+   "what": "One resource was retrieved by id (section 3.4.1)."
+  },
+  {
+   "operation": "search",
+   "label": "Search",
+   "method": "POST",
+   "what": "A query sent as a POST to .search (section 3.4.3), which is what a client uses when its filter is too long for a URL."
+  },
+  {
+   "operation": "replace",
+   "label": "Replace",
+   "method": "PUT",
+   "what": "A whole resource was replaced (section 3.5.1)."
+  },
+  {
+   "operation": "modify",
+   "label": "Modify",
+   "method": "PATCH",
+   "what": "A PATCH was applied (section 3.5.2). The operation a provisioning client uses most, and the one whose path grammar is hardest to get right — which is why this service does not implement it itself."
+  },
+  {
+   "operation": "delete",
+   "label": "Delete",
+   "method": "DELETE",
+   "what": "A resource was deleted (section 3.6)."
+  },
+  {
+   "operation": "bulk",
+   "label": "Bulk",
+   "method": "POST",
+   "what": "A BulkRequest was applied (section 3.7). The operations INSIDE it are counted individually as well, so one bulk of five creates is one bulk row and five create rows — which is the honest reading and is said on the page, because a reader adding the column up will otherwise find it does not tally."
+  },
+  {
+   "operation": "discovery",
+   "label": "Discovery",
+   "method": "GET",
+   "what": "ServiceProviderConfig, ResourceTypes or Schemas (section 4). What a client reads before it does anything else, and the one thing here that touches no directory entry."
+  },
+  {
+   "operation": "unknown",
+   "label": "Unknown path",
+   "method": "",
+   "what": "A request to a path under /scim/v2 that names no endpoint, answered 404 in the SCIM Error schema (RFC 7644 section 3.12) rather than by express as an HTML page (#206)."
+  }
+ ],
+ "resourceTypes": [
+  "User",
+  "Group",
+  "Bulk",
+  "ServiceProviderConfig",
+  "ResourceType",
+  "Schema",
+  "Self",
+  "None"
+ ],
+ "protocolEndpoints": [
+  {
+   "name": "What the SCIM surface is",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim",
+   "route": "/scim"
+  },
+  {
+   "name": "What this SCIM server supports",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim/v2/ServiceProviderConfig",
+   "route": "/scim/v2/ServiceProviderConfig"
+  },
+  {
+   "name": "The resource types",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim/v2/ResourceTypes",
+   "route": "/scim/v2/ResourceTypes"
+  },
+  {
+   "name": "One resource type",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim/v2/ResourceTypes/{id}",
+   "route": "/scim/v2/ResourceTypes/:id"
+  },
+  {
+   "name": "The schemas",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim/v2/Schemas",
+   "route": "/scim/v2/Schemas"
+  },
+  {
+   "name": "One schema",
+   "methods": [
+    "GET"
+   ],
+   "url": "/scim/v2/Schemas/{id}",
+   "route": "/scim/v2/Schemas/:id"
+  },
+  {
+   "name": "Users: list and create",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/scim/v2/Users",
+   "route": "/scim/v2/Users"
+  },
+  {
+   "name": "Users: search by POST",
+   "methods": [
+    "POST"
+   ],
+   "url": "/scim/v2/Users/.search",
+   "route": "/scim/v2/Users/.search"
+  },
+  {
+   "name": "One user: read, replace, modify, delete",
+   "methods": [
+    "DELETE",
+    "GET",
+    "PATCH",
+    "PUT"
+   ],
+   "url": "/scim/v2/Users/{id}",
+   "route": "/scim/v2/Users/:id"
+  },
+  {
+   "name": "Groups: list and create",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/scim/v2/Groups",
+   "route": "/scim/v2/Groups"
+  },
+  {
+   "name": "Groups: search by POST",
+   "methods": [
+    "POST"
+   ],
+   "url": "/scim/v2/Groups/.search",
+   "route": "/scim/v2/Groups/.search"
+  },
+  {
+   "name": "One group: read, replace, modify, delete",
+   "methods": [
+    "DELETE",
+    "GET",
+    "PATCH",
+    "PUT"
+   ],
+   "url": "/scim/v2/Groups/{id}",
+   "route": "/scim/v2/Groups/:id"
+  },
+  {
+   "name": "Search across both resource types",
+   "methods": [
+    "POST"
+   ],
+   "url": "/scim/v2/.search",
+   "route": "/scim/v2/.search"
+  },
+  {
+   "name": "Bulk",
+   "methods": [
+    "POST"
+   ],
+   "url": "/scim/v2/Bulk",
+   "route": "/scim/v2/Bulk"
+  },
+  {
+   "name": "/Me, the authenticated subject",
+   "methods": [
+    "DELETE",
+    "GET",
+    "PATCH",
+    "POST",
+    "PUT"
+   ],
+   "url": "/scim/v2/Me",
+   "route": "/scim/v2/Me"
+  },
+  {
+   "name": "Register a HOBA public key",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/.well-known/hoba/register",
+   "route": "/.well-known/hoba/register"
+  }
+ ]
+}

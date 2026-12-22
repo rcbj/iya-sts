@@ -466,6 +466,19 @@ families. They are not global. `tests/no_periodic_timers.js`'s rule becomes a
 Clippy `disallowed_methods` entry on `tokio::time::interval` and on spawning a
 sleep loop outside `sts-cluster`.
 
+### 4.4a A protocol family in the runtime is one file (2026-12-22)
+
+`bins/sts-runtime/src/family_<name>.rs` implements its crate's ports and the
+trait `Family` (`family.rs`): `routes()`, `jobs()`, `listeners()`, and
+`admin()` for its console page's operations. **Adding one is that file, a
+line in `family::declare()`, a `mod` in `main.rs` and its crate in
+`Cargo.toml`**; `stack.rs` names no family. `FamilyDeps` is what it is given,
+and `Shared` adds the registers, the access policy (`family_gate.rs`) and
+the directory. A write to the directory is ONE `Door::act`: the closure
+refuses first, then writes, and runs again where another door wrote
+meanwhile. A request that reaches `act` runs on the blocking pool, never on
+a crypto or a request thread. A port nothing implements yet refuses.
+
 ### 4.5 Code style in Rust
 
 * **The parent project's logging rule.** Every named function is entered and

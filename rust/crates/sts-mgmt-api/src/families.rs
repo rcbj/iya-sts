@@ -58,6 +58,7 @@ pub fn family_of(path: &str) -> &'static str {
         "acme" => "acme",
         "est" => "est",
         "scep" => "scep",
+        "scim" => "scim",
         _ => "",
     }
 }

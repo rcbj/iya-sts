@@ -20588,24 +20588,15 @@
    ],
    "sharedWith": {}
   },
-  "/admin/cert-issuance": {
+  "/admin/registration": {
    "groups": [
-    "ACME",
-    "EST",
-    "SCEP",
-    "SPIFFE"
+    "Self-service"
    ],
    "sharedWith": {}
   },
-  "/admin/pki": {
+  "/admin/oauth2": {
    "groups": [
-    "PKI"
-   ],
-   "sharedWith": {}
-  },
-  "/admin/groups": {
-   "groups": [
-    "Group claim"
+    "OAuth 2.0 / OIDC"
    ],
    "sharedWith": {}
   },
@@ -20616,58 +20607,124 @@
    ],
    "sharedWith": {}
   },
-  "/admin/oauth2": {
+  "/admin/debugger": {
    "groups": [
-    "OAuth 2.0 / OIDC"
+    "Protocol debugger"
    ],
    "sharedWith": {}
   },
-  "/admin/vc": {
+  "/admin/applications": {
    "groups": [
-    "OID4VCI",
-    "OID4VP",
-    "Person DIDs",
-    "W3C VC API"
+    "Applications"
    ],
    "sharedWith": {}
   },
-  "/admin/totp": {
+  "/admin/federation": {
    "groups": [
-    "Second-factor requirement",
-    "TOTP MFA"
+    "Federation"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/oidfed": {
+   "groups": [
+    "OpenID Federation"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/xacml": {
+   "groups": [
+    "XACML",
+    "AuthZEN"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/uma": {
+   "groups": [
+    "UMA"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/pki": {
+   "groups": [
+    "PKI"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/saml2": {
+   "groups": [
+    "SAML",
+    "SAML 2.0 assertions",
+    "SAML 1.1 assertions",
+    "SAML 2.0",
+    "SAML 1.1",
+    "WS-Federation assertions"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/token-lifetimes": {
+   "groups": [
+    "OAuth 2.0 / OIDC per-client"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/wstrust": {
+   "groups": [
+    "WS-Trust"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/wsfed": {
+   "groups": [
+    "WS-Federation"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/listeners": {
+   "groups": [
+    "Custom listeners",
+    "HTTP connections",
+    "TLS",
+    "Certificate sign-in",
+    "Listeners",
+    "Listener: Main port",
+    "Listener: LDAPS",
+    "Listener: Protocol debugger",
+    "Outbound TLS",
+    "Listener: SPIRE Server API",
+    "Listener: SPIFFE Broker API",
+    "Listener: Channel between cells",
+    "Listener: Revocation (plain HTTP)"
    ],
    "sharedWith": {
-    "Second-factor requirement": [
+    "Certificate sign-in": [
      {
-      "path": "/admin/webauthn",
-      "label": "WebAuthn"
+      "path": "/admin/piv",
+      "label": "PIV"
      }
     ]
    }
   },
-  "/admin/backup-codes": {
+  "/admin/malware-scanning": {
    "groups": [
-    "Backup codes"
+    "Malware scanning"
    ],
    "sharedWith": {}
   },
-  "/admin/webauthn": {
+  "/admin/portal-pages": {
    "groups": [
-    "Second-factor requirement",
-    "WebAuthn"
+    "Portal pages"
    ],
-   "sharedWith": {
-    "Second-factor requirement": [
-     {
-      "path": "/admin/totp",
-      "label": "TOTP MFA"
-     }
-    ]
-   }
+   "sharedWith": {}
   },
-  "/admin/hardware-tokens-settings": {
+  "/admin/csp-reports": {
    "groups": [
-    "Hardware tokens"
+    "CSP reports"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/account-review": {
+   "groups": [
+    "Account review"
    ],
    "sharedWith": {}
   },
@@ -20685,27 +20742,12 @@
     ]
    }
   },
-  "/admin/yubiotp": {
+  "/admin/vc": {
    "groups": [
-    "YubiKey OTP"
-   ],
-   "sharedWith": {}
-  },
-  "/admin/oath-tokens": {
-   "groups": [
-    "OATH tokens"
-   ],
-   "sharedWith": {}
-  },
-  "/admin/ssh-user-ca": {
-   "groups": [
-    "SSH user certificates"
-   ],
-   "sharedWith": {}
-  },
-  "/admin/openpgp-settings": {
-   "groups": [
-    "OpenPGP"
+    "OID4VCI",
+    "OID4VP",
+    "Person DIDs",
+    "W3C VC API"
    ],
    "sharedWith": {}
   },
@@ -20733,15 +20775,187 @@
    ],
    "sharedWith": {}
   },
-  "/admin/wstrust": {
+  "/admin/cells": {
    "groups": [
-    "WS-Trust"
+    "Cells"
    ],
    "sharedWith": {}
   },
-  "/admin/wsfed": {
+  "/admin/keys": {
    "groups": [
-    "WS-Federation"
+    "Signing keys"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/scheduler": {
+   "groups": [
+    "Scheduler"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/mail": {
+   "groups": [
+    "Mail"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/attribute-sources": {
+   "groups": [
+    "Attribute sources"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/device-registration": {
+   "groups": [
+    "Devices"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/scim": {
+   "groups": [
+    "SCIM",
+    "SCIM client"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/ssf": {
+   "groups": [
+    "SSF",
+    "CAEP",
+    "RISC"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/risk": {
+   "groups": [
+    "Risk"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/roles": {
+   "groups": [
+    "Roles"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/totp": {
+   "groups": [
+    "Second-factor requirement",
+    "TOTP MFA"
+   ],
+   "sharedWith": {
+    "Second-factor requirement": [
+     {
+      "path": "/admin/webauthn",
+      "label": "WebAuthn"
+     }
+    ]
+   }
+  },
+  "/admin/gnap": {
+   "groups": [
+    "GNAP"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/cert-issuance": {
+   "groups": [
+    "ACME",
+    "EST",
+    "SCEP",
+    "SPIFFE"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/webauthn": {
+   "groups": [
+    "Second-factor requirement",
+    "WebAuthn"
+   ],
+   "sharedWith": {
+    "Second-factor requirement": [
+     {
+      "path": "/admin/totp",
+      "label": "TOTP MFA"
+     }
+    ]
+   }
+  },
+  "/admin/backup-codes": {
+   "groups": [
+    "Backup codes"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/groups": {
+   "groups": [
+    "Group claim"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/audit": {
+   "groups": [
+    "Audit log"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/audit-export": {
+   "groups": [
+    "Audit export"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/sign-in-appearance": {
+   "groups": [
+    "Sign-in appearance"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/users": {
+   "groups": [
+    "Profile photos"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/openpgp-settings": {
+   "groups": [
+    "OpenPGP"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/hardware-tokens-settings": {
+   "groups": [
+    "Hardware tokens"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/yubiotp": {
+   "groups": [
+    "YubiKey OTP"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/oath-tokens": {
+   "groups": [
+    "OATH tokens"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/ssh-user-ca": {
+   "groups": [
+    "SSH user certificates"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/delegation-settings": {
+   "groups": [
+    "Delegation"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/logout": {
+   "groups": [
+    "Logout"
    ],
    "sharedWith": {}
   },

@@ -109,6 +109,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// The protocol families that are one file each (`family.rs`).
+    pub families: crate::family::Families,
     /// The audit log (`common/audit.js`).
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
@@ -934,7 +936,7 @@ impl Stack {
                 tokens: Some(tokens),
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
-                surfaces,
+                surfaces: surfaces.clone(),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
@@ -971,6 +973,34 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
+        // one line of `family::declare()`; none is named here.
+        let families = crate::family::declare(crate::family::FamilyDeps {
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: registry.clone(),
+            lifecycle: lifecycle.clone(),
+            handles: handles.clone(),
+            persistence: persistence.clone(),
+            live: directory.clone(),
+            threads: threads.clone(),
+            http: http.clone(),
+            surfaces: surfaces.clone(),
+            audit: audit.clone(),
+            claims: enroll_claims.clone(),
+            oauth: oauth.clone(),
+            sessions: signin.sessions.clone(),
+            credentials: signin.signin.credentials.clone(),
+            limits: signin.signin.limits.clone(),
+            records: records.clone(),
+            logout: logout.logout.clone(),
+            serial: admin_stack.serial.clone(),
+        });
+        for job in families.jobs() {
+            scheduler.register(job)?;
+        }
+        admin_stack.families.set_protocols(families.clone());
+        let authn_routes = authn_routes.merge(families.routes());
         // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
         // declared before the store opens.
         let saml = crate::saml::SamlStack::declare(
@@ -1028,6 +1058,7 @@ impl Stack {
             listener_keys,
             node_name,
             saml,
+            families,
             audit,
             audit_ring,
         })
