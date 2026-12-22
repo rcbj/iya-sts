@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod appconfig;
+pub mod counters;
 pub mod errors;
 pub mod log;
 pub mod mode;

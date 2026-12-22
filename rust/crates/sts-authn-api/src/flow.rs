@@ -658,7 +658,7 @@ impl SignIn {
     // -------------------------------------------------------------------
 
     /// `mechanismsFor(username)`'s members the screen reads: the keys and
-    /// their uses (`keyUses()`), the authenticator app and its detail, the
+    /// their uses (`keyUses()`), the one-time codes of each kind, the
     /// recovery codes, `mfaRequired` and `secondFactor`. The emailed
     /// factor (#64) is held by nobody until its slice lands — it is off
     /// unless the authentication policy allows it.
@@ -678,26 +678,24 @@ impl SignIn {
         } else {
             0
         };
-        let totp = self.credentials.totp_of(name);
-        let detail = totp.as_ref().map(|t| {
-            json!({ "enrolledAt": t.get("enrolledAt").cloned().unwrap_or(json!(0)),
-                    "digits": t.get("digits").cloned().unwrap_or(json!(0)),
-                    "period": t.get("period").cloned().unwrap_or(json!(0)),
-                    "unusable": truthy(t.get("unusable")) })
-        });
         let backup = self.credentials.backup_code_status(name);
-        json!({
+        let codes = self.credentials.one_time_code_mechanisms(name);
+        let one_time_code = truthy(codes.get("oneTimeCode"));
+        let mut out = json!({
             "username": name,
             "primaryKeys": held_count(primary),
             "mfaKeys": held_count(mfa),
-            "totp": totp.is_some(),
-            "totpDetail": detail.unwrap_or(Json::Null),
             "backupCodes": backup,
-            "mfaRequired": mfa > 0 || totp.is_some(),
+            "mfaRequired": mfa > 0 || one_time_code,
+            // `totp` is the one-time code STEP, whichever kind answers it.
             "secondFactor": if mfa > 0 { "webauthn" }
-                            else if totp.is_some() { "totp" } else { "" },
+                            else if one_time_code { "totp" } else { "" },
             "mailFactor": { "held": "" },
-        })
+        });
+        if let (Some(o), Json::Object(codes)) = (out.as_object_mut(), codes) {
+            o.extend(codes);
+        }
+        out
     }
 
     // -------------------------------------------------------------------
@@ -997,12 +995,15 @@ impl SignIn {
         }
         let mut breached_at_sign_in = false;
         if !passwordless {
-            let allowed = self.limits.attempt(
-                "sign-in",
-                &call.request.address,
-                &username,
-                &Limit::from_json(&Json::Null),
-            );
+            let allowed = self
+                .limits
+                .attempt_shared(
+                    "sign-in",
+                    &call.request.address,
+                    &username,
+                    &Limit::from_json(&Json::Null),
+                )
+                .await;
             if !allowed.ok() {
                 let kind = text(allowed.value.get("kind"));
                 tracing::warn!(
@@ -1082,12 +1083,9 @@ impl SignIn {
                     .marked(code),
                 );
             }
-            self.limits.succeeded(
-                "sign-in",
-                &call.request.address,
-                &username,
-                false,
-            );
+            self.limits
+                .succeeded_shared("sign-in", &call.request.address, &username)
+                .await;
             self.limits.forget_failures(&username).await;
             if self.facts.setting("risk.breachCheckAtSignIn")
                 != Json::Bool(false)
@@ -1403,13 +1401,13 @@ impl SignIn {
         if !factor.is_empty() {
             self.stores.pending.delete(&id);
             let mfa_id = self.facts.random_id(24);
-            let holds_totp = truthy(enrolled.get("totp"));
+            let holds_code = truthy(enrolled.get("oneTimeCode"));
             // NO OTHER WAY ROUND ON A PASSWORDLESS STEP: a one-time code is
             // never a first factor, and a link drawn only for a person who
             // holds one says what they hold.
             let alternate = if force_key || passwordless {
                 ""
-            } else if factor == "webauthn" && holds_totp {
+            } else if factor == "webauthn" && holds_code {
                 "totp"
             } else if factor == "totp" && mfa_keys > 0.0 {
                 "webauthn"
@@ -1533,6 +1531,12 @@ impl SignIn {
         let allows = |factor: &str| match factor {
             "webauthn" => allowed.iter().any(|a| a == "securityKey"),
             "backup" => allowed.iter().any(|a| a == "recoveryCode"),
+            // One step for three kinds: asked for where any is listed. The
+            // kind that answered is the event's, and the issuance policy
+            // holds that to the list.
+            "totp" => allowed
+                .iter()
+                .any(|a| ["totp", "hotp", "yubico-otp"].contains(&a.as_str())),
             other => allowed.iter().any(|a| a == other),
         };
         let alternate = text(step.get("alternate"));
@@ -1746,7 +1750,8 @@ impl SignIn {
                 {
                     return Err(p);
                 }
-                if !truthy(self.mechanisms_for(&username).get("totp")) {
+                let held = self.mechanisms_for(&username);
+                if !truthy(held.get("oneTimeCode")) {
                     tracing::info!(
                         "authn: a one-time code screen was asked for \"{}\", \
                          who has no authenticator enrolled. Refused.",
@@ -1895,17 +1900,30 @@ impl SignIn {
                                "clientDisplay": self.facts.client_display(&application) });
         match page {
             "totp" => {
-                let detail =
-                    self.mechanisms_for(&username)["totpDetail"].clone();
-                let or = |k: &str, d: i64| {
-                    let n = number(detail.get(k));
-                    if n.is_finite() && n != 0.0 {
-                        num(n)
+                let held = self.mechanisms_for(&username);
+                let (app, token) = (&held["totpDetail"], &held["hotpDetail"]);
+                let digits = |detail: &Json| {
+                    let n = number(detail.get("digits"));
+                    if n.is_finite() {
+                        n
                     } else {
-                        json!(d)
+                        0.0
                     }
                 };
-                view["totp"] = json!({ "digits": or("digits", 6), "period": or("period", 30) });
+                // Where both an app and a token are held, the field takes
+                // the longer code of the two.
+                let longest = digits(app).max(digits(token));
+                let period = number(app.get("period"));
+                view["totp"] = json!({
+                    "digits": if longest > 0.0 { num(longest) } else { json!(6) },
+                    "period": if period.is_finite() && period != 0.0 {
+                        num(period)
+                    } else {
+                        json!(30)
+                    },
+                    // A token is held, so the page offers its two-code
+                    // resynchronisation.
+                    "hotp": !token.is_null() });
             }
             "password" => {
                 let mut amr = SignIn::first_amr_of(&step);
@@ -2074,27 +2092,44 @@ impl SignIn {
 
     /// `mfaTotpAct(req, res, mfaId, body)` and `finishTotp()`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn mfa_totp_act(&self, call: &Call, id: &str, code: &str) -> Outcome {
+    pub async fn mfa_totp_act(
+        &self,
+        call: &Call,
+        id: &str,
+        code: &str,
+        next: &str,
+    ) -> Outcome {
         let step = match self.code_step_of(id, "a one-time code") {
             Ok(s) => s,
             Err(a) => return Outcome::Answered(a),
         };
         let username = text(step.get("username"));
-        if let Some(refused) = self.rate_limited(
-            "mfa-code",
-            call,
-            &username,
-            codes::STS_AUTHN_0040,
-            "one-time code",
-        ) {
+        if let Some(refused) = self
+            .rate_limited(
+                "mfa-code",
+                call,
+                &username,
+                codes::STS_AUTHN_0040,
+                "one-time code",
+            )
+            .await
+        {
             return Outcome::Answered(refused);
         }
-        let verdict = match self.credentials.verify_totp(
-            &username,
-            &json!(code),
-            None,
-            None,
-        ) {
+        // Two codes are a RESYNCHRONISATION: a token pressed past the
+        // look-ahead is found again from two in a row, behind the same
+        // budget. Offered here because somebody whose only second factor is
+        // that token cannot reach the portal to do it.
+        let checked = if next.is_empty() {
+            self.credentials
+                .verify_one_time_code(&username, &json!(code))
+                .await
+        } else {
+            self.credentials
+                .resync_hotp(&username, &json!(code), &json!(next))
+                .await
+        };
+        let verdict = match checked {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(
@@ -2122,12 +2157,9 @@ impl SignIn {
                 "one-time code",
             ));
         }
-        self.limits.succeeded(
-            "mfa-code",
-            &call.request.address,
-            &username,
-            false,
-        );
+        self.limits
+            .succeeded_shared("mfa-code", &call.request.address, &username)
+            .await;
         self.stores.mfa.delete(id);
         if truthy(step.get("thenEnrol")) {
             return Outcome::Unported("thenEnrol");
@@ -2135,7 +2167,11 @@ impl SignIn {
         Outcome::Answered(self.finish_step(
             call,
             step.clone(),
-            Evidence::totp_after(&step),
+            Evidence::one_time_code_after(
+                &step,
+                &text(verdict.value.get("kind")),
+                truthy(verdict.value.get("hardware")),
+            ),
         ))
     }
 
@@ -2161,13 +2197,16 @@ impl SignIn {
         } else {
             username.clone()
         };
-        if let Some(refused) = self.rate_limited(
-            "mfa-code",
-            call,
-            &bucket,
-            codes::STS_AUTHN_0042,
-            "recovery code",
-        ) {
+        if let Some(refused) = self
+            .rate_limited(
+                "mfa-code",
+                call,
+                &bucket,
+                codes::STS_AUTHN_0042,
+                "recovery code",
+            )
+            .await
+        {
             return Outcome::Answered(refused);
         }
         if passwordless {
@@ -2211,12 +2250,9 @@ impl SignIn {
                 "recovery code",
             ));
         }
-        self.limits.succeeded(
-            "mfa-code",
-            &call.request.address,
-            &bucket,
-            false,
-        );
+        self.limits
+            .succeeded_shared("mfa-code", &call.request.address, &bucket)
+            .await;
         self.stores.mfa.delete(id);
         // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE
         // ENTRY (Node's fix of 2026-11-14, #444 D12) — before either way on.
@@ -2362,7 +2398,7 @@ impl SignIn {
             .marked(code)
     }
 
-    fn rate_limited(
+    async fn rate_limited(
         &self,
         door: &str,
         call: &Call,
@@ -2370,12 +2406,15 @@ impl SignIn {
         code: ErrorCode,
         what: &str,
     ) -> Option<Answer> {
-        let allowed = self.limits.attempt(
-            door,
-            &call.request.address,
-            username,
-            &Limit::from_json(&Json::Null),
-        );
+        let allowed = self
+            .limits
+            .attempt_shared(
+                door,
+                &call.request.address,
+                username,
+                &Limit::from_json(&Json::Null),
+            )
+            .await;
         if allowed.ok() {
             return None;
         }
@@ -2410,12 +2449,15 @@ impl SignIn {
             }
         };
         let username = text(step.get("username"));
-        let allowed = self.limits.attempt(
-            "sign-in",
-            &call.request.address,
-            &username,
-            &Limit::from_json(&Json::Null),
-        );
+        let allowed = self
+            .limits
+            .attempt_shared(
+                "sign-in",
+                &call.request.address,
+                &username,
+                &Limit::from_json(&Json::Null),
+            )
+            .await;
         if !allowed.ok() {
             return Outcome::Answered(
                 SignIn::step_refused(&text(allowed.value.get("detail")), 429)
@@ -2451,12 +2493,9 @@ impl SignIn {
                     .marked(credential.code.unwrap_or(codes::STS_AUTHN_0196)),
             );
         }
-        self.limits.succeeded(
-            "sign-in",
-            &call.request.address,
-            &username,
-            false,
-        );
+        self.limits
+            .succeeded_shared("sign-in", &call.request.address, &username)
+            .await;
         self.limits.forget_failures(&username).await;
         self.stores.mfa.delete(id);
         if truthy(step.get("thenEnrol")) {

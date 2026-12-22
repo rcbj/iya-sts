@@ -76,6 +76,14 @@ pub trait CredentialDirectory: Send + Sync {
     fn read_totp(&self, name: &str) -> Hook<Option<String>>;
     /// `writeTotp(name, json)`.
     fn write_totp(&self, name: &str, value: Option<&str>) -> Hook<bool>;
+    /// `readHotp(name)`: `stsHotpCredential`'s JSON.
+    fn read_hotp(&self, name: &str) -> Hook<Option<String>>;
+    /// `writeHotp(name, json)`; `None` removes the attribute.
+    fn write_hotp(&self, name: &str, value: Option<&str>) -> Hook<bool>;
+    /// `readYubi(name)`: `stsYubiOtpCredential`'s JSON.
+    fn read_yubi(&self, name: &str) -> Hook<Option<String>>;
+    /// `writeYubi(name, json)`; `None` removes the attribute.
+    fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool>;
     /// `readBackupCodes(name)`: `stsBackupCodes`'s JSON.
     fn read_backup_codes(&self, name: &str) -> Hook<Option<String>>;
     /// `writeBackupCodes(name, json)`.

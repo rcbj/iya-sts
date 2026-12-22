@@ -36,13 +36,16 @@ use sts_credentials::webauthn::trust::{
     AndroidStatus, AttestationPorts, Metadata, Revocation,
 };
 use sts_policy::js::Object;
+use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
     WriteOutcome,
 };
+use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
+use sts_store::shadow::EntryLookup;
 
 use crate::ports::PostLogin;
 use crate::wiring::{DirectoryPorts, Environment};
@@ -58,8 +61,9 @@ fn first(
         .unwrap_or_default()
 }
 
-/// The stored passkey profiles, as `sts-policy`'s passkey kind reads them:
-/// the realm's `ou=passkeyPolicies`, read only.
+/// The stored passkey profiles and the realm's own authentication policy, as
+/// `sts-policy`'s two kinds read them: `ou=passkeyPolicies` and
+/// `cn=default,ou=authnPolicies`, read only.
 pub struct PasskeyProfiles {
     pub directory: Arc<MemoryDirectory>,
     pub registry: Arc<RealmRegistry>,
@@ -77,11 +81,78 @@ impl PasskeyProfiles {
             .unwrap_or_else(sts_core::realm::current);
         self.registry.base_dn_of(&found)
     }
+
+    /// The authentication policy kind over the stored entries.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn authn(&self) -> AuthnPolicy<'_> {
+        AuthnPolicy::new(Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        })
+    }
+
+    /// `authnPolicy.allows(mechanism, role)` in the ambient realm. The two
+    /// emailed mechanisms are allowed by nothing here: this runtime sends
+    /// no mail, and Node offers neither in a realm that cannot
+    /// (`authnPolicy.active()`).
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn authn_allows(&self, mechanism: &str, role: &str) -> bool {
+        !matches!(mechanism, "emailCode" | "emailLink")
+            && self.authn().allows(
+                &sts_core::realm::current_id(),
+                mechanism,
+                role == "primary",
+                None,
+            )
+    }
+
+    /// A value of the ambient realm's own authentication policy.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) fn authn_value(&self, key: &str) -> String {
+        let realm = sts_core::realm::current_id();
+        sts_policy::js::text(&self.authn().read(&realm, None)[key])
+    }
+
+    // The realm's own authentication policy by its DN: asked for at every
+    // factor, so the directory is not walked for it. The NAMED policies are
+    // not among the answer; nothing in this runtime resolves one yet.
+    fn authn_entries(&self, realm: &str) -> Vec<PolicyEntry> {
+        let key =
+            format!("cn=default,ou=authnpolicies,{}", self.base_of(realm))
+                .to_lowercase();
+        self.directory
+            .entry_at(realm, &key)
+            .map(policy_entry)
+            .into_iter()
+            .collect()
+    }
+}
+
+fn policy_entry(e: StoredEntry) -> PolicyEntry {
+    let mut attributes = Object::new();
+    for (k, v) in &e.attributes {
+        attributes.insert(k.clone(), json!(v));
+    }
+    let cn = first(&e.attributes, "cn");
+    PolicyEntry {
+        name: if cn.is_empty() {
+            e.dn.split(',')
+                .next()
+                .unwrap_or("")
+                .trim_start_matches("cn=")
+                .to_string()
+        } else {
+            cn
+        },
+        dn: e.dn,
+        attributes,
+    }
 }
 
 impl PolicyDirectory for PasskeyProfiles {
     fn installed(&self, container: Container) -> bool {
-        container == Container::Passkey
+        matches!(container, Container::Passkey | Container::Authn)
     }
 
     fn entries(
@@ -89,6 +160,9 @@ impl PolicyDirectory for PasskeyProfiles {
         realm: &str,
         container: Container,
     ) -> Option<Vec<PolicyEntry>> {
+        if container == Container::Authn {
+            return Some(self.authn_entries(realm));
+        }
         if container != Container::Passkey {
             return None;
         }
@@ -103,31 +177,7 @@ impl PolicyDirectory for PasskeyProfiles {
             }
             false
         });
-        let rows = held
-            .into_inner()
-            .into_iter()
-            .map(|e| {
-                let mut attributes = Object::new();
-                for (k, v) in &e.attributes {
-                    attributes.insert(k.clone(), json!(v));
-                }
-                let cn = first(&e.attributes, "cn");
-                PolicyEntry {
-                    name: if cn.is_empty() {
-                        e.dn.split(',')
-                            .next()
-                            .unwrap_or("")
-                            .trim_start_matches("cn=")
-                            .to_string()
-                    } else {
-                        cn
-                    },
-                    dn: e.dn.clone(),
-                    attributes,
-                }
-            })
-            .collect();
-        Some(rows)
+        Some(held.into_inner().into_iter().map(policy_entry).collect())
     }
 
     fn write(
@@ -331,8 +381,8 @@ impl PolicySource for Source {
         )
     }
 
-    fn authn_allows(&self, mechanism: &str, _role: &str) -> bool {
-        !matches!(mechanism, "emailCode" | "emailLink")
+    fn authn_allows(&self, mechanism: &str, role: &str) -> bool {
+        self.profiles.authn_allows(mechanism, role)
     }
 
     fn person_attribute_values(

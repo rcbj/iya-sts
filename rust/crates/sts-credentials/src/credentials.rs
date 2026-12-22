@@ -24,12 +24,13 @@
 //! (`verifyAsync()`, `verifyBackupCodeAsync()`) exist in Node only to keep
 //! scrypt off its one thread; the Rust caller runs these on a blocking
 //! thread instead, so the synchronous order — the one both Node doors share
-//! — is the one ported. `verifyTotpAsync()`'s cluster step counter is the
-//! session slice's store and is asked through [`StepCounters`].
+//! — is the one ported. A one-time code is spent through
+//! [`Counters`], the one step that waits on the store.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as Json};
+use sts_core::counters::{Advance, Counters};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -46,13 +47,21 @@ use sts_directory::AccountLock;
 
 use crate::app_passwords::{door_ids, AppPasswords};
 use crate::backup_codes::BackupCodes;
+use crate::hotp::Hotp;
 use crate::js;
 use crate::ports::{
     CredentialDirectory, Environment, Keystore, Observers, People, Policies,
     ServiceAccounts,
 };
 use crate::totp::Totp;
+use crate::yubiotp::YubiOtp;
 use crate::Verdict;
+
+mod one_time;
+pub use one_time::{
+    HOTP_ATTRIBUTE, HOTP_COUNTER_SCOPE, TOTP_STEP_SCOPE, YUBI_ATTRIBUTE,
+    YUBI_COUNTER_SCOPE,
+};
 
 /// The attribute names Node's sentences use.
 pub const PASSWORD_ATTRIBUTE: &str = "userPassword";
@@ -110,23 +119,14 @@ impl VerifyOptions {
     }
 }
 
-/// The cluster's per-enrolment step counter (`counters.advance()`), which
-/// proves an accepted TOTP step was not accepted on another node.
-pub trait StepCounters: Send + Sync {
-    /// Advance `key` to `value` if it is higher: `Ok(None)` advanced,
-    /// `Ok(Some(highest))` was behind, `Err(why)` could not be proved.
-    fn advance(
-        &self,
-        realm: &str,
-        key: &str,
-        value: f64,
-    ) -> Result<Option<f64>, String>;
-}
-
 /// The pending stores, declared once under Node's names.
 #[derive(Clone)]
 pub struct PendingStores {
+    /// The pending enrolments of all three one-time codes.
     pub totp: RealmMap<Json>,
+    /// Whose YubiKey a public identity is (`yubiotp.publicIds`): an index
+    /// beside the entries, kept for as long as the credential.
+    pub yubi_public_ids: RealmMap<Json>,
     pub backup_codes: RealmMap<Json>,
 }
 
@@ -149,6 +149,11 @@ impl PendingStores {
                 handles,
                 spec("credentials.pendingTotp"),
             ),
+            yubi_public_ids: RealmMap::new(
+                lifecycle,
+                handles,
+                StoreSpec::persisted("yubiotp.publicIds"),
+            ),
             backup_codes: RealmMap::new(
                 lifecycle,
                 handles,
@@ -170,6 +175,8 @@ pub struct CredentialsDeps {
     /// `None` is Node's directory slot unfilled.
     pub directory: Option<Arc<dyn CredentialDirectory>>,
     pub pending: PendingStores,
+    /// Where a one-time code is spent, agreed by every node.
+    pub counters: Arc<dyn Counters>,
 }
 
 /// `verifyPrepare()`'s answer.
@@ -191,6 +198,10 @@ enum Ready {
 pub struct Credentials {
     d: CredentialsDeps,
     totp: Totp,
+    hotp: Hotp,
+    yubi: YubiOtp,
+    /// Two enrolments of one public identity are decided one at a time.
+    yubi_index: Mutex<()>,
     backup: BackupCodes,
     apps: AppPasswords,
 }
@@ -212,6 +223,9 @@ impl Credentials {
     pub fn new(d: CredentialsDeps) -> Credentials {
         Credentials {
             totp: Totp::new(d.env.clone(), d.policies.clone()),
+            hotp: Hotp::new(d.env.clone(), d.policies.clone()),
+            yubi: YubiOtp::new(d.env.clone(), d.policies.clone()),
+            yubi_index: Mutex::new(()),
             backup: BackupCodes::new(d.env.clone(), d.policies.clone()),
             apps: AppPasswords::new(d.env.clone()),
             d,
@@ -222,6 +236,16 @@ impl Credentials {
     /// A hot path (an accessor), so it carries no span.
     pub fn totp(&self) -> &Totp {
         &self.totp
+    }
+
+    /// A hot path (an accessor), so it carries no span.
+    pub fn hotp(&self) -> &Hotp {
+        &self.hotp
+    }
+
+    /// A hot path (an accessor), so it carries no span.
+    pub fn yubiotp(&self) -> &YubiOtp {
+        &self.yubi
     }
 
     /// A hot path (an accessor), so it carries no span.
@@ -473,13 +497,17 @@ impl Credentials {
                 "needed": false });
         }
         let key = self.key_uses(self.keys_of(&name).len()).1 > 0;
-        let totp = self.totp_of(&name).is_some();
+        // `totp` means "a one-time code the door can ask for", of any kind;
+        // `hotp` and `yubi` say which, for a door that words its prompt.
+        let hotp = self.hotp_status_of(&name).is_some();
+        let yubi = self.yubi_status_of(&name).is_some();
+        let totp = self.holds_one_time_code(&name);
         let requirement = self.mfa_requirement_for(&name);
         let holds = key || totp;
         let exempt = js::truthy_opt(requirement.get("exemptServiceAccount"));
         let required = js::truthy_opt(requirement.get("required"));
-        json!({ "person": true, "totp": totp, "key": key, "holds": holds,
-            "required": required,
+        json!({ "person": true, "totp": totp, "hotp": hotp, "yubi": yubi,
+            "key": key, "holds": holds, "required": required,
             "byUser": js::truthy_opt(requirement.get("byUser")),
             "exemptServiceAccount": exempt,
             "needed": !exempt && (holds || required) })
@@ -493,7 +521,7 @@ impl Credentials {
         let person = !name.is_empty() && self.is_person_entry(&name);
         let holds = person
             && (self.key_uses(self.keys_of(&name).len()).1 > 0
-                || self.totp_of(&name).is_some());
+                || self.holds_one_time_code(&name));
         let requirement = if person {
             self.mfa_requirement_for(&name)
         } else {
@@ -2392,8 +2420,9 @@ impl Credentials {
     }
 
     /// `verifyTotp(username, code, { at, window })`: the code checked for
-    /// real in every mode, and its step recorded as spent. `Err` where Node
-    /// throws.
+    /// real in every mode, and its step recorded on the entry. **It spends
+    /// nothing across requests**: a door takes a code through
+    /// [`Credentials::verify_one_time_code`]. `Err` where Node throws.
     #[tracing::instrument(level = "debug", skip(self, code))]
     pub fn verify_totp(
         &self,
@@ -2409,14 +2438,19 @@ impl Credentials {
         })
     }
 
-    /// `verifyTotpAsync()`'s cluster half: the step is accepted only once
-    /// the cluster counter for this enrolment advanced to it.
-    #[tracing::instrument(level = "debug", skip(self, code, counters))]
-    pub fn verify_totp_counted(
+    /// When the authenticator app now on the entry was enrolled.
+    fn enrolled_at(&self, name: &str) -> Option<Json> {
+        self.totp_of(name)?.get("enrolledAt").cloned()
+    }
+
+    /// `verifyAppCodeAsync()`: the authenticator app's code, whose step is
+    /// accepted only once the cluster counter for this enrolment advanced
+    /// to it.
+    #[tracing::instrument(level = "debug", skip(self, code))]
+    pub async fn verify_totp_counted(
         &self,
         username: &str,
         code: &Json,
-        counters: &dyn StepCounters,
     ) -> Result<Verdict, String> {
         let name = trimmed(username);
         let (record, verdict) =
@@ -2432,16 +2466,35 @@ impl Credentials {
             ))
         );
         let step = js::number_opt(verdict.value.get("counter"));
-        Ok(match counters.advance(&self.d.env.realm_id(), &key, step) {
-            Ok(None) => self.totp_finish(&name, record, &verdict),
-            Ok(Some(highest)) => {
+        let realm = self.d.env.realm_id();
+        let raised = self
+            .d
+            .counters
+            .advance(TOTP_STEP_SCOPE, &key, step as i64, &realm)
+            .await;
+        Ok(match raised {
+            // The store was waited for: an enrolment removed or replaced
+            // meanwhile is not put back by the use that was under way.
+            Advance::Ok
+                if self.enrolled_at(&name)
+                    != record.get("enrolledAt").cloned() =>
+            {
+                coded(
+                    codes::STS_AUTHN_0076,
+                    json!({ "ok": false, "reason": "none",
+                        "detail": format!("No authenticator app is enrolled \
+                                           for {name}.") }),
+                )
+            }
+            Advance::Ok => self.totp_finish(&name, record, &verdict),
+            Advance::Behind(highest) => {
                 tracing::warn!(
                     "credentials: a code for {} verified at step {} and was \
                      REFUSED: step {} has already been accepted for this \
                      enrolment.",
                     name,
                     js::number_text(step),
-                    js::number_text(highest)
+                    highest
                 );
                 self.d.observers.failure(
                     &name,
@@ -2457,7 +2510,7 @@ impl Credentials {
                                    one." }),
                 )
             }
-            Err(why) => {
+            Advance::Unproved(why) => {
                 tracing::error!(
                     "{}credentials: a code for {} verified and could not be \
                      proved unspent ({}), so it was refused.",

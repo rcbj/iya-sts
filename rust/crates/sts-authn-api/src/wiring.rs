@@ -21,10 +21,11 @@
 //!
 //! * the issuance gate allows (rule 3v: an empty decider means issue — the
 //!   XACML engine is not armed in this runtime yet);
-//! * the authentication policy is the built-in profile (`if-held`,
-//!   `offer`; a password and every key use allowed, the emailed factors
-//!   not), with product mode's "everybody" (#1490) and
-//!   `authn.allowOptionalSecondFactor`;
+//! * the authentication policy is the realm's own
+//!   (`cn=default,ou=authnPolicies`, else the default realm's, else the
+//!   built-in profile), with product mode's "everybody" (#1490) and
+//!   `authn.allowOptionalSecondFactor`; no NAMED policy is resolved, an
+//!   application's or a group's, and the emailed factors are off;
 //! * no device is recognised, no risk is assessed, no attribute source is
 //!   read, no browser is remembered, no client display is registered, no
 //!   service account and no console role is known;
@@ -54,6 +55,7 @@ use sts_credentials::webauthn::enrolment::{
 };
 use sts_credentials::webauthn::policy::WebauthnPolicy;
 use sts_directory::{AccountLock, Field, LiveIndex};
+use sts_store::counters::StoreCounters;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
@@ -529,6 +531,34 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         )
     }
 
+    fn read_hotp(&self, name: &str) -> Hook<Option<String>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            first(&e, sts_credentials::credentials::HOTP_ATTRIBUTE)
+        }))
+    }
+
+    fn write_hotp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.write(
+            name,
+            sts_credentials::credentials::HOTP_ATTRIBUTE,
+            value.map(|v| vec![v.to_string()]),
+        )
+    }
+
+    fn read_yubi(&self, name: &str) -> Hook<Option<String>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            first(&e, sts_credentials::credentials::YUBI_ATTRIBUTE)
+        }))
+    }
+
+    fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.write(
+            name,
+            sts_credentials::credentials::YUBI_ATTRIBUTE,
+            value.map(|v| vec![v.to_string()]),
+        )
+    }
+
     fn read_backup_codes(&self, name: &str) -> Hook<Option<String>> {
         Ok(self.person(name).and_then(|(_, _, e)| {
             first(&e, sts_credentials::credentials::BACKUP_CODES_ATTRIBUTE)
@@ -660,6 +690,8 @@ pub struct Unconfigured {
     pub webauthn: Arc<WebauthnPolicy>,
     pub ceremonies: Arc<Ceremonies>,
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// The realm's stored authentication policy.
+    pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
 }
 
 impl Unconfigured {
@@ -669,8 +701,8 @@ impl Unconfigured {
 }
 
 impl authn_ports::SignInPolicy for Unconfigured {
-    fn allows(&self, mechanism: &str, _role: &str) -> bool {
-        !matches!(mechanism, "emailCode" | "emailLink")
+    fn allows(&self, mechanism: &str, role: &str) -> bool {
+        self.profiles.authn_allows(mechanism, role)
     }
 
     fn declared_mechanisms(
@@ -777,20 +809,29 @@ impl authn_ports::DeviceBinding for Unconfigured {
 }
 
 impl cred_ports::Policies for Unconfigured {
-    fn allows(&self, mechanism: &str, _role: &str) -> bool {
-        !matches!(mechanism, "emailCode" | "emailLink")
+    fn allows(&self, mechanism: &str, role: &str) -> bool {
+        self.profiles.authn_allows(mechanism, role)
     }
 
     fn require_second_factor(&self) -> String {
-        if self.everyone() { "always" } else { "if-held" }.into()
+        if self.everyone() {
+            "always".into()
+        } else {
+            self.profiles.authn_value("requireSecondFactor")
+        }
     }
 
     fn configured_second_factor(&self) -> String {
-        "if-held".into()
+        self.profiles.authn_value("requireSecondFactor")
     }
 
     fn require_second_factor_for_administrators(&self) -> String {
-        if self.everyone() { "always" } else { "offer" }.into()
+        if self.everyone() {
+            "always".into()
+        } else {
+            self.profiles
+                .authn_value("requireSecondFactorForAdministrators")
+        }
     }
 
     fn key_use_allowed(&self, key_use: &str) -> bool {
@@ -1130,7 +1171,7 @@ impl SignInStack {
         let webauthn = Arc::new(WebauthnPolicy::new(Arc::new(
             crate::passkey_wiring::Source {
                 env: env.clone(),
-                profiles,
+                profiles: profiles.clone(),
                 directory: directory.clone(),
             },
         )));
@@ -1142,6 +1183,7 @@ impl SignInStack {
             webauthn: webauthn.clone(),
             ceremonies: ceremonies.clone(),
             audit: parts.audit.clone(),
+            profiles,
         });
         let credentials = Arc::new(Credentials::new(CredentialsDeps {
             env: env.clone(),
@@ -1157,6 +1199,7 @@ impl SignInStack {
                 &parts.lifecycle,
                 &parts.handles,
             ),
+            counters: Arc::new(StoreCounters::new(&parts.persistence)),
         }));
         let checks = Arc::new(SessionChecks::new(
             credentials.clone(),

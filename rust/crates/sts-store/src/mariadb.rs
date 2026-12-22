@@ -408,6 +408,17 @@ async fn used_live(
     Ok(n.unwrap_or(0))
 }
 
+/// What a statement writes to `sts_cluster_counters`.
+const COUNTER_WRITE: &str = crate::written!(
+    MARIADB,
+    "sts_cluster_counters",
+    scope,
+    realm,
+    key,
+    value,
+    origin,
+    updated_at
+);
 /// What a statement writes to `sts_cluster_windows`.
 const WINDOW_WRITE: &str = crate::written!(
     MARIADB,
@@ -2225,6 +2236,73 @@ impl Driver for MariadbDriver {
             .await
             .map_err(err)?;
             Ok(conn.affected_rows())
+        })
+    }
+
+    fn shares_counters(&self) -> bool {
+        true
+    }
+
+    // `advanceCounter()`, the portable form (`cluster_portable.js`): raise
+    // the row that is below the value, insert the one that is absent, and
+    // raise once more where a row was inserted after the first look. Each is
+    // one statement, so exactly one caller is told it advanced.
+    fn advance_counter<'a>(
+        &'a self,
+        scope: &'a str,
+        realm: &'a str,
+        key: &'a str,
+        value: i64,
+    ) -> StoreFuture<'a, sts_core::counters::Raised> {
+        Box::pin(async move {
+            let origin = self.origin.id();
+            let mut conn = self.conn().await?;
+            let raise = format!(
+                "UPDATE sts_cluster_counters SET value = ?, origin = ?, \
+                 updated_at = {} WHERE scope = ? AND realm = ? AND `key` = ? \
+                 AND value < ?",
+                NOW
+            );
+            for attempt in 0..2 {
+                conn.exec_drop(
+                    raise.as_str(),
+                    (value, origin.as_str(), scope, realm, key, value),
+                )
+                .await
+                .map_err(err)?;
+                let mut advanced = conn.affected_rows() > 0;
+                if !advanced && attempt == 0 {
+                    conn.exec_drop(
+                        format!(
+                            "INSERT IGNORE INTO sts_cluster_counters ({}) \
+                             VALUES (?, ?, ?, ?, ?, {})",
+                            COUNTER_WRITE, NOW
+                        ),
+                        (scope, realm, key, value, origin.as_str()),
+                    )
+                    .await
+                    .map_err(err)?;
+                    advanced = conn.affected_rows() > 0;
+                }
+                if advanced {
+                    return Ok(sts_core::counters::Raised {
+                        advanced: true,
+                        highest: value,
+                    });
+                }
+            }
+            let held: Option<i64> = conn
+                .exec_first(
+                    "SELECT value FROM sts_cluster_counters WHERE scope = ? \
+                     AND realm = ? AND `key` = ?",
+                    (scope, realm, key),
+                )
+                .await
+                .map_err(err)?;
+            Ok(sts_core::counters::Raised {
+                advanced: false,
+                highest: held.unwrap_or(0),
+            })
         })
     }
 
