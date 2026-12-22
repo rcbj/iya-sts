@@ -13,6 +13,7 @@
 //! | [`tpm`] | `spiffe/spiffe_tpm.ts` |
 //! | [`authority`] | `spiffe/spiffe_ca.ts` |
 //! | [`workload`] | `spiffe/spiffe_workload_attestation.ts` |
+//! | [`proto`] | `spiffe/protos/`, compiled |
 //! | [`patterns`] | `csvPatternProblem()`, `common/pattern_safety.js` |
 //!
 //! A library: no socket, no gRPC server, no route, no timer. What a module
@@ -30,6 +31,7 @@ mod js;
 pub mod model;
 pub mod patterns;
 pub mod ports;
+pub mod proto;
 pub mod registry;
 pub mod tpm;
 pub mod workload;

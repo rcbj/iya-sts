@@ -202,6 +202,16 @@ azure_core = "1.1.0"
 azure_identity = { version = "1.0.0", features = ["client_certificate"] }
 azure_security_keyvault_secrets = "1.0.1"
 azure_security_keyvault_keys = "1.0.1"
+# The SPIFFE surfaces' gRPC (rust/DESIGN.md section 7): the release the
+# Google client libraries above already bring. `router` alone, because the
+# runtime accepts the connections itself (its TLS is OpenSSL's, D5).
+# protox compiles spiffe/protos/ with no protoc on the machine.
+tonic = { version = "0.14", default-features = false, features = ["codegen", "router"] }
+tonic-prost = "0.14"
+prost = "0.14"
+prost-types = "0.14"
+tonic-prost-build = { version = "0.14", default-features = false }
+protox = { version = "0.10", default-features = false }
 # azure_core's TokenCredential is an async_trait; the Azure chain implements it.
 async-trait = "0.1"
 # rcbj's confidential OpenID Connect relying party and CAEP/RISC poll
