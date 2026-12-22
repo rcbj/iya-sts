@@ -1692,6 +1692,20 @@ impl Driver for MariadbDriver {
                 .await
                 .map_err(err)?;
             let held: HashSet<(String, String)> = rows.into_iter().collect();
+            // As the postgres driver does, and first for its reason.
+            if held.contains(&("sts_schema".into(), "version".into())) {
+                let stored: Option<i64> = conn
+                    .query_first(
+                        "SELECT CAST(COALESCE(MAX(version), 0) AS SIGNED) \
+                         FROM sts_schema",
+                    )
+                    .await
+                    .map_err(err)?;
+                if let Some(why) = MARIADB.newer_than_known(stored.unwrap_or(0))
+                {
+                    return Err(StoreError::new(why));
+                }
+            }
             let missing = missing_of(&MARIADB, &held);
             if !missing.is_empty() {
                 return Err(StoreError::new(format!(

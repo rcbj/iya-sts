@@ -1671,6 +1671,21 @@ impl Driver for PostgresDriver {
                 .iter()
                 .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
                 .collect();
+            // A NEWER STORE IS REFUSED BEFORE ANYTHING ELSE IS SAID OF IT:
+            // what it lacks may be what its version dropped.
+            if held.contains(&("sts_schema".into(), "version".into())) {
+                let stored: i64 = client
+                    .query_one(
+                        "SELECT COALESCE(MAX(version), 0)::bigint FROM sts_schema",
+                        &[],
+                    )
+                    .await
+                    .map_err(err)?
+                    .get(0);
+                if let Some(why) = POSTGRES.newer_than_known(stored) {
+                    return Err(StoreError::new(why));
+                }
+            }
             let missing = missing_of(&POSTGRES, &held);
             if !missing.is_empty() {
                 // Node creates what is missing where its role may, and says

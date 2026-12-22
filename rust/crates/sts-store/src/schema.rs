@@ -25,6 +25,9 @@
 //! schema version it writes to `sts_schema`, and the tables `open()`
 //! refuses a store without.
 
+use sts_core::errors::codes;
+use sts_core::log::tag;
+
 /// One column as the model declares it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Column {
@@ -144,6 +147,31 @@ impl Schema {
             i += 1;
         }
         true
+    }
+
+    /// Why a store whose newest recorded version is `stored` is not opened,
+    /// or `None`. NEWER ONLY: an older one is told by the tables and
+    /// columns it lacks, which name what to run. A newer one lacks nothing,
+    /// so nothing else here would see it, and what its version changed — a
+    /// column that must now be written, a format — this build cannot know.
+    /// Node makes no such check; this runtime does because it is the one
+    /// started over stores another program upgrades.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn newer_than_known(&self, stored: i64) -> Option<String> {
+        (stored > i64::from(self.version)).then(|| {
+            format!(
+                "{}persistence: the {} store was not opened: its schema is \
+                 version {}, and this build knows version {}. Nothing in it \
+                 was read or changed. Start a build that knows version {}, \
+                 or restore the database as it was before that build \
+                 upgraded it.",
+                tag(codes::STS_STORE_0216),
+                self.engine,
+                stored,
+                self.version,
+                stored
+            )
+        })
     }
 
     /// The names of every table, in the model's order.
@@ -266,6 +294,18 @@ mod tests {
         assert!(!POSTGRES.has_columns("sts_nothing", &["realm"]));
         assert!(POSTGRES.has_columns("sts_ldap_entries", &["parent_key"]));
         assert!(!POSTGRES.writes_columns("sts_ldap_entries", &["parent_key"]));
+    }
+
+    #[test]
+    fn only_a_newer_store_is_refused() {
+        for schema in [POSTGRES, MARIADB] {
+            let known = i64::from(schema.version);
+            assert_eq!(schema.newer_than_known(known), None);
+            assert_eq!(schema.newer_than_known(0), None);
+            let why = schema.newer_than_known(known + 1).unwrap_or_default();
+            assert!(why.contains("STS-STORE-0216"), "{}", why);
+            assert!(why.contains(schema.engine), "{}", why);
+        }
     }
 
     #[test]
