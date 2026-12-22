@@ -34,12 +34,15 @@
 // authorization is the one exception (#564, P4)**: its evaluations are
 // decided against ITS OWN policy, through `xacml/fga_pep.ts`'s
 // `decideAccess()`, with the same result rules — `evaluateOne()` argues it.
-// **An agent subject is the other (#3028).** `decideAgent()` checks the
-// restriction hold first. No host id was accepted for the evaluation,
-// so an agent is the missing-host denial and `agent_decision.ts` is not
-// asked. A hold that passed is still that decision. A denial is the
-// answer. Anyone else is decided exactly as before, and no AuthZEN
-// subject type is registered for an agent.
+// **An agent subject is the other (#3028).** `decideAgent()` reads the
+// relationship's `approval` field. `ciba` and `webauthn` require an
+// approval that was asked and redeemed for that agent, relationship,
+// operation and resource. Without it the decision is a denial and
+// redeem is not called. The restriction hold is still asked with no
+// host and still denies. A hold that passed is still
+// `agent_decision.ts`. A denial is the answer. Anyone else is decided
+// exactly as before, and no AuthZEN subject type is registered for an
+// agent.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -865,8 +868,11 @@ class AuthzenSurface {
    * The agent authorization decision for one evaluation (#3028).
    *
    * Null when the subject is not an agent, and the caller leaves the
-   * evaluation unchanged. An agent is the restriction hold before
-   * `agent_decision.decide`. No host id was accepted for this
+   * evaluation unchanged. A relationship whose `approval` is `ciba`
+   * or `webauthn` is a denial until a matching approval was asked and
+   * redeemed for this agent, relationship, operation and resource.
+   * Redeem is not called on that denial, so nothing is spent. The
+   * restriction hold is next. No host id was accepted for this
    * evaluation, so the check is asked with no host and refuses. That
    * refusal is a denial: the agent PDP is not asked, and nothing is
    * granted. A hold that passed is still `agent_decision.decide`, and
@@ -886,6 +892,16 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.decideAgent(). Not an agent.");
       return null;
     }
+    const action = String(evaluation && evaluation.action &&
+      evaluation.action.name || '').trim();
+    const resourceId = String(evaluation && evaluation.resource &&
+      evaluation.resource.id || '').trim();
+    const unapproved = this.approvalMissing(subjectId, action,
+      resourceId);
+    if (unapproved) {
+      log.debug("Leaving AuthzenSurface.decideAgent(). Unapproved.");
+      return unapproved;
+    }
     let result: any = null;
     try {
       // No host id was accepted for this evaluation. The check is
@@ -896,10 +912,6 @@ class AuthzenSurface {
         log.debug("Leaving AuthzenSurface.decideAgent(). Held.");
         return held;
       }
-      const action = String(evaluation && evaluation.action &&
-        evaluation.action.name || '').trim();
-      const resourceId = String(evaluation && evaluation.resource &&
-        evaluation.resource.id || '').trim();
       const realm = String(realms.currentId() || '');
       const supplied = this.agentServerFacts(subjectId, action,
         resourceId, realm);
@@ -954,6 +966,79 @@ class AuthzenSurface {
     }
     log.debug("Leaving AuthzenSurface.agentHold().");
     return refused;
+  }
+
+  /**
+   * The missing-approval denial, or null when this decision does not
+   * need one.
+   *
+   * The relationship is the one `live()` already returns for this
+   * subject. `requiresApproval` reads its `approval` field. A
+   * relationship that does not require approval does not consult the
+   * approval list and does not redeem. One that does is a denial
+   * until an approval was asked and redeemed for this operation and
+   * resource. The denial is returned before redeem, so nothing is
+   * spent. The request body is not a host and is not an approval.
+   *
+   * @param subjectId - the agent
+   * @param action - the operation
+   * @param resourceId - the resource
+   * @returns the denial, or null
+   */
+  private approvalMissing(subjectId: string, action: string,
+      resourceId: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.approvalMissing().");
+    const owners = this.resourceOwners(subjectId, resourceId);
+    const rel = this.liveRelationship(subjectId, owners, resourceId,
+      action);
+    const approvals = require('../common/agent_approvals');
+    let denied: any = null;
+    if (approvals.requiresApproval(rel)) {
+      const covers = !!rel &&
+        this.listHolds(rel.operations, action) &&
+        this.listHolds(rel.resources, resourceId);
+      let matched = false;
+      if (covers) {
+        matched = approvals.matches({
+          agentId: subjectId,
+          relationshipId: String(rel.id || ''),
+          operation: action,
+          resource: resourceId
+        }) === true;
+      }
+      if (!matched) {
+        denied = this.approvalDenial();
+      }
+    }
+    log.debug("Leaving AuthzenSurface.approvalMissing(). " + !!denied);
+    return denied;
+  }
+
+  /**
+   * The denial for an agent whose relationship requires an approval
+   * that was not redeemed.
+   *
+   * The sentence and the code are the approval module's mismatch.
+   * The code is marked on this object and is not one of its fields.
+   *
+   * @returns the denial
+   */
+  private approvalDenial(): any {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AuthzenSurface.approvalDenial().");
+    const approvals = require('../common/agent_approvals');
+    const refused = approvals.unmatched();
+    const errors = refused && Array.isArray(refused.errors)
+      ? refused.errors.slice() : [];
+    const denied = { ok: false, decision: 'deny', errors: errors };
+    const marked = String((refused && errorCodes.codeOf(refused)) ||
+      '');
+    if (marked) {
+      errorCodes.mark(denied, marked);
+    }
+    log.debug("Leaving AuthzenSurface.approvalDenial().");
+    return denied;
   }
 
   /**
@@ -1016,12 +1101,14 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateOne(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS HELD, THEN ASKED OF THE AGENT PDP, BEFORE
-    // THE POLICY. No host id was accepted, so an agent is the
-    // missing-host denial and the PDP is not asked. A hold that
-    // passed is still the agent decision. A denial is the AuthZEN
-    // answer. A permit does not grant by itself: the evaluation
-    // below still runs. A subject that is not an agent is unchanged.
+    // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
+    // PDP, BEFORE THE POLICY. A relationship that requires approval
+    // is denied until that approval was asked and redeemed. No host
+    // id was accepted, so an agent that is not refused for the
+    // approval is the missing-host denial and the PDP is not asked.
+    // A denial is the AuthZEN answer. A permit does not grant by
+    // itself: the evaluation below still runs. A subject that is not
+    // an agent is unchanged.
     const agent = self.decideAgent(evaluation);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
@@ -1310,11 +1397,13 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS HELD, THEN ASKED OF THE AGENT PDP, BEFORE
-    // THE EXCHANGE. No host id was accepted, so an agent is the
-    // missing-host denial and the PDP is not asked. A permit does
-    // not grant by itself: the binding's answer below still runs.
-    // A subject that is not an agent is unchanged.
+    // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
+    // PDP, BEFORE THE EXCHANGE. A relationship that requires approval
+    // is denied until that approval was asked and redeemed. No host
+    // id was accepted, so an agent that is not refused for the
+    // approval is the missing-host denial and the PDP is not asked.
+    // A permit does not grant by itself: the binding's answer below
+    // still runs. A subject that is not an agent is unchanged.
     const agent = self.decideAgent(evaluation);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');

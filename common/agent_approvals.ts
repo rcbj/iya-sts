@@ -30,12 +30,15 @@
 // payee, the agent, the relationship and the delegator, in that
 // order. A field omitted on redeem is hashed as absent. It is not
 // copied off the stored row, and a row with no hash is not given
-// one. The row keeps the hash, the agent id, the expiry, the state
-// and, when the ask required it, `webauthn`. It does not keep the
-// amount or the payee, so a later redeem cannot fill them in. The
-// approver is not in the hash. An approver who is the agent, or
-// the urn:uuid of that agent, is refused, and that attempt does
-// not spend the approval.
+// one. The row keeps the hash, the agent id, the relationship id,
+// the expiry, the state and, when the ask required it, `webauthn`.
+// It also keeps the operation and the resource when the ask named
+// them. It does not keep the amount or the payee, so a later redeem
+// cannot fill them in. An omitted operation or resource, when the
+// ask named one, is a mismatch and is not copied from the row.
+// Neither field is in the hash. The approver is not in the hash.
+// An approver who is the agent, or the urn:uuid of that agent, is
+// refused, and that attempt does not spend the approval.
 //
 // A policy that required WebAuthn is remembered on the row. A
 // redeem whose presented `amr` does not include `webauthn` is
@@ -54,8 +57,13 @@
 // hold is not a hashed field, and a host on the redeem body is not
 // read and is not filled from the row. No host id was accepted with
 // the redeem, so an agent form is the missing-host refusal and the
-// approval is not spent. A username is not an agent form and is not
-// checked.
+// approval is not spent. A refused redeem is not remembered as
+// redeemed. The claim still has not run. A username is not an
+// agent form and is not checked.
+//
+// requiresApproval reads the relationship's own `approval` field.
+// `ciba` and `webauthn` require an approval. `none`, and a missing
+// relationship, do not. matches does not ask and does not redeem.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -111,11 +119,15 @@ type Decision = Refusal | Accepted;
 interface ApprovalRow {
   approvalId: string;
   agentId: string;
+  relationshipId: string;
+  operation: string;
+  resource: string;
   hash: string;
   expiresAt: number;
   status: 'pending' | 'rejected' | 'spent';
   realm: string;
   requiredAmr: string;
+  redeemed: boolean;
 }
 
 interface AskReady {
@@ -128,6 +140,8 @@ interface AskReady {
   paymentId: string;
   amount: string;
   payee: string;
+  operation: string;
+  resource: string;
   expiresAt: number;
   requiredAmr: string;
 }
@@ -272,11 +286,15 @@ class AgentApprovals {
     this.rows.set(key, {
       approvalId: read.approvalId,
       agentId: read.agentId,
+      relationshipId: read.relationshipId,
+      operation: read.operation,
+      resource: read.resource,
       hash: this.hashOf(parts),
       expiresAt: read.expiresAt,
       status: 'pending',
       realm: read.realm,
-      requiredAmr: read.requiredAmr
+      requiredAmr: read.requiredAmr,
+      redeemed: false
     });
     logger.debug("Leaving AgentApprovals.ask().");
     return { ok: true };
@@ -320,6 +338,11 @@ class AgentApprovals {
       logger.debug("Leaving AgentApprovals.redeem().");
       return Promise.resolve(refusal);
     }
+    const bound = this.bindingRefused(ready.row, input);
+    if (bound) {
+      logger.debug("Leaving AgentApprovals.redeem().");
+      return Promise.resolve(bound);
+    }
     // An agent form is the restriction hold, before the claim, so a
     // refusal does not spend the approval. No host id was accepted
     // with this redeem. The check is asked with no host. A host on
@@ -327,6 +350,8 @@ class AgentApprovals {
     // from the row. A username is not an agent form.
     const held = this.agentHold(ready.row);
     if (held) {
+      // The hold refused. The row stays pending and unredeemed, so a
+      // decision cannot treat this redeem as the approval it asked for.
       logger.debug("Leaving AgentApprovals.redeem(). Held.");
       return Promise.resolve(held);
     }
@@ -388,6 +413,95 @@ class AgentApprovals {
     row.status = 'rejected';
     logger.debug("Leaving AgentApprovals.reject().");
     return { ok: true };
+  }
+
+  /**
+   * Whether the relationship requires an approval (#3028).
+   *
+   * The field is the delegation's `approval`. `ciba` and `webauthn`
+   * require one. `none`, an empty field, and a missing relationship
+   * do not. This does not ask and does not redeem.
+   *
+   * @param relationship - the stored relationship, or null
+   * @returns true when a decision must find a redeemed approval
+   */
+  requiresApproval(relationship: unknown): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.requiresApproval().");
+    const rel = this.recordOf(relationship);
+    const approval = rel ? this.textOf(rel.approval) : null;
+    let yes = false;
+    if (approval === 'ciba' || approval === 'webauthn') {
+      yes = true;
+    }
+    logger.debug("Leaving AgentApprovals.requiresApproval(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether an approval was asked and redeemed for this agent,
+   * relationship, operation and resource.
+   *
+   * A missing field is not a match. The row is not a source of
+   * fields for a redeem. This does not spend the approval.
+   *
+   * @param query - agentId, relationshipId, operation, resource
+   * @returns true when one row covers that tuple
+   */
+  matches(query: unknown): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.matches().");
+    const record = this.recordOf(query);
+    const agentId = record ? this.textOf(record.agentId) : null;
+    const relationshipId = record ?
+      this.textOf(record.relationshipId) : null;
+    const operation = record ? this.textOf(record.operation) : null;
+    const resource = record ? this.textOf(record.resource) : null;
+    if (!agentId || !relationshipId || !operation || !resource) {
+      logger.debug("Leaving AgentApprovals.matches(). No.");
+      return false;
+    }
+    const who = agentId;
+    const relId = relationshipId;
+    const op = operation;
+    const what = resource;
+    const realm = this.realmNow();
+    const now = this.deps.now();
+    const self = this;
+    let found = false;
+    this.rows.forEach(function (row) {
+      if (found || row.realm !== realm) {
+        return;
+      }
+      if (!self.sameParty(who, row.agentId) ||
+          row.relationshipId !== relId ||
+          row.operation !== op || row.resource !== what) {
+        return;
+      }
+      if (row.status === 'rejected' || row.expiresAt <= now) {
+        return;
+      }
+      if (row.redeemed === true || row.status === 'spent') {
+        found = true;
+      }
+    });
+    logger.debug("Leaving AgentApprovals.matches(). " + found);
+    return found;
+  }
+
+  /**
+   * The refusal a decision uses when no matching approval was
+   * redeemed. The sentence is the redeem mismatch. Nothing is spent.
+   *
+   * @returns `{ ok: false, errors }`
+   */
+  unmatched(): Refusal {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.unmatched().");
+    const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
+      MISMATCH);
+    logger.debug("Leaving AgentApprovals.unmatched().");
+    return refusal;
   }
 
   /**
@@ -483,6 +597,8 @@ class AgentApprovals {
       return held;
     }
     const requiredAmr = this.requiredAmrOf(record);
+    const operation = this.textOf(record && record.operation) || '';
+    const resource = this.textOf(record && record.resource) || '';
     const ready: AskReady = {
       ok: true,
       realm: this.realmNow(),
@@ -493,6 +609,8 @@ class AgentApprovals {
       paymentId: paymentId,
       amount: amount,
       payee: payee,
+      operation: operation,
+      resource: resource,
       expiresAt: expiry.at,
       requiredAmr: requiredAmr
     };
@@ -655,6 +773,7 @@ class AgentApprovals {
     }
     if (claimed && claimed.ok === true) {
       row.status = 'spent';
+      row.redeemed = true;
       logger.debug("Leaving AgentApprovals.afterClaim().");
       return { ok: true };
     }
@@ -1015,6 +1134,39 @@ class AgentApprovals {
     }
     logger.debug("Leaving AgentApprovals.includesAmr().");
     return found;
+  }
+
+  /**
+   * The operation and resource the ask named, against the redeem.
+   *
+   * A payment approval names neither, and this is not a mismatch.
+   * A field the ask named and the redeem omits is a mismatch. The
+   * stored text is not written onto the redeem, and it is not hashed.
+   *
+   * @param row - the stored approval
+   * @param input - the redeem body
+   * @returns the mismatch, or null when the redeem may continue
+   */
+  private bindingRefused(row: ApprovalRow,
+      input: unknown): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.bindingRefused().");
+    const record = this.recordOf(input);
+    let refused: Refusal | null = null;
+    if (row.operation) {
+      const presented = record ? this.textOf(record.operation) : null;
+      if (presented !== row.operation) {
+        refused = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      }
+    }
+    if (!refused && row.resource) {
+      const presented = record ? this.textOf(record.resource) : null;
+      if (presented !== row.resource) {
+        refused = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      }
+    }
+    logger.debug("Leaving AgentApprovals.bindingRefused().");
+    return refused;
   }
 
   /**
