@@ -30,7 +30,7 @@ use crate::outcome::Outcome;
 use crate::port::{
     Applications, GroupDirectory, ScopePolicy, ServiceAccounts, Settings,
 };
-use crate::roles::{self, owner_roles, Roles, Who, NATIVE_ROLES};
+use crate::roles::{self, authorizing_built_ins, Roles, Who, NATIVE_ROLES};
 
 /// `KINDS`.
 pub const KINDS: [&str; 4] =
@@ -276,8 +276,8 @@ impl Ownership {
     fn protected_permissions(&self) -> Vec<String> {
         let mut out = self.deps.scope_policy.protected_scopes();
         let natives = NATIVE_ROLES.iter().map(|row| row.permission);
-        let owned = owner_roles().into_iter().map(|(_, p)| p);
-        for permission in natives.chain(owned) {
+        let computed = authorizing_built_ins().into_iter().map(|(_, p)| p);
+        for permission in natives.chain(computed) {
             if !out.iter().any(|one| one == permission) {
                 out.push(permission.to_string());
             }

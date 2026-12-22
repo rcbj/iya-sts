@@ -51,7 +51,10 @@ mod table;
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltIn {
     pub name: &'static str,
-    pub permission: Option<&'static str>,
+    /// The permissions of this service it authorizes (#607, #1827).
+    pub permissions: &'static [&'static str],
+    /// The setting naming the group it is held through, or ''.
+    pub group_setting: &'static str,
     pub what: &'static str,
 }
 
@@ -91,11 +94,22 @@ pub const MEMBER_TYPES: [&str; 2] = ["user", "application"];
 /// `MAX_OWNERS`: the most owners a role may name.
 pub const MAX_OWNERS: usize = 25;
 
+/// `MEMBERSHIP_MODES`: how a role is held (#1072).
+pub const MEMBERSHIP_MODES: [&str; 2] = ["static", DYNAMIC];
+
+/// `SELECTION_KINDS`: whether a dynamic role may be left unchosen.
+pub const SELECTION_KINDS: [&str; 2] = ["optional", "required"];
+
+const DYNAMIC: &str = "dynamic-selectable";
+
 /// `DEFAULT_REQUIRED_ROLE`.
 pub const DEFAULT_REQUIRED_ROLE: &str = "EVERYBODY";
 
 static ROLE_NAME: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9 ._:@-]{0,63}$").ok());
+
+static EXCLUSIVE_GROUP: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$").ok());
 
 static DN_COMMAS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\s*,\s*").ok());
@@ -130,12 +144,24 @@ pub fn console_roles() -> Vec<&'static NativeRole> {
         .collect()
 }
 
-/// `OWNER_ROLES`: the built-in roles that authorize a permission.
+/// `AUTHORIZING_BUILT_INS` (#1827): the built-in roles that authorize a
+/// permission, one row per permission, so a role may appear twice. The two
+/// owner roles are held by owning something and `REMOTE_PEPS` by being in
+/// a group, so a question about OWNING asks [`owner_roles`].
 #[tracing::instrument(level = "debug")]
-pub fn owner_roles() -> Vec<(&'static str, &'static str)> {
+pub fn authorizing_built_ins() -> Vec<(&'static str, &'static str)> {
     BUILT_IN
         .iter()
-        .filter_map(|one| one.permission.map(|p| (one.name, p)))
+        .flat_map(|one| one.permissions.iter().map(|p| (one.name, *p)))
+        .collect()
+}
+
+/// `OWNER_ROLES` (#607): the two owner roles and what each authorizes.
+#[tracing::instrument(level = "debug")]
+pub fn owner_roles() -> Vec<(&'static str, &'static str)> {
+    authorizing_built_ins()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("OWNER_"))
         .collect()
 }
 
@@ -208,7 +234,21 @@ pub struct RoleRow {
     pub owner_protected: bool,
     pub console: bool,
     pub native: bool,
+    /// `static`, or `dynamic-selectable`: offered at sign-in to whoever its
+    /// eligibility policy permits, and held by nobody (#1072).
+    pub membership_mode: String,
+    pub eligibility_policy: String,
+    pub selection: String,
+    pub exclusive_group: String,
     pub built_in: bool,
+}
+
+impl RoleRow {
+    /// `isDynamic(row)`.
+    // Hot path (every role of every listing): no span.
+    pub fn is_dynamic(&self) -> bool {
+        self.membership_mode == DYNAMIC
+    }
 }
 
 /// The context a role decision is made in (`normalizeContext()`).
@@ -404,6 +444,129 @@ fn contains(list: &[String], wanted: &str) -> bool {
     list.iter().any(|one| js::lower(one) == key)
 }
 
+fn one_if(is: bool, value: &str) -> Vec<String> {
+    if is {
+        vec![value.to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// How a role is to be held (#1072): what a write names, or what the entry
+/// holds, because every caller writes the whole record.
+struct Held {
+    mode: String,
+    selection: String,
+    exclusive: String,
+    policy: String,
+}
+
+impl Held {
+    fn asked(record: &Value, before: Option<&RoleRow>) -> Held {
+        let asked = |key: &str, was: fn(&RoleRow) -> &str| {
+            let text = match record.get(key) {
+                None => before.map(was).unwrap_or("").to_string(),
+                given => js::or_empty(given),
+            };
+            js::trim(&text).to_string()
+        };
+        let kind = |text: String, default: &str| match js::lower(&text) {
+            t if t.is_empty() => default.to_string(),
+            t => t,
+        };
+        Held {
+            mode: kind(
+                asked("membershipMode", |row| &row.membership_mode),
+                "static",
+            ),
+            selection: kind(
+                asked("selection", |row| &row.selection),
+                "optional",
+            ),
+            exclusive: asked("exclusiveGroup", |row| &row.exclusive_group),
+            policy: asked("eligibilityPolicy", |row| &row.eligibility_policy),
+        }
+    }
+
+    fn problem(
+        &self,
+        name: &str,
+        has_members: bool,
+        applications_only: bool,
+    ) -> Option<Outcome> {
+        let refused = |code, why: String| {
+            Some(Outcome::marked(code, json!({"ok": false, "why": why})))
+        };
+        if !MEMBERSHIP_MODES.contains(&self.mode.as_str()) {
+            return refused(
+                codes::STS_XACML_0303,
+                format!(
+                    "A role's membership mode is {}; \"{}\" is not one.",
+                    MEMBERSHIP_MODES.join(" or "),
+                    self.mode
+                ),
+            );
+        }
+        let dynamic = self.mode == DYNAMIC;
+        if dynamic && native_role_for(name).is_some() {
+            return refused(
+                codes::STS_XACML_0305,
+                format!(
+                    "\"{name}\" is one of this service's own roles, whose \
+                     holders are fixed (the console roster, or the seed); \
+                     it cannot be offered at sign-in instead."
+                ),
+            );
+        }
+        if dynamic && has_members {
+            return refused(
+                codes::STS_XACML_0304,
+                format!(
+                    "\"{name}\" is a dynamic selectable role, which nobody \
+                     holds: it is offered at sign-in to whoever its \
+                     eligibility policy permits, so it can have no member \
+                     and no conferring client. Make it static to give it \
+                     members, or take them off before making it dynamic."
+                ),
+            );
+        }
+        if dynamic && applications_only {
+            return refused(
+                codes::STS_XACML_0308,
+                format!(
+                    "\"{name}\" may be held by applications only, and a \
+                     dynamic role is chosen by a PERSON at sign-in."
+                ),
+            );
+        }
+        if !SELECTION_KINDS.contains(&self.selection.as_str()) {
+            return refused(
+                codes::STS_XACML_0306,
+                format!(
+                    "A dynamic role's selection is {}; \"{}\" is not one.",
+                    SELECTION_KINDS.join(" or "),
+                    self.selection
+                ),
+            );
+        }
+        let fits = EXCLUSIVE_GROUP
+            .as_ref()
+            .is_some_and(|re| re.is_match(&self.exclusive));
+        if !self.exclusive.is_empty() && !fits {
+            return refused(
+                codes::STS_XACML_0307,
+                format!(
+                    "An exclusive group is a name of up to 64 letters, \
+                     digits and . _ : -, starting with a letter or a digit; \
+                     \"{}\" is not.",
+                    self.exclusive
+                ),
+            );
+        }
+        None
+    }
+}
+
 /// The role register.
 pub struct Roles {
     directory: Option<Arc<dyn RoleDirectory>>,
@@ -526,8 +689,34 @@ impl Roles {
             owner_protected: role.sts_owner_protected == Some(true),
             console: console.is_some(),
             native: native.is_some(),
+            // Absent, and anything this service did not write, is static:
+            // not a reason to offer a role.
+            membership_mode: MEMBERSHIP_MODES[usize::from(
+                js::lower(js::trim(
+                    role.role_membership_mode.as_deref().unwrap_or(""),
+                )) == DYNAMIC,
+            )]
+            .to_string(),
+            eligibility_policy: role
+                .role_eligibility_policy
+                .clone()
+                .unwrap_or_default(),
+            selection: SELECTION_KINDS[usize::from(
+                role.role_selection.as_deref() == Some("required"),
+            )]
+            .to_string(),
+            exclusive_group: role
+                .role_selection_exclusive
+                .clone()
+                .unwrap_or_default(),
             built_in: false,
         }
+    }
+
+    /// `dynamicRoles()`: the dynamic selectable roles, by name.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn dynamic_roles(&self) -> Vec<RoleRow> {
+        self.all().into_iter().filter(RoleRow::is_dynamic).collect()
     }
 
     /// `read(name)`.
@@ -555,7 +744,9 @@ impl Roles {
     /// `write(name, record)`: creates or replaces a stored role. `record`
     /// is Node's record object: `description`, `users`, `groups`,
     /// `applications`, `permissions`, `application`, `displayName`,
-    /// `memberTypes`, `owners`, `ownerProtected`, `conferredBy`.
+    /// `memberTypes`, `owners`, `ownerProtected`, `conferredBy`,
+    /// `membershipMode`, `selection`, `exclusiveGroup`, `eligibilityPolicy`;
+    /// the last eight kept as they are when not named.
     #[tracing::instrument(level = "debug", skip(self, record))]
     pub fn write(&self, name: &str, record: &Value) -> Outcome {
         if let Some(problem) = check_name(name) {
@@ -715,6 +906,18 @@ impl Roles {
                      Grant it on /admin/rbac.")}),
             );
         }
+        let held = Held::asked(record, before.as_ref());
+        let has_members = !users.is_empty()
+            || !groups.is_empty()
+            || !applications.is_empty()
+            || !conferred_by.is_empty();
+        let applications_only = !member_types.is_empty() && !has("user");
+        if let Some(refused) =
+            held.problem(name, has_members, applications_only)
+        {
+            return refused;
+        }
+        let dynamic = held.mode == DYNAMIC;
         if !conferred_by.is_empty() && !member_types.is_empty() && !has("user")
         {
             return Outcome::marked(
@@ -757,21 +960,38 @@ impl Roles {
                 Some(row) => vec![row.permission.to_string()],
                 None => js::strings(given("permissions")),
             },
+            // #1072. A static role writes none of them but the policy it
+            // may still own, so switching back keeps what was configured.
+            "roleMembershipMode": one_if(dynamic, DYNAMIC),
+            "roleEligibilityPolicy":
+                one_if(!held.policy.is_empty(), &held.policy),
+            "roleSelection":
+                one_if(dynamic && held.selection == "required", "required"),
+            "roleSelectionExclusive":
+                one_if(dynamic && !held.exclusive.is_empty(), &held.exclusive),
         });
         let written = directory.write_role(name, &attributes);
         if written.value.get("ok") == Some(&Value::Bool(false)) {
+            let reason = written.value.get("reason").and_then(Value::as_str);
             let why = written
                 .value
                 .get("errors")
                 .and_then(|e| e.get(0))
                 .filter(|e| js::truthy(e))
-                .map(js::string)
-                .unwrap_or_else(|| {
-                    "A description cannot carry an operator error code."
-                        .to_string()
-                });
-            let nul = written.value.get("reason")
-                == Some(&Value::String("nul".into()));
+                .map(js::string);
+            // A role's members are a protected field (#2971): the refusal
+            // keeps the directory's code and reason, and is answered 403.
+            if reason == Some("protected-field") {
+                return Outcome::marked(
+                    codes::STS_LDAP_0308,
+                    json!({"ok": false, "reason": "protected-field",
+                        "why": why.unwrap_or_default()}),
+                );
+            }
+            let why = why.unwrap_or_else(|| {
+                "A description cannot carry an operator error code.".to_string()
+            });
+            let nul = reason == Some("nul");
             return Outcome::marked(
                 if nul {
                     codes::STS_LDAP_0008
@@ -1133,6 +1353,9 @@ impl Roles {
 
     fn holds(&self, role: &BuiltIn, who: &Who) -> bool {
         let user = who.is_user();
+        if !role.group_setting.is_empty() {
+            return self.group_named(role.group_setting, who);
+        }
         match role.name {
             "EVERYBODY" => true,
             "ALL_AUTHENTICATED_USERS" => user && who.authenticated,
@@ -1140,9 +1363,6 @@ impl Roles {
             "ALL_APPLICATIONS" => !user,
             "ALL_AUTHENTICATED_APPLICATIONS" => !user && who.authenticated,
             "ALL_UNAUTHENTICATED_APPLICATIONS" => !user && !who.authenticated,
-            "REMOTE_PEPS" => self.group_named("roles.remotePepGroup", who),
-            "XACML_USER" => self.group_named("roles.xacmlUserGroup", who),
-            "AUTHZEN_PEPS" => self.group_named("roles.authzenPepGroup", who),
             "OWNER_READ" | "OWNER_WRITE" => {
                 user && who.authenticated && who.owns
             }
@@ -1203,7 +1423,10 @@ impl Roles {
         out
     }
 
-    /// `configuredRolesOf(context)`.
+    /// `configuredRolesOf(context)`. A dynamic role is held by being chosen
+    /// at a sign-in and never by what its entry lists, which an ldapmodify
+    /// can put there. No session's choice is read here yet
+    /// (`setSelectionReader()`), and with no reader Node holds none either.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn configured_roles_of(&self, who: &Who) -> Vec<String> {
         if who.name.is_empty() {
@@ -1221,6 +1444,7 @@ impl Roles {
             groups.iter().map(|one| js::lower(one)).collect();
         self.all()
             .into_iter()
+            .filter(|role| !role.is_dynamic())
             .filter(|role| {
                 if !who.is_user() {
                     return contains(&role.applications, &who.name);

@@ -28,6 +28,7 @@ use crate::js;
 use crate::outcome::Outcome;
 use crate::port::{Audit, BootstrapName, Mode, RosterDirectory, Settings};
 use crate::roles::{RosterRole, ROSTER_ROLES};
+use crate::security_roster::{write_with_claim, RosterClaims, NEEDS_CLAIM};
 
 /// `NO_DIRECTORY`.
 const NO_DIRECTORY: &str = "No LDAP directory is loaded in this process, so \
@@ -47,6 +48,7 @@ pub struct Rbac {
     audit: Arc<dyn Audit>,
     mode: Arc<dyn Mode>,
     bootstrap: Arc<dyn BootstrapName>,
+    claims: Arc<dyn RosterClaims>,
 }
 
 fn refused(code: ErrorCode, answer: Value) -> Outcome {
@@ -66,6 +68,7 @@ impl Rbac {
         audit: Arc<dyn Audit>,
         mode: Arc<dyn Mode>,
         bootstrap: Arc<dyn BootstrapName>,
+        claims: Arc<dyn RosterClaims>,
     ) -> Rbac {
         Rbac {
             directory,
@@ -73,6 +76,7 @@ impl Rbac {
             audit,
             mode,
             bootstrap,
+            claims,
         }
     }
 
@@ -174,10 +178,29 @@ impl Rbac {
                 if !js::truthy(&entry) {
                     return 0;
                 }
-                Rbac::members(&entry).len() + d.claimed_members_of(&dn).len()
+                Rbac::members(&entry).len()
             })
             .sum();
         total == 0
+    }
+
+    /// `holdersAfter()`: whether anybody present still holds the role once
+    /// the member values at `hits` are gone. One person listed twice is one
+    /// person.
+    fn held_without(members: &[Value], hits: &[usize]) -> bool {
+        let dn_of = |m: &Value| js::lower(&js::or_empty(m.get("dn")));
+        let gone: Vec<String> = hits
+            .iter()
+            .filter_map(|&i| members.get(i))
+            .map(dn_of)
+            .collect();
+        members.iter().enumerate().any(|(i, member)| {
+            let dn = dn_of(member);
+            member.get("present").is_some_and(js::truthy)
+                && !dn.is_empty()
+                && !hits.contains(&i)
+                && !gone.contains(&dn)
+        })
     }
 
     fn writable(entry: &Value) -> Map<String, Value> {
@@ -303,7 +326,7 @@ impl Rbac {
                 "member": [target.dn],
             })
         };
-        let written = d.write_group_entry(&dn, &attributes, "console");
+        let written = d.write_group_entry(&dn, &attributes, "console", "");
         if !written.get("ok").is_some_and(js::truthy) {
             return refused(
                 codes::STS_ADMIN_0585,
@@ -376,7 +399,9 @@ impl Rbac {
         seeded && claimed
     }
 
-    /// `revoke(username, roleId, context)`.
+    /// `revokeOnce(username, roleId, context)`: of two removals of the last
+    /// two Security Administrators from one roster exactly one is made
+    /// ([`crate::security_roster`]).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn revoke(
         &self,
@@ -384,6 +409,21 @@ impl Rbac {
         role_id: &str,
         via: &str,
         actor: &str,
+    ) -> Outcome {
+        write_with_claim(self.claims.as_ref(), |claimed| {
+            self.revoke_holding(username, role_id, via, actor, claimed)
+        })
+    }
+
+    /// `revoke(username, roleId, context)`, inside the claim on the roster's
+    /// state `claimed`, `""` for none.
+    fn revoke_holding(
+        &self,
+        username: &str,
+        role_id: &str,
+        via: &str,
+        actor: &str,
+        claimed: &str,
     ) -> Outcome {
         let name = js::trim(username).to_string();
         let Some(d) = self.directory.as_deref() else {
@@ -414,25 +454,6 @@ impl Rbac {
         let target = self.target(d, &name);
         let hits = Rbac::member_index(d, &existing, &name, &target.dn);
         if hits.is_empty() {
-            let wanted = d.normalize_dn(&target.dn);
-            let claimed = d.claimed_members_of(&dn).iter().any(|row| {
-                d.normalize_dn(&js::unless_null(row.get("dn"))) == wanted
-            });
-            if claimed {
-                return refused(
-                    codes::STS_ADMIN_0586,
-                    json!({"ok": false, "reason": "claimed", "role": role.id,
-                        "username": name, "dn": dn, "errors": [format!(
-                        "{name} holds {} through a memberOf value on THEIR \
-                         OWN entry ({}) rather than through a member value \
-                         on {dn}, so there is nothing in the group to \
-                         remove. Nothing here maintains memberOf — a client \
-                         wrote it — and this console writes only to groups, \
-                         deliberately. Delete that value with an ldapmodify \
-                         or a SCIM PATCH of the person and the role goes \
-                         with it.", role.label, target.dn)]}),
-                );
-            }
             return Outcome::ok(json!({
                 "ok": true, "changed": false, "role": role.id,
                 "username": name, "dn": dn,
@@ -441,6 +462,15 @@ impl Rbac {
             }));
         }
         let members = Rbac::members(&existing);
+        if role.id == "security" && !Rbac::held_without(&members, &hits) {
+            return refused(
+                codes::STS_ADMIN_1135,
+                json!({"ok": false, "errors": [format!(
+                    "{name} is the last person holding {} here, and the last \
+                     one is never removed: nobody else could grant the role \
+                     again. Grant it to somebody else first.", role.label)]}),
+            );
+        }
         let removed: Vec<Value> =
             hits.iter().map(|&i| members[i].clone()).collect();
         let mut attributes = Rbac::writable(&existing);
@@ -468,8 +498,32 @@ impl Rbac {
                 attributes.insert(key, Value::Array(kept));
             }
         }
-        let written =
-            d.write_group_entry(&dn, &Value::Object(attributes), "console");
+        let written = d.write_group_entry(
+            &dn,
+            &Value::Object(attributes),
+            "console",
+            claimed,
+        );
+        let reason = js::or_empty(written.get("reason"));
+        let claimed_elsewhere = reason == NEEDS_CLAIM;
+        if claimed_elsewhere || reason == "last-security-administrator" {
+            let mut answer = json!({"ok": false,
+                "errors": written.get("errors").cloned()
+                    .unwrap_or(Value::Null)});
+            if let Some(key) = written.get("claimKey").filter(|k| js::truthy(k))
+            {
+                answer["reason"] = json!(reason);
+                answer["claimKey"] = key.clone();
+            }
+            return refused(
+                if claimed_elsewhere {
+                    codes::STS_ADMIN_1136
+                } else {
+                    codes::STS_ADMIN_1135
+                },
+                answer,
+            );
+        }
         if !written.get("ok").is_some_and(js::truthy) {
             return refused(
                 codes::STS_ADMIN_0585,
@@ -614,8 +668,6 @@ impl Rbac {
                     .unwrap_or(Value::Null),
                 "dn": group.get("dn").cloned().unwrap_or(Value::Null),
                 "via": group.get("via").cloned().unwrap_or(Value::Null),
-                "viaMemberOf": group.get("viaMemberOf").cloned()
-                    .unwrap_or(Value::Null),
             }));
             if !held.contains(&role.id) {
                 held.push(role.id);
@@ -735,9 +787,8 @@ impl Rbac {
     }
 
     /// `rosterFor(roleId)`: one role's group, every member value with
-    /// what it resolved to, and the people who claim it through their own
-    /// `memberOf` merged in and marked `claimed` (`addClaimedMembers()`).
-    /// Every member of the shape is present on every branch.
+    /// what it resolved to. A person's own `memberOf` puts nobody here
+    /// (#1622). Every member of the shape is present on every branch.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn roster_for(&self, id: &str) -> Value {
         let Some(role) = Rbac::role_for(id) else {
@@ -747,8 +798,7 @@ impl Rbac {
             "role": role.id, "label": role.label, "what": role.what,
             "implies": role.implies, "cn": self.cn_for(role), "dn": "",
             "exists": false, "members": [], "memberCount": 0,
-            "presentCount": 0, "danglingCount": 0, "claimed": [],
-            "claimedCount": 0,
+            "presentCount": 0, "danglingCount": 0,
         });
         let Some(d) = self.directory.as_deref() else {
             return out;
@@ -763,7 +813,7 @@ impl Rbac {
         out["origin"] = entry.get("origin").cloned().unwrap_or(Value::Null);
         out["modifiedAt"] =
             entry.get("modifiedAt").cloned().unwrap_or(Value::Null);
-        let mut members: Vec<Value> = Rbac::members(&entry)
+        let members: Vec<Value> = Rbac::members(&entry)
             .iter()
             .map(|m| {
                 let at = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
@@ -776,31 +826,6 @@ impl Rbac {
                 })
             })
             .collect();
-        let claimed = d.claimed_members_of(&dn);
-        out["claimed"] = Value::Array(
-            claimed
-                .iter()
-                .map(|row| {
-                    let at =
-                        |k: &str| row.get(k).cloned().unwrap_or(Value::Null);
-                    json!({ "dn": at("dn"), "userKey": at("userKey"),
-                            "cn": at("cn"), "mail": at("mail") })
-                })
-                .collect(),
-        );
-        out["claimedCount"] = json!(claimed.len());
-        for row in &claimed {
-            let dn = row.get("dn").cloned().unwrap_or(Value::Null);
-            let username = Rbac::username_of_member(
-                &json!({ "holds": "dn", "dn": dn, "value": dn }),
-            );
-            members.push(json!({
-                "value": dn, "attribute": "memberOf (on their own entry)",
-                "holds": "dn", "dn": dn, "present": true, "kind": "claimed",
-                "userKey": row.get("userKey").cloned().unwrap_or(Value::Null),
-                "username": username,
-            }));
-        }
         let present = members
             .iter()
             .filter(|m| m.get("present").is_some_and(js::truthy))

@@ -95,11 +95,15 @@ pub trait RosterDirectory: Send + Sync {
     /// A group entry with its resolved members, or `null`.
     fn read_group_entry(&self, dn: &str) -> Value;
     /// Writes a group entry: `{ok, created, reason, parent, entry}`.
+    /// `claimed` is the roster state the caller holds a claim on, `""` for
+    /// none: a write that takes a Security Administrator away needs it, and
+    /// is refused `security-roster-claim` with the state as `claimKey`.
     fn write_group_entry(
         &self,
         dn: &str,
         attributes: &Value,
         origin: &str,
+        claimed: &str,
     ) -> Value;
     /// A DN in the directory's comparison form.
     fn normalize_dn(&self, dn: &str) -> String;
@@ -107,9 +111,6 @@ pub trait RosterDirectory: Send + Sync {
     fn existing_user_entry(&self, name: &str) -> Value;
     /// Whether a name can be an RDN value without escaping.
     fn name_usable_in_dn(&self, name: &str) -> bool;
-    /// The people whose own `memberOf` names the group: `[{dn, userKey,
-    /// cn, mail}]`.
-    fn claimed_members_of(&self, dn: &str) -> Vec<Value>;
     /// A person's console flags (`bootstrapAdministrator`,
     /// `consoleClaimedAt`, `dn`), read with remembered user names.
     fn read_person_flags(&self, name: &str) -> Value;
@@ -181,13 +182,24 @@ pub trait BootstrapName: Send + Sync {
     fn current(&self) -> String;
 }
 
+/// `accountDisabledState()` (#2865): whether an account is locked, with a
+/// directory that could not be read kept apart. A door that refuses the
+/// disabled treats [`AccountLock::Unknown`] as disabled; one that acts
+/// because an account is disabled must not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountLock {
+    Disabled,
+    Enabled,
+    Unknown,
+}
+
 /// `common/credentials.ts`: a person's credentials and account lock, kept
 /// on their directory entry (`pwdAccountLockedTime`, the password hash).
 /// The password policy — what a password must be, how one is generated —
 /// is the policy slice's, behind `set_password` and `generate_password`.
 pub trait Credentials: Send + Sync {
-    /// `accountDisabled(name)`.
-    fn account_disabled(&self, name: &str) -> bool;
+    /// `accountDisabledState(name)`.
+    fn account_disabled_state(&self, name: &str) -> AccountLock;
     /// `setAccountDisabled(name, disabled, {riscReason})`: `{ok, …}` or a
     /// marked refusal.
     fn set_account_disabled(
@@ -330,6 +342,18 @@ pub trait ServiceAccounts: Send + Sync {
     fn of(&self, name: &str) -> Value;
     /// `setOwnerProtected(name, flag)`.
     fn set_owner_protected(&self, name: &str, flag: bool) -> Marked;
+    /// `isServiceAccountName(name)`; `false` where it could not be read.
+    fn is_service_account_name(&self, name: &str) -> bool;
+}
+
+/// `xacml/role_eligibility.ts`: the eligibility policy a dynamic role owns
+/// (#1072).
+pub trait RolePolicies: Send + Sync {
+    /// `setPolicy(role, {document, alfa}, {actor})`: `{ok, policy,
+    /// created}` or a marked `{ok: false, why}`.
+    fn set_policy(&self, role: &str, source: &Value, actor: &str) -> Marked;
+    /// `removePolicy(role, policy, {actor})`: only a policy that role owns.
+    fn remove_policy(&self, role: &str, policy: &str, actor: &str) -> bool;
 }
 
 /// `ssf/account_signals.ts`: the CAEP and RISC signals of a credential

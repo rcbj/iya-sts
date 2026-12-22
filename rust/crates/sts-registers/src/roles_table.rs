@@ -12,7 +12,8 @@ use super::{BuiltIn, NativeRole, RosterRole};
 pub const BUILT_IN: &[BuiltIn] = &[
     BuiltIn {
         name: "EVERYBODY",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: concat!(
             "Anybody at all, authenticated or not, person or application. THIS ",
             "IS THE DEFAULT REQUIREMENT: an application that names no required ",
@@ -22,7 +23,8 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "ALL_AUTHENTICATED_USERS",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: concat!(
             "A person with a live authenticated session in the security context ",
             "this decision is being made in.",
@@ -30,7 +32,8 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "ALL_UNAUTHENTICATED_USERS",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: concat!(
             "A person who has NOT authenticated. It is not the negation of the ",
             "role above as far as a policy is concerned — it is a name a target ",
@@ -39,12 +42,14 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "ALL_APPLICATIONS",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: "Any client, however it turned up.",
     },
     BuiltIn {
         name: "ALL_AUTHENTICATED_APPLICATIONS",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: concat!(
             "A client that PROVED who it is — a secret, a private_key_jwt ",
             "assertion, or a verified client certificate. A public client that ",
@@ -53,24 +58,33 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "ALL_UNAUTHENTICATED_APPLICATIONS",
-        permission: None,
+        permissions: &[],
+        group_setting: "",
         what: "A public client that proved nothing.",
     },
     BuiltIn {
         name: "REMOTE_PEPS",
-        permission: None,
+        permissions: &["xacml:pep-audit", "xacml:pep"],
+        group_setting: "roles.remotePepGroup",
         what: concat!(
             "A remote XACML Policy Enforcement Point: whoever is a member of ",
             "the group named by `roles.remotePepGroup` (default \"remote-peps\"). ",
             "It is what `/xacml/pep/register`, `/xacml/pep/policies` and ",
             "`/xacml/pep/heartbeat` require, and the party that holds it is ",
             "normally a client-certificate DN rather than a person — the ",
-            "certificate says WHO, and this group says whether they may.",
+            "certificate says WHO, and this group says whether they may. It ",
+            "authorizes the xacml:pep-audit permission: pushing the records ",
+            "of the decisions the PEP made to this service's audit log, ",
+            "through POST /admin-api/pep-audit, and nothing else on ",
+            "/admin-api; and the xacml:pep permission: reaching /xacml/pep/* ",
+            "and POST /xacml/pip on a DPoP-bound access token instead of a ",
+            "client certificate.",
         ),
     },
     BuiltIn {
         name: "XACML_USER",
-        permission: None,
+        permissions: &[],
+        group_setting: "roles.xacmlUserGroup",
         what: concat!(
             "A caller of the XACML surface proper: whoever is a member of the ",
             "group named by `roles.xacmlUserGroup` (default \"xacml-users\"). It ",
@@ -86,7 +100,8 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "AUTHZEN_PEPS",
-        permission: None,
+        permissions: &[],
+        group_setting: "roles.authzenPepGroup",
         what: concat!(
             "An AuthZEN Policy Enforcement Point: whoever is a member of the ",
             "group named by `roles.authzenPepGroup` (default \"authzen-peps\") — ",
@@ -98,8 +113,24 @@ pub const BUILT_IN: &[BuiltIn] = &[
         ),
     },
     BuiltIn {
+        name: "PIV_KEY_RECOVERY",
+        permissions: &[],
+        group_setting: "roles.pivKeyRecoveryGroup",
+        what: concat!(
+            "A recoverer of escrowed PIV key-management keys: whoever is a ",
+            "member of the group named by `roles.pivKeyRecoveryGroup` ",
+            "(default \"piv-key-recovery\"). It is what recovering another ",
+            "person's escrowed piv-key-management key through ",
+            "/admin-api/hardware-tokens/recover-key or the console requires ",
+            "beside Admin Write, and nothing else: that key decrypts the ",
+            "holder's mail. The holder recovers their own on the portal ",
+            "without it.",
+        ),
+    },
+    BuiltIn {
         name: "OWNER_READ",
-        permission: Some("owner:read"),
+        permissions: &["owner:read"],
+        group_setting: "",
         what: concat!(
             "An OWNER (#607): whoever a role, a group, a service account or an ",
             "application in this realm names as an owner, directly or through a ",
@@ -110,7 +141,8 @@ pub const BUILT_IN: &[BuiltIn] = &[
     },
     BuiltIn {
         name: "OWNER_WRITE",
-        permission: Some("owner:write"),
+        permissions: &["owner:write"],
+        group_setting: "",
         what: concat!(
             "An OWNER (#607), as OWNER_READ. Authorizes the owner:write ",
             "permission: changing, through /admin-api, the objects they own, ",

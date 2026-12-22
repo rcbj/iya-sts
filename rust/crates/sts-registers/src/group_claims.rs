@@ -13,11 +13,12 @@
 //! (`STS-REG-0046`), not when the setting is written.
 //!
 //! The directory owns what a group IS (`groupsOfUser()`: both group rules,
-//! `member`, `uniqueMember`, `memberUid`, and the person's own `memberOf`
-//! as `viaMemberOf`); this owns what a token BELIEVES —
-//! `groups.claimFromMemberOf` decides whether the person's own claim counts.
+//! `member`, `uniqueMember` and `memberUid`); a person's own `memberOf` is
+//! never believed (#1622), so `groups.claimFromMemberOf` changes nothing and
+//! is named once in the log where it is on (`STS-REG-0381`).
 //! Each setting may be overridden per application (`settingFor()`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -26,7 +27,9 @@ use sts_core::log::tag;
 
 use crate::js;
 use crate::outcome::Outcome;
-use crate::port::{Applications, ClaimTables, GroupDirectory, IdentityKeys};
+use crate::port::{
+    Applications, ClaimTables, GroupDirectory, IdentityKeys, Settings,
+};
 
 /// The groups claim.
 pub struct GroupClaims {
@@ -34,6 +37,8 @@ pub struct GroupClaims {
     applications: Arc<dyn Applications>,
     keys: Arc<dyn IdentityKeys>,
     tables: Arc<dyn ClaimTables>,
+    settings: Arc<dyn Settings>,
+    retired_noted: AtomicBool,
 }
 
 const GRANTS: &str = "A group here grants nothing. No endpoint in this \
@@ -54,12 +59,15 @@ impl GroupClaims {
         applications: Arc<dyn Applications>,
         keys: Arc<dyn IdentityKeys>,
         tables: Arc<dyn ClaimTables>,
+        settings: Arc<dyn Settings>,
     ) -> GroupClaims {
         GroupClaims {
             directory,
             applications,
             keys,
             tables,
+            settings,
+            retired_noted: AtomicBool::new(false),
         }
     }
 
@@ -89,10 +97,29 @@ impl GroupClaims {
         }
     }
 
-    /// `memberOfCounts(app)`.
+    /// `maxBytes()` (#2247): the most bytes the claim's values may take in
+    /// an access token or ID Token, as their JSON; 0 is no cap.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn member_of_counts(&self, app: &str) -> bool {
-        js::truthy(&self.setting(app, "groups.claimFromMemberOf"))
+    pub fn max_bytes(&self) -> u64 {
+        let set = self.settings.value("groups.claimMaxBytes");
+        set.as_f64().map_or(0, |n| n.max(0.0).floor() as u64)
+    }
+
+    /// `noteRetiredMemberOf(app)`: said once per process.
+    fn note_retired_member_of(&self, app: &str) {
+        if self.retired_noted.load(Ordering::Relaxed)
+            || !js::truthy(&self.setting(app, "groups.claimFromMemberOf"))
+            || self.retired_noted.swap(true, Ordering::Relaxed)
+        {
+            return;
+        }
+        tracing::warn!(
+            "{}groups.claimFromMemberOf (or appGroupsClaimFromMemberOf) is \
+             on and is ignored: it was retired with #1622, and a groups \
+             claim carries only the groups that list a person. Remove the \
+             setting.",
+            tag(codes::STS_REG_0381)
+        );
     }
 
     /// `nameProblem(app)`.
@@ -117,18 +144,9 @@ impl GroupClaims {
         String::new()
     }
 
-    fn values_from(
-        rows: &[Value],
-        form: &str,
-        use_member_of: bool,
-    ) -> Vec<String> {
+    fn values_from(rows: &[Value], form: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for row in rows {
-            let via =
-                row.get("via").and_then(Value::as_array).map_or(0, Vec::len);
-            if via == 0 && !use_member_of {
-                continue;
-            }
             let value =
                 js::or_empty(row.get(if form == "dn" { "dn" } else { "cn" }));
             if value.is_empty() || out.contains(&value) {
@@ -151,7 +169,6 @@ impl GroupClaims {
             "loaded": self.directory.is_some(),
             "claim": self.claim_name(app),
             "valueForm": self.value_form(app),
-            "memberOfCounts": self.member_of_counts(app),
             "reason": "", "dn": "", "entryFound": false,
             "groups": [], "values": [],
         });
@@ -208,11 +225,8 @@ impl GroupClaims {
         }
         let groups = read["groups"].as_array().cloned().unwrap_or_default();
         let form = js::string(&out["valueForm"]);
-        let values = GroupClaims::values_from(
-            &groups,
-            &form,
-            out["memberOfCounts"] == json!(true),
-        );
+        self.note_retired_member_of(app);
+        let values = GroupClaims::values_from(&groups, &form);
         set(&mut out, "dn", read["dn"].clone());
         set(
             &mut out,
@@ -224,18 +238,10 @@ impl GroupClaims {
             set(
                 &mut out,
                 "reason",
-                json!(if groups.is_empty() {
+                json!(
                     "This person is in no group here, so the claim is omitted \
-                 entirely rather than sent as an empty list."
-                        .to_string()
-                } else {
-                    format!(
-                        "This person is named by {} group(s), but only \
-                    through their own memberOf, and groups.claimFromMemberOf \
-                    is off.",
-                        groups.len()
-                    )
-                }),
+                     entirely rather than sent as an empty list."
+                ),
             );
         }
         set(&mut out, "values", json!(values));
@@ -302,14 +308,14 @@ impl GroupClaims {
             "loaded": self.directory.is_some(),
             "claim": self.claim_name(""),
             "valueForm": self.value_form(""),
-            "memberOfCounts": self.member_of_counts(""),
+            "maxBytes": self.max_bytes(),
             "sets": self.tables.claim_set_ids(),
             "problem": if enabled { self.name_problem("") } else {
                 String::new() },
             "grants": GRANTS,
             "precedence": PRECEDENCE,
             "settings": ["groups.claim", "groups.claimName",
-                         "groups.claimValue", "groups.claimFromMemberOf"],
+                         "groups.claimValue", "groups.claimMaxBytes"],
         })
     }
 }

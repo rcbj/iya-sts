@@ -216,6 +216,12 @@ async function child(ROOT, outFile) {
       note({ kind: 'fga', which: 'deleted', identifier: identifier,
              actor: actor, policy: policy });
       return { ok: true };
+    },
+    // An import's undo (#1590). The slot is taken whole or not at all.
+    undone: function (identifier, actor, policy) {
+      note({ kind: 'fga', which: 'undone', identifier: identifier,
+             actor: actor, policy: policy });
+      return { ok: true };
     }
   });
   const realRandom = stsCrypto.randomBytes;

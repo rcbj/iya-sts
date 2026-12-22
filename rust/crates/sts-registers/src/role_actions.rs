@@ -3,7 +3,7 @@
 
 //! `POST /admin-api/roles/{action}`: `admin-core/admin_actions.ts`'s
 //! `rolesAction()`, the act the console's Roles page and the management
-//! API share (rule 7). Eleven actions over the [`Roles`] register, each
+//! API share (rule 7). Fourteen actions over the [`Roles`] register, each
 //! refusal with its code.
 //!
 //! **`add-member` IS NOT IDEMPOTENT** (#1299): a second add of a member the
@@ -23,11 +23,11 @@ use sts_core::errors::{codes, ErrorCode};
 
 use crate::js;
 use crate::outcome::Outcome;
-use crate::port::{Applications, Audit};
+use crate::port::{Applications, Audit, RolePolicies};
 use crate::roles::{self, Roles, APPLICATION_SEPARATOR, NATIVE_ROLES};
 
 /// `ROLE_ACTIONS`.
-pub const ROLE_ACTIONS: [&str; 11] = [
+pub const ROLE_ACTIONS: [&str; 14] = [
     "create-role",
     "delete-role",
     "add-member",
@@ -39,6 +39,9 @@ pub const ROLE_ACTIONS: [&str; 11] = [
     "remove-conferring-client",
     "add-owner",
     "remove-owner",
+    "set-membership-mode",
+    "set-selection",
+    "set-eligibility-policy",
 ];
 
 /// `ROLE_MEMBER_KINDS`: the kind, its label and the record member.
@@ -53,6 +56,7 @@ pub struct RoleActions {
     roles: Arc<Roles>,
     applications: Arc<dyn Applications>,
     audit: Arc<dyn Audit>,
+    policies: Arc<dyn RolePolicies>,
 }
 
 fn refused(code: ErrorCode, errors: Vec<String>) -> Outcome {
@@ -68,17 +72,24 @@ fn handed_up(result: &Outcome, fallback: ErrorCode) -> Outcome {
     )
 }
 
+fn given_or(body: &Value, member: &str, default: &str) -> String {
+    body.get(member)
+        .map_or_else(|| default.to_string(), js::string)
+}
+
 impl RoleActions {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         roles: Arc<Roles>,
         applications: Arc<dyn Applications>,
         audit: Arc<dyn Audit>,
+        policies: Arc<dyn RolePolicies>,
     ) -> RoleActions {
         RoleActions {
             roles,
             applications,
             audit,
+            policies,
         }
     }
 
@@ -190,6 +201,23 @@ impl RoleActions {
             "add-owner" | "remove-owner" => {
                 self.owner(&action, &name, &field("owner"), actor)
             }
+            "set-membership-mode" => self.choosing(
+                &name,
+                json!({"membershipMode": js::or_empty(body.get("mode"))}),
+                actor,
+            ),
+            "set-selection" => {
+                let mut changes = json!({});
+                for member in ["selection", "exclusiveGroup"] {
+                    if let Some(given) = body.get(member) {
+                        changes[member] = json!(js::string(given));
+                    }
+                }
+                self.choosing(&name, changes, actor)
+            }
+            "set-eligibility-policy" => {
+                self.eligibility_policy(body, &name, actor)
+            }
             _ => refused(
                 codes::STS_ADMIN_0500,
                 vec![format!(
@@ -256,6 +284,10 @@ impl RoleActions {
                 "application": for_application,
                 "displayName": display_name.unwrap_or_default(),
                 "memberTypes": member_types.unwrap_or_default(),
+                // A dynamic role may be made as one (#1072).
+                "membershipMode": given_or(body, "membershipMode", "static"),
+                "selection": given_or(body, "selection", "optional"),
+                "exclusiveGroup": js::or_empty(body.get("exclusiveGroup")),
             }),
         );
         if result.is_ok() {
@@ -290,9 +322,18 @@ impl RoleActions {
                     .any(|one| one == name)
             })
             .collect();
+        // Read before the role is gone: the reference is on its entry.
+        let owned = self
+            .roles
+            .read(name)
+            .map(|row| row.eligibility_policy)
+            .unwrap_or_default();
         let result = self.roles.remove(name);
         if !result.is_ok() {
             return handed_up(&result, codes::STS_ADMIN_0542);
+        }
+        if !owned.is_empty() {
+            self.policies.remove_policy(name, &owned, actor);
         }
         self.audit(
             "roles.delete",
@@ -319,6 +360,119 @@ impl RoleActions {
         }
         Outcome::ok(json!({"ok": true, "name": name, "stillRequired": still,
                            "message": message}))
+    }
+
+    /// How a role is held, and how a dynamic one is chosen (#1072): the
+    /// whole record written back with `changes`. Neither act moves a
+    /// member, a group or a permission.
+    fn choosing(&self, name: &str, changes: Value, actor: &str) -> Outcome {
+        let mode = changes.get("membershipMode").is_some();
+        let Some(row) = self.roles.read(name) else {
+            let built_in = roles::is_built_in(name);
+            return refused(
+                if built_in {
+                    codes::STS_ADMIN_0546
+                } else {
+                    codes::STS_ADMIN_0543
+                },
+                vec![if built_in {
+                    format!(
+                        "\"{name}\" is a BUILT-IN role, computed from the \
+                         context of each decision; it cannot be offered at \
+                         sign-in."
+                    )
+                } else {
+                    format!(
+                        "There is no role called \"{name}\". Create it first."
+                    )
+                }],
+            );
+        };
+        if !mode && !row.is_dynamic() {
+            return refused(
+                codes::STS_XACML_0309,
+                vec![format!(
+                    "\"{name}\" is a static role, held by its members; only \
+                     a dynamic selectable role is chosen at sign-in. Make it \
+                     dynamic first (set-membership-mode)."
+                )],
+            );
+        }
+        let result = self.write_back(&row, changes);
+        if !result.is_ok() {
+            return handed_up(&result, codes::STS_ADMIN_0542);
+        }
+        let after = self.roles.read(name).unwrap_or(row.clone());
+        let group = &after.exclusive_group;
+        let (action, detail, message) = if mode {
+            let detail = format!(
+                "the role \"{name}\" is now {} (was {})",
+                after.membership_mode, row.membership_mode
+            );
+            let how = if after.is_dynamic() {
+                "a dynamic selectable role, offered at sign-in to whoever \
+                 its eligibility policy permits."
+            } else {
+                "a static role, held by its members."
+            };
+            ("roles.set-mode", detail, format!("\"{name}\" is now {how}"))
+        } else {
+            let exclusive = if group.is_empty() {
+                String::new()
+            } else {
+                format!(", exclusive in \"{group}\"")
+            };
+            let most = if group.is_empty() {
+                ".".to_string()
+            } else {
+                format!(", and at most one role of \"{group}\" may be chosen.")
+            };
+            (
+                "roles.set-selection",
+                format!(
+                    "the dynamic role \"{name}\" is now {}{exclusive}",
+                    after.selection
+                ),
+                format!("\"{name}\" is {} at sign-in{most}", after.selection),
+            )
+        };
+        self.audit(action, actor, name, detail);
+        Outcome::ok(json!({
+            "ok": true, "role": name,
+            "membershipMode": after.membership_mode,
+            "selection": after.selection, "exclusiveGroup": group,
+            "message": message,
+        }))
+    }
+
+    fn eligibility_policy(
+        &self,
+        body: &Value,
+        name: &str,
+        actor: &str,
+    ) -> Outcome {
+        let mut source = json!({});
+        for member in ["document", "alfa"] {
+            if let Some(given) = body.get(member) {
+                source[member] = json!(js::string(given));
+            }
+        }
+        let result = self.policies.set_policy(name, &source, actor);
+        if !result.value.get("ok").is_some_and(js::truthy) {
+            return refused(
+                result.code.unwrap_or(codes::STS_ADMIN_0542),
+                vec![js::unless_null(result.value.get("why"))],
+            );
+        }
+        let policy = js::unless_null(result.value.get("policy"));
+        let created = result.value.get("created").is_some_and(js::truthy);
+        Outcome::ok(json!({
+            "ok": true, "role": name, "policy": policy, "created": created,
+            "message": format!(
+                "{} \"{policy}\", the eligibility policy of \"{name}\". \
+                 Only a Permit from it makes a person eligible.",
+                if created { "Created" } else { "Rewrote" }),
+        }))
     }
 
     fn member(
