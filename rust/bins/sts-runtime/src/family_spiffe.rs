@@ -7,6 +7,7 @@
 //! | What | Where |
 //! |---|---|
 //! | the bundle endpoint and a federated bundle | [`Spiffe::router`], on the main port |
+//! | the Workload API and the SPIRE Server API | gRPC on the realm's own sockets and ports, [`listeners`] |
 //!
 //! **A TRUST DOMAIN PER REALM, TOLD APART BY ADDRESS.** gRPC has no path to
 //! put a realm in, so the realm of a call is the realm whose listener took
@@ -14,23 +15,40 @@
 //!
 //! **THE STORES ARE DECLARED BEFORE THE STORE OPENS** ([`Spiffe::new`])
 //! and the authority is made once the certificate authority has started
-//! ([`Family::opened`]).
+//! ([`Family::opened`]). Nothing binds until [`listeners::Sockets::listen`],
+//! which the shell calls after the main port.
 //!
 //! **WHERE THE CPU WORK RUNS.** Generating a key, signing an SVID and
 //! verifying one are done on the crypto threads ([`Spiffe::on_crypto`]).
 //! `sts-spiffe`'s functions are `async` because making an authority also
-//! waits for the store, so a crypto thread waits with it; making one is
-//! done by ONE caller at a time ([`Spiffe::ready`]), so realms that are
-//! started together hold one thread between them and not the pool.
+//! waits for the store and an attestation for its client, and no crypto
+//! thread waits with them ([`Spiffe::poll_on_crypto`]). Making an authority
+//! is done by ONE caller at a time ([`Spiffe::ready`]).
 
+mod attest_unix;
+mod broker;
+mod caller;
+mod calls;
+mod connection;
 mod directory;
+mod listeners;
+mod peer;
 mod ports;
+mod server_agents;
+mod server_api;
+mod server_bundles;
+mod server_entries;
+mod server_svids;
 mod stores;
 #[cfg(test)]
 mod tests;
+mod wire;
+mod workload_api;
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll, Wake, Waker};
 
 use axum::extract::Path;
 use axum::http::{header, StatusCode};
@@ -50,8 +68,11 @@ use sts_spiffe::attest::join_token::JoinTokens;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::registry::Registry;
+use sts_threads::crypto::PoolError;
 
-use crate::family::{Family, Opened, Opened as Services, Shared};
+use crate::family::{
+    Family, FamilyListener, Opened, Opened as Services, Shared,
+};
 use crate::threads::Threads;
 
 use self::directory::SpiffeDirectory;
@@ -79,6 +100,46 @@ pub struct Spiffe {
     authority: OnceLock<Arc<SpiffeAuthority>>,
     /// One maker of authorities at a time.
     making: tokio::sync::Mutex<()>,
+    pub(crate) sockets: Arc<listeners::Sockets>,
+}
+
+/// Why the authority did not do what was asked.
+#[derive(Debug)]
+pub(crate) enum Failed {
+    /// No crypto thread took it, or the work panicked.
+    Pool(PoolError),
+    Work(String),
+}
+
+impl From<String> for Failed {
+    fn from(why: String) -> Failed {
+        Failed::Work(why)
+    }
+}
+
+impl From<PoolError> for Failed {
+    fn from(why: PoolError) -> Failed {
+        Failed::Pool(why)
+    }
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> String {
+        match failed {
+            Failed::Pool(e) => e.to_string(),
+            Failed::Work(why) => why,
+        }
+    }
+}
+
+/// Wakes [`Spiffe::poll_on_crypto`]; a wake during a poll is kept.
+#[derive(Default)]
+struct Woken(tokio::sync::Notify);
+
+impl Wake for Woken {
+    fn wake(self: Arc<Self>) {
+        self.0.notify_one();
+    }
 }
 
 /// `JSON.stringify(document, null, 2)`, and never cached: it is, or names,
@@ -140,6 +201,7 @@ impl Spiffe {
             services: OnceLock::new(),
             authority: OnceLock::new(),
             making: tokio::sync::Mutex::default(),
+            sockets: Arc::default(),
             shared,
         })
     }
@@ -212,7 +274,7 @@ impl Spiffe {
     /// `ca.ready()` for the ambient realm: at once where it has its
     /// authorities, and otherwise by one caller at a time.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn ready(&self) -> Result<(), String> {
+    pub(crate) async fn ready(&self) -> Result<(), Failed> {
         if self.has_authorities()? {
             return Ok(());
         }
@@ -238,32 +300,58 @@ impl Spiffe {
     /// Work of the ambient realm's authority that generates, signs or
     /// verifies, on a crypto thread, its authorities made first.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn on_crypto<T, F, W>(&self, work: F) -> Result<T, String>
+    pub(crate) async fn on_crypto<T, F, W>(&self, work: F) -> Result<T, Failed>
     where
         T: Send + 'static,
         F: FnOnce(Arc<SpiffeAuthority>, String) -> W + Send + 'static,
-        W: Future<Output = Result<T, String>>,
+        W: Future<Output = Result<T, String>> + Send + 'static,
     {
         self.ready().await?;
         self.run_on_crypto(work).await
     }
 
-    async fn run_on_crypto<T, F, W>(&self, work: F) -> Result<T, String>
+    async fn run_on_crypto<T, F, W>(&self, work: F) -> Result<T, Failed>
     where
         T: Send + 'static,
         F: FnOnce(Arc<SpiffeAuthority>, String) -> W + Send + 'static,
-        W: Future<Output = Result<T, String>>,
+        W: Future<Output = Result<T, String>> + Send + 'static,
     {
         let authority = self.authority()?.clone();
         let realm = ambient();
-        self.threads
-            .crypto
-            .run(move || {
-                tokio::runtime::Handle::current()
-                    .block_on(work(authority, realm))
-            })
-            .await
-            .map_err(|e| e.to_string())?
+        // The first poll is on a crypto thread, and so is what `work` does
+        // before it returns its future.
+        let work = async move { work(authority, realm).await };
+        self.poll_on_crypto(work).await?.map_err(Failed::Work)
+    }
+
+    /// Runs a future on the crypto threads, a poll at a time: a thread is
+    /// held while it computes and given back while it waits. An attestation
+    /// waits for its CLIENT, which may never answer, and a thread that
+    /// waited with it would be a thread anybody could take.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn poll_on_crypto<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, PoolError> {
+        let woken = Arc::new(Woken::default());
+        let mut work: Pin<Box<dyn Future<Output = T> + Send>> = Box::pin(work);
+        loop {
+            let waker = Waker::from(woken.clone());
+            let (kept, polled) = self
+                .threads
+                .crypto
+                .run(move || {
+                    let mut cx = Context::from_waker(&waker);
+                    let polled = work.as_mut().poll(&mut cx);
+                    (work, polled)
+                })
+                .await?;
+            if let Poll::Ready(done) = polled {
+                return Ok(done);
+            }
+            work = kept;
+            woken.0.notified().await;
+        }
     }
 
     /// `enabledIn(realm)`: the setting for the default realm, and for any
@@ -447,7 +535,15 @@ impl Family for Spiffe {
         vec![job]
     }
 
+    fn listeners(self: Arc<Self>) -> Vec<Arc<dyn FamilyListener>> {
+        vec![Arc::new(listeners::Listening(self))]
+    }
+
     fn opened(&self, services: &Opened) {
         self.open(services);
+    }
+
+    fn stop(&self) {
+        self.sockets.stop();
     }
 }
