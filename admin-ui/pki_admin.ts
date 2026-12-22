@@ -2295,8 +2295,6 @@ class PkiAdmin {
     // =====================================================================
     if (action === 'build-root') {
       const signalled = self.signalsBefore(self.everyRealmId());
-      // The Root this act replaces, before it does (#3102).
-      const replacedRoot = pki.serviceRootFingerprint();
       const built = await pki.buildRoot({
         keyAlg: String(body.keyAlg || '').trim() || undefined,
         altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
@@ -2314,7 +2312,9 @@ class PkiAdmin {
       // refused and the page would show a Root and three branches that look
       // right. Rebuilding them here is what makes "replace the Root" mean what
       // the button says.
-      const rebuilt = await self.rebuildEveryScope(false, replacedRoot);
+      // The Root this act replaced, as the build read it under its claim
+      // (the review of #3139), never a read made before it was queued.
+      const rebuilt = await self.rebuildEveryScope(false, built.replaced);
       const toldRoot = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.pkiAction(). A new Root.');
       return { ok: true,
@@ -2422,13 +2422,12 @@ class PkiAdmin {
       } else {
         const root = pki.serviceRoot();
         const signalled = self.signalsBefore(self.everyRealmId());
-        // The Root this re-key replaces, before it does (#3102).
-        const replacedRoot = pki.serviceRootFingerprint();
         const built = await pki.buildRoot({
           keyAlg: root.keyAlg, altKeyAlg: root.altKeyAlg || 'none',
           organisation: config.value('pki.organisation') });
         if (built.ok) {
-          const rebuilt = await self.rebuildEveryScope(true, replacedRoot);
+          // The Root it replaced, as the build read it (#3139's review).
+          const rebuilt = await self.rebuildEveryScope(true, built.replaced);
           done = { ok: true,
                    why: rebuilt + ' branch(es) were re-issued under the new ' +
                         'Root, each with its own algorithms. ANYTHING ' +
