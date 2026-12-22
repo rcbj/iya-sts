@@ -4122,6 +4122,8 @@ Raised from: scim/.
 | `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 | `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0093` | A SCIM write would change a protected field of an existing resource (#2971): a Group's members or displayName, a User's userName or name, which only a caller holding ADMIN_WRITE may update. A provisioning application holds it as a member of the realm's ADMIN_WRITE role; an unauthenticated caller never does. Nothing was written. | SCIM HTTP 403 |
+| `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
+| `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
 
 ## STS-SPIFFE
 
@@ -4167,7 +4169,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0034` | The sub claim of the JWT-SVID given to ValidateJWTSVID is not a valid SPIFFE ID. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0035` | This service holds no JWT bundle for the trust domain a JWT-SVID names, so it cannot be validated. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0036` | No key in the trust domain's JWT bundle has the kid a JWT-SVID names. | gRPC INVALID_ARGUMENT |
-| `STS-SPIFFE-0037` | A JWT-SVID did not verify: its signature, expiry or audience was wrong. | gRPC INVALID_ARGUMENT |
+| `STS-SPIFFE-0037` | A JWT-SVID did not verify: its signature, expiry or audience was wrong, it carries no exp, or its typ is neither JWT nor JOSE. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0038` | A verified JWT-SVID's subject differs from the one presented; this should be unreachable. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0039` | A federated bundle or federation relationship named a trust domain that is not a valid trust domain name. | gRPC INVALID_ARGUMENT (per batch item) |
 | `STS-SPIFFE-0040` | A federated bundle was submitted under a trust domain this service itself serves, in this realm or another. | gRPC INVALID_ARGUMENT (per batch item) |

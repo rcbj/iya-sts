@@ -19762,6 +19762,16 @@ const CODES = [
       'realm\'s ADMIN_WRITE role; an unauthenticated caller never does. ' +
       'Nothing was written.',
     spec: 'SCIM HTTP 403' },
+  { code: 'STS-SCIM-0094',
+    summary: 'A SCIM filter was refused: its grouped conditions cannot be ' +
+      'evaluated exactly (an unclosed group, "not" before a value filter, ' +
+      'too many conditions once written without the groups, or a group in ' +
+      'the value filter of a PATCH path).',
+    spec: '400 invalidFilter (RFC 7644 section 3.12)' },
+  { code: 'STS-SCIM-0095',
+    summary: 'A SCIM BulkRequest was refused: an operation refers to its ' +
+      'own bulkId, which cannot be resolved.',
+    spec: '400 invalidValue (RFC 7644 section 3.12)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -19907,7 +19917,7 @@ const CODES = [
     spec: 'gRPC INVALID_ARGUMENT' },
   { code: 'STS-SPIFFE-0037',
     summary: 'A JWT-SVID did not verify: its signature, expiry or audience ' +
-      'was wrong.',
+      'was wrong, it carries no exp, or its typ is neither JWT nor JOSE.',
     spec: 'gRPC INVALID_ARGUMENT' },
   { code: 'STS-SPIFFE-0038',
     summary: 'A verified JWT-SVID\'s subject differs from the one presented; ' +
