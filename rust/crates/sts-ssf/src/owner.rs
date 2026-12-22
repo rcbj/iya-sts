@@ -33,6 +33,8 @@ pub struct ReceiverApp {
     pub receiver_ids: Vec<String>,
     /// Every identifier the entry is registered under.
     pub names: Vec<String>,
+    /// The protocols it is registered for (`gnap-client`, …).
+    pub kinds: Vec<String>,
     /// The settings the entry overrides, parsed, and in force: one that is
     /// not usable is not here (STS-REG-0025 is the register's to log).
     pub settings: Object,
@@ -241,7 +243,7 @@ pub trait Reach: Send + Sync {
     fn account_of(&self, subject: &Json) -> String;
     /// `appSessions.scope(record, subject) !== false`: whether the people
     /// this application's stream is scoped to include the subject's
-    /// ([`crate::application_sessions`]).
+    /// ([`crate::application_sessions::scope`]).
     fn in_application_scope(&self, record: &Object, subject: &Json) -> bool;
 }
 

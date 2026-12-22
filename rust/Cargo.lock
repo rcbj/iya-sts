@@ -5396,6 +5396,7 @@ dependencies = [
  "sts-credentials",
  "sts-crypto",
  "sts-oauth",
+ "sts-pki",
  "sts-registers",
  "tokio",
  "tracing",

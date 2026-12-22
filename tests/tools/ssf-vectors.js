@@ -24,7 +24,8 @@
 //   merges      two nodes' copies of one account's row;
 //   streams     `ssf-stream-vectors.js`;
 //   auth        `ssf-auth-vectors.js`;
-//   receive     `ssf-receive-vectors.js`.
+//   receive     `ssf-receive-vectors.js`;
+//   raised      `ssf-raised-vectors.js`.
 //
 // The service is the real one. What is replaced is what holds state beside
 // the registers (names, the clock) and the settings of a case. A builder is
@@ -35,6 +36,7 @@ const path = require('path');
 const streamVectors = require('./ssf-stream-vectors');
 const authVectors = require('./ssf-auth-vectors');
 const receiveVectors = require('./ssf-receive-vectors');
+const raisedVectors = require('./ssf-raised-vectors');
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
 const ISSUER = 'https://idp.vectors.example:8443';
@@ -977,6 +979,7 @@ async function build(ROOT) {
              entries: entryFacts(b), merges: mergeVectors(b, risc),
              claims: claimVectors(b) };
     out.receive = await receiveVectors.build(b, CLOCK, chooser);
+    out.raised = await raisedVectors.build(b, CLOCK, chooser);
     now = NOW;
     const made = await streamVectors.build(b, CLOCK, chooser);
     global.Date = RealDate;

@@ -113,6 +113,7 @@ fn receiver(apps: &Json, principal: &str, internal: bool) -> Receiver {
         allowed_events: strings(&app["values"]),
         receiver_ids: strings(&app["receiverIds"]),
         names: strings(&app["names"]),
+        kinds: strings(&app["kinds"]),
         settings: object(&app["settings"]),
     });
     Receiver {

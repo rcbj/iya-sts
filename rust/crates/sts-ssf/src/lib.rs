@@ -20,6 +20,9 @@
 //! | [`received`] | a SET somebody sent, before and after it is verified |
 //! | [`transmitters`] | `ssf_transmitters.ts`: a federation partner's SETs |
 //! | [`receivers`] | `ssf_receivers.ts`: this service's own receivers |
+//! | [`application_sessions`] | the people an application's stream is about |
+//! | [`account_signals`] | which act on an account raises which event |
+//! | [`service_signals`] | what a key or a certificate authority tells |
 //! | [`auth`] | `ssf_auth.ts`, `common/ssf_scopes.ts` |
 //!
 //! A library: no route, no socket, no timer and no store of its own. What a
@@ -33,6 +36,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod account_signals;
+pub mod application_sessions;
 pub mod auth;
 pub mod caep;
 pub mod events;
@@ -45,6 +50,7 @@ pub mod received;
 pub mod receivers;
 pub mod register;
 pub mod risc;
+pub mod service_signals;
 pub mod set;
 pub mod stream_rows;
 pub mod streams;

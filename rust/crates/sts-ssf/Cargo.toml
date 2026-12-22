@@ -15,6 +15,7 @@ sts-core.workspace = true
 sts-credentials.workspace = true
 sts-crypto.workspace = true
 sts-oauth.workspace = true
+sts-pki.workspace = true
 sts-registers.workspace = true
 chrono.workspace = true
 indexmap.workspace = true
