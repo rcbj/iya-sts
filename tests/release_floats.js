@@ -158,6 +158,11 @@ const STUBS = {
     // VERSION at every commit; GH_FAIL_RUNS fails the listing.
     '  *build-container.yml/runs*)',
     '    if [ -n "${GH_FAIL_RUNS:-}" ]; then exit 1; fi',
+    // RUNS_BY_BRANCH (#3119) maps a branch to its runs page instead.
+    '    if [ -n "${RUNS_BY_BRANCH:-}" ]; then',
+    '      all="$*"; b="${all##*branch=}"; b="${b%%&*}"',
+    '      jq -c --arg b "${b}" \'.[$b] // {"workflow_runs":[]}\' ' +
+      '<<<"${RUNS_BY_BRANCH}"; exit 0; fi',
     '    printf \'%s\\n\' "${RUNS_JSON:-}" ;;',
     '  *actions/runs/*/jobs*)',
     // The key is the run id, or `ID/attempts/N` for one attempt's jobs.
@@ -636,6 +641,49 @@ function candidateSections(t, held, mine) {
             .test(attemptsFail.stderr),
   'check-held, an earlier attempt\'s jobs cannot be read: refused',
   attemptsFail.stderr.slice(-300));
+  // ANOTHER BRANCH'S RELEASE OF THE SAME M.N.O (#3119, the reviews of
+  // #3122 and #3123): a run on 1.1.x that pushed :1.1.1 makes it a
+  // release's for this run on main too, and the runs are asked of main,
+  // 1.1.x and this run's branch only, never of develop or another line.
+  const otherBranch = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1',
+    RUNS_BY_BRANCH: JSON.stringify({ '1.1.x': JSON.parse(runs([41])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success') }) }, held));
+  t.check(otherBranch.status !== 0 && /made once/.test(otherBranch.stderr) &&
+          /41/.test(otherBranch.stderr) &&
+          !/^::notice::/m.test(otherBranch.stdout),
+  'check-held on main, a run on 1.1.x pushed :1.1.1: refused as a ' +
+  'release\'s, not replaced as a candidate\'s',
+  'status ' + otherBranch.status + '; ' + otherBranch.stderr.slice(-400));
+  const listedOn = (otherBranch.calls.match(/runs\?branch=[^&\s]*/g) || [])
+    .map(function (q) {
+      return q.slice('runs?branch='.length);
+    }).sort().join(' ');
+  t.check(listedOn === '1.1.x main',
+  'the release runs are listed on main and 1.1.x (this run is on main), ' +
+  'once each and on no other branch', listedOn);
+  const onBranch = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1', GITHUB_REF_NAME: '1.1.x',
+    RUNS_BY_BRANCH: JSON.stringify({ main: JSON.parse(runs([41])),
+      '1.1.x': JSON.parse(runs([41])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success') }) }, held));
+  t.check(onBranch.status !== 0 && /made once/.test(onBranch.stderr) &&
+          (onBranch.calls.match(/actions\/runs\/41\/jobs/g) || [])
+            .length === 1,
+  'check-held on 1.1.x, a run on main pushed :1.1.1: refused, and a run ' +
+  'listed on two branches is read once', 'status ' + onBranch.status +
+  '; ' + onBranch.stderr.slice(-300) + onBranch.calls);
+  const otherLine = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1',
+    RUNS_BY_BRANCH: JSON.stringify({ develop: JSON.parse(runs([41])),
+      '1.2.x': JSON.parse(runs([42])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success'), 42: jobs('success') })
+  }, held));
+  t.check(otherLine.status === 0 && otherLine.output === 'pushed=false\n' &&
+          !/branch=(develop|1\.2\.x)/.test(otherLine.calls),
+  'check-held on main, runs only on develop and 1.2.x: never asked, so ' +
+  ':1.1.1 is still a candidate\'s', 'status ' + otherLine.status + '; ' +
+  otherLine.stderr.slice(-300));
   const runsFail = stubbed(['check-held'], state,
     Object.assign({ RELEASES_JSON: '[]', GH_FAIL_RUNS: '1' }, held));
   t.check(runsFail.status !== 0 && /could not be/.test(runsFail.stderr) &&
@@ -1120,6 +1168,78 @@ function run(t) {
               ' with main ' + JSON.stringify(c[1]) + ' is refused',
               JSON.stringify(got));
     });
+
+  // Rule 6's main-side half (#3119, the reviews of #3122 and #3123): main
+  // releases nothing of a line that has its maintenance branch, so a main
+  // hotfix to 1.2.1 cannot race 1.2.x for the same patch.
+  t.log.info('=== main beside the maintenance branches (#3119) ===');
+  const SHA1 = 'a'.repeat(40);
+  [['1.2.1', SHA1 + '\trefs/heads/1.2.x\n', false,
+    'a 1.2 patch while 1.2.x exists'],
+   ['1.2.0', SHA1 + '\trefs/heads/1.2.x\n', false,
+     'the line\'s own .0 once 1.2.x exists'],
+   ['1.3.0', '', true, 'a new line beside 1.2.x (ls-remote asked 1.3.x)'],
+   ['1.2.0', '', true, 'no 1.2.x yet'],
+   ['1.2.1', SHA1 + '\trefs/heads/1.2.xy\n' + SHA1 +
+     '\trefs/heads/feature/1.2.x\n', true,
+   'only branches that merely look like it'],
+   ['1.10.1', SHA1 + '\trefs/heads/1.1.x\n', true,
+     'another line\'s branch (1.1.x is not 1.10.x)']
+  ].forEach(function (c) {
+    const got = rf.mainLineFree(String(c[0]), String(c[1]));
+    t.check(got.ok === true && got.allowed === c[2],
+            'main ' + c[0] + ', ' + c[3] + ' -> ' +
+            (c[2] ? 'may' : 'may NOT') + ' release', JSON.stringify(got));
+  });
+  [['1.2.1', 'fatal: could not read from remote\n'],
+   ['1.2.1', 'refs/heads/1.2.x\n'], ['v1.2.1', ''], ['1.2', '']]
+    .forEach(function (c) {
+      const got = rf.mainLineFree(c[0], c[1]);
+      t.check(got.ok === false, 'main ' + JSON.stringify(c[0]) +
+              ' with ls-remote answering ' + JSON.stringify(c[1]) +
+              ' is refused (fails closed)', JSON.stringify(got));
+    });
+  // The command asks origin itself: a stub `git` first on PATH answers
+  // the branches GIT_HEADS names, when it is asked for them, and exits
+  // GIT_STATUS (a failed ls-remote).
+  const gitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-git-'));
+  fs.writeFileSync(path.join(gitDir, 'git'), [
+    '#!/bin/bash',
+    'echo "git $*" >> "' + path.join(gitDir, 'calls') + '"',
+    'if [ -n "${GIT_STATUS:-}" ]; then',
+    '  echo "fatal: unable to access origin" >&2; exit "${GIT_STATUS}"; fi',
+    'for b in ${GIT_HEADS:-}; do',
+    '  if [ "refs/heads/${b}" = "${!#}" ]; then',
+    '    printf \'%s\\trefs/heads/%s\\n\' "' + SHA1 + '" "${b}"; fi',
+    'done'
+  ].join('\n') + '\n', { mode: 0o755 });
+  [['1.2.1', { GIT_HEADS: '1.1.x 1.2.x' }, 1,
+    'main 1.2.1 with 1.2.x on origin'],
+   ['1.3.0', { GIT_HEADS: '1.1.x 1.2.x' }, 0,
+     'main 1.3.0 with 1.2.x on origin'],
+   ['1.2.0', { GIT_HEADS: '1.1.x' }, 0, 'main 1.2.0 with no 1.2.x'],
+   ['1.2.1', { GIT_HEADS: '', GIT_STATUS: '128' }, 1,
+     'main 1.2.1 when ls-remote fails']
+  ].forEach(function (c) {
+    const env = Object.assign({}, process.env, c[1],
+      { PATH: gitDir + path.delimiter + process.env.PATH });
+    const got = cp.spawnSync(process.execPath,
+      [path.join(__dirname, 'tools', 'release-floats.js'), '--main-release',
+        String(c[0])], { input: '', encoding: 'utf8', env: env });
+    t.check(got.status === c[2] &&
+            got.stdout === 'allowed=' + (c[2] === 0) + '\n',
+            '--main-release: ' + c[3] + ' exits ' + c[2] +
+            ', printing allowed=' + (c[2] === 0) + ' alone',
+            'status ' + got.status + ': ' + JSON.stringify(got.stdout) +
+            ' ' + got.stderr.trim());
+  });
+  const asked = fs.readFileSync(path.join(gitDir, 'calls'), 'utf8');
+  t.check(asked.split('\n').filter(Boolean).every(function (l) {
+    return /^git ls-remote --heads origin refs\/heads\/1\.[23]\.x$/
+      .test(l);
+  }), '--main-release asks `git ls-remote --heads origin ' +
+  'refs/heads/M.N.x` and nothing else', asked);
+  fs.rmSync(gitDir, { recursive: true, force: true });
 
   t.log.info('=== the command line ===');
   const cli = path.join(__dirname, 'tools', 'release-floats.js');

@@ -28,6 +28,14 @@
 // prints `below=true` and exits 0 when line M.N is below main's line X.Y,
 // and prints `below=false` and exits 1 otherwise.
 //
+//   node tests/tools/release-floats.js --main-release M.N.O
+//
+// prints `allowed=true` and exits 0 when main may release M.N.O: when
+// origin has no maintenance branch `M.N.x` (rule 6's main-side half). It
+// asks `git ls-remote --heads origin refs/heads/M.N.x` itself, from the
+// checkout it runs in, and prints `allowed=false` and exits 1 when the
+// branch is there, when git fails, or when its answer is not ls-remote's.
+//
 //   node tests/tools/release-floats.js --point M.N.O.<build> \
 //       [--current-latest M.N.O[.<build>]]
 //
@@ -78,6 +86,21 @@
 //      main still at 1.2.0, or 3.0.x beside a main at 2.0.0, may not: one
 //      would race main for the same patches and the other would claim a
 //      line main has not reached.
+//      (#3119 widens this on develop and the maintenance branches: main's
+//      own line may release once develop is on a higher line. main gets
+//      that half with 1.3.0; the half below it it needs now, because 1.2.x
+//      already exists beside a main at 1.2.0.)
+//      AND THE MAIN-SIDE HALF, WHICH IS WHAT MAKES "CANNOT RACE" TRUE (the
+//      reviews of #3122 and #3123): main may not release line M.N while
+//      origin has a maintenance branch `M.N.x`. Once a line has its branch,
+//      its patches come from there only. Without it, a hotfix setting
+//      main's VERSION to 1.2.1 beside a 1.2.x preparing 1.2.1 would pass
+//      both runs (no tag yet, and each branch has its own concurrency
+//      group) and build two images for one M.N.O. A new line (1.3.0 beside
+//      1.2.x) is untouched. `--main-release` asks it, and anything but a
+//      clear answer from origin refuses. A main release of M.N.0 is
+//      finished before its branch is cut, which is the order a branch is
+//      made in anyway (from the release's tag).
 //
 // Versions are compared component by component as NUMBERS (1.10.0 is above
 // 1.9.9). Anything malformed is refused, exit 1, printing nothing on stdout
@@ -88,6 +111,7 @@
 // to STDERR. `tests/release_floats.js` holds the rule.
 // ---------------------------------------------------------------------------
 
+const cp = require('child_process');
 const fs = require('fs');
 
 var DEBUG = false;
@@ -250,6 +274,76 @@ function lineBelowMain(line, mainVersion) {
 }
 
 /**
+ * Rule 6's main-side half (#3119): may main release RELEASE, given what
+ * `git ls-remote --heads origin refs/heads/M.N.x` answered? Only when no
+ * line of the answer names `refs/heads/M.N.x`, the line's maintenance
+ * branch. A line that is not `<object id> TAB refs/heads/<name>` is refused
+ * as an answer this cannot read, rather than skipped.
+ * @param {string} release - main's VERSION, M.N.O
+ * @param {string} heads - ls-remote's stdout
+ * @returns {{ ok: true, allowed: boolean, why: string } |
+ *   { ok: false, problem: string }}
+ */
+function mainLineFree(release, heads) {
+  log.debug('Entering mainLineFree().');
+  const r = String(release || '').trim().match(RELEASE);
+  if (!r) {
+    log.debug('Leaving mainLineFree(). Malformed release.');
+    return { ok: false, problem: 'main\'s VERSION is "' + (release || '') +
+      '" and must be M.N.O' };
+  }
+  const branch = r[1] + '.' + r[2] + '.x';
+  const lines = String(heads === undefined || heads === null ? '' : heads)
+    .split('\n').filter(function (l) {
+      return l.trim() !== '';
+    });
+  const unread = lines.filter(function (l) {
+    return !/^[0-9a-f]{40,64}\trefs\/heads\/\S+$/.test(l.trim());
+  });
+  if (unread.length) {
+    log.debug('Leaving mainLineFree(). Unreadable answer.');
+    return { ok: false, problem: 'ls-remote answered a line that is not ' +
+      'a branch: ' + JSON.stringify(unread[0]) };
+  }
+  const held = lines.some(function (l) {
+    return l.trim().split('\t')[1] === 'refs/heads/' + branch;
+  });
+  log.debug('Leaving mainLineFree().');
+  return { ok: true, allowed: !held, why: held ?
+    'line ' + r[1] + '.' + r[2] + ' has its maintenance branch ' + branch +
+    ', and its patches come from there only' :
+    'origin has no branch ' + branch };
+}
+
+/**
+ * The question mainLineFree() answers, asked of origin: `git ls-remote
+ * --heads origin refs/heads/M.N.x` in the current directory. A git that
+ * cannot be started, or exits non-zero, is a refusal (fail closed).
+ * @param {string} release - main's VERSION, M.N.O
+ * @returns {{ ok: true, allowed: boolean, why: string } |
+ *   { ok: false, problem: string }}
+ */
+function mainMayRelease(release) {
+  log.debug('Entering mainMayRelease().');
+  const r = String(release || '').trim().match(RELEASE);
+  if (!r) {
+    log.debug('Leaving mainMayRelease(). Malformed release.');
+    return mainLineFree(release, '');
+  }
+  const asked = cp.spawnSync('git', ['ls-remote', '--heads', 'origin',
+    'refs/heads/' + r[1] + '.' + r[2] + '.x'],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (asked.error || asked.status !== 0) {
+    log.debug('Leaving mainMayRelease(). ls-remote failed.');
+    return { ok: false, problem: 'git ls-remote could not be asked for ' +
+      r[1] + '.' + r[2] + '.x: ' + (asked.error ? asked.error.message :
+      'exit ' + asked.status + ' ' + String(asked.stderr || '').trim()) };
+  }
+  log.debug('Leaving mainMayRelease().');
+  return mainLineFree(release, asked.stdout);
+}
+
+/**
  * Rule 4 alone, for the operator's override (point-latest.yml): may
  * `latest` be pointed at the image reporting VERSION, given what it reports
  * now? Only M.N.O is compared and EQUAL goes through (rule 5), so the 1.2.0
@@ -314,6 +408,20 @@ function main(args, stdin) {
     log.debug('Leaving main(). Point checked.');
     return pointed.latest ? 0 : 1;
   }
+  if (opt['main-release'] !== undefined) {
+    const decided = mainMayRelease(opt['main-release']);
+    if (!decided.ok) {
+      log.info(decided.problem);
+      process.stdout.write('allowed=false\n');
+      log.debug('Leaving main(). Main release not decided.');
+      return 1;
+    }
+    log.info('main ' + opt['main-release'] + ': ' + decided.why + ': it ' +
+             (decided.allowed ? 'may' : 'may NOT') + ' release');
+    process.stdout.write('allowed=' + decided.allowed + '\n');
+    log.debug('Leaving main(). Main release checked.');
+    return decided.allowed ? 0 : 1;
+  }
   if (opt.line !== undefined) {
     const checked = lineBelowMain(opt.line, opt['main-version']);
     if (!checked.ok) {
@@ -345,8 +453,8 @@ function main(args, stdin) {
   return 0;
 }
 
-module.exports = { compare, releaseFloats, lineBelowMain, pointLatest,
-  main };
+module.exports = { compare, releaseFloats, lineBelowMain, mainLineFree,
+  mainMayRelease, pointLatest, main };
 
 if (require.main === module) {
   let stdin = '';
